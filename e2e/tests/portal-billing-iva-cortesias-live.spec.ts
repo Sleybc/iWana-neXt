@@ -36,6 +36,7 @@ import {
   retireDisposableTenant,
   rethrowAfterCleanup,
 } from './helpers/disposable-tenant';
+import { chooseSelectOption } from './helpers/select-option';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -759,8 +760,10 @@ test.describe('MOD14 IVA por concepto y cortesías — E2E vivo', () => {
 
     const dialog = await openCourtesyDialog(page, issued.number!);
     await dialog.getByRole('radio', { name: 'Regalar una línea' }).check();
-    await dialog.getByLabel('Línea a regalar').selectOption(gifted.id);
-    await dialog.getByLabel('Motivo').selectOption('PRORRATEO_INICIAL');
+    // Select del DS no es nativo (v2.37 §3.2): combobox + opción. El documento tiene una sola línea
+    // (aserción de arriba), la única de la lista y la que se regala (`gifted`).
+    await chooseSelectOption(page, dialog, 'Línea a regalar', { index: 0 });
+    await chooseSelectOption(page, dialog, 'Motivo', 'Prorrateo del primer mes');
     const submit = dialog.getByRole('button', { name: 'Otorgar cortesía', exact: true });
     await expect(submit).toBeEnabled();
     await submit.click();
@@ -808,7 +811,8 @@ test.describe('MOD14 IVA por concepto y cortesías — E2E vivo', () => {
       .click();
     await page.getByRole('button', { name: 'Anular cortesía' }).click();
     const voidDialog = page.getByRole('dialog', { name: 'Anular cortesía' });
-    await voidDialog.getByLabel('Motivo de anulación').selectOption('DECISION_REVERTIDA');
+    // Select del DS no es nativo (v2.37 §3.2): combobox + opción por su texto visible.
+    await chooseSelectOption(page, voidDialog, 'Motivo de anulación', 'Se revirtió la decisión');
     await voidDialog.getByRole('button', { name: 'Confirmar anulación' }).click();
     await expect(voidDialog).toBeHidden();
     await expect

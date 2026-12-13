@@ -1789,8 +1789,8 @@ describe('ExecutionOrderDrawer', () => {
   describe('responsive', () => {
     it('uses wide size for the workspace', () => {
       renderDrawer();
-      const aside = document.querySelector('aside');
-      expect(aside?.className).toContain('md:max-w-[48rem]');
+      // El peek ya no es un `aside` (axe `aria-allowed-role`): se ubica por su rol de diálogo.
+      expect(screen.getByRole('dialog').className).toContain('md:max-w-[48rem]');
     });
   });
 

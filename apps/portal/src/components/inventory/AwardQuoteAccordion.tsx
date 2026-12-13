@@ -1,11 +1,7 @@
 'use client';
 
-import { Badge, Button, SectionAccordion, cn } from '@iwana/ui';
+import { Badge, Button, Checkbox, SectionAccordion, cn } from '@iwana/ui';
 import type { AwardMatrixQuoteColumn, AwardMatrixRow } from '@iwana/shared';
-import {
-  interactiveFocusClassName,
-  portalDataTableCellClassName,
-} from '@/components/shared/portal-ui';
 import { formatInventoryMoney, formatInventoryQuantity } from './inventory-labels';
 import { decimalStringToCents, formatCentsAsDecimal2 } from './decimal-cents';
 
@@ -32,11 +28,6 @@ export interface AwardQuoteAccordionProps {
   onToggleCell: (lineId: string, quoteId: string) => void;
   onToggleColumn: (quoteId: string) => void;
 }
-
-/** Texto secundario sobre blanco: token con AA verificada (regla dura del track). */
-const SECONDARY_TEXT_CLASS_NAME = 'text-iwana-secondary-700 dark:text-gray-300';
-
-const PRODUCT_CHECKBOX_CLASS_NAME = `h-4 w-4 shrink-0 rounded border-gray-300 accent-iwana-primary ${interactiveFocusClassName}`;
 
 function formatMarkedTotal(markedAmountCents: number, currency: string): string {
   return formatInventoryMoney(formatCentsAsDecimal2(markedAmountCents), currency);
@@ -88,7 +79,7 @@ export function AwardQuoteAccordion({
           children: (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className={cn('text-xs tabular-nums', SECONDARY_TEXT_CLASS_NAME)}>
+                <p className="text-xs tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   Pagadero {formatInventoryMoney(column.payableAmount, column.currency)} ·{' '}
                   {column.currency}
                 </p>
@@ -102,7 +93,7 @@ export function AwardQuoteAccordion({
                   Adjudicar productos libres
                 </Button>
               </div>
-              <ul className="divide-y divide-gray-100 dark:divide-dark-border">
+              <ul className="divide-y divide-line-subtle">
                 {coveredRows.map((row) => {
                   const lineId = row.purchaseRequestLineId;
                   const state = row.cells[column.quoteId]?.state ?? 'sin-cotizar';
@@ -113,10 +104,10 @@ export function AwardQuoteAccordion({
                   const locked = state === 'adjudicado' || state === 'ordenado';
 
                   return (
-                    <li key={lineId} className={portalDataTableCellClassName}>
+                    <li key={lineId} className="py-2">
                       {locked ? (
                         <span className="flex min-h-6 flex-wrap items-center gap-2">
-                          <span className="min-w-0 flex-1 font-medium text-gray-900 dark:text-white">
+                          <span className="min-w-0 flex-1 font-medium text-iwana-primary dark:text-white/90">
                             {productLabel}
                           </span>
                           {state === 'adjudicado' ? (
@@ -126,48 +117,38 @@ export function AwardQuoteAccordion({
                           )}
                         </span>
                       ) : (
-                        <label
-                          className={cn(
-                            'flex min-h-6 cursor-pointer items-start gap-2',
-                            !canEdit && 'cursor-not-allowed',
-                          )}
-                        >
-                          <input
-                            type="checkbox"
-                            className={PRODUCT_CHECKBOX_CLASS_NAME}
-                            aria-label={`Adjudicar ${productLabel} a ${column.supplierLabel}`}
-                            checked={selectedHere}
-                            disabled={!canEdit}
-                            onChange={() => onToggleCell(lineId, column.quoteId)}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block font-medium text-gray-900 dark:text-white">
-                              {productLabel}
-                            </span>
-                            <span
-                              className={cn(
-                                'block text-xs tabular-nums',
-                                SECONDARY_TEXT_CLASS_NAME,
-                              )}
-                            >
-                              {formatInventoryQuantity(row.quantityRequested)} {row.unitOfMeasure}
-                              {quoteLine
-                                ? ` · ${formatInventoryMoney(quoteLine.unitCost, column.currency)} / u.`
-                                : null}
-                            </span>
-                            {selectedElsewhere ? (
-                              <span className={cn('block text-xs', SECONDARY_TEXT_CLASS_NAME)}>
-                                Adjudicado a otra cotización: marcarlo aquí lo mueve.
+                        <Checkbox
+                          className={cn('w-full items-start', !canEdit && 'cursor-not-allowed')}
+                          labelClassName="min-w-0 flex-1"
+                          aria-label={`Adjudicar ${productLabel} a ${column.supplierLabel}`}
+                          checked={selectedHere}
+                          disabled={!canEdit}
+                          onChange={() => onToggleCell(lineId, column.quoteId)}
+                          label={
+                            <>
+                              <span className="block font-medium text-iwana-primary dark:text-white/90">
+                                {productLabel}
                               </span>
-                            ) : null}
-                          </span>
-                        </label>
+                              <span className="block text-xs tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                {formatInventoryQuantity(row.quantityRequested)} {row.unitOfMeasure}
+                                {quoteLine
+                                  ? ` · ${formatInventoryMoney(quoteLine.unitCost, column.currency)} / u.`
+                                  : null}
+                              </span>
+                              {selectedElsewhere ? (
+                                <span className="block text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                  Adjudicado a otra cotización: marcarlo aquí lo mueve.
+                                </span>
+                              ) : null}
+                            </>
+                          }
+                        />
                       )}
                     </li>
                   );
                 })}
               </ul>
-              <p className="text-sm font-medium tabular-nums text-gray-900 dark:text-white">
+              <p className="text-sm font-medium tabular-nums text-iwana-primary dark:text-white/90">
                 {markedRows.length} {markedWord} · {formatMarkedTotal(markedCents, column.currency)}
               </p>
             </div>

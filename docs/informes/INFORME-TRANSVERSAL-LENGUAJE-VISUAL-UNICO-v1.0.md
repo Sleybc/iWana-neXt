@@ -2674,3 +2674,243 @@ El dueño aprobó todo el paquete de B7 y el borrador v2.36. El contrato pasa a 
 - el foco de retorno en los diálogos anidados de Programación (hueco previo).
 
 **Riesgo:** A1 y la bandeja de OT sin margen de filas; una E2E futura que busque una pestaña con `getByText` verá 2 nodos (usar `getByRole`).
+
+### Corrección del rojo de CI y G6.5 de las olas 3 y 4 (2026-12-13)
+
+- **Rojo:** el push de `740653fc` (olas 3 y 4) falló en el CI 49102140806, job «E2E operativo R4.1 (parte 2/2)», en 2 specs live:
+  - `portal-mod05-equipos-suscriptor-live:498/511` (CA-8: disparador a 40 px e ítems del menú a 32 px, con 44 exigidos);
+  - `portal-mod05-ficha-uisp-live:394` (CA-7: «Siguiente cobro» en y=925, con < 900 exigido).
+- **Causa:** la ola 3 quitó `min-h-11`/`min-w-11` locales sin buscar si una spec los medía, y la ficha creció unos 25 px. B5 no corrió las specs live.
+- **Arreglo `5d0ecdc6`**, con el contrato v2.37 (`Button size="icon-lg"` y `DropdownMenuContent size="lg"`, aprobado por el dueño el 2026-12-13):
+  - `icon-lg` en 4 sitios;
+  - `lg` en el menú de Equipos y en 3 menús de la ficha del suscriptor;
+  - `Panel density="compact"` en `SubscriberIdentityCard`.
+- **G6.5:** CI 49106036853 en verde (12/12 jobs, incluidas las partes 1 y 2 de R4.1) y E2E Web Admin Smoke 49106036850 en verde. G6.5 de las olas 3 y 4 queda cerrado.
+- **No verificado:** las alturas en navegador fuera del menú de Equipos. Con datos reales solo consta que «Siguiente cobro» queda por debajo de 900; su posición exacta no se midió.
+
+## Ola 5 — 5a: Inventario y Compras, Comercial y Facturación
+
+Encargo: `docs/prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-v1.0.md`.
+
+### Línea base (B0)
+
+`gate-verifier`, 2026-12-13, 07:13-07:23, `HEAD` `5d0ecdc6`. `git status --short` idéntico antes y después (9 entradas). Cambios ajenos sin commitear, no tocados: `DashboardClient.tsx` y su spec, `shared/portal-ui.tsx`, `attributions.service.spec.ts` y los 2 DTO de `crm/expedientes` en `apps/api`. Propios de la ola, sin commitear: el plan y los 2 prompts de la ola 5.
+
+**Tests** (en serie, `pnpm exec turbo run test --filter=<paquete> --force --concurrency=1 -- --maxWorkers=2`, `Cached: 0` en los tres):
+
+| Paquete         | Suites            | Tests (pasados / fallidos / total) | Skipped | Duración |
+| --------------- | ----------------- | ---------------------------------- | ------- | -------- |
+| `@iwana/ui`     | 78/78             | 960 / 0 / 960                      | 0       | 8,5 s    |
+| `@iwana/portal` | 507/508 (1 falla) | 6215 / 1 / 6217                    | 1       | 336,1 s  |
+| `@iwana/web`    | 48/48             | 470 / 0 / 470                      | 0       | 30,3 s   |
+
+Rojo preexistente (1): `ui-reuse.arch.spec.ts:35`, U5 de `DashboardClient.tsx` 9 frente a 8, el ajeno conocido. Skipped (1, ya existente): `it.skip` en `components/inventory/InventoryClient.spec.tsx:3073` (`act()` de React 19 en jsdom).
+
+**E2E** (`pnpm exec playwright test --config e2e/playwright.portal.config.ts <specs> --workers=1 --retries=0 --reporter=list`, 2,9 min; el config levanta solo el portal, sin API en `:3000`). El `rg -l` literal devuelve 63 de 73 specs; se acotó a las 9 `portal-*` no-live que visitan `dashboard/{inventory,commercial,leads,billing}`, más `portal-session-recovery` (para B11) y `portal-pager-a11y`.
+
+| Tramo                | Spec                                          | Pasados | Fallidos | No corrieron |
+| -------------------- | --------------------------------------------- | ------- | -------- | ------------ |
+| Inventario y Compras | `portal-inventory-scm`                        | 42      | 0        | 0            |
+| Inventario y Compras | `portal-inventory-scm-federated`              | 8       | 0        | 0            |
+| Inventario y Compras | `portal-inventory-purchasing-awards`          | 6       | 0        | 0            |
+| Comercial            | `portal-commercial-catalog-products-services` | 3       | 0        | 0            |
+| Comercial            | `portal-commercial-ui-evidence`               | 2       | 0        | 0            |
+| Comercial            | `portal-commercial-alerts-gate`               | 1       | 0        | 0            |
+| Comercial            | `portal-commercial-plans-pagination`          | 1       | 0        | 0            |
+| Facturación          | `portal-billing-flow`                         | 0       | 1        | 7            |
+| Transversal          | `portal-session-recovery`                     | 2       | 0        | 0            |
+| Transversal          | `portal-pager-a11y`                           | 9       | 0        | 0            |
+| **Total**            | 10 specs                                      | **74**  | **1**    | **7**        |
+
+Rojo de entorno (1): `portal-billing-flow.spec.ts:537`, `ECONNREFUSED 127.0.0.1:3000` al crear un tenant desechable contra la API real; las 7 siguientes del `describe` en serie no corrieron. No es regresión de código: Facturación no tiene evidencia E2E en B0, y B5 debe correrla con API y DB levantadas o declararla. `*-live` de 5a, no corridas: `portal-billing-iva-cortesias-live` y `portal-billing-primer-cobro-completo-live`.
+
+**Gate de reutilización** (suma por prefijo de `ui-reuse.baseline.json`; U3 medido con `scanTree` del motor):
+
+| Tramo                | Archivos | U1                                                                  | U2    | U3 (medido) | U4 `gray` | U4 `palette-state` | U4 otros      | U5 `declared` | U5 `imported` | U5 `portal-ui-import` |
+| -------------------- | -------- | ------------------------------------------------------------------- | ----- | ----------- | --------- | ------------------ | ------------- | ------------- | ------------- | --------------------- |
+| Inventario y Compras | 74       | 77 (button 15, checkbox 10, input 1, table 27, textarea 24)         | 6     | 18          | 561       | 12                 | h-arbitrary 1 | 6             | 161           | 190                   |
+| Comercial            | 17       | 22 (button 7, checkbox 1, input 1, table 8, textarea 5)             | 0     | 34          | 142       | 23                 | h-arbitrary 1 | 2             | 60            | 92                    |
+| Facturación          | 20       | 38 (button 1, checkbox 2, input 19, select 12, table 1, textarea 3) | 0     | 38          | 85        | 8                  | 0             | 0             | 12            | 38                    |
+| **Total**            | **111**  | **137**                                                             | **6** | **90**      | **788**   | **43**             | 2             | **8**         | **233**       | **320**               |
+
+U3 90 es el tope. Las cifras «≈ 279, 338 y 766» del encargo son del portal entero.
+
+**Evento del portal.** Emiten en 5a: `InventorySideDrawerShell:58` (usado por `InventoryCatalogDrawer` e `InventoryCategoryDrawer`), `InventoryCreateProductDialog:302`, `StockItemDetailDrawer:113` y `SupplierFormDrawer:332`. Fuera de 5a: `PortalSidePeek` en `portal-ui.tsx:1618` (ajeno) y `SessionRecoveryModal:269-280` (5b). Escuchan: `layout-client.tsx:230` y `use-portal-modal-drawer-broadcast.ts:52`. Comercial, Facturación, Usuarios, privacidad y acceso usan `PortalSidePeek`, así que el retiro del listener y de los helpers queda para la ola 6.
+
+- **No verificado:** lint, typecheck, cobertura, `pnpm ui:baseline --report`, las `*-live`, la E2E de Facturación (sin API), si `portal-billing-flow` ya fallaba con API, y si el skipped de `InventoryClient.spec.tsx` es el mismo de la ola 4.
+
+### B1 — Spec de los diferidos (`prod-ux`)
+
+[Spec](../specs/2026-12-13-lenguaje-visual-diferidos-red-tareas.md) v1.0, propuesta y pendiente de aprobación del dueño. Cubre 5 flujos con 82 CA:
+
+- routers en `Dialog md`;
+- «Nueva red IPv4» como página;
+- «Regularizar» con página y `ConfirmDialog` con motivo;
+- detalle de router en peek `lg` de solo lectura;
+- tareas con `operations/tasks/new` como página canónica y una página «Nueva visita» en lugar de `CreateTaskSchedulingDialog`.
+
+Quedan 14 decisiones abiertas y 6 filas `[BLOQUEO-DS]` (heredadas o evitables) para la tabla de B7. La spec depende de piezas que el contrato define y `@iwana/ui` aún no tiene: `ConfirmDialog` con motivo, peek `sm|md|lg`, guardia de salida de página, `NetworkAddressCell`, `ProvisioningStatusBadge` y `FormPage` en el portal.
+
+**Decisión del dueño (2026-12-13):**
+
+- Alcance: «Flujos 1, 3 y 4». Decisiones abiertas: «Aceptar recomendaciones», las 14.
+- El flujo 3 necesita `FormPage` y la guardia de salida para cumplir CA-RG-02, CA-RG-03 y CA-RG-14 (spec §8 bis). El dueño eligió la opción C: «Pasarlo a la ola 6». Así, B12 cubre solo los flujos 1 y 4.
+- B12 construye solo `ConfirmDialog` con motivo (campo, mínimo y contador) y `OperationalSidePeek size="lg"`, cada uno con su spec y su nota en `core-components`. Los CA del flujo 4 que citan `NetworkAddressCell` o `ProvisioningStatusBadge` quedan «parcial, se completa en la ola 6»: mantienen el badge y la dirección de hoy, sin clase local que los imite, y no cuentan como cumplidos. Ninguna E2E da por hecho el botón «Copiar».
+- Los flujos 2, 3 y 5 se difieren a la ola 6, junto con la guardia de salida, `FormPage`, `NetworkAddressCell` y `ProvisioningStatusBadge` (plan, «Olas»).
+- ~~Deuda para la ola 6 o backend: el orquestador de visitas puede duplicar la tarea al reenviar tras un fallo intermedio.~~ **Resuelta** en `5344337a`, fuera de la ola, por decisión del dueño «Llave + reanudar»: `POST /tasks` acepta `Idempotency-Key` (migración tenant 239) y el portal reanuda desde el paso que falló con la misma llave; la OT solo se ofrece en `FIELD_SERVICE`. Pruebas: `scheduling-task-orchestration.spec.ts` y `tasks.create-idempotency.postgres.integration.spec.ts`. Deuda que queda: una recarga de página pierde la llave y el reenvío cuenta como nuevo, y si se pierde la respuesta de `POST /wfm/events` puede quedar un evento huérfano (WFM no tiene llave).
+
+### B2 — Inventario y Compras (`fe-platform`)
+
+Se hizo en cuatro despachos: Inventario, Compras, remate de Inventario y un arreglo corto. Antes de migrar se clasificaron los 74 archivos: 43 de Inventario y 31 de Compras.
+
+- **Capas:**
+  - pasan a `OperationalSidePeek`: `InventoryCatalogDrawer`, `InventoryCreateProductDialog`, `StockItemDetailDrawer`, `SupplierFormDrawer` (`wide`) y `PurchaseRequestWorkbenchDrawer` (`wide`);
+  - pasan a `Dialog`: `InventoryCategoryDrawer`, los de ajuste, traslado y ubicación, `SerializedAssetDetailDrawer`, `StockIssueDetailDrawer` y `PurchaseOrderDrawer` (`lg`);
+  - pasan a `ConfirmDialog`: borrar producto y descartar líneas;
+  - se elimina `InventorySideDrawerShell`.
+- **Evento del portal:** ningún archivo de producción de `components/inventory/` lo emite.
+- **Listados:** usan `Table*`, `DataList` bajo `md` (13 de Inventario y los de Compras), `TablePager`, `ListToolbar`/`FilterChip` y `MetricCard`. El tablero no pasa a `ModuleDashboard` (va a B7). `FormField` tiene 0 casos con motivo: todos los controles traen su etiqueta del DS.
+- **Iconos:** los de contraste 1,21:1 pasan al par «Atenuado».
+- **`StockKardexPanel` (ADR-065):** en verde. El rojo que vio otra sesión era un estado a medio migrar.
+- **`exhaustive-deps`:** los 4 avisos ya estaban en `HEAD` (comparados con `git show`).
+- **Atajo:** la base se bajó con el motor (`planBaselineUpdate`) desde un script fuera del repo, porque `pnpm ui:baseline` se niega a correr por el rojo ajeno de `DashboardClient`. B5 lo verificó.
+- **`ListToolbar` (`@iwana/ui`), dos arreglos sin cambio de API:**
+  - primero perdía lo tecleado si se desmontaba antes de 200 ms;
+  - después, el vaciado al desmontar secuestraba la navegación: un `replace` tardío revertía el `push`. Se probó con 6 specs que fallaban antes del arreglo.
+  - Variante final: confirma en `onBlur` y no vacía al desmontar. Va al borrador v2.38 como aclaración de §3.15.
+  - Era también la causa del «eco de URL» de url-sync en Comercial; su espera vuelve a 100 ms.
+  - Hay 2 E2E con Next real (cambio de pestaña y enlace del menú) en verde.
+- **`AwardMatrixTable`:** el radio de celda vuelve a `interactiveFocusClassName`, como en `HEAD`, con entrada `U5:classname-imported` 1 aceptada (el archivo baja frente a `HEAD`).
+
+### B3 — Comercial (`fe-platform`)
+
+- **Capas:** los 8 `PortalSidePeek` pasan a `OperationalSidePeek` con `busy` y foco de retorno. Eliminar y desactivar pasan a `ConfirmDialog` (`alertdialog`). La insignia es `CatalogStatusBadge` (va a B7).
+- **Rutas:** `app/dashboard/commercial` y `leads` no tenían hallazgos.
+- **Bug heredado:** había 4 `aria-label="..."` sueltos como texto JSX en `TaxApplicationRulesManager`; los retornos los llevaron al `Select`.
+- **No hecho, por ser comportamiento:** lo nuevo de §3.40 (tablero, «Desactivar» reversible, historial de precios, aviso de contratos y vigencia derivada). Va a B7.
+
+### B4 — Facturación (`fe-platform`)
+
+- **Archivos:** 20 tocados.
+- **Capas:** 0 `PortalSidePeek`. Los peeks de contrato, factura y pago pasan a `OperationalSidePeek`. Los diálogos pasan a `Dialog` con `size`, y las confirmaciones anidadas quedan como hermanas del panel.
+- **Valores fiscales:** sin cambios. `billing-copy`, `billing-withholdings`, `ledger-period`, `billing-document-pdf` y `use-subscriber-statement` no tienen diff. Se compararon los literales con `HEAD`: el único cambio de texto es el rótulo «Estado de pago», que pasa a chips, y un `hint` que pasa a `helperText` con el mismo texto.
+- **Pruebas:** 283 tests en billing y 1124 en sus importadores.
+
+### B5 — Gate y E2E (`sr-qa`)
+
+Nota completa en las notas de la sesión, `ola5-b5.md` y `ola5-b5-retornos.md`. Gate del tramo, de B0 a después de los retornos:
+
+| Regla                 | Inventario y Compras | Comercial | Facturación | Total    |
+| --------------------- | -------------------- | --------- | ----------- | -------- |
+| U1                    | 77 → 0               | 22 → 0    | 38 → 0      | 137 → 0  |
+| U2                    | 6 → 2                | 0         | 0           | 6 → 2    |
+| U3 medido             | 18 → 4               | 34 → 0    | 38 → 0      | 90 → 4   |
+| U4 `gray`             | 561 → 1              | 142 → 0   | 85 → 0      | 788 → 1  |
+| U4 `palette-state`    | 12 → 0               | 23 → 0    | 8 → 0       | 43 → 0   |
+| U5 (todas las reglas) | 357 → 8              | 154 → 4   | 50 → 0      | 561 → 12 |
+
+- **Restos:**
+  - U2 en `PurchaseProductSearch` ×2 (combobox);
+  - U3 en 4 `TableCell font-mono`;
+  - U5: `PortalModuleSubnav`, `restrictedShellClassName`, `PortalActionToolbar` y `StockIssueComposer`, todos en `[BLOQUEO-DS]`; más `interactiveFocusClassName` del DS en `AwardMatrixTable` y Comercial.
+- **Base:** solo baja. Ninguna entrada sube ni se agrega salvo la de `AwardMatrixTable` (aceptada), nada cambia fuera de los tramos y la base coincide con lo medido.
+- **Barrido E2E de controles migrados:** 10 specs reescritas, cada una con su motivo:
+  - `chooseSelectOption` («Select del DS no es nativo, v2.37 §3.2»);
+  - `.filter({visible:true})` por `DataList`;
+  - `exact:true`;
+  - el nombre de `TablePager`.
+
+  Ninguna aserción cambió.
+
+- **Regresión encontrada y corregida:** axe `aria-allowed-role` en `<aside role="dialog">` de `OperationalSidePeek` (CA-311 de `purchasing-awards:1230`). Es un bug del primitive: pasa a `div role="dialog"`, sin cambio de API.
+- **Corrida final:** 43 specs, `--workers=1 --retries=0`, contra un build standalone único con `.env`. Resultado: 387 pasan, 1 rojo de entorno, 9 skipped («API real» de búsqueda global) y 7 no corridos.
+  - El rojo de entorno es `portal-billing-flow`, sin API: el dueño eligió «Confirmar en CI» y no se ejecutó `db:apply-least-privilege`.
+  - Las specs del peek de las olas 3 y 4 dan 130/130.
+- **Inercia del shell a 1280 px:** helper `expectShellLayerCycle`. Pasan 6 capas: ítem de stock, catálogo, workbench de Compras, `PlanCatalogFormPeek`, «Registrar pago» y factura.
+- **R3 de `DataList`:** 28 de 28 listados a 1280 y 390 px (spec `portal-datalist-r3-ola5`).
+- **PNG:** ninguna spec de los tramos usa `toHaveScreenshot`.
+- **Se confirman en el CI del tren 5a:** `portal-billing-flow` completa, las 3 `*-live` reescritas (`billing-primer-cobro-completo`, `billing-iva-cortesias` y `mod05-facturacion-ficha`) y las demás `*-live`.
+
+### B6 — Revisión de pruebas (`test-change-reviewer`) y retornos
+
+Sin bajas ocultas, sin `skip` ni `only` nuevos y ningún CA tocado. Los 38 `filter({visible:true})` van con `toBeVisible` o `toHaveCount(1)`. Retornos: 0 altos, 6 medios y 7 bajos. Todos están hechos:
+
+- **M1:** `useMarkTouched` en 4 controles que cambiaban valor sin marcar: pagar el saldo completo, retenciones, «Usar tecnología» y «Agregar línea».
+- **M2:** specs del velo en 11 capas.
+- **M3:** `returnFocusFallbackRef` en 9 capas y 3 specs de capa anidada.
+- **M4:** la inercia por E2E (ver B5).
+- **M5:** R3 en 28 listados.
+- **M6:** se quitó el realce de celda local en 2 tablas; las cajas pasan a `Card soft`/`outline` y el DV a `Input readOnly`.
+- **Bajos:** las 7 negativas vuelven a `screen`, se retiró una espera que sobraba con `onBlur`, se restituyeron 2 aserciones y se corrigieron 2 casos de WCAG 2.5.3 previos.
+
+**Criterio `closeLabel` (D3, orquestador):** se usa solo cuando el nombre visible de una acción empieza por «Cerrar». Si el título repite la acción del pie («Cerrar Registrar pago» frente a «Registrar pago»), basta `exact:true` en las E2E (v2.35 E1).
+
+**44 px (D2, dueño: «Restaurar con el DS»):**
+
+- CA-UX-FAC-15 y CA-5 de Compras no cambian.
+- Los controles que medían 44 en `HEAD` son todos botones de texto, y v2.37 no tiene variante de 44 px con puntero fino. Entran en el borrador v2.38 de B7 y se aplican antes de B8 si el dueño lo aprueba. 5a no cierra con esos CA rotos.
+
+**Atajos y excepciones:**
+
+- el anillo del `<summary>` del workbench pasa a `interactiveFocusClassName` en el retorno de B7;
+- los 4 `<details>` quedan como en `HEAD`, re-tokenizados, en `[BLOQUEO-DS]` (divulgación);
+- `PurchaseCreateParts.tsx` lleva `// atajo` y va a B7.
+
+### B7 — Veredicto visual (`ds-owner`) y v2.38
+
+Detalle completo en las notas de la sesión (`ola5-b7.md`). Capturas: 32 PNG en `evidencias/transversal-lenguaje-visual-ola5-b7/`, con 8 vistas (catálogo de inventario con su panel, orden de compra con adjudicación, catálogo comercial y estado de cuenta), en claro y oscuro, a 1280 y 390 px.
+
+- **Resultado:** 0 P0, 3 P1, 7 P2 y 5 P3. Sin `[BLOQUEO]`.
+- **Contraste medido:** el par real `neutral-800 dark:neutral-300` da 10,42:1 sobre `Card outline` y 9,40:1 sobre `soft`. De 1.974 textos medidos, fallan 2:
+  - P1-1 (fuera del tramo);
+  - P2-6, que quedó corregido con d.1.
+- **P1:**
+  - P1-1: «Sección: Catálogo» del subnav queda a 1,09:1 en oscuro bajo `lg`, en `portal-ui.tsx:2698`, que es ajeno y estaba así en `HEAD`. Pasa a la ola 6 con la clase exacta (plan).
+  - P1-2: «Cancelar» salía deshabilitado en «Nuevo plan», por el defecto `null === null` que ya estaba en `HEAD`. Corregido.
+  - P1-3: botones de texto de 40 px frente a los 44 de CA-UX-FAC-15 y CA-5. Corregido con v2.38 (a).
+- **Contrato v2.38, aprobado por el dueño/CTO el 2026-12-13.** Todo es aditivo o aclaratorio:
+  - (a) `Button size="lg"` de 44 px con cualquier puntero. Reutiliza el nombre retirado en la ola 0, que medía 48.
+  - (b) §3.15: `ListToolbar` confirma a los 200 ms o al perder el foco, y descarta al desmontar.
+  - (c) §3.16: `OperationalSidePeek` es un `div role="dialog"`.
+  - d.1: enlace en fila seleccionada con `secondary-800`/`400`, medido en 6,29:1 y 9,16:1. Se extiende a `DataListItem` seleccionado por decisión del dueño.
+  - d.2: `TableCell mono`. d.3: `Badge mono`. d.4: `statusFilter.multiple` (errata: la prop es `onValueChange`). d.5: `FormField labelAdornment`.
+  - d.6: §4.3 admite `overflow-hidden` en una `Card` que contiene solo una tabla.
+  - d.7: §3.40 tiene dos estados más una insignia.
+- **Retorno de B7 (`fe-platform`):**
+  - v2.38 en `@iwana/ui`, con una spec por variante;
+  - `size="lg"` en los botones de la lista de Facturación y Compras;
+  - d.1 a d.5 en los tramos (d.4 solo en planes; «Sin concepto fiscal» como segundo eje va a la ola 6);
+  - P1-2;
+  - P2-9: «Producto sin identificar» en lugar de un id crudo, que ya estaba en `HEAD`;
+  - P3-11: «órdenes»;
+  - el `<summary>` del Workbench pasa al helper del DS.
+- **Cambio visible que justifica el contrato:** el SKU y el código de categoría pasan de `text-xs` a `text-sm`, porque §3.12 fija `tbody td … text-sm` y el `text-xs` era la desviación local. Con eso U3 del tramo queda en 0.
+- **E2E tras el retorno:** 43 specs, 401 en verde, 1 rojo de entorno (`portal-billing-flow`), 9 omitidas y 7 sin correr. 14 controles `lg` miden 44 px con puntero fino y táctil (`boundingBox` con `matchMedia`). d.1 queda con pruebas permanentes.
+- **Decisiones del dueño:**
+  - pasan a la ola 6: el tablero de Inventario, el comportamiento de §3.40, el detalle de la orden como página y las ventanas largas, `PurchaseCreateParts` a primitive, la cabecera del peek, P2-5 y P2-8;
+  - los importes de Facturación no se tocan (D-BIL-8).
+- **Procesos que un agente intentó detener:** al limpiar el entorno tras las E2E de B7, `sr-qa` lanzó un `pkill` por nombre. Dos `next-server` sobrevivieron: los PID 4167144 y 4167354, del usuario 1001, que llevaban más de dos días corriendo y no eran de esta ola. No se tocaron. Desde B8 rige la regla del orquestador: ningún agente detiene procesos que no inició, y ante un puerto ocupado lo informa y usa otro o espera. Los puertos 3000 a 3002 quedaron libres.
+
+### B8 — Gates (`gate-verifier`)
+
+Sin caché, en serie, sobre `HEAD` `73ceef43`:
+
+| Paquete | Suites B0 → B8    | Tests B0 → B8          | Omitidas |
+| ------- | ----------------- | ---------------------- | -------- |
+| ui      | 78 → 80           | 960 → 979              | 0 → 0    |
+| portal  | 507/508 → 507/508 | 6.217 → 6.284 (1 roja) | 1 → 1    |
+| web     | 48 → 48           | 470 → 470              | 0 → 0    |
+
+- **Carraca:** ningún conteo baja y las omitidas no suben. La única roja es el U5 ajeno de `DashboardClient.tsx` (9 frente a 8) en `ui-reuse.arch.spec.ts`.
+- **Lint y typecheck:** 0 errores. Los avisos son los de B0: 42 en el portal y 7 en web. La arquitectura de `packages/ui` pasa 97/97.
+- **Auditorías:**
+  - `audit:doc-locations`: sin hallazgos.
+  - `audit:adr-citations`: 0 bloqueantes y 165 avisos, igual que antes.
+  - Los tres `sync:*:check`: en ok.
+- **PII, boundaries, OpenAPI y migraciones:** el diff no toca `apps/api`, `apps/worker` ni `packages/database`. Los dos `console.log` nuevos de la E2E solo imprimen razones de contraste.
+- **Prettier:**
+  - Los 6 documentos autorizados pasan.
+  - 5 archivos de código que 5a había dejado sin formato se formatearon. El cambio es solo de espacios, comprobado contra la copia previa.
+  - `core-components/SKILL.md` queda pendiente de autorización. Ya estaba sin formato en `HEAD`, y 5a suma 4 filas de tabla sin alinear.
+- **Procesos:** el agente no intentó detener ninguno.
+- **Rutas:** el commit 1 lleva 207 rutas de código y documentos. Incluye `ExecutionOrderDrawer.spec.tsx`, consecuencia del peek como `div role="dialog"`. El commit 2 lleva las 32 PNG.

@@ -52,3 +52,57 @@ describe('Button size="icon-lg" (v2.37)', () => {
     );
   });
 });
+
+describe('Button size="lg" (v2.38, §2.5 y §3.1)', () => {
+  it('mide 44 px con cualquier puntero (h-11 px-4) y no cambia md', () => {
+    for (const variant of [
+      'primary',
+      'secondary',
+      'ghost',
+      'destructive',
+      'softDestructive',
+      'lime',
+    ] as const) {
+      const html = renderToStaticMarkup(
+        <Button variant={variant} size="lg">
+          Guardar
+        </Button>,
+      );
+      expect(html).toContain('h-11 px-4');
+      expect(html).not.toMatch(/\bh-(8|10)\b/);
+    }
+    expect(renderToStaticMarkup(<Button>Guardar</Button>)).toContain(
+      'h-10 px-4 pointer-coarse:h-11',
+    );
+  });
+
+  it('no se aplica a bare', () => {
+    const html = renderToStaticMarkup(
+      <Button variant="bare" size="lg">
+        Fila
+      </Button>,
+    );
+    expect(html).not.toMatch(/(?<![:-])h-11/);
+  });
+});
+
+describe('Button variant="link" dentro de una fila seleccionada (v2.38, d.1)', () => {
+  const html = renderToStaticMarkup(<Button variant="link">Abrir</Button>);
+
+  it('usa secondary-800 en claro y conserva secondary-400 en oscuro, ambos por el grupo de la fila', () => {
+    expect(html).toContain('group-aria-selected/row:text-iwana-secondary-800');
+    expect(html).toContain('dark:group-aria-selected/row:text-iwana-secondary-400');
+    expect(html).toContain('text-iwana-secondary-700');
+  });
+
+  it('responde también a data-selected de la tarjeta de DataList, con el mismo par claro/oscuro', () => {
+    expect(html).toContain('group-data-[selected=true]/row:text-iwana-secondary-800');
+    expect(html).toContain('dark:group-data-[selected=true]/row:text-iwana-secondary-400');
+  });
+
+  it('el resto de variantes no cambia de color en la fila seleccionada', () => {
+    expect(renderToStaticMarkup(<Button variant="ghost">Ok</Button>)).not.toContain(
+      'group-aria-selected',
+    );
+  });
+});

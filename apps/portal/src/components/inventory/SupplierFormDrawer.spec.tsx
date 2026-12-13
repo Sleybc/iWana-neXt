@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { PartyStatus, SupplierProfileStatus } from '@iwana/shared';
 import type { SupplierProfileRecord } from '@/lib/api-client';
 import { SESSION_RECOVERY_OPEN_EVENT } from '@/components/auth/SessionRecoveryModal';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { SupplierFormDrawer } from './SupplierFormDrawer';
 
 const SESSION_ERROR_MESSAGE = 'Tu sesión expiró. Inicia sesión de nuevo para continuar.';
@@ -126,7 +127,7 @@ describe('SupplierFormDrawer — NIT y dígito de verificación', () => {
     const nitInput = screen.getByLabelText('Número de NIT');
     fireEvent.change(nitInput, { target: { value: '123.456.789.012.345-2' } });
     expect(nitInput).toHaveValue('123456789012345');
-    expect(screen.getByLabelText('Dígito de verificación calculado')).toHaveTextContent('2');
+    expect(screen.getByLabelText('DV')).toHaveValue('2');
     fireEvent.change(screen.getByLabelText('Nombre'), {
       target: { value: 'Proveedor Sintético' },
     });
@@ -157,5 +158,22 @@ describe('SupplierFormDrawer — NIT y dígito de verificación', () => {
     ).toBeInTheDocument();
     expect(onCreate).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeInTheDocument();
+  });
+});
+
+describe('SupplierFormDrawer — guarda del velo (§3.16, req. 5)', () => {
+  it('sin cambios el velo cierra el panel', async () => {
+    const { onClose } = renderDrawer();
+    await screen.findByRole('dialog', { name: 'Editar proveedor' });
+    pressVeil();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('con un campo tocado el velo no cierra el panel', async () => {
+    const { onClose } = renderDrawer();
+    await screen.findByRole('dialog', { name: 'Editar proveedor' });
+    fireEvent.change(screen.getByLabelText('Notas'), { target: { value: 'Entrega los viernes' } });
+    pressVeil();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

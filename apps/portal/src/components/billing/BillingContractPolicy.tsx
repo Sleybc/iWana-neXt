@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useState, type FormEvent } from 'react';
+import { useCallback, useId, useState, type FormEvent, type RefObject } from 'react';
 import {
   BillingContractPolicyUpdateSchema,
   type BillingContractPolicyResponse,
@@ -8,15 +8,9 @@ import {
   type BillingPeriodTiming,
   type BillingPolicy,
 } from '@iwana/shared';
-import { Button } from '@iwana/ui';
-import { PortalAlert, PortalSidePeek } from '@/components/shared/portal-ui';
+import { Button, Input, OperationalSidePeek, Select } from '@iwana/ui';
 import { billingApi } from '@/lib/api-client';
-import {
-  BillingLoadState,
-  billingInputClass,
-  useBillingLoad,
-  useBillingMutation,
-} from './billing-ui';
+import { BillingNotice, BillingLoadState, useBillingLoad, useBillingMutation } from './billing-ui';
 
 type Policy = BillingContractPolicyResponse['data'];
 
@@ -38,11 +32,14 @@ export function BillingContractPolicy({
   contractId,
   contractLabel,
   canManage,
+  returnFocusFallbackRef,
   onClose,
 }: {
   contractId: string;
   contractLabel: string;
   canManage: boolean;
+  /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
 }) {
   const load = useCallback(() => billingApi.contractPolicy(contractId), [contractId]);
@@ -51,44 +48,70 @@ export function BillingContractPolicy({
   const company = useBillingLoad(loadCompany);
   const mutation = useBillingMutation();
   const [saved, setSaved] = useState(false);
+  const formId = useId();
   return (
-    <PortalSidePeek
+    <OperationalSidePeek
       open
-      onClose={() => {
-        if (!mutation.busy) onClose();
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
+      busy={mutation.busy}
+      {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
       title="Política de facturación"
       description={contractLabel}
+      footer={
+        data && canManage ? (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              size="lg"
+              type="submit"
+              form={formId}
+              disabled={mutation.busy}
+              loading={mutation.busy}
+            >
+              Guardar cambios
+            </Button>
+          </div>
+        ) : undefined
+      }
     >
-      <BillingLoadState loading={loading} error={error} onRetry={reload} />
-      {saved ? <PortalAlert variant="success" title="Política guardada" /> : null}
-      {company.error ? (
-        <PortalAlert variant="warning" title="No fue posible consultar los valores de la empresa" />
-      ) : null}
-      {data ? (
-        <PolicyForm
-          key={data.updatedAt ?? contractId}
-          policy={data}
-          company={company.data}
-          canManage={canManage}
-          mutation={mutation}
-          onSaved={() => {
-            setSaved(true);
-            reload();
-          }}
-        />
-      ) : null}
-    </PortalSidePeek>
+      <div className="space-y-4">
+        <BillingLoadState loading={loading} error={error} onRetry={reload} />
+        {saved ? <BillingNotice variant="success" title="Política guardada" /> : null}
+        {company.error ? (
+          <BillingNotice
+            variant="warning"
+            title="No fue posible consultar los valores de la empresa"
+          />
+        ) : null}
+        {data ? (
+          <PolicyForm
+            formId={formId}
+            key={data.updatedAt ?? contractId}
+            policy={data}
+            company={company.data}
+            canManage={canManage}
+            mutation={mutation}
+            onSaved={() => {
+              setSaved(true);
+              reload();
+            }}
+          />
+        ) : null}
+      </div>
+    </OperationalSidePeek>
   );
 }
 
 function PolicyForm({
+  formId,
   policy,
   company,
   canManage,
   mutation,
   onSaved,
 }: {
+  formId: string;
   policy: Policy;
   company: BillingPolicy | null;
   canManage: boolean;
@@ -104,7 +127,6 @@ function PolicyForm({
     firstPeriodMode: policy.firstPeriodMode ?? '',
     billingStartDate: policy.billingStartDate ?? '',
   });
-  const helpId = useId();
   const set = (key: keyof typeof draft, value: string) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
 
@@ -133,23 +155,20 @@ function PolicyForm({
   }
 
   return (
-    <form className="space-y-4" onSubmit={submit}>
+    <form id={formId} className="space-y-4" onSubmit={submit}>
       <p className="text-sm">Los valores sin completar heredan la política de la empresa.</p>
       <fieldset disabled={mutation.busy || !canManage} className="space-y-3">
-        <label className="block space-y-1 text-sm">
-          Momento del cobro
-          <select
-            className={billingInputClass}
-            value={draft.periodTiming}
-            onChange={(event) => set('periodTiming', event.target.value)}
-          >
-            <option value="">
-              {inheritOption(company ? TIMING_LABELS[company.periodTiming] : undefined)}
-            </option>
-            <option value="ANTICIPADO">{TIMING_LABELS.ANTICIPADO}</option>
-            <option value="VENCIDO">{TIMING_LABELS.VENCIDO}</option>
-          </select>
-        </label>
+        <Select
+          label="Momento del cobro"
+          value={draft.periodTiming}
+          onChange={(event) => set('periodTiming', event.target.value)}
+        >
+          <option value="">
+            {inheritOption(company ? TIMING_LABELS[company.periodTiming] : undefined)}
+          </option>
+          <option value="ANTICIPADO">{TIMING_LABELS.ANTICIPADO}</option>
+          <option value="VENCIDO">{TIMING_LABELS.VENCIDO}</option>
+        </Select>
         {(
           [
             ['generationLeadDays', 'Días de anticipación para generar', 15],
@@ -157,79 +176,55 @@ function PolicyForm({
             ['graceDays', 'Días de gracia tras vencimiento', 30],
           ] as const
         ).map(([key, label, max]) => (
-          <div key={key} className="space-y-1 text-sm">
-            <label className="block space-y-1">
-              {label}
-              <input
-                type="number"
-                min={0}
-                max={max}
-                placeholder="Heredar"
-                aria-describedby={`${helpId}-${key}`}
-                className={billingInputClass}
-                value={draft[key]}
-                onChange={(event) => set(key, event.target.value)}
-              />
-            </label>
-            <p id={`${helpId}-${key}`} className="text-xs text-gray-600 dark:text-gray-300">
-              {company
+          <Input
+            key={key}
+            type="number"
+            label={label}
+            min={0}
+            max={max}
+            placeholder="Heredar"
+            helperText={
+              company
                 ? `Vacío: se usa el valor de la empresa (${company[key]} ${company[key] === 1 ? 'día' : 'días'}).`
-                : 'Vacío: se usa el valor de la empresa.'}
-            </p>
-          </div>
+                : 'Vacío: se usa el valor de la empresa.'
+            }
+            value={draft[key]}
+            onChange={(event) => set(key, event.target.value)}
+          />
         ))}
-        <label className="block space-y-1 text-sm">
-          Corte programado
-          <select
-            className={billingInputClass}
-            value={draft.cutoffEnabled}
-            onChange={(event) => set('cutoffEnabled', event.target.value)}
-          >
-            <option value="">
-              {inheritOption(
-                company ? (company.cutoffEnabled ? 'Habilitado' : 'Deshabilitado') : undefined,
-              )}
-            </option>
-            <option value="true">Habilitado</option>
-            <option value="false">Deshabilitado</option>
-          </select>
-        </label>
-        <label className="block space-y-1 text-sm">
-          Primer periodo incompleto
-          <select
-            className={billingInputClass}
-            value={draft.firstPeriodMode}
-            onChange={(event) => set('firstPeriodMode', event.target.value)}
-          >
-            <option value="">
-              {inheritOption(company ? FIRST_PERIOD_LABELS[company.firstPeriodMode] : undefined)}
-            </option>
-            <option value="SEPARADO">{FIRST_PERIOD_LABELS.SEPARADO}</option>
-            <option value="JUNTO_AL_SIGUIENTE">{FIRST_PERIOD_LABELS.JUNTO_AL_SIGUIENTE}</option>
-          </select>
-        </label>
-        <div className="space-y-1 text-sm">
-          <label className="block space-y-1">
-            Fecha de inicio de cobro
-            <input
-              type="date"
-              aria-describedby={`${helpId}-billingStartDate`}
-              className={billingInputClass}
-              value={draft.billingStartDate}
-              onChange={(event) => set('billingStartDate', event.target.value)}
-            />
-          </label>
-          <p id={`${helpId}-billingStartDate`} className="text-xs text-gray-600 dark:text-gray-300">
-            Vacía: el cobro empieza en la fecha de activación del servicio.
-          </p>
-        </div>
+        <Select
+          label="Corte programado"
+          value={draft.cutoffEnabled}
+          onChange={(event) => set('cutoffEnabled', event.target.value)}
+        >
+          <option value="">
+            {inheritOption(
+              company ? (company.cutoffEnabled ? 'Habilitado' : 'Deshabilitado') : undefined,
+            )}
+          </option>
+          <option value="true">Habilitado</option>
+          <option value="false">Deshabilitado</option>
+        </Select>
+        <Select
+          label="Primer periodo incompleto"
+          value={draft.firstPeriodMode}
+          onChange={(event) => set('firstPeriodMode', event.target.value)}
+        >
+          <option value="">
+            {inheritOption(company ? FIRST_PERIOD_LABELS[company.firstPeriodMode] : undefined)}
+          </option>
+          <option value="SEPARADO">{FIRST_PERIOD_LABELS.SEPARADO}</option>
+          <option value="JUNTO_AL_SIGUIENTE">{FIRST_PERIOD_LABELS.JUNTO_AL_SIGUIENTE}</option>
+        </Select>
+        <Input
+          type="date"
+          label="Fecha de inicio de cobro"
+          helperText="Vacía: el cobro empieza en la fecha de activación del servicio."
+          value={draft.billingStartDate}
+          onChange={(event) => set('billingStartDate', event.target.value)}
+        />
       </fieldset>
-      {mutation.error ? <PortalAlert variant="error" title={mutation.error} /> : null}
-      {canManage ? (
-        <Button className="min-h-11" type="submit" disabled={mutation.busy} loading={mutation.busy}>
-          Guardar cambios
-        </Button>
-      ) : null}
+      {mutation.error ? <BillingNotice variant="error" title={mutation.error} /> : null}
     </form>
   );
 }

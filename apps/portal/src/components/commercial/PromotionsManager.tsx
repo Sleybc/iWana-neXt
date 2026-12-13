@@ -1,17 +1,29 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CheckCircle2, CircleAlert, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  cn,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Money,
+  OperationalSidePeek,
+  Panel,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
 } from '@iwana/ui';
 import { CatalogItemType, DiscountType, PromotionScope } from '@iwana/shared';
 import {
@@ -38,27 +50,9 @@ import {
   applyCommercialOfferStatusToSearchParams,
   parseCommercialOfferStatusFromSearchParams,
 } from '@/components/commercial/commercial-tab-params';
-import {
-  getPortalActiveBadgeVariant,
-  portalActiveCountBadgeVariant,
-} from '@/lib/portal-status-badge-rules';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  PortalResultsStrip,
-  PortalSuccessAlert,
-  PortalTablePagination,
-  portalDataTableCellClassName,
-  portalDataTableBodyClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
+import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import { useCommercialFocusConsume } from '@/components/commercial/useCommercialFocusConsume';
 
 interface PromotionsManagerProps {
@@ -69,15 +63,9 @@ interface PromotionsManagerProps {
 
 const PROMOTION_FORM_ID = 'promotion-form';
 
-function formatCurrency(value: string): string {
-  return new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0,
-  }).format(Number(value));
-}
+const PROMOTION_RESOURCE = { singular: 'promoción', plural: 'promociones' } as const;
 
-function formatDiscount(type: DiscountType, value: string): string {
+function renderDiscount(type: DiscountType, value: string) {
   if (type === DiscountType.PERCENTAGE) {
     return `${Number(value)}%`;
   }
@@ -86,7 +74,7 @@ function formatDiscount(type: DiscountType, value: string): string {
     return `${Number(value)} mes(es)`;
   }
 
-  return formatCurrency(value);
+  return <Money value={Number(value)} />;
 }
 
 function formatScope(scope: PromotionScope): string {
@@ -145,6 +133,7 @@ export function PromotionsManager({
   const [isPeekOpen, setIsPeekOpen] = useState(false);
   const [editingPromotion, setEditingPromotion] = useState<CommercialPromotion | null>(null);
   const [deletingPromotionId, setDeletingPromotionId] = useState<string | null>(null);
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<{
     id: string;
     name: string;
@@ -347,31 +336,72 @@ export function PromotionsManager({
 
   const hasMore = meta?.nextCursor != null;
   const totalPromotions = meta?.total ?? promotions.length;
-  const resourceWord = totalPromotions === 1 ? 'promoción' : 'promociones';
-  const resultsLabel = hasMore
-    ? `${visiblePromotions.length} de ${totalPromotions} ${resourceWord}`
-    : `${totalPromotions} ${resourceWord}`;
 
   const showLoadErrorOnly = Boolean(loadError) && promotions.length === 0 && !isLoading;
 
   // El control del filtro vive fuera de la lista: un error no debe esconderlo.
   const expiringFilterBanner =
     offerStatusFilter === 'expiring' ? (
-      <PortalAlert
+      <Alert
         variant="info"
-        title="Filtro activo"
-        description="Mostrando promociones que vencen pronto o están cerca del límite de usos."
         action={
           <Button type="button" variant="ghost" size="sm" onClick={clearExpiringFilter}>
             Quitar filtro
           </Button>
         }
-      />
+      >
+        <AlertTitle>Filtro activo</AlertTitle>
+        <AlertDescription>
+          Mostrando promociones que vencen pronto o están cerca del límite de usos.
+        </AlertDescription>
+      </Alert>
     ) : null;
 
+  const successAlert = successMessage ? (
+    <Alert variant="success" icon={<CheckCircle2 />} onClose={() => setSuccessMessage(null)}>
+      <AlertTitle>Operación completada</AlertTitle>
+      <AlertDescription>{successMessage}</AlertDescription>
+    </Alert>
+  ) : null;
+
+  const usesLabel = (promotion: CommercialPromotion) =>
+    `${promotion.currentUses} / ${promotion.maxUses ?? 'Sin límite'}`;
+
+  function renderRowActions(promotion: CommercialPromotion) {
+    return (
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => openEditPeek(promotion)}
+          aria-label={`Editar promoción ${promotion.name}`}
+        >
+          <Pencil aria-hidden="true" />
+          Editar
+        </Button>
+        <Button
+          type="button"
+          variant="softDestructive"
+          size="sm"
+          disabled={deletingPromotionId === promotion.id || !promotion.isActive}
+          loading={deletingPromotionId === promotion.id}
+          onClick={() => {
+            setActionError(null);
+            setDeactivateTarget({ id: promotion.id, name: promotion.name });
+          }}
+        >
+          <Trash2 aria-hidden="true" />
+          Desactivar
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <PortalPanel
-      eyebrow="Ofertas"
+    <Panel
+      padding="none"
+      titleRef={panelTitleRef}
       title="Promociones"
       description="Administra promociones temporales con códigos y límites de uso."
       actions={
@@ -381,29 +411,26 @@ export function PromotionsManager({
           </Badge>
           {canEdit && (
             <Button variant="primary" onClick={openCreatePeek}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus aria-hidden="true" />
               Crear promoción
             </Button>
           )}
         </>
       }
-      contentClassName="space-y-4"
     >
       {isLoading ? (
-        <div className="space-y-2" aria-busy="true">
-          <PortalSkeletonBlock className="h-10 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
+        <div className="space-y-2 p-4 md:p-5" aria-busy="true">
+          <SkeletonBlock className="h-10 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
         </div>
       ) : showLoadErrorOnly ? (
-        <div className="space-y-4">
+        <div className="space-y-4 p-4 md:p-5">
           {expiringFilterBanner}
-          <PortalAlert
+          <Alert
             variant="error"
-            title="No fue posible cargar promociones"
-            description={loadError}
-            icon={CircleAlert}
+            icon={<CircleAlert />}
             action={
               <Button
                 type="button"
@@ -414,19 +441,18 @@ export function PromotionsManager({
                 Reintentar
               </Button>
             }
-          />
+          >
+            <AlertTitle>No fue posible cargar promociones</AlertTitle>
+            <AlertDescription>{loadError}</AlertDescription>
+          </Alert>
         </div>
       ) : offerStatusFilter === 'expiring' && promotions.length === 0 ? (
-        <div className="space-y-4">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
-          ) : null}
-          <PortalEmptyState
+        <div className="space-y-4 p-4 md:p-5">
+          {successAlert}
+          <EmptyState
+            variant="embedded"
             title="Sin promociones en riesgo"
-            description="No hay promociones que venzan en los próximos 7 días ni cerca del límite de usos."
+            message="No hay promociones que venzan en los próximos 7 días ni cerca del límite de usos."
             action={
               <Button type="button" variant="secondary" size="sm" onClick={clearExpiringFilter}>
                 Quitar filtro
@@ -435,15 +461,16 @@ export function PromotionsManager({
           />
         </div>
       ) : promotions.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin promociones creadas"
-          description='Usa "Crear promoción" para iniciar una campaña.'
-          icon={CheckCircle2}
+          message='Usa "Crear promoción" para iniciar una campaña.'
+          icon={<CheckCircle2 />}
           {...(canEdit
             ? {
                 action: (
                   <Button variant="primary" onClick={openCreatePeek}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Plus aria-hidden="true" />
                     Crear promoción
                   </Button>
                 ),
@@ -451,147 +478,127 @@ export function PromotionsManager({
             : {})}
         />
       ) : (
-        <div className="space-y-4">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
+        <>
+          {successAlert || (actionError && !deactivateTarget) || expiringFilterBanner ? (
+            <div className="space-y-3 px-4 pt-4 md:px-5">
+              {successAlert}
+
+              {actionError && !deactivateTarget && (
+                <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
+                  <AlertTitle>No fue posible completar la acción</AlertTitle>
+                  <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+              )}
+
+              {expiringFilterBanner}
+            </div>
           ) : null}
 
-          {actionError && !deactivateTarget && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la acción"
-              description={actionError}
-              icon={CircleAlert}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setActionError(null)}
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: hasMore ? visiblePromotions.length : totalPromotions,
+              total: totalPromotions,
+              resource: PROMOTION_RESOURCE,
+            }}
+          />
+
+          <Table caption="Promociones del catálogo" fixedColumn="wide" className="max-md:hidden">
+            <TableHeader>
+              <TableRow>
+                <TableHead fixed>Promoción</TableHead>
+                <TableHead>Código</TableHead>
+                <TableHead align="right">Descuento</TableHead>
+                <TableHead>Alcance</TableHead>
+                <TableHead align="right">Usos</TableHead>
+                <TableHead>Vigencia</TableHead>
+                <TableHead>Estado</TableHead>
+                {canEdit && <TableHead>Acciones</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visiblePromotions.map((promotion) => (
+                <TableRow
+                  key={promotion.id}
+                  data-commercial-focus={promotion.id}
+                  data-focused={focusId === promotion.id ? 'true' : undefined}
+                  inactive={!promotion.isActive}
+                  selected={focusId === promotion.id}
                 >
-                  Cerrar
-                </Button>
-              }
-            />
-          )}
+                  <TableCell fixed>
+                    <p className="font-medium">{promotion.name}</p>
+                    {promotion.description && (
+                      <p className="mt-1 max-w-md text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        {promotion.description}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="neutral" mono>
+                      {promotion.code}
+                    </Badge>
+                  </TableCell>
+                  <TableCell numeric>
+                    {renderDiscount(promotion.discountType, promotion.discountValue)}
+                  </TableCell>
+                  <TableCell>{formatScope(promotion.appliesTo)}</TableCell>
+                  <TableCell numeric>{usesLabel(promotion)}</TableCell>
+                  <TableCell>{formatRange(promotion.validFrom, promotion.validTo)}</TableCell>
+                  <TableCell>
+                    <CatalogStatusBadge isActive={promotion.isActive} feminine />
+                  </TableCell>
+                  {canEdit && <TableCell>{renderRowActions(promotion)}</TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
-          {expiringFilterBanner}
+          <DataList label="Promociones del catálogo">
+            {visiblePromotions.map((promotion) => (
+              <DataListItem
+                key={promotion.id}
+                title={promotion.name}
+                subtitle={promotion.description ?? undefined}
+                selected={focusId === promotion.id}
+                actions={canEdit ? renderRowActions(promotion) : null}
+                meta={
+                  <>
+                    <CatalogStatusBadge isActive={promotion.isActive} feminine />
+                    <Badge variant="neutral" mono>
+                      {promotion.code}
+                    </Badge>
+                  </>
+                }
+                fields={[
+                  {
+                    label: 'Descuento',
+                    value: renderDiscount(promotion.discountType, promotion.discountValue),
+                  },
+                  { label: 'Alcance', value: formatScope(promotion.appliesTo) },
+                  { label: 'Usos', value: usesLabel(promotion) },
+                  { label: 'Vigencia', value: formatRange(promotion.validFrom, promotion.validTo) },
+                ]}
+              />
+            ))}
+          </DataList>
 
-          <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-
-          <div className={portalDataTableShellClassName}>
-            <div className="overflow-x-auto">
-              <table className="min-w-full">
-                <thead className={portalDataTableHeadRowClassName}>
-                  <tr>
-                    <PortalDataTableHead>Promoción</PortalDataTableHead>
-                    <PortalDataTableHead>Código</PortalDataTableHead>
-                    <PortalDataTableHead>Descuento</PortalDataTableHead>
-                    <PortalDataTableHead>Alcance</PortalDataTableHead>
-                    <PortalDataTableHead>Usos</PortalDataTableHead>
-                    <PortalDataTableHead>Vigencia</PortalDataTableHead>
-                    <PortalDataTableHead>Estado</PortalDataTableHead>
-                    {canEdit && <PortalDataTableHead>Acciones</PortalDataTableHead>}
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {visiblePromotions.map((promotion) => (
-                    <tr
-                      key={promotion.id}
-                      data-commercial-focus={promotion.id}
-                      data-focused={focusId === promotion.id ? 'true' : undefined}
-                      className={cn(
-                        portalTableRowHoverClassName,
-                        !promotion.isActive && portalDataTableInactiveRowClassName,
-                        focusId === promotion.id &&
-                          'bg-amber-50/80 ring-2 ring-inset ring-amber-400/60 dark:bg-amber-500/10',
-                      )}
-                    >
-                      <td className={portalDataTableCellClassName}>
-                        <p className="font-medium text-gray-800 dark:text-gray-100">
-                          {promotion.name}
-                        </p>
-                        {promotion.description && (
-                          <p className="mt-1 max-w-md text-xs text-gray-500 dark:text-gray-400">
-                            {promotion.description}
-                          </p>
-                        )}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <span className="rounded-md bg-gray-100 px-2 py-1 font-mono text-xs dark:bg-dark-surface-3">
-                          {promotion.code}
-                        </span>
-                      </td>
-                      <td className={cn(portalDataTableCellClassName, 'font-mono tabular-nums')}>
-                        {formatDiscount(promotion.discountType, promotion.discountValue)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {formatScope(promotion.appliesTo)}
-                      </td>
-                      <td className={`${portalDataTableCellClassName} font-mono tabular-nums`}>
-                        {promotion.currentUses} / {promotion.maxUses ?? 'Sin límite'}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {formatRange(promotion.validFrom, promotion.validTo)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Badge variant={getPortalActiveBadgeVariant(promotion.isActive)}>
-                          {promotion.isActive ? 'Activa' : 'Inactiva'}
-                        </Badge>
-                      </td>
-                      {canEdit && (
-                        <td className={portalDataTableCellClassName}>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => openEditPeek(promotion)}
-                              aria-label={`Editar promoción ${promotion.name}`}
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
-                              Editar
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="softDestructive"
-                              size="sm"
-                              disabled={deletingPromotionId === promotion.id || !promotion.isActive}
-                              loading={deletingPromotionId === promotion.id}
-                              onClick={() => {
-                                setActionError(null);
-                                setDeactivateTarget({ id: promotion.id, name: promotion.name });
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              Desactivar
-                            </Button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <PortalTablePagination
-              hasMore={hasMore}
-              onLoadMore={handleLoadMore}
-              loading={loadingMore}
-              resourceLabel="promociones"
-              shown={visiblePromotions.length}
-              total={totalPromotions}
-            />
-          </div>
-        </div>
+          <OperationsLoadMore
+            hasMore={hasMore}
+            onLoadMore={handleLoadMore}
+            loading={loadingMore}
+            resourceLabel="promociones"
+            shown={visiblePromotions.length}
+            total={totalPromotions}
+          />
+        </>
       )}
 
-      <PortalSidePeek
+      <OperationalSidePeek
         open={isPeekOpen}
-        onClose={handlePeekClose}
+        onOpenChange={(next) => {
+          if (!next) handlePeekClose();
+        }}
+        busy={isSubmitting}
+        returnFocusFallbackRef={panelTitleRef}
         eyebrow="Ofertas"
         title={isEditMode ? 'Editar promoción' : 'Crear promoción'}
         description={
@@ -627,9 +634,9 @@ export function PromotionsManager({
           initialPromotion={editingPromotion}
           onSubmit={handleSubmitPromotion}
         />
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
-      <Dialog
+      <ConfirmDialog
         open={!!deactivateTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -637,45 +644,25 @@ export function PromotionsManager({
             setActionError(null);
           }
         }}
+        title="Desactivar promoción"
+        description={
+          <>
+            ¿Desactivar <strong>{deactivateTarget?.name}</strong>? La promoción dejará de aplicarse
+            en nuevas ventas.
+          </>
+        }
+        confirmLabel="Desactivar"
+        tone="destructive"
+        loading={!!deletingPromotionId}
+        onConfirm={() => void handleDeactivatePromotion()}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Desactivar promoción</DialogTitle>
-            <DialogDescription>
-              ¿Desactivar <strong>{deactivateTarget?.name}</strong>? La promoción dejará de
-              aplicarse en nuevas ventas.
-            </DialogDescription>
-          </DialogHeader>
-          {actionError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible desactivar"
-              description={actionError}
-              icon={CircleAlert}
-              className="mt-3"
-            />
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={!!deletingPromotionId}
-              onClick={() => {
-                setDeactivateTarget(null);
-                setActionError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleDeactivatePromotion()}
-              loading={!!deletingPromotionId}
-            >
-              Desactivar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+        {actionError ? (
+          <Alert variant="error" icon={<CircleAlert />}>
+            <AlertTitle>No fue posible desactivar</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+    </Panel>
   );
 }

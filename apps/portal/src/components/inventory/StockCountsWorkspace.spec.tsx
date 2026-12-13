@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StockCountStatus } from '@iwana/shared';
 import { inventoryApi } from '@/lib/api-client';
@@ -69,6 +69,12 @@ const pageMeta = (total: number, page = 1, limit = 20) => ({
   nextCursor: null,
   capabilities: { randomAccess: true, sortableFields: [] as string[] },
 });
+
+// `DataList` duplica el botón en jsdom: se consulta la tabla de conteos.
+const openButton = () =>
+  within(screen.getByRole('table', { name: 'Conteos físicos' })).getByRole('button', {
+    name: 'Abrir',
+  });
 
 describe('StockCountsWorkspace', () => {
   beforeEach(() => {
@@ -145,9 +151,9 @@ describe('StockCountsWorkspace', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Abrir' })).toBeInTheDocument();
+      expect(openButton()).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }));
+    fireEvent.click(openButton());
     await waitFor(() => {
       expect(screen.getByText('CNT-000001')).toBeInTheDocument();
     });
@@ -192,9 +198,9 @@ describe('StockCountsWorkspace', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Abrir' })).toBeInTheDocument();
+      expect(openButton()).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }));
+    fireEvent.click(openButton());
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Cerrar conteo' })).toBeInTheDocument();
     });
@@ -241,7 +247,7 @@ describe('StockCountsWorkspace', () => {
     expect(listCountsMock).toHaveBeenCalledWith({ page: 1, limit: 20 });
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     rerender(
       <StockCountsWorkspace
         locations={locations}
@@ -302,9 +308,9 @@ describe('StockCountsWorkspace · F4 captura por código de barras (CA-F4-05)', 
 
   async function openDetail() {
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Abrir' })).toBeInTheDocument();
+      expect(openButton()).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }));
+    fireEvent.click(openButton());
     // Marcador solo del detalle (el número también aparece en la fila del inbox).
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Guardar cantidades' })).toBeInTheDocument();

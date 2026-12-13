@@ -6,16 +6,19 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { CircleAlert } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   CheckboxCard,
   DatePicker,
   Input,
   MultiSelect,
   Select,
+  Textarea,
   type MultiSelectOption,
 } from '@iwana/ui';
 import { CatalogItemType, DiscountType } from '@iwana/shared';
 import type { CommercialBundle, CreateBundleDto, UpdateBundleDto } from '@/lib/api-client';
-import { PortalAlert, portalTextareaClassName } from '@/components/shared/portal-ui';
 
 const createBundleFormSchema = z
   .object({
@@ -244,7 +247,7 @@ export function CreateBundleForm({
       <section className="space-y-4">
         <div>
           <p className="portal-eyebrow">Información básica</p>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Define el nombre, la descripción y el descuento del combo.
           </p>
         </div>
@@ -271,27 +274,14 @@ export function CreateBundleForm({
             />
           </div>
           <div className="md:col-span-2">
-            <label
-              htmlFor="bundle-description"
-              className="text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Descripción
-            </label>
-            <textarea
-              id="bundle-description"
+            <Textarea
+              label="Descripción"
               rows={3}
-              className={`mt-1.5 ${portalTextareaClassName}`}
               placeholder="Incluye internet + router + soporte prioritario"
               disabled={!canEdit || isSubmitting}
-              aria-invalid={errors.description ? 'true' : 'false'}
-              aria-describedby={errors.description ? 'bundle-description-error' : undefined}
+              error={errors.description?.message}
               {...register('description')}
             />
-            {errors.description && (
-              <p id="bundle-description-error" role="alert" className="mt-1 text-sm text-error-600">
-                {errors.description.message}
-              </p>
-            )}
           </div>
           <Select
             label="Tipo de descuento"
@@ -335,11 +325,11 @@ export function CreateBundleForm({
         <section className="space-y-2">
           <div>
             <p className="portal-eyebrow">Composición</p>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Los ítems del combo no se editan aquí.
             </p>
           </div>
-          <p className="text-sm text-gray-700 dark:text-gray-200">
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {itemCount} ítem{itemCount === 1 ? '' : 's'} en el combo
           </p>
         </section>
@@ -347,7 +337,7 @@ export function CreateBundleForm({
         <section className="space-y-4">
           <div>
             <p className="portal-eyebrow">Composición</p>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Selecciona al menos dos ítems activos del catálogo comercial.
             </p>
           </div>
@@ -367,7 +357,7 @@ export function CreateBundleForm({
             <div className="space-y-3">
               <div>
                 <p className="portal-eyebrow">Ítems opcionales</p>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Marca los ítems que el cliente puede excluir al cotizar el combo.
                 </p>
               </div>
@@ -399,7 +389,7 @@ export function CreateBundleForm({
       {!isEditMode && (
         <section className="space-y-2">
           <p className="portal-eyebrow">Vista operativa</p>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             El precio final del combo se calcula dinámicamente al cotizar según segmento e ítems
             opcionales seleccionados.
           </p>
@@ -407,12 +397,12 @@ export function CreateBundleForm({
       )}
 
       {serverError && (
-        <PortalAlert
-          variant="error"
-          title={isEditMode ? 'No fue posible guardar el combo' : 'No fue posible crear el combo'}
-          description={serverError}
-          icon={CircleAlert}
-        />
+        <Alert variant="error" icon={<CircleAlert />}>
+          <AlertTitle>
+            {isEditMode ? 'No fue posible guardar el combo' : 'No fue posible crear el combo'}
+          </AlertTitle>
+          <AlertDescription>{serverError}</AlertDescription>
+        </Alert>
       )}
     </form>
   );

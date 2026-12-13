@@ -12,6 +12,8 @@ import {
   type BillingPaymentResponse,
 } from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
+import { chooseSelectOption } from '@/test-utils/select-option';
+import { inTable } from '@/test-utils/table-scope';
 import { BillingPaymentDetail, unlinkBlockReason } from './BillingPaymentDetail';
 import { BillingPaymentTable } from './BillingPaymentsClient';
 import { billingError } from './billing-ui';
@@ -241,18 +243,14 @@ describe('BillingPaymentDetail — facturas cubiertas y desasociar', () => {
     const confirm = within(dialog).getByRole('button', { name: 'Desasociar' });
     expect(confirm).toBeDisabled();
     expect(within(dialog).queryByLabelText('Observación o nota adicional')).not.toBeInTheDocument();
-    const reason = within(dialog).getByLabelText('Motivo');
-    expect(
-      within(reason)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual([
+    await user.click(within(dialog).getByRole('combobox', { name: 'Motivo' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Selecciona un motivo',
       'Se aplicó a la factura equivocada',
       'El valor aplicado es incorrecto',
       'Se va a aplicar a otra factura',
     ]);
-    await user.selectOptions(reason, 'Se va a aplicar a otra factura');
+    await user.click(screen.getByRole('option', { name: 'Se va a aplicar a otra factura' }));
     expect(confirm).toBeEnabled();
     await user.click(confirm);
     await waitFor(() =>
@@ -269,10 +267,7 @@ describe('BillingPaymentDetail — facturas cubiertas y desasociar', () => {
     renderDetail();
     await user.click(screen.getByRole('button', { name: 'Desasociar de la factura DC-1' }));
     const dialog = await screen.findByRole('dialog', { name: 'Desasociar de la factura DC-1' });
-    await user.selectOptions(
-      within(dialog).getByLabelText('Motivo'),
-      'El valor aplicado es incorrecto',
-    );
+    await chooseSelectOption('Motivo', 'El valor aplicado es incorrecto', within(dialog));
     await user.click(within(dialog).getByRole('button', { name: 'Desasociar' }));
     expect(
       await within(dialog).findByText(
@@ -407,8 +402,8 @@ describe('BillingPaymentTable — columna Recibo', () => {
       />,
     );
     expect(screen.getByRole('columnheader', { name: 'Recibo' })).toBeInTheDocument();
-    expect(screen.getByText('N.º 12')).toBeInTheDocument();
-    expect(screen.getByText('Importado · uisp:99')).toBeInTheDocument();
+    expect(inTable().getByText('N.º 12')).toBeInTheDocument();
+    expect(inTable().getByText('Importado · uisp:99')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /^Ver detalle del pago/u })[0]!);
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: PAYMENT_ID }));
   });
@@ -436,15 +431,17 @@ describe('BillingPaymentTable — columna Recibo', () => {
         onOpenDetail={jest.fn()}
       />,
     );
-    expect(screen.getAllByRole('button', { name: /^Descargar recibo del pago/u })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: /^Enviar por correo el recibo/u })).toHaveLength(
+    expect(inTable().getAllByRole('button', { name: /^Descargar recibo del pago/u })).toHaveLength(
       1,
     );
-    await user.click(screen.getByRole('button', { name: /^Descargar recibo del pago/u }));
+    expect(
+      inTable().getAllByRole('button', { name: /^Enviar por correo el recibo/u }),
+    ).toHaveLength(1);
+    await user.click(inTable().getByRole('button', { name: /^Descargar recibo del pago/u }));
     await waitFor(() => expect(mockReceiptPdf).toHaveBeenCalledWith(PAYMENT_ID));
-    await user.click(screen.getByRole('button', { name: /^Enviar por correo el recibo/u }));
+    await user.click(inTable().getByRole('button', { name: /^Enviar por correo el recibo/u }));
     expect(mockSendReceipt).toHaveBeenCalledWith(PAYMENT_ID);
-    expect(screen.getAllByRole('button', { name: /^Anular el pago/u })).toHaveLength(2);
+    expect(inTable().getAllByRole('button', { name: /^Anular el pago/u })).toHaveLength(2);
   });
 
   it('compacta las columnas: fecha corta, sin Referencia si ningún pago la tiene', () => {
@@ -457,7 +454,7 @@ describe('BillingPaymentTable — columna Recibo', () => {
     );
     expect(screen.queryByRole('columnheader', { name: 'Referencia' })).not.toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Saldo a favor' })).toBeInTheDocument();
-    expect(screen.getByText('13 nov 2026')).toBeInTheDocument();
+    expect(inTable().getByText('13 nov 2026')).toBeInTheDocument();
   });
 
   it('sin la opción no agrega la columna (página de Pagos del módulo)', () => {

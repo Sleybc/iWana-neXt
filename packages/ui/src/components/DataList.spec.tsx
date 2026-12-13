@@ -89,6 +89,7 @@ describe('DataList (§3.15 «DataList»)', () => {
     expect(card.className).toContain('border-iwana-primary');
     expect(card.className).toContain('bg-iwana-primary-50');
     expect(card.className).toContain('dark:border-iwana-primary-300');
+    expect(card.className).toContain('group/row');
   });
 
   it('el clic abre el detalle salvo sobre el enlace, la casilla o el menú', () => {

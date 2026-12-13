@@ -1,7 +1,22 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Button, DatePicker, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  DatePicker,
+  DescriptionItem,
+  DescriptionList,
+  EmptyState,
+  Input,
+  Panel,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import {
   GoodsReceiptStatus,
   InventoryTrackingMode,
@@ -17,13 +32,7 @@ import type {
   ReceivePurchaseOrderDto,
   StockLocationRecord,
 } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  CreateModeSummaryFooter,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
+import { PurchaseSummaryFooter } from './PurchaseCreateParts';
 import { toDateFromLocalDateValue, toLocalDateValue } from './inventory-date';
 import {
   coalesceInventoryDate,
@@ -368,9 +377,10 @@ export function GoodsReceiptPanel({
 
   if (!order && orders.length === 0) {
     return (
-      <PortalEmptyState
+      <EmptyState
+        variant="block"
         title="Sin orden para recibir"
-        description="Genera una orden de compra o selecciona una reciente para registrar la recepción."
+        message="Genera una orden de compra o selecciona una reciente para registrar la recepción."
       />
     );
   }
@@ -385,9 +395,10 @@ export function GoodsReceiptPanel({
           onChange={(event) => onSelectOrder?.(event.target.value)}
           options={[{ value: '', label: 'Selecciona una orden' }, ...orderOptions]}
         />
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Selecciona una orden"
-          description="Elige la orden de compra que vas a recibir."
+          message="Elige la orden de compra que vas a recibir."
         />
       </div>
     );
@@ -408,57 +419,43 @@ export function GoodsReceiptPanel({
           options={orderOptions}
         />
       ) : null}
-      <div
-        className={
-          receiptForOrder
-            ? 'grid gap-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3 sm:grid-cols-2 lg:grid-cols-4'
-            : 'grid gap-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3 sm:grid-cols-3'
-        }
-      >
-        <dl className="text-sm">
-          <dt className="portal-eyebrow-muted">Orden</dt>
-          <dd className="mt-1 font-medium text-gray-900 dark:text-white">{order.orderNumber}</dd>
-        </dl>
-        <dl className="text-sm">
-          <dt className="portal-eyebrow-muted">Estado</dt>
-          <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-            {getPurchaseOrderStatusLabel(order.status)}
-          </dd>
-        </dl>
-        <dl className="text-sm">
-          <dt className="portal-eyebrow-muted">Entrega esperada</dt>
-          <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-            {formatInventoryDateOnly(
-              coalesceInventoryDate(
-                order.expectedDeliveryDate,
-                orders.find((entry) => entry.id === order.id)?.expectedDeliveryDate,
-                fallbackExpectedDeliveryDate,
-              ),
-            )}
-          </dd>
-        </dl>
-        {receiptForOrder ? (
-          <dl className="text-sm">
-            <dt className="portal-eyebrow-muted">Fecha de recepción</dt>
-            <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-              {formatInventoryDate(receiptForOrder.receipt.receivedAt)}
-            </dd>
-          </dl>
-        ) : null}
-      </div>
+      <Card variant="soft" density="compact">
+        <CardContent className="@container">
+          <DescriptionList>
+            <DescriptionItem label="Orden">{order.orderNumber}</DescriptionItem>
+            <DescriptionItem label="Estado">
+              {getPurchaseOrderStatusLabel(order.status)}
+            </DescriptionItem>
+            <DescriptionItem label="Entrega esperada">
+              {formatInventoryDateOnly(
+                coalesceInventoryDate(
+                  order.expectedDeliveryDate,
+                  orders.find((entry) => entry.id === order.id)?.expectedDeliveryDate,
+                  fallbackExpectedDeliveryDate,
+                ),
+              )}
+            </DescriptionItem>
+            {receiptForOrder ? (
+              <DescriptionItem label="Fecha de recepción">
+                {formatInventoryDate(receiptForOrder.receipt.receivedAt)}
+              </DescriptionItem>
+            ) : null}
+          </DescriptionList>
+        </CardContent>
+      </Card>
 
       {receiptForOrder ? (
-        <PortalAlert
-          variant="success"
-          title={`Recepción ${receiptForOrder.receipt.receiptNumber} registrada`}
-          description={`Se creó el movimiento ${receiptForOrder.movement.movementNumber} con ${receiptForOrder.lines.length} líneas. Fecha de recepción: ${formatInventoryDateTime(receiptForOrder.receipt.receivedAt)}.`}
-        />
+        <Alert variant="success">
+          <AlertTitle>{`Recepción ${receiptForOrder.receipt.receiptNumber} registrada`}</AlertTitle>
+          <AlertDescription>{`Se creó el movimiento ${receiptForOrder.movement.movementNumber} con ${receiptForOrder.lines.length} líneas. Fecha de recepción: ${formatInventoryDateTime(receiptForOrder.receipt.receivedAt)}.`}</AlertDescription>
+        </Alert>
       ) : null}
 
       {!hasPendingLines ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Orden completamente recibida"
-          description="No quedan cantidades pendientes por registrar en esta orden de compra."
+          message="No quedan cantidades pendientes por registrar en esta orden de compra."
         />
       ) : (
         <>
@@ -492,48 +489,50 @@ export function GoodsReceiptPanel({
             />
           </div>
 
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">Notas</span>
-            <textarea
-              rows={3}
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              className={portalTextareaClassName}
-            />
-          </label>
+          <Textarea
+            label="Notas"
+            rows={3}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+          />
 
           <div className="space-y-3">
-            <div className="rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-                <Input
-                  label="Código de barras"
-                  value={barcodeQuery}
-                  onChange={(event) => setBarcodeQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      void handleBarcodeLocate();
-                    }
-                  }}
-                  helperText="Escanea o escribe el código para ubicar su línea sin buscar a mano."
-                  disabled={isSubmitting}
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  loading={isLocatingBarcode}
-                  disabled={isSubmitting}
-                  onClick={() => void handleBarcodeLocate()}
-                >
-                  Ubicar línea
-                </Button>
-              </div>
-              {barcodeNotice ? (
-                <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-                  {barcodeNotice}
-                </p>
-              ) : null}
-            </div>
+            <Card variant="soft" density="compact">
+              <CardContent>
+                <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+                  <Input
+                    label="Código de barras"
+                    value={barcodeQuery}
+                    onChange={(event) => setBarcodeQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        void handleBarcodeLocate();
+                      }
+                    }}
+                    helperText="Escanea o escribe el código para ubicar su línea sin buscar a mano."
+                    disabled={isSubmitting}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={isLocatingBarcode}
+                    disabled={isSubmitting}
+                    onClick={() => void handleBarcodeLocate()}
+                  >
+                    Ubicar línea
+                  </Button>
+                </div>
+                {barcodeNotice ? (
+                  <p
+                    role="status"
+                    className="mt-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                  >
+                    {barcodeNotice}
+                  </p>
+                ) : null}
+              </CardContent>
+            </Card>
             {lines.map((line, index) => {
               const equivalence = resolveLineEquivalence(
                 items,
@@ -553,95 +552,95 @@ export function GoodsReceiptPanel({
               const serialsMismatch = expectedSerials !== null && filledSerials !== expectedSerials;
 
               return (
-                <div
+                <Card
                   key={line.purchaseOrderLineId}
-                  className={`grid gap-3 rounded-2xl border p-4 md:grid-cols-2 xl:grid-cols-4 ${
-                    isLocated
-                      ? 'border-iwana-primary/20 bg-iwana-primary/5 dark:border-iwana-primary-400/30 dark:bg-dark-surface-2'
-                      : 'border-gray-200 bg-white dark:border-dark-border dark:bg-dark-surface-3'
-                  }`}
+                  variant={isLocated ? 'active' : 'default'}
+                  density="compact"
                 >
-                  <div className="space-y-1 text-sm xl:col-span-2">
-                    <p className="portal-eyebrow-muted">Línea de orden</p>
-                    <p className="font-medium text-gray-900 dark:text-white">
-                      {resolveItemLabel(items, line.itemId)}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Pendiente: {formatInventoryQuantity(line.quantityReceived)}
-                    </p>
-                    {equivalence ? (
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        Equivalencia: {equivalence} en unidad base.
+                  <CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    <div className="space-y-1 text-sm xl:col-span-2">
+                      <p className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        Línea de orden
                       </p>
-                    ) : null}
-                  </div>
-                  <Input
-                    label="Cantidad a recibir"
-                    id={`goods-receipt-qty-${line.purchaseOrderLineId}`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={line.quantityReceived}
-                    onChange={(event) =>
-                      setLines((current) =>
-                        current.map((entry, entryIndex) =>
-                          entryIndex === index
-                            ? { ...entry, quantityReceived: event.target.value }
-                            : entry,
-                        ),
-                      )
-                    }
-                  />
-                  <Input
-                    label="Lote"
-                    value={line.lotNumber}
-                    onChange={(event) =>
-                      setLines((current) =>
-                        current.map((entry, entryIndex) =>
-                          entryIndex === index
-                            ? { ...entry, lotNumber: event.target.value }
-                            : entry,
-                        ),
-                      )
-                    }
-                    helperText="Opcional: si se deja vacío se genera uno automático."
-                  />
-                  {serialTracked ? (
+                      <p className="font-medium text-iwana-primary dark:text-white/90">
+                        {resolveItemLabel(items, line.itemId)}
+                      </p>
+                      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        Pendiente: {formatInventoryQuantity(line.quantityReceived)}
+                      </p>
+                      {equivalence ? (
+                        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          Equivalencia: {equivalence} en unidad base.
+                        </p>
+                      ) : null}
+                    </div>
                     <Input
-                      label="Seriales"
-                      value={line.serialNumbers}
+                      label="Cantidad a recibir"
+                      id={`goods-receipt-qty-${line.purchaseOrderLineId}`}
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={line.quantityReceived}
                       onChange={(event) =>
                         setLines((current) =>
                           current.map((entry, entryIndex) =>
                             entryIndex === index
-                              ? { ...entry, serialNumbers: event.target.value }
+                              ? { ...entry, quantityReceived: event.target.value }
                               : entry,
                           ),
                         )
                       }
-                      helperText="Un serial por cada unidad base. Separa varios por coma."
-                      error={
-                        serialsMismatch && expectedSerials !== null
-                          ? `Se esperaban ${expectedSerials} seriales; hay ${filledSerials}.`
-                          : undefined
-                      }
-                      className="xl:col-span-2"
                     />
-                  ) : null}
-                </div>
+                    <Input
+                      label="Lote"
+                      value={line.lotNumber}
+                      onChange={(event) =>
+                        setLines((current) =>
+                          current.map((entry, entryIndex) =>
+                            entryIndex === index
+                              ? { ...entry, lotNumber: event.target.value }
+                              : entry,
+                          ),
+                        )
+                      }
+                      helperText="Opcional: si se deja vacío se genera uno automático."
+                    />
+                    {serialTracked ? (
+                      <Input
+                        label="Seriales"
+                        value={line.serialNumbers}
+                        onChange={(event) =>
+                          setLines((current) =>
+                            current.map((entry, entryIndex) =>
+                              entryIndex === index
+                                ? { ...entry, serialNumbers: event.target.value }
+                                : entry,
+                            ),
+                          )
+                        }
+                        helperText="Un serial por cada unidad base. Separa varios por coma."
+                        error={
+                          serialsMismatch && expectedSerials !== null
+                            ? `Se esperaban ${expectedSerials} seriales; hay ${filledSerials}.`
+                            : undefined
+                        }
+                        className="xl:col-span-2"
+                      />
+                    ) : null}
+                  </CardContent>
+                </Card>
               );
             })}
           </div>
 
           {error ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible registrar la recepción"
-              description={error}
-            />
+            <Alert variant="error">
+              <AlertTitle>No fue posible registrar la recepción</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
 
-          <CreateModeSummaryFooter
+          <PurchaseSummaryFooter
             title="Resumen previo al registro"
             summary={summaryLabel}
             primaryLabel="Registrar recepción"
@@ -665,13 +664,11 @@ export function GoodsReceiptPanel({
   }
 
   return (
-    <PortalPanel
-      eyebrow="Recepción"
+    <Panel
       title={`Recibir ${order.orderNumber}`}
       description="Las líneas pendientes se cargan automáticamente desde la orden de compra."
-      contentClassName="space-y-4"
     >
       {body}
-    </PortalPanel>
+    </Panel>
   );
 }

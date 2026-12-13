@@ -3,20 +3,34 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Pencil, Trash2, Lock, HelpCircle, CircleAlert, CheckCircle2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
+  EmptyState,
+  FormField,
   Input,
+  OperationalSidePeek,
+  Panel,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+  Tooltip,
 } from '@iwana/ui';
-import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   ApiError,
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -28,23 +42,6 @@ import {
   type UpdateTaxDefinitionDto,
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
-import {
-  interactiveFocusClassName,
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  PortalSuccessAlert,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   TAX_CATEGORY_LABELS,
   TAX_CONTEXT_LABELS,
@@ -60,29 +57,16 @@ function HelpPopover({ children }: { children: React.ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="Ayuda"
-          className={`ml-1 inline-flex items-center text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-300 ${interactiveFocusClassName}`}
-        >
-          <HelpCircle className="h-3.5 w-3.5" />
-        </button>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Ayuda">
+          <HelpCircle aria-hidden="true" />
+        </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-72 text-sm leading-relaxed text-gray-700 dark:text-gray-200">
-        {children}
-      </PopoverContent>
+      <PopoverContent>{children}</PopoverContent>
     </Popover>
   );
 }
 
-function SelectLabelWithHelp({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center">
-      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{label}</span>
-      {children}
-    </div>
-  );
-}
+const TAX_RESOURCE = { singular: 'definición', plural: 'definiciones' } as const;
 
 interface TaxCatalogManagerProps {
   canEdit: boolean;
@@ -143,6 +127,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
   const [deleteTarget, setDeleteTarget] = useState<TaxDefinition | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [form, setForm] = useState<TaxDefFormState>(INITIAL_FORM);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
 
@@ -326,59 +311,117 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
   const isEditing = Boolean(editingTarget);
   const hasMore = meta?.nextCursor != null;
   const totalDefinitions = meta?.total ?? definitions.length;
-  const resourceWord = totalDefinitions === 1 ? 'definición' : 'definiciones';
-  const resultsLabel = hasMore
-    ? `${definitions.length} de ${totalDefinitions} ${resourceWord}`
-    : `${totalDefinitions} ${resourceWord}`;
+
+  const successAlert = successMessage ? (
+    <Alert variant="success" icon={<CheckCircle2 />} onClose={() => setSuccessMessage(null)}>
+      <AlertTitle>Operación completada</AlertTitle>
+      <AlertDescription>{successMessage}</AlertDescription>
+    </Alert>
+  ) : null;
+
+  const rateLabel = (def: TaxDefinition) =>
+    def.baseRate !== null ? `${formatTaxRatePercent(def.baseRate)}%` : '—';
+
+  const definitionName = (def: TaxDefinition) => (
+    <span className="flex items-center gap-2">
+      {def.origin === 'SYSTEM' && (
+        <Lock
+          className="size-3.5 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+          aria-label="Definición incluida por el sistema"
+        />
+      )}
+      <span className="font-medium">{def.name}</span>
+    </span>
+  );
+
+  function renderRowActions(def: TaxDefinition) {
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {canEdit && (
+          <Tooltip label="Editar" side="top">
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label={`Editar definición tributaria ${def.name}`}
+              onClick={() => openEditForm(def)}
+            >
+              <Pencil aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        )}
+        {canDelete && (
+          <Tooltip label="Eliminar" side="top">
+            <Button
+              type="button"
+              variant="softDestructive"
+              size="icon"
+              aria-label={`Eliminar definición tributaria ${def.name}`}
+              onClick={() => {
+                setActionError(null);
+                setDeleteTarget(def);
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        )}
+      </div>
+    );
+  }
 
   return (
-    <PortalPanel
-      eyebrow="Reglas"
+    <Panel
+      padding="none"
+      titleRef={panelTitleRef}
       title="Impuestos"
       description="Consulta y administra definiciones tributarias de tu empresa (lectura y edición según origen)."
       actions={
         canEdit ? (
           <Button onClick={openCreateForm}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus aria-hidden="true" />
             Nueva definición
           </Button>
         ) : undefined
       }
-      contentClassName="flex flex-col gap-4"
     >
       {loading ? (
-        <div className="space-y-2" aria-busy="true">
-          <PortalSkeletonBlock className="h-10 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
+        <div className="space-y-2 p-4 md:p-5" aria-busy="true">
+          <SkeletonBlock className="h-10 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
         </div>
       ) : showLoadErrorOnly ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar el catálogo"
-          description={loadError}
-          icon={CircleAlert}
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void loadDefinitions(refreshParams)}
-            >
-              Reintentar
-            </Button>
-          }
-        />
+        <div className="p-4 md:p-5">
+          <Alert
+            variant="error"
+            icon={<CircleAlert />}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadDefinitions(refreshParams)}
+              >
+                Reintentar
+              </Button>
+            }
+          >
+            <AlertTitle>No fue posible cargar el catálogo</AlertTitle>
+            <AlertDescription>{loadError}</AlertDescription>
+          </Alert>
+        </div>
       ) : definitions.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin definiciones tributarias"
-          description='Usa "Nueva definición" para registrar impuestos operativos de tu empresa.'
+          message='Usa "Nueva definición" para registrar impuestos operativos de tu empresa.'
           {...(canEdit
             ? {
                 action: (
                   <Button onClick={openCreateForm}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Plus aria-hidden="true" />
                     Nueva definición
                   </Button>
                 ),
@@ -386,135 +429,106 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
             : {})}
         />
       ) : (
-        <div className="space-y-4">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
+        <>
+          {successAlert || (actionError && !deleteTarget) ? (
+            <div className="space-y-3 px-4 pt-4 md:px-5">
+              {successAlert}
+
+              {actionError && !deleteTarget && (
+                <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
+                  <AlertTitle>No fue posible completar la acción</AlertTitle>
+                  <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+              )}
+            </div>
           ) : null}
 
-          {actionError && !deleteTarget && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la acción"
-              description={actionError}
-              icon={CircleAlert}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setActionError(null)}
-                >
-                  Cerrar
-                </Button>
-              }
-            />
-          )}
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: hasMore ? definitions.length : totalDefinitions,
+              total: totalDefinitions,
+              resource: TAX_RESOURCE,
+            }}
+          />
 
-          <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+          <Table caption="Definiciones tributarias" fixedColumn="wide" className="max-md:hidden">
+            <TableHeader>
+              <TableRow>
+                <TableHead fixed>Definición</TableHead>
+                <TableHead>Categoría</TableHead>
+                <TableHead>Jurisdicción</TableHead>
+                <TableHead>Tratamiento</TableHead>
+                <TableHead>Contexto</TableHead>
+                <TableHead align="right">Tasa</TableHead>
+                {showActions && <TableHead align="right">Acciones</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {definitions.map((def) => (
+                <TableRow key={def.id}>
+                  <TableCell fixed>{definitionName(def)}</TableCell>
+                  <TableCell>
+                    <Badge variant="primary">
+                      {resolveTaxLabel(TAX_CATEGORY_LABELS, def.category)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {resolveTaxLabel(TAX_JURISDICTION_LABELS, def.jurisdictionLevel)}
+                  </TableCell>
+                  <TableCell>{resolveTaxLabel(TAX_TREATMENT_LABELS, def.treatment)}</TableCell>
+                  <TableCell>{resolveTaxLabel(TAX_CONTEXT_LABELS, def.context)}</TableCell>
+                  <TableCell numeric>{rateLabel(def)}</TableCell>
+                  {showActions && <TableCell>{renderRowActions(def)}</TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
-          <div className={portalDataTableShellClassName}>
-            <div className="overflow-x-auto">
-              <table className="min-w-full">
-                <thead className={portalDataTableHeadRowClassName}>
-                  <tr>
-                    <PortalDataTableHead>Definición</PortalDataTableHead>
-                    <PortalDataTableHead>Categoría</PortalDataTableHead>
-                    <PortalDataTableHead>Jurisdicción</PortalDataTableHead>
-                    <PortalDataTableHead>Tratamiento</PortalDataTableHead>
-                    <PortalDataTableHead>Contexto</PortalDataTableHead>
-                    <PortalDataTableHead>Tasa</PortalDataTableHead>
-                    {showActions && <PortalDataTableHead>Acciones</PortalDataTableHead>}
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {definitions.map((def) => (
-                    <tr key={def.id} className={portalTableRowHoverClassName}>
-                      <td className={portalDataTableCellClassName}>
-                        <div className="flex items-center gap-2">
-                          {def.origin === 'SYSTEM' && (
-                            <Lock
-                              className="h-3.5 w-3.5 shrink-0 text-gray-400"
-                              aria-label="Definición incluida por el sistema"
-                            />
-                          )}
-                          <p className="font-medium text-gray-800 dark:text-gray-100">{def.name}</p>
-                        </div>
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Badge variant="primary" className="text-xs">
-                          {resolveTaxLabel(TAX_CATEGORY_LABELS, def.category)}
-                        </Badge>
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {resolveTaxLabel(TAX_JURISDICTION_LABELS, def.jurisdictionLevel)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {resolveTaxLabel(TAX_TREATMENT_LABELS, def.treatment)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {resolveTaxLabel(TAX_CONTEXT_LABELS, def.context)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {def.baseRate !== null ? (
-                          <span className="font-mono tabular-nums">
-                            {formatTaxRatePercent(def.baseRate)}%
-                          </span>
-                        ) : (
-                          <span className="text-gray-400">—</span>
-                        )}
-                      </td>
-                      {showActions && (
-                        <td className={portalDataTableCellClassName}>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {canEdit && (
-                              <PortalActionHintButton
-                                variant="secondary"
-                                aria-label={`Editar definición tributaria ${def.name}`}
-                                hint="Editar"
-                                onClick={() => openEditForm(def)}
-                              >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </PortalActionHintButton>
-                            )}
-                            {canDelete && (
-                              <PortalActionHintButton
-                                variant="softDestructive"
-                                aria-label={`Eliminar definición tributaria ${def.name}`}
-                                hint="Eliminar"
-                                onClick={() => {
-                                  setActionError(null);
-                                  setDeleteTarget(def);
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </PortalActionHintButton>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <PortalTablePagination
-              hasMore={hasMore}
-              onLoadMore={handleLoadMore}
-              loading={loadingMore}
-              resourceLabel="definiciones"
-              shown={definitions.length}
-              total={totalDefinitions}
-            />
-          </div>
-        </div>
+          <DataList label="Definiciones tributarias">
+            {definitions.map((def) => (
+              <DataListItem
+                key={def.id}
+                title={definitionName(def)}
+                actions={showActions ? renderRowActions(def) : null}
+                meta={
+                  <Badge variant="primary">
+                    {resolveTaxLabel(TAX_CATEGORY_LABELS, def.category)}
+                  </Badge>
+                }
+                fields={[
+                  {
+                    label: 'Jurisdicción',
+                    value: resolveTaxLabel(TAX_JURISDICTION_LABELS, def.jurisdictionLevel),
+                  },
+                  {
+                    label: 'Tratamiento',
+                    value: resolveTaxLabel(TAX_TREATMENT_LABELS, def.treatment),
+                  },
+                  { label: 'Contexto', value: resolveTaxLabel(TAX_CONTEXT_LABELS, def.context) },
+                  { label: 'Tasa', value: rateLabel(def) },
+                ]}
+              />
+            ))}
+          </DataList>
+
+          <OperationsLoadMore
+            hasMore={hasMore}
+            onLoadMore={handleLoadMore}
+            loading={loadingMore}
+            resourceLabel="definiciones"
+            shown={definitions.length}
+            total={totalDefinitions}
+          />
+        </>
       )}
 
-      <PortalSidePeek
+      <OperationalSidePeek
         open={isFormOpen}
-        onClose={() => handleFormOpenChange(false)}
+        onOpenChange={(next) => {
+          if (!next) handleFormOpenChange(false);
+        }}
+        busy={saving}
+        returnFocusFallbackRef={panelTitleRef}
         eyebrow="Reglas"
         title={isEditing ? 'Editar definición tributaria' : 'Nueva definición tributaria'}
         description={
@@ -547,7 +561,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
             <section className="space-y-4">
               <div>
                 <p className="portal-eyebrow">Identificación</p>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Nombre legible y código interno único del tributo.
                 </p>
               </div>
@@ -583,12 +597,9 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                 placeholder="Ej. ICA_BOGOTA"
                 value={form.code ?? ''}
                 error={formErrors.code}
-                className="pr-16"
                 endAdornment={
                   codeAutoRef.current && (form.code ?? '').length > 0 ? (
-                    <Badge variant="info" className="text-[10px]">
-                      Auto
-                    </Badge>
+                    <Badge variant="info">Auto</Badge>
                   ) : undefined
                 }
                 onChange={(e) => {
@@ -604,7 +615,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
           <section className="space-y-4">
             <div>
               <p className="portal-eyebrow">Configuración fiscal</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {isEditing
                   ? 'Actualiza tasa, tratamiento, contexto y notas operativas.'
                   : 'Define categoría, jurisdicción y cómo se aplica el tributo.'}
@@ -624,8 +635,9 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
               />
             ) : (
               <>
-                <div className="space-y-1.5">
-                  <SelectLabelWithHelp label="Categoría">
+                <FormField
+                  label="Categoría"
+                  labelAdornment={
                     <HelpPopover>
                       <p className="mb-1 font-semibold">Tipos de categoría</p>
                       <ul className="list-disc space-y-1 pl-4 text-xs">
@@ -650,7 +662,8 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                         </li>
                       </ul>
                     </HelpPopover>
-                  </SelectLabelWithHelp>
+                  }
+                >
                   <Select
                     value={form.category}
                     onChange={(e) => {
@@ -664,10 +677,11 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                     <option value="MUNICIPAL">Municipal</option>
                     <option value="OTHER">Otro</option>
                   </Select>
-                </div>
+                </FormField>
 
-                <div className="space-y-1.5">
-                  <SelectLabelWithHelp label="Jurisdicción">
+                <FormField
+                  label="Jurisdicción"
+                  labelAdornment={
                     <HelpPopover>
                       <p className="mb-1 font-semibold">¿Dónde aplica este tributo?</p>
                       <ul className="list-disc space-y-1 pl-4 text-xs">
@@ -683,7 +697,8 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                         </li>
                       </ul>
                     </HelpPopover>
-                  </SelectLabelWithHelp>
+                  }
+                >
                   <Select
                     value={form.jurisdictionLevel}
                     onChange={(e) => {
@@ -695,7 +710,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                     <option value="DEPARTMENT">Departamental</option>
                     <option value="MUNICIPAL">Municipal</option>
                   </Select>
-                </div>
+                </FormField>
               </>
             )}
 
@@ -718,8 +733,9 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
               }}
             />
 
-            <div className="space-y-1.5">
-              <SelectLabelWithHelp label="Tratamiento">
+            <FormField
+              label="Tratamiento"
+              labelAdornment={
                 <HelpPopover>
                   <p className="mb-1 font-semibold">¿Cómo se aplica este tributo?</p>
                   <ul className="list-disc space-y-1 pl-4 text-xs">
@@ -740,7 +756,8 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                     </li>
                   </ul>
                 </HelpPopover>
-              </SelectLabelWithHelp>
+              }
+            >
               <Select
                 value={form.treatment}
                 onChange={(e) => {
@@ -753,10 +770,11 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                 <option value="EXCLUDED">Excluido</option>
                 <option value="FIXED">Fija</option>
               </Select>
-            </div>
+            </FormField>
 
-            <div className="space-y-1.5">
-              <SelectLabelWithHelp label="Contexto de aplicación">
+            <FormField
+              label="Contexto de aplicación"
+              labelAdornment={
                 <HelpPopover>
                   <p className="text-xs">
                     Define si el tributo aplica a facturas de <strong>ventas</strong> (emitidas al
@@ -764,7 +782,8 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                     <strong>ambos</strong> flujos.
                   </p>
                 </HelpPopover>
-              </SelectLabelWithHelp>
+              }
+            >
               <Select
                 value={form.context}
                 onChange={(e) => {
@@ -776,7 +795,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                 <option value="SALES">Solo ventas</option>
                 <option value="PURCHASE">Solo compras</option>
               </Select>
-            </div>
+            </FormField>
 
             <Input
               label="Notas"
@@ -791,17 +810,17 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
           </section>
 
           {formError && (
-            <PortalAlert
-              variant="error"
-              title={isEditing ? 'No fue posible guardar' : 'No fue posible crear'}
-              description={formError}
-              icon={CircleAlert}
-            />
+            <Alert variant="error" icon={<CircleAlert />}>
+              <AlertTitle>
+                {isEditing ? 'No fue posible guardar' : 'No fue posible crear'}
+              </AlertTitle>
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
           )}
         </div>
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
-      <Dialog
+      <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -809,40 +828,24 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
             setActionError(null);
           }
         }}
+        title="Eliminar definición"
+        description={
+          <>
+            ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible.
+          </>
+        }
+        confirmLabel="Eliminar"
+        tone="destructive"
+        loading={deleting}
+        onConfirm={() => void handleDelete()}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Eliminar definición</DialogTitle>
-            <DialogDescription>
-              ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible.
-            </DialogDescription>
-          </DialogHeader>
-          {actionError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible eliminar"
-              description={actionError}
-              icon={CircleAlert}
-              className="mt-3"
-            />
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={deleting}
-              onClick={() => {
-                setDeleteTarget(null);
-                setActionError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button variant="destructive" onClick={() => void handleDelete()} loading={deleting}>
-              Eliminar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+        {actionError ? (
+          <Alert variant="error" icon={<CircleAlert />}>
+            <AlertTitle>No fue posible eliminar</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+    </Panel>
   );
 }

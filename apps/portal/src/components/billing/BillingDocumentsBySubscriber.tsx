@@ -4,13 +4,8 @@ import { useCallback } from 'react';
 import Link from 'next/link';
 import { Eye, FileText } from 'lucide-react';
 import type { BillingSubscriberDocumentsSummary } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
+import { Badge, Button, EmptyState, TablePageSizeSelect } from '@iwana/ui';
 import { formatBillingShortDate } from '@/components/crm/subscribers/billing-cycle-ui';
-import {
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
 import {
   PortalRowActions,
   PortalRowIconButton,
@@ -58,7 +53,7 @@ export function BillingDocumentsBySubscriber({
       {data?.data.length ? (
         <>
           <div className="flex justify-end">
-            <PortalPageSizeSelect
+            <TablePageSizeSelect
               value={query.limit ?? 20}
               options={limitOptions}
               onChange={onPageSize}
@@ -76,6 +71,7 @@ export function BillingDocumentsBySubscriber({
               'Acciones',
             ]}
             alignEnd={['Facturas', 'Vencidas', 'Total', 'Saldo']}
+            cards={{ label: 'Facturas por cliente', title: 'Cliente', actions: 'Acciones' }}
             rows={data.data.map((summary) => {
               const name = summary.buyerProtected
                 ? PROTECTED_LABEL
@@ -86,12 +82,13 @@ export function BillingDocumentsBySubscriber({
                   summary.buyerProtected ? (
                     name
                   ) : (
-                    <Link
-                      href={`/dashboard/crm/subscribers/${encodeURIComponent(summary.subscriberId)}?tab=facturacion&sub=facturas`}
-                      className={portalInlineTextLinkClassName}
-                    >
-                      {name}
-                    </Link>
+                    <Button asChild variant="link">
+                      <Link
+                        href={`/dashboard/crm/subscribers/${encodeURIComponent(summary.subscriberId)}?tab=facturacion&sub=facturas`}
+                      >
+                        {name}
+                      </Link>
+                    </Button>
                   ),
                   summary.documentCount,
                   summary.overdueCount ? (
@@ -131,9 +128,10 @@ export function BillingDocumentsBySubscriber({
           <BillingPager meta={data.meta} resource={RESOURCE} onPage={onPage} />
         </>
       ) : data ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="embedded"
           title={filtered ? 'No encontramos clientes con estos filtros' : 'Aún no hay facturas'}
-          description={
+          message={
             filtered
               ? 'Ajusta los filtros para ampliar la búsqueda.'
               : 'Las facturas aparecerán aquí cuando generes la primera o se ejecute el proceso diario.'
@@ -141,7 +139,7 @@ export function BillingDocumentsBySubscriber({
           {...(filtered
             ? {
                 action: (
-                  <Button className="min-h-11" variant="secondary" onClick={onClearFilters}>
+                  <Button size="lg" variant="secondary" onClick={onClearFilters}>
                     Limpiar filtros
                   </Button>
                 ),

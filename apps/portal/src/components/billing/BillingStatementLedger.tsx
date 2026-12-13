@@ -7,20 +7,13 @@ import {
   type BillingStatementLedger as Ledger,
   type BillingStatementLedgerRow,
 } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
+import { Badge, Button, EmptyState, FilterChip, Input, Panel } from '@iwana/ui';
 import { Download, Mail } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import {
   formatBillingDate,
   formatBillingShortDate,
 } from '@/components/crm/subscribers/billing-cycle-ui';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalFilterChip,
-  PortalPanel,
-  portalFilterChipGroupClassName,
-} from '@/components/shared/portal-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingEmailLog, BillingEmailSendResult, useBillingEmailSend } from './BillingEmailLog';
 import { saveBillingPdf } from './billing-document-pdf';
@@ -34,10 +27,10 @@ import {
   WITHHOLDING_TAX_CODES,
 } from './billing-copy';
 import {
+  BillingNotice,
   BillingLoadState,
   BillingTable,
   billingError,
-  billingInputClass,
   useBillingLoad,
   useBillingUrl,
 } from './billing-ui';
@@ -114,7 +107,9 @@ function ConceptCell({
     <div className="space-y-0.5">
       <p className="font-medium">{LEDGER_ROW_KINDS[row.kind]}</p>
       {details.length ? (
-        <p className="text-xs text-gray-600 dark:text-gray-400">{details.join(' · ')}</p>
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {details.join(' · ')}
+        </p>
       ) : null}
       {late ? <Badge variant={late === 'Vencida' ? 'warning' : 'info'}>{late}</Badge> : null}
     </div>
@@ -204,7 +199,7 @@ export function BillingStatementLedger({
   const actions = (
     <div className="flex flex-wrap gap-2">
       <Button
-        className="min-h-11"
+        size="lg"
         type="button"
         variant="secondary"
         disabled={!result.ok || downloading}
@@ -216,7 +211,7 @@ export function BillingStatementLedger({
       </Button>
       {canSend ? (
         <Button
-          className="min-h-11"
+          size="lg"
           type="button"
           variant="secondary"
           disabled={!result.ok || email.busy !== null}
@@ -237,125 +232,127 @@ export function BillingStatementLedger({
 
   const rows = data ? ledgerRows(data) : [];
   return (
-    <PortalPanel
+    <Panel
       title="Estado de cuenta"
       description="Facturas, pagos, retenciones y cortesías en orden, con el saldo después de cada movimiento."
       actions={actions}
-      contentClassName="space-y-4"
       busy={loading && !!queryKey}
     >
-      <div className="space-y-3">
-        <div
-          role="group"
-          aria-label="Periodo del estado de cuenta"
-          className={portalFilterChipGroupClassName}
-        >
-          {LEDGER_PERIODS.map((option) => (
-            <PortalFilterChip
-              key={option.id}
-              active={period === option.id}
-              onClick={() => selectPeriod(option.id)}
-            >
-              {option.label}
-            </PortalFilterChip>
-          ))}
-        </div>
-        {period === 'rango' ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1 text-sm" htmlFor={`${id}-from`}>
-              <span>Desde</span>
-              <input
-                id={`${id}-from`}
+      <div className="space-y-4">
+        <div className="space-y-3">
+          <div
+            role="group"
+            aria-label="Periodo del estado de cuenta"
+            className="flex flex-wrap gap-2"
+          >
+            {LEDGER_PERIODS.map((option) => (
+              <FilterChip
+                key={option.id}
+                pressed={period === option.id}
+                onClick={() => selectPeriod(option.id)}
+              >
+                {option.label}
+              </FilterChip>
+            ))}
+          </div>
+          {period === 'rango' ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
                 type="date"
-                className={billingInputClass}
+                label="Desde"
                 value={range.from}
                 max={range.to || undefined}
                 aria-invalid={rangeError ? true : undefined}
                 aria-describedby={rangeDescription}
                 onChange={(event) => changeRange('from', event.target.value)}
               />
-            </label>
-            <label className="block space-y-1 text-sm" htmlFor={`${id}-to`}>
-              <span>Hasta</span>
-              <input
-                id={`${id}-to`}
+              <Input
                 type="date"
-                className={billingInputClass}
+                label="Hasta"
                 value={range.to}
                 min={range.from || undefined}
                 aria-invalid={rangeError ? true : undefined}
                 aria-describedby={rangeDescription}
                 onChange={(event) => changeRange('to', event.target.value)}
               />
-            </label>
-          </div>
-        ) : null}
-        {period === 'rango' && !rangeError && !result.ok ? (
-          <p id={`${id}-range-hint`} className="text-sm text-gray-600 dark:text-gray-300">
-            {result.error}
-          </p>
-        ) : null}
-        {rangeError ? (
-          <p
-            id={`${id}-range-error`}
-            role="alert"
-            className="text-sm text-red-700 dark:text-red-300"
-          >
-            {rangeError}
-          </p>
-        ) : null}
-      </div>
-      {pdfError ? <PortalAlert variant="error" title={pdfError} /> : null}
-      <BillingEmailSendResult outcome={email.outcome} />
-      {queryKey ? <BillingLoadState loading={loading} error={error} onRetry={reload} /> : null}
-      {data ? (
-        <>
-          <div className="flex flex-col gap-1 rounded-2xl border border-gray-100 bg-iwana-surface-soft px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              {data.from
-                ? `Del ${formatBillingDate(data.from)} al ${formatBillingDate(data.to)}`
-                : `Todo el historial hasta el ${formatBillingDate(data.to)}`}
+            </div>
+          ) : null}
+          {period === 'rango' && !rangeError && !result.ok ? (
+            <p
+              id={`${id}-range-hint`}
+              className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+            >
+              {result.error}
             </p>
-            <p className="text-sm font-semibold text-gray-900 dark:text-white">
-              Saldo final:{' '}
-              <span className="text-base tabular-nums">
-                {formatLedgerBalance(data.closingBalance)}
-              </span>
+          ) : null}
+          {rangeError ? (
+            <p
+              id={`${id}-range-error`}
+              role="alert"
+              className="text-sm text-error-700 dark:text-error-400"
+            >
+              {rangeError}
             </p>
-          </div>
-          {rows.length ? (
-            <BillingTable
-              key={`${subscriberId}:${queryKey}`}
-              paginate
-              label="Movimientos del estado de cuenta"
-              columns={['Fecha', 'Concepto', 'Cargo', 'Abono', 'Saldo']}
-              alignEnd={['Cargo', 'Abono', 'Saldo']}
-              rows={rows.map((row, index) => ({
-                id: `${row.kind}-${row.documentId ?? row.paymentId ?? 'saldo'}-${index}`,
-                cells: [
-                  formatBillingShortDate(row.date),
-                  <ConceptCell row={row} documents={documents} />,
-                  moneyCents(row.debit) > 0 ? formatBillingMoneyExact(row.debit) : '—',
-                  moneyCents(row.credit) > 0 ? formatBillingMoneyExact(row.credit) : '—',
-                  formatLedgerBalance(row.balance),
-                ],
-              }))}
-            />
-          ) : (
-            <PortalEmptyState
-              title="No hay movimientos en este periodo"
-              description="Elige un periodo más amplio para ver facturas y pagos."
-            />
-          )}
-        </>
-      ) : null}
-      <div className="border-t border-gray-100 pt-4 dark:border-dark-border">
-        <BillingEmailLog
-          subscriberId={subscriberId}
-          target={{ kind: 'ESTADO_CUENTA' }}
-          revision={email.sent}
-        />
+          ) : null}
+        </div>
+        {pdfError ? <BillingNotice variant="error" title={pdfError} /> : null}
+        <BillingEmailSendResult outcome={email.outcome} />
+        {queryKey ? <BillingLoadState loading={loading} error={error} onRetry={reload} /> : null}
+        {data ? (
+          <>
+            <div className="flex flex-col gap-1 rounded-2xl border border-line-subtle bg-iwana-surface-soft px-4 py-3 dark:bg-dark-surface-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                {data.from
+                  ? `Del ${formatBillingDate(data.from)} al ${formatBillingDate(data.to)}`
+                  : `Todo el historial hasta el ${formatBillingDate(data.to)}`}
+              </p>
+              <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                Saldo final:{' '}
+                <span className="text-base tabular-nums">
+                  {formatLedgerBalance(data.closingBalance)}
+                </span>
+              </p>
+            </div>
+            {rows.length ? (
+              <BillingTable
+                key={`${subscriberId}:${queryKey}`}
+                paginate
+                label="Movimientos del estado de cuenta"
+                columns={['Fecha', 'Concepto', 'Cargo', 'Abono', 'Saldo']}
+                alignEnd={['Cargo', 'Abono', 'Saldo']}
+                cards={{
+                  label: 'Movimientos del estado de cuenta',
+                  title: 'Concepto',
+                  subtitle: 'Fecha',
+                }}
+                rows={rows.map((row, index) => ({
+                  id: `${row.kind}-${row.documentId ?? row.paymentId ?? 'saldo'}-${index}`,
+                  cells: [
+                    formatBillingShortDate(row.date),
+                    <ConceptCell row={row} documents={documents} />,
+                    moneyCents(row.debit) > 0 ? formatBillingMoneyExact(row.debit) : '—',
+                    moneyCents(row.credit) > 0 ? formatBillingMoneyExact(row.credit) : '—',
+                    formatLedgerBalance(row.balance),
+                  ],
+                }))}
+              />
+            ) : (
+              <EmptyState
+                variant="embedded"
+                title="No hay movimientos en este periodo"
+                message="Elige un periodo más amplio para ver facturas y pagos."
+              />
+            )}
+          </>
+        ) : null}
+        <div className="border-t border-line-subtle pt-4">
+          <BillingEmailLog
+            subscriberId={subscriberId}
+            target={{ kind: 'ESTADO_CUENTA' }}
+            revision={email.sent}
+          />
+        </div>
       </div>
-    </PortalPanel>
+    </Panel>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import {
   AccessPermissionKey,
   UnlinkAllocationCommandSchema,
@@ -8,10 +8,9 @@ import {
   type BillingPaymentAllocationResponse,
   type BillingPaymentResponse,
 } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
+import { Badge, Button, DescriptionItem, DescriptionList, OperationalSidePeek } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
-import { PortalAlert, PortalSidePeek } from '@/components/shared/portal-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { BillingEmailLog, BillingEmailSendResult, useBillingEmailSend } from './BillingEmailLog';
@@ -26,7 +25,7 @@ import {
   WITHHOLDING_TAX_CODES,
   withholdingAmountOrNull,
 } from './billing-copy';
-import { BillingTable, billingError } from './billing-ui';
+import { BillingNotice, BillingTable, billingError } from './billing-ui';
 
 type DocumentRef = Pick<
   BillingDocumentResponse,
@@ -86,6 +85,7 @@ export function BillingPaymentDetail({
   payment,
   documents,
   subscriberId,
+  returnFocusFallbackRef,
   onChanged,
   onClose,
 }: {
@@ -93,6 +93,8 @@ export function BillingPaymentDetail({
   /** Documentos del estado de cuenta: dan el número y el estado de cada documento cubierto. */
   documents: readonly DocumentRef[];
   subscriberId: string;
+  /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   onChanged: () => void;
   onClose: () => void;
 }) {
@@ -131,180 +133,191 @@ export function BillingPaymentDetail({
   }
 
   return (
-    <PortalSidePeek
-      open
-      onClose={onClose}
-      eyebrow="Pago"
-      title={native ? `Recibo ${receipt}` : 'Pago importado'}
-    >
-      <div className="space-y-4">
-        {native ? null : (
-          <PortalAlert
-            variant="info"
-            title="Pago traído de otro sistema"
-            description={`Se identifica por su referencia de origen${payment.externalId ? ` (${payment.externalId})` : ''} y no tiene recibo de iWana.`}
-          />
-        )}
-        {payment.status === 'ANULADO' ? (
-          <PortalAlert
-            variant="warning"
-            title="Pago anulado"
-            description="Sus aplicaciones y retenciones se revirtieron."
-          />
-        ) : null}
-        <dl className="grid gap-2 text-sm sm:grid-cols-2">
-          <Field label="Recibo" value={receipt} />
-          <Field label="Fecha de pago" value={formatBillingDate(payment.paidAt)} />
-          <Field label="Método" value={PAYMENT_METHODS[payment.method]} />
-          <Field label="Referencia" value={payment.reference ?? '—'} />
-          <Field label="Monto recibido" value={formatBillingMoneyExact(payment.amount)} />
-          {withholdingTotal ? (
-            <Field label="Retenciones" value={formatBillingMoneyExact(withholdingTotal)} />
+    <>
+      <OperationalSidePeek
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
+        eyebrow="Pago"
+        title={native ? `Recibo ${receipt}` : 'Pago importado'}
+      >
+        <div className="space-y-4">
+          {native ? null : (
+            <BillingNotice
+              variant="primary"
+              title="Pago traído de otro sistema"
+              description={`Se identifica por su referencia de origen${payment.externalId ? ` (${payment.externalId})` : ''} y no tiene recibo de iWana.`}
+            />
+          )}
+          {payment.status === 'ANULADO' ? (
+            <BillingNotice
+              variant="warning"
+              title="Pago anulado"
+              description="Sus aplicaciones y retenciones se revirtieron."
+            />
           ) : null}
-          <Field
-            label="Aplicado a facturas"
-            value={
-              payment.allocatedAmount == null
+          <DescriptionList columns={1}>
+            <DescriptionItem label="Recibo" numeric>
+              {receipt}
+            </DescriptionItem>
+            <DescriptionItem label="Fecha de pago" numeric>
+              {formatBillingDate(payment.paidAt)}
+            </DescriptionItem>
+            <DescriptionItem label="Método">{PAYMENT_METHODS[payment.method]}</DescriptionItem>
+            <DescriptionItem label="Referencia">{payment.reference ?? '—'}</DescriptionItem>
+            <DescriptionItem label="Monto recibido" numeric>
+              {formatBillingMoneyExact(payment.amount)}
+            </DescriptionItem>
+            {withholdingTotal ? (
+              <DescriptionItem label="Retenciones" numeric>
+                {formatBillingMoneyExact(withholdingTotal)}
+              </DescriptionItem>
+            ) : null}
+            <DescriptionItem label="Aplicado a facturas" numeric>
+              {payment.allocatedAmount == null
                 ? '—'
-                : formatBillingMoneyExact(payment.allocatedAmount)
-            }
-          />
-          <Field
-            label="Saldo a favor"
-            value={
-              payment.unallocatedAmount == null
+                : formatBillingMoneyExact(payment.allocatedAmount)}
+            </DescriptionItem>
+            <DescriptionItem label="Saldo a favor" numeric>
+              {payment.unallocatedAmount == null
                 ? '—'
-                : formatBillingMoneyExact(payment.unallocatedAmount)
-            }
-          />
-        </dl>
-        {native && (canReadPayments || canRegister) ? (
-          <div className="space-y-2">
-            <div className="flex flex-wrap gap-2">
-              {canReadPayments ? (
-                <Button
-                  className="min-h-11"
-                  type="button"
-                  variant="secondary"
-                  loading={downloading}
-                  disabled={downloading}
-                  onClick={() => void downloadReceipt()}
-                >
-                  Descargar recibo
-                </Button>
-              ) : null}
-              {canRegister && payment.status === 'REGISTRADO' ? (
-                <Button
-                  className="min-h-11"
-                  type="button"
-                  variant="secondary"
-                  loading={email.busy !== null}
-                  disabled={email.busy !== null}
-                  onClick={() =>
-                    void email.send(payment.id, () => billingApi.sendReceiptEmail(payment.id))
-                  }
-                >
-                  Enviar recibo
-                </Button>
-              ) : null}
+                : formatBillingMoneyExact(payment.unallocatedAmount)}
+            </DescriptionItem>
+          </DescriptionList>
+          {native && (canReadPayments || canRegister) ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {canReadPayments ? (
+                  <Button
+                    size="lg"
+                    type="button"
+                    variant="secondary"
+                    loading={downloading}
+                    disabled={downloading}
+                    onClick={() => void downloadReceipt()}
+                  >
+                    Descargar recibo
+                  </Button>
+                ) : null}
+                {canRegister && payment.status === 'REGISTRADO' ? (
+                  <Button
+                    size="lg"
+                    type="button"
+                    variant="secondary"
+                    loading={email.busy !== null}
+                    disabled={email.busy !== null}
+                    onClick={() =>
+                      void email.send(payment.id, () => billingApi.sendReceiptEmail(payment.id))
+                    }
+                  >
+                    Enviar recibo
+                  </Button>
+                ) : null}
+              </div>
+              {receiptError ? <BillingNotice variant="error" title={receiptError} /> : null}
+              <BillingEmailSendResult outcome={email.outcome} />
             </div>
-            {receiptError ? <PortalAlert variant="error" title={receiptError} /> : null}
-            <BillingEmailSendResult outcome={email.outcome} />
-          </div>
-        ) : null}
-        <section className="space-y-2" aria-label="Facturas cubiertas">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-            Facturas cubiertas
-          </h3>
-          {allocations.length ? (
-            <BillingTable
-              paginate
-              label="Facturas cubiertas por el pago"
-              columns={['Factura', 'Valor aplicado', 'Estado', 'Acciones']}
-              rows={allocations.map((allocation) => {
-                const state = allocationState(allocation);
-                const blocked = unlinkBlockReason(
-                  payment,
-                  allocation,
-                  documentFor(allocation.documentId),
-                );
-                const vigente = !allocation.reversedAt && payment.status === 'REGISTRADO';
-                const noteId = `desasociar-${allocation.id}`;
-                return {
-                  id: allocation.id,
-                  cells: [
-                    documentLabel(allocation.documentId),
-                    formatBillingMoneyExact(allocation.amount),
-                    <div className="space-y-0.5">
-                      <Badge variant={state.variant}>{state.label}</Badge>
-                      {state.note ? (
-                        <p className="text-xs text-gray-600 dark:text-gray-400">{state.note}</p>
-                      ) : null}
-                    </div>,
-                    canRegister && vigente ? (
-                      <div className="max-w-xs space-y-1">
-                        <Button
-                          className="min-h-11"
-                          type="button"
-                          variant="ghost"
-                          disabled={blocked !== null}
-                          aria-label={`Desasociar de la factura ${documentLabel(allocation.documentId)}`}
-                          {...(blocked ? { 'aria-describedby': noteId } : {})}
-                          onClick={() => setUnlinking(allocation)}
-                        >
-                          Desasociar
-                        </Button>
-                        {blocked ? (
-                          <p
-                            id={noteId}
-                            className="whitespace-normal text-xs text-gray-600 dark:text-gray-400"
-                          >
-                            {blocked}
+          ) : null}
+          <section className="space-y-2" aria-label="Facturas cubiertas">
+            <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+              Facturas cubiertas
+            </h3>
+            {allocations.length ? (
+              <BillingTable
+                paginate
+                label="Facturas cubiertas por el pago"
+                columns={['Factura', 'Valor aplicado', 'Estado', 'Acciones']}
+                rows={allocations.map((allocation) => {
+                  const state = allocationState(allocation);
+                  const blocked = unlinkBlockReason(
+                    payment,
+                    allocation,
+                    documentFor(allocation.documentId),
+                  );
+                  const vigente = !allocation.reversedAt && payment.status === 'REGISTRADO';
+                  const noteId = `desasociar-${allocation.id}`;
+                  return {
+                    id: allocation.id,
+                    cells: [
+                      documentLabel(allocation.documentId),
+                      formatBillingMoneyExact(allocation.amount),
+                      <div className="space-y-0.5">
+                        <Badge variant={state.variant}>{state.label}</Badge>
+                        {state.note ? (
+                          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {state.note}
                           </p>
                         ) : null}
-                      </div>
-                    ) : (
-                      '—'
-                    ),
-                  ],
-                };
-              })}
-            />
-          ) : (
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              Este pago no está aplicado a ninguna factura.
-            </p>
-          )}
-        </section>
-        {withholdings.length ? (
-          <section className="space-y-2" aria-label="Retenciones del pago">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Retenciones</h3>
-            <BillingTable
-              paginate
-              label="Retenciones del pago"
-              columns={['Tipo', 'Factura', 'Valor', 'Estado']}
-              rows={withholdings.map((line) => ({
-                id: line.id,
-                cells: [
-                  WITHHOLDING_TAX_CODES[line.taxCode],
-                  documentLabel(line.documentId),
-                  formatBillingMoneyExact(line.amount),
-                  <Badge variant={line.voidedAt ? 'neutral' : 'success'}>
-                    {line.voidedAt ? 'Anulada' : 'Vigente'}
-                  </Badge>,
-                ],
-              }))}
-            />
+                      </div>,
+                      canRegister && vigente ? (
+                        <div className="max-w-xs space-y-1">
+                          <Button
+                            size="lg"
+                            type="button"
+                            variant="ghost"
+                            disabled={blocked !== null}
+                            aria-label={`Desasociar de la factura ${documentLabel(allocation.documentId)}`}
+                            {...(blocked ? { 'aria-describedby': noteId } : {})}
+                            onClick={() => setUnlinking(allocation)}
+                          >
+                            Desasociar
+                          </Button>
+                          {blocked ? (
+                            <p
+                              id={noteId}
+                              className="whitespace-normal text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                            >
+                              {blocked}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        '—'
+                      ),
+                    ],
+                  };
+                })}
+              />
+            ) : (
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                Este pago no está aplicado a ninguna factura.
+              </p>
+            )}
           </section>
-        ) : null}
-        {native && canReadEmailLog ? (
-          <BillingEmailLog
-            subscriberId={subscriberId}
-            target={{ kind: 'RECIBO', paymentId: payment.id }}
-            revision={email.sent}
-          />
-        ) : null}
-      </div>
+          {withholdings.length ? (
+            <section className="space-y-2" aria-label="Retenciones del pago">
+              <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                Retenciones
+              </h3>
+              <BillingTable
+                paginate
+                label="Retenciones del pago"
+                columns={['Tipo', 'Factura', 'Valor', 'Estado']}
+                rows={withholdings.map((line) => ({
+                  id: line.id,
+                  cells: [
+                    WITHHOLDING_TAX_CODES[line.taxCode],
+                    documentLabel(line.documentId),
+                    formatBillingMoneyExact(line.amount),
+                    <Badge variant={line.voidedAt ? 'neutral' : 'success'}>
+                      {line.voidedAt ? 'Anulada' : 'Vigente'}
+                    </Badge>,
+                  ],
+                }))}
+              />
+            </section>
+          ) : null}
+          {native && canReadEmailLog ? (
+            <BillingEmailLog
+              subscriberId={subscriberId}
+              target={{ kind: 'RECIBO', paymentId: payment.id }}
+              revision={email.sent}
+            />
+          ) : null}
+        </div>
+      </OperationalSidePeek>
       {unlinking ? (
         <BillingConfirmation
           key={unlinking.id}
@@ -325,15 +338,6 @@ export function BillingPaymentDetail({
           }}
         />
       ) : null}
-    </PortalSidePeek>
-  );
-}
-
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="font-medium">{label}</dt>
-      <dd className="tabular-nums">{value}</dd>
-    </div>
+    </>
   );
 }

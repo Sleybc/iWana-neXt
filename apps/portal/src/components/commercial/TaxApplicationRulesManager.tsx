@@ -1,24 +1,38 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Pencil, Trash2, HelpCircle, CircleAlert, CheckCircle2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   CheckboxCard,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
+  EmptyState,
+  FormField,
   Input,
+  OperationalSidePeek,
+  Panel,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Select,
-  cn,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+  Tooltip,
 } from '@iwana/ui';
-import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
+import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import {
   ApiError,
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -32,28 +46,7 @@ import {
   type TaxRuleApplication,
   type UpdateTaxRuleApplicationDto,
 } from '@/lib/api-client';
-import {
-  getPortalActiveBadgeVariant,
-  portalActiveCountBadgeVariant,
-} from '@/lib/portal-status-badge-rules';
-import {
-  interactiveFocusClassName,
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  PortalResultsStrip,
-  PortalSuccessAlert,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
 import {
   TAX_SEGMENT_LABELS,
   TAX_TREATMENT_LABELS,
@@ -61,6 +54,8 @@ import {
   resolveTaxLabel,
 } from '@/components/commercial/commercial-labels';
 import { formatTaxRatePercent } from '@/components/commercial/commercial-format';
+
+const APPLICATION_RESOURCE = { singular: 'vinculación', plural: 'vinculaciones' } as const;
 
 interface TaxApplicationRulesManagerProps {
   canEdit: boolean;
@@ -94,36 +89,12 @@ function HelpPopover({ children }: { children: React.ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={`ml-1.5 inline-flex text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 ${interactiveFocusClassName}`}
-          aria-label="Más información"
-        >
-          <HelpCircle className="h-3.5 w-3.5" />
-        </button>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Más información">
+          <HelpCircle aria-hidden="true" />
+        </Button>
       </PopoverTrigger>
-      <PopoverContent className="max-w-[260px] text-xs">{children}</PopoverContent>
+      <PopoverContent>{children}</PopoverContent>
     </Popover>
-  );
-}
-
-function SelectLabelWithHelp({
-  label,
-  required,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center">
-      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-        {label}
-        {required ? <span className="ml-1 text-iwana-error">*</span> : null}
-      </span>
-      {children}
-    </div>
   );
 }
 
@@ -147,6 +118,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
   const [deleteTarget, setDeleteTarget] = useState<TaxRuleApplication | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [form, setForm] = useState<AppFormState>(INITIAL_FORM);
 
   const load = useCallback(async (params: CommercialListParams, append = false) => {
@@ -227,10 +199,6 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
   const showLoadErrorOnly = Boolean(loadError) && applications.length === 0 && !loading;
   const hasMore = meta?.nextCursor != null;
   const totalApplications = meta?.total ?? applications.length;
-  const resourceWord = totalApplications === 1 ? 'vinculación' : 'vinculaciones';
-  const resultsLabel = hasMore
-    ? `${applications.length} de ${totalApplications} ${resourceWord}`
-    : `${totalApplications} ${resourceWord}`;
 
   function openCreateForm() {
     setEditTarget(null);
@@ -380,9 +348,52 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
     }
   };
 
+  const successAlert = successMessage ? (
+    <Alert variant="success" icon={<CheckCircle2 />} onClose={() => setSuccessMessage(null)}>
+      <AlertTitle>Operación completada</AlertTitle>
+      <AlertDescription>{successMessage}</AlertDescription>
+    </Alert>
+  ) : null;
+
+  const rateLabel = (app: TaxRuleApplication) =>
+    app.rateOverride !== null ? `${formatTaxRatePercent(app.rateOverride)}%` : '—';
+
+  function renderRowActions(app: TaxRuleApplication) {
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Tooltip label="Editar" side="top">
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            aria-label={`Editar vinculación ${ruleName(app.taxRuleId)}`}
+            onClick={() => openEditForm(app)}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+        </Tooltip>
+        <Tooltip label="Eliminar" side="top">
+          <Button
+            type="button"
+            variant="softDestructive"
+            size="icon"
+            aria-label={`Eliminar vinculación ${ruleName(app.taxRuleId)}`}
+            onClick={() => {
+              setActionError(null);
+              setDeleteTarget(app);
+            }}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        </Tooltip>
+      </div>
+    );
+  }
+
   return (
-    <PortalPanel
-      eyebrow="Reglas"
+    <Panel
+      padding="none"
+      titleRef={panelTitleRef}
       title="Aplicación de impuestos"
       description="Asocia cada regla tributaria con un impuesto del catálogo y define su prioridad."
       actions={
@@ -392,42 +403,45 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
           </Badge>
           {canEdit && (
             <Button onClick={openPrimaryCreate}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus aria-hidden="true" />
               Nueva vinculación
             </Button>
           )}
         </>
       }
-      contentClassName="flex flex-col gap-4"
     >
       {loading ? (
-        <div className="space-y-2" aria-busy="true">
-          <PortalSkeletonBlock className="h-10 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
+        <div className="space-y-2 p-4 md:p-5" aria-busy="true">
+          <SkeletonBlock className="h-10 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
         </div>
       ) : showLoadErrorOnly ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar las vinculaciones"
-          description={loadError}
-          icon={CircleAlert}
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void load({ limit: COMMERCIAL_LIST_PAGE_SIZE })}
-            >
-              Reintentar
-            </Button>
-          }
-        />
+        <div className="p-4 md:p-5">
+          <Alert
+            variant="error"
+            icon={<CircleAlert />}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void load({ limit: COMMERCIAL_LIST_PAGE_SIZE })}
+              >
+                Reintentar
+              </Button>
+            }
+          >
+            <AlertTitle>No fue posible cargar las vinculaciones</AlertTitle>
+            <AlertDescription>{loadError}</AlertDescription>
+          </Alert>
+        </div>
       ) : applications.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin vinculaciones"
-          description={
+          message={
             rules.length === 0
               ? 'Crea una regla tributaria y vincúlala a un impuesto del catálogo para activar el cálculo.'
               : 'Vincula una regla tributaria con un impuesto del catálogo para activar el cálculo.'
@@ -436,7 +450,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
             ? {
                 action: (
                   <Button onClick={openPrimaryCreate}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Plus aria-hidden="true" />
                     Nueva vinculación
                   </Button>
                 ),
@@ -444,136 +458,97 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
             : {})}
         />
       ) : (
-        <div className="space-y-4">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
+        <>
+          {successAlert || (actionError && !deleteTarget) ? (
+            <div className="space-y-3 px-4 pt-4 md:px-5">
+              {successAlert}
+
+              {actionError && !deleteTarget && (
+                <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
+                  <AlertTitle>No fue posible completar la acción</AlertTitle>
+                  <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+              )}
+            </div>
           ) : null}
 
-          {actionError && !deleteTarget && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la acción"
-              description={actionError}
-              icon={CircleAlert}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setActionError(null)}
-                >
-                  Cerrar
-                </Button>
-              }
-            />
-          )}
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: hasMore ? applications.length : totalApplications,
+              total: totalApplications,
+              resource: APPLICATION_RESOURCE,
+            }}
+          />
 
-          <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+          <Table caption="Vinculaciones de impuestos" fixedColumn="wide" className="max-md:hidden">
+            <TableHeader>
+              <TableRow>
+                <TableHead fixed>Regla</TableHead>
+                <TableHead>Definición</TableHead>
+                <TableHead>Tratamiento</TableHead>
+                <TableHead align="right">Prioridad</TableHead>
+                <TableHead align="right">Tasa</TableHead>
+                <TableHead>Estado</TableHead>
+                {canEdit && <TableHead align="right">Acciones</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {applications.map((app) => (
+                <TableRow key={app.id} inactive={!app.isActive}>
+                  <TableCell fixed>
+                    <span className="font-medium">{ruleName(app.taxRuleId)}</span>
+                  </TableCell>
+                  <TableCell>{defName(app.taxDefinitionId)}</TableCell>
+                  <TableCell>{resolveTaxLabel(TAX_TREATMENT_LABELS, app.treatment)}</TableCell>
+                  <TableCell numeric>{app.priority}</TableCell>
+                  <TableCell numeric>{rateLabel(app)}</TableCell>
+                  <TableCell>
+                    <CatalogStatusBadge isActive={app.isActive} feminine />
+                  </TableCell>
+                  {canEdit && <TableCell>{renderRowActions(app)}</TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
-          <div className={portalDataTableShellClassName}>
-            <div className="overflow-x-auto">
-              <table className="min-w-full">
-                <thead className={portalDataTableHeadRowClassName}>
-                  <tr>
-                    <PortalDataTableHead>Regla</PortalDataTableHead>
-                    <PortalDataTableHead>Definición</PortalDataTableHead>
-                    <PortalDataTableHead>Tratamiento</PortalDataTableHead>
-                    <PortalDataTableHead>Prioridad</PortalDataTableHead>
-                    <PortalDataTableHead>Tasa</PortalDataTableHead>
-                    <PortalDataTableHead>Estado</PortalDataTableHead>
-                    {canEdit && <PortalDataTableHead>Acciones</PortalDataTableHead>}
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {applications.map((app) => (
-                    <tr
-                      key={app.id}
-                      className={cn(
-                        portalTableRowHoverClassName,
-                        !app.isActive && portalDataTableInactiveRowClassName,
-                      )}
-                    >
-                      <td className={portalDataTableCellClassName}>
-                        <p className="font-medium text-gray-800 dark:text-gray-100">
-                          {ruleName(app.taxRuleId)}
-                        </p>
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <span className="text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                          {defName(app.taxDefinitionId)}
-                        </span>
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {resolveTaxLabel(TAX_TREATMENT_LABELS, app.treatment)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <span className="font-mono tabular-nums">{app.priority}</span>
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {app.rateOverride !== null ? (
-                          <span className="font-mono tabular-nums">
-                            {formatTaxRatePercent(app.rateOverride)}%
-                          </span>
-                        ) : (
-                          <span className="text-gray-400">—</span>
-                        )}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Badge
-                          variant={getPortalActiveBadgeVariant(app.isActive)}
-                          className="text-xs"
-                        >
-                          {app.isActive ? 'Activa' : 'Inactiva'}
-                        </Badge>
-                      </td>
-                      {canEdit && (
-                        <td className={portalDataTableCellClassName}>
-                          <div className="flex flex-wrap items-center gap-1">
-                            <PortalActionHintButton
-                              variant="secondary"
-                              aria-label={`Editar vinculación ${ruleName(app.taxRuleId)}`}
-                              hint="Editar"
-                              onClick={() => openEditForm(app)}
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
-                            </PortalActionHintButton>
-                            <PortalActionHintButton
-                              variant="softDestructive"
-                              aria-label={`Eliminar vinculación ${ruleName(app.taxRuleId)}`}
-                              hint="Eliminar"
-                              onClick={() => {
-                                setActionError(null);
-                                setDeleteTarget(app);
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            </PortalActionHintButton>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <PortalTablePagination
-              hasMore={hasMore}
-              onLoadMore={handleLoadMore}
-              loading={loadingMore}
-              resourceLabel="vinculaciones"
-              shown={applications.length}
-              total={totalApplications}
-            />
-          </div>
-        </div>
+          <DataList label="Vinculaciones de impuestos">
+            {applications.map((app) => (
+              <DataListItem
+                key={app.id}
+                title={ruleName(app.taxRuleId)}
+                subtitle={defName(app.taxDefinitionId)}
+                actions={canEdit ? renderRowActions(app) : null}
+                meta={<CatalogStatusBadge isActive={app.isActive} feminine />}
+                fields={[
+                  {
+                    label: 'Tratamiento',
+                    value: resolveTaxLabel(TAX_TREATMENT_LABELS, app.treatment),
+                  },
+                  { label: 'Prioridad', value: String(app.priority) },
+                  { label: 'Tasa', value: rateLabel(app) },
+                ]}
+              />
+            ))}
+          </DataList>
+
+          <OperationsLoadMore
+            hasMore={hasMore}
+            onLoadMore={handleLoadMore}
+            loading={loadingMore}
+            resourceLabel="vinculaciones"
+            shown={applications.length}
+            total={totalApplications}
+          />
+        </>
       )}
 
-      <PortalSidePeek
+      <OperationalSidePeek
         open={isFormOpen}
-        onClose={() => handleFormOpenChange(false)}
+        onOpenChange={(next) => {
+          if (!next) handleFormOpenChange(false);
+        }}
+        busy={saving}
+        returnFocusFallbackRef={panelTitleRef}
         eyebrow="Reglas"
         title={
           isEditing ? 'Editar vinculación' : isGuided ? 'Nueva regla y vínculo' : 'Vincular regla'
@@ -617,12 +592,15 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
           <section className="space-y-4">
             {!isEditing && isGuided && (
               <>
-                <div className="space-y-1.5">
-                  <SelectLabelWithHelp label="Tipo de tributo" required>
+                <FormField
+                  label="Tipo de tributo"
+                  required
+                  labelAdornment={
                     <HelpPopover>
                       <p className="text-xs">Tipo de la regla (IVA, retención o ICA).</p>
                     </HelpPopover>
-                  </SelectLabelWithHelp>
+                  }
+                >
                   <Select
                     value={form.taxType ?? 'IVA'}
                     onChange={(e) => {
@@ -634,7 +612,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                     <option value="RETENTION">Retención</option>
                     <option value="ICA">ICA</option>
                   </Select>
-                </div>
+                </FormField>
 
                 <div>
                   <Input
@@ -648,7 +626,6 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                   <Button
                     type="button"
                     variant="link"
-                    className="h-auto px-0 text-sm"
                     onClick={() => {
                       setFormMode('link');
                       setForm(INITIAL_FORM);
@@ -663,15 +640,18 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
 
             {!isEditing && !isGuided && (
               <>
-                <div className="space-y-1.5">
-                  <SelectLabelWithHelp label="Regla tributaria" required>
+                <FormField
+                  label="Regla tributaria"
+                  required
+                  labelAdornment={
                     <HelpPopover>
                       <p className="text-xs">
                         Regla que define el <strong>tipo de tributo</strong> aplicable según el
                         contexto (ej: IVA ventas residencial). Solo se muestran reglas activas.
                       </p>
                     </HelpPopover>
-                  </SelectLabelWithHelp>
+                  }
+                >
                   <Select
                     value={form.taxRuleId ?? ''}
                     onChange={(e) => {
@@ -688,11 +668,10 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                         </option>
                       ))}
                   </Select>
-                </div>
+                </FormField>
                 <Button
                   type="button"
                   variant="link"
-                  className="h-auto px-0 text-sm"
                   onClick={() => {
                     setFormMode('guided');
                     setForm(INITIAL_FORM);
@@ -705,15 +684,18 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
             )}
 
             {!isEditing && (
-              <div className="space-y-1.5">
-                <SelectLabelWithHelp label="Definición" required>
+              <FormField
+                label="Definición"
+                required
+                labelAdornment={
                   <HelpPopover>
                     <p className="text-xs">
                       Impuesto del catálogo que se aplicará cuando la regla coincida (ej: IVA
                       estándar 19%). Solo se muestran definiciones activas.
                     </p>
                   </HelpPopover>
-                </SelectLabelWithHelp>
+                }
+              >
                 <Select
                   value={form.taxDefinitionId ?? ''}
                   onChange={(e) => {
@@ -728,11 +710,12 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                     </option>
                   ))}
                 </Select>
-              </div>
+              </FormField>
             )}
 
-            <div className="space-y-1.5">
-              <SelectLabelWithHelp label="Tratamiento">
+            <FormField
+              label="Tratamiento"
+              labelAdornment={
                 <HelpPopover>
                   <ul className="list-disc space-y-1 pl-4 text-xs">
                     <li>
@@ -749,7 +732,8 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                     </li>
                   </ul>
                 </HelpPopover>
-              </SelectLabelWithHelp>
+              }
+            >
               <Select
                 value={form.treatment ?? 'STANDARD'}
                 onChange={(e) => {
@@ -762,7 +746,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                 <option value="EXCLUDED">Excluido</option>
                 <option value="FIXED">Fija</option>
               </Select>
-            </div>
+            </FormField>
 
             <Input
               label="Tasa (%)"
@@ -805,17 +789,17 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
           </section>
 
           {formError && (
-            <PortalAlert
-              variant="error"
-              title={isEditing ? 'No fue posible guardar' : 'No fue posible vincular'}
-              description={formError}
-              icon={CircleAlert}
-            />
+            <Alert variant="error" icon={<CircleAlert />}>
+              <AlertTitle>
+                {isEditing ? 'No fue posible guardar' : 'No fue posible vincular'}
+              </AlertTitle>
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
           )}
         </div>
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
-      <Dialog
+      <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -823,42 +807,26 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
             setActionError(null);
           }
         }}
+        title="Eliminar vínculo"
+        description={
+          <>
+            ¿Eliminar la regla de aplicación entre{' '}
+            <strong>{deleteTarget && ruleName(deleteTarget.taxRuleId)}</strong> y{' '}
+            <strong>{deleteTarget && defName(deleteTarget.taxDefinitionId)}</strong>?
+          </>
+        }
+        confirmLabel="Eliminar"
+        tone="destructive"
+        loading={deleting}
+        onConfirm={() => void handleDelete()}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Eliminar vínculo</DialogTitle>
-            <DialogDescription>
-              ¿Eliminar la regla de aplicación entre{' '}
-              <strong>{deleteTarget && ruleName(deleteTarget.taxRuleId)}</strong> y{' '}
-              <strong>{deleteTarget && defName(deleteTarget.taxDefinitionId)}</strong>?
-            </DialogDescription>
-          </DialogHeader>
-          {actionError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible eliminar"
-              description={actionError}
-              icon={CircleAlert}
-              className="mt-3"
-            />
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={deleting}
-              onClick={() => {
-                setDeleteTarget(null);
-                setActionError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button variant="destructive" onClick={() => void handleDelete()} loading={deleting}>
-              Eliminar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+        {actionError ? (
+          <Alert variant="error" icon={<CircleAlert />}>
+            <AlertTitle>No fue posible eliminar</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+    </Panel>
   );
 }

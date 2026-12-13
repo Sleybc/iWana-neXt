@@ -1,9 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Input, Select } from '@iwana/ui';
+import { Button, ListToolbar, Select, TableResultsStrip } from '@iwana/ui';
 import { PurchaseRequestPriority, PurchaseRequestStatus, PurchaseRequestType } from '@iwana/shared';
-import { interactiveFocusClassName } from '@/components/shared/portal-ui';
 import {
   getPurchaseRequestPriorityLabel,
   getPurchaseRequestStatusLabel,
@@ -21,7 +19,7 @@ interface PurchaseRequestsToolbarProps {
   resultCount: number;
   totalCount: number;
   isRefreshing?: boolean;
-  /** Cuando true, el conteo vive en PortalResultsStrip (ADR-064). */
+  /** Cuando true, el conteo lo muestra el listado y no la barra (ADR-064). */
   hideResultsLabel?: boolean;
   onFiltersChange: (filters: PurchaseRequestFilters) => void;
   onRefresh: () => void;
@@ -97,35 +95,6 @@ export function PurchaseRequestsToolbar({
       ? 'Sin resultados con estos filtros'
       : `${resultCount} solicitud${resultCount === 1 ? '' : 'es'}${resultCount !== totalCount ? ` de ${totalCount}` : ''}`;
 
-  const urlSearch = filters.search ?? '';
-  const [searchDraft, setSearchDraft] = useState(urlSearch);
-  const searchDraftRef = useRef(searchDraft);
-  searchDraftRef.current = searchDraft;
-
-  const flushSearchDraft = useCallback(() => {
-    const trimmed = searchDraftRef.current.trim();
-    const current = (filters.search ?? '').trim();
-    if (trimmed === current) return;
-    const next = { ...filters };
-    if (trimmed) {
-      next.search = trimmed;
-    } else {
-      delete next.search;
-    }
-    onFiltersChange(next);
-  }, [filters, onFiltersChange]);
-
-  useEffect(() => {
-    setSearchDraft(urlSearch);
-  }, [urlSearch]);
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      flushSearchDraft();
-    }, 350);
-    return () => window.clearTimeout(timeout);
-  }, [searchDraft, flushSearchDraft]);
-
   function removeChip(key: string) {
     if (key === 'kpiPreset') {
       const next = { ...filters };
@@ -160,46 +129,46 @@ export function PurchaseRequestsToolbar({
         {hideResultsLabel ? (
           <span />
         ) : (
-          <p className="text-sm text-gray-600 dark:text-gray-300">{resultsLabel}</p>
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            {resultsLabel}
+          </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
           {onOpenComposer ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                flushSearchDraft();
-                onOpenComposer();
-              }}
-            >
+            <Button type="button" variant="secondary" onClick={onOpenComposer}>
               Nueva solicitud
             </Button>
           ) : null}
           {onOpenCounterPurchase ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                flushSearchDraft();
-                onOpenCounterPurchase();
-              }}
-            >
+            <Button type="button" variant="secondary" onClick={onOpenCounterPurchase}>
               Ingreso directo
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant="secondary"
-            className={interactiveFocusClassName}
-            disabled={isRefreshing}
-            onClick={onRefresh}
-          >
+          <Button type="button" variant="secondary" disabled={isRefreshing} onClick={onRefresh}>
             {isRefreshing ? 'Actualizando…' : 'Actualizar'}
           </Button>
         </div>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <ListToolbar
+        search={{
+          label: 'Buscar',
+          placeholder: 'Número, título o área',
+          value: filters.search ?? '',
+          onSearchChange: (value) => {
+            const trimmed = value.trim();
+            const next = { ...filters };
+            if (trimmed) {
+              next.search = trimmed;
+            } else {
+              delete next.search;
+            }
+            onFiltersChange(next);
+          },
+        }}
+      />
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <Select
           id="purchase-filter-type"
           label="Tipo de compra"
@@ -236,37 +205,17 @@ export function PurchaseRequestsToolbar({
           }}
           options={PRIORITY_OPTIONS}
         />
-        <Input
-          id="purchase-filter-search"
-          label="Buscar"
-          placeholder="Número, título o área"
-          value={searchDraft}
-          onChange={(event) => setSearchDraft(event.target.value)}
-        />
       </div>
 
       {hasActivePurchaseFilters(filters) ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {chips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              aria-label={`Quitar filtro: ${chip.label}`}
-              className={`inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200 ${interactiveFocusClassName}`}
-              onClick={() => removeChip(chip.key)}
-            >
-              {chip.label}
-              <span aria-hidden>×</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`text-xs font-medium text-iwana-primary underline-offset-4 hover:underline ${interactiveFocusClassName}`}
-            onClick={onClearFilters}
-          >
-            Limpiar filtros
-          </button>
-        </div>
+        <TableResultsStrip
+          activeFilters={chips.map((chip) => ({
+            key: chip.key,
+            label: chip.label,
+            onRemove: () => removeChip(chip.key),
+          }))}
+          onClearFilters={onClearFilters}
+        />
       ) : null}
     </div>
   );

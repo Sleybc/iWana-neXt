@@ -2,23 +2,29 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  EmptyState,
   Input,
   Select,
+  Textarea,
 } from '@iwana/ui';
 import { PurchaseRequestStatus, PurchaseRequestType } from '@iwana/shared';
 import type { PurchaseRequestLineAwardInput } from '@iwana/shared';
 import type { InventoryItemRecord, PurchaseRequestDetailRecord } from '@/lib/api-client';
-import { PortalAlert, PortalEmptyState, PortalSectionHeader } from '@/components/shared/portal-ui';
 import {
   assignQuoteColumn,
   buildAwardMatrix,
@@ -33,6 +39,7 @@ import {
 } from './award-matrix';
 import { formatInventoryDateOnly } from './inventory-labels';
 import { focusElementById } from './line-focus';
+import { PurchaseSectionHeader } from './PurchaseCreateParts';
 import { AwardMatrixTable } from './AwardMatrixTable';
 import { AwardQuoteAccordion } from './AwardQuoteAccordion';
 import { AwardSelectionBar } from './AwardSelectionBar';
@@ -413,7 +420,7 @@ export function AwardMatrixPanel({
 
   return (
     <div className="space-y-4">
-      <PortalSectionHeader
+      <PurchaseSectionHeader
         eyebrow="Adjudicación"
         title="Adjudicar productos a proveedores"
         description={headerDescription}
@@ -434,7 +441,10 @@ export function AwardMatrixPanel({
       />
 
       {normalizedError ? (
-        <PortalAlert variant="error" title="No se pudo adjudicar" description={normalizedError} />
+        <Alert variant="error">
+          <AlertTitle>No se pudo adjudicar</AlertTitle>
+          <AlertDescription>{normalizedError}</AlertDescription>
+        </Alert>
       ) : null}
 
       {converted ? (
@@ -449,9 +459,10 @@ export function AwardMatrixPanel({
       ) : null}
 
       {matrixState.columns.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin cotizaciones para comparar"
-          description="Registra al menos una cotización antes de adjudicar."
+          message="Registra al menos una cotización antes de adjudicar."
           action={
             onGoToQuotes ? (
               <Button type="button" variant="secondary" size="sm" onClick={onGoToQuotes}>
@@ -461,18 +472,21 @@ export function AwardMatrixPanel({
           }
         />
       ) : matrixState.rows.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin productos adjudicables"
-          description="Solo los productos de catálogo se pueden adjudicar en esta etapa."
+          message="Solo los productos de catálogo se pueden adjudicar en esta etapa."
         />
       ) : (
         <>
           {currencyMixed ? (
-            <PortalAlert
-              variant="info"
-              title="Monedas distintas"
-              description="Las cotizaciones están en monedas distintas: la comparación de precios está desactivada."
-            />
+            <Alert variant="info">
+              <AlertTitle>Monedas distintas</AlertTitle>
+              <AlertDescription>
+                Las cotizaciones están en monedas distintas: la comparación de precios está
+                desactivada.
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           <div role="group" aria-label="Vista de adjudicación" className="flex flex-wrap gap-2">
@@ -539,7 +553,7 @@ export function AwardMatrixPanel({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent size="sm" busy={revoking}>
           <DialogHeader>
             <DialogTitle>Revocar adjudicación</DialogTitle>
             <DialogDescription>
@@ -547,9 +561,14 @@ export function AwardMatrixPanel({
             </DialogDescription>
           </DialogHeader>
           {revokeError ? (
-            <PortalAlert variant="error" title="No se pudo revocar" description={revokeError} />
+            <DialogBody>
+              <Alert variant="error">
+                <AlertTitle>No se pudo revocar</AlertTitle>
+                <AlertDescription>{revokeError}</AlertDescription>
+              </Alert>
+            </DialogBody>
           ) : null}
-          <div className="flex flex-wrap justify-end gap-2">
+          <DialogFooter>
             <Button
               type="button"
               variant="secondary"
@@ -566,7 +585,7 @@ export function AwardMatrixPanel({
             >
               Revocar adjudicación
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -578,7 +597,7 @@ export function AwardMatrixPanel({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent size="md" busy={hatchSubmitting}>
           <DialogHeader>
             <DialogTitle>Adjudicar a proveedor sin cotización</DialogTitle>
             <DialogDescription>
@@ -586,83 +605,84 @@ export function AwardMatrixPanel({
               único camino donde lo aporta el operador.
             </DialogDescription>
           </DialogHeader>
-          {hatchError ? (
-            <PortalAlert variant="error" title="No se pudo guardar" description={hatchError} />
-          ) : null}
-          {hatchFreeRows.length === 0 ? (
-            <p className="text-sm text-iwana-secondary-700 dark:text-iwana-secondary-400">
-              No hay productos libres para adjudicar en directo.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              <SupplierPicker
-                label="Proveedor adjudicado"
-                value={hatchSupplierId}
-                selectedLabel={hatchSupplierLabel}
-                disabled={hatchSubmitting}
-                onChange={(partyRefId, displayName) => {
-                  setHatchSupplierId(partyRefId);
-                  setHatchSupplierLabel(displayName);
-                }}
-              />
-              <Select
-                label="Producto"
-                value={hatchForm.lineId}
-                disabled={hatchSubmitting}
-                options={hatchFreeRows.map((row) => ({
-                  value: row.purchaseRequestLineId,
-                  label: `${row.itemName || 'Sin nombre'}${row.sku.trim() ? ` · ${row.sku.trim()}` : ''} · ${row.quantityRequested} ${row.unitOfMeasure}`,
-                }))}
-                onChange={(event) => handleHatchLineChange(event.target.value)}
-              />
-              <div className="grid gap-3 md:grid-cols-2">
-                <Input
-                  label="Cantidad adjudicada"
-                  type="number"
-                  inputMode="decimal"
-                  min="0.01"
-                  step="0.01"
-                  value={hatchForm.quantity}
-                  disabled={hatchSubmitting || hatchLocksQuantity}
-                  onChange={(event) => setHatchField('quantity', event.target.value)}
-                  error={hatchQuantityError ?? undefined}
-                  helperText={
-                    hatchLocksQuantity
-                      ? 'En este tipo de compra la adjudicación cubre la cantidad total.'
-                      : undefined
-                  }
-                />
-                <Input
-                  label="Costo unitario"
-                  type="number"
-                  inputMode="decimal"
-                  min="0.01"
-                  step="0.01"
-                  requiredIndicator
-                  value={hatchForm.unitCost}
+          <DialogBody className="space-y-3">
+            {hatchError ? (
+              <Alert variant="error">
+                <AlertTitle>No se pudo guardar</AlertTitle>
+                <AlertDescription>{hatchError}</AlertDescription>
+              </Alert>
+            ) : null}
+            {hatchFreeRows.length === 0 ? (
+              <p className="text-sm text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                No hay productos libres para adjudicar en directo.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <SupplierPicker
+                  label="Proveedor adjudicado"
+                  value={hatchSupplierId}
+                  selectedLabel={hatchSupplierLabel}
                   disabled={hatchSubmitting}
-                  onChange={(event) => setHatchField('unitCost', event.target.value)}
-                  error={
-                    hatchUnitCostError && hatchForm.unitCost.trim() ? hatchUnitCostError : undefined
-                  }
+                  onChange={(partyRefId, displayName) => {
+                    setHatchSupplierId(partyRefId);
+                    setHatchSupplierLabel(displayName);
+                  }}
                 />
-              </div>
-              <label className="block space-y-1 text-sm">
-                <span className="font-medium text-gray-900 dark:text-white">
-                  Notas de adjudicación
-                </span>
-                <textarea
-                  aria-label="Notas de la adjudicación directa"
-                  className="w-full rounded-2xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white"
+                <Select
+                  label="Producto"
+                  value={hatchForm.lineId}
+                  disabled={hatchSubmitting}
+                  options={hatchFreeRows.map((row) => ({
+                    value: row.purchaseRequestLineId,
+                    label: `${row.itemName || 'Sin nombre'}${row.sku.trim() ? ` · ${row.sku.trim()}` : ''} · ${row.quantityRequested} ${row.unitOfMeasure}`,
+                  }))}
+                  onChange={(event) => handleHatchLineChange(event.target.value)}
+                />
+                <div className="grid gap-3 md:grid-cols-2">
+                  <Input
+                    label="Cantidad adjudicada"
+                    type="number"
+                    inputMode="decimal"
+                    min="0.01"
+                    step="0.01"
+                    value={hatchForm.quantity}
+                    disabled={hatchSubmitting || hatchLocksQuantity}
+                    onChange={(event) => setHatchField('quantity', event.target.value)}
+                    error={hatchQuantityError ?? undefined}
+                    helperText={
+                      hatchLocksQuantity
+                        ? 'En este tipo de compra la adjudicación cubre la cantidad total.'
+                        : undefined
+                    }
+                  />
+                  <Input
+                    label="Costo unitario"
+                    type="number"
+                    inputMode="decimal"
+                    min="0.01"
+                    step="0.01"
+                    requiredIndicator
+                    value={hatchForm.unitCost}
+                    disabled={hatchSubmitting}
+                    onChange={(event) => setHatchField('unitCost', event.target.value)}
+                    error={
+                      hatchUnitCostError && hatchForm.unitCost.trim()
+                        ? hatchUnitCostError
+                        : undefined
+                    }
+                  />
+                </div>
+                <Textarea
+                  label="Notas de adjudicación"
                   rows={2}
                   value={hatchForm.notes}
                   disabled={hatchSubmitting}
                   onChange={(event) => setHatchField('notes', event.target.value)}
                 />
-              </label>
-            </div>
-          )}
-          <div className="flex flex-wrap justify-end gap-2">
+              </div>
+            )}
+          </DialogBody>
+          <DialogFooter>
             <Button
               type="button"
               variant="secondary"
@@ -679,7 +699,7 @@ export function AwardMatrixPanel({
             >
               Guardar adjudicación
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

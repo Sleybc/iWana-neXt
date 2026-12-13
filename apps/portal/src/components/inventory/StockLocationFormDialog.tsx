@@ -3,10 +3,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StockLocationStatus, StockLocationType } from '@iwana/shared';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -18,7 +23,6 @@ import type {
   StockLocationRecord,
   UpdateStockLocationDto,
 } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { buildInternalUserLabel, mapUsersToSelectOptions } from '@/lib/portal-user-options';
 import { getStockLocationStatusLabel, getStockLocationTypeLabel } from './inventory-labels';
 import { resolveNextStockLocationCode } from './inventory-location-code';
@@ -167,15 +171,10 @@ export function StockLocationFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent
-        aria-labelledby="stock-location-form-dialog-title"
-        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
-      >
+      <DialogContent size="md" busy={isSubmitting}>
         <DialogHeader>
           <p className="portal-eyebrow">Bodegas</p>
-          <DialogTitle id="stock-location-form-dialog-title" className="mt-1">
-            {isEditing ? 'Editar bodega' : 'Crear bodega'}
-          </DialogTitle>
+          <DialogTitle className="mt-1">{isEditing ? 'Editar bodega' : 'Crear bodega'}</DialogTitle>
           <DialogDescription>
             {isEditing
               ? 'Cambia los datos de la bodega sin modificar su código ni su tipo.'
@@ -183,7 +182,7 @@ export function StockLocationFormDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5">
+        <DialogBody className="space-y-5">
           {isEditing ? (
             <section aria-labelledby="stock-location-identification-heading" className="space-y-3">
               <h3 id="stock-location-identification-heading" className="portal-eyebrow">
@@ -269,7 +268,7 @@ export function StockLocationFormDialog({
               />
 
               {selectedResponsibleLabel ? (
-                <p className="md:col-span-2 text-xs text-iwana-secondary-700 dark:text-gray-400">
+                <p className="md:col-span-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Persona a cargo: {selectedResponsibleLabel}
                 </p>
               ) : null}
@@ -289,52 +288,51 @@ export function StockLocationFormDialog({
           </section>
 
           {codePreview ? (
-            <PortalAlert
-              variant="info"
-              title="Código que usaremos"
-              description={
-                <>
-                  <p className="font-mono text-sm text-gray-900 dark:text-white">{codePreview}</p>
-                  <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                    Lo asignaremos cuando guardes la bodega.
-                  </p>
-                </>
-              }
-            />
+            <Alert variant="info">
+              <AlertTitle>Código que usaremos</AlertTitle>
+              <AlertDescription>
+                {
+                  <>
+                    <p className="font-mono text-sm">{codePreview}</p>
+                    <p className="mt-1 text-sm">Lo asignaremos cuando guardes la bodega.</p>
+                  </>
+                }
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           {usersLoadError ? (
-            <PortalAlert
-              variant="warning"
-              title="Usuarios no disponibles"
-              description={usersLoadError}
-            />
+            <Alert variant="warning">
+              <AlertTitle>Usuarios no disponibles</AlertTitle>
+              <AlertDescription>{usersLoadError}</AlertDescription>
+            </Alert>
           ) : null}
 
           {error ? (
-            <PortalAlert
-              variant="error"
-              title={
-                isEditing ? 'No fue posible actualizar la bodega' : 'No fue posible crear la bodega'
-              }
-              description={error}
-            />
+            <Alert variant="error">
+              <AlertTitle>
+                {isEditing
+                  ? 'No fue posible actualizar la bodega'
+                  : 'No fue posible crear la bodega'}
+              </AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
+        </DialogBody>
 
-          <div className="flex justify-end gap-2 border-t border-gray-100 pt-4 dark:border-dark-border">
-            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              loading={isSubmitting}
-              disabled={submitDisabled}
-              onClick={() => void handleSubmit()}
-            >
-              {isEditing ? 'Guardar cambios' : 'Crear bodega'}
-            </Button>
-          </div>
-        </div>
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            loading={isSubmitting}
+            disabled={submitDisabled}
+            onClick={() => void handleSubmit()}
+          >
+            {isEditing ? 'Guardar cambios' : 'Crear bodega'}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

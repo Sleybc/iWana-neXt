@@ -1,7 +1,18 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  Panel,
+  SkeletonBlock,
+  TablePager,
+  TablePageSizeSelect,
+} from '@iwana/ui';
 import { StockIssueStatus, type ListMeta } from '@iwana/shared';
 import type {
   CreateStockIssueDto,
@@ -18,17 +29,7 @@ import { ApiError, inventoryApi } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalAlert,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableShellClassName,
-  portalDataBusyRegionClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   buildStockIssuesListParams,
   hasActiveIssueFilters,
@@ -559,33 +560,28 @@ function StockIssuesWorkspaceInner({
     <div className="space-y-6">
       {confirmation}
       {error || listError ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar salidas"
-          description={listError ?? error}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar salidas</AlertTitle>
+          <AlertDescription>{listError ?? error}</AlertDescription>
+        </Alert>
       ) : null}
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
       {detailError ? (
-        <PortalAlert
-          variant="warning"
-          title="No fue posible abrir la salida"
-          description={detailError}
-        />
+        <Alert variant="warning">
+          <AlertTitle>No fue posible abrir la salida</AlertTitle>
+          <AlertDescription>{detailError}</AlertDescription>
+        </Alert>
       ) : null}
       {workspaceMode === 'inbox' && actionError ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible completar la acción"
-          description={actionError}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible completar la acción</AlertTitle>
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
       ) : null}
 
       {workspaceMode === 'inbox' ? (
@@ -598,8 +594,7 @@ function StockIssuesWorkspaceInner({
             onStatusFilterChange={handleStatusKpiChange}
           />
 
-          <PortalPanel
-            eyebrow="Despachos"
+          <Panel
             title="Salidas"
             description="Registra salidas desde bodega principal hacia custodias, oficinas, nodos, venta o consumo interno."
             actions={createAction}
@@ -616,13 +611,15 @@ function StockIssuesWorkspaceInner({
                 hideResultsLabel
               />
               {issues.length === 0 ? (
-                <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-              ) : null}
-              <div ref={tableShellRef} className={portalDataTableShellClassName}>
-                <div
-                  className={isRefreshing ? `p-4 ${portalDataBusyRegionClassName}` : 'p-4'}
-                  aria-busy={isRefreshing || undefined}
+                <p
+                  role="status"
+                  className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
                 >
+                  {resultsLabel}
+                </p>
+              ) : null}
+              <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+                <div>
                   <StockIssuesTable
                     issues={issues}
                     locationMap={locationMap}
@@ -636,7 +633,7 @@ function StockIssuesWorkspaceInner({
                   />
                 </div>
                 {showPager && randomAccess ? (
-                  <PortalTablePager
+                  <TablePager
                     page={effectivePage}
                     pageCount={Math.max(1, pageCount)}
                     onPageChange={setPage}
@@ -647,7 +644,7 @@ function StockIssuesWorkspaceInner({
                     loading={isRefreshing}
                     pageSizeControl={
                       showPageSize ? (
-                        <PortalPageSizeSelect
+                        <TablePageSizeSelect
                           value={pageSize}
                           onChange={setPageSize}
                           disabled={isRefreshing}
@@ -657,7 +654,7 @@ function StockIssuesWorkspaceInner({
                   />
                 ) : null}
                 {showPager && !randomAccess ? (
-                  <PortalTablePagination
+                  <OperationsLoadMore
                     hasMore={meta.hasMore}
                     onLoadMore={() => setPage(page + 1)}
                     loading={isRefreshing}
@@ -666,9 +663,9 @@ function StockIssuesWorkspaceInner({
                     total={meta.total}
                   />
                 ) : null}
-              </div>
+              </Card>
             </div>
-          </PortalPanel>
+          </Panel>
         </>
       ) : workspaceMode === 'create' ? (
         <PurchaseCreateModeShell
@@ -749,7 +746,7 @@ function StockIssuesWorkspaceInner({
 
 export function StockIssuesWorkspace(props: StockIssuesWorkspaceProps) {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-96" />}>
+    <Suspense fallback={<SkeletonBlock className="h-96" />}>
       <StockIssuesWorkspaceInner {...props} />
     </Suspense>
   );

@@ -4,11 +4,9 @@ import {
   type BillingDocumentInstallationBreakdown,
   type BillingInstallationBreakdownItem,
 } from '@iwana/shared';
-import { Badge } from '@iwana/ui';
+import { Badge, Card, CardContent } from '@iwana/ui';
 import { formatBillingMoneyExact, INSTALLATION_VALUE_SOURCES } from './billing-copy';
 import { BillingTable } from './billing-ui';
-
-const captionClass = 'text-xs text-gray-600 dark:text-gray-400';
 
 /** «UND» es la unidad de respaldo del cálculo; se muestra como unidad del catálogo. */
 function unitLabel(code: string): string {
@@ -53,7 +51,7 @@ export function BillingInstallationBreakdown({
         <h3 id={headingId} className="text-sm font-semibold">
           Valor real de la instalación (informativo, no se cobra)
         </h3>
-        <p className={captionClass}>
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Materiales y equipos registrados en{' '}
           {breakdown.executionOrders.length === 1 ? 'la orden' : 'las órdenes'} {orders}. No cambia
           el total de la factura.
@@ -74,7 +72,9 @@ export function BillingInstallationBreakdown({
               ) : (
                 <div className="space-y-0.5">
                   <p>{formatBillingMoneyExact(item.unitReferenceValue)}</p>
-                  <p className={captionClass}>{INSTALLATION_VALUE_SOURCES[item.valueSource]}</p>
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {INSTALLATION_VALUE_SOURCES[item.valueSource]}
+                  </p>
                 </div>
               ),
               item.referenceValue == null ? '—' : formatBillingMoneyExact(item.referenceValue),
@@ -82,35 +82,45 @@ export function BillingInstallationBreakdown({
           }))}
         />
       ) : (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           La orden no registró materiales ni equipos.
         </p>
       )}
-      <dl className="grid gap-2 text-sm sm:grid-cols-2">
-        <div className="rounded-xl border border-gray-200 px-3 py-2 dark:border-dark-border">
-          <dt className="font-medium">Valor real</dt>
-          <dd className="tabular-nums text-base font-semibold">
-            {formatBillingMoneyExact(breakdown.realValue)}
-          </dd>
-        </div>
-        <div className="rounded-xl border border-gray-200 px-3 py-2 dark:border-dark-border">
-          <dt className="font-medium">Valor cobrado</dt>
-          <dd className="tabular-nums text-base font-semibold">
-            {formatBillingMoneyExact(breakdown.chargedValue)}
-          </dd>
-        </div>
-      </dl>
+      <div className="grid gap-2 text-sm sm:grid-cols-2">
+        <Card variant="outline" density="compact">
+          <CardContent>
+            <dl>
+              <dt className="font-medium">Valor real</dt>
+              <dd className="tabular-nums text-base font-semibold">
+                {formatBillingMoneyExact(breakdown.realValue)}
+              </dd>
+            </dl>
+          </CardContent>
+        </Card>
+        <Card variant="outline" density="compact">
+          <CardContent>
+            <dl>
+              <dt className="font-medium">Valor cobrado</dt>
+              <dd className="tabular-nums text-base font-semibold">
+                {formatBillingMoneyExact(breakdown.chargedValue)}
+              </dd>
+            </dl>
+          </CardContent>
+        </Card>
+      </div>
       {breakdown.itemsWithoutValue > 0 ? (
-        <p className={captionClass}>{itemsWithoutValueNote(breakdown.itemsWithoutValue)}</p>
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {itemsWithoutValueNote(breakdown.itemsWithoutValue)}
+        </p>
       ) : null}
       {breakdown.items.some((item) => item.isLoan) ? (
-        <p className={captionClass}>
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Los equipos en comodato suman su valor de referencia, pero se devuelven al terminar el
           servicio.
         </p>
       ) : null}
       {breakdown.serialsProtected ? (
-        <p className={captionClass}>
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Los seriales no se muestran porque los datos del titular están protegidos.
         </p>
       ) : null}
@@ -137,7 +147,7 @@ function ItemDescription({
         ) : null}
       </p>
       {!serialsProtected && item.serialNumbers.length ? (
-        <p className={captionClass}>
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {item.serialNumbers.length === 1 ? 'Serial' : 'Seriales'}: {item.serialNumbers.join(', ')}
         </p>
       ) : null}

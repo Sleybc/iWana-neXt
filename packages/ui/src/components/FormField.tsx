@@ -17,6 +17,11 @@ interface FormFieldProps {
   optional?: boolean;
   /** Origen del error; ver `FieldErrorOrigin`. Por defecto `blur`. */
   errorOrigin?: FieldErrorOrigin;
+  /**
+   * Adorno de ayuda junto a la etiqueta (v2.38, d.5), p. ej. un botón de información. Va fuera del
+   * `<label>`, así que el nombre accesible del control no cambia.
+   */
+  labelAdornment?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
 }
@@ -33,6 +38,7 @@ function FormField({
   required,
   optional,
   errorOrigin,
+  labelAdornment,
   className,
   children,
 }: FormFieldProps) {
@@ -50,15 +56,26 @@ function FormField({
       })
     : child;
 
+  const labelNode = (
+    <FieldLabel
+      htmlFor={(children as React.ReactElement<{ id?: string }>).props?.id ?? fieldId}
+      required={required}
+      optional={optional}
+    >
+      {label}
+    </FieldLabel>
+  );
+
   return (
     <div className={cn(fieldContainerClassName, className)}>
-      <FieldLabel
-        htmlFor={(children as React.ReactElement<{ id?: string }>).props?.id ?? fieldId}
-        required={required}
-        optional={optional}
-      >
-        {label}
-      </FieldLabel>
+      {labelAdornment ? (
+        <div className="inline-flex items-center gap-1">
+          {labelNode}
+          {labelAdornment}
+        </div>
+      ) : (
+        labelNode
+      )}
       {enrichedChild}
       {error && (
         <FieldError id={`${fieldId}-error`} origin={errorOrigin}>

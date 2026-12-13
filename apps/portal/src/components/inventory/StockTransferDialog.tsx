@@ -9,14 +9,20 @@ import {
   StockLocationType,
 } from '@iwana/shared';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
   Select,
+  Textarea,
 } from '@iwana/ui';
 import type {
   InventoryItemRecord,
@@ -24,7 +30,6 @@ import type {
   StockLocationRecord,
   TransferStockDto,
 } from '@/lib/api-client';
-import { PortalAlert, portalTextareaClassName } from '@/components/shared/portal-ui';
 import {
   CUSTOMER_SITE_TRANSFER_BLOCKED_MESSAGE,
   STOCK_COMMITTED_NEXT_STEP_TEXT,
@@ -324,7 +329,7 @@ export function StockTransferDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent size="lg" busy={isSubmitting}>
         <DialogHeader>
           <p className="portal-eyebrow">Bodegas</p>
           <DialogTitle className="mt-1">Salida a técnico</DialogTitle>
@@ -335,7 +340,7 @@ export function StockTransferDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5">
+        <DialogBody className="space-y-5">
           <section className="space-y-4">
             <SectionTitle>Qué entregar</SectionTitle>
             <div className="grid gap-4 md:grid-cols-2">
@@ -399,7 +404,7 @@ export function StockTransferDialog({
             </div>
           </section>
 
-          <section className="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-border">
+          <section className="space-y-4 border-t border-line-subtle pt-5">
             <SectionTitle>Ruta de salida</SectionTitle>
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end">
               <Select
@@ -431,7 +436,7 @@ export function StockTransferDialog({
               />
 
               <div className="hidden justify-center pb-3 md:flex" aria-hidden="true">
-                <ArrowRight className="h-5 w-5 text-iwana-primary" />
+                <ArrowRight className="h-5 w-5 text-iwana-neutral-700 dark:text-iwana-neutral-400" />
               </div>
 
               <Select
@@ -463,14 +468,13 @@ export function StockTransferDialog({
               />
             </div>
 
-            <PortalAlert
-              variant="info"
-              title="Sitio del cliente no disponible"
-              description={CUSTOMER_SITE_TRANSFER_BLOCKED_MESSAGE}
-            />
+            <Alert variant="info">
+              <AlertTitle>Sitio del cliente no disponible</AlertTitle>
+              <AlertDescription>{CUSTOMER_SITE_TRANSFER_BLOCKED_MESSAGE}</AlertDescription>
+            </Alert>
           </section>
 
-          <section className="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-border">
+          <section className="space-y-4 border-t border-line-subtle pt-5">
             <SectionTitle>Acta de entrega al técnico</SectionTitle>
             <Input
               label="Acta o evidencia"
@@ -481,155 +485,149 @@ export function StockTransferDialog({
             />
           </section>
 
-          <details className="group rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+          <details className="group rounded-2xl border border-line p-4">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">
+                <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                   Agregar observaciones opcionales
                 </p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Notas de entrega o comentarios internos para la salida.
                 </p>
               </div>
               <ChevronDown
-                className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180"
+                className="h-4 w-4 shrink-0 text-iwana-neutral-700 transition-transform dark:text-iwana-neutral-400 group-open:rotate-180"
                 aria-hidden
               />
             </summary>
 
             <div className="mt-4 space-y-4">
-              <label htmlFor="stock-transfer-handoff-notes" className="space-y-1 text-sm">
-                <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">
-                  Observaciones de entrega
-                </span>
-                <textarea
-                  id="stock-transfer-handoff-notes"
-                  rows={2}
-                  value={handoffNotes}
-                  onChange={(event) => setHandoffNotes(event.target.value)}
-                  className={portalTextareaClassName}
-                />
-              </label>
+              <Textarea
+                id="stock-transfer-handoff-notes"
+                label="Observaciones de entrega"
+                rows={2}
+                value={handoffNotes}
+                onChange={(event) => setHandoffNotes(event.target.value)}
+              />
 
-              <label htmlFor="stock-transfer-notes" className="space-y-1 text-sm">
-                <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">
-                  Notas internas
-                </span>
-                <textarea
-                  id="stock-transfer-notes"
-                  rows={3}
-                  value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
-                  className={portalTextareaClassName}
-                />
-              </label>
+              <Textarea
+                id="stock-transfer-notes"
+                label="Notas internas"
+                rows={3}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+              />
             </div>
           </details>
 
           {productOptions.length === 0 ? (
-            <PortalAlert
-              variant="warning"
-              title="Sin material disponible para salida"
-              description="No hay productos disponibles en bodega. Recibe mercancía o revisa el material antes de entregar a un técnico."
-            />
+            <Alert variant="warning">
+              <AlertTitle>Sin material disponible para salida</AlertTitle>
+              <AlertDescription>
+                No hay productos disponibles en bodega. Recibe mercancía o revisa el material antes
+                de entregar a un técnico.
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           {mobileDestinationsWithoutResponsible.length > 0 && destinationOptions.length === 0 ? (
-            <PortalAlert
-              variant="warning"
-              title="Sin técnicos listos para recibir"
-              description="Hay bodegas de campo sin persona a cargo. Edita la bodega y asigna un técnico antes de registrar salidas."
-            />
+            <Alert variant="warning">
+              <AlertTitle>Sin técnicos listos para recibir</AlertTitle>
+              <AlertDescription>
+                Hay bodegas de campo sin persona a cargo. Edita la bodega y asigna un técnico antes
+                de registrar salidas.
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           {sourceLocationId ? (
-            <div className="rounded-2xl border border-iwana-primary-100 bg-iwana-primary-50 p-4 text-sm dark:border-iwana-primary-900/50 dark:bg-iwana-primary-950/20">
-              <p className="font-medium text-iwana-secondary-700 dark:text-gray-200">
-                Disponibilidad validada
-              </p>
-              {selectedItem ? (
-                <p className="mt-1 font-mono text-xs text-gray-900 dark:text-white">
-                  {selectedItem.sku} · {selectedItem.name}
-                </p>
-              ) : null}
-              {selectedSource && selectedDestination ? (
-                <p className="mt-2 text-xs text-iwana-secondary-700 dark:text-gray-400">
-                  {selectedSource.code} → {selectedDestination.code}
-                </p>
-              ) : null}
-              <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
-                Disponible en la bodega de origen:{' '}
-                <span className="font-semibold tabular-nums text-iwana-primary dark:text-white">
-                  {formatInventoryQuantity(availableQuantity)}
-                </span>
-                .
-              </p>
-              <p className="mt-1 text-xs text-iwana-secondary-700 dark:text-gray-400">
-                {STOCK_RESERVED_HELP_TEXT}
-              </p>
-              {destinationRemainingCapacity != null ? (
-                <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
-                  Espacio disponible para quien recibe:{' '}
-                  <span className="font-semibold text-iwana-primary dark:text-white">
-                    {formatInventoryQuantity(Math.max(destinationRemainingCapacity, 0))}
+            <Alert variant="info" live="off">
+              <AlertTitle>Disponibilidad validada</AlertTitle>
+              <AlertDescription>
+                {selectedItem ? (
+                  <span className="block font-mono text-xs">
+                    {selectedItem.sku} · {selectedItem.name}
+                  </span>
+                ) : null}
+                {selectedSource && selectedDestination ? (
+                  <span className="block text-xs">
+                    {selectedSource.code} → {selectedDestination.code}
+                  </span>
+                ) : null}
+                <span className="block">
+                  Disponible en la bodega de origen:{' '}
+                  <span className="font-semibold tabular-nums">
+                    {formatInventoryQuantity(availableQuantity)}
                   </span>
                   .
-                </p>
-              ) : null}
-            </div>
+                </span>
+                <span className="block text-xs">{STOCK_RESERVED_HELP_TEXT}</span>
+                {destinationRemainingCapacity != null ? (
+                  <span className="block">
+                    Espacio disponible para quien recibe:{' '}
+                    <span className="font-semibold">
+                      {formatInventoryQuantity(Math.max(destinationRemainingCapacity, 0))}
+                    </span>
+                    .
+                  </span>
+                ) : null}
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           {missingSerial ? (
-            <PortalAlert
-              variant="warning"
-              title="Falta el serial del equipo"
-              description="Informa el serial para registrar la salida del equipo."
-            />
+            <Alert variant="warning">
+              <AlertTitle>Falta el serial del equipo</AlertTitle>
+              <AlertDescription>
+                Informa el serial para registrar la salida del equipo.
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           {exceedsAvailable ? (
-            <PortalAlert
-              variant="warning"
-              title="La cantidad supera lo disponible"
-              description={`Ajusta la cantidad o selecciona otra bodega de origen con material disponible. ${STOCK_COMMITTED_NEXT_STEP_TEXT}`}
-            />
+            <Alert variant="warning">
+              <AlertTitle>La cantidad supera lo disponible</AlertTitle>
+              <AlertDescription>{`Ajusta la cantidad o selecciona otra bodega de origen con material disponible. ${STOCK_COMMITTED_NEXT_STEP_TEXT}`}</AlertDescription>
+            </Alert>
           ) : null}
 
           {exceedsDestinationCapacity ? (
-            <PortalAlert
-              variant="warning"
-              title="No hay espacio suficiente para recibir"
-              description="Reduce la cantidad o elige otra persona con espacio disponible."
-            />
+            <Alert variant="warning">
+              <AlertTitle>No hay espacio suficiente para recibir</AlertTitle>
+              <AlertDescription>
+                Reduce la cantidad o elige otra persona con espacio disponible.
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           {error ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible registrar la salida"
-              description={
-                <>
-                  <p>{error}</p>
-                  <p className="mt-1">{STOCK_COMMITTED_NEXT_STEP_TEXT}</p>
-                </>
-              }
-            />
+            <Alert variant="error">
+              <AlertTitle>No fue posible registrar la salida</AlertTitle>
+              <AlertDescription>
+                {
+                  <>
+                    <p>{error}</p>
+                    <p className="mt-1">{STOCK_COMMITTED_NEXT_STEP_TEXT}</p>
+                  </>
+                }
+              </AlertDescription>
+            </Alert>
           ) : null}
+        </DialogBody>
 
-          <div className="flex justify-end gap-3 border-t border-gray-100 pt-4 dark:border-dark-border">
-            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void handleSubmit()}
-              disabled={submitDisabled}
-              loading={isSubmitting}
-            >
-              Registrar salida
-            </Button>
-          </div>
-        </div>
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            onClick={() => void handleSubmit()}
+            disabled={submitDisabled}
+            loading={isSubmitting}
+          >
+            Registrar salida
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

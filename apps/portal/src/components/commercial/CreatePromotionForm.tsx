@@ -5,7 +5,16 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { CircleAlert } from 'lucide-react';
-import { CheckboxCard, DatePicker, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  CheckboxCard,
+  DatePicker,
+  Input,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import { CatalogItemType, CustomerSegment, DiscountType, PromotionScope } from '@iwana/shared';
 import type {
   CommercialBundle,
@@ -13,7 +22,6 @@ import type {
   CreatePromotionDto,
   UpdatePromotionDto,
 } from '@/lib/api-client';
-import { PortalAlert, portalTextareaClassName } from '@/components/shared/portal-ui';
 
 const createPromotionFormSchema = z
   .object({
@@ -257,7 +265,7 @@ export function CreatePromotionForm({
       <section className="space-y-4">
         <div>
           <p className="portal-eyebrow">Información básica</p>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {isEditMode
               ? 'Actualiza el nombre, la descripción y la vigencia de la promoción.'
               : 'Define el incentivo, el código comercial y la vigencia de la promoción.'}
@@ -290,37 +298,20 @@ export function CreatePromotionForm({
               })}
             />
             {isEditMode ? (
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 El código no se puede modificar.
               </p>
             ) : null}
           </div>
           <div className="md:col-span-2">
-            <label
-              htmlFor="promotion-description"
-              className="text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Descripción
-            </label>
-            <textarea
-              id="promotion-description"
+            <Textarea
+              label="Descripción"
               rows={3}
-              className={`mt-1.5 ${portalTextareaClassName}`}
               placeholder="Beneficio temporal para reactivar cartera"
               disabled={!canEdit || isSubmitting}
-              aria-invalid={errors.description ? 'true' : 'false'}
-              aria-describedby={errors.description ? 'promotion-description-error' : undefined}
+              error={errors.description?.message}
               {...register('description')}
             />
-            {errors.description && (
-              <p
-                id="promotion-description-error"
-                role="alert"
-                className="mt-1 text-sm text-error-600"
-              >
-                {errors.description.message}
-              </p>
-            )}
           </div>
 
           {isEditMode ? (
@@ -457,7 +448,7 @@ export function CreatePromotionForm({
         <section className="space-y-3">
           <div>
             <p className="portal-eyebrow">Segmentos objetivo</p>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Si no seleccionas ninguno, la promoción aplica a todos.
             </p>
           </div>
@@ -497,14 +488,14 @@ export function CreatePromotionForm({
       )}
 
       {serverError && (
-        <PortalAlert
-          variant="error"
-          title={
-            isEditMode ? 'No fue posible guardar la promoción' : 'No fue posible crear la promoción'
-          }
-          description={serverError}
-          icon={CircleAlert}
-        />
+        <Alert variant="error" icon={<CircleAlert />}>
+          <AlertTitle>
+            {isEditMode
+              ? 'No fue posible guardar la promoción'
+              : 'No fue posible crear la promoción'}
+          </AlertTitle>
+          <AlertDescription>{serverError}</AlertDescription>
+        </Alert>
       )}
     </form>
   );

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle } from 'lucide-react';
-import { Button } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useCommercialAccess } from '@/components/commercial/commercial-access';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -22,7 +22,6 @@ import {
   type ResolvedCommercialRoute,
   type TaxationSubTab,
 } from '@/components/commercial/commercial-tab-params';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import {
   buildRulesSettingsHref,
   resolveCommercialRulesRedirect,
@@ -32,8 +31,8 @@ import { ApiError, commercialApi, type CommercialDashboardSummary } from '@/lib/
 function CommercialSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true">
-      <PortalSkeletonBlock className="h-20" />
-      <PortalSkeletonBlock className="h-96" />
+      <SkeletonBlock className="h-20" />
+      <SkeletonBlock className="h-96" />
     </div>
   );
 }
@@ -247,12 +246,12 @@ export function CommercialClient({ initialTab }: CommercialClientProps) {
     return (
       <div className="space-y-6">
         <PageHeader title="Comercial" subtitle="No pudimos cargar Comercial" />
-        <PortalAlert
-          variant="error"
-          title="Sesión no disponible"
-          description="No pudimos validar tu sesión. Inicia sesión de nuevo para volver al catálogo."
-          icon={AlertTriangle}
-        />
+        <Alert variant="error" icon={<AlertTriangle />}>
+          <AlertTitle>Sesión no disponible</AlertTitle>
+          <AlertDescription>
+            No pudimos validar tu sesión. Inicia sesión de nuevo para volver al catálogo.
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -265,17 +264,18 @@ export function CommercialClient({ initialTab }: CommercialClientProps) {
       />
 
       {summaryError && (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="Resumen no disponible"
-          description={summaryError}
-          icon={AlertTriangle}
+          icon={<AlertTriangle />}
           action={
             <Button type="button" variant="secondary" size="sm" onClick={() => void loadSummary()}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>Resumen no disponible</AlertTitle>
+          <AlertDescription>{summaryError}</AlertDescription>
+        </Alert>
       )}
 
       <CommercialAlertsStrip

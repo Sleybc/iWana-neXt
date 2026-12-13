@@ -87,3 +87,27 @@ describe('Badge dataColor (§3.11, v2.35 E4b)', () => {
     expect(worst).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('Badge mono (§3.11, v2.38 d.3)', () => {
+  it('suma font-mono sin cambiar color, alto ni tamaño; sin mono no hay font-mono', () => {
+    const base = renderToStaticMarkup(<Badge variant="neutral">PROMO10</Badge>);
+    const mono = renderToStaticMarkup(
+      <Badge variant="neutral" mono>
+        PROMO10
+      </Badge>,
+    );
+    expect(base).not.toContain('font-mono');
+    expect(mono).toContain('font-mono');
+    expect(mono).toContain('h-5 px-2');
+    expect(mono).toContain('bg-iwana-neutral-100 text-iwana-neutral-800');
+  });
+
+  it('también con dataColor', () => {
+    const html = renderToStaticMarkup(
+      <Badge dataColor="#112233" mono>
+        X
+      </Badge>,
+    );
+    expect(html).toContain('font-mono');
+  });
+});

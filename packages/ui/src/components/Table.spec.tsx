@@ -207,6 +207,28 @@ describe('Table (§3.12)', () => {
   });
 });
 
+describe('TableCell mono (§3.12, v2.38 d.2)', () => {
+  it('suma font-mono tabular-nums sin alinear a la derecha; sin mono no hay font-mono', () => {
+    act(() =>
+      root.render(
+        <Table caption="Códigos">
+          <TableBody>
+            <TableRow>
+              <TableCell mono>SKU-001</TableCell>
+              <TableCell>Normal</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>,
+      ),
+    );
+    const [mono, plain] = Array.from(container.querySelectorAll<HTMLElement>('tbody td'));
+    expect(mono!.className).toContain('font-mono');
+    expect(mono!.className).toContain('tabular-nums');
+    expect(mono!.className).not.toContain('text-right');
+    expect(plain!.className).not.toContain('font-mono');
+  });
+});
+
 describe('TableSortableHead (ADR-065 §17-22)', () => {
   const head = (index: number) => container.querySelectorAll('thead th')[index] as HTMLElement;
   const sortButton = (index: number) => head(index).querySelector('button')!;
@@ -309,6 +331,11 @@ describe('TableRow (§3.12 «Estados de fila»)', () => {
     expect(row.getAttribute('aria-selected')).toBe('true');
     expect(row.className).toContain('bg-(--color-row-selected)');
     expect(row.className).not.toContain('hover:bg-iwana-surface-soft');
+  });
+
+  it('es el grupo `row` del `link` de la fila seleccionada (v2.38, d.1)', () => {
+    act(() => root.render(<Listado selected />));
+    expect(q<HTMLElement>('tbody tr').className).toContain('group/row');
   });
 
   it('una fila selectable no seleccionada declara aria-selected false', () => {

@@ -1,4 +1,6 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { TaxApplicationRulesManager } from './TaxApplicationRulesManager';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
@@ -45,6 +47,10 @@ function buildMeta(total: number, nextCursor: string | null) {
   };
 }
 
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const applicationTable = async () =>
+  within(await screen.findByRole('table', { name: 'Vinculaciones de impuestos' }));
+
 describe('TaxApplicationRulesManager', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -76,8 +82,8 @@ describe('TaxApplicationRulesManager', () => {
     render(<TaxApplicationRulesManager canEdit={false} />);
 
     expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
-    expect(await screen.findByText('IVA · 19,00%')).toBeInTheDocument();
-    expect(screen.getByText('IVA general')).toBeInTheDocument();
+    expect(await (await applicationTable()).findByText('IVA · 19,00%')).toBeInTheDocument();
+    expect((await applicationTable()).getByText('IVA general')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cargar más' })).toBeEnabled();
     expect(listApplicationsMock).toHaveBeenCalledWith({ limit: 20 });
   });
@@ -100,7 +106,9 @@ describe('TaxApplicationRulesManager', () => {
 
     render(<TaxApplicationRulesManager canEdit={false} />);
 
-    expect(await screen.findByText('IVA · 19,00% · Gobierno')).toBeInTheDocument();
+    expect(
+      await (await applicationTable()).findByText('IVA · 19,00% · Gobierno'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/GOVERNMENT/)).not.toBeInTheDocument();
   });
 
@@ -127,8 +135,35 @@ describe('TaxApplicationRulesManager', () => {
     expect(screen.getByRole('button', { name: 'Cargar más' })).toBeDisabled();
     releaseSecondPage(secondPage);
 
-    await waitFor(() => expect(screen.getAllByText('IVA · 19,00%')).toHaveLength(2));
+    await waitFor(async () =>
+      expect((await applicationTable()).getAllByText('IVA · 19,00%')).toHaveLength(2),
+    );
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     expect(listApplicationsMock).toHaveBeenLastCalledWith({ limit: 20, cursor: 'cursor-2' });
+  });
+
+  describe('guarda del velo (§3.16, req. 5)', () => {
+    async function openCreatePeek() {
+      const user = userEvent.setup();
+      render(<TaxApplicationRulesManager canEdit />);
+      await user.click(await screen.findByRole('button', { name: 'Nueva vinculación' }));
+      await screen.findByRole('dialog', { name: 'Vincular regla' });
+      return user;
+    }
+
+    it('sin cambios el velo cierra el panel', async () => {
+      await openCreatePeek();
+      pressVeil();
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Vincular regla' })).not.toBeInTheDocument(),
+      );
+    });
+
+    it('con un campo tocado el velo no cierra el panel', async () => {
+      const user = await openCreatePeek();
+      await user.type(screen.getByLabelText('Prioridad'), '2');
+      pressVeil();
+      expect(screen.getByRole('dialog', { name: 'Vincular regla' })).toBeInTheDocument();
+    });
   });
 });

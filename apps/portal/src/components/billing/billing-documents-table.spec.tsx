@@ -1,7 +1,8 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { BillingDocumentResponse } from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
+import { inTable } from '@/test-utils/table-scope';
 import { BillingDocumentTable } from './BillingDocumentTable';
 import { PROTECTED_LABEL, PROTECTED_NOTICE, additionalNotice } from './billing-copy';
 
@@ -94,14 +95,14 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
     ['SIN_DOCUMENTO', 'Sin factura'],
   ] as const)('muestra la píldora de estado de pago %s', (state, label) => {
     renderTable([{ ...BASE, paymentState: state }]);
-    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(inTable().getByText(label)).toBeInTheDocument();
   });
 
   it('un borrador sin estado de pago muestra «Borrador» en la columna única de estado', () => {
     // Estado y estado de pago son una sola columna (decisión del usuario 2026-11-14).
     renderTable([{ ...BASE, status: 'BORRADOR', paymentState: null, number: null }]);
-    expect(screen.getByText('Sin número')).toBeInTheDocument();
-    expect(screen.getByText('Borrador')).toBeInTheDocument();
+    expect(inTable().getByText('Sin número')).toBeInTheDocument();
+    expect(inTable().getByText('Borrador')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Estado de pago' })).not.toBeInTheDocument();
   });
 
@@ -122,17 +123,17 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
       />,
     );
     expect(screen.queryByRole('columnheader', { name: 'Cliente' })).not.toBeInTheDocument();
-    expect(screen.getByText('DC-2')).toBeInTheDocument();
+    expect(inTable().getByText('DC-2')).toBeInTheDocument();
     const numberHint = 'Consultar número oficial de factura DC-000002';
-    fireEvent.click(screen.getByRole('button', { name: numberHint }));
+    fireEvent.click(inTable().getByRole('button', { name: numberHint }));
     expect(screen.getByRole('dialog', { name: numberHint })).toHaveTextContent('DC-000002');
-    expect(screen.getByText('13 nov 2026')).toBeInTheDocument();
-    expect(screen.getByText('27 nov 2026')).toBeInTheDocument();
-    expect(screen.getByText('Pagada')).toBeInTheDocument();
+    expect(inTable().getByText('13 nov 2026')).toBeInTheDocument();
+    expect(inTable().getByText('27 nov 2026')).toBeInTheDocument();
+    expect(inTable().getByText('Pagada')).toBeInTheDocument();
     expect(screen.queryByText('Emitida')).not.toBeInTheDocument();
     // El nombre accesible conserva el número oficial.
     expect(
-      screen.getByRole('button', { name: 'Ver detalle de la factura DC-000002' }),
+      inTable().getByRole('button', { name: 'Ver detalle de la factura DC-000002' }),
     ).toBeInTheDocument();
   });
 
@@ -160,9 +161,13 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
         buyerProtected: false,
       },
     ]);
-    expect(screen.getByText('Falta tarifa vigente en el catálogo comercial')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Emitir' })).toBeDisabled();
-    const reason = screen.getByRole('button', { name: /^Por qué no se puede emitir la factura/u });
+    expect(
+      inTable().getByText('Falta tarifa vigente en el catálogo comercial'),
+    ).toBeInTheDocument();
+    expect(inTable().getByRole('button', { name: 'Emitir' })).toBeDisabled();
+    const reason = inTable().getByRole('button', {
+      name: /^Por qué no se puede emitir la factura/u,
+    });
     fireEvent.click(reason);
     expect(
       screen.getByRole('dialog', { name: /^Por qué no se puede emitir la factura/u }),
@@ -172,14 +177,29 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
   it('muestra el aviso de adicionales sin cobrar en el detalle', async () => {
     mockDocument.mockResolvedValue({ ...BASE, unbilledAdditionalCount: 2 });
     renderTable([{ ...BASE, unbilledAdditionalCount: 2 }]);
-    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    fireEvent.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
     await waitFor(() => expect(screen.getByText(additionalNotice(2))).toBeInTheDocument());
+  });
+
+  it('cerrar el diálogo de cortesía devuelve el foco a «Otorgar cortesía» y deja el detalle abierto (§3.16, req. 4)', async () => {
+    mockDocument.mockResolvedValue(BASE);
+    renderTable([BASE]);
+    fireEvent.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
+    const grant = await screen.findByRole('button', { name: 'Otorgar cortesía' });
+    fireEvent.click(grant);
+    const dialog = await screen.findByRole('dialog', { name: 'Otorgar cortesía' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Cancelar' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Otorgar cortesía' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: 'Otorgar cortesía' })).toHaveFocus();
   });
 
   it('muestra el aviso de custodia en el detalle sin revelar el nombre', async () => {
     mockDocument.mockResolvedValue({ ...BASE, buyerProtected: true });
     renderTable([{ ...BASE, buyerProtected: true }]);
-    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    fireEvent.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
     await waitFor(() => expect(screen.getByText(PROTECTED_NOTICE)).toBeInTheDocument());
     expect(screen.queryByText('Titular Sintético')).not.toBeInTheDocument();
   });
@@ -189,7 +209,7 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
     const masked = { ...BASE.buyerSnapshot!, documentNumber: '••••••0001' };
     mockDocument.mockResolvedValue({ ...BASE, buyerSnapshot: masked });
     renderTable([{ ...BASE, buyerSnapshot: masked }]);
-    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    fireEvent.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
     await waitFor(() => expect(screen.getByText('Restringido por tu rol')).toBeInTheDocument());
     expect(screen.queryByText('••••••0001')).not.toBeInTheDocument();
   });
@@ -197,7 +217,7 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
   it('con permiso de documento muestra la identificación como llega', async () => {
     mockDocument.mockResolvedValue(BASE);
     renderTable([BASE]);
-    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    fireEvent.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
     await waitFor(() => expect(screen.getByText('900000001')).toBeInTheDocument());
     expect(screen.queryByText('Restringido por tu rol')).not.toBeInTheDocument();
   });
@@ -207,7 +227,7 @@ describe('BillingDocumentTable (CA-UX-FAC-05, 07, 13)', () => {
       new ApiError(503, 'PRIVACY_AUDIT_UNAVAILABLE', 'No fue posible auditar.'),
     );
     renderTable([{ ...BASE }]);
-    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    fireEvent.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
     await waitFor(() =>
       expect(
         screen.getByText(
@@ -236,7 +256,7 @@ describe('BillingDocumentTable — línea de instalación (fase 2, CA-4/CA-5)', 
     };
     mockDocument.mockResolvedValue({ ...BASE, lines: [line] });
     renderTable([BASE]);
-    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    fireEvent.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
     expect(await screen.findByText('Instalación')).toBeInTheDocument();
     expect(screen.getByText(/descuento por permanencia/)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Tipo' })).toBeInTheDocument();
@@ -255,9 +275,9 @@ describe('BillingDocumentTable — línea de instalación (fase 2, CA-4/CA-5)', 
         coveredStart: null,
       } as BillingDocumentResponse,
     ]);
-    expect(screen.getByText('UISP-778')).toBeInTheDocument();
+    expect(inTable().getByText('UISP-778')).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /^Descargar PDF de la factura/u }),
+      inTable().getByRole('button', { name: /^Descargar PDF de la factura/u }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Anular la factura/u })).not.toBeInTheDocument();
   });

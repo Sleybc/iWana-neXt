@@ -203,7 +203,7 @@ const TableRow = React.forwardRef<HTMLTableRowElement, TableRowProps>(
         onActivate();
       }}
       className={cn(
-        'h-14 group-data-[density=compact]/table:h-10',
+        'group/row h-14 group-data-[density=compact]/table:h-10',
         selected
           ? 'bg-(--color-row-selected)'
           : 'bg-white hover:bg-iwana-surface-soft focus-within:bg-iwana-surface-soft dark:bg-dark-surface-2 dark:hover:bg-dark-surface-3 dark:focus-within:bg-dark-surface-3',
@@ -341,10 +341,15 @@ export interface TableCellProps extends React.ThHTMLAttributes<HTMLTableCellElem
   fixed?: boolean;
   /** Cifra: a la derecha, mono y tabular (su cabecera lleva `align="right"`). */
   numeric?: boolean;
+  /** Valor técnico que no es un monto (código, SKU, identificador): `font-mono tabular-nums` (v2.38, d.2). */
+  mono?: boolean;
 }
 
 const TableCell = React.forwardRef<HTMLTableCellElement, TableCellProps>(
-  ({ rowHeader = false, fixed = false, numeric = false, className, ...props }, ref) => {
+  (
+    { rowHeader = false, fixed = false, numeric = false, mono = false, className, ...props },
+    ref,
+  ) => {
     const { fixedColumn } = React.useContext(TableContext);
     const foot = React.useContext(TableSectionContext) === 'foot';
     const classes = cn(
@@ -356,6 +361,7 @@ const TableCell = React.forwardRef<HTMLTableCellElement, TableCellProps>(
       rowHeader && !foot && 'font-normal',
       numeric && 'text-right font-mono tabular-nums',
       numeric && !foot && 'font-medium',
+      mono && 'font-mono tabular-nums',
       fixed && [
         'sticky left-0 z-10 truncate',
         !foot && 'bg-inherit',

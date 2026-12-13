@@ -4,6 +4,7 @@
  * No rompe deep-links existentes de /dashboard/inventory
  */
 import { expect, test } from '@playwright/test';
+import { expectControlHeights } from './helpers/datalist-r3';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
 
 const MOCK_TENANT_SLUG = 'tenant-inventory-demo';
@@ -336,3 +337,28 @@ test.describe('SCM federado Settings — maestros', () => {
     await expect(page.getByRole('button', { name: /Catálogo/i })).toBeVisible({ timeout: 10000 });
   });
 });
+
+/**
+ * «Ir a Inventario completo» es un `Button asChild size="lg"` (contrato DS v2.38 §2.5): la clase llega al
+ * `<a>` por `Slot` y debe medir 44 px con cualquier puntero. Fino a 1280 px y, de control, táctil a 390 px.
+ */
+for (const { pointer, label, use } of [
+  { pointer: 'fine', label: 'puntero fino', use: {} },
+  {
+    pointer: 'coarse',
+    label: 'puntero táctil',
+    use: { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } },
+  },
+] as const) {
+  test.describe(`SCM federado Settings — enlace-botón lg de 44 px con ${label} (v2.38)`, () => {
+    test.use(use);
+
+    test('«Ir a Inventario completo» mide 44 px', async ({ page }) => {
+      await seedPortalSession(page, 'NOC');
+      await mockInventoryApis(page);
+      await page.goto('/dashboard/settings/inventory?tab=catalog');
+      const link = page.getByRole('link', { name: 'Ir a Inventario completo' });
+      await expectControlHeights(page, pointer, { 'Ir a Inventario completo (enlace)': link });
+    });
+  });
+}

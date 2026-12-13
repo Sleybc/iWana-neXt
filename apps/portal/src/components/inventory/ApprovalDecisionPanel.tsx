@@ -1,19 +1,25 @@
 'use client';
 
 import { PurchaseRequestStatus } from '@iwana/shared';
-import type { PurchaseRequestDetailRecord } from '@/lib/api-client';
 import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalSectionHeader,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Card,
+  CardContent,
+  DescriptionItem,
+  DescriptionList,
+  EmptyState,
+  Textarea,
+} from '@iwana/ui';
+import type { PurchaseRequestDetailRecord } from '@/lib/api-client';
 import {
   formatInventoryCurrency,
   getApprovalLevelLabel,
   getPurchaseRequestStatusLabel,
   getPurchaseRequestTypeLabel,
 } from './inventory-labels';
+import { PurchaseSectionHeader } from './PurchaseCreateParts';
 import { QuoteComparisonPanel } from './QuoteComparisonPanel';
 
 interface ApprovalDecisionPanelProps {
@@ -51,51 +57,55 @@ export function ApprovalDecisionPanel({
 
   return (
     <div className="space-y-4">
-      <PortalSectionHeader eyebrow="Aprobación" title="Autorizar solicitud" />
+      <PurchaseSectionHeader eyebrow="Aprobación" title="Autorizar solicitud" />
 
       {approveError ? (
-        <PortalAlert variant="error" title="No se pudo aprobar" description={approveError} />
+        <Alert variant="error">
+          <AlertTitle>No se pudo aprobar</AlertTitle>
+          <AlertDescription>{approveError}</AlertDescription>
+        </Alert>
       ) : null}
 
       {terminal ? (
-        <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-          <p className="text-sm font-medium text-gray-900 dark:text-white">
-            {getPurchaseRequestStatusLabel(request.status)}
-          </p>
-          {request.approvedByUserId ? (
-            <p className="text-sm text-gray-600 dark:text-gray-300">Autorizada.</p>
-          ) : null}
-          {request.exceptionReason ? (
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              Excepción: {request.exceptionReason}
+        <Card variant="soft">
+          <CardContent className="space-y-3">
+            <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+              {getPurchaseRequestStatusLabel(request.status)}
             </p>
-          ) : null}
-          {request.resolutionReason ? (
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              Motivo: {request.resolutionReason}
-            </p>
-          ) : null}
-          <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-gray-500 dark:text-gray-400">Monto estimado (con envío)</dt>
-              <dd className="mt-1 font-medium tabular-nums text-gray-900 dark:text-white">
-                {formatInventoryCurrency(estimatedAmount)}
-              </dd>
+            {request.approvedByUserId ? (
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                Autorizada.
+              </p>
+            ) : null}
+            {request.exceptionReason ? (
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                Excepción: {request.exceptionReason}
+              </p>
+            ) : null}
+            {request.resolutionReason ? (
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                Motivo: {request.resolutionReason}
+              </p>
+            ) : null}
+            <div className="@container">
+              <DescriptionList>
+                <DescriptionItem label="Monto estimado (con envío)" numeric>
+                  {formatInventoryCurrency(estimatedAmount)}
+                </DescriptionItem>
+                <DescriptionItem label="Quién debe autorizar">
+                  {getApprovalLevelLabel(approvalPolicy.approvalLevel)}
+                </DescriptionItem>
+              </DescriptionList>
             </div>
-            <div>
-              <dt className="text-gray-500 dark:text-gray-400">Quién debe autorizar</dt>
-              <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                {getApprovalLevelLabel(approvalPolicy.approvalLevel)}
-              </dd>
-            </div>
-          </dl>
-        </div>
+          </CardContent>
+        </Card>
       ) : null}
 
       {!terminal && !canApproveNow ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Aún no puedes aprobar"
-          description={
+          message={
             approvalPolicy.blockingReason ??
             'Completa los requisitos pendientes (por ejemplo, registrar una cotización) y vuelve a esta pestaña.'
           }
@@ -104,63 +114,47 @@ export function ApprovalDecisionPanel({
 
       {!terminal && canApproveNow ? (
         <>
-          <dl className="grid gap-3 rounded-2xl border border-gray-200 p-4 text-sm dark:border-dark-border sm:grid-cols-2">
-            <div>
-              <dt className="text-gray-500 dark:text-gray-400">Tipo</dt>
-              <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                {getPurchaseRequestTypeLabel(request.requestType)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-gray-500 dark:text-gray-400">Monto estimado (con envío)</dt>
-              <dd className="mt-1 font-medium tabular-nums text-gray-900 dark:text-white">
-                {formatInventoryCurrency(estimatedAmount)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-gray-500 dark:text-gray-400">Quién debe autorizar</dt>
-              <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                {getApprovalLevelLabel(approvalPolicy.approvalLevel)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-gray-500 dark:text-gray-400">Estado de autorización</dt>
-              <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                {approvalPolicy.canApprove
-                  ? 'Lista para autorizar'
-                  : (approvalPolicy.blockingReason ?? 'Pendiente de requisitos')}
-              </dd>
-            </div>
-          </dl>
+          <Card variant="soft">
+            <CardContent className="@container">
+              <DescriptionList>
+                <DescriptionItem label="Tipo">
+                  {getPurchaseRequestTypeLabel(request.requestType)}
+                </DescriptionItem>
+                <DescriptionItem label="Monto estimado (con envío)" numeric>
+                  {formatInventoryCurrency(estimatedAmount)}
+                </DescriptionItem>
+                <DescriptionItem label="Quién debe autorizar">
+                  {getApprovalLevelLabel(approvalPolicy.approvalLevel)}
+                </DescriptionItem>
+                <DescriptionItem label="Estado de autorización">
+                  {approvalPolicy.canApprove
+                    ? 'Lista para autorizar'
+                    : (approvalPolicy.blockingReason ?? 'Pendiente de requisitos')}
+                </DescriptionItem>
+              </DescriptionList>
+            </CardContent>
+          </Card>
 
           {approvalPolicy.requiresException ? (
-            <label className="block space-y-1 text-sm">
-              <span className="font-medium text-gray-900 dark:text-white">Motivo de excepción</span>
-              <textarea
-                aria-label="Motivo de excepción"
-                className={portalTextareaClassName}
-                rows={3}
-                placeholder="Explica por qué apruebas fuera de la regla habitual"
-                value={exceptionReason}
-                onChange={(e) => onExceptionReasonChange(e.target.value)}
-              />
-            </label>
+            <Textarea
+              label="Motivo de excepción"
+              rows={3}
+              placeholder="Explica por qué apruebas fuera de la regla habitual"
+              value={exceptionReason}
+              onChange={(e) => onExceptionReasonChange(e.target.value)}
+            />
           ) : null}
 
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium text-gray-900 dark:text-white">Notas de aprobación</span>
-            <textarea
-              aria-label="Notas de aprobación"
-              className={portalTextareaClassName}
-              rows={2}
-              placeholder="Opcional: contexto de la autorización"
-              value={approvalNotes}
-              onChange={(e) => onApprovalNotesChange(e.target.value)}
-            />
-          </label>
+          <Textarea
+            label="Notas de aprobación"
+            rows={2}
+            placeholder="Opcional: contexto de la autorización"
+            value={approvalNotes}
+            onChange={(e) => onApprovalNotesChange(e.target.value)}
+          />
 
           <section className="space-y-2">
-            <h3 className="text-sm font-medium text-gray-900 dark:text-white">
+            <h3 className="text-sm font-medium text-iwana-primary dark:text-white/90">
               Cotizaciones de referencia
             </h3>
             <QuoteComparisonPanel quotes={quotes} {...(supplierLabels ? { supplierLabels } : {})} />
@@ -170,7 +164,7 @@ export function ApprovalDecisionPanel({
 
       {terminal && quotes.length > 0 ? (
         <section className="space-y-2">
-          <h3 className="text-sm font-medium text-gray-900 dark:text-white">
+          <h3 className="text-sm font-medium text-iwana-primary dark:text-white/90">
             Cotizaciones registradas
           </h3>
           <QuoteComparisonPanel quotes={quotes} {...(supplierLabels ? { supplierLabels } : {})} />

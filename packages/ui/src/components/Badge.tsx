@@ -44,6 +44,8 @@ export interface BadgeProps
    * formato, cae a `neutral`. Sustituye al `variant` cuando es válido.
    */
   dataColor?: `#${string}` | undefined;
+  /** Valor técnico que se compara carácter a carácter (código de promoción): suma `font-mono` (v2.38, d.3). */
+  mono?: boolean | undefined;
 }
 
 const DATA_COLOR = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/;
@@ -57,12 +59,16 @@ function luminance(match: RegExpExecArray): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function Badge({ className, variant, size, dataColor, style, ...props }: BadgeProps) {
+function Badge({ className, variant, size, dataColor, mono, style, ...props }: BadgeProps) {
   const match = dataColor ? DATA_COLOR.exec(dataColor) : null;
   if (!match) {
     return (
       <span
-        className={cn(badgeVariants({ variant: dataColor ? 'neutral' : variant, size }), className)}
+        className={cn(
+          badgeVariants({ variant: dataColor ? 'neutral' : variant, size }),
+          mono && 'font-mono',
+          className,
+        )}
         style={style}
         {...props}
       />
@@ -72,7 +78,12 @@ function Badge({ className, variant, size, dataColor, style, ...props }: BadgePr
   const textClassName = luminance(match) > 0.179 ? 'text-black' : 'text-white';
   return (
     <span
-      className={cn(badgeVariants({ variant: null, size }), textClassName, className)}
+      className={cn(
+        badgeVariants({ variant: null, size }),
+        textClassName,
+        mono && 'font-mono',
+        className,
+      )}
       style={{ backgroundColor: dataColor as string, ...style }}
       {...props}
     />

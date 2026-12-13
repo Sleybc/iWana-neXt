@@ -3,6 +3,7 @@ import {
   COMMERCIAL_TAX_ADMIN_PERMISSIONS,
   mockEffectivePermissions,
 } from './helpers/effective-permissions';
+import { expectDataListSingleCopy, expectTouchTargets } from './helpers/datalist-r3';
 import { seedPortalSession } from './helpers/portal-session';
 
 const MOCK_TENANT_SLUG = 'isp-demo';
@@ -403,7 +404,8 @@ test.describe('Portal Comercial - Catalogo de productos y servicios', () => {
       'aria-current',
       'page',
     );
-    await expect(page.getByText('Router WiFi 6')).toBeVisible();
+    // DataList (§3.15): la copia móvil queda en `display:none` pero `getByText` la cuenta; se pide la visible.
+    await expect(page.getByText('Router WiFi 6').filter({ visible: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Servicios', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Servicios', exact: true })).toHaveAttribute(
@@ -411,8 +413,8 @@ test.describe('Portal Comercial - Catalogo de productos y servicios', () => {
       'page',
     );
     await expect.poll(() => mocks.getCapturedCatalogTypes()).toContain('SERVICE');
-    await expect(page.getByText('IP publica fija')).toBeVisible();
-    await expect(page.getByText(/25\.000/)).toBeVisible();
+    await expect(page.getByText('IP publica fija').filter({ visible: true })).toBeVisible();
+    await expect(page.getByText(/25\.000/).filter({ visible: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Agregar servicio' }).click();
 
@@ -428,8 +430,10 @@ test.describe('Portal Comercial - Catalogo de productos y servicios', () => {
     await dialog.getByLabel('Cargo de instalación (COP)').fill('5000');
     await dialog.getByRole('button', { name: 'Guardar' }).click();
 
-    await expect(page.getByText('Visita tecnica prioritaria')).toBeVisible();
-    await expect(page.getByText(/45\.000/)).toBeVisible();
+    await expect(
+      page.getByText('Visita tecnica prioritaria').filter({ visible: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/45\.000/).filter({ visible: true })).toBeVisible();
     expect(mocks.getCapturedPriceUpdates()).toContain('srv-prioritario');
   });
 
@@ -489,5 +493,95 @@ test.describe('Portal Comercial - Catalogo de productos y servicios', () => {
     await retryRequest;
     await expect(alert).toBeHidden();
     await expect(search).toHaveValue('ant');
+  });
+
+  // `ListToolbar` confirma la búsqueda al perder el foco y ya no la emite al desmontarse: un `replace`
+  // tardío con la ruta vieja revertía la navegación (probado en jsdom con un router simulado). Estas dos
+  // pruebas lo comprueban con Next real. El reloj de la página se congela para que el clic ocurra
+  // siempre antes de los 200 ms del debounce, sin depender de la velocidad de la máquina.
+  test('buscar y cambiar de pestaña antes de 200 ms deja la pestaña de destino en la URL', async ({
+    page,
+  }) => {
+    await setupCommercialMocks(page);
+    await setAuthSession(page);
+    await page.clock.install();
+
+    await page.goto('/dashboard/commercial?tab=products');
+    const search = page.getByLabel('Buscar producto');
+    await expect(search).toBeVisible();
+
+    await page.clock.pauseAt(new Date(Date.now() + 60_000));
+    await search.pressSequentially('ant');
+    await expect(search).toHaveValue('ant');
+    await page.getByRole('button', { name: 'Servicios', exact: true }).click();
+
+    await expect(page).toHaveURL(/tab=services/);
+    // Se deja correr la ventana del debounce: un `replace` tardío con la ruta vieja habría vuelto a Productos.
+    await page.clock.runFor(1_000);
+    await expect(page).toHaveURL(/tab=services/);
+    await expect(page).not.toHaveURL(/tab=products/);
+    await expect(page.getByRole('button', { name: 'Servicios', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  test('buscar y entrar a otra ruta del menú lateral antes de 200 ms deja la ruta de destino', async ({
+    page,
+  }) => {
+    await setupCommercialMocks(page);
+    await setAuthSession(page);
+    await page.clock.install();
+
+    await page.goto('/dashboard/commercial?tab=products');
+    const search = page.getByLabel('Buscar producto');
+    await expect(search).toBeVisible();
+
+    await page.clock.pauseAt(new Date(Date.now() + 60_000));
+    await search.pressSequentially('ant');
+    await expect(search).toHaveValue('ant');
+    await page.locator('#sidebar').getByRole('link', { name: 'Inicio', exact: true }).click();
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.clock.runFor(1_000);
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).not.toHaveURL(/commercial/);
+  });
+
+  // R3 de `DataList` (§3.15, ola 5): una sola vista expuesta a 1280 y a 390 px, sin nombres duplicados.
+  test('productos y servicios: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+    page,
+  }) => {
+    await setupCommercialMocks(page);
+    await setAuthSession(page);
+
+    await page.goto('/dashboard/commercial?tab=products');
+    await expect(page.getByLabel('Buscar producto')).toBeVisible();
+    await expectDataListSingleCopy(page, {
+      table: 'Productos del catálogo',
+      list: 'Productos del catálogo',
+      sample: 'Router WiFi 6',
+    });
+
+    await page.goto('/dashboard/commercial?tab=services');
+    await expectDataListSingleCopy(page, {
+      table: 'Servicios del catálogo',
+      list: 'Servicios del catálogo',
+      sample: 'IP publica fija',
+    });
+  });
+
+  test.describe('puntero táctil', () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test('productos: los controles de la lista miden al menos 44 px', async ({ page }) => {
+      await setupCommercialMocks(page);
+      await setAuthSession(page);
+
+      await page.goto('/dashboard/commercial?tab=products');
+      const list = page.getByRole('list', { name: 'Productos del catálogo' });
+      await expect(list).toBeVisible();
+      await expectTouchTargets(list);
+    });
   });
 });

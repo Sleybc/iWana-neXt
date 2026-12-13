@@ -1,7 +1,26 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePager,
+  TablePageSizeSelect,
+  TableRow,
+} from '@iwana/ui';
 import type { ListMeta } from '@iwana/shared';
 import {
   ApiError,
@@ -14,21 +33,7 @@ import {
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalDataTableHead,
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableCellClassName,
-  portalDataTableBodyClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalDataBusyRegionClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   ASSET_LOAN_STATUS_LABELS,
   formatInventoryOpaqueRef,
@@ -219,83 +224,101 @@ function AssetLoansPanelInner({
       </div>
 
       {error ? (
-        <PortalAlert variant="error" title="No fue posible cargar comodatos" description={error} />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar comodatos</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
 
       {isLoading ? (
-        <PortalSkeletonBlock className="h-72" />
+        <SkeletonBlock className="h-72" />
       ) : loans.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin comodatos registrados"
-          description="Los equipos instalados en clientes desde una orden de trabajo aparecerán aquí."
+          message="Los equipos instalados en clientes desde una orden de trabajo aparecerán aquí."
         />
       ) : (
-        <div ref={tableShellRef} className={portalDataTableShellClassName}>
-          <div
-            className={
-              refreshing ? `overflow-x-auto ${portalDataBusyRegionClassName}` : 'overflow-x-auto'
-            }
-            aria-busy={refreshing || undefined}
+        <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+          <Table
+            caption="Comodatos de equipos"
+            className="max-md:hidden"
+            busy={refreshing}
+            busyLabel="Actualizando comodatos…"
           >
-            <table className="min-w-full text-sm">
-              <thead className={portalDataTableHeadRowClassName}>
-                <tr>
-                  <PortalDataTableHead>Activo</PortalDataTableHead>
-                  <PortalDataTableHead>Suscriptor</PortalDataTableHead>
-                  <PortalDataTableHead>Contrato</PortalDataTableHead>
-                  <PortalDataTableHead>Instalado el</PortalDataTableHead>
-                  <PortalDataTableHead>Estado</PortalDataTableHead>
-                  <PortalDataTableHead>Acción</PortalDataTableHead>
-                </tr>
-              </thead>
-              <tbody className={portalDataTableBodyClassName}>
-                {loans.map((loan) => (
-                  <tr
-                    key={loan.id}
-                    className={portalTableRowHoverClassName}
-                    data-testid={`asset-loan-row-${loan.id}`}
+            <TableHeader>
+              <TableRow>
+                <TableHead>Activo</TableHead>
+                <TableHead>Suscriptor</TableHead>
+                <TableHead>Contrato</TableHead>
+                <TableHead>Instalado el</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead>Acción</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loans.map((loan) => (
+                <TableRow key={loan.id} data-testid={`asset-loan-row-${loan.id}`}>
+                  <TableCell>{resolveAssetLabel(loan, assets, items)}</TableCell>
+                  <TableCell>
+                    {formatInventoryOpaqueRef('subscriber', loan.subscriberRefId)}
+                  </TableCell>
+                  <TableCell>{formatInventoryOpaqueRef('contract', loan.contractRefId)}</TableCell>
+                  <TableCell>{formatInventoryDateTime(loan.installedAt)}</TableCell>
+                  <TableCell>{getAssetLoanStatusLabel(loan.status)}</TableCell>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onOpenAssetDetail(loan.serializedAssetId)}
+                    >
+                      Ver ficha 360
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <DataList label="Comodatos de equipos">
+            {loans.map((loan) => (
+              <DataListItem
+                key={loan.id}
+                title={resolveAssetLabel(loan, assets, items)}
+                subtitle={getAssetLoanStatusLabel(loan.status)}
+                actions={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => onOpenAssetDetail(loan.serializedAssetId)}
                   >
-                    <td className={portalDataTableCellClassName}>
-                      {resolveAssetLabel(loan, assets, items)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {formatInventoryOpaqueRef('subscriber', loan.subscriberRefId)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {formatInventoryOpaqueRef('contract', loan.contractRefId)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {formatInventoryDateTime(loan.installedAt)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {getAssetLoanStatusLabel(loan.status)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => onOpenAssetDetail(loan.serializedAssetId)}
-                      >
-                        Ver ficha 360
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    Ver ficha 360
+                  </Button>
+                }
+                fields={[
+                  {
+                    label: 'Suscriptor',
+                    value: formatInventoryOpaqueRef('subscriber', loan.subscriberRefId),
+                  },
+                  {
+                    label: 'Contrato',
+                    value: formatInventoryOpaqueRef('contract', loan.contractRefId),
+                  },
+                  { label: 'Instalado el', value: formatInventoryDateTime(loan.installedAt) },
+                ]}
+              />
+            ))}
+          </DataList>
           {showPager && randomAccess ? (
-            <PortalTablePager
+            <TablePager
               page={effectivePage}
               pageCount={Math.max(1, pageCount)}
               onPageChange={setPage}
@@ -306,7 +329,7 @@ function AssetLoansPanelInner({
               loading={refreshing}
               pageSizeControl={
                 showPageSize ? (
-                  <PortalPageSizeSelect
+                  <TablePageSizeSelect
                     value={pageSize}
                     onChange={setPageSize}
                     disabled={refreshing}
@@ -316,7 +339,7 @@ function AssetLoansPanelInner({
             />
           ) : null}
           {showPager && !randomAccess ? (
-            <PortalTablePagination
+            <OperationsLoadMore
               hasMore={meta.hasMore}
               onLoadMore={() => setPage(page + 1)}
               loading={refreshing}
@@ -325,7 +348,7 @@ function AssetLoansPanelInner({
               total={meta.total}
             />
           ) : null}
-        </div>
+        </Card>
       )}
     </div>
   );
@@ -333,7 +356,7 @@ function AssetLoansPanelInner({
 
 export function AssetLoansPanel(props: AssetLoansPanelProps) {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-72" />}>
+    <Suspense fallback={<SkeletonBlock className="h-72" />}>
       <AssetLoansPanelInner {...props} />
     </Suspense>
   );

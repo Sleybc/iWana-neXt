@@ -130,7 +130,7 @@ function DataListItem({
           onActivate();
         }}
         className={cn(
-          'rounded-2xl border bg-white p-4 shadow-iwana-rest dark:bg-dark-surface-2',
+          'group/row rounded-2xl border bg-white p-4 shadow-iwana-rest dark:bg-dark-surface-2',
           selected
             ? 'border-iwana-primary bg-iwana-primary-50 dark:border-iwana-primary-300 dark:bg-iwana-primary-800/30'
             : 'border-line',

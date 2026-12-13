@@ -1,7 +1,27 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, Button, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePager,
+  TablePageSizeSelect,
+  TableRow,
+} from '@iwana/ui';
 import type { ListMeta } from '@iwana/shared';
 import {
   ApiError,
@@ -12,21 +32,7 @@ import {
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalDataTableHead,
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalDataBusyRegionClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   formatInventoryDateOnly,
   getUsefulLifeStatusBadgeVariant,
@@ -228,100 +234,117 @@ function UsefulLifeAlertsPanelInner({
       </div>
 
       {onNavigateToReplenishment ? (
-        <p className="text-sm text-iwana-secondary-700 dark:text-gray-300">
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Para productos con stock bajo usa la bandeja de reposición en Existencias; no se duplica
           aquí.
         </p>
       ) : null}
 
       {error ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar alertas de vida útil"
-          description={error}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar alertas de vida útil</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
 
       {isLoading ? (
-        <PortalSkeletonBlock className="h-72" />
+        <SkeletonBlock className="h-72" />
       ) : alerts.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin alertas de vida útil"
-          description="No hay activos por vencer ni con vida útil vencida con los filtros actuales."
+          message="No hay activos por vencer ni con vida útil vencida con los filtros actuales."
         />
       ) : (
-        <div ref={tableShellRef} className={portalDataTableShellClassName}>
-          <div
-            className={
-              refreshing ? `overflow-x-auto ${portalDataBusyRegionClassName}` : 'overflow-x-auto'
-            }
-            aria-busy={refreshing || undefined}
+        <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+          <Table
+            caption="Alertas de vida útil"
+            className="max-md:hidden"
+            busy={refreshing}
+            busyLabel="Actualizando alertas…"
           >
-            <table className="min-w-full text-sm">
-              <thead className={portalDataTableHeadRowClassName}>
-                <tr>
-                  <PortalDataTableHead>Activo</PortalDataTableHead>
-                  <PortalDataTableHead>Producto</PortalDataTableHead>
-                  <PortalDataTableHead>Estado</PortalDataTableHead>
-                  <PortalDataTableHead>Meses restantes</PortalDataTableHead>
-                  <PortalDataTableHead>Compra</PortalDataTableHead>
-                  <PortalDataTableHead>Garantía</PortalDataTableHead>
-                  <PortalDataTableHead>Acción</PortalDataTableHead>
-                </tr>
-              </thead>
-              <tbody className={portalDataTableBodyClassName}>
-                {alerts.map((alert) => (
-                  <tr
-                    key={alert.id}
-                    className={portalTableRowHoverClassName}
-                    data-testid={`useful-life-alert-row-${alert.id}`}
+            <TableHeader>
+              <TableRow>
+                <TableHead>Activo</TableHead>
+                <TableHead>Producto</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead>Meses restantes</TableHead>
+                <TableHead>Compra</TableHead>
+                <TableHead>Garantía</TableHead>
+                <TableHead>Acción</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {alerts.map((alert) => (
+                <TableRow key={alert.id} data-testid={`useful-life-alert-row-${alert.id}`}>
+                  <TableCell mono>{resolveAssetLabel(alert)}</TableCell>
+                  <TableCell>{alert.itemName?.trim() || 'Producto no identificado'}</TableCell>
+                  <TableCell>
+                    <Badge variant={getUsefulLifeStatusBadgeVariant(alert.status)}>
+                      {getUsefulLifeStatusLabel(alert.status)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {formatMonthsRemaining(alert.monthsRemaining)}
+                  </TableCell>
+                  <TableCell>{formatInventoryDateOnly(alert.purchaseDate)}</TableCell>
+                  <TableCell>{formatInventoryDateOnly(alert.warrantyUntil)}</TableCell>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onOpenAssetDetail(alert.id)}
+                    >
+                      Ver ficha 360
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <DataList label="Alertas de vida útil">
+            {alerts.map((alert) => (
+              <DataListItem
+                key={alert.id}
+                title={resolveAssetLabel(alert)}
+                subtitle={alert.itemName?.trim() || 'Producto no identificado'}
+                meta={
+                  <Badge variant={getUsefulLifeStatusBadgeVariant(alert.status)}>
+                    {getUsefulLifeStatusLabel(alert.status)}
+                  </Badge>
+                }
+                actions={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => onOpenAssetDetail(alert.id)}
                   >
-                    <td className={`${portalDataTableCellClassName} font-mono text-xs`}>
-                      {resolveAssetLabel(alert)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {alert.itemName?.trim() || 'Producto no identificado'}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      <Badge variant={getUsefulLifeStatusBadgeVariant(alert.status)}>
-                        {getUsefulLifeStatusLabel(alert.status)}
-                      </Badge>
-                    </td>
-                    <td className={`${portalDataTableCellClassName} tabular-nums`}>
-                      {formatMonthsRemaining(alert.monthsRemaining)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {formatInventoryDateOnly(alert.purchaseDate)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {formatInventoryDateOnly(alert.warrantyUntil)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => onOpenAssetDetail(alert.id)}
-                      >
-                        Ver ficha 360
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    Ver ficha 360
+                  </Button>
+                }
+                fields={[
+                  {
+                    label: 'Meses restantes',
+                    value: formatMonthsRemaining(alert.monthsRemaining),
+                    numeric: true,
+                  },
+                  { label: 'Compra', value: formatInventoryDateOnly(alert.purchaseDate) },
+                  { label: 'Garantía', value: formatInventoryDateOnly(alert.warrantyUntil) },
+                ]}
+              />
+            ))}
+          </DataList>
           {showPager && randomAccess ? (
-            <PortalTablePager
+            <TablePager
               page={effectivePage}
               pageCount={Math.max(1, pageCount)}
               onPageChange={setPage}
@@ -332,7 +355,7 @@ function UsefulLifeAlertsPanelInner({
               loading={refreshing}
               pageSizeControl={
                 showPageSize ? (
-                  <PortalPageSizeSelect
+                  <TablePageSizeSelect
                     value={pageSize}
                     onChange={setPageSize}
                     disabled={refreshing}
@@ -342,7 +365,7 @@ function UsefulLifeAlertsPanelInner({
             />
           ) : null}
           {showPager && !randomAccess ? (
-            <PortalTablePagination
+            <OperationsLoadMore
               hasMore={meta.hasMore}
               onLoadMore={() => setPage(page + 1)}
               loading={refreshing}
@@ -351,7 +374,7 @@ function UsefulLifeAlertsPanelInner({
               total={meta.total}
             />
           ) : null}
-        </div>
+        </Card>
       )}
     </div>
   );
@@ -359,7 +382,7 @@ function UsefulLifeAlertsPanelInner({
 
 export function UsefulLifeAlertsPanel(props: UsefulLifeAlertsPanelProps) {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-72" />}>
+    <Suspense fallback={<SkeletonBlock className="h-72" />}>
       <UsefulLifeAlertsPanelInner {...props} />
     </Suspense>
   );

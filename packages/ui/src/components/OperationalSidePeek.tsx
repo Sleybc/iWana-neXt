@@ -49,7 +49,7 @@ export function OperationalSidePeek({
   const titleId = useId();
   const closeId = useId();
   const descriptionId = useId();
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   const onBeforeCloseRef = useRef(onBeforeClose);
   const scheduleInitialFocus = useDeferredInitialFocus();
@@ -134,7 +134,9 @@ export function OperationalSidePeek({
         void requestClose();
       }}
     >
-      <aside
+      {/* `div` y no `aside`: axe `aria-allowed-role` rechaza `role="dialog"` sobre `aside`; `header` y
+          `footer` también pasan a `div` para no convertirse en landmarks banner y contentinfo. */}
+      <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
@@ -152,7 +154,7 @@ export function OperationalSidePeek({
           className,
         )}
       >
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-dark-border">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-dark-border">
           <div className="min-w-0">
             {eyebrow ? <p className="portal-eyebrow">{eyebrow}</p> : null}
             <h2 id={titleId} className="text-base font-semibold text-gray-900 dark:text-white">
@@ -194,18 +196,18 @@ export function OperationalSidePeek({
               </span>
             </Button>
           </div>
-        </header>
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           <TouchedFieldsContext.Provider value={markTouched}>
             {children}
           </TouchedFieldsContext.Provider>
         </div>
         {footer ? (
-          <footer className="shrink-0 border-t border-gray-100 px-5 py-4 dark:border-dark-border">
+          <div className="shrink-0 border-t border-gray-100 px-5 py-4 dark:border-dark-border">
             {footer}
-          </footer>
+          </div>
         ) : null}
-      </aside>
+      </div>
     </ModalLayer>
   );
 }

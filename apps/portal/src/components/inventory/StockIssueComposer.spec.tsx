@@ -405,7 +405,7 @@ describe('StockIssueComposer', () => {
     expect(await screen.findByText('Mostrando 1–20 de 26 productos')).toBeInTheDocument();
     expect(screen.queryByText(/SKU-25 · Producto 25/)).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     expect(await screen.findByText(/SKU-25 · Producto 25/)).toBeInTheDocument();
     expect(listPickableItemsMock).toHaveBeenCalledWith(
       expect.objectContaining({ page: 2, scope: 'catalog' }),

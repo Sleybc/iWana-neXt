@@ -3,10 +3,15 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import type { BillingEmailLogEntry } from '@iwana/shared';
 import { Badge } from '@iwana/ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { billingApi } from '@/lib/api-client';
 import { EMAIL_REASONS, EMAIL_STATUSES, formatBillingInstant } from './billing-copy';
-import { BillingLoadState, BillingTable, billingError, useBillingLoad } from './billing-ui';
+import {
+  BillingNotice,
+  BillingLoadState,
+  BillingTable,
+  billingError,
+  useBillingLoad,
+} from './billing-ui';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 
 /** Qué envíos del titular muestra el registro (spec MOD05↔MOD14 2026-11-13 R4). */
@@ -58,12 +63,14 @@ export function BillingEmailLog({
   const statement = target.kind === 'ESTADO_CUENTA';
   return (
     <section aria-labelledby={headingId} className="space-y-2">
-      <h3 id={headingId} className="text-sm font-semibold text-gray-900 dark:text-white">
+      <h3 id={headingId} className="text-sm font-semibold text-iwana-primary dark:text-white/90">
         Registro de envíos
       </h3>
       <BillingLoadState loading={loading} error={error} onRetry={reload} />
       {data && !entries.length ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">Aún no hay envíos por correo.</p>
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          Aún no hay envíos por correo.
+        </p>
       ) : null}
       {entries.length ? (
         <BillingTable
@@ -162,7 +169,7 @@ export function useBillingEmailSend() {
 export function BillingEmailSendResult({ outcome }: { outcome: EmailSendOutcome | null }) {
   if (!outcome) return null;
   return (
-    <PortalAlert
+    <BillingNotice
       variant={outcome.variant}
       title={outcome.title}
       {...(outcome.description ? { description: outcome.description } : {})}

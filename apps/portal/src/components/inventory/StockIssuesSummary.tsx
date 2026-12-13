@@ -1,14 +1,8 @@
 'use client';
 
-import { Badge } from '@iwana/ui';
+import { MetricCard, Panel } from '@iwana/ui';
 import { StockIssueStatus } from '@iwana/shared';
 import type { StockIssueRecord } from '@/lib/api-client';
-import {
-  PortalPanel,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-} from '@/components/shared/portal-ui';
-import { cn, metricCardVariants, type Tone } from '@iwana/ui';
 
 export type StockIssueKpiPreset = 'requested' | 'approved' | 'picking' | 'ready';
 
@@ -18,7 +12,6 @@ interface MetricCardConfig {
   eyebrow: string;
   title: string;
   description: string;
-  accent: Tone;
 }
 
 const METRIC_CARDS: MetricCardConfig[] = [
@@ -28,7 +21,6 @@ const METRIC_CARDS: MetricCardConfig[] = [
     eyebrow: 'Ingreso',
     title: 'Solicitadas',
     description: 'Salidas registradas pendientes de confirmación interna.',
-    accent: 'primary',
   },
   {
     preset: 'approved',
@@ -36,7 +28,6 @@ const METRIC_CARDS: MetricCardConfig[] = [
     eyebrow: 'Aprobación',
     title: 'Aprobadas',
     description: 'Listas para preparar y revisar material antes de entregar.',
-    accent: 'neutral',
   },
   {
     preset: 'picking',
@@ -44,7 +35,6 @@ const METRIC_CARDS: MetricCardConfig[] = [
     eyebrow: 'Preparación',
     title: 'En preparación',
     description: 'Material en preparación y verificación de cantidades.',
-    accent: 'warning',
   },
   {
     preset: 'ready',
@@ -52,7 +42,6 @@ const METRIC_CARDS: MetricCardConfig[] = [
     eyebrow: 'Despacho',
     title: 'Listas para despacho',
     description: 'Listas para confirmar entrega y generar el movimiento.',
-    accent: 'primary',
   },
 ];
 
@@ -74,58 +63,30 @@ export function StockIssuesSummary({
   onStatusFilterChange,
 }: StockIssuesSummaryProps) {
   return (
-    <PortalPanel
-      eyebrow="Despachos"
+    <Panel
       title="Resumen de salidas"
       description="Indicadores para priorizar preparación, aprobación y despacho."
     >
       <section aria-label="Indicadores de salidas" className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm font-medium text-gray-600 dark:text-gray-300">
-            Haz clic en un indicador para filtrar por estado
-          </p>
-          <Badge variant="neutral" className="px-3 py-1 text-[11px] uppercase tracking-tight">
-            Resumen rápido
-          </Badge>
-        </div>
+        <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          Haz clic en un indicador para filtrar por estado
+        </p>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {METRIC_CARDS.map((metric) => {
-            const value = countMetric(issues, metric.status);
-            const isActive = activeStatus === metric.status;
-
-            if (isLoading) {
-              return <PortalSkeletonBlock key={metric.preset} className="min-h-37 rounded-2xl" />;
-            }
-
-            return (
-              <button
-                key={metric.preset}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => onStatusFilterChange(metric.status)}
-                className={cn(
-                  metricCardVariants({ tone: metric.accent }),
-                  'min-h-37 transition',
-                  isActive && 'ring-2 ring-iwana-primary/40',
-                  interactiveFocusClassName,
-                )}
-              >
-                <p className="portal-eyebrow-muted">{metric.eyebrow}</p>
-                <p className="mt-2 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
-                  {value}
-                </p>
-                <p className="mt-1 text-sm font-medium text-gray-900 dark:text-white">
-                  {metric.title}
-                </p>
-                <p className="mt-1 text-sm leading-6 text-gray-600 dark:text-gray-300">
-                  {metric.description}
-                </p>
-              </button>
-            );
-          })}
+          {METRIC_CARDS.map((metric) => (
+            <MetricCard
+              key={metric.preset}
+              state={isLoading ? 'loading' : 'idle'}
+              eyebrow={metric.eyebrow}
+              label={metric.title}
+              value={countMetric(issues, metric.status)}
+              description={metric.description}
+              isActive={activeStatus === metric.status}
+              onActivate={() => onStatusFilterChange(metric.status)}
+            />
+          ))}
         </div>
       </section>
-    </PortalPanel>
+    </Panel>
   );
 }

@@ -1,13 +1,16 @@
 'use client';
 
-import { Input } from '@iwana/ui';
-import type { PurchaseRequestLineRecord } from '@/lib/api-client';
 import {
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+  Card,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iwana/ui';
+import type { PurchaseRequestLineRecord } from '@/lib/api-client';
 import { formatInventoryMoney, formatInventoryQuantity } from './inventory-labels';
 
 export type QuoteLineUnitCostMap = Record<string, string>;
@@ -72,7 +75,7 @@ export function SupplierQuoteLinesEditor({
 
   if (requestLines.length === 0) {
     return (
-      <p className="text-sm text-gray-500 dark:text-gray-300">
+      <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-300">
         Esta solicitud no tiene líneas para cotizar por producto.
       </p>
     );
@@ -80,66 +83,63 @@ export function SupplierQuoteLinesEditor({
 
   return (
     <div className="space-y-3">
-      <div className={portalDataTableShellClassName}>
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-border">
-            <thead className="bg-gray-50 dark:bg-dark-surface-3">
-              <tr>
-                <th className={portalDataTableHeadClassName}>Producto</th>
-                <th className={portalDataTableHeadClassName}>Cantidad</th>
-                <th className={portalDataTableHeadClassName}>Costo unitario</th>
-                <th className={portalDataTableHeadClassName}>Subtotal</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-dark-border">
-              {requestLines.map((line) => {
-                const unitCostRaw = value[line.id] ?? '';
-                const unitCost = Number.parseFloat(unitCostRaw);
-                const quantity = Number.parseFloat(line.quantityRequested);
-                const subtotal =
-                  Number.isFinite(unitCost) && unitCost > 0 && Number.isFinite(quantity)
-                    ? unitCost * quantity
-                    : null;
-                const label =
-                  (line.inventoryItemId && itemLabelsById?.[line.inventoryItemId]) ||
-                  lineLabel(line);
+      <Card padding="none" className="overflow-hidden">
+        <Table caption="Líneas de la cotización">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Producto</TableHead>
+              <TableHead>Cantidad</TableHead>
+              <TableHead>Costo unitario</TableHead>
+              <TableHead>Subtotal</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {requestLines.map((line) => {
+              const unitCostRaw = value[line.id] ?? '';
+              const unitCost = Number.parseFloat(unitCostRaw);
+              const quantity = Number.parseFloat(line.quantityRequested);
+              const subtotal =
+                Number.isFinite(unitCost) && unitCost > 0 && Number.isFinite(quantity)
+                  ? unitCost * quantity
+                  : null;
+              const label =
+                (line.inventoryItemId && itemLabelsById?.[line.inventoryItemId]) || lineLabel(line);
 
-                return (
-                  <tr key={line.id} className={portalTableRowHoverClassName}>
-                    <td className={portalDataTableCellClassName}>
-                      <p className="font-medium text-gray-900 dark:text-white">{label}</p>
-                      <p className="mt-0.5 text-xs text-gray-500">{line.unitOfMeasure}</p>
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {formatInventoryQuantity(line.quantityRequested)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      <Input
-                        aria-label={`Costo unitario de ${label} (sin IVA)`}
-                        type="number"
-                        inputMode="decimal"
-                        min="0.01"
-                        step="0.01"
-                        value={unitCostRaw}
-                        disabled={disabled}
-                        onChange={(event) => onChange({ ...value, [line.id]: event.target.value })}
-                        helperText="Sin IVA"
-                        containerClassName="min-w-[8rem]"
-                      />
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      <span className="tabular-nums">
-                        {subtotal !== null ? formatInventoryMoney(subtotal) : '—'}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <p className="text-sm font-medium text-gray-900 dark:text-white">
+              return (
+                <TableRow key={line.id}>
+                  <TableCell>
+                    <p className="font-medium">{label}</p>
+                    <p className="mt-0.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      {line.unitOfMeasure}
+                    </p>
+                  </TableCell>
+                  <TableCell>{formatInventoryQuantity(line.quantityRequested)}</TableCell>
+                  <TableCell>
+                    <Input
+                      aria-label={`Costo unitario de ${label} (sin IVA)`}
+                      type="number"
+                      inputMode="decimal"
+                      min="0.01"
+                      step="0.01"
+                      value={unitCostRaw}
+                      disabled={disabled}
+                      onChange={(event) => onChange({ ...value, [line.id]: event.target.value })}
+                      helperText="Sin IVA"
+                      containerClassName="min-w-32"
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <span className="tabular-nums">
+                      {subtotal !== null ? formatInventoryMoney(subtotal) : '—'}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </Card>
+      <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
         Total de la cotización: <span className="tabular-nums">{formatInventoryMoney(total)}</span>
       </p>
       <p className="text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">

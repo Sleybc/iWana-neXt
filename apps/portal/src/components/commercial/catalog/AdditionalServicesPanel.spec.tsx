@@ -1,5 +1,6 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
+import { pressVeil } from '@/test-utils/layer-veil';
 import userEvent from '@testing-library/user-event';
 import { AdditionalServicesPanel } from './AdditionalServicesPanel';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
@@ -41,6 +42,10 @@ const sampleService = {
   updatedAt: '2026-05-02T11:00:00.000Z',
 };
 
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const serviceTable = async () =>
+  within(await screen.findByRole('table', { name: 'Servicios del catálogo' }));
+
 describe('AdditionalServicesPanel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -62,10 +67,10 @@ describe('AdditionalServicesPanel', () => {
 
     expect(await screen.findByRole('button', { name: 'Agregar servicio' })).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: 'Editar servicio IP pública' }),
+      await (await serviceTable()).findByRole('button', { name: 'Editar servicio IP pública' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Eliminar servicio IP pública' }),
+      (await serviceTable()).getByRole('button', { name: 'Eliminar servicio IP pública' }),
     ).toBeInTheDocument();
   });
 
@@ -75,13 +80,15 @@ describe('AdditionalServicesPanel', () => {
 
     render(<AdditionalServicesPanel canEdit />);
 
-    expect(await screen.findByText('IP pública')).toBeInTheDocument();
+    expect(await (await serviceTable()).findByText('IP pública')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Eliminar servicio IP pública' }));
+    await user.click(
+      (await serviceTable()).getByRole('button', { name: 'Eliminar servicio IP pública' }),
+    );
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
 
     expect(await screen.findByText('No fue posible eliminar')).toBeInTheDocument();
-    expect(screen.getAllByText('IP pública').length).toBeGreaterThanOrEqual(1);
+    expect((await serviceTable()).getAllByText('IP pública').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('No fue posible cargar servicios')).not.toBeInTheDocument();
   });
 
@@ -98,14 +105,14 @@ describe('AdditionalServicesPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
 
-    expect(await screen.findByText('IP pública')).toBeInTheDocument();
+    expect(await (await serviceTable()).findByText('IP pública')).toBeInTheDocument();
   });
 
   it('envía charge al servidor al filtrar tipo de cargo', async () => {
     const user = userEvent.setup();
     render(<AdditionalServicesPanel canEdit />);
 
-    expect(await screen.findByText('IP pública')).toBeInTheDocument();
+    expect(await (await serviceTable()).findByText('IP pública')).toBeInTheDocument();
     await user.click(screen.getByRole('combobox', { name: 'Tipo de cobro' }));
     await user.click(await screen.findByRole('option', { name: /Recurrente/i }));
 
@@ -119,14 +126,14 @@ describe('AdditionalServicesPanel', () => {
   it('ADR-120: solo catalog.manage no crea; solo pricing.manage no elimina ni crea', async () => {
     const { unmount } = render(<AdditionalServicesPanel canEdit canEditPrice={false} />);
     expect(
-      await screen.findByRole('button', { name: 'Editar servicio IP pública' }),
+      await (await serviceTable()).findByRole('button', { name: 'Editar servicio IP pública' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Agregar servicio/ })).not.toBeInTheDocument();
     unmount();
 
     render(<AdditionalServicesPanel canEdit={false} canEditPrice />);
     expect(
-      await screen.findByRole('button', { name: 'Editar servicio IP pública' }),
+      await (await serviceTable()).findByRole('button', { name: 'Editar servicio IP pública' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Agregar servicio/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Eliminar servicio/ })).not.toBeInTheDocument();
@@ -136,7 +143,9 @@ describe('AdditionalServicesPanel', () => {
     const user = userEvent.setup();
     render(<AdditionalServicesPanel canEdit={false} canEditPrice />);
 
-    await user.click(await screen.findByRole('button', { name: 'Editar servicio IP pública' }));
+    await user.click(
+      await (await serviceTable()).findByRole('button', { name: 'Editar servicio IP pública' }),
+    );
     const price = await screen.findByLabelText(/Precio base/);
     await user.clear(price);
     await user.type(price, '99000');
@@ -146,5 +155,32 @@ describe('AdditionalServicesPanel', () => {
     const dto = mockUpdateAdditionalService.mock.calls[0][1] as Record<string, unknown>;
     expect(Object.keys(dto).sort()).toEqual(['basePrice', 'installationFee']);
     expect(dto.basePrice).toBe(99000);
+  });
+
+  describe('guarda del velo (§3.16, req. 5)', () => {
+    async function openEditPeek() {
+      const user = userEvent.setup();
+      render(<AdditionalServicesPanel canEdit />);
+      await user.click(
+        await (await serviceTable()).findByRole('button', { name: 'Editar servicio IP pública' }),
+      );
+      await screen.findByRole('dialog', { name: 'Editar servicio' });
+      return user;
+    }
+
+    it('sin cambios el velo cierra el panel', async () => {
+      await openEditPeek();
+      pressVeil();
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Editar servicio' })).not.toBeInTheDocument(),
+      );
+    });
+
+    it('con un campo tocado el velo no cierra el panel', async () => {
+      const user = await openEditPeek();
+      await user.type(screen.getByLabelText(/Precio base/), '1');
+      pressVeil();
+      expect(screen.getByRole('dialog', { name: 'Editar servicio' })).toBeInTheDocument();
+    });
   });
 });

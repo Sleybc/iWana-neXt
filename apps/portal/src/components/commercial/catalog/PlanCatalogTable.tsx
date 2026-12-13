@@ -1,21 +1,35 @@
 'use client';
 
-import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, CheckCircle2, CircleAlert, Columns3, Pencil, Plus } from 'lucide-react';
 import {
-  Badge,
   Button,
+  DataList,
+  DataListItem,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuHeader,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Select,
+  EmptyState,
+  ListToolbar,
+  Money,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableRow,
+  TableSkeletonRows,
+  TableSortableHead,
+  Tooltip,
   cn,
 } from '@iwana/ui';
 import type { PlanCatalogItem } from '@/lib/api-client';
+import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import {
   hasMissingCurrentPrice,
   MissingCurrentPriceBadge,
@@ -23,7 +37,6 @@ import {
 import type { PlanCatalogFilters } from '@/components/commercial/catalog/catalog-filter-params';
 import {
   formatInstallationText,
-  formatMoney,
   formatSpeed,
   parseMoneyFromApi,
 } from '@/components/commercial/catalog/plan-catalog-helpers';
@@ -40,28 +53,18 @@ import {
   type PlanCatalogColumnPrefs,
   type PlanCatalogVisibleColumnId,
 } from '@/components/commercial/catalog/plan-catalog-columns';
-import { getPortalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
-import {
-  PortalDataTableHead,
-  PortalDataTableSortableHead,
-  PortalEmptyState,
-  PortalFilterChip,
-  PortalPageSizeSelect,
-  PortalSearchField,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import type { TableSortState } from '@/lib/use-table-query-state';
 import {
   planCatalogSortField,
   planCatalogSortLabel,
 } from '@/components/commercial/catalog/plan-catalog-sort';
+
+const PLAN_RESOURCE = { singular: 'plan', plural: 'planes' } as const;
+
+const PLAN_TOGGLE_FILTERS = [
+  { value: 'missingPrice', label: 'Sin precio vigente' },
+  { value: 'missingVatConcept', label: 'Sin concepto fiscal' },
+] as const;
 
 function formatPlanDate(value: string): string {
   return new Intl.DateTimeFormat('es-CO', {
@@ -71,41 +74,47 @@ function formatPlanDate(value: string): string {
   }).format(new Date(value));
 }
 
-function renderPlanColumnCell(
-  plan: PlanCatalogItem,
-  column: PlanCatalogVisibleColumnId,
-  options: {
-    canEdit: boolean;
-    showTechnologySubtitle: boolean;
-    onOpenEdit: (plan: PlanCatalogItem) => void;
-  },
-) {
+interface PlanCellOptions {
+  canEdit: boolean;
+  showTechnologySubtitle: boolean;
+  onOpenEdit: (plan: PlanCatalogItem) => void;
+}
+
+function renderPlanActions(plan: PlanCatalogItem, options: PlanCellOptions) {
+  if (!options.canEdit) {
+    return null;
+  }
+
+  return (
+    <Tooltip label="Editar" side="top">
+      <Button
+        type="button"
+        variant="secondary"
+        size="icon"
+        aria-label={`Editar plan ${plan.name}`}
+        onClick={() => options.onOpenEdit(plan)}
+      >
+        <Pencil aria-hidden="true" />
+      </Button>
+    </Tooltip>
+  );
+}
+
+/** Valor de una columna de datos (todas menos «Plan» y «Acciones»), igual en tabla y en tarjeta. */
+function renderPlanDataValue(plan: PlanCatalogItem, column: PlanCatalogColumnId) {
   switch (column) {
-    case 'plan':
-      return (
-        <>
-          <p className="font-semibold text-gray-900 dark:text-white">{plan.name}</p>
-          {options.showTechnologySubtitle ? (
-            <p className="text-xs text-gray-500 dark:text-gray-400">{plan.technology}</p>
-          ) : null}
-        </>
-      );
     case 'speed':
       return formatSpeed(plan);
     case 'price':
       return hasMissingCurrentPrice(plan) ? (
         <MissingCurrentPriceBadge />
       ) : (
-        formatMoney(parseMoneyFromApi(plan.basePrice))
+        <Money value={parseMoneyFromApi(plan.basePrice)} bold />
       );
     case 'installation':
       return formatInstallationText(plan);
     case 'status':
-      return (
-        <Badge variant={getPortalActiveBadgeVariant(plan.isActive)}>
-          {plan.isActive ? 'Activo' : 'Inactivo'}
-        </Badge>
-      );
+      return <CatalogStatusBadge isActive={plan.isActive} />;
     case 'technology': {
       const technology = plan.technology.trim();
       return technology && technology.toUpperCase() !== 'N/A' ? technology : '—';
@@ -128,32 +137,32 @@ function renderPlanColumnCell(
       return formatPlanDate(plan.createdAt);
     case 'updated':
       return formatPlanDate(plan.updatedAt);
-    case 'actions':
-      return options.canEdit ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <PortalActionHintButton
-            variant="secondary"
-            aria-label={`Editar plan ${plan.name}`}
-            hint="Editar"
-            onClick={() => options.onOpenEdit(plan)}
-          >
-            <Pencil className="h-4 w-4" aria-hidden="true" />
-          </PortalActionHintButton>
-        </div>
-      ) : null;
     default:
       return null;
   }
 }
 
-function columnCellClassName(column: PlanCatalogVisibleColumnId): string {
-  if (column === 'speed' || column === 'price' || column === 'installation') {
-    return cn(portalDataTableCellClassName, 'font-mono tabular-nums');
+function renderPlanColumnCell(
+  plan: PlanCatalogItem,
+  column: PlanCatalogVisibleColumnId,
+  options: PlanCellOptions,
+) {
+  if (column === 'plan') {
+    return (
+      <>
+        <p className="font-semibold">{plan.name}</p>
+        {options.showTechnologySubtitle ? (
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {plan.technology}
+          </p>
+        ) : null}
+      </>
+    );
   }
-  if (column === 'created' || column === 'updated') {
-    return cn(portalDataTableCellClassName, 'tabular-nums');
+  if (column === 'actions') {
+    return renderPlanActions(plan, options);
   }
-  return portalDataTableCellClassName;
+  return renderPlanDataValue(plan, column);
 }
 
 function PlanCatalogColumnsMenu({
@@ -169,16 +178,13 @@ function PlanCatalogColumnsMenu({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <PortalActionHintButton
-          type="button"
-          variant="secondary"
-          aria-label="Columnas de la tabla"
-          hint="Columnas"
-        >
-          <Columns3 className="h-4 w-4" aria-hidden="true" />
-        </PortalActionHintButton>
-      </DropdownMenuTrigger>
+      <Tooltip label="Columnas" side="top">
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="secondary" size="icon" aria-label="Columnas de la tabla">
+            <Columns3 aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
       <DropdownMenuContent align="end" width="w-56" sideOffset={8}>
         <DropdownMenuHeader title="Columnas" />
         {PLAN_CATALOG_COLUMN_IDS.map((id) => {
@@ -197,7 +203,7 @@ function PlanCatalogColumnsMenu({
             >
               <span>{PLAN_CATALOG_COLUMN_LABELS[id]}</span>
               <Check
-                className={cn('h-4 w-4 shrink-0', checked ? 'opacity-100' : 'opacity-0')}
+                className={cn('size-4 shrink-0', checked ? 'opacity-100' : 'opacity-0')}
                 aria-hidden="true"
               />
             </DropdownMenuItem>
@@ -206,7 +212,7 @@ function PlanCatalogColumnsMenu({
         {canEdit ? (
           <DropdownMenuItem disabled aria-checked className="justify-between gap-3">
             <span>Acciones</span>
-            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <Check className="size-4 shrink-0" aria-hidden="true" />
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>
@@ -280,19 +286,10 @@ export function PlanCatalogTable({
     [canEdit, columnPrefs, filteredPlans],
   );
   const showTechnologySubtitle = !visibleColumns.includes('technology');
+  const cellOptions: PlanCellOptions = { canEdit, showTechnologySubtitle, onOpenEdit };
 
   const minPageSize = PLAN_CATALOG_PAGE_SIZE_OPTIONS[0];
   const showPageSizeSelect = totalPlans > minPageSize;
-  const pageSizeSelect = (className?: string) =>
-    showPageSizeSelect ? (
-      <PortalPageSizeSelect
-        value={pageSize}
-        onChange={onPageSizeChange}
-        options={PLAN_CATALOG_PAGE_SIZE_OPTIONS}
-        disabled={isLoading}
-        className={className}
-      />
-    ) : null;
 
   function toggleColumn(id: PlanCatalogColumnId) {
     if (PLAN_CATALOG_LOCKED_COLUMNS.has(id)) {
@@ -307,7 +304,7 @@ export function PlanCatalogTable({
   const sortableFieldSet = useMemo(() => new Set(sortableFields), [sortableFields]);
   const canSort = sortableFieldSet.size > 0 && typeof onSortChange === 'function';
 
-  const mobileSortOptions = useMemo(() => {
+  const sortOptions = useMemo(() => {
     const options = [{ value: '', label: 'Orden por defecto' }];
     for (const field of sortableFields) {
       const label = planCatalogSortLabel(field);
@@ -317,55 +314,60 @@ export function PlanCatalogTable({
     return options;
   }, [sortableFields]);
 
-  const mobileSortValue = activeSort ? `${activeSort.by}:${activeSort.dir}` : '';
+  const sortValue = activeSort ? `${activeSort.by}:${activeSort.dir}` : '';
 
   function renderColumnHead(column: PlanCatalogVisibleColumnId) {
     const label = column === 'actions' ? 'Acciones' : PLAN_CATALOG_COLUMN_LABELS[column];
     const field = planCatalogSortField(column);
-    const headClassName = 'normal-case tracking-normal text-sm font-medium';
+    const fixed = column === 'plan';
+    const align = column === 'price' ? 'right' : 'left';
     if (canSort && field && sortableFieldSet.has(field) && onSortChange) {
       return (
-        <PortalDataTableSortableHead
+        <TableSortableHead
           key={column}
           field={field}
           activeSort={activeSort}
           onSortChange={onSortChange}
           loading={isLoading}
-          className={headClassName}
+          align={align}
+          fixed={fixed}
         >
           {label}
-        </PortalDataTableSortableHead>
+        </TableSortableHead>
       );
     }
     return (
-      <PortalDataTableHead key={column} className={headClassName}>
+      <TableHead key={column} align={align} fixed={fixed}>
         {label}
-      </PortalDataTableHead>
+      </TableHead>
     );
   }
 
   if (isLoading && filteredPlans.length === 0) {
     return (
-      <div className="space-y-2" aria-busy="true">
-        <PortalSkeletonBlock className="h-10 rounded-xl" />
-        <PortalSkeletonBlock className="h-12 rounded-xl" />
-        <PortalSkeletonBlock className="h-12 rounded-xl" />
-        <PortalSkeletonBlock className="h-12 rounded-xl" />
-      </div>
+      <>
+        <Table caption="Planes" className="max-md:hidden" busy busyLabel="Cargando planes…">
+          <TableBody>
+            <TableSkeletonRows columns={5} />
+          </TableBody>
+        </Table>
+        <DataList label="Planes" loading loadingLabel="Cargando planes…" />
+      </>
     );
   }
 
   if (totalPlans === 0 && !hasActiveFilters) {
     return (
-      <PortalEmptyState
+      <EmptyState
+        variant="block"
         title="Sin planes registrados"
-        description="No hay planes registrados todavía. Crea el primero para empezar a vender."
-        icon={CheckCircle2}
+        message="No hay planes registrados todavía. Crea el primero para empezar a vender."
+        icon={<CheckCircle2 />}
         {...(canCreate
           ? {
               action: (
                 <Button variant="primary" onClick={onOpenCreate}>
-                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <Plus aria-hidden="true" />
                   Nuevo plan
                 </Button>
               ),
@@ -376,51 +378,56 @@ export function PlanCatalogTable({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-          <PortalSearchField
-            id="plan-search"
-            label="Buscar plan"
-            placeholder="Buscar por nombre"
-            value={searchValue}
-            onChange={(value) => onUpdateFilters({ q: value })}
-            className="min-w-[12rem] flex-1 basis-[16rem]"
-          />
+    <>
+      <ListToolbar
+        busy={isLoading}
+        search={{
+          label: 'Buscar plan',
+          placeholder: 'Buscar por nombre',
+          value: searchValue,
+          onSearchChange: (value) => onUpdateFilters({ q: value }),
+        }}
+        statusFilter={{
+          multiple: true,
+          label: 'Filtros del catálogo',
+          options: PLAN_TOGGLE_FILTERS,
+          value: [
+            ...(missingPriceFilter ? ['missingPrice'] : []),
+            ...(missingVatConceptFilter ? ['missingVatConcept'] : []),
+          ],
+          onValueChange: (next) =>
+            onUpdateFilters({
+              missingPrice: next.includes('missingPrice'),
+              missingVatConcept: next.includes('missingVatConcept'),
+            }),
+        }}
+        {...(canSort
+          ? {
+              sort: {
+                options: sortOptions,
+                value: sortValue,
+                onValueChange: (raw: string) => {
+                  if (!raw) {
+                    onSortChange?.(null);
+                    return;
+                  }
+                  const [by, dir] = raw.split(':');
+                  if (by && (dir === 'asc' || dir === 'desc')) {
+                    onSortChange?.({ by, dir });
+                  }
+                },
+              },
+            }
+          : {})}
+      />
 
-          <PortalFilterChip
-            active={missingPriceFilter}
-            onClick={() => onUpdateFilters({ missingPrice: !missingPriceFilter })}
-            className={cn(
-              'h-12 px-4',
-              !missingPriceFilter &&
-                'border-amber-200 bg-amber-50 text-amber-800 hover:border-amber-300 hover:text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:border-amber-400/50',
-            )}
-          >
-            Sin precio vigente
-          </PortalFilterChip>
-
-          <PortalFilterChip
-            active={missingVatConceptFilter}
-            onClick={() => onUpdateFilters({ missingVatConcept: !missingVatConceptFilter })}
-            className="h-12 px-4"
-          >
-            Sin concepto fiscal
-          </PortalFilterChip>
-
-          {hasActiveFilters && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onClearFilters}
-              className="h-12 px-4"
-            >
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-4 md:px-5">
+        <div className="flex flex-wrap gap-2">
+          {hasActiveFilters ? (
+            <Button type="button" variant="secondary" size="sm" onClick={onClearFilters}>
               Limpiar filtros
             </Button>
-          )}
-
-          {pageSizeSelect('lg:hidden')}
+          ) : null}
         </div>
 
         <PlanCatalogColumnsMenu
@@ -431,101 +438,107 @@ export function PlanCatalogTable({
         />
       </div>
 
-      {canSort ? (
-        <div className="sm:hidden">
-          <Select
-            id="plan-mobile-sort"
-            aria-label="Ordenar por"
-            className="h-12"
-            value={mobileSortValue}
-            disabled={isLoading}
-            onChange={(event) => {
-              const raw = event.target.value;
-              if (!raw) {
-                onSortChange?.(null);
-                return;
-              }
-              const [by, dir] = raw.split(':');
-              if (by && (dir === 'asc' || dir === 'desc')) {
-                onSortChange?.({ by, dir });
-              }
-            }}
-            options={mobileSortOptions}
-          />
-        </div>
-      ) : null}
-
       {filteredPlans.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="embedded"
           title="No hay planes para los filtros seleccionados"
-          description="Ajusta la búsqueda o el filtro «Sin precio vigente» para ver otros resultados."
-          icon={CircleAlert}
+          message="Ajusta la búsqueda o el filtro «Sin precio vigente» para ver otros resultados."
+          icon={<CircleAlert />}
           action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onClearFilters}
-              className="h-12 px-4"
-            >
+            <Button type="button" variant="secondary" size="sm" onClick={onClearFilters}>
               Limpiar filtros
             </Button>
           }
         />
       ) : (
-        <div
-          className={portalDataTableShellClassName}
-          data-testid="plan-catalog-table-shell"
-          aria-busy={isLoading}
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-collapse">
-              <thead className={portalDataTableHeadRowClassName}>
-                <tr>{visibleColumns.map((column) => renderColumnHead(column))}</tr>
-              </thead>
-              <tbody className={portalDataTableBodyClassName}>
-                {filteredPlans.map((plan) => {
-                  return (
-                    <tr
-                      key={plan.id}
-                      data-focused={focusId === plan.id ? 'true' : undefined}
-                      className={cn(
-                        portalTableRowHoverClassName,
-                        !plan.isActive && portalDataTableInactiveRowClassName,
-                        focusId === plan.id &&
-                          'bg-amber-50/80 ring-2 ring-inset ring-amber-400/60 dark:bg-amber-500/10',
-                      )}
-                    >
-                      {visibleColumns.map((column) => (
-                        <td key={column} className={columnCellClassName(column)}>
-                          {renderPlanColumnCell(plan, column, {
-                            canEdit,
-                            showTechnologySubtitle,
-                            onOpenEdit,
-                          })}
-                        </td>
-                      ))}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {totalPlans > 0 ? (
-            <PortalTablePager
-              page={page}
-              pageCount={Math.max(1, pageCount)}
-              onPageChange={onPageChange}
-              from={from}
-              to={to}
-              total={totalPlans}
-              resource={{ singular: 'plan', plural: 'planes' }}
-              loading={isLoading}
-              pageSizeControl={pageSizeSelect('hidden lg:flex') ?? undefined}
-            />
-          ) : null}
-        </div>
+        <>
+          <Table
+            caption="Planes del catálogo"
+            className="max-md:hidden"
+            fixedColumn="wide"
+            busy={isLoading}
+            busyLabel="Actualizando planes…"
+          >
+            <TableHeader>
+              <TableRow>{visibleColumns.map((column) => renderColumnHead(column))}</TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredPlans.map((plan) => (
+                <TableRow
+                  key={plan.id}
+                  data-focused={focusId === plan.id ? 'true' : undefined}
+                  inactive={!plan.isActive}
+                  selected={focusId === plan.id}
+                >
+                  {visibleColumns.map((column) => (
+                    <TableCell key={column} fixed={column === 'plan'} numeric={column === 'price'}>
+                      {renderPlanColumnCell(plan, column, cellOptions)}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+
+          <DataList
+            label="Planes del catálogo"
+            loading={isLoading}
+            loadingLabel="Actualizando planes…"
+          >
+            {filteredPlans.map((plan) => (
+              <DataListItem
+                key={plan.id}
+                selected={focusId === plan.id}
+                title={plan.name}
+                {...(showTechnologySubtitle ? { subtitle: plan.technology } : {})}
+                actions={renderPlanActions(plan, cellOptions)}
+                meta={
+                  <>
+                    <CatalogStatusBadge isActive={plan.isActive} />
+                    {hasMissingCurrentPrice(plan) ? <MissingCurrentPriceBadge /> : null}
+                  </>
+                }
+                fields={visibleColumns
+                  .filter(
+                    (column): column is PlanCatalogColumnId =>
+                      column !== 'plan' && column !== 'status' && column !== 'actions',
+                  )
+                  .filter((column) => !(column === 'price' && hasMissingCurrentPrice(plan)))
+                  .map((column) => ({
+                    label: PLAN_CATALOG_COLUMN_LABELS[column],
+                    value: renderPlanDataValue(plan, column),
+                    numeric: column === 'price',
+                  }))}
+              />
+            ))}
+          </DataList>
+        </>
       )}
-    </div>
+
+      {totalPlans > 0 ? (
+        <TablePager
+          page={page}
+          pageCount={Math.max(1, pageCount)}
+          onPageChange={onPageChange}
+          from={from}
+          to={to}
+          total={totalPlans}
+          resource={PLAN_RESOURCE}
+          loading={isLoading}
+          {...(showPageSizeSelect
+            ? {
+                pageSizeControl: (
+                  <TablePageSizeSelect
+                    value={pageSize}
+                    onChange={onPageSizeChange}
+                    options={PLAN_CATALOG_PAGE_SIZE_OPTIONS}
+                    disabled={isLoading}
+                  />
+                ),
+              }
+            : {})}
+        />
+      ) : null}
+    </>
   );
 }

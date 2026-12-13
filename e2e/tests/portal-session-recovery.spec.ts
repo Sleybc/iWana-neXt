@@ -546,7 +546,8 @@ async function openSupplierCreateDrawer(page: Page): Promise<void> {
   await page.goto('/dashboard/inventory?tab=suppliers');
   const main = page.locator('main');
   await expect(main.getByRole('heading', { name: 'Proveedores' })).toBeVisible();
-  await expect(main.getByText('Proveedor Demo')).toBeVisible();
+  // DataList (§3.15): la copia móvil queda en `display:none` pero `getByText` la cuenta; se pide la visible.
+  await expect(main.getByText('Proveedor Demo').filter({ visible: true })).toBeVisible();
 
   await main.getByRole('button', { name: 'Nuevo proveedor' }).first().click();
   const drawer = page.getByRole('dialog', { name: 'Nuevo proveedor' });
@@ -591,7 +592,9 @@ test.describe('Portal — sesión transparente con TTL corto', () => {
     await drawer.getByRole('button', { name: 'Crear proveedor' }).click();
 
     await expect(page.getByText('Proveedor registrado.')).toBeVisible();
-    await expect(page.locator('main').getByText('Redes del Caribe SAS')).toBeVisible();
+    await expect(
+      page.locator('main').getByText('Redes del Caribe SAS').filter({ visible: true }),
+    ).toBeVisible();
 
     // Nunca apareció el modal de recuperación ni el mensaje de sesión expirada.
     await expect(page.getByRole('dialog', { name: 'Vuelve a iniciar sesión' })).toHaveCount(0);
@@ -663,7 +666,9 @@ test.describe('Portal — recuperación de sesión en sitio', () => {
     await drawer.getByRole('button', { name: 'Reintentar' }).click();
     await expect(page.getByText('Proveedor registrado.')).toBeVisible();
     await expect(drawer).toHaveCount(0);
-    await expect(page.locator('main').getByText('Redes del Caribe SAS')).toBeVisible();
+    await expect(
+      page.locator('main').getByText('Redes del Caribe SAS').filter({ visible: true }),
+    ).toBeVisible();
 
     // Segundo login (el del modal); el refresh bloqueado no se reintentó solo.
     expect(state.loginCount).toBe(2);

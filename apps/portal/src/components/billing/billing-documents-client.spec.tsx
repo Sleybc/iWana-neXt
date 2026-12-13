@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { BillingDocumentResponse } from '@iwana/shared';
 import { billingApi } from '@/lib/api-client';
+import { findInTable, inTable } from '@/test-utils/table-scope';
 import { BillingDocumentList } from './BillingDocumentsClient';
 import { BillingDocumentTable } from './BillingDocumentTable';
 
@@ -94,8 +95,7 @@ describe('BillingDocumentList — filtros en URL y estados vacíos (CA-UX-FAC-04
   it('conserva el filtro de estado de pago en la URL', async () => {
     mockedDocuments.mockResolvedValue(EMPTY_PAGE);
     render(<BillingDocumentList />);
-    const select = await screen.findByLabelText('Estado de pago');
-    fireEvent.change(select, { target: { value: 'PAGADO' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Pagadas' }));
     await waitFor(() => expect(mockReplace).toHaveBeenCalled());
     const href = String(mockReplace.mock.calls.at(-1)?.[0] ?? '');
     expect(href).toContain('paymentState=PAGADO');
@@ -171,7 +171,9 @@ describe('BillingDocumentList — vista por cliente', () => {
     });
     render(<BillingDocumentList />);
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Ver las facturas de Cliente Sintético' }),
+      await (
+        await findInTable()
+      ).findByRole('button', { name: 'Ver las facturas de Cliente Sintético' }),
     );
     await waitFor(() => expect(mockReplace).toHaveBeenCalled());
     const href = String(mockReplace.mock.calls.at(-1)?.[0] ?? '');
@@ -197,8 +199,8 @@ describe('BillingDocumentList — diálogo de emisión en lote (spec UX §3)', (
     };
     mockedDocuments.mockResolvedValue(pageWith([validA, validB, blocked]));
     render(<BillingDocumentList />);
-    fireEvent.click(await screen.findByLabelText('Seleccionar factura DC-000001'));
-    fireEvent.click(await screen.findByLabelText('Seleccionar factura DC-000002'));
+    fireEvent.click(await (await findInTable()).findByLabelText('Seleccionar factura DC-000001'));
+    fireEvent.click(await (await findInTable()).findByLabelText('Seleccionar factura DC-000002'));
     fireEvent.click(await screen.findByRole('button', { name: 'Emitir 2 facturas seleccionadas' }));
     expect(await screen.findByText(/Se emitirán 2 borradores válidos/)).toBeInTheDocument();
     expect(
@@ -214,8 +216,8 @@ describe('BillingDocumentList — diálogo de emisión en lote (spec UX §3)', (
       ]),
     );
     render(<BillingDocumentList />);
-    fireEvent.click(await screen.findByLabelText('Seleccionar factura DC-000001'));
-    fireEvent.click(await screen.findByLabelText('Seleccionar factura DC-000002'));
+    fireEvent.click(await (await findInTable()).findByLabelText('Seleccionar factura DC-000001'));
+    fireEvent.click(await (await findInTable()).findByLabelText('Seleccionar factura DC-000002'));
     fireEvent.click(await screen.findByRole('button', { name: 'Emitir 2 facturas seleccionadas' }));
     expect(await screen.findByText(/Se emitirán 2 borradores válidos/)).toBeInTheDocument();
     expect(screen.queryByText(/datos incompletos/)).not.toBeInTheDocument();
@@ -239,7 +241,7 @@ describe('BillingDocumentTable — tope de selección en lote (CA-UX-FAC-06)', (
         onSelectionChange={() => undefined}
       />,
     );
-    const extra = screen.getByLabelText('Seleccionar factura DC-000101');
+    const extra = inTable().getByLabelText('Seleccionar factura DC-000101');
     expect(extra).toBeDisabled();
     expect(
       within(screen.getByRole('table')).getAllByRole('checkbox', { checked: true }),

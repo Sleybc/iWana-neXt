@@ -7,23 +7,31 @@ import {
   PurchaseRequestPriority,
   PurchaseRequestType,
 } from '@iwana/shared';
-import { Badge, Input } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Card,
+  Checkbox,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Input,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iwana/ui';
 import {
   ApiError,
   inventoryApi,
   type PurchaseRequestLineRecord,
   type ReplenishmentSuggestionRecord,
 } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import type { PurchaseComposerInitialValues } from './PurchaseRequestComposer';
 import { PurchaseSelectionBar } from './PurchaseSelectionBar';
 import {
@@ -192,76 +200,56 @@ export function StockReplenishmentPanel({
   if (isLoading) {
     return (
       <div className="space-y-3">
-        <PortalSkeletonBlock className="h-12 rounded-xl" />
-        <PortalSkeletonBlock className="h-48 rounded-xl" />
+        <SkeletonBlock className="h-12 rounded-xl" />
+        <SkeletonBlock className="h-48 rounded-xl" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <PortalAlert
-        variant="error"
-        title="No fue posible cargar la reposición"
-        description={error}
-      />
+      <Alert variant="error">
+        <AlertTitle>No fue posible cargar la reposición</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
     );
   }
 
   if (suggestions.length === 0) {
     return (
-      <PortalEmptyState
+      <EmptyState
+        variant="block"
         title="Sin ítems bajo punto de reorden"
-        description="No hay productos que requieran reposición con el material disponible y lo ya pedido."
+        message="No hay productos que requieran reposición con el material disponible y lo ya pedido."
       />
     );
   }
 
   return (
     <div className="space-y-4">
-      <div className={portalDataTableShellClassName}>
-        <table className="min-w-full text-left text-sm">
-          <thead>
-            <tr>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                <input
-                  type="checkbox"
-                  className={`h-4 w-4 rounded border-gray-300 accent-iwana-primary ${interactiveFocusClassName}`}
+      <Card padding="none" className="overflow-hidden">
+        <Table caption="Productos bajo el punto de reorden" className="max-md:hidden">
+          <TableHeader>
+            <TableRow>
+              <TableHead>
+                <Checkbox
                   aria-label="Seleccionar todos los productos"
                   checked={allSelected}
                   onChange={toggleAll}
                 />
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                SKU
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Producto
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                {STOCK_AVAILABLE_LABEL}
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Pendiente
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Punto reorden
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Sugerido
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Proveedor
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Costo estimado
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Estado
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </TableHead>
+              <TableHead>SKU</TableHead>
+              <TableHead>Producto</TableHead>
+              <TableHead align="right">{STOCK_AVAILABLE_LABEL}</TableHead>
+              <TableHead align="right">Pendiente</TableHead>
+              <TableHead align="right">Punto reorden</TableHead>
+              <TableHead>Sugerido</TableHead>
+              <TableHead>Proveedor</TableHead>
+              <TableHead align="right">Costo estimado</TableHead>
+              <TableHead>Estado</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {suggestions.map((row) => {
               const selected = selectedIds.has(row.itemId);
               const quantity = quantities[row.itemId] ?? row.suggestedQty;
@@ -272,28 +260,20 @@ export function StockReplenishmentPanel({
               );
 
               return (
-                <tr key={row.itemId} className={portalTableRowHoverClassName}>
-                  <td className={portalDataTableCellClassName}>
-                    <input
-                      type="checkbox"
-                      className={`h-4 w-4 rounded border-gray-300 accent-iwana-primary ${interactiveFocusClassName}`}
+                <TableRow key={row.itemId} selected={selected}>
+                  <TableCell>
+                    <Checkbox
                       aria-label={`Seleccionar ${row.itemSku} ${row.itemName}`}
                       checked={selected}
                       onChange={() => toggleItem(row.itemId)}
                     />
-                  </td>
-                  <td className={portalDataTableCellClassName}>{row.itemSku}</td>
-                  <td className={portalDataTableCellClassName}>{row.itemName}</td>
-                  <td className={`${portalDataTableCellClassName} tabular-nums`}>
-                    {formatInventoryQuantity(row.available)}
-                  </td>
-                  <td className={`${portalDataTableCellClassName} tabular-nums`}>
-                    {formatInventoryQuantity(row.pendingPurchase)}
-                  </td>
-                  <td className={`${portalDataTableCellClassName} tabular-nums`}>
-                    {formatInventoryQuantity(row.reorderPoint)}
-                  </td>
-                  <td className={portalDataTableCellClassName}>
+                  </TableCell>
+                  <TableCell>{row.itemSku}</TableCell>
+                  <TableCell>{row.itemName}</TableCell>
+                  <TableCell numeric>{formatInventoryQuantity(row.available)}</TableCell>
+                  <TableCell numeric>{formatInventoryQuantity(row.pendingPurchase)}</TableCell>
+                  <TableCell numeric>{formatInventoryQuantity(row.reorderPoint)}</TableCell>
+                  <TableCell>
                     <Input
                       type="number"
                       min="0"
@@ -307,28 +287,113 @@ export function StockReplenishmentPanel({
                           [row.itemId]: nextValue,
                         }));
                       }}
-                      className="w-24 tabular-nums"
+                      containerClassName="w-28"
                     />
-                  </td>
-                  <td className={portalDataTableCellClassName}>{supplierLabel}</td>
-                  <td className={`${portalDataTableCellClassName} tabular-nums`}>
+                  </TableCell>
+                  <TableCell>{supplierLabel}</TableCell>
+                  <TableCell numeric>
                     {row.estimatedUnitCost == null
                       ? 'Sin costo'
                       : formatInventoryCurrency(row.estimatedLineValue)}
-                  </td>
-                  <td className={portalDataTableCellClassName}>
+                  </TableCell>
+                  <TableCell>
                     <Badge variant={criticalityBadgeVariant(row.criticality)}>
                       {getReplenishmentCriticalityLabel(row.criticality)}
                     </Badge>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+        <DataList
+          label="Productos bajo el punto de reorden"
+          selectAll={{
+            checked: allSelected,
+            indeterminate: !allSelected && selectedIds.size > 0,
+            onChange: toggleAll,
+            label: 'Seleccionar todos los productos',
+          }}
+        >
+          {suggestions.map((row) => {
+            const selected = selectedIds.has(row.itemId);
+            const quantity = quantities[row.itemId] ?? row.suggestedQty;
+            const supplierLabel = supplierNameLabel(
+              row.preferredSupplier?.displayName,
+              Boolean(row.preferredSupplier),
+              canReadSupplierNames,
+            );
 
-      <p className="text-xs text-iwana-secondary-700 dark:text-gray-400">
+            return (
+              <DataListItem
+                key={row.itemId}
+                selected={selected}
+                select={
+                  <Checkbox
+                    aria-label={`Seleccionar ${row.itemSku} ${row.itemName}`}
+                    checked={selected}
+                    onChange={() => toggleItem(row.itemId)}
+                  />
+                }
+                title={row.itemName}
+                subtitle={row.itemSku}
+                meta={
+                  <Badge variant={criticalityBadgeVariant(row.criticality)}>
+                    {getReplenishmentCriticalityLabel(row.criticality)}
+                  </Badge>
+                }
+                fields={[
+                  {
+                    label: STOCK_AVAILABLE_LABEL,
+                    value: formatInventoryQuantity(row.available),
+                    numeric: true,
+                  },
+                  {
+                    label: 'Pendiente',
+                    value: formatInventoryQuantity(row.pendingPurchase),
+                    numeric: true,
+                  },
+                  {
+                    label: 'Punto reorden',
+                    value: formatInventoryQuantity(row.reorderPoint),
+                    numeric: true,
+                  },
+                  { label: 'Proveedor', value: supplierLabel },
+                  {
+                    label: 'Costo estimado',
+                    value:
+                      row.estimatedUnitCost == null
+                        ? 'Sin costo'
+                        : formatInventoryCurrency(row.estimatedLineValue),
+                    numeric: true,
+                  },
+                  {
+                    label: 'Sugerido',
+                    value: (
+                      <Input
+                        type="number"
+                        min="0"
+                        step="any"
+                        aria-label={`Cantidad sugerida para ${row.itemSku}`}
+                        value={quantity}
+                        onChange={(event) => {
+                          const nextValue = event.target.value;
+                          setQuantities((current) => ({
+                            ...current,
+                            [row.itemId]: nextValue,
+                          }));
+                        }}
+                      />
+                    ),
+                  },
+                ]}
+              />
+            );
+          })}
+        </DataList>
+      </Card>
+
+      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
         {STOCK_RESERVED_HELP_TEXT}
       </p>
 

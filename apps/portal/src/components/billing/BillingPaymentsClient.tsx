@@ -7,7 +7,15 @@ import {
   type BillingPaymentResponse,
 } from '@iwana/shared';
 import Link from 'next/link';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  ListToolbar,
+  TablePageSizeSelect,
+} from '@iwana/ui';
 import { Ban, Download, Eye, Mail } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import {
@@ -15,13 +23,6 @@ import {
   formatBillingShortDate,
 } from '@/components/crm/subscribers/billing-cycle-ui';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { BillingEmailSendResult, useBillingEmailSend } from './BillingEmailLog';
@@ -41,11 +42,11 @@ import {
   withholdingAmountOrNull,
 } from './billing-copy';
 import {
+  BillingNotice,
   BillingLoadState,
   BillingPager,
   BillingTable,
   billingError,
-  billingInputClass,
   billingPage,
   useBillingLoad,
   useBillingUrl,
@@ -97,7 +98,7 @@ export function BillingPaymentsClient() {
   const filter = (key: string, value: string) => update({ [key]: value, page: '' });
   const { data, loading, error, reload } = useBillingLoad(load);
   const registerAction = canRegister ? (
-    <Button className="min-h-11" onClick={() => setRegister(true)}>
+    <Button size="lg" onClick={() => setRegister(true)}>
       Registrar pago
     </Button>
   ) : undefined;
@@ -110,112 +111,107 @@ export function BillingPaymentsClient() {
         actions={registerAction}
       />
       {/* Sin título propio: el encabezado de la página ya dice «Pagos». */}
-      <PortalPanel contentClassName="space-y-4" busy={loading}>
-        <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <BillingSubscriberPicker
-              selected={
-                subscriberId
-                  ? subscriberOption?.id === subscriberId
-                    ? subscriberOption
-                    : { id: subscriberId, label: 'Cliente seleccionado' }
-                  : null
-              }
-              onChange={(option) => {
-                setSubscriberOption(option);
-                filter('subscriberId', option?.id ?? '');
-              }}
-            />
-            <FilterSelect
-              id="payments-method"
-              label="Método"
-              value={method}
-              onChange={(value) => filter('method', value)}
-              options={Object.entries(PAYMENT_METHODS)}
-            />
-            <FilterSelect
-              id="payments-status"
-              label="Estado"
-              value={status}
-              onChange={(value) => filter('status', value)}
-              options={Object.entries(PAYMENT_STATUS_LABELS)}
-            />
-            <label className="block space-y-1 text-sm">
-              Desde
-              <input
+      <Card padding="none" busy={loading}>
+        <ListToolbar
+          statusFilter={{
+            label: 'Filtrar por estado del pago',
+            value: status,
+            onValueChange: (value) => filter('status', value),
+            options: [
+              { value: '', label: 'Todos' },
+              ...Object.entries(PAYMENT_STATUS_LABELS).map(([value, label]) => ({
+                value,
+                label: `${label}s`,
+              })),
+            ],
+          }}
+        />
+        <div className="space-y-4 px-4 pb-4 md:px-5">
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <BillingSubscriberPicker
+                selected={
+                  subscriberId
+                    ? subscriberOption?.id === subscriberId
+                      ? subscriberOption
+                      : { id: subscriberId, label: 'Cliente seleccionado' }
+                    : null
+                }
+                onChange={(option) => {
+                  setSubscriberOption(option);
+                  filter('subscriberId', option?.id ?? '');
+                }}
+              />
+              <FilterSelect
+                id="payments-method"
+                label="Método"
+                value={method}
+                onChange={(value) => filter('method', value)}
+                options={Object.entries(PAYMENT_METHODS)}
+              />
+              <Input
                 type="date"
-                className={billingInputClass}
+                label="Desde"
                 value={from}
                 max={to || undefined}
                 onChange={(event) => filter('from', event.target.value)}
               />
-            </label>
-            <label className="block space-y-1 text-sm">
-              Hasta
-              <input
+              <Input
                 type="date"
-                className={billingInputClass}
+                label="Hasta"
                 value={to}
                 min={from || undefined}
                 onChange={(event) => filter('to', event.target.value)}
               />
-            </label>
+            </div>
+            {/* Sin resultados, el mensaje vacío ya ofrece «Limpiar filtros»: no se duplica. */}
+            {filtered && data?.data.length ? (
+              <Button size="lg" type="button" variant="ghost" onClick={() => update(EMPTY_FILTERS)}>
+                Limpiar filtros
+              </Button>
+            ) : null}
           </div>
-          {/* Sin resultados, el mensaje vacío ya ofrece «Limpiar filtros»: no se duplica. */}
-          {filtered && data?.data.length ? (
-            <Button
-              className="min-h-11"
-              type="button"
-              variant="ghost"
-              onClick={() => update(EMPTY_FILTERS)}
-            >
-              Limpiar filtros
-            </Button>
+          <BillingLoadState loading={loading} error={error} onRetry={reload} />
+          {data?.data.length ? (
+            <>
+              <div className="flex justify-end">
+                <TablePageSizeSelect
+                  value={limit}
+                  options={LIMIT_OPTIONS}
+                  onChange={(size) => update({ pageSize: String(size), page: '' })}
+                />
+              </div>
+              <BillingPaymentTable payments={data.data} onChanged={reload} showSubscriber />
+              <BillingPager
+                meta={data.meta}
+                resource={RESOURCE}
+                onPage={(next) => update({ page: String(next) }, false)}
+              />
+            </>
+          ) : data ? (
+            <EmptyState
+              variant="embedded"
+              title={
+                filtered ? 'No encontramos pagos con estos filtros' : 'Aún no hay pagos registrados'
+              }
+              message={
+                filtered
+                  ? 'Ajusta los filtros para ampliar la búsqueda.'
+                  : 'Los pagos recibidos aparecerán en esta lista.'
+              }
+              action={
+                filtered ? (
+                  <Button size="lg" variant="secondary" onClick={() => update(EMPTY_FILTERS)}>
+                    Limpiar filtros
+                  </Button>
+                ) : (
+                  registerAction
+                )
+              }
+            />
           ) : null}
         </div>
-        <BillingLoadState loading={loading} error={error} onRetry={reload} />
-        {data?.data.length ? (
-          <>
-            <div className="flex justify-end">
-              <PortalPageSizeSelect
-                value={limit}
-                options={LIMIT_OPTIONS}
-                onChange={(size) => update({ pageSize: String(size), page: '' })}
-              />
-            </div>
-            <BillingPaymentTable payments={data.data} onChanged={reload} showSubscriber />
-            <BillingPager
-              meta={data.meta}
-              resource={RESOURCE}
-              onPage={(next) => update({ page: String(next) }, false)}
-            />
-          </>
-        ) : data ? (
-          <PortalEmptyState
-            title={
-              filtered ? 'No encontramos pagos con estos filtros' : 'Aún no hay pagos registrados'
-            }
-            description={
-              filtered
-                ? 'Ajusta los filtros para ampliar la búsqueda.'
-                : 'Los pagos recibidos aparecerán en esta lista.'
-            }
-            action={
-              filtered ? (
-                <Button
-                  className="min-h-11"
-                  variant="secondary"
-                  onClick={() => update(EMPTY_FILTERS)}
-                >
-                  Limpiar filtros
-                </Button>
-              ) : (
-                registerAction
-              )
-            }
-          />
-        ) : null}
-      </PortalPanel>
+      </Card>
       {register ? (
         <BillingPaymentDialog
           onClose={() => setRegister(false)}
@@ -273,9 +269,9 @@ export function BillingPaymentTable({
   return (
     <>
       {showSubscriber && payments.some((payment) => payment.subscriberProtected) ? (
-        <PortalAlert variant="info" title="Datos protegidos" description={PROTECTED_NOTICE} />
+        <BillingNotice variant="primary" title="Datos protegidos" description={PROTECTED_NOTICE} />
       ) : null}
-      {receiptError ? <PortalAlert variant="error" title={receiptError} /> : null}
+      {receiptError ? <BillingNotice variant="error" title={receiptError} /> : null}
       <BillingEmailSendResult outcome={email.outcome} />
       <BillingTable
         paginate={paginate}
@@ -294,6 +290,12 @@ export function BillingPaymentTable({
           'Acciones',
         ]}
         alignEnd={['Recibido', 'Retenciones', 'Aplicado', 'Saldo a favor']}
+        cards={{
+          label: 'Pagos registrados',
+          title: showSubscriber ? 'Cliente' : 'Fecha',
+          meta: ['Estado'],
+          actions: 'Acciones',
+        }}
         rows={payments.map((payment) => ({
           id: payment.id,
           cells: [
@@ -303,12 +305,13 @@ export function BillingPaymentTable({
                     PROTECTED_LABEL
                   ) : (
                     // El detalle, el recibo y su envío viven en la ficha del cliente (pestaña Pagos).
-                    <Link
-                      href={`/dashboard/crm/subscribers/${encodeURIComponent(payment.subscriberId)}?tab=facturacion&sub=pagos`}
-                      className={portalInlineTextLinkClassName}
-                    >
-                      {payment.subscriberDisplayName ?? 'No disponible'}
-                    </Link>
+                    <Button asChild variant="link">
+                      <Link
+                        href={`/dashboard/crm/subscribers/${encodeURIComponent(payment.subscriberId)}?tab=facturacion&sub=pagos`}
+                      >
+                        {payment.subscriberDisplayName ?? 'No disponible'}
+                      </Link>
+                    </Button>
                   ),
                 ]
               : []),
@@ -459,7 +462,9 @@ function PaymentWithholdingsCell({ payment }: { payment: BillingPaymentResponse 
   return (
     <div className="space-y-0.5">
       <p>{voided || !total ? 'Anuladas' : formatBillingMoney(total)}</p>
-      <p className="text-xs text-gray-600 dark:text-gray-400">{types.join(' · ')}</p>
+      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        {types.join(' · ')}
+      </p>
     </div>
   );
 }

@@ -34,6 +34,7 @@ import {
   retireDisposableTenant,
   rethrowAfterCleanup,
 } from './helpers/disposable-tenant';
+import { chooseSelectOption } from './helpers/select-option';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -592,7 +593,8 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
     // de primera visita (CA-UX-FAC-17) ya no es alcanzable en este flujo; lo cubre
     // `billing-documents-client.spec.tsx`.
     await page.goto(`/dashboard/billing/documents?subscriberId=${subscriberId}`);
-    await expect(page.getByText('Sin número')).toBeVisible();
+    // DataList (§3.15): la copia móvil queda en `display:none` pero `getByText` la cuenta; se pide la visible.
+    await expect(page.getByText('Sin número').filter({ visible: true })).toBeVisible();
     await page.getByRole('button', { name: 'Generar facturas' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Generar facturas' });
     await expect(dialog).toBeVisible();
@@ -604,13 +606,15 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
       .getByRole('button', { name: /Titular Sintético/u })
       .first()
       .click();
-    await dialog.getByLabel('Contrato').selectOption({ index: 1 });
-    await dialog.getByRole('button', { name: 'Generar facturas' }).click();
+    // Select del DS no es nativo (v2.37 §3.2): combobox + opción; la 0 es «Selecciona un contrato».
+    await chooseSelectOption(page, dialog, 'Contrato', { index: 1 });
+    // La × del diálogo del DS se llama «Cerrar {título}» (§3.16): sin `exact` coincide con la acción del pie.
+    await dialog.getByRole('button', { name: 'Generar facturas', exact: true }).click();
     // CA-FAC-03: el lote no duplica el documento que generó la activación.
     await expect(page.getByText('Facturas generadas: 0')).toBeVisible();
     await expect(page.getByText(/Ya existían: 1\./u)).toBeVisible();
     // CA-FAC-05: sin motivo de bloqueo, el borrador es emisible (uno solo).
-    await expect(page.getByText('Sin número')).toHaveCount(1);
+    await expect(page.getByText('Sin número').filter({ visible: true })).toHaveCount(1);
     await page
       .getByRole('checkbox', {
         name: new RegExp(`Seleccionar factura ${formatBillingDateEs(periodStart)}`, 'u'),
@@ -631,7 +635,11 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
     await page.keyboard.press('Escape');
 
     // CA-UX-FAC-04: el filtro de estado de pago queda en la URL.
-    await page.getByLabel('Estado de pago').selectOption('PENDIENTE');
+    // «Estado de pago» pasó de `<select>` a chips de `ListToolbar` (§3.15, §3.23): se pulsa «Pendientes».
+    await page
+      .getByRole('group', { name: 'Filtrar por estado de pago' })
+      .getByRole('button', { name: 'Pendientes' })
+      .click();
     await expect(page).toHaveURL(/paymentState=PENDIENTE/u);
 
     // CA-FAC-14: descarga del PDF.
@@ -669,11 +677,12 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
       .getByRole('button', { name: /Titular Sintético/u })
       .first()
       .click();
-    await dialog.getByLabel('Método de pago').selectOption('TRANSFERENCIA');
+    // Select del DS no es nativo (v2.37 §3.2): combobox + opción por su texto visible.
+    await chooseSelectOption(page, dialog, 'Método de pago', 'Transferencia bancaria');
     await dialog.getByLabel('Monto del pago (COP)').fill('150');
     // CA-UX-FAC-09/10: sugerencia FIFO con remanente.
     await expect(dialog.getByText(/Remanente a saldo a favor/u)).toContainText('31');
-    await dialog.getByRole('button', { name: 'Registrar pago' }).click();
+    await dialog.getByRole('button', { name: 'Registrar pago', exact: true }).click();
     await expect(page.getByText('Aún no hay pagos registrados')).not.toBeVisible();
     await expect(
       page.getByText(await copInBrowser(page, 150), { exact: true }).first(),
@@ -1104,7 +1113,8 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
         listRequests += 1;
     });
     await page.goto('/dashboard/billing/documents');
-    await expect(page.getByText('Titular Bloqueado')).toBeVisible();
+    // DataList del DS (§3.15): la tabla y las tarjetas conviven en el DOM; se cuenta la copia visible.
+    await expect(page.getByText('Titular Bloqueado').filter({ visible: true })).toBeVisible();
     expect(listRequests).toBeGreaterThanOrEqual(1);
     await expect
       .poll(() => auditCount('BillingDocument', 'LIST_ACCESS') - listBefore, { timeout: 15_000 })

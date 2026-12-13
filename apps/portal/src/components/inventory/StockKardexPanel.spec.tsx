@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StockMovementOrigin } from '@iwana/shared';
 import { inventoryApi } from '@/lib/api-client';
@@ -51,6 +51,9 @@ function movementFixture(
   };
 }
 
+// `DataList` duplica el texto en jsdom: las consultas de movimientos van sobre la tabla.
+const kardexTable = () => screen.getByRole('table', { name: 'Movimientos de inventario' });
+
 describe('StockKardexPanel ADR-065', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -94,7 +97,7 @@ describe('StockKardexPanel ADR-065', () => {
     render(<StockKardexPanel />);
 
     await waitFor(() => {
-      expect(screen.getByText('MOV-000001')).toBeInTheDocument();
+      expect(within(kardexTable()).getByText('MOV-000001')).toBeInTheDocument();
     });
     expect(listMovementsMock).toHaveBeenCalled();
   });
@@ -127,18 +130,18 @@ describe('StockKardexPanel ADR-065', () => {
       pending[0]!.resolve();
     });
 
-    expect(screen.getByText('MOV-P1-000')).toBeInTheDocument();
+    expect(within(kardexTable()).getByText('MOV-P1-000')).toBeInTheDocument();
     expect(screen.getAllByText(/Mostrando 1\u201320 de 40 movimientos/i).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     view.rerender(<StockKardexPanel />);
     expect(pending.map(({ page }) => page)).toEqual([1, 2]);
     await act(async () => {
       pending[1]!.resolve();
     });
 
-    expect(screen.getByText('MOV-P2-000')).toBeInTheDocument();
+    expect(within(kardexTable()).getByText('MOV-P2-000')).toBeInTheDocument();
     expect(screen.queryByText('MOV-P1-000')).not.toBeInTheDocument();
   });
 
@@ -182,14 +185,14 @@ describe('StockKardexPanel ADR-065', () => {
     render(<StockKardexPanel />);
 
     await waitFor(() => {
-      expect(screen.getByText('MOV-000042')).toBeInTheDocument();
+      expect(within(kardexTable()).getByText('MOV-000042')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByLabelText('Expandir líneas'));
+    await user.click(within(kardexTable()).getByLabelText('Expandir líneas'));
 
     const expectedCost = formatInventoryCostOrNone('116500.00');
     expect(
-      screen.getByText((_, element) => {
+      within(kardexTable()).getByText((_, element) => {
         if (element?.tagName !== 'LI') {
           return false;
         }

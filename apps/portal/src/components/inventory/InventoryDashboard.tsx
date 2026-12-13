@@ -1,14 +1,13 @@
 'use client';
 
 import type { InventoryDashboardSummary } from '@/lib/api-client';
-import { PortalEmptyState, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import {
   formatInventoryCurrency,
   formatInventoryQuantity,
   INVENTORY_ESTIMATED_VALUE_HELP_TEXT,
   INVENTORY_ESTIMATED_VALUE_LABEL,
 } from './inventory-labels';
-import { MetricCard, type Tone } from '@iwana/ui';
+import { EmptyState, MetricCard, type Tone } from '@iwana/ui';
 
 interface InventoryDashboardProps {
   summary: InventoryDashboardSummary | null;
@@ -89,39 +88,37 @@ function formatKpiValue(value: number, format: 'number' | 'quantity' | 'currency
 }
 
 export function InventoryDashboard({ summary, isLoading = false }: InventoryDashboardProps) {
-  if (isLoading) {
+  if (!isLoading && !summary) {
     return (
-      <div className="grid gap-3 grid-cols-2 xl:grid-cols-5">
-        {KPI_ITEMS.map((item) => (
-          <PortalSkeletonBlock key={item.key} className="min-h-[7.5rem] rounded-3xl" />
-        ))}
-      </div>
-    );
-  }
-
-  if (!summary) {
-    return (
-      <PortalEmptyState
+      <EmptyState
+        variant="block"
         title="Indicadores no disponibles"
-        description="No fue posible cargar la información del módulo. Recarga la página para intentar de nuevo."
+        message="No fue posible cargar la información del módulo. Recarga la página para intentar de nuevo."
       />
     );
   }
 
   return (
-    <div className="grid gap-3 grid-cols-2 xl:grid-cols-5">
-      {KPI_ITEMS.map((item) => (
-        <MetricCard
-          key={item.key}
-          eyebrow={item.eyebrow}
-          value={formatKpiValue(summary[item.key], item.format)}
-          label={item.title}
-          description={item.description}
-          tone={item.accent}
-          emphasized={item.emphasized === true}
-          className="min-h-0"
-        />
-      ))}
+    <div
+      role="group"
+      aria-label="Indicadores del inventario"
+      className="grid grid-cols-2 gap-4 xl:grid-cols-5"
+    >
+      {KPI_ITEMS.map((item) =>
+        isLoading || !summary ? (
+          <MetricCard key={item.key} state="loading" label={item.title} value={null} />
+        ) : (
+          <MetricCard
+            key={item.key}
+            eyebrow={item.eyebrow}
+            value={formatKpiValue(summary[item.key], item.format)}
+            label={item.title}
+            description={item.description}
+            tone={item.accent}
+            emphasized={item.emphasized === true}
+          />
+        ),
+      )}
     </div>
   );
 }

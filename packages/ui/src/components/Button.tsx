@@ -13,7 +13,9 @@ import { interactiveFocusClassName } from '../focus';
  * ghost, destructive, softDestructive, lime (marca/auth/avance explícito; no es CTA operativo), link
  * y bare (v2.35: solo el foco; medio o fila multilínea donde el contenido pone la presentación).
  * Tamaños: sm 32 px, md 40 px (defecto), icon, icon-sm; 44 px con puntero grueso (`pointer-coarse`);
- * icon-lg (v2.37): 44×44 con cualquier puntero, para el disparador que debe medir 44 siempre.
+ * icon-lg (v2.37): 44×44 con cualquier puntero, para el disparador que debe medir 44 siempre;
+ * lg (v2.38): `h-11 px-4`, 44 px con cualquier puntero, para el botón de texto cuyo CA exige 44 px
+ * (no es el `lg` de 48 px retirado en la ola 0).
  * Sin sombra en ninguna variante. Foco único `--color-focus` con desfase (§2.4).
  * ADR-026: shadcn/ui + CVA.
  */
@@ -42,7 +44,9 @@ const buttonVariants = cva(
         destructive: 'bg-error-600 text-white hover:bg-error-700 active:bg-error-700',
         softDestructive:
           'border border-error-600/40 bg-white text-error-700 hover:bg-error-50 active:bg-error-50 dark:border-error-400/40 dark:bg-dark-surface-2 dark:text-error-400 dark:hover:bg-error-500/10 dark:active:bg-error-500/20',
-        link: 'rounded-sm text-iwana-secondary-700 underline-offset-4 hover:underline dark:text-iwana-secondary-400',
+        // Dentro de una fila seleccionada (v2.38, d.1): secondary-800 en claro (6,29:1 sobre primary-50);
+        // el par oscuro es obligatorio, o la clase clara pisaría el color oscuro.
+        link: 'rounded-sm text-iwana-secondary-700 underline-offset-4 hover:underline group-aria-selected/row:text-iwana-secondary-800 group-data-[selected=true]/row:text-iwana-secondary-800 dark:text-iwana-secondary-400 dark:group-aria-selected/row:text-iwana-secondary-400 dark:group-data-[selected=true]/row:text-iwana-secondary-400',
         // v2.35 (E4a): sin fondo, borde, relleno, alto ni hover; el contenido pone la presentación.
         // Es la base de `ListRow`; `size` no se aplica.
         bare: 'h-auto justify-start p-0 text-left font-normal whitespace-normal text-inherit pointer-coarse:min-h-11',
@@ -50,6 +54,7 @@ const buttonVariants = cva(
       size: {
         sm: 'h-8 px-3 pointer-coarse:h-11 pointer-coarse:min-w-11',
         md: 'h-10 px-4 pointer-coarse:h-11',
+        lg: 'h-11 px-4',
         icon: 'size-10 p-0 pointer-coarse:size-11',
         'icon-sm': 'size-8 p-0 pointer-coarse:size-11',
         'icon-lg': 'size-11 p-0',

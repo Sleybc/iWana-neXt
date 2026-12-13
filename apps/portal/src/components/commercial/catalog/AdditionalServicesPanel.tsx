@@ -1,6 +1,5 @@
 'use client';
 
-import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
@@ -8,17 +7,33 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { CheckCircle2, CircleAlert, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   CheckboxCard,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
+  EmptyState,
+  FilterChip,
   Input,
+  ListToolbar,
+  Money,
+  OperationalSidePeek,
+  Panel,
   Select,
-  cn,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+  Textarea,
+  Tooltip,
 } from '@iwana/ui';
 import {
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -31,34 +46,13 @@ import {
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { ChargeType, VatConcept } from '@iwana/shared';
-import {
-  getPortalActiveBadgeVariant,
-  portalActiveCountBadgeVariant,
-} from '@/lib/portal-status-badge-rules';
+import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
+import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import {
   hasMissingCurrentPrice,
   MissingCurrentPriceBadge,
 } from '@/components/commercial/catalog/MissingCurrentPriceBadge';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalFilterChip,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalSearchField,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  PortalSuccessAlert,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
 import { useCommercialFocusConsume } from '@/components/commercial/useCommercialFocusConsume';
 import {
   applyServiceCatalogFilters,
@@ -145,13 +139,13 @@ function chargeTypeLabel(chargeType: ChargeType): string {
   return 'Recurrente';
 }
 
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0,
-  }).format(value);
-}
+const STATUS_FILTER_OPTIONS = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'ACTIVE', label: 'Activos' },
+  { value: 'INACTIVE', label: 'Inactivos' },
+] as const;
+
+const SERVICE_RESOURCE = { singular: 'servicio', plural: 'servicios' } as const;
 
 export function AdditionalServicesPanel({
   canEdit,
@@ -185,6 +179,7 @@ export function AdditionalServicesPanel({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [searchValue, setSearchValue] = useState(filtersFromUrl.q);
   const [statusFilter, setStatusFilter] = useState<CatalogStatusFilter>(filtersFromUrl.status);
   const [chargeTypeFilter, setChargeTypeFilter] = useState(filtersFromUrl.charge);
@@ -250,8 +245,8 @@ export function AdditionalServicesPanel({
   const [listParams, setListParams] = useState<CommercialListParams>({
     limit: COMMERCIAL_LIST_PAGE_SIZE,
   });
-  const [debouncedSearch, setDebouncedSearch] = useState(filtersFromUrl.q);
-  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // El buscador (`ListToolbar`) ya confirma tras 200 ms sin teclear: no hay segundo debounce.
+  const debouncedSearch = searchValue;
 
   function buildServiceListParams(filters: {
     q: string;
@@ -301,14 +296,6 @@ export function AdditionalServicesPanel({
       void loadServices({ ...listParams, cursor: meta.nextCursor }, true);
     }
   };
-
-  useEffect(() => {
-    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    searchDebounceRef.current = setTimeout(() => setDebouncedSearch(searchValue), 300);
-    return () => {
-      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    };
-  }, [searchValue]);
 
   useEffect(() => {
     void loadServices(
@@ -474,28 +461,84 @@ export function AdditionalServicesPanel({
     });
   }
 
-  const resourceWord = totalServices === 1 ? 'servicio' : 'servicios';
-  const resultsLabel = hasMore
-    ? `${filteredServices.length} de ${totalServices} ${resourceWord}`
-    : `${totalServices} ${resourceWord}`;
-
   // Con la primera carga hecha, recargar no desmonta los filtros: solo la lista muestra su esqueleto.
   const loadingSkeleton = (
-    <div className="space-y-2" aria-busy="true">
-      <PortalSkeletonBlock className="h-10 rounded-xl" />
-      <PortalSkeletonBlock className="h-12 rounded-xl" />
-      <PortalSkeletonBlock className="h-12 rounded-xl" />
-      <PortalSkeletonBlock className="h-12 rounded-xl" />
+    <div className="space-y-2 p-4 md:p-5" aria-busy="true">
+      <SkeletonBlock className="h-10 rounded-xl" />
+      <SkeletonBlock className="h-12 rounded-xl" />
+      <SkeletonBlock className="h-12 rounded-xl" />
+      <SkeletonBlock className="h-12 rounded-xl" />
     </div>
   );
 
+  const canAct = canEdit || canEditPrice;
+
+  function renderRowActions(service: AdditionalService) {
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Tooltip label="Editar" side="top">
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            aria-label={`Editar servicio ${service.name}`}
+            onClick={() => openEditForm(service)}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+        </Tooltip>
+        {canEdit ? (
+          <Tooltip label="Eliminar" side="top">
+            <Button
+              type="button"
+              variant="softDestructive"
+              size="icon"
+              aria-label={`Eliminar servicio ${service.name}`}
+              onClick={() => {
+                setActionError(null);
+                setDeleteTarget({ id: service.id, name: service.name });
+              }}
+              disabled={deleting === service.id}
+              loading={deleting === service.id}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        ) : null}
+      </div>
+    );
+  }
+
+  const priceValue = (service: AdditionalService) =>
+    hasMissingCurrentPrice(service) ? (
+      <MissingCurrentPriceBadge />
+    ) : (
+      <Money value={service.basePrice ?? 0} bold />
+    );
+
+  const priceDetails = (service: AdditionalService) => (
+    <>
+      <span className="block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        Instalación: <Money value={service.installationFee} />
+      </span>
+      <span className="block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        {catalogVatTreatmentLabel(service.vatTreatment)}
+      </span>
+    </>
+  );
+
+  const updatedAt = (service: AdditionalService) =>
+    new Date(service.updatedAt).toLocaleDateString('es-CO', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+
   // El error vive en la zona de la lista: los filtros siguen montados para corregir el que lo causó.
   const loadErrorAlert = loadError ? (
-    <PortalAlert
+    <Alert
       variant="error"
-      title="No fue posible cargar servicios"
-      description={loadError}
-      icon={CircleAlert}
+      icon={<CircleAlert />}
       action={
         <Button
           type="button"
@@ -517,12 +560,16 @@ export function AdditionalServicesPanel({
           Reintentar
         </Button>
       }
-    />
+    >
+      <AlertTitle>No fue posible cargar servicios</AlertTitle>
+      <AlertDescription>{loadError}</AlertDescription>
+    </Alert>
   ) : null;
 
   return (
-    <PortalPanel
-      eyebrow="Catálogo"
+    <Panel
+      padding="none"
+      titleRef={panelTitleRef}
       title="Servicios"
       description="Administra servicios complementarios, tipos de cobro y tarifas."
       actions={
@@ -535,26 +582,26 @@ export function AdditionalServicesPanel({
           </Badge>
           {canCreate && (
             <Button variant="primary" onClick={openCreateForm}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus aria-hidden="true" />
               Agregar servicio
             </Button>
           )}
         </>
       }
-      contentClassName="space-y-4"
     >
       {loading && !hasLoaded ? (
         loadingSkeleton
       ) : services.length === 0 && !hasActiveFilters && !loading && !loadError ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Aún no hay servicios"
-          description="Crea el primero para definir cobros únicos, recurrentes o bajo demanda."
-          icon={CheckCircle2}
+          message="Crea el primero para definir cobros únicos, recurrentes o bajo demanda."
+          icon={<CheckCircle2 />}
           {...(canCreate
             ? {
                 action: (
                   <Button variant="primary" onClick={openCreateForm}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Plus aria-hidden="true" />
                     Agregar servicio
                   </Button>
                 ),
@@ -562,70 +609,52 @@ export function AdditionalServicesPanel({
             : {})}
         />
       ) : (
-        <div className="space-y-6">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
+        <>
+          {successMessage || (actionError && !deleteTarget) ? (
+            <div className="space-y-3 px-4 pt-4 md:px-5">
+              {successMessage ? (
+                <Alert
+                  variant="success"
+                  icon={<CheckCircle2 />}
+                  onClose={() => setSuccessMessage(null)}
+                >
+                  <AlertTitle>Operación completada</AlertTitle>
+                  <AlertDescription>{successMessage}</AlertDescription>
+                </Alert>
+              ) : null}
+
+              {actionError && !deleteTarget ? (
+                <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
+                  <AlertTitle>No fue posible completar la acción</AlertTitle>
+                  <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
           ) : null}
 
-          {actionError && !deleteTarget && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la acción"
-              description={actionError}
-              icon={CircleAlert}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setActionError(null)}
-                >
-                  Cerrar
-                </Button>
-              }
-            />
-          )}
+          <ListToolbar
+            busy={loading}
+            search={{
+              label: 'Buscar servicio',
+              placeholder: 'Buscar por nombre, descripción o tipo de cobro',
+              value: searchValue,
+              onSearchChange: (value) => updateFilters({ q: value }),
+            }}
+            statusFilter={{
+              label: 'Filtrar por estado',
+              options: STATUS_FILTER_OPTIONS,
+              value: statusFilter,
+              onValueChange: (value) => updateFilters({ status: value as CatalogStatusFilter }),
+            }}
+          />
 
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.8fr)_220px_220px_220px_auto] lg:items-end">
-            <PortalSearchField
-              id="service-search"
-              label="Buscar servicio"
-              placeholder="Buscar por nombre, descripción o tipo de cobro"
-              value={searchValue}
-              onChange={(value) => updateFilters({ q: value })}
-            />
-
-            <Select
-              id="service-status-filter"
-              label="Estado"
-              value={statusFilter}
-              onChange={(event) =>
-                updateFilters({ status: event.target.value as CatalogStatusFilter })
-              }
-              className="h-12"
-            >
-              <option value="ALL">Todos</option>
-              <option value="ACTIVE">Activos</option>
-              <option value="INACTIVE">Inactivos</option>
-            </Select>
-
-            <PortalFilterChip
-              active={missingVatConceptFilter}
-              onClick={() => updateFilters({ missingVatConcept: !missingVatConceptFilter })}
-              className="min-h-12 px-4"
-            >
-              Sin concepto fiscal
-            </PortalFilterChip>
-
+          <div className="flex flex-wrap items-end gap-3 px-4 pb-4 md:px-5">
             <Select
               id="service-charge-filter"
               label="Tipo de cobro"
               value={chargeTypeFilter}
               onChange={(event) => updateFilters({ charge: event.target.value })}
-              className="h-12"
+              className="w-52"
             >
               <option value="ALL">Todos</option>
               {SERVICE_CHARGE_TYPES.map((chargeType) => (
@@ -635,149 +664,111 @@ export function AdditionalServicesPanel({
               ))}
             </Select>
 
-            {hasActiveFilters && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={clearFilters}
-                className="h-12 px-4"
-              >
+            <FilterChip
+              pressed={missingVatConceptFilter}
+              onClick={() => updateFilters({ missingVatConcept: !missingVatConceptFilter })}
+            >
+              Sin concepto fiscal
+            </FilterChip>
+
+            {hasActiveFilters ? (
+              <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
                 Limpiar filtros
               </Button>
-            )}
+            ) : null}
           </div>
 
           {loading || loadError ? null : (
-            <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+            <TableResultsStrip
+              loadMoreCount={{
+                shown: hasMore ? filteredServices.length : totalServices,
+                total: totalServices,
+                resource: SERVICE_RESOURCE,
+              }}
+            />
           )}
 
-          {loading ? null : loadErrorAlert}
+          {loading ? null : loadError ? (
+            <div className="px-4 pb-4 md:px-5">{loadErrorAlert}</div>
+          ) : null}
 
           {loading ? (
             loadingSkeleton
           ) : services.length === 0 && loadError ? null : filteredServices.length === 0 ? (
-            <PortalEmptyState
+            <EmptyState
+              variant="embedded"
               title="No hay servicios para los filtros seleccionados"
-              description="Ajusta la búsqueda, estado o tipo de cobro para recuperar resultados."
-              icon={CircleAlert}
+              message="Ajusta la búsqueda, estado o tipo de cobro para recuperar resultados."
+              icon={<CircleAlert />}
               action={
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={clearFilters}
-                  className="h-12 px-4"
-                >
+                <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
                   Limpiar filtros
                 </Button>
               }
             />
           ) : (
-            <div className={portalDataTableShellClassName}>
-              <div className="overflow-x-auto">
-                <table className="min-w-full">
-                  <thead className={portalDataTableHeadRowClassName}>
-                    <tr>
-                      <PortalDataTableHead>Servicio</PortalDataTableHead>
-                      <PortalDataTableHead>Tipo de cobro</PortalDataTableHead>
-                      <PortalDataTableHead>Precio vigente</PortalDataTableHead>
-                      <PortalDataTableHead>Estado</PortalDataTableHead>
-                      <PortalDataTableHead>Actualización</PortalDataTableHead>
-                      {(canEdit || canEditPrice) && (
-                        <PortalDataTableHead className="w-40">Acciones</PortalDataTableHead>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className={portalDataTableBodyClassName}>
-                    {filteredServices.map((service) => (
-                      <tr
-                        key={service.id}
-                        className={cn(
-                          portalTableRowHoverClassName,
-                          !service.isActive && portalDataTableInactiveRowClassName,
-                        )}
-                      >
-                        <td className={portalDataTableCellClassName}>
-                          <div className="space-y-1">
-                            <p className="font-semibold text-gray-900 dark:text-white">
-                              {service.name}
-                            </p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">
-                              {service.description?.trim() || 'Sin descripción operativa.'}
-                            </p>
-                          </div>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {chargeTypeLabel(service.chargeType)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <div className="space-y-1">
-                            <p className="font-mono font-medium tabular-nums text-gray-900 dark:text-white">
-                              {hasMissingCurrentPrice(service) ? (
-                                <MissingCurrentPriceBadge />
-                              ) : (
-                                formatCurrency(service.basePrice ?? 0)
-                              )}
-                            </p>
-                            <p className="font-mono text-xs tabular-nums text-gray-500 dark:text-gray-400">
-                              Instalación: {formatCurrency(service.installationFee)}
-                            </p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">
-                              {catalogVatTreatmentLabel(service.vatTreatment)}
-                            </p>
-                          </div>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <Badge
-                            variant={getPortalActiveBadgeVariant(service.isActive)}
-                            className="text-xs"
-                          >
-                            {service.isActive ? 'Activo' : 'Inactivo'}
-                          </Badge>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {new Date(service.updatedAt).toLocaleDateString('es-CO', {
-                            year: 'numeric',
-                            month: '2-digit',
-                            day: '2-digit',
-                          })}
-                        </td>
-                        {(canEdit || canEditPrice) && (
-                          <td className={portalDataTableCellClassName}>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <PortalActionHintButton
-                                variant="secondary"
-                                aria-label={`Editar servicio ${service.name}`}
-                                hint="Editar"
-                                onClick={() => openEditForm(service)}
-                              >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </PortalActionHintButton>
-                              {canEdit && (
-                                <PortalActionHintButton
-                                  variant="softDestructive"
-                                  aria-label={`Eliminar servicio ${service.name}`}
-                                  hint="Eliminar"
-                                  onClick={() => {
-                                    setActionError(null);
-                                    setDeleteTarget({ id: service.id, name: service.name });
-                                  }}
-                                  disabled={deleting === service.id}
-                                  loading={deleting === service.id}
-                                >
-                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                </PortalActionHintButton>
-                              )}
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <PortalTablePagination
+            <>
+              <Table caption="Servicios del catálogo" fixedColumn="wide" className="max-md:hidden">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead fixed>Servicio</TableHead>
+                    <TableHead>Tipo de cobro</TableHead>
+                    <TableHead align="right">Precio vigente</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Actualización</TableHead>
+                    {canAct ? <TableHead align="right">Acciones</TableHead> : null}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredServices.map((service) => (
+                    <TableRow key={service.id} inactive={!service.isActive}>
+                      <TableCell fixed>
+                        <p className="font-semibold">{service.name}</p>
+                        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {service.description?.trim() || 'Sin descripción operativa.'}
+                        </p>
+                      </TableCell>
+                      <TableCell>{chargeTypeLabel(service.chargeType)}</TableCell>
+                      <TableCell className="text-right">
+                        {priceValue(service)}
+                        {priceDetails(service)}
+                      </TableCell>
+                      <TableCell>
+                        <CatalogStatusBadge isActive={service.isActive} />
+                      </TableCell>
+                      <TableCell>{updatedAt(service)}</TableCell>
+                      {canAct ? <TableCell>{renderRowActions(service)}</TableCell> : null}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+
+              <DataList label="Servicios del catálogo">
+                {filteredServices.map((service) => (
+                  <DataListItem
+                    key={service.id}
+                    title={service.name}
+                    subtitle={service.description?.trim() || 'Sin descripción operativa.'}
+                    actions={canAct ? renderRowActions(service) : null}
+                    meta={<CatalogStatusBadge isActive={service.isActive} />}
+                    fields={[
+                      { label: 'Tipo de cobro', value: chargeTypeLabel(service.chargeType) },
+                      {
+                        label: 'Precio vigente',
+                        value: (
+                          <>
+                            {priceValue(service)}
+                            {priceDetails(service)}
+                          </>
+                        ),
+                      },
+                      { label: 'Actualización', value: updatedAt(service) },
+                    ]}
+                  />
+                ))}
+              </DataList>
+
+              <OperationsLoadMore
                 hasMore={hasMore}
                 onLoadMore={handleLoadMore}
                 loading={loadingMore}
@@ -785,14 +776,18 @@ export function AdditionalServicesPanel({
                 shown={filteredServices.length}
                 total={totalServices}
               />
-            </div>
+            </>
           )}
-        </div>
+        </>
       )}
 
-      <PortalSidePeek
+      <OperationalSidePeek
         open={isFormOpen}
-        onClose={() => handleFormOpenChange(false)}
+        onOpenChange={(next) => {
+          if (!next) handleFormOpenChange(false);
+        }}
+        busy={saving}
+        returnFocusFallbackRef={panelTitleRef}
         eyebrow="Catálogo comercial"
         title={editingServiceId ? 'Editar servicio' : 'Crear servicio'}
         description={
@@ -830,23 +825,19 @@ export function AdditionalServicesPanel({
           <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
             <div>
               <p className="portal-eyebrow">Información básica</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Define el servicio y su alcance comercial sin mezclar facturación ni inventario.
               </p>
             </div>
 
             <div className="space-y-4">
-              <div>
-                <Input
-                  label="Nombre"
-                  {...register('name')}
-                  placeholder="Ej. Instalación adicional, IP pública fija"
-                  aria-invalid={errors.name ? 'true' : 'false'}
-                />
-                {errors.name && (
-                  <p className="mt-1 text-sm text-error-600">{errors.name.message}</p>
-                )}
-              </div>
+              <Input
+                label="Nombre"
+                {...register('name')}
+                placeholder="Ej. Instalación adicional, IP pública fija"
+                aria-invalid={errors.name ? 'true' : 'false'}
+                error={errors.name?.message}
+              />
 
               <Controller
                 name="chargeType"
@@ -854,7 +845,6 @@ export function AdditionalServicesPanel({
                 render={({ field }) => (
                   <Select
                     label="Tipo de cobro"
-                    className="h-11"
                     name={field.name}
                     value={field.value}
                     onChange={(event) => field.onChange(event.target.value)}
@@ -879,7 +869,6 @@ export function AdditionalServicesPanel({
                       label="Concepto de cobro"
                       helperText="Selecciona qué estás cobrando; esta opción define cómo se calcula el IVA."
                       required={!editingServiceId}
-                      className="h-11"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
@@ -895,14 +884,12 @@ export function AdditionalServicesPanel({
                       ))}
                     </Select>
                     {vatConceptNotice(field.value) ? (
-                      <PortalAlert
-                        variant="warning"
-                        title={vatConceptNotice(field.value)!}
-                        live="off"
-                      />
+                      <Alert variant="warning" live="off">
+                        <AlertTitle>{vatConceptNotice(field.value)}</AlertTitle>
+                      </Alert>
                     ) : null}
                     {editingServiceId && !field.value ? (
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         Este servicio no tiene un concepto de cobro registrado. Puedes asignarlo
                         aquí; los demás cambios se guardan sin inventar uno.
                       </p>
@@ -911,65 +898,49 @@ export function AdditionalServicesPanel({
                 )}
               />
 
-              <div>
-                <label htmlFor="service-description" className="portal-eyebrow-muted">
-                  Descripción corta
-                </label>
-                <textarea
-                  id="service-description"
-                  {...register('description')}
-                  rows={4}
-                  placeholder="Describe el servicio y cuándo debe aplicarse en la operación comercial."
-                  className={`mt-2 ${portalTextareaClassName}`}
-                />
-                {errors.description && (
-                  <p className="mt-1 text-sm text-error-600">{errors.description.message}</p>
-                )}
-              </div>
+              <Textarea
+                label="Descripción corta"
+                {...register('description')}
+                rows={4}
+                placeholder="Describe el servicio y cuándo debe aplicarse en la operación comercial."
+                error={errors.description?.message}
+              />
             </div>
           </fieldset>
 
           <section className="space-y-4">
             <div>
               <p className="portal-eyebrow">Configuración comercial</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Define precio vigente para cotización y disponibilidad en nuevas operaciones de la
                 empresa.
               </p>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <Input
-                  label="Precio base (COP)"
-                  disabled={!canEditPrice || saving}
-                  type="number"
-                  min={0}
-                  step="100"
-                  {...register('basePrice', { valueAsNumber: true })}
-                  placeholder="0"
-                  aria-invalid={errors.basePrice ? 'true' : 'false'}
-                />
-                {errors.basePrice && (
-                  <p className="mt-1 text-sm text-error-600">{errors.basePrice.message}</p>
-                )}
-              </div>
+              <Input
+                label="Precio base (COP)"
+                disabled={!canEditPrice || saving}
+                type="number"
+                min={0}
+                step="100"
+                {...register('basePrice', { valueAsNumber: true })}
+                placeholder="0"
+                aria-invalid={errors.basePrice ? 'true' : 'false'}
+                error={errors.basePrice?.message}
+              />
 
-              <div>
-                <Input
-                  label="Cargo de instalación (COP)"
-                  disabled={!canEditPrice || saving}
-                  type="number"
-                  min={0}
-                  step="100"
-                  {...register('installationFee', { valueAsNumber: true })}
-                  placeholder="0"
-                  aria-invalid={errors.installationFee ? 'true' : 'false'}
-                />
-                {errors.installationFee && (
-                  <p className="mt-1 text-sm text-error-600">{errors.installationFee.message}</p>
-                )}
-              </div>
+              <Input
+                label="Cargo de instalación (COP)"
+                disabled={!canEditPrice || saving}
+                type="number"
+                min={0}
+                step="100"
+                {...register('installationFee', { valueAsNumber: true })}
+                placeholder="0"
+                aria-invalid={errors.installationFee ? 'true' : 'false'}
+                error={errors.installationFee?.message}
+              />
             </div>
 
             <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
@@ -1006,17 +977,15 @@ export function AdditionalServicesPanel({
           </section>
 
           {formError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible guardar el servicio"
-              description={formError}
-              icon={CircleAlert}
-            />
+            <Alert variant="error" icon={<CircleAlert />}>
+              <AlertTitle>No fue posible guardar el servicio</AlertTitle>
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
           )}
         </form>
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
-      <Dialog
+      <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -1024,40 +993,24 @@ export function AdditionalServicesPanel({
             setActionError(null);
           }
         }}
+        title="Eliminar servicio"
+        description={
+          <>
+            ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible.
+          </>
+        }
+        confirmLabel="Eliminar"
+        tone="destructive"
+        loading={!!deleting}
+        onConfirm={() => void handleDelete()}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Eliminar servicio</DialogTitle>
-            <DialogDescription>
-              ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible.
-            </DialogDescription>
-          </DialogHeader>
-          {actionError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible eliminar"
-              description={actionError}
-              icon={CircleAlert}
-              className="mt-3"
-            />
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={!!deleting}
-              onClick={() => {
-                setDeleteTarget(null);
-                setActionError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button variant="destructive" onClick={() => void handleDelete()} loading={!!deleting}>
-              Eliminar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+        {actionError ? (
+          <Alert variant="error" icon={<CircleAlert />}>
+            <AlertTitle>No fue posible eliminar</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+    </Panel>
   );
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   PurchaseRequestLineSourceKind,
@@ -55,6 +55,10 @@ function buildSuggestion(
   };
 }
 
+// `DataList` duplica el texto y los controles en jsdom: las consultas van sobre la tabla.
+const reorderTable = () =>
+  within(screen.getByRole('table', { name: 'Productos bajo el punto de reorden' }));
+
 describe('StockReplenishmentPanel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -69,8 +73,12 @@ describe('StockReplenishmentPanel', () => {
       buildSuggestion({ itemId: 'item-2', itemSku: 'NON-01', preferredSupplier: null }),
     ]);
     render(<StockReplenishmentPanel onGeneratePurchaseRequest={jest.fn()} />);
-    expect(await screen.findByText('Restringido')).toBeInTheDocument();
-    expect(screen.getByText('Sin proveedor')).toBeInTheDocument();
+    expect(
+      await within(
+        await screen.findByRole('table', { name: 'Productos bajo el punto de reorden' }),
+      ).findByText('Restringido'),
+    ).toBeInTheDocument();
+    expect(reorderTable().getByText('Sin proveedor')).toBeInTheDocument();
   });
 
   it('carga sugerencias y preselecciona criticidad sin stock', async () => {
@@ -89,14 +97,14 @@ describe('StockReplenishmentPanel', () => {
     render(<StockReplenishmentPanel onGeneratePurchaseRequest={jest.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByText('OUT-01')).toBeInTheDocument();
+      expect(reorderTable().getByText('OUT-01')).toBeInTheDocument();
     });
 
     expect(listReplenishmentSuggestionsMock).toHaveBeenCalled();
-    expect(screen.getByLabelText(/Seleccionar OUT-01/i)).toBeChecked();
-    expect(screen.getByLabelText(/Seleccionar MIN-01/i)).not.toBeChecked();
-    expect(screen.getByText('Agotado')).toBeInTheDocument();
-    expect(screen.getByText('Bajo mínimo')).toBeInTheDocument();
+    expect(reorderTable().getByLabelText(/Seleccionar OUT-01/i)).toBeChecked();
+    expect(reorderTable().getByLabelText(/Seleccionar MIN-01/i)).not.toBeChecked();
+    expect(reorderTable().getByText('Agotado')).toBeInTheDocument();
+    expect(reorderTable().getByText('Bajo mínimo')).toBeInTheDocument();
   });
 
   it('permite editar cantidad sugerida y construye initialValues al generar', async () => {
@@ -109,10 +117,10 @@ describe('StockReplenishmentPanel', () => {
     render(<StockReplenishmentPanel onGeneratePurchaseRequest={onGenerate} />);
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/Cantidad sugerida para CAB-01/i)).toBeInTheDocument();
+      expect(reorderTable().getByLabelText(/Cantidad sugerida para CAB-01/i)).toBeInTheDocument();
     });
 
-    const qtyInput = screen.getByLabelText(/Cantidad sugerida para CAB-01/i);
+    const qtyInput = reorderTable().getByLabelText(/Cantidad sugerida para CAB-01/i);
     await user.clear(qtyInput);
     await user.type(qtyInput, '55');
 

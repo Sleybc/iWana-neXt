@@ -5,13 +5,13 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CircleAlert, Plus } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  Panel,
 } from '@iwana/ui';
 import {
   commercialApi,
@@ -23,7 +23,6 @@ import {
   type UpdatePlanCatalogItemDto,
 } from '@/lib/api-client';
 import { InstallationRule, NetworkType } from '@iwana/shared';
-import { PortalAlert, PortalPanel } from '@/components/shared/portal-ui';
 import { useCommercialFocusConsume } from '@/components/commercial/useCommercialFocusConsume';
 import {
   parsePlanCatalogFilters,
@@ -127,6 +126,7 @@ export function PlanCatalogPanel({
   const hasLoadedOnceRef = useRef(false);
   const outOfRangeShownRef = useRef(false);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const prevPageRef = useRef(page);
 
   const missingPriceFilter = catalogFilters.missingPrice;
@@ -671,8 +671,9 @@ export function PlanCatalogPanel({
   };
 
   return (
-    <PortalPanel
-      eyebrow="Catálogo"
+    <Panel
+      padding="none"
+      titleRef={panelTitleRef}
       title="Planes"
       description="Administra planes de conectividad, velocidades y precios vigentes para venta."
       actions={
@@ -688,38 +689,43 @@ export function PlanCatalogPanel({
           )}
         </>
       }
-      contentClassName="space-y-4"
     >
-      {loadError && (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar planes"
-          description={loadError}
-          icon={CircleAlert}
-          action={
-            <Button type="button" variant="secondary" size="sm" onClick={() => void loadPlans()}>
-              Reintentar
-            </Button>
-          }
-        />
-      )}
+      {loadError || (serverMessage && !loadError) || outOfRangeNotice ? (
+        <div className="space-y-3 px-4 pt-4 md:px-5">
+          {loadError ? (
+            <Alert
+              variant="error"
+              icon={<CircleAlert />}
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void loadPlans()}
+                >
+                  Reintentar
+                </Button>
+              }
+            >
+              <AlertTitle>No fue posible cargar planes</AlertTitle>
+              <AlertDescription>{loadError}</AlertDescription>
+            </Alert>
+          ) : null}
 
-      {serverMessage && !loadError && (
-        <PortalAlert
-          variant="warning"
-          title="Revisión requerida"
-          description={serverMessage}
-          icon={CircleAlert}
-        />
-      )}
+          {serverMessage && !loadError ? (
+            <Alert variant="warning" icon={<CircleAlert />}>
+              <AlertTitle>Revisión requerida</AlertTitle>
+              <AlertDescription>{serverMessage}</AlertDescription>
+            </Alert>
+          ) : null}
 
-      {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+          {outOfRangeNotice ? (
+            <Alert variant="warning" live="polite">
+              <AlertTitle>Página fuera de rango</AlertTitle>
+              <AlertDescription>{outOfRangeNotice}</AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
       ) : null}
 
       <div ref={tableShellRef}>
@@ -754,6 +760,7 @@ export function PlanCatalogPanel({
       <PlanCatalogFormPeek
         open={isDialogOpen}
         onClose={handleCloseFormPeek}
+        returnFocusFallbackRef={panelTitleRef}
         canEdit={canEdit}
         canEditPrice={canEditPrice}
         editingPlan={editingPlan}
@@ -791,7 +798,7 @@ export function PlanCatalogPanel({
         }}
       />
 
-      <Dialog
+      <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -799,49 +806,29 @@ export function PlanCatalogPanel({
             setDeleteError(null);
           }
         }}
+        title="Eliminar plan"
+        description={
+          <>
+            ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible. Los
+            clientes asociados no se eliminan, pero perderán la referencia a este plan.
+          </>
+        }
+        confirmLabel="Eliminar"
+        tone="destructive"
+        loading={!!deletingPlanId}
+        onConfirm={() => {
+          if (deleteTarget) {
+            void handleDeletePlan(deleteTarget);
+          }
+        }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Eliminar plan</DialogTitle>
-            <DialogDescription>
-              ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible. Los
-              clientes asociados no se eliminan, pero perderán la referencia a este plan.
-            </DialogDescription>
-          </DialogHeader>
-          {deleteError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible eliminar"
-              description={deleteError}
-              icon={CircleAlert}
-              className="mt-3"
-            />
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={!!deletingPlanId}
-              onClick={() => {
-                setDeleteTarget(null);
-                setDeleteError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              loading={!!deletingPlanId}
-              onClick={() => {
-                if (deleteTarget) {
-                  void handleDeletePlan(deleteTarget);
-                }
-              }}
-            >
-              Eliminar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+        {deleteError ? (
+          <Alert variant="error" icon={<CircleAlert />}>
+            <AlertTitle>No fue posible eliminar</AlertTitle>
+            <AlertDescription>{deleteError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+    </Panel>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useState, type FormEvent } from 'react';
+import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
 import {
   GenerateDocumentsCommandSchema,
   type BillingDocumentResponse,
@@ -9,23 +9,25 @@ import {
 } from '@iwana/shared';
 import {
   Button,
+  Card,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  FilterChip,
+  Input,
+  ListToolbar,
+  Panel,
+  Select,
+  TablePageSizeSelect,
 } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { AccessPermissionKey } from '@iwana/shared';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalFilterChip,
-  PortalPanel,
-  portalFilterChipGroupClassName,
-} from '@/components/shared/portal-ui';
 import {
   billingApi,
   billingCyclesApi,
@@ -44,9 +46,9 @@ import {
   PAYMENT_STATES,
 } from './billing-copy';
 import {
+  BillingNotice,
   BillingLoadState,
   BillingPager,
-  billingInputClass,
   billingPage,
   useBillingLoad,
   useBillingMutation,
@@ -63,6 +65,14 @@ const EMPTY_QUERY = {
   page: '',
 };
 const RESOURCE = { singular: 'factura', plural: 'facturas' };
+/** Chips de estado de pago (§3.23): una sola opción activa; «Todas» quita el filtro. */
+const PAYMENT_STATE_CHIPS = [
+  { value: '', label: 'Todas' },
+  { value: 'PENDIENTE', label: 'Pendientes' },
+  { value: 'VENCIDO', label: 'Vencidas' },
+  { value: 'PARCIAL', label: 'Parciales' },
+  { value: 'PAGADO', label: 'Pagadas' },
+] as const;
 
 /** «1 factura» o «N facturas»: la cantidad concuerda con el sustantivo. */
 function countLabel(count: number, singular: string, plural: string): string {
@@ -86,6 +96,8 @@ export function BillingDocumentList({
 }) {
   const { hasPermission } = usePermissions();
   const canManage = hasPermission(AccessPermissionKey.BILLING_INVOICES_MANAGE);
+  // Ficha: título del panel que contiene la tabla, destino del foco al cerrar el detalle de una factura.
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const { params, update } = useBillingUrl();
   const pageKey = subscriberId ? 'documentPage' : 'page';
   const sizeKey = subscriberId ? 'documentPageSize' : 'pageSize';
@@ -156,7 +168,7 @@ export function BillingDocumentList({
   };
   const generateAction =
     canManage && !subscriberId ? (
-      <Button className="min-h-11" onClick={() => setGenerate(true)}>
+      <Button size="lg" onClick={() => setGenerate(true)}>
         Generar facturas
       </Button>
     ) : undefined;
@@ -179,16 +191,16 @@ export function BillingDocumentList({
   const groupedFiltered = Boolean(status || paymentState || cycleDay || from || to);
 
   const viewToggle = !subscriberId ? (
-    <div role="group" aria-label="Ver facturas" className={portalFilterChipGroupClassName}>
-      <PortalFilterChip active={!byClient} onClick={() => update({ vista: '', [pageKey]: '' })}>
+    <div role="group" aria-label="Ver facturas" className="flex flex-wrap gap-2">
+      <FilterChip pressed={!byClient} onClick={() => update({ vista: '', [pageKey]: '' })}>
         Por factura
-      </PortalFilterChip>
-      <PortalFilterChip
-        active={byClient}
+      </FilterChip>
+      <FilterChip
+        pressed={byClient}
         onClick={() => update({ vista: 'clientes', subscriberId: '', [pageKey]: '' })}
       >
         Por cliente
-      </PortalFilterChip>
+      </FilterChip>
     </div>
   ) : null;
 
@@ -218,7 +230,6 @@ export function BillingDocumentList({
         <DocumentFilters
           hideSubscriber={byClient}
           status={status}
-          paymentState={paymentState}
           cycleDay={cycleDay}
           from={from}
           to={to}
@@ -238,7 +249,7 @@ export function BillingDocumentList({
         />
       ) : null}
       {summary ? (
-        <PortalAlert
+        <BillingNotice
           variant={summary.failed || summary.blocked ? 'warning' : 'success'}
           title={`Facturas generadas: ${summary.generated}`}
           description={`Ya existían: ${summary.existing}. Con datos incompletos: ${summary.blocked}. Con errores: ${summary.failed}. Aún no tocaba generarlas: ${summary.notDue}. Sin ciclo de facturación: ${summary.withoutCycle}. Omitidas por suplantación: ${summary.omittedImpersonation}. Omitidas por terminación del contrato: ${summary.omittedTermination}.`}
@@ -250,13 +261,13 @@ export function BillingDocumentList({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             {selected.size ? (
-              <Button className="min-h-11" onClick={() => setConfirm(true)}>
+              <Button size="lg" onClick={() => setConfirm(true)}>
                 Emitir {countLabel(selected.size, 'factura seleccionada', 'facturas seleccionadas')}
               </Button>
             ) : (
               <span />
             )}
-            <PortalPageSizeSelect
+            <TablePageSizeSelect
               value={limit}
               options={limitOptions}
               onChange={(value) => update({ [sizeKey]: String(value), [pageKey]: '' })}
@@ -265,7 +276,7 @@ export function BillingDocumentList({
           <BillingDocumentTable
             documents={data.data}
             onChanged={onChanged}
-            {...(subscriberId ? { subscriberId } : {})}
+            {...(subscriberId ? { subscriberId, returnFocusFallbackRef: panelTitleRef } : {})}
             {...(canManage
               ? {
                   selection: new Set(selected.keys()),
@@ -286,16 +297,17 @@ export function BillingDocumentList({
           />
         </>
       ) : !byClient && data ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="embedded"
           title={filtered ? 'No encontramos facturas con estos filtros' : 'Aún no hay facturas'}
-          description={
+          message={
             filtered
               ? 'Ajusta los filtros para ampliar la búsqueda.'
               : 'Las facturas aparecerán aquí cuando generes la primera o se ejecute el proceso diario.'
           }
           action={
             filtered ? (
-              <Button className="min-h-11" variant="secondary" onClick={() => update(EMPTY_QUERY)}>
+              <Button size="lg" variant="secondary" onClick={() => update(EMPTY_QUERY)}>
                 Limpiar filtros
               </Button>
             ) : (
@@ -331,9 +343,9 @@ export function BillingDocumentList({
 
   if (subscriberId) {
     return (
-      <PortalPanel title="Facturas" contentClassName="space-y-4" busy={loading}>
-        {table}
-      </PortalPanel>
+      <Panel titleRef={panelTitleRef} title="Facturas" busy={loading}>
+        <div className="space-y-4">{table}</div>
+      </Panel>
     );
   }
 
@@ -345,16 +357,23 @@ export function BillingDocumentList({
         actions={generateAction}
       />
       {/* Sin título propio: el encabezado de la página ya dice «Facturas» y el pie da el total. */}
-      <PortalPanel contentClassName="space-y-4" busy={loading}>
-        {table}
-      </PortalPanel>
+      <Card padding="none" busy={loading}>
+        <ListToolbar
+          statusFilter={{
+            label: 'Filtrar por estado de pago',
+            value: paymentState,
+            onValueChange: (value) => filters('paymentState', value),
+            options: PAYMENT_STATE_CHIPS,
+          }}
+        />
+        <div className="space-y-4 px-4 pb-4 md:px-5">{table}</div>
+      </Card>
     </div>
   );
 }
 
 function DocumentFilters({
   status,
-  paymentState,
   cycleDay,
   from,
   to,
@@ -365,7 +384,6 @@ function DocumentFilters({
   onClear,
 }: {
   status: string;
-  paymentState: string;
   cycleDay: string;
   from: string;
   to: string;
@@ -399,45 +417,30 @@ function DocumentFilters({
           options={Object.entries(DOCUMENT_STATES).map(([key, item]) => [key, item.label])}
         />
         <FilterSelect
-          id={`${id}-payment`}
-          label="Estado de pago"
-          value={paymentState}
-          onChange={(value) => onFilter('paymentState', value)}
-          options={Object.entries(PAYMENT_STATES)
-            .filter(([key]) => key !== 'SIN_DOCUMENTO')
-            .map(([key, item]) => [key, item.label])}
-        />
-        <FilterSelect
           id={`${id}-cycle`}
           label="Ciclo de facturación"
           value={cycleDay}
           onChange={(value) => onFilter('cycleDay', value)}
           options={days.map((day) => [day, `Día ${day}`])}
         />
-        <label className="block space-y-1 text-sm">
-          Desde
-          <input
-            type="date"
-            className={billingInputClass}
-            value={from}
-            onChange={(event) => onFilter('from', event.target.value)}
-          />
-        </label>
-        <label className="block space-y-1 text-sm">
-          Hasta
-          <input
-            type="date"
-            className={billingInputClass}
-            value={to}
-            onChange={(event) => onFilter('to', event.target.value)}
-          />
-        </label>
+        <Input
+          type="date"
+          label="Desde"
+          value={from}
+          onChange={(event) => onFilter('from', event.target.value)}
+        />
+        <Input
+          type="date"
+          label="Hasta"
+          value={to}
+          onChange={(event) => onFilter('to', event.target.value)}
+        />
       </div>
       {cycles.error ? (
         <BillingLoadState loading={false} error={cycles.error} onRetry={cycles.reload} />
       ) : null}
       {onClear ? (
-        <Button className="min-h-11" type="button" variant="ghost" onClick={onClear}>
+        <Button size="lg" type="button" variant="ghost" onClick={onClear}>
           Limpiar filtros
         </Button>
       ) : null}
@@ -459,22 +462,16 @@ export function FilterSelect({
   options: [string, string][];
 }) {
   return (
-    <label htmlFor={id} className="block space-y-1 text-sm">
-      <span>{label}</span>
-      <select
-        id={id}
-        className={billingInputClass}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">Todos</option>
-        {options.map(([key, name]) => (
-          <option key={key} value={key}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      id={id}
+      label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      options={[
+        { value: '', label: 'Todos' },
+        ...options.map(([key, name]) => ({ value: key, label: name })),
+      ]}
+    />
   );
 }
 
@@ -485,6 +482,7 @@ function GenerateDocumentsDialog({
   onClose: () => void;
   onGenerated: (summary: BillingGenerationSummary) => void;
 }) {
+  const formId = useId();
   const [date, setDate] = useState('');
   const [contractId, setContractId] = useState('');
   const [subscriber, setSubscriber] = useState<{ id: string; label: string } | null>(null);
@@ -520,47 +518,43 @@ function GenerateDocumentsDialog({
         if (!open && !mutation.busy) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent size="md" busy={mutation.busy}>
         <DialogHeader>
           <DialogTitle>Generar facturas</DialogTitle>
           <DialogDescription>
             Selecciona una fecha o deja el campo vacío para usar la fecha de la empresa.
           </DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={submit}>
-          <label className="block space-y-1 text-sm">
-            Fecha de generación
-            <input
+        <DialogBody>
+          <form id={formId} className="space-y-4" onSubmit={submit}>
+            <Input
               type="date"
-              className={billingInputClass}
+              label="Fecha de generación"
               value={date}
               disabled={mutation.busy}
               onChange={(event) => setDate(event.target.value)}
             />
-          </label>
-          <BillingSubscriberPicker
-            label="Buscar cliente para elegir un contrato (opcional)"
-            selected={subscriber}
-            onChange={(option) => {
-              setSubscriber(option);
-              setContractId('');
-              setContractPage(1);
-            }}
-            disabled={mutation.busy}
-          />
-          {subscriber ? (
-            <>
-              <BillingLoadState
-                loading={contracts.loading}
-                error={contracts.error}
-                onRetry={contracts.reload}
-              />
-              {contracts.data ? (
-                <>
-                  <label className="block space-y-1 text-sm">
-                    Contrato
-                    <select
-                      className={billingInputClass}
+            <BillingSubscriberPicker
+              label="Buscar cliente para elegir un contrato (opcional)"
+              selected={subscriber}
+              onChange={(option) => {
+                setSubscriber(option);
+                setContractId('');
+                setContractPage(1);
+              }}
+              disabled={mutation.busy}
+            />
+            {subscriber ? (
+              <>
+                <BillingLoadState
+                  loading={contracts.loading}
+                  error={contracts.error}
+                  onRetry={contracts.reload}
+                />
+                {contracts.data ? (
+                  <>
+                    <Select
+                      label="Contrato"
                       required
                       value={contractId}
                       disabled={mutation.busy}
@@ -572,41 +566,42 @@ function GenerateDocumentsDialog({
                           {contract.alias}
                         </option>
                       ))}
-                    </select>
-                  </label>
-                  <BillingPager
-                    meta={contracts.data.meta}
-                    resource={{ singular: 'contrato', plural: 'contratos' }}
-                    onPage={(page) => {
-                      setContractId('');
-                      setContractPage(page);
-                    }}
-                  />
-                </>
-              ) : null}
-            </>
-          ) : null}
-          {mutation.error ? <PortalAlert variant="error" title={mutation.error} /> : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              className="min-h-11"
-              type="button"
-              variant="secondary"
-              disabled={mutation.busy}
-              onClick={onClose}
-            >
-              Cancelar
-            </Button>
-            <Button
-              className="min-h-11"
-              type="submit"
-              loading={mutation.busy}
-              disabled={mutation.busy || (!!subscriber && !contractId)}
-            >
-              Generar facturas
-            </Button>
-          </div>
-        </form>
+                    </Select>
+                    <BillingPager
+                      meta={contracts.data.meta}
+                      resource={{ singular: 'contrato', plural: 'contratos' }}
+                      onPage={(page) => {
+                        setContractId('');
+                        setContractPage(page);
+                      }}
+                    />
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {mutation.error ? <BillingNotice variant="error" title={mutation.error} /> : null}
+          </form>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            size="lg"
+            type="button"
+            variant="secondary"
+            disabled={mutation.busy}
+            onClick={onClose}
+          >
+            Cancelar
+          </Button>
+          <Button
+            size="lg"
+            type="submit"
+            form={formId}
+            loading={mutation.busy}
+            disabled={mutation.busy || (!!subscriber && !contractId)}
+          >
+            Generar facturas
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

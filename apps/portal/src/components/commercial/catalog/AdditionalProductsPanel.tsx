@@ -1,6 +1,5 @@
 'use client';
 
-import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
@@ -9,18 +8,34 @@ import { z } from 'zod';
 import Link from 'next/link';
 import { CheckCircle2, CircleAlert, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  Tooltip,
   CheckboxCard,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
+  EmptyState,
+  FilterChip,
   Input,
+  ListToolbar,
+  Money,
+  OperationalSidePeek,
+  Panel,
   Select,
-  cn,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+  Textarea,
+  Tooltip,
+  interactiveFocusClassName,
 } from '@iwana/ui';
 import {
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -33,37 +48,14 @@ import {
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { ProductCategory, PRODUCT_CATEGORY_LABELS, VatConcept } from '@iwana/shared';
-import {
-  getPortalActiveBadgeVariant,
-  portalActiveCountBadgeVariant,
-} from '@/lib/portal-status-badge-rules';
+import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
+import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import { restrictCatalogUpdate } from '@/components/commercial/catalog/catalog-access';
 import {
   hasMissingCurrentPrice,
   MissingCurrentPriceBadge,
 } from '@/components/commercial/catalog/MissingCurrentPriceBadge';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalFilterChip,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalSearchField,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  PortalSuccessAlert,
-  PortalTablePagination,
-  interactiveFocusClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalFilterChipGroupClassName,
-  portalTableRowHoverClassName,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
 import { useCommercialFocusConsume } from '@/components/commercial/useCommercialFocusConsume';
 import {
   applyProductCatalogFilters,
@@ -155,13 +147,13 @@ function normalizeSearchValue(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0,
-  }).format(value);
-}
+const STATUS_FILTER_OPTIONS = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'ACTIVE', label: 'Activos' },
+  { value: 'INACTIVE', label: 'Inactivos' },
+] as const;
+
+const PRODUCT_RESOURCE = { singular: 'producto', plural: 'productos' } as const;
 
 export function AdditionalProductsPanel({
   canEdit,
@@ -195,6 +187,7 @@ export function AdditionalProductsPanel({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [searchValue, setSearchValue] = useState(filtersFromUrl.q);
   const [categoryFilter, setCategoryFilter] = useState(filtersFromUrl.category);
   const [statusFilter, setStatusFilter] = useState<CatalogStatusFilter>(filtersFromUrl.status);
@@ -270,8 +263,8 @@ export function AdditionalProductsPanel({
   const [listParams, setListParams] = useState<CommercialListParams>({
     limit: COMMERCIAL_LIST_PAGE_SIZE,
   });
-  const [debouncedSearch, setDebouncedSearch] = useState(filtersFromUrl.q);
-  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // El buscador (`ListToolbar`) ya confirma tras 200 ms sin teclear: no hay segundo debounce.
+  const debouncedSearch = searchValue;
 
   function buildProductListParams(filters: {
     q: string;
@@ -327,14 +320,6 @@ export function AdditionalProductsPanel({
       void loadProducts({ ...listParams, cursor: meta.nextCursor }, true);
     }
   };
-
-  useEffect(() => {
-    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    searchDebounceRef.current = setTimeout(() => setDebouncedSearch(searchValue), 300);
-    return () => {
-      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    };
-  }, [searchValue]);
 
   useEffect(() => {
     void loadProducts(
@@ -531,21 +516,89 @@ export function AdditionalProductsPanel({
 
   // Con la primera carga hecha, recargar no desmonta los filtros: solo la lista muestra su esqueleto.
   const loadingSkeleton = (
-    <div className="space-y-2" aria-busy="true">
-      <PortalSkeletonBlock className="h-10 rounded-xl" />
-      <PortalSkeletonBlock className="h-12 rounded-xl" />
-      <PortalSkeletonBlock className="h-12 rounded-xl" />
-      <PortalSkeletonBlock className="h-12 rounded-xl" />
+    <div className="space-y-2 p-4 md:p-5" aria-busy="true">
+      <SkeletonBlock className="h-10 rounded-xl" />
+      <SkeletonBlock className="h-12 rounded-xl" />
+      <SkeletonBlock className="h-12 rounded-xl" />
+      <SkeletonBlock className="h-12 rounded-xl" />
     </div>
   );
 
+  const canAct = canEdit || canEditPrice;
+
+  function renderInventoryLink(product: AdditionalProduct) {
+    return product.requiresInventory ? (
+      <Tooltip label="Ver artículos de inventario vinculados" side="top">
+        <Link
+          href={`/dashboard/inventory?tab=catalog&commercialRef=${product.id}`}
+          className={`inline-flex min-h-11 flex-wrap items-center gap-1 rounded-full ${interactiveFocusClassName}`}
+          aria-label="Ver artículos de inventario vinculados"
+        >
+          <Badge variant="lime">
+            Requiere inventario
+            <ExternalLink className="size-3" aria-hidden="true" />
+          </Badge>
+          <span
+            aria-hidden="true"
+            className="hidden text-xs font-medium [@media(hover:none)]:inline"
+          >
+            Ver artículos
+          </span>
+        </Link>
+      </Tooltip>
+    ) : (
+      <Badge variant="neutral">Sin control de inventario</Badge>
+    );
+  }
+
+  function renderRowActions(product: AdditionalProduct) {
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Tooltip label="Editar" side="top">
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            aria-label={`Editar producto ${product.name}`}
+            onClick={() => openEditDialog(product)}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+        </Tooltip>
+        {canEdit ? (
+          <Tooltip label="Eliminar" side="top">
+            <Button
+              type="button"
+              variant="softDestructive"
+              size="icon"
+              aria-label={`Eliminar producto ${product.name}`}
+              onClick={() => {
+                setActionError(null);
+                setDeleteTarget({ id: product.id, name: product.name });
+              }}
+              disabled={deleting === product.id}
+              loading={deleting === product.id}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        ) : null}
+      </div>
+    );
+  }
+
+  const priceValue = (product: AdditionalProduct) =>
+    hasMissingCurrentPrice(product) ? (
+      <MissingCurrentPriceBadge />
+    ) : (
+      <Money value={product.basePrice ?? 0} bold />
+    );
+
   // El error vive en la zona de la lista: los filtros siguen montados para corregir el que lo causó.
   const loadErrorAlert = loadError ? (
-    <PortalAlert
+    <Alert
       variant="error"
-      title="No fue posible cargar productos adicionales"
-      description={loadError}
-      icon={CircleAlert}
+      icon={<CircleAlert />}
       action={
         <Button
           type="button"
@@ -569,12 +622,16 @@ export function AdditionalProductsPanel({
           Reintentar
         </Button>
       }
-    />
+    >
+      <AlertTitle>No fue posible cargar productos adicionales</AlertTitle>
+      <AlertDescription>{loadError}</AlertDescription>
+    </Alert>
   ) : null;
 
   return (
-    <PortalPanel
-      eyebrow="Catálogo"
+    <Panel
+      padding="none"
+      titleRef={panelTitleRef}
       title="Productos"
       description="Consulta, filtra y administra productos complementarios al plan principal."
       actions={
@@ -587,26 +644,26 @@ export function AdditionalProductsPanel({
           </Badge>
           {canCreate && (
             <Button variant="primary" onClick={openCreateDialog}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus aria-hidden="true" />
               Agregar producto
             </Button>
           )}
         </>
       }
-      contentClassName="space-y-4"
     >
       {loading && !hasLoaded ? (
         loadingSkeleton
       ) : products.length === 0 && !hasActiveFilters && !loading && !loadError ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Aún no hay productos"
-          description="Crea el primero para complementar los planes de tu oferta."
-          icon={CheckCircle2}
+          message="Crea el primero para complementar los planes de tu oferta."
+          icon={<CheckCircle2 />}
           {...(canCreate
             ? {
                 action: (
                   <Button variant="primary" onClick={openCreateDialog}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Plus aria-hidden="true" />
                     Agregar producto
                   </Button>
                 ),
@@ -614,64 +671,46 @@ export function AdditionalProductsPanel({
             : {})}
         />
       ) : (
-        <div className="space-y-6">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
+        <>
+          {successMessage || (actionError && !deleteTarget) ? (
+            <div className="space-y-3 px-4 pt-4 md:px-5">
+              {successMessage ? (
+                <Alert
+                  variant="success"
+                  icon={<CheckCircle2 />}
+                  onClose={() => setSuccessMessage(null)}
+                >
+                  <AlertTitle>Operación completada</AlertTitle>
+                  <AlertDescription>{successMessage}</AlertDescription>
+                </Alert>
+              ) : null}
+
+              {actionError && !deleteTarget ? (
+                <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
+                  <AlertTitle>No fue posible completar la acción</AlertTitle>
+                  <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
           ) : null}
 
-          {actionError && !deleteTarget && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la acción"
-              description={actionError}
-              icon={CircleAlert}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setActionError(null)}
-                >
-                  Cerrar
-                </Button>
-              }
-            />
-          )}
+          <ListToolbar
+            busy={loading}
+            search={{
+              label: 'Buscar producto',
+              placeholder: 'Buscar por nombre, descripción o categoría',
+              value: searchValue,
+              onSearchChange: (value) => updateFilters({ q: value }),
+            }}
+            statusFilter={{
+              label: 'Filtrar por estado',
+              options: STATUS_FILTER_OPTIONS,
+              value: statusFilter,
+              onValueChange: (value) => updateFilters({ status: value as CatalogStatusFilter }),
+            }}
+          />
 
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_220px_220px_220px_auto] lg:items-end">
-            <PortalSearchField
-              id="product-search"
-              label="Buscar producto"
-              placeholder="Buscar por nombre, descripción o categoría"
-              value={searchValue}
-              onChange={(value) => updateFilters({ q: value })}
-            />
-
-            <Select
-              id="product-status-filter"
-              label="Estado"
-              value={statusFilter}
-              onChange={(event) =>
-                updateFilters({ status: event.target.value as CatalogStatusFilter })
-              }
-              className="h-12"
-            >
-              <option value="ALL">Todos</option>
-              <option value="ACTIVE">Activos</option>
-              <option value="INACTIVE">Inactivos</option>
-            </Select>
-
-            <PortalFilterChip
-              active={hasCatalogTaxFilter}
-              onClick={() => updateFilters({ missingVatConcept: !missingVatConceptFilter })}
-              className="min-h-12 px-4"
-            >
-              Sin concepto fiscal
-            </PortalFilterChip>
-
+          <div className="flex flex-wrap items-end gap-3 px-4 pb-4 md:px-5">
             <Select
               id="product-model-filter"
               label="Modelo comercial"
@@ -681,7 +720,7 @@ export function AdditionalProductsPanel({
                   model: event.target.value as ProductCommercialModelFilter,
                 })
               }
-              className="h-12"
+              className="w-52"
             >
               <option value="ALL">Todos</option>
               <option value="SALE">Venta</option>
@@ -693,204 +732,160 @@ export function AdditionalProductsPanel({
               label="Orden"
               value={sortMode}
               onChange={(event) => updateFilters({ sort: event.target.value as ProductSortMode })}
-              className="h-12"
+              className="w-52"
             >
               <option value="ACTIVE_NAME">Activos primero</option>
               <option value="CATEGORY_NAME">Por categoría</option>
               <option value="RECENTLY_UPDATED">Recientes primero</option>
             </Select>
 
-            {hasActiveFilters && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={clearFilters}
-                className="h-12 px-4"
-              >
+            <FilterChip
+              pressed={hasCatalogTaxFilter}
+              onClick={() => updateFilters({ missingVatConcept: !missingVatConceptFilter })}
+            >
+              Sin concepto fiscal
+            </FilterChip>
+
+            {hasActiveFilters ? (
+              <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
                 Limpiar filtros
               </Button>
-            )}
+            ) : null}
           </div>
 
-          {loading || loadError ? null : (
-            <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-          )}
-
-          {!loading && !loadError && categoryTotals.length > 0 && (
-            <div className={portalFilterChipGroupClassName}>
-              <PortalFilterChip
-                active={categoryFilter === 'ALL'}
+          {!loading && !loadError && categoryTotals.length > 0 ? (
+            <div
+              role="group"
+              aria-label="Filtrar por categoría"
+              className="flex flex-wrap gap-2 px-4 pb-4 md:px-5"
+            >
+              <FilterChip
+                pressed={categoryFilter === 'ALL'}
                 onClick={() => updateFilters({ category: 'ALL' })}
                 count={totalProducts}
               >
                 Todas
-              </PortalFilterChip>
+              </FilterChip>
 
               {categoryTotals.map((item) => (
-                <PortalFilterChip
+                <FilterChip
                   key={item.category}
-                  active={categoryFilter === item.category}
+                  pressed={categoryFilter === item.category}
                   onClick={() => updateFilters({ category: item.category })}
                   count={item.count}
                 >
                   {PRODUCT_CATEGORY_LABELS[item.category]}
-                </PortalFilterChip>
+                </FilterChip>
               ))}
             </div>
+          ) : null}
+
+          {loading || loadError ? null : (
+            <TableResultsStrip
+              loadMoreCount={{
+                shown: hasMore ? products.length : totalProducts,
+                total: totalProducts,
+                resource: PRODUCT_RESOURCE,
+              }}
+            />
           )}
 
-          {loading ? null : loadErrorAlert}
+          {loading ? null : loadError ? (
+            <div className="px-4 pb-4 md:px-5">{loadErrorAlert}</div>
+          ) : null}
 
           {loading ? (
             loadingSkeleton
           ) : products.length === 0 && loadError ? null : products.length === 0 ? (
-            <PortalEmptyState
+            <EmptyState
+              variant="embedded"
               title="No hay productos para los filtros seleccionados"
-              description="Ajusta búsqueda, categoría, estado o modelo comercial para recuperar resultados."
-              icon={CircleAlert}
+              message="Ajusta búsqueda, categoría, estado o modelo comercial para recuperar resultados."
+              icon={<CircleAlert />}
               action={
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={clearFilters}
-                  className="h-12 px-4"
-                >
+                <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
                   Limpiar filtros
                 </Button>
               }
             />
           ) : (
-            <div className={portalDataTableShellClassName}>
-              <div className="overflow-x-auto">
-                <table className="min-w-full">
-                  <thead className={portalDataTableHeadRowClassName}>
-                    <tr>
-                      <PortalDataTableHead>Producto</PortalDataTableHead>
-                      <PortalDataTableHead>Categoría</PortalDataTableHead>
-                      <PortalDataTableHead>Modelo comercial</PortalDataTableHead>
-                      <PortalDataTableHead>Precio vigente</PortalDataTableHead>
-                      <PortalDataTableHead>Estado</PortalDataTableHead>
-                      <PortalDataTableHead>Señales</PortalDataTableHead>
-                      {(canEdit || canEditPrice) && (
-                        <PortalDataTableHead className="w-40">Acciones</PortalDataTableHead>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className={portalDataTableBodyClassName}>
-                    {products.map((product) => (
-                      <tr
-                        key={product.id}
-                        className={cn(
-                          portalTableRowHoverClassName,
-                          !product.isActive && portalDataTableInactiveRowClassName,
-                        )}
-                      >
-                        <td className={portalDataTableCellClassName}>
-                          <div className="space-y-1">
-                            <p className="font-semibold text-gray-900 dark:text-white">
-                              {product.name}
-                            </p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">
-                              {product.description?.trim() || 'Sin descripción operativa.'}
-                            </p>
-                          </div>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <Badge variant="neutral" className="text-xs">
-                            {PRODUCT_CATEGORY_LABELS[product.category]}
-                          </Badge>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {product.isLoan ? 'Comodato' : 'Venta'}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <p className="font-mono font-medium tabular-nums text-gray-900 dark:text-white">
-                            {hasMissingCurrentPrice(product) ? (
-                              <MissingCurrentPriceBadge />
-                            ) : (
-                              formatCurrency(product.basePrice ?? 0)
-                            )}
-                          </p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">
-                            {catalogVatTreatmentLabel(product.vatTreatment)}
-                          </p>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <Badge
-                            variant={getPortalActiveBadgeVariant(product.isActive)}
-                            className="text-xs"
-                          >
-                            {product.isActive ? 'Activo' : 'Inactivo'}
-                          </Badge>
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          <div className="flex flex-wrap gap-2">
-                            {product.requiresInventory ? (
-                              <Tooltip label="Ver artículos de inventario vinculados" side="top">
-                                <Link
-                                  href={`/dashboard/inventory?tab=catalog&commercialRef=${product.id}`}
-                                  className={cn(
-                                    'inline-flex min-h-11 flex-wrap items-center gap-1 rounded-full',
-                                    interactiveFocusClassName,
-                                  )}
-                                  aria-label="Ver artículos de inventario vinculados"
-                                >
-                                  <Badge variant="lime" className="gap-1">
-                                    Requiere inventario
-                                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                  </Badge>
-                                  <span
-                                    aria-hidden="true"
-                                    className="hidden text-xs font-medium [@media(hover:none)]:inline"
-                                  >
-                                    Ver artículos
-                                  </span>
-                                </Link>
-                              </Tooltip>
-                            ) : (
-                              <span className="rounded-full border border-dashed border-gray-200 px-2 py-1 text-xs text-gray-500 dark:border-dark-border dark:text-gray-400">
-                                Sin control de inventario
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        {(canEdit || canEditPrice) && (
-                          <td className={portalDataTableCellClassName}>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <PortalActionHintButton
-                                variant="secondary"
-                                aria-label={`Editar producto ${product.name}`}
-                                hint="Editar"
-                                onClick={() => openEditDialog(product)}
-                              >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </PortalActionHintButton>
-                              {canEdit && (
-                                <PortalActionHintButton
-                                  variant="softDestructive"
-                                  aria-label={`Eliminar producto ${product.name}`}
-                                  hint="Eliminar"
-                                  onClick={() => {
-                                    setActionError(null);
-                                    setDeleteTarget({ id: product.id, name: product.name });
-                                  }}
-                                  disabled={deleting === product.id}
-                                  loading={deleting === product.id}
-                                >
-                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                </PortalActionHintButton>
-                              )}
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <PortalTablePagination
+            <>
+              <Table caption="Productos del catálogo" fixedColumn="wide" className="max-md:hidden">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead fixed>Producto</TableHead>
+                    <TableHead>Categoría</TableHead>
+                    <TableHead>Modelo comercial</TableHead>
+                    <TableHead align="right">Precio vigente</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Señales</TableHead>
+                    {canAct ? <TableHead align="right">Acciones</TableHead> : null}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {products.map((product) => (
+                    <TableRow key={product.id} inactive={!product.isActive}>
+                      <TableCell fixed>
+                        <p className="font-semibold">{product.name}</p>
+                        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {product.description?.trim() || 'Sin descripción operativa.'}
+                        </p>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="neutral">{PRODUCT_CATEGORY_LABELS[product.category]}</Badge>
+                      </TableCell>
+                      <TableCell>{product.isLoan ? 'Comodato' : 'Venta'}</TableCell>
+                      <TableCell className="text-right">
+                        {priceValue(product)}
+                        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {catalogVatTreatmentLabel(product.vatTreatment)}
+                        </p>
+                      </TableCell>
+                      <TableCell>
+                        <CatalogStatusBadge isActive={product.isActive} />
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-2">{renderInventoryLink(product)}</div>
+                      </TableCell>
+                      {canAct ? <TableCell>{renderRowActions(product)}</TableCell> : null}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+
+              <DataList label="Productos del catálogo">
+                {products.map((product) => (
+                  <DataListItem
+                    key={product.id}
+                    title={product.name}
+                    subtitle={product.description?.trim() || 'Sin descripción operativa.'}
+                    actions={canAct ? renderRowActions(product) : null}
+                    meta={
+                      <>
+                        <CatalogStatusBadge isActive={product.isActive} />
+                        <Badge variant="neutral">{PRODUCT_CATEGORY_LABELS[product.category]}</Badge>
+                      </>
+                    }
+                    fields={[
+                      { label: 'Modelo comercial', value: product.isLoan ? 'Comodato' : 'Venta' },
+                      {
+                        label: 'Precio vigente',
+                        value: (
+                          <>
+                            {priceValue(product)}
+                            <span className="block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {catalogVatTreatmentLabel(product.vatTreatment)}
+                            </span>
+                          </>
+                        ),
+                      },
+                      { label: 'Señales', value: renderInventoryLink(product) },
+                    ]}
+                  />
+                ))}
+              </DataList>
+
+              <OperationsLoadMore
                 hasMore={hasMore}
                 onLoadMore={handleLoadMore}
                 loading={loadingMore}
@@ -898,14 +893,18 @@ export function AdditionalProductsPanel({
                 shown={products.length}
                 total={totalProducts}
               />
-            </div>
+            </>
           )}
-        </div>
+        </>
       )}
 
-      <PortalSidePeek
+      <OperationalSidePeek
         open={isDialogOpen}
-        onClose={() => handleDialogOpenChange(false)}
+        onOpenChange={(next) => {
+          if (!next) handleDialogOpenChange(false);
+        }}
+        busy={saving}
+        returnFocusFallbackRef={panelTitleRef}
         eyebrow="Catálogo comercial"
         title={editingProductId ? 'Editar producto adicional' : 'Crear producto adicional'}
         description={
@@ -943,24 +942,20 @@ export function AdditionalProductsPanel({
           <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
             <div>
               <p className="portal-eyebrow">Información básica</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Identifica el producto dentro del catálogo sin mezclar información propia de
                 inventario físico.
               </p>
             </div>
 
             <div className="space-y-4">
-              <div>
-                <Input
-                  label="Nombre"
-                  {...register('name')}
-                  placeholder="Ej. TvBox, Cámara IP interior"
-                  aria-invalid={errors.name ? 'true' : 'false'}
-                />
-                {errors.name && (
-                  <p className="mt-1 text-sm text-error-600">{errors.name.message}</p>
-                )}
-              </div>
+              <Input
+                label="Nombre"
+                {...register('name')}
+                placeholder="Ej. TvBox, Cámara IP interior"
+                aria-invalid={errors.name ? 'true' : 'false'}
+                error={errors.name?.message}
+              />
 
               <Controller
                 name="category"
@@ -968,7 +963,6 @@ export function AdditionalProductsPanel({
                 render={({ field }) => (
                   <Select
                     label="Categoría"
-                    className="h-11"
                     name={field.name}
                     value={field.value}
                     onChange={(event) => field.onChange(event.target.value)}
@@ -993,7 +987,6 @@ export function AdditionalProductsPanel({
                       label="Concepto de cobro"
                       helperText="Selecciona qué estás cobrando; esta opción define cómo se calcula el IVA."
                       required={!editingProductId}
-                      className="h-11"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
@@ -1009,14 +1002,12 @@ export function AdditionalProductsPanel({
                       ))}
                     </Select>
                     {vatConceptNotice(field.value) ? (
-                      <PortalAlert
-                        variant="warning"
-                        title={vatConceptNotice(field.value)!}
-                        live="off"
-                      />
+                      <Alert variant="warning" live="off">
+                        <AlertTitle>{vatConceptNotice(field.value)}</AlertTitle>
+                      </Alert>
                     ) : null}
                     {editingProductId && !field.value ? (
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         Este producto no tiene un concepto de cobro registrado. Puedes asignarlo
                         aquí; los demás cambios se guardan sin inventar uno.
                       </p>
@@ -1025,50 +1016,36 @@ export function AdditionalProductsPanel({
                 )}
               />
 
-              <div>
-                <label htmlFor="product-description" className="portal-eyebrow-muted">
-                  Descripción corta
-                </label>
-                <textarea
-                  id="product-description"
-                  {...register('description')}
-                  rows={4}
-                  placeholder="Describe brevemente el uso comercial del producto o cómo se diferencia dentro del catálogo."
-                  className={`mt-2 ${portalTextareaClassName}`}
-                />
-                {errors.description && (
-                  <p className="mt-1 text-sm text-error-600">{errors.description.message}</p>
-                )}
-              </div>
+              <Textarea
+                label="Descripción corta"
+                {...register('description')}
+                rows={4}
+                placeholder="Describe brevemente el uso comercial del producto o cómo se diferencia dentro del catálogo."
+                error={errors.description?.message}
+              />
             </div>
           </fieldset>
 
           <section className="space-y-4">
             <div>
               <p className="portal-eyebrow">Configuración comercial</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Define cómo se comercializa el producto y si se mantiene disponible para nuevas
                 operaciones.
               </p>
             </div>
 
-            <div>
-              <Input
-                label="Precio base (COP)"
-                disabled={!canEditPrice || saving}
-                type="number"
-                min={0}
-                step={1000}
-                {...register('basePrice', { valueAsNumber: true })}
-                aria-invalid={errors.basePrice ? 'true' : 'false'}
-              />
-              {errors.basePrice && (
-                <p className="mt-1 text-sm text-error-600">{errors.basePrice.message}</p>
-              )}
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                En comodato puedes registrar 0 si no hay cargo recurrente.
-              </p>
-            </div>
+            <Input
+              label="Precio base (COP)"
+              disabled={!canEditPrice || saving}
+              type="number"
+              min={0}
+              step={1000}
+              {...register('basePrice', { valueAsNumber: true })}
+              aria-invalid={errors.basePrice ? 'true' : 'false'}
+              error={errors.basePrice?.message}
+              helperText="En comodato puedes registrar 0 si no hay cargo recurrente."
+            />
 
             <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
               <div className="grid gap-3 md:grid-cols-2">
@@ -1137,17 +1114,15 @@ export function AdditionalProductsPanel({
           </section>
 
           {formError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible guardar el producto"
-              description={formError}
-              icon={CircleAlert}
-            />
+            <Alert variant="error" icon={<CircleAlert />}>
+              <AlertTitle>No fue posible guardar el producto</AlertTitle>
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
           )}
         </form>
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
-      <Dialog
+      <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -1155,40 +1130,24 @@ export function AdditionalProductsPanel({
             setActionError(null);
           }
         }}
+        title="Eliminar producto"
+        description={
+          <>
+            ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible.
+          </>
+        }
+        confirmLabel="Eliminar"
+        tone="destructive"
+        loading={!!deleting}
+        onConfirm={() => void handleDelete()}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Eliminar producto</DialogTitle>
-            <DialogDescription>
-              ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible.
-            </DialogDescription>
-          </DialogHeader>
-          {actionError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible eliminar"
-              description={actionError}
-              icon={CircleAlert}
-              className="mt-3"
-            />
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={!!deleting}
-              onClick={() => {
-                setDeleteTarget(null);
-                setActionError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button variant="destructive" onClick={() => void handleDelete()} loading={!!deleting}>
-              Eliminar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+        {actionError ? (
+          <Alert variant="error" icon={<CircleAlert />}>
+            <AlertTitle>No fue posible eliminar</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+    </Panel>
   );
 }

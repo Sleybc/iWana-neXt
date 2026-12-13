@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type RefObject } from 'react';
 import {
   AccessPermissionKey,
   VoidCourtesyCommandSchema,
@@ -8,7 +8,14 @@ import {
   type BillingCourtesyResponse,
   type BillingDocumentResponse,
 } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  DescriptionItem,
+  DescriptionList,
+  OperationalSidePeek,
+} from '@iwana/ui';
 import { Ban, Download, Eye, Gift, Info, Mail } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { DOCUMENT_RESTRICTED_LABEL } from '@/components/crm/subscribers/subscriber-document-access';
@@ -17,7 +24,6 @@ import {
   formatBillingShortDate,
 } from '@/components/crm/subscribers/billing-cycle-ui';
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
-import { PortalAlert, PortalSidePeek } from '@/components/shared/portal-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { BillingCourtesyDialog } from './BillingCourtesyDialog';
@@ -51,7 +57,13 @@ import {
 } from './billing-copy';
 import { PortalBlockedActionHint } from '@/components/shared/PortalBlockedActionHint';
 import { PortalRowActions, PortalRowIconButton } from '@/components/shared/portal-row-actions';
-import { BillingLoadState, BillingTable, billingError, useBillingLoad } from './billing-ui';
+import {
+  BillingNotice,
+  BillingLoadState,
+  BillingTable,
+  billingError,
+  useBillingLoad,
+} from './billing-ui';
 
 const SELECT_COLUMN = 'Seleccionar';
 
@@ -61,6 +73,7 @@ export function BillingDocumentTable({
   selection,
   onSelectionChange,
   subscriberId,
+  returnFocusFallbackRef,
 }: {
   documents: BillingDocumentResponse[];
   onChanged: () => void;
@@ -71,6 +84,8 @@ export function BillingDocumentTable({
    * envíos del detalle (spec MOD05↔MOD14 2026-11-13 D5).
    */
   subscriberId?: string;
+  /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
 }) {
   const { hasPermission } = usePermissions();
   const canManage = hasPermission(AccessPermissionKey.BILLING_INVOICES_MANAGE);
@@ -109,7 +124,7 @@ export function BillingDocumentTable({
 
   return (
     <>
-      {pdfError ? <PortalAlert variant="error" title={pdfError} /> : null}
+      {pdfError ? <BillingNotice variant="error" title={pdfError} /> : null}
       <BillingEmailSendResult outcome={email.outcome} />
       <BillingTable
         label="Facturas"
@@ -126,6 +141,14 @@ export function BillingDocumentTable({
         ]}
         srOnlyColumns={[SELECT_COLUMN]}
         alignEnd={['Total', 'Saldo']}
+        cards={{
+          label: 'Facturas',
+          title: 'Número',
+          ...(subscriberId ? {} : { subtitle: 'Cliente' }),
+          meta: ['Estado'],
+          actions: 'Acciones',
+          ...(showSelection ? { select: SELECT_COLUMN } : {}),
+        }}
         rows={documents.map((document) => {
           const shortNumber = documentShortNumber(document);
           const officialNumber = documentReference(document);
@@ -138,18 +161,12 @@ export function BillingDocumentTable({
             cells: [
               ...(showSelection && selection
                 ? [
-                    <label className="inline-flex min-h-11 min-w-11 items-center justify-center">
-                      <input
-                        aria-label={`Seleccionar factura ${documentReference(document)}`}
-                        type="checkbox"
-                        className="h-5 w-5 accent-iwana-primary"
-                        checked={selection.has(document.id)}
-                        disabled={
-                          !canIssue || (!selection.has(document.id) && selection.size >= 100)
-                        }
-                        onChange={(event) => onSelectionChange?.(document.id, event.target.checked)}
-                      />
-                    </label>,
+                    <Checkbox
+                      aria-label={`Seleccionar factura ${documentReference(document)}`}
+                      checked={selection.has(document.id)}
+                      disabled={!canIssue || (!selection.has(document.id) && selection.size >= 100)}
+                      onChange={(event) => onSelectionChange?.(document.id, event.target.checked)}
+                    />,
                   ]
                 : []),
               shortNumber && shortNumber === officialNumber ? (
@@ -158,13 +175,9 @@ export function BillingDocumentTable({
                 <PortalInfoHint
                   label={`Consultar número oficial de factura ${officialNumber}`}
                   trigger={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="min-h-11 min-w-11 px-2 font-mono"
-                    >
-                      {shortNumber}
-                      <Info className="h-4 w-4" aria-hidden="true" />
+                    <Button type="button" variant="ghost" size="lg">
+                      <span className="font-mono">{shortNumber}</span>
+                      <Info aria-hidden="true" />
                     </Button>
                   }
                 >
@@ -172,7 +185,9 @@ export function BillingDocumentTable({
                   <p className="font-mono">{officialNumber}</p>
                 </PortalInfoHint>
               ) : (
-                <span className="text-gray-500 dark:text-gray-400">Sin número</span>
+                <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Sin número
+                </span>
               ),
               ...(subscriberId
                 ? []
@@ -239,6 +254,7 @@ export function BillingDocumentTable({
       {detail ? (
         <BillingDocumentDetail
           id={detail}
+          returnFocusFallbackRef={returnFocusFallbackRef}
           canCourtesy={canCourtesy}
           canSend={canSend}
           canReadEmailLog={canReadEmailLog}
@@ -292,6 +308,7 @@ export function BillingDocumentTable({
 
 function BillingDocumentDetail({
   id,
+  returnFocusFallbackRef,
   canCourtesy,
   canSend,
   canReadEmailLog,
@@ -300,6 +317,8 @@ function BillingDocumentDetail({
   onClose,
 }: {
   id: string;
+  /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   canCourtesy: boolean;
   /** Solo en la ficha: envío por correo y registro de envíos del documento. */
   canSend: boolean;
@@ -324,168 +343,165 @@ function BillingDocumentDetail({
     onChanged();
   }
   return (
-    <PortalSidePeek open onClose={onClose} title={data?.number ?? 'Factura'}>
-      <BillingLoadState loading={loading} error={error} onRetry={reload} />
-      {data ? (
-        <div className="space-y-4">
-          {data.buyerProtected ? (
-            <PortalAlert variant="info" title={PROTECTED_LABEL} description={PROTECTED_NOTICE} />
-          ) : null}
-          {data.unbilledAdditionalCount > 0 ? (
-            <PortalAlert variant="info" title={additionalNotice(data.unbilledAdditionalCount)} />
-          ) : null}
-          <dl className="space-y-2 text-sm">
-            <div>
-              <dt className="font-medium">Cliente</dt>
-              <dd>
+    <>
+      <OperationalSidePeek
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
+        title={data?.number ?? 'Factura'}
+      >
+        <BillingLoadState loading={loading} error={error} onRetry={reload} />
+        {data ? (
+          <div className="space-y-4">
+            {data.buyerProtected ? (
+              <BillingNotice
+                variant="primary"
+                title={PROTECTED_LABEL}
+                description={PROTECTED_NOTICE}
+              />
+            ) : null}
+            {data.unbilledAdditionalCount > 0 ? (
+              <BillingNotice
+                variant="primary"
+                title={additionalNotice(data.unbilledAdditionalCount)}
+              />
+            ) : null}
+            <DescriptionList columns={1}>
+              <DescriptionItem label="Cliente">
                 {data.buyerProtected ? PROTECTED_LABEL : (buyer?.displayName ?? 'No disponible')}
-              </dd>
-            </div>
-            {buyer?.documentNumber ? (
-              <div>
-                <dt className="font-medium">Identificación</dt>
-                <dd>{documentRestricted ? DOCUMENT_RESTRICTED_LABEL : buyer.documentNumber}</dd>
-              </div>
-            ) : null}
-            {buyer?.address ? (
-              <div>
-                <dt className="font-medium">Dirección</dt>
-                <dd>{buyer.address}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt className="font-medium">Fecha de emisión</dt>
-              <dd>{documentIssueDate(data)}</dd>
-            </div>
-            <div>
-              <dt className="font-medium">Periodo cubierto</dt>
-              <dd>{documentCoveredRange(data)}</dd>
-            </div>
-            <div>
-              <dt className="font-medium">Total</dt>
-              <dd className="tabular-nums">{formatBillingMoney(data.total)}</dd>
-            </div>
-            {data.courtesyAmount && Number(data.courtesyAmount) > 0 ? (
-              <div>
-                <dt className="font-medium">Cortesías aplicadas</dt>
-                <dd className="tabular-nums">−{formatBillingMoneyExact(data.courtesyAmount)}</dd>
-              </div>
-            ) : null}
-            {data.pendingAmount != null ? (
-              <div>
-                <dt className="font-medium">Saldo pendiente</dt>
-                <dd className="tabular-nums">{formatBillingMoneyExact(data.pendingAmount)}</dd>
-              </div>
-            ) : null}
-          </dl>
-          {canCourtesy && canReceiveCourtesy(data) ? (
-            <Button
-              className="min-h-11"
-              type="button"
-              variant="secondary"
-              onClick={() => setGranting(true)}
-            >
-              Otorgar cortesía
-            </Button>
-          ) : null}
-          {canSend && data.status === 'EMITIDO' ? (
-            <div className="space-y-2">
-              <Button
-                className="min-h-11"
-                type="button"
-                variant="secondary"
-                disabled={email.busy !== null}
-                loading={email.busy === data.id}
-                onClick={() =>
-                  void email.send(data.id, () => billingApi.sendDocumentEmail(data.id))
-                }
-              >
-                Enviar por correo
+              </DescriptionItem>
+              {buyer?.documentNumber ? (
+                <DescriptionItem label="Identificación">
+                  {documentRestricted ? DOCUMENT_RESTRICTED_LABEL : buyer.documentNumber}
+                </DescriptionItem>
+              ) : null}
+              {buyer?.address ? (
+                <DescriptionItem label="Dirección">{buyer.address}</DescriptionItem>
+              ) : null}
+              <DescriptionItem label="Fecha de emisión">{documentIssueDate(data)}</DescriptionItem>
+              <DescriptionItem label="Periodo cubierto">
+                {documentCoveredRange(data)}
+              </DescriptionItem>
+              <DescriptionItem label="Total" numeric>
+                {formatBillingMoney(data.total)}
+              </DescriptionItem>
+              {data.courtesyAmount && Number(data.courtesyAmount) > 0 ? (
+                <DescriptionItem label="Cortesías aplicadas" numeric>
+                  −{formatBillingMoneyExact(data.courtesyAmount)}
+                </DescriptionItem>
+              ) : null}
+              {data.pendingAmount != null ? (
+                <DescriptionItem label="Saldo pendiente" numeric>
+                  {formatBillingMoneyExact(data.pendingAmount)}
+                </DescriptionItem>
+              ) : null}
+            </DescriptionList>
+            {canCourtesy && canReceiveCourtesy(data) ? (
+              <Button size="lg" type="button" variant="secondary" onClick={() => setGranting(true)}>
+                Otorgar cortesía
               </Button>
-              <BillingEmailSendResult outcome={email.outcome} />
-            </div>
-          ) : null}
-          {data.lines?.length ? (
-            <BillingTable
-              paginate
-              label="Conceptos de la factura"
-              columns={['Tipo', 'Concepto', 'IVA', 'Total']}
-              rows={data.lines.map((line) => ({
-                id: line.id,
-                cells: [
-                  DOCUMENT_LINE_KINDS[line.kind],
-                  line.description,
-                  documentLineVat(line),
-                  formatBillingMoneyExact(line.total),
-                ],
-              }))}
-            />
-          ) : null}
-          {data.installationBreakdown ? (
-            <BillingInstallationBreakdown breakdown={data.installationBreakdown} />
-          ) : null}
-          {data.courtesies?.length ? (
-            <section aria-labelledby={`courtesies-${data.id}`} className="space-y-2">
-              <h3 id={`courtesies-${data.id}`} className="text-sm font-semibold">
-                Cortesías
-              </h3>
+            ) : null}
+            {canSend && data.status === 'EMITIDO' ? (
+              <div className="space-y-2">
+                <Button
+                  size="lg"
+                  type="button"
+                  variant="secondary"
+                  disabled={email.busy !== null}
+                  loading={email.busy === data.id}
+                  onClick={() =>
+                    void email.send(data.id, () => billingApi.sendDocumentEmail(data.id))
+                  }
+                >
+                  Enviar por correo
+                </Button>
+                <BillingEmailSendResult outcome={email.outcome} />
+              </div>
+            ) : null}
+            {data.lines?.length ? (
               <BillingTable
                 paginate
-                label="Cortesías de la factura"
-                columns={['Fecha', 'Motivo', 'Valor', 'Estado', 'Acciones']}
-                rows={data.courtesies.map((courtesy) => {
-                  const status = COURTESY_STATUSES[courtesy.status];
-                  return {
-                    id: courtesy.id,
-                    cells: [
-                      formatBillingDate(courtesy.createdAt),
-                      <div className="space-y-0.5">
-                        <p>{COURTESY_REASONS[courtesy.reasonCode]}</p>
-                        <p className="text-xs text-gray-600 dark:text-gray-400">
-                          {COURTESY_APPLICATIONS[courtesy.application]}
-                        </p>
-                        {courtesy.note ? (
-                          <p className="text-xs text-gray-600 dark:text-gray-400">
-                            {courtesy.note}
-                          </p>
-                        ) : null}
-                      </div>,
-                      `−${formatBillingMoneyExact(courtesy.amount)}`,
-                      <div className="space-y-0.5">
-                        <Badge variant={status.variant}>{status.label}</Badge>
-                        {courtesy.voidReasonCode ? (
-                          <p className="text-xs text-gray-600 dark:text-gray-400">
-                            {COURTESY_VOID_REASONS[courtesy.voidReasonCode]}
-                          </p>
-                        ) : null}
-                      </div>,
-                      canCourtesy && courtesyVoidable(courtesy, data) ? (
-                        <Button
-                          className="min-h-11"
-                          type="button"
-                          variant="ghost"
-                          onClick={() => setVoiding(courtesy)}
-                        >
-                          Anular cortesía
-                        </Button>
-                      ) : (
-                        '—'
-                      ),
-                    ],
-                  };
-                })}
+                label="Conceptos de la factura"
+                columns={['Tipo', 'Concepto', 'IVA', 'Total']}
+                rows={data.lines.map((line) => ({
+                  id: line.id,
+                  cells: [
+                    DOCUMENT_LINE_KINDS[line.kind],
+                    line.description,
+                    documentLineVat(line),
+                    formatBillingMoneyExact(line.total),
+                  ],
+                }))}
               />
-            </section>
-          ) : null}
-          {canReadEmailLog && (data.status === 'EMITIDO' || data.status === 'ANULADO') ? (
-            <BillingEmailLog
-              subscriberId={data.subscriberId}
-              target={{ kind: 'FACTURA', documentId: data.id }}
-              revision={emailRevision + email.sent}
-            />
-          ) : null}
-        </div>
-      ) : null}
+            ) : null}
+            {data.installationBreakdown ? (
+              <BillingInstallationBreakdown breakdown={data.installationBreakdown} />
+            ) : null}
+            {data.courtesies?.length ? (
+              <section aria-labelledby={`courtesies-${data.id}`} className="space-y-2">
+                <h3 id={`courtesies-${data.id}`} className="text-sm font-semibold">
+                  Cortesías
+                </h3>
+                <BillingTable
+                  paginate
+                  label="Cortesías de la factura"
+                  columns={['Fecha', 'Motivo', 'Valor', 'Estado', 'Acciones']}
+                  rows={data.courtesies.map((courtesy) => {
+                    const status = COURTESY_STATUSES[courtesy.status];
+                    return {
+                      id: courtesy.id,
+                      cells: [
+                        formatBillingDate(courtesy.createdAt),
+                        <div className="space-y-0.5">
+                          <p>{COURTESY_REASONS[courtesy.reasonCode]}</p>
+                          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {COURTESY_APPLICATIONS[courtesy.application]}
+                          </p>
+                          {courtesy.note ? (
+                            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {courtesy.note}
+                            </p>
+                          ) : null}
+                        </div>,
+                        `−${formatBillingMoneyExact(courtesy.amount)}`,
+                        <div className="space-y-0.5">
+                          <Badge variant={status.variant}>{status.label}</Badge>
+                          {courtesy.voidReasonCode ? (
+                            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {COURTESY_VOID_REASONS[courtesy.voidReasonCode]}
+                            </p>
+                          ) : null}
+                        </div>,
+                        canCourtesy && courtesyVoidable(courtesy, data) ? (
+                          <Button
+                            size="lg"
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setVoiding(courtesy)}
+                          >
+                            Anular cortesía
+                          </Button>
+                        ) : (
+                          '—'
+                        ),
+                      ],
+                    };
+                  })}
+                />
+              </section>
+            ) : null}
+            {canReadEmailLog && (data.status === 'EMITIDO' || data.status === 'ANULADO') ? (
+              <BillingEmailLog
+                subscriberId={data.subscriberId}
+                target={{ kind: 'FACTURA', documentId: data.id }}
+                revision={emailRevision + email.sent}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </OperationalSidePeek>
       {granting && data ? (
         <BillingCourtesyDialog
           documentId={data.id}
@@ -517,7 +533,7 @@ function BillingDocumentDetail({
           }}
         />
       ) : null}
-    </PortalSidePeek>
+    </>
   );
 }
 
@@ -548,10 +564,9 @@ function DocumentRowActions({
     <PortalRowActions>
       {issue ? (
         <Button
-          className="min-h-11"
           type="button"
           variant="secondary"
-          size="sm"
+          size="lg"
           disabled={issue.disabledReason !== null}
           onClick={issue.run}
         >
@@ -636,7 +651,7 @@ export function DocumentTotalCell({
   return (
     <div className="space-y-0.5">
       <p>{formatBillingMoney(document.total)}</p>
-      <p className="text-xs text-gray-600 dark:text-gray-400">
+      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
         Cortesía −{formatBillingMoney(courtesy)}
       </p>
     </div>

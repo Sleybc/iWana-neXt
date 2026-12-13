@@ -1,7 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Input, Select, SkeletonBlock } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  EmptyState,
+  Input,
+  Select,
+  SkeletonBlock,
+  TablePager,
+  TablePageSizeSelect,
+} from '@iwana/ui';
 import {
   StockBalanceCondition,
   StockIssueType,
@@ -19,16 +30,12 @@ import {
 import { listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { useMinWidth } from '@/lib/useMinWidth';
 import {
-  PortalAlert,
-  PortalEmptyState,
   PortalSectionHeader,
-  PortalTablePagination,
-  PortalTablePager,
-  PortalPageSizeSelect,
   CreateModeSummaryFooter,
   CreateModeMobileCaptureFooter,
   CreateModeMobileStepIndicator,
 } from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   STOCK_COMMITTED_NEXT_STEP_TEXT,
   formatInventoryQuantity,
@@ -173,7 +180,7 @@ function PickableListFooter({
   if (state.randomAccess) {
     const window = listPageWindow({ page: state.page, limit: state.limit, total: state.total });
     return (
-      <PortalTablePager
+      <TablePager
         page={state.page}
         pageCount={state.totalPages ?? 1}
         onPageChange={onPageChange}
@@ -183,18 +190,14 @@ function PickableListFooter({
         resource={{ singular: 'producto', plural: 'productos' }}
         loading={loading}
         pageSizeControl={
-          <PortalPageSizeSelect
-            value={state.limit}
-            disabled={loading}
-            onChange={onPageSizeChange}
-          />
+          <TablePageSizeSelect value={state.limit} disabled={loading} onChange={onPageSizeChange} />
         }
       />
     );
   }
 
   return (
-    <PortalTablePagination
+    <OperationsLoadMore
       hasMore={state.hasMore}
       onLoadMore={onLoadMore}
       loading={loading}
@@ -269,6 +272,8 @@ export function StockIssueComposer({
   const [mobileStep, setMobileStep] = useState<'capture' | 'review'>('capture');
   const [liveNotice, setLiveNotice] = useState('');
   const [editInitializing, setEditInitializing] = useState(false);
+  // El buscador del catálogo es el destino estable al cerrar el panel de una línea (§3.16, req. 4).
+  const catalogSearchRef = useRef<HTMLInputElement | null>(null);
   const editBaselineRef = useRef<ReturnType<typeof buildComposerSnapshot> | null>(null);
   const editHydratedRef = useRef<string | null>(null);
   const draftLinesRef = useRef<StockIssueDraftLine[]>(draft.lines);
@@ -1115,20 +1120,20 @@ export function StockIssueComposer({
   const captureList = (() => {
     if (!showStockContext) {
       return (
-        <PortalEmptyState
-          className="w-full"
+        <EmptyState
+          variant="block"
           title="Selecciona la bodega de origen"
-          description="Con el origen definido verás el catálogo con el disponible de cada producto."
+          message="Con el origen definido verás el catálogo con el disponible de cada producto."
         />
       );
     }
 
     if (debouncedSearch.trim().length < 2) {
       return (
-        <PortalEmptyState
-          className="w-full"
+        <EmptyState
+          variant="block"
           title="Busca un producto para agregar"
-          description="Escribe el código o el nombre, o escanea el código de barras."
+          message="Escribe el código o el nombre, o escanea el código de barras."
         />
       );
     }
@@ -1144,16 +1149,17 @@ export function StockIssueComposer({
 
     if (activeScopeState.error && activeScopeState.items.length === 0) {
       return (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar el material"
-          description={activeScopeState.error}
           action={
             <Button type="button" variant="secondary" size="sm" onClick={retryActiveScope}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar el material</AlertTitle>
+          <AlertDescription>{activeScopeState.error}</AlertDescription>
+        </Alert>
       );
     }
 
@@ -1199,6 +1205,7 @@ export function StockIssueComposer({
         }
       />
       <Input
+        ref={catalogSearchRef}
         id="issue-catalog-search"
         label="Buscar producto"
         placeholder="Busca por código, nombre, marca o escanea"
@@ -1228,7 +1235,10 @@ export function StockIssueComposer({
         }
       />
       {sourceNotice ? (
-        <PortalAlert variant="warning" title="Bodega cambiada" description={sourceNotice} />
+        <Alert variant="warning">
+          <AlertTitle>Bodega cambiada</AlertTitle>
+          <AlertDescription>{sourceNotice}</AlertDescription>
+        </Alert>
       ) : null}
       {draft.lines.length === 0 ? (
         editInitializing ? (
@@ -1237,9 +1247,10 @@ export function StockIssueComposer({
             <SkeletonBlock className="h-16 w-full" />
           </div>
         ) : (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
             title="Aún no hay líneas en el borrador"
-            description="Busca un producto para agregarlo, o agrega una línea manual."
+            message="Busca un producto para agregarlo, o agrega una línea manual."
           />
         )
       ) : (
@@ -1286,28 +1297,31 @@ export function StockIssueComposer({
   const content = (
     <div className="space-y-6">
       {isEditMode ? (
-        <PortalAlert
-          variant="info"
-          title="Edición disponible en estado solicitada"
-          description="Cuando la salida avance a preparación o despacho, solo podrás consultarla o cancelarla desde el detalle."
-        />
+        <Alert variant="info">
+          <AlertTitle>Edición disponible en estado solicitada</AlertTitle>
+          <AlertDescription>
+            Cuando la salida avance a preparación o despacho, solo podrás consultarla o cancelarla
+            desde el detalle.
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {error || validationError ? (
-        <PortalAlert
-          variant="error"
-          title={isEditMode ? 'No se pudo guardar la salida' : 'No se pudo crear la salida'}
-          description={
-            validationError ? (
+        <Alert variant="error">
+          <AlertTitle>
+            {isEditMode ? 'No se pudo guardar la salida' : 'No se pudo crear la salida'}
+          </AlertTitle>
+          <AlertDescription>
+            {validationError ? (
               validationError
             ) : (
               <>
                 <p>{error}</p>
                 <p className="mt-1">{STOCK_COMMITTED_NEXT_STEP_TEXT}</p>
               </>
-            )
-          }
-        />
+            )}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {!isDesktopLayout ? (
@@ -1348,6 +1362,7 @@ export function StockIssueComposer({
 
       <StockIssueLineSidePeek
         open={peek != null && peekLine != null}
+        returnFocusFallbackRef={catalogSearchRef}
         onOpenChange={handlePeekOpenChange}
         line={peekLine}
         mode={peek?.mode ?? 'create'}

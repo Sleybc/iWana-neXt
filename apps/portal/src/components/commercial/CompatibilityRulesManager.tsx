@@ -1,20 +1,34 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowRight, CheckCircle2, CircleAlert, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   CheckboxCard,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
   DatePicker,
+  EmptyState,
+  OperationalSidePeek,
+  Panel,
   Select,
-  cn,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+  Textarea,
 } from '@iwana/ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
+import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import {
   ApiError,
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -28,29 +42,9 @@ import {
   type PlanCatalogItem,
   type UpdateCompatibilityRuleDto,
 } from '@/lib/api-client';
-import {
-  getPortalActiveBadgeVariant,
-  portalActiveCountBadgeVariant,
-} from '@/lib/portal-status-badge-rules';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  PortalResultsStrip,
-  PortalSuccessAlert,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalFieldClassName,
-  portalTableRowHoverClassName,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
+import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
+
+const RULE_RESOURCE = { singular: 'regla', plural: 'reglas' } as const;
 
 interface CompatibilityRulesManagerProps {
   canEdit: boolean;
@@ -128,6 +122,7 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<CompatibilityRule | null>(null);
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
 
   const [form, setForm] = useState<RuleFormState>(EMPTY_FORM);
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof RuleFormState, string>>>({});
@@ -136,10 +131,6 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
   const replacesRules = rules.filter((r) => r.ruleType === 'REPLACES');
   const hasMore = meta?.nextCursor != null;
   const totalRules = meta?.total ?? rules.length;
-  const resourceWord = totalRules === 1 ? 'regla' : 'reglas';
-  const resultsLabel = hasMore
-    ? `${replacesRules.length} de ${totalRules} ${resourceWord}`
-    : `${totalRules} ${resourceWord}`;
 
   const loadData = useCallback(async (params: CommercialListParams, append = false) => {
     // En append solo se marca loadingMore: la tabla permanece visible durante la paginación.
@@ -311,9 +302,59 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
   const showLoadErrorOnly = Boolean(loadError) && replacesRules.length === 0 && !isLoading;
   const isEditing = editingRule !== null;
 
+  const successAlert = successMessage ? (
+    <Alert variant="success" icon={<CheckCircle2 />} onClose={() => setSuccessMessage(null)}>
+      <AlertTitle>Operación completada</AlertTitle>
+      <AlertDescription>{successMessage}</AlertDescription>
+    </Alert>
+  ) : null;
+
+  const replacement = (rule: CompatibilityRule) => (
+    <>
+      <span className="font-medium">{rule.sourceItem?.name ?? 'Ítem no disponible'}</span>
+      <ArrowRight className="mx-2 inline size-3.5" aria-hidden="true" />
+      <span className="font-medium text-iwana-secondary-700 dark:text-iwana-secondary-400">
+        {rule.targetItem?.name ?? 'Ítem no disponible'}
+      </span>
+    </>
+  );
+
+  function renderRowActions(rule: CompatibilityRule) {
+    return (
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => openEditForm(rule)}
+          aria-label={`Editar regla: ${rule.sourceItem?.name ?? 'Ítem no disponible'}`}
+        >
+          <Pencil aria-hidden="true" />
+          Editar
+        </Button>
+        <Button
+          type="button"
+          variant="softDestructive"
+          size="sm"
+          disabled={deletingId === rule.id || !rule.isActive}
+          loading={deletingId === rule.id}
+          onClick={() => {
+            setActionError(null);
+            setDeactivateTarget(rule);
+          }}
+          aria-label={`Desactivar regla: ${rule.sourceItem?.name ?? 'Ítem no disponible'}`}
+        >
+          <Trash2 aria-hidden="true" />
+          Desactivar
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <PortalPanel
-      eyebrow="Reglas"
+    <Panel
+      padding="none"
+      titleRef={panelTitleRef}
       title="Reemplazos"
       description="Define qué sucesor sugerir cuando un plan, producto o servicio queda obsoleto."
       actions={
@@ -323,48 +364,51 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
           </Badge>
           {canEdit && (
             <Button onClick={openCreateForm}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus aria-hidden="true" />
               Nueva regla de reemplazo
             </Button>
           )}
         </>
       }
-      contentClassName="space-y-4"
     >
       {isLoading ? (
-        <div className="space-y-2" aria-busy="true">
-          <PortalSkeletonBlock className="h-10 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
+        <div className="space-y-2 p-4 md:p-5" aria-busy="true">
+          <SkeletonBlock className="h-10 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
         </div>
       ) : showLoadErrorOnly ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar reglas"
-          description={loadError}
-          icon={CircleAlert}
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void loadData({ limit: COMMERCIAL_LIST_PAGE_SIZE })}
-            >
-              Reintentar
-            </Button>
-          }
-        />
+        <div className="p-4 md:p-5">
+          <Alert
+            variant="error"
+            icon={<CircleAlert />}
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadData({ limit: COMMERCIAL_LIST_PAGE_SIZE })}
+              >
+                Reintentar
+              </Button>
+            }
+          >
+            <AlertTitle>No fue posible cargar reglas</AlertTitle>
+            <AlertDescription>{loadError}</AlertDescription>
+          </Alert>
+        </div>
       ) : replacesRules.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin reglas de reemplazo"
-          description="Crea la primera regla para guiar a los agentes cuando un plan, producto o servicio queda obsoleto."
-          icon={ArrowRight}
+          message="Crea la primera regla para guiar a los agentes cuando un plan, producto o servicio queda obsoleto."
+          icon={<ArrowRight />}
           {...(canEdit
             ? {
                 action: (
                   <Button onClick={openCreateForm}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Plus aria-hidden="true" />
                     Nueva regla de reemplazo
                   </Button>
                 ),
@@ -372,136 +416,86 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
             : {})}
         />
       ) : (
-        <div className="space-y-4">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
+        <>
+          {successAlert || (actionError && !deactivateTarget) ? (
+            <div className="space-y-3 px-4 pt-4 md:px-5">
+              {successAlert}
+
+              {actionError && !deactivateTarget && (
+                <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
+                  <AlertTitle>No fue posible completar la acción</AlertTitle>
+                  <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+              )}
+            </div>
           ) : null}
 
-          {actionError && !deactivateTarget && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la acción"
-              description={actionError}
-              icon={CircleAlert}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setActionError(null)}
-                >
-                  Cerrar
-                </Button>
-              }
-            />
-          )}
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: hasMore ? replacesRules.length : totalRules,
+              total: totalRules,
+              resource: RULE_RESOURCE,
+            }}
+          />
 
-          <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+          <Table caption="Reglas de reemplazo" fixedColumn="wide" className="max-md:hidden">
+            <TableHeader>
+              <TableRow>
+                <TableHead fixed>Ítem obsoleto → Sucesor</TableHead>
+                <TableHead>Desde</TableHead>
+                <TableHead>Nota</TableHead>
+                <TableHead>Estado</TableHead>
+                {canEdit && <TableHead>Acciones</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {replacesRules.map((rule) => (
+                <TableRow key={rule.id} inactive={!rule.isActive}>
+                  <TableCell fixed>{replacement(rule)}</TableCell>
+                  <TableCell>{formatDate(rule.effectiveFrom)}</TableCell>
+                  <TableCell>
+                    {rule.note ? <span className="line-clamp-2">{rule.note}</span> : '—'}
+                  </TableCell>
+                  <TableCell>
+                    <CatalogStatusBadge isActive={rule.isActive} />
+                  </TableCell>
+                  {canEdit && <TableCell>{renderRowActions(rule)}</TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
-          <div className={portalDataTableShellClassName}>
-            <div className="overflow-x-auto">
-              <table className="min-w-full">
-                <thead className={portalDataTableHeadRowClassName}>
-                  <tr>
-                    <PortalDataTableHead>Ítem obsoleto → Sucesor</PortalDataTableHead>
-                    <PortalDataTableHead>Desde</PortalDataTableHead>
-                    <PortalDataTableHead>Nota</PortalDataTableHead>
-                    <PortalDataTableHead>Estado</PortalDataTableHead>
-                    {canEdit && <PortalDataTableHead>Acciones</PortalDataTableHead>}
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {replacesRules.map((rule) => (
-                    <tr
-                      key={rule.id}
-                      className={cn(
-                        portalTableRowHoverClassName,
-                        !rule.isActive && portalDataTableInactiveRowClassName,
-                      )}
-                    >
-                      <td className={portalDataTableCellClassName}>
-                        <span className="font-medium text-gray-800 dark:text-gray-100">
-                          {rule.sourceItem?.name ?? 'Ítem no disponible'}
-                        </span>
-                        <ArrowRight
-                          className="mx-2 inline h-3.5 w-3.5 text-gray-400"
-                          aria-hidden="true"
-                        />
-                        <span className="font-medium text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                          {rule.targetItem?.name ?? 'Ítem no disponible'}
-                        </span>
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {formatDate(rule.effectiveFrom)}
-                      </td>
-                      <td className={`${portalDataTableCellClassName} max-w-xs`}>
-                        {rule.note ? (
-                          <span className="line-clamp-2 text-gray-600 dark:text-gray-300">
-                            {rule.note}
-                          </span>
-                        ) : (
-                          <span className="text-gray-400">—</span>
-                        )}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Badge variant={getPortalActiveBadgeVariant(rule.isActive)}>
-                          {rule.isActive ? 'Activo' : 'Inactivo'}
-                        </Badge>
-                      </td>
-                      {canEdit && (
-                        <td className={portalDataTableCellClassName}>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => openEditForm(rule)}
-                              aria-label={`Editar regla: ${rule.sourceItem?.name ?? 'Ítem no disponible'}`}
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
-                              Editar
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="softDestructive"
-                              size="sm"
-                              disabled={deletingId === rule.id || !rule.isActive}
-                              loading={deletingId === rule.id}
-                              onClick={() => {
-                                setActionError(null);
-                                setDeactivateTarget(rule);
-                              }}
-                              aria-label={`Desactivar regla: ${rule.sourceItem?.name ?? 'Ítem no disponible'}`}
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              Desactivar
-                            </Button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <PortalTablePagination
-              hasMore={hasMore}
-              onLoadMore={handleLoadMore}
-              loading={loadingMore}
-              resourceLabel="reglas"
-              shown={replacesRules.length}
-              total={totalRules}
-            />
-          </div>
-        </div>
+          <DataList label="Reglas de reemplazo">
+            {replacesRules.map((rule) => (
+              <DataListItem
+                key={rule.id}
+                title={replacement(rule)}
+                subtitle={rule.note ?? undefined}
+                actions={canEdit ? renderRowActions(rule) : null}
+                meta={<CatalogStatusBadge isActive={rule.isActive} />}
+                fields={[{ label: 'Desde', value: formatDate(rule.effectiveFrom) }]}
+              />
+            ))}
+          </DataList>
+
+          <OperationsLoadMore
+            hasMore={hasMore}
+            onLoadMore={handleLoadMore}
+            loading={loadingMore}
+            resourceLabel="reglas"
+            shown={replacesRules.length}
+            total={totalRules}
+          />
+        </>
       )}
 
-      <PortalSidePeek
+      <OperationalSidePeek
         open={isFormOpen}
-        onClose={() => handleFormOpenChange(false)}
+        onOpenChange={(next) => {
+          if (!next) handleFormOpenChange(false);
+        }}
+        busy={isSubmitting}
+        returnFocusFallbackRef={panelTitleRef}
         eyebrow="Reglas"
         title={isEditing ? 'Editar regla de reemplazo' : 'Nueva regla de reemplazo'}
         description={
@@ -537,7 +531,7 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
           <section className="space-y-4">
             <div>
               <p className="portal-eyebrow">Ítems del reemplazo</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {isEditing
                   ? 'Los ítems de la regla no se modifican; solo la vigencia, la nota y el estado.'
                   : 'Define el ítem obsoleto y el sucesor que debe sugerir el agente.'}
@@ -545,15 +539,7 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
             </div>
 
             {isEditing ? (
-              <p className="text-sm text-gray-800 dark:text-gray-100">
-                <span className="font-medium">
-                  {editingRule?.sourceItem?.name ?? 'Ítem no disponible'}
-                </span>
-                <ArrowRight className="mx-2 inline h-3.5 w-3.5 text-gray-400" aria-hidden="true" />
-                <span className="font-medium text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                  {editingRule?.targetItem?.name ?? 'Ítem no disponible'}
-                </span>
-              </p>
+              <p className="text-sm">{editingRule ? replacement(editingRule) : null}</p>
             ) : (
               <div className="space-y-4">
                 <Select
@@ -584,44 +570,34 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
           <section className="space-y-4">
             <div>
               <p className="portal-eyebrow">Vigencia y nota</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Opcional: fecha desde la que aplica y contexto para el agente comercial.
               </p>
             </div>
 
-            <div>
-              <label htmlFor="compat-effective-from" className="mb-1.5 block portal-eyebrow-muted">
-                Vigente desde (opcional)
-              </label>
-              <DatePicker
-                id="compat-effective-from"
-                value={toDateFromLocalDateValue(form.effectiveFrom)}
-                onChange={(date) =>
-                  setForm((prev) => ({ ...prev, effectiveFrom: toLocalDateValue(date) }))
-                }
-                disabled={isSubmitting}
-                placeholder="Selecciona una fecha"
-                buttonClassName={portalFieldClassName}
-              />
-            </div>
+            <DatePicker
+              id="compat-effective-from"
+              label="Vigente desde (opcional)"
+              value={toDateFromLocalDateValue(form.effectiveFrom)}
+              onChange={(date) =>
+                setForm((prev) => ({ ...prev, effectiveFrom: toLocalDateValue(date) }))
+              }
+              disabled={isSubmitting}
+              placeholder="Selecciona una fecha"
+            />
 
-            <div>
-              <label htmlFor="compat-note" className="mb-1.5 block portal-eyebrow-muted">
-                Nota para el agente{isEditing ? '' : ' (opcional)'}
-              </label>
-              <textarea
-                id="compat-note"
-                rows={3}
-                maxLength={2000}
-                value={form.note}
-                onChange={(e) => setForm((prev) => ({ ...prev, note: e.target.value }))}
-                disabled={isSubmitting}
-                placeholder="Ej: Este plan fue migrado a la oferta Hogar 200 desde mayo 2025..."
-                className={portalTextareaClassName}
-              />
-              {formErrors.note && <p className="mt-1 text-sm text-error-600">{formErrors.note}</p>}
-              <p className="mt-1 text-right text-xs text-gray-400">{form.note.length}/2000</p>
-            </div>
+            <Textarea
+              id="compat-note"
+              label={`Nota para el agente${isEditing ? '' : ' (opcional)'}`}
+              rows={3}
+              maxLength={2000}
+              showCount
+              value={form.note}
+              onChange={(e) => setForm((prev) => ({ ...prev, note: e.target.value }))}
+              disabled={isSubmitting}
+              placeholder="Ej: Este plan fue migrado a la oferta Hogar 200 desde mayo 2025..."
+              error={formErrors.note}
+            />
 
             {isEditing && (
               <CheckboxCard
@@ -636,17 +612,15 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
           </section>
 
           {formError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible guardar"
-              description={formError}
-              icon={CircleAlert}
-            />
+            <Alert variant="error" icon={<CircleAlert />}>
+              <AlertTitle>No fue posible guardar</AlertTitle>
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
           )}
         </form>
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
-      <Dialog
+      <ConfirmDialog
         open={!!deactivateTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -654,47 +628,27 @@ export function CompatibilityRulesManager({ canEdit }: CompatibilityRulesManager
             setActionError(null);
           }
         }}
+        title="Desactivar regla de reemplazo"
+        description={
+          <>
+            ¿Desactivar el reemplazo de{' '}
+            <strong>{deactivateTarget?.sourceItem?.name ?? 'Ítem no disponible'}</strong> por{' '}
+            <strong>{deactivateTarget?.targetItem?.name ?? 'Ítem no disponible'}</strong>? Se puede
+            reactivar desde «Editar».
+          </>
+        }
+        confirmLabel="Desactivar"
+        tone="destructive"
+        loading={!!deletingId}
+        onConfirm={() => void handleDeactivate()}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Desactivar regla de reemplazo</DialogTitle>
-            <DialogDescription>
-              ¿Desactivar el reemplazo de{' '}
-              <strong>{deactivateTarget?.sourceItem?.name ?? 'Ítem no disponible'}</strong> por{' '}
-              <strong>{deactivateTarget?.targetItem?.name ?? 'Ítem no disponible'}</strong>? Se
-              puede reactivar desde «Editar».
-            </DialogDescription>
-          </DialogHeader>
-          {actionError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible desactivar"
-              description={actionError}
-              icon={CircleAlert}
-              className="mt-3"
-            />
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={!!deletingId}
-              onClick={() => {
-                setDeactivateTarget(null);
-                setActionError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleDeactivate()}
-              loading={!!deletingId}
-            >
-              Desactivar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+        {actionError ? (
+          <Alert variant="error" icon={<CircleAlert />}>
+            <AlertTitle>No fue posible desactivar</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+    </Panel>
   );
 }

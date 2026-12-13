@@ -1,6 +1,5 @@
 import type { BillingAccountStatement, BillingPaymentWithholdingResponse } from '@iwana/shared';
-import { Badge } from '@iwana/ui';
-import { PortalPanel } from '@/components/shared/portal-ui';
+import { Badge, Panel } from '@iwana/ui';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 import {
   documentReference,
@@ -49,7 +48,7 @@ export function StatementWithholdingList({
   const visible = limit === undefined ? rows : rows.slice(0, limit);
   const documents = new Map(statement.documents.map((document) => [document.id, document]));
   const list = (
-    <ul aria-label="Retenciones" className="divide-y divide-gray-100 dark:divide-dark-border">
+    <ul aria-label="Retenciones" className="divide-y divide-line-subtle">
       {visible.map((line) => {
         const document = documents.get(line.documentId);
         const voided = line.voidedAt != null;
@@ -61,14 +60,14 @@ export function StatementWithholdingList({
             className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
           >
             <div className="min-w-0 space-y-0.5">
-              <p className="text-sm font-semibold text-gray-900 dark:text-white">
+              <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                 {WITHHOLDING_TAX_CODES[line.taxCode]}
               </p>
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Pago del {formatBillingDate(line.paidAt)}
                 {document ? ` · ${documentReference(document)}` : ''}
               </p>
-              <p className="text-xs text-gray-600 dark:text-gray-400">
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Base {formatBillingMoney(line.base)} × {formatWithholdingRate(line.rate)}
                 {line.certificateNumber
                   ? ` · Certificado ${line.certificateNumber}`
@@ -103,12 +102,8 @@ export function StatementWithholdingList({
   }
 
   return (
-    <PortalPanel
-      title={WITHHOLDING_PANEL_TITLE}
-      description={WITHHOLDING_PANEL_DESCRIPTION}
-      labelled
-    >
+    <Panel title={WITHHOLDING_PANEL_TITLE} description={WITHHOLDING_PANEL_DESCRIPTION}>
       {list}
-    </PortalPanel>
+    </Panel>
   );
 }

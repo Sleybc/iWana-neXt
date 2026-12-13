@@ -7,6 +7,8 @@ import type {
   BillingWithholdingOptionsResponse,
 } from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
+import { chooseSelectOption } from '@/test-utils/select-option';
 import { BillingPaymentDialog } from './BillingPaymentDialog';
 import { formatBillingMoneyExact } from './billing-copy';
 
@@ -141,14 +143,16 @@ describe('BillingPaymentDialog — retenciones (spec MOD14 2026-11-13 R6, R7)', 
     expect(screen.getByText(/El cliente es agente de retención según su RUT/u)).toBeInTheDocument();
 
     const first = await addLine(1);
-    expect(within(first).getByLabelText('Tipo de retención')).toHaveValue('RETE_FUENTE_SERVICIOS');
+    expect(within(first).getByRole('combobox', { name: 'Tipo de retención' })).toHaveTextContent(
+      'Retención en la fuente por servicios',
+    );
     expect(within(first).getByLabelText('Base (COP)')).toHaveValue('1000000.00');
     expect(within(first).getByLabelText('Tarifa (%)')).toHaveValue('4');
     expect(within(first).getByLabelText('Valor retenido (COP)')).toHaveValue('40000');
     await userEvent.type(within(first).getByLabelText('Número de certificado'), 'RF-2026-17');
 
     const second = await addLine(2);
-    await userEvent.selectOptions(within(second).getByLabelText('Tipo de retención'), 'RETE_ICA');
+    await chooseSelectOption('Tipo de retención', 'Retención de ICA', within(second));
     expect(within(second).getByLabelText('Tarifa (%)')).toHaveValue('0.966');
     expect(within(second).getByLabelText('Valor retenido (COP)')).toHaveValue('9660');
     await userEvent.type(within(second).getByLabelText('Número de certificado'), 'ICA-2026-04');
@@ -164,7 +168,7 @@ describe('BillingPaymentDialog — retenciones (spec MOD14 2026-11-13 R6, R7)', 
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Monto aplicado a DC-000201')).toHaveValue('1000000.00');
 
-    await userEvent.selectOptions(screen.getByLabelText('Método de pago'), 'TRANSFERENCIA');
+    await chooseSelectOption('Método de pago', 'Transferencia bancaria');
     await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }));
 
     expect(mockRegisterPayment).toHaveBeenCalledTimes(1);
@@ -201,7 +205,7 @@ describe('BillingPaymentDialog — retenciones (spec MOD14 2026-11-13 R6, R7)', 
     await userEvent.clear(amount);
     await userEvent.type(amount, '40101');
     await userEvent.type(screen.getByLabelText('Monto del pago (COP)'), '959899');
-    await userEvent.selectOptions(screen.getByLabelText('Método de pago'), 'EFECTIVO');
+    await chooseSelectOption('Método de pago', 'Efectivo');
     await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }));
 
     expect(mockRegisterPayment).not.toHaveBeenCalled();
@@ -236,19 +240,19 @@ describe('BillingPaymentDialog — retenciones (spec MOD14 2026-11-13 R6, R7)', 
     renderDialog();
     const line = await addLine(1);
     await userEvent.type(within(line).getByLabelText('Número de certificado'), 'RF-1');
-    await userEvent.selectOptions(within(line).getByLabelText('Factura (opcional)'), DOCUMENT_ID);
+    await chooseSelectOption('Factura (opcional)', /DC-000201/u, within(line));
     await userEvent.type(screen.getByLabelText('Monto del pago (COP)'), '100');
     await userEvent.click(screen.getByLabelText(/Distribuir automáticamente/u));
     const applied = screen.getByLabelText('Monto aplicado a DC-000201');
     await userEvent.clear(applied);
     await userEvent.type(applied, '10');
-    await userEvent.selectOptions(screen.getByLabelText('Método de pago'), 'EFECTIVO');
+    await chooseSelectOption('Método de pago', 'Efectivo');
     await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }));
 
     expect(mockRegisterPayment).not.toHaveBeenCalled();
-    expect(within(line).getByLabelText('Factura (opcional)')).toHaveAccessibleDescription(
-      'La retención supera lo que este pago aplica a esa factura.',
-    );
+    expect(
+      within(line).getByRole('combobox', { name: 'Factura (opcional)' }),
+    ).toHaveAccessibleDescription('La retención supera lo que este pago aplica a esa factura.');
   });
 
   it('traduce el 422 de retención no permitida', async () => {
@@ -260,7 +264,7 @@ describe('BillingPaymentDialog — retenciones (spec MOD14 2026-11-13 R6, R7)', 
     const line = await addLine(1);
     await userEvent.type(within(line).getByLabelText('Número de certificado'), 'RF-1');
     await userEvent.click(screen.getByRole('button', { name: 'Pagar el saldo completo' }));
-    await userEvent.selectOptions(screen.getByLabelText('Método de pago'), 'EFECTIVO');
+    await chooseSelectOption('Método de pago', 'Efectivo');
     await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }));
     expect(
       await screen.findByText(/Este cliente no puede practicar retenciones/u),
@@ -276,7 +280,7 @@ describe('BillingPaymentDialog — retenciones (spec MOD14 2026-11-13 R6, R7)', 
     const line = await addLine(1);
     await userEvent.type(within(line).getByLabelText('Número de certificado'), 'RF-1');
     await userEvent.click(screen.getByRole('button', { name: 'Pagar el saldo completo' }));
-    await userEvent.selectOptions(screen.getByLabelText('Método de pago'), 'EFECTIVO');
+    await chooseSelectOption('Método de pago', 'Efectivo');
     await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }));
     expect(
       await screen.findByText(
@@ -338,7 +342,7 @@ describe('BillingPaymentDialog — reglas por documento y tipo, y tarifa sugerid
 
   async function submitWithFullBalance() {
     await userEvent.click(screen.getByRole('button', { name: 'Pagar el saldo completo' }));
-    await userEvent.selectOptions(screen.getByLabelText('Método de pago'), 'EFECTIVO');
+    await chooseSelectOption('Método de pago', 'Efectivo');
     await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }));
   }
 
@@ -377,9 +381,9 @@ describe('BillingPaymentDialog — reglas por documento y tipo, y tarifa sugerid
     await submitWithFullBalance();
 
     expect(mockRegisterPayment).not.toHaveBeenCalled();
-    expect(within(second).getByLabelText('Factura (opcional)')).toHaveAccessibleDescription(
-      /^Esa factura ya tiene una retención de este tipo/u,
-    );
+    expect(
+      within(second).getByRole('combobox', { name: 'Factura (opcional)' }),
+    ).toHaveAccessibleDescription(/^Esa factura ya tiene una retención de este tipo/u);
   });
 
   it('cuenta la retención vigente de un pago anterior sobre el mismo documento', async () => {
@@ -412,9 +416,9 @@ describe('BillingPaymentDialog — reglas por documento y tipo, y tarifa sugerid
     await submitWithFullBalance();
 
     expect(mockRegisterPayment).not.toHaveBeenCalled();
-    expect(within(line).getByLabelText('Factura (opcional)')).toHaveAccessibleDescription(
-      /^Esa factura ya tiene una retención de este tipo/u,
-    );
+    expect(
+      within(line).getByRole('combobox', { name: 'Factura (opcional)' }),
+    ).toHaveAccessibleDescription(/^Esa factura ya tiene una retención de este tipo/u);
   });
 
   it('avisa, sin bloquear, si la tarifa supera la sugerida por Tributación', async () => {
@@ -453,5 +457,24 @@ describe('BillingPaymentDialog — reglas por documento y tipo, y tarifa sugerid
     await submitWithFullBalance();
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.queryByText('detalle técnico')).not.toBeInTheDocument();
+  });
+});
+
+describe('BillingPaymentDialog — retenciones y guarda del velo (§3.16, req. 5)', () => {
+  // «Quitar retención» no puede aislarse: solo existe tras «Agregar retención», que ya marca la capa.
+  it('«Agregar retención» crea una línea sin despachar input: marca la capa y el velo no cierra', async () => {
+    mockWithholdingOptions.mockResolvedValue(ELIGIBLE);
+    const onClose = jest.fn();
+    render(
+      <BillingPaymentDialog
+        statement={STATEMENT}
+        subscriberId={SUBSCRIBER_ID}
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />,
+    );
+    await addLine(1);
+    pressVeil();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

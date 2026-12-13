@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { axe } from 'jest-axe';
 import type { BillingDocumentResponse } from '@iwana/shared';
+import { chooseSelectOption } from '@/test-utils/select-option';
 import { BillingConfirmation } from './BillingConfirmation';
 import { BillingDocumentTable } from './BillingDocumentTable';
 import { BillingPaymentTable } from './BillingPaymentsClient';
@@ -75,17 +76,16 @@ describe('BillingConfirmation — motivo de anulación (CA-UX-FAC-08)', () => {
         onConfirm={onConfirm}
       />,
     );
-    const select = screen.getByLabelText('Motivo de anulación');
-    expect(select).toHaveDisplayValue('Selecciona un motivo');
-    fireEvent.change(select, { target: { value: 'SUPLANTACION' } });
+    const select = screen.getByRole('combobox', { name: 'Motivo de anulación' });
+    expect(select).toHaveTextContent('Selecciona un motivo');
+    await chooseSelectOption(
+      'Motivo de anulación',
+      'Suplantación de identidad (falsedad personal - Ley 2573)',
+    );
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Confirmar anulación' })).toBeEnabled(),
     );
-    expect(
-      screen.getByRole('option', {
-        name: 'Suplantación de identidad (falsedad personal - Ley 2573)',
-      }),
-    ).toBeInTheDocument();
+    expect(select).toHaveTextContent('Suplantación de identidad (falsedad personal - Ley 2573)');
   });
 
   it('bloquea la confirmación sin motivo elegido', () => {

@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { CompatibilityRulesManager } from './CompatibilityRulesManager';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 
@@ -46,6 +48,10 @@ function buildMeta(total: number, nextCursor: string | null) {
   };
 }
 
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const ruleTable = async () =>
+  within(await screen.findByRole('table', { name: 'Reglas de reemplazo' }));
+
 describe('CompatibilityRulesManager', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -61,8 +67,8 @@ describe('CompatibilityRulesManager', () => {
     render(<CompatibilityRulesManager canEdit={false} />);
 
     expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
-    expect(await screen.findByText('Equipo anterior')).toBeInTheDocument();
-    expect(screen.getByText('Equipo sucesor')).toBeInTheDocument();
+    expect(await (await ruleTable()).findByText('Equipo anterior')).toBeInTheDocument();
+    expect((await ruleTable()).getByText('Equipo sucesor')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cargar más' })).toBeEnabled();
     expect(getCompatibilityRulesMock).toHaveBeenCalledWith({ limit: 20 });
   });
@@ -79,8 +85,37 @@ describe('CompatibilityRulesManager', () => {
     render(<CompatibilityRulesManager canEdit={false} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Cargar más' }));
 
-    await waitFor(() => expect(screen.getAllByText('Equipo anterior')).toHaveLength(2));
+    await waitFor(async () =>
+      expect((await ruleTable()).getAllByText('Equipo anterior')).toHaveLength(2),
+    );
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     expect(getCompatibilityRulesMock).toHaveBeenLastCalledWith({ limit: 20, cursor: 'cursor-2' });
+  });
+
+  describe('guarda del velo (§3.16, req. 5)', () => {
+    async function openCreatePeek() {
+      const user = userEvent.setup();
+      render(<CompatibilityRulesManager canEdit />);
+      await user.click(await screen.findByRole('button', { name: 'Nueva regla de reemplazo' }));
+      await screen.findByRole('dialog', { name: 'Nueva regla de reemplazo' });
+      return user;
+    }
+
+    it('sin cambios el velo cierra el panel', async () => {
+      await openCreatePeek();
+      pressVeil();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Nueva regla de reemplazo' }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
+    it('con un campo tocado el velo no cierra el panel', async () => {
+      const user = await openCreatePeek();
+      await user.type(screen.getByLabelText(/Nota para el agente/), 'Migrado a la oferta nueva');
+      pressVeil();
+      expect(screen.getByRole('dialog', { name: 'Nueva regla de reemplazo' })).toBeInTheDocument();
+    });
   });
 });

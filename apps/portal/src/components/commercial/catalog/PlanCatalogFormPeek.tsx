@@ -8,8 +8,22 @@ import type {
   UseFormSetValue,
 } from 'react-hook-form';
 import { Controller } from 'react-hook-form';
+import type { RefObject } from 'react';
 import { CheckCircle2, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Button, Input, RadioCardGroup, Select, cn } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Checkbox,
+  Input,
+  OperationalSidePeek,
+  RadioCardGroup,
+  Select,
+  cn,
+  interactiveFocusClassName,
+  useMarkTouched,
+} from '@iwana/ui';
 import { CatalogVatTreatmentField } from './CatalogVatTreatmentField';
 import type { PlanCatalogItem } from '@/lib/api-client';
 import {
@@ -22,12 +36,6 @@ import {
   VAT_CONCEPT_OPTIONS,
   vatConceptNotice,
 } from '@/components/commercial/catalog/catalog-tax-options';
-import {
-  PortalAlert,
-  PortalSidePeek,
-  interactiveFocusClassName,
-} from '@/components/shared/portal-ui';
-
 import { PortalBlockedActionHint } from '@/components/shared/PortalBlockedActionHint';
 
 const SPEED_MODE_OPTIONS = [
@@ -61,6 +69,8 @@ function SpeedModeRadioGroup({
 export interface PlanCatalogFormPeekProps {
   open: boolean;
   onClose: () => void;
+  /** Destino del foco al cerrar cuando el panel se abrió sin un control de origen (enlace profundo). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   /** Estructura del plan (`commercial.catalog.manage`). */
   canEdit: boolean;
   /** Precio y valor de instalación (`commercial.pricing.manage`); por defecto sigue a `canEdit`. */
@@ -94,9 +104,38 @@ export interface PlanCatalogFormPeekProps {
   onRequestDelete: () => void;
 }
 
+/** Dentro del peek: elegir una tecnología cambia el valor del formulario sin despachar `input`, así que marca la capa (§3.16, req. 5). */
+function UseTechnologyButton({
+  technology,
+  disabled,
+  onUse,
+}: {
+  technology: string;
+  disabled: boolean;
+  onUse: () => void;
+}) {
+  const markTouched = useMarkTouched();
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={disabled}
+      onClick={() => {
+        markTouched();
+        onUse();
+      }}
+      aria-label={`Usar tecnología ${technology}`}
+    >
+      {technology}
+    </Button>
+  );
+}
+
 export function PlanCatalogFormPeek({
   open,
   onClose,
+  returnFocusFallbackRef,
   canEdit,
   canEditPrice = canEdit,
   editingPlan,
@@ -128,9 +167,13 @@ export function PlanCatalogFormPeek({
   onRequestDelete,
 }: PlanCatalogFormPeekProps) {
   return (
-    <PortalSidePeek
+    <OperationalSidePeek
       open={open}
-      onClose={onClose}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      busy={isSubmitting}
+      {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
       eyebrow="Catálogo comercial"
       title={editingPlan ? `Editar plan: ${editingPlan.name}` : 'Nuevo plan'}
       description={
@@ -143,7 +186,7 @@ export function PlanCatalogFormPeek({
           <Button
             type="button"
             variant="ghost"
-            disabled={isSubmitting || deletingPlanId === editingPlanId}
+            disabled={isSubmitting || (deletingPlanId !== null && deletingPlanId === editingPlanId)}
             onClick={onClose}
           >
             Cancelar
@@ -166,11 +209,12 @@ export function PlanCatalogFormPeek({
         noValidate
       >
         {serverMessage ? (
-          <PortalAlert
-            variant="error"
-            title={editingPlan ? 'No fue posible guardar el plan' : 'No fue posible crear el plan'}
-            description={serverMessage}
-          />
+          <Alert variant="error">
+            <AlertTitle>
+              {editingPlan ? 'No fue posible guardar el plan' : 'No fue posible crear el plan'}
+            </AlertTitle>
+            <AlertDescription>{serverMessage}</AlertDescription>
+          </Alert>
         ) : null}
 
         <section className="space-y-4" aria-labelledby="plan-section-identity">
@@ -193,7 +237,6 @@ export function PlanCatalogFormPeek({
                 <Select
                   id="plan-technology"
                   label="Tecnología"
-                  className="h-11"
                   disabled={!canEdit || isSubmitting}
                   name={field.name}
                   value={field.value}
@@ -212,7 +255,7 @@ export function PlanCatalogFormPeek({
             />
           </div>
 
-          <details className="group rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+          <details className="group rounded-2xl border border-line p-4">
             <summary
               className={cn(
                 'flex cursor-pointer list-none items-center justify-between gap-3',
@@ -221,12 +264,12 @@ export function PlanCatalogFormPeek({
             >
               <div>
                 <p className="portal-eyebrow-muted">Gestionar tecnologías</p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {effectiveTechnologyOptions.length} en la lista · opcional
                 </p>
               </div>
               <ChevronDown
-                className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180"
+                className="h-4 w-4 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400 transition-transform group-open:rotate-180"
                 aria-hidden="true"
               />
             </summary>
@@ -234,7 +277,7 @@ export function PlanCatalogFormPeek({
             <div className="mt-3 space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 {effectiveTechnologyOptions.length === 0 && (
-                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                  <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     No hay tecnologías registradas.
                   </span>
                 )}
@@ -249,88 +292,71 @@ export function PlanCatalogFormPeek({
                   return (
                     <div
                       key={technology}
-                      className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-1 text-xs dark:border-dark-border dark:bg-dark-surface-3"
+                      className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-2 py-1 text-xs dark:bg-dark-surface-3"
                     >
                       {isEditing ? (
                         <>
-                          <input
+                          <Input
+                            size="sm"
                             aria-label={`Editar tecnología ${technology}`}
                             value={editingTechnologyDraft}
                             onChange={(event) => setEditingTechnologyDraft(event.target.value)}
                             disabled={!canEdit || isSubmitting}
-                            className={cn(
-                              'portal-input-surface h-7 w-28 px-2 text-xs text-gray-700 dark:text-gray-200',
-                              interactiveFocusClassName,
-                            )}
+                            containerClassName="w-28"
                           />
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="icon-sm"
                             aria-label={`Guardar tecnología ${technology}`}
                             disabled={!canEdit || isSubmitting}
                             onClick={onSaveEditedTechnology}
-                            className={cn(
-                              'rounded-md p-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-900/30',
-                              interactiveFocusClassName,
-                            )}
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
+                            <CheckCircle2 aria-hidden="true" />
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             aria-label={`Cancelar edición de tecnología ${technology}`}
                             disabled={!canEdit || isSubmitting}
                             onClick={() => {
                               setEditingTechnologyOriginal(null);
                               setEditingTechnologyDraft('');
                             }}
-                            className={cn(
-                              'rounded-md px-1 text-xs text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-surface-2',
-                              interactiveFocusClassName,
-                            )}
                           >
                             Cancelar
-                          </button>
+                          </Button>
                         </>
                       ) : (
                         <>
-                          <button
-                            type="button"
+                          <UseTechnologyButton
+                            technology={technology}
                             disabled={!canEdit || isSubmitting}
-                            onClick={() =>
+                            onUse={() =>
                               setValue('technology', technology, { shouldValidate: true })
                             }
-                            className={cn(
-                              'font-medium text-gray-700 hover:text-iwana-primary disabled:opacity-50 dark:text-gray-200',
-                              interactiveFocusClassName,
-                            )}
-                            aria-label={`Usar tecnología ${technology}`}
-                          >
-                            {technology}
-                          </button>
-                          <button
+                          />
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="icon-sm"
                             aria-label={`Editar tecnología ${technology}`}
                             disabled={!canEdit || isSubmitting}
                             onClick={() => onStartEditTechnology(technology)}
-                            className={cn(
-                              'rounded-md p-1 text-gray-500 hover:bg-gray-100 hover:text-iwana-primary disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-surface-2',
-                              interactiveFocusClassName,
-                            )}
                           >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="icon-sm"
                             aria-label={`Eliminar tecnología ${technology}`}
                             disabled={!canEdit || isSubmitting || isUsedByActivePlan}
                             onClick={() => onDeleteTechnology(technology)}
-                            className={cn(
-                              'rounded-md p-1 text-gray-500 hover:bg-gray-100 hover:text-red-600 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-surface-2',
-                              interactiveFocusClassName,
-                            )}
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                            <Trash2 aria-hidden="true" />
+                          </Button>
                           {isUsedByActivePlan && (
                             <PortalBlockedActionHint
                               label={`Por qué no se puede eliminar la tecnología ${technology}`}
@@ -386,7 +412,6 @@ export function PlanCatalogFormPeek({
                       helperText="Selecciona qué estás cobrando; esta opción define cómo se calcula el IVA."
                       required={!editingPlan}
                       disabled={!canEdit || isSubmitting}
-                      className="h-11"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
@@ -401,9 +426,13 @@ export function PlanCatalogFormPeek({
                         </option>
                       ))}
                     </Select>
-                    {notice ? <PortalAlert variant="warning" title={notice} live="off" /> : null}
+                    {notice ? (
+                      <Alert variant="warning" live="off">
+                        <AlertTitle>{notice}</AlertTitle>
+                      </Alert>
+                    ) : null}
                     {editingPlan && !field.value ? (
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         Este plan no tiene un concepto registrado. Puedes asignarlo aquí; los demás
                         cambios se conservan sin inventar uno.
                       </p>
@@ -420,7 +449,6 @@ export function PlanCatalogFormPeek({
                 <Select
                   label="Tipo de red"
                   disabled={!canEdit || isSubmitting}
-                  className="h-11"
                   name={field.name}
                   value={field.value}
                   onChange={(event) => field.onChange(event.target.value)}
@@ -492,24 +520,17 @@ export function PlanCatalogFormPeek({
         </section>
 
         <section
-          className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border"
+          className="space-y-3 rounded-2xl border border-line p-4"
           aria-labelledby="plan-section-installation"
         >
           <p id="plan-section-installation" className="portal-eyebrow-muted">
             Instalación
           </p>
-          <label className="inline-flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
-            <input
-              type="checkbox"
-              disabled={!canEdit || isSubmitting}
-              className={cn(
-                'h-4 w-4 rounded border-gray-300 accent-iwana-primary',
-                interactiveFocusClassName,
-              )}
-              {...register('installationEnabled')}
-            />
-            Cobrar instalación
-          </label>
+          <Checkbox
+            label="Cobrar instalación"
+            disabled={!canEdit || isSubmitting}
+            {...register('installationEnabled')}
+          />
 
           {installationEnabled && (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -520,7 +541,6 @@ export function PlanCatalogFormPeek({
                   <Select
                     id="installation-rule"
                     label="Regla de instalación"
-                    className="h-11"
                     disabled={!canEdit || isSubmitting}
                     name={field.name}
                     value={field.value}
@@ -571,13 +591,13 @@ export function PlanCatalogFormPeek({
 
         {editingPlan ? (
           <section
-            className="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-border"
+            className="space-y-3 border-t border-line pt-4"
             aria-labelledby="plan-section-danger"
           >
             <p id="plan-section-danger" className="portal-eyebrow-muted">
               Eliminar plan
             </p>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
+            <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
               Eliminar el plan &quot;{editingPlan.name}&quot; es irreversible. Los clientes
               asociados no se eliminan pero perderán la referencia a este plan.
             </p>
@@ -593,6 +613,6 @@ export function PlanCatalogFormPeek({
           </section>
         ) : null}
       </form>
-    </PortalSidePeek>
+    </OperationalSidePeek>
   );
 }

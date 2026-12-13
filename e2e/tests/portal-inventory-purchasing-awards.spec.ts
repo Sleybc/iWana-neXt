@@ -1066,9 +1066,9 @@ test.describe('Portal Inventario / Compras — Adjudicación en matriz (Fase 30)
       name: 'Órdenes de compra desde adjudicación',
     });
     await expect(orderDrawer).toBeVisible();
-    // El drawer batch escribe «ordenes» sin tilde (PurchaseOrderDrawer); la barra §4.4 sí la lleva.
+    // Ortografía, P3-11 B7 ola 5: el drawer batch ahora escribe «órdenes» con tilde, como la barra §4.4.
     await expect(
-      orderDrawer.getByText(/Se generarán 2 ordenes \(una por proveedor adjudicado\)/),
+      orderDrawer.getByText(/Se generarán 2 órdenes \(una por proveedor adjudicado\)/),
     ).toBeVisible();
     await expect(orderDrawer.getByText('Proveedor 1')).toBeVisible();
     await expect(orderDrawer.getByText('Proveedor 2')).toBeVisible();
@@ -1172,7 +1172,8 @@ test.describe('Portal Inventario / Compras — Adjudicación en matriz (Fase 30)
     await workbench.getByRole('button', { name: 'Revocar adjudicación de Producto 1' }).click();
     const revokeDialog = page.getByRole('dialog', { name: 'Revocar adjudicación' });
     await expect(revokeDialog).toBeVisible();
-    await revokeDialog.getByRole('button', { name: 'Revocar adjudicación' }).click();
+    // La × del diálogo del DS se llama «Cerrar {título}» (§3.16): sin `exact` coincide con la acción del pie.
+    await revokeDialog.getByRole('button', { name: 'Revocar adjudicación', exact: true }).click();
     await expect(
       workbench.getByRole('radio', { name: 'Adjudicar Producto 1 a Proveedor 1' }),
     ).toBeVisible();

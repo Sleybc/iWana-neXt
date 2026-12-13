@@ -2,15 +2,31 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
+  Card,
+  CardContent,
+  DescriptionItem,
+  DescriptionList,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
   Input,
   Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@iwana/ui';
 import { StockIssueStatus } from '@iwana/shared';
 import type {
@@ -21,14 +37,6 @@ import type {
   StockLocationRecord,
 } from '@/lib/api-client';
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalSectionHeader,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   formatInventoryDateTime,
   formatInventoryQuantity,
@@ -210,7 +218,7 @@ export function StockIssueDetailDrawer({
 
   function renderActions(showDispatchPrimary: boolean) {
     return (
-      <div className="flex flex-wrap justify-end gap-2">
+      <>
         {canCancel ? (
           <Button
             type="button"
@@ -245,7 +253,7 @@ export function StockIssueDetailDrawer({
             Confirmar despacho
           </Button>
         ) : null}
-      </div>
+      </>
     );
   }
 
@@ -260,7 +268,7 @@ export function StockIssueDetailDrawer({
         }
       }}
     >
-      <DialogContent initialFocusRef={detailTitleRef} className="sm:max-w-3xl">
+      <DialogContent initialFocusRef={detailTitleRef} size="lg" busy={isBusy}>
         <DialogHeader>
           <p className="portal-eyebrow">Salidas</p>
           <DialogTitle ref={detailTitleRef} tabIndex={-1} className="mt-1">
@@ -273,112 +281,96 @@ export function StockIssueDetailDrawer({
           </DialogDescription>
         </DialogHeader>
 
-        {error ? (
-          <PortalAlert
-            variant="error"
-            title="No fue posible completar la acción"
-            description={error}
-          />
-        ) : null}
+        <DialogBody className="space-y-5">
+          {error ? (
+            <Alert variant="error">
+              <AlertTitle>No fue posible completar la acción</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
 
-        {dispatchSuccess ? (
-          <PortalAlert
-            variant="success"
-            title="Despacho confirmado"
-            description="El movimiento quedó registrado. Puedes cerrar este panel o revisar el historial."
-          />
-        ) : null}
+          {dispatchSuccess ? (
+            <Alert variant="success">
+              <AlertTitle>Despacho confirmado</AlertTitle>
+              <AlertDescription>
+                El movimiento quedó registrado. Puedes cerrar este panel o revisar el historial.
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
-        {issue && header ? (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={getStockIssueTypeBadgeVariant(issue.type)}>
-                {getStockIssueTypeLabel(issue.type)}
-              </Badge>
-              <Badge variant={getStockIssueStatusBadgeVariant(issue.status)}>
-                {getStockIssueStatusLabel(issue.status)}
-              </Badge>
-              <span className="font-mono text-xs text-gray-500 dark:text-gray-400">
-                {issue.id.slice(0, 8).toUpperCase()}
-              </span>
-            </div>
+          {issue && header ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={getStockIssueTypeBadgeVariant(issue.type)}>
+                  {getStockIssueTypeLabel(issue.type)}
+                </Badge>
+                <Badge variant={getStockIssueStatusBadgeVariant(issue.status)}>
+                  {getStockIssueStatusLabel(issue.status)}
+                </Badge>
+                <span className="font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {issue.id.slice(0, 8).toUpperCase()}
+                </span>
+              </div>
 
-            <div className="grid gap-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3 sm:grid-cols-2">
-              <dl className="text-sm">
-                <dt className="portal-eyebrow-muted">Origen</dt>
-                <dd className="mt-1 flex min-w-0 items-center gap-1 font-medium text-gray-900 dark:text-white">
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{header.sourceLabel}</span>
-                  <PortalInfoHint label="Consultar origen de la salida">
-                    <p className="font-semibold">Origen</p>
-                    <p>{header.sourceLabel}</p>
-                    {header.sourceReference && <p>Código {header.sourceReference}</p>}
-                  </PortalInfoHint>
-                </dd>
-              </dl>
-              <dl className="text-sm">
-                <dt className="portal-eyebrow-muted">Destino</dt>
-                <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                  {header.destinationLabel}
-                </dd>
-              </dl>
-              <dl className="text-sm">
-                <dt className="portal-eyebrow-muted">Creada</dt>
-                <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                  {formatInventoryDateTime(issue.createdAt)}
-                </dd>
-              </dl>
-              <dl className="text-sm">
-                <dt className="portal-eyebrow-muted">Movimiento</dt>
-                <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                  {header.movementLabel}
-                </dd>
-              </dl>
-              {header.handoffLabel ? (
-                <dl className="text-sm sm:col-span-2">
-                  <dt className="portal-eyebrow-muted">Método de entrega</dt>
-                  <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                    {header.handoffLabel}
-                  </dd>
-                </dl>
-              ) : null}
-            </div>
+              <Card variant="soft" density="compact" className="@container">
+                <CardContent>
+                  <DescriptionList>
+                    <DescriptionItem label="Origen">
+                      <span className="inline-flex min-w-0 items-center gap-1">
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {header.sourceLabel}
+                        </span>
+                        <PortalInfoHint label="Consultar origen de la salida">
+                          <p className="font-semibold">Origen</p>
+                          <p>{header.sourceLabel}</p>
+                          {header.sourceReference && <p>Código {header.sourceReference}</p>}
+                        </PortalInfoHint>
+                      </span>
+                    </DescriptionItem>
+                    <DescriptionItem label="Destino">{header.destinationLabel}</DescriptionItem>
+                    <DescriptionItem label="Creada">
+                      {formatInventoryDateTime(issue.createdAt)}
+                    </DescriptionItem>
+                    <DescriptionItem label="Movimiento">{header.movementLabel}</DescriptionItem>
+                    {header.handoffLabel ? (
+                      <DescriptionItem label="Método de entrega" wide>
+                        {header.handoffLabel}
+                      </DescriptionItem>
+                    ) : null}
+                  </DescriptionList>
+                </CardContent>
+              </Card>
 
-            <div>
-              <PortalSectionHeader
-                title="Líneas de salida"
-                description="Cantidades solicitadas y despachadas por producto."
-              />
-              {issue.lines.length === 0 ? (
-                <div className="mt-3">
-                  <PortalEmptyState
-                    title="Sin líneas en esta salida"
-                    description="Edita la salida para agregar productos antes de despachar."
-                  />
+              <section aria-labelledby="stock-issue-lines-heading" className="space-y-3">
+                <div>
+                  <h3
+                    id="stock-issue-lines-heading"
+                    className="text-base font-semibold text-iwana-primary dark:text-white/90"
+                  >
+                    Líneas de salida
+                  </h3>
+                  <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Cantidades solicitadas y despachadas por producto.
+                  </p>
                 </div>
-              ) : (
-                <div className="mt-3 iwana-scroll-inset overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-dark-border dark:bg-dark-surface-2">
-                  <table className="w-full min-w-[480px] text-sm">
-                    <caption className="sr-only">Líneas de la salida</caption>
-                    <thead>
-                      <tr className="border-b border-gray-100 bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-3">
-                        <th scope="col" className={portalDataTableHeadClassName}>
-                          Producto
-                        </th>
-                        <th scope="col" className={portalDataTableHeadClassName}>
-                          Condición
-                        </th>
-                        <th scope="col" className={portalDataTableHeadClassName}>
-                          Lote / serial
-                        </th>
-                        <th scope="col" className={portalDataTableHeadClassName}>
-                          Solicitado
-                        </th>
-                        <th scope="col" className={portalDataTableHeadClassName}>
-                          Despachado
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                {issue.lines.length === 0 ? (
+                  <EmptyState
+                    variant="block"
+                    title="Sin líneas en esta salida"
+                    message="Edita la salida para agregar productos antes de despachar."
+                  />
+                ) : (
+                  <Table caption="Líneas de la salida" density="compact">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Producto</TableHead>
+                        <TableHead>Condición</TableHead>
+                        <TableHead>Lote / serial</TableHead>
+                        <TableHead align="right">Solicitado</TableHead>
+                        <TableHead align="right">Despachado</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {issue.lines.map((line) => {
                         const item = itemsById.get(line.itemId);
                         const resolvedName = line.itemName?.trim() || item?.name?.trim() || '';
@@ -390,18 +382,15 @@ export function StockIssueDetailDrawer({
                           .filter((part) => part.length > 0)
                           .join(' · ');
                         return (
-                          <tr
-                            key={line.id}
-                            className={`border-b border-gray-100 dark:border-dark-border ${portalTableRowHoverClassName}`}
-                          >
-                            <td className={portalDataTableCellClassName}>
+                          <TableRow key={line.id}>
+                            <TableCell>
                               <div className="flex min-w-0 items-center gap-1">
                                 <div className="min-w-0 max-w-48">
-                                  <span className="block truncate font-medium text-gray-900 dark:text-white">
+                                  <span className="block truncate font-medium">
                                     {resolvedName || 'Producto no disponible'}
                                   </span>
                                   {resolvedBrandModel && (
-                                    <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
+                                    <span className="block truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                                       {resolvedBrandModel}
                                     </span>
                                   )}
@@ -421,62 +410,74 @@ export function StockIssueDetailDrawer({
                                   </PortalInfoHint>
                                 )}
                               </div>
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              {getStockBalanceConditionLabel(line.condition)}
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              {formatLineTrackingLabel(line)}
-                            </td>
-                            <td className={portalDataTableCellClassName}>
+                            </TableCell>
+                            <TableCell>{getStockBalanceConditionLabel(line.condition)}</TableCell>
+                            <TableCell>{formatLineTrackingLabel(line)}</TableCell>
+                            <TableCell numeric>
                               {formatInventoryQuantity(line.requestedQty)}
-                            </td>
-                            <td className={portalDataTableCellClassName}>
+                            </TableCell>
+                            <TableCell numeric>
                               {line.dispatchedQty
                                 ? formatInventoryQuantity(line.dispatchedQty)
                                 : '—'}
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         );
                       })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            {canDispatch && !dispatchSuccess ? (
-              <section className="space-y-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
-                <PortalSectionHeader
-                  title="Confirmar despacho"
-                  description="Indica cómo se entregó el material y registra la salida."
-                />
-                <div className="grid gap-4 md:grid-cols-2">
-                  <Select
-                    id="issue-handoff-method"
-                    label="Método de entrega"
-                    value={handoffMethod}
-                    onChange={(event) => setHandoffMethod(event.target.value)}
-                    options={HANDOFF_METHOD_SELECT_OPTIONS}
-                  />
-                  <Input
-                    label="Notas (opcional)"
-                    value={handoffNotes}
-                    onChange={(event) => setHandoffNotes(event.target.value)}
-                  />
-                </div>
-                {renderActions(true)}
+                    </TableBody>
+                  </Table>
+                )}
               </section>
-            ) : (
-              renderActions(false)
-            )}
-          </div>
-        ) : (
-          <PortalEmptyState
-            title="No hay salida seleccionada"
-            description="Abre una salida desde el listado para ver su detalle."
-          />
-        )}
+
+              {canDispatch && !dispatchSuccess ? (
+                <Card
+                  variant="soft"
+                  density="compact"
+                  role="group"
+                  aria-labelledby="stock-issue-dispatch-heading"
+                >
+                  <CardContent className="space-y-4">
+                    <div>
+                      <h3
+                        id="stock-issue-dispatch-heading"
+                        className="text-base font-semibold text-iwana-primary dark:text-white/90"
+                      >
+                        Confirmar despacho
+                      </h3>
+                      <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        Indica cómo se entregó el material y registra la salida.
+                      </p>
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <Select
+                        id="issue-handoff-method"
+                        label="Método de entrega"
+                        value={handoffMethod}
+                        onChange={(event) => setHandoffMethod(event.target.value)}
+                        options={HANDOFF_METHOD_SELECT_OPTIONS}
+                      />
+                      <Input
+                        label="Notas (opcional)"
+                        value={handoffNotes}
+                        onChange={(event) => setHandoffNotes(event.target.value)}
+                      />
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
+            </>
+          ) : (
+            <EmptyState
+              variant="block"
+              title="No hay salida seleccionada"
+              message="Abre una salida desde el listado para ver su detalle."
+            />
+          )}
+        </DialogBody>
+
+        {issue && header ? (
+          <DialogFooter>{renderActions(Boolean(canDispatch && !dispatchSuccess))}</DialogFooter>
+        ) : null}
       </DialogContent>
       {confirmation}
     </Dialog>

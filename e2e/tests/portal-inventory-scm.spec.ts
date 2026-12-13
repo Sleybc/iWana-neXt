@@ -8,10 +8,18 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { measureContrast } from './helpers/contrast';
+import {
+  expectControlHeights,
+  expectDataListSingleCopy,
+  expectTouchTargets,
+  type DataListR3Target,
+} from './helpers/datalist-r3';
 import {
   PORTAL_ACCESS_TOKEN_COOKIE,
   seedPortalSession as seedPortalSessionByCookie,
 } from './helpers/portal-session';
+import { expectShellLayerCycle } from './helpers/shell-inert';
 
 const LOCATION_TYPE_PREFIXES: Record<string, string> = {
   MAIN_WAREHOUSE: 'BOD',
@@ -3733,7 +3741,7 @@ test.describe('Portal Inventario / SCM', () => {
       .fill('Reposición de patch cords para cuadrillas de campo');
     await main.getByRole('button', { name: 'Crear solicitud' }).click();
 
-    await expect(main.getByText('PR-0002')).toBeVisible();
+    await expect(main.getByText('PR-0002').filter({ visible: true })).toBeVisible();
     expect(state.catalogItems.some((item) => item.name === 'Patch cord 24m')).toBe(true);
   });
 
@@ -3754,7 +3762,7 @@ test.describe('Portal Inventario / SCM', () => {
     await categoryDrawer.getByLabel('Prefijo de código').fill('FIB');
     await categoryDrawer.getByRole('button', { name: 'Crear categoría' }).click();
 
-    await expect(main.getByText('Fibra óptica')).toBeVisible();
+    await expect(main.getByText('Fibra óptica').filter({ visible: true })).toBeVisible();
 
     const createdCategory = state.categories.find((category) => category.name === 'Fibra óptica');
     expect(createdCategory).toBeDefined();
@@ -3785,7 +3793,7 @@ test.describe('Portal Inventario / SCM', () => {
       .fill('Material de fibra para ampliación de red troncal en zona norte');
     await main.getByRole('button', { name: 'Crear solicitud' }).click();
 
-    await expect(main.getByText('PR-0002')).toBeVisible();
+    await expect(main.getByText('PR-0002').filter({ visible: true })).toBeVisible();
     expect(state.catalogItems.some((item) => item.name === 'Cable fibra 12 hilos')).toBe(true);
     expect(
       state.catalogItems.find((item) => item.name === 'Cable fibra 12 hilos')?.categoryName,
@@ -3818,7 +3826,7 @@ test.describe('Portal Inventario / SCM', () => {
       .fill('Reposición programada por consumo de campo en zona norte');
     await main.getByRole('button', { name: 'Crear solicitud' }).click();
 
-    await expect(main.getByText('PR-0002')).toBeVisible();
+    await expect(main.getByText('PR-0002').filter({ visible: true })).toBeVisible();
   });
 
   test('navega entre pestañas de bodegas y activos', async ({ page }) => {
@@ -3864,7 +3872,7 @@ test.describe('Portal Inventario / SCM', () => {
     const panel = main.getByTestId('useful-life-alerts-panel');
     await expect(panel).toBeVisible();
     await expect(panel.getByTestId(/useful-life-alert-row-/)).toBeVisible();
-    await expect(panel.getByText(/ONT-HG8245/)).toBeVisible();
+    await expect(panel.getByText(/ONT-HG8245/).filter({ visible: true })).toBeVisible();
     await expect(
       panel.getByTestId(/useful-life-alert-row-/).getByText('Por vencer', { exact: true }),
     ).toBeVisible();
@@ -3922,7 +3930,9 @@ test.describe('Portal Inventario / SCM', () => {
 
     const loansPanel = main.getByTestId('asset-loans-panel');
     await expect(loansPanel.getByRole('cell', { name: 'Abierto' })).toBeVisible();
-    await expect(loansPanel.getByText('ONT-HG8245 · SN-001')).toBeVisible();
+    await expect(
+      loansPanel.getByText('ONT-HG8245 · SN-001').filter({ visible: true }),
+    ).toBeVisible();
 
     await main.getByRole('button', { name: 'Movimientos' }).click();
     const returnPanel = main.getByTestId('movements-workspace').getByText('Recibir devolución', {
@@ -4127,7 +4137,7 @@ test.describe('Portal Inventario / SCM', () => {
     await expect(detail).toBeVisible();
     await confirmIssueDispatch(page, detail);
     await expect(main.getByText(/Salida despachada/i)).toBeVisible();
-    await detail.getByRole('button', { name: 'Cerrar' }).click();
+    await detail.getByRole('button', { name: 'Cerrar', exact: true }).click();
 
     await main.getByRole('button', { name: 'Movimientos' }).click();
     await selectComboboxOption(
@@ -4175,7 +4185,7 @@ test.describe('Portal Inventario / SCM', () => {
       .fill('Adquisición de materiales para ampliación de red en zona norte del municipio');
     await main.getByRole('button', { name: 'Crear solicitud' }).click();
 
-    await expect(main.getByText('PR-0002')).toBeVisible();
+    await expect(main.getByText('PR-0002').filter({ visible: true })).toBeVisible();
   });
 
   test('crea salida por venta y despacha', async ({ page }) => {
@@ -4315,7 +4325,8 @@ test.describe('Portal Inventario / SCM', () => {
     await expect(main.getByText('Resumen de compras')).toBeVisible();
 
     // Solo la solicitud en tránsito cuenta: la recibida ya no está «por recibir».
-    await expect(main.getByRole('button', { name: /Recepción\s+1\s+Por recibir/ })).toBeVisible();
+    // MetricCard del DS (§3.33) lee eyebrow, etiqueta y luego el valor: «Recepción Por recibir 1 …».
+    await expect(main.getByRole('button', { name: /Recepción\s+Por recibir\s+1\s/ })).toBeVisible();
 
     await expect(
       main.getByRole('row', { name: /PR-000500/ }).getByText('Recibida y cerrada'),
@@ -4688,8 +4699,8 @@ test.describe('Portal Inventario / Existencias', () => {
     await expect(page).toHaveURL(/custody=mobile/);
 
     await expect(main.getByRole('tab', { name: 'Por bodega', selected: true })).toBeVisible();
-    await expect(main.getByText('Custodia técnico')).toBeVisible();
-    await expect(main.getByText('Móvil con tope')).toBeVisible();
+    await expect(main.getByText('Custodia técnico').filter({ visible: true })).toBeVisible();
+    await expect(main.getByText('Móvil con tope').filter({ visible: true })).toBeVisible();
     await expect(
       main
         .getByRole('tabpanel', { name: 'Existencias' })
@@ -4703,11 +4714,13 @@ test.describe('Portal Inventario / Existencias', () => {
     const main = page.locator('main');
 
     await main.getByRole('tab', { name: 'Kardex' }).click();
-    await expect(main.getByText('MOV-000100')).toBeVisible();
+    await expect(main.getByText('MOV-000100').filter({ visible: true })).toBeVisible();
     await expect(main.getByRole('cell', { name: 'Recepción de compra' })).toBeVisible();
 
     await main.getByRole('button', { name: 'Expandir líneas' }).click();
-    await expect(main.getByText(/CAB-DROP · Bodega principal/)).toBeVisible();
+    await expect(
+      main.getByText(/CAB-DROP · Bodega principal/).filter({ visible: true }),
+    ).toBeVisible();
   });
 
   test('registra ajuste desde Por producto y lo refleja en kardex', async ({ page }) => {
@@ -4782,7 +4795,9 @@ test.describe('Portal Inventario / Existencias', () => {
 
     await main.getByRole('tab', { name: 'Por bodega' }).click();
     await main.getByRole('button', { name: 'Ver existencias de Bodega principal' }).click();
-    await expect(main.getByText(/ONT-HG8245 · ONT Huawei HG8245/i)).toBeVisible();
+    await expect(
+      main.getByText(/ONT-HG8245 · ONT Huawei HG8245/i).filter({ visible: true }),
+    ).toBeVisible();
   });
 
   test('muestra valor estimado de inventario en Vista general', async ({ page }) => {
@@ -4809,7 +4824,7 @@ test.describe('Portal Inventario / Existencias', () => {
 
     await main.getByRole('tab', { name: 'Reposición' }).click();
     await expect(main.getByRole('cell', { name: 'CAB-DROP', exact: true }).first()).toBeVisible();
-    await expect(main.getByText('Agotado')).toBeVisible();
+    await expect(main.getByText('Agotado').filter({ visible: true })).toBeVisible();
 
     // Solo el crítico (out) viene preseleccionado; el ONT below-minimum no.
     await expect(main.getByRole('checkbox', { name: /Seleccionar CAB-DROP/i })).toBeChecked();
@@ -4836,9 +4851,11 @@ test.describe('Portal Inventario / Existencias', () => {
     await workbench.getByRole('tab', { name: 'Líneas' }).click();
     await expect(workbench.getByText(/CAB-DROP.*Cable drop/i)).toBeVisible();
     await expect(workbench.getByText('40 METER · Abierta')).toBeVisible();
-    await expect(
-      main.getByRole('button', { name: /PR-\d+ Reposición sugerida .+ — 1 ítem/ }),
-    ).toBeVisible();
+    // El `Table` del DS (§3.15) deja el título en un `span` aparte del botón «PR-…»: la solicitud se busca por su fila.
+    const requestRow = main.getByRole('row', { name: /PR-\d+ Reposición sugerida .+ — 1 ítem/ });
+    await expect(requestRow).toBeVisible();
+    // El control clicable de la solicitud sigue dentro de su fila: antes el botón llevaba el título, ahora solo el número.
+    await expect(requestRow.getByRole('button', { name: /^PR-\d+$/ })).toBeVisible();
 
     const created = state.purchaseRequests.find((entry) =>
       String(entry.title ?? '').startsWith('Reposición sugerida'),
@@ -4888,9 +4905,9 @@ test.describe('Portal Inventario / Bodegas', () => {
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Nombre de la bodega').fill('Cuarentena operativa');
     await selectComboboxOption(page, dialog.getByRole('combobox', { name: 'Tipo' }), 'En revisión');
-    await dialog.getByRole('button', { name: 'Crear bodega' }).click();
+    await dialog.getByRole('button', { name: 'Crear bodega', exact: true }).click();
 
-    await expect(main.getByText('CUA-001')).toBeVisible();
+    await expect(main.getByText('CUA-001').filter({ visible: true })).toBeVisible();
     expect(state.locations.some((location) => location.code === 'CUA-001')).toBe(true);
   });
 
@@ -4996,7 +5013,7 @@ test.describe('Portal Inventario / Bodegas', () => {
       const main = page.locator('main');
 
       await expect(main.getByRole('heading', { name: 'Proveedores' })).toBeVisible();
-      await expect(main.getByText('Proveedor Demo')).toBeVisible();
+      await expect(main.getByText('Proveedor Demo').filter({ visible: true })).toBeVisible();
 
       await main.getByRole('button', { name: 'Nuevo proveedor' }).first().click();
       let drawer = page.getByRole('dialog', { name: 'Nuevo proveedor' });
@@ -5008,7 +5025,7 @@ test.describe('Portal Inventario / Bodegas', () => {
       await drawer.getByLabel('Contacto de compras').fill('María Compras');
       await drawer.getByRole('button', { name: 'Crear proveedor' }).click();
 
-      await expect(main.getByText('Redes del Caribe SAS')).toBeVisible();
+      await expect(main.getByText('Redes del Caribe SAS').filter({ visible: true })).toBeVisible();
       expect(
         state.supplierProfiles.some(
           (entry) =>
@@ -5064,6 +5081,593 @@ test.describe('Portal Inventario / Bodegas', () => {
   });
 });
 
+// R3 de `DataList` (§3.15, ola 5): una sola vista expuesta a 1280 y a 390 px, sin nombres duplicados.
+test.describe('Portal Inventario / DataList R3 (ola 5)', () => {
+  test.beforeEach(async ({ page }) => {
+    const state = createInventoryMockState();
+    await setupInventoryMocks(page, state);
+    await seedPortalSession(page);
+    (page as unknown as { inventoryMockState: InventoryMockState }).inventoryMockState = state;
+  });
+
+  test('proveedores: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+    page,
+  }) => {
+    await page.goto('/dashboard/inventory?tab=suppliers');
+    await expect(page.locator('main').getByRole('heading', { name: 'Proveedores' })).toBeVisible();
+
+    await expectDataListSingleCopy(page, {
+      table: 'Proveedores registrados',
+      list: 'Proveedores registrados',
+      sample: 'Proveedor Demo',
+      rowButton: 'Abrir proveedor Proveedor Demo',
+    });
+  });
+
+  test('solicitudes de compra: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+    page,
+  }) => {
+    const state = (page as unknown as { inventoryMockState: InventoryMockState })
+      .inventoryMockState;
+    state.purchaseRequests.unshift(
+      buildPurchaseRequest({
+        id: 'pr-r3-1',
+        requestNumber: 'PR-000700',
+        title: 'Compra de prueba R3',
+      }),
+    );
+
+    await page.goto('/dashboard/inventory');
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Compras' }).click();
+    await expect(main.getByText('Resumen de compras')).toBeVisible();
+
+    await expectDataListSingleCopy(page, {
+      table: 'Solicitudes de compra',
+      list: 'Solicitudes de compra',
+      sample: 'PR-000700',
+      rowButton: 'PR-000700',
+    });
+  });
+
+  test('kardex: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({ page }) => {
+    await page.goto('/dashboard/inventory?tab=stock');
+    const main = page.locator('main');
+    await main.getByRole('tab', { name: 'Kardex' }).click();
+    await expect(main.getByRole('cell', { name: 'Recepción de compra' })).toBeVisible();
+
+    await expectDataListSingleCopy(page, {
+      table: 'Movimientos de inventario',
+      list: 'Movimientos de inventario',
+      sample: 'MOV-000100',
+    });
+  });
+});
+
+/**
+ * R3 de `DataList` en el resto de listados de Inventario (ola 5, M5): cada uno con su propia prueba, a 1280 y a
+ * 390 px. Kardex, proveedores y solicitudes de compra van arriba. Sesión ADMIN: la lista de bajas por aprobar
+ * solo se monta con permiso para aprobar.
+ */
+const INVENTORY_R3_LISTINGS: Array<{
+  name: string;
+  open: (
+    page: import('@playwright/test').Page,
+    main: import('@playwright/test').Locator,
+  ) => Promise<void>;
+  target: DataListR3Target;
+}> = [
+  {
+    name: 'existencias por producto',
+    open: async (page) => {
+      await page.goto('/dashboard/inventory?tab=stock');
+    },
+    target: {
+      table: 'Existencias por producto',
+      list: 'Existencias por producto',
+      sample: 'CAB-DROP',
+    },
+  },
+  {
+    name: 'existencias por bodega',
+    open: async (page, main) => {
+      await page.goto('/dashboard/inventory?tab=stock');
+      await main.getByRole('tab', { name: 'Por bodega' }).click();
+    },
+    target: {
+      table: 'Bodegas y existencias',
+      list: 'Bodegas y existencias',
+      sample: 'Custodia técnico',
+    },
+  },
+  {
+    name: 'reposición',
+    open: async (page, main) => {
+      await page.goto('/dashboard/inventory?tab=stock');
+      await main.getByRole('tab', { name: 'Reposición' }).click();
+    },
+    target: {
+      table: 'Productos bajo el punto de reorden',
+      list: 'Productos bajo el punto de reorden',
+      sample: 'CAB-DROP',
+    },
+  },
+  {
+    name: 'bodegas',
+    open: async (page) => {
+      await page.goto('/dashboard/inventory?tab=locations');
+    },
+    target: { table: 'Bodegas', list: 'Bodegas', sample: 'Custodia técnico' },
+  },
+  {
+    name: 'salidas de bodega',
+    open: async (page) => {
+      await page.goto('/dashboard/inventory?tab=issues');
+    },
+    target: { table: 'Salidas de bodega', list: 'Salidas de bodega', sample: 'Custodia técnico' },
+  },
+  {
+    name: 'conteos físicos',
+    open: async (page) => {
+      await page.goto('/dashboard/inventory?tab=counts');
+    },
+    target: { table: 'Conteos físicos', list: 'Conteos físicos', sample: 'CNT-000900' },
+  },
+  {
+    name: 'activos con serial',
+    open: async (page) => {
+      await page.goto('/dashboard/inventory?tab=assets');
+    },
+    target: { table: 'Activos con serial', list: 'Activos con serial', sample: 'SN-001' },
+  },
+  {
+    name: 'comodatos de equipos',
+    open: async (page, main) => {
+      await page.goto('/dashboard/inventory?tab=assets');
+      await main.getByRole('tab', { name: 'Comodatos' }).click();
+    },
+    target: { table: 'Comodatos de equipos', list: 'Comodatos de equipos', sample: 'SN-001' },
+  },
+  {
+    name: 'alertas de vida útil',
+    open: async (page, main) => {
+      await page.goto('/dashboard/inventory?tab=assets');
+      await main.getByRole('tab', { name: 'Vida útil' }).click();
+    },
+    target: { table: 'Alertas de vida útil', list: 'Alertas de vida útil', sample: 'ONT-HG8245' },
+  },
+  {
+    name: 'historial de bajas',
+    open: async (page, main) => {
+      await page.goto('/dashboard/inventory');
+      await main.getByRole('button', { name: 'Bajas' }).click();
+    },
+    target: {
+      table: 'Historial de solicitudes de baja',
+      list: 'Historial de solicitudes de baja',
+      sample: 'Completada',
+    },
+  },
+  {
+    name: 'bajas por aprobar',
+    open: async (page, main) => {
+      await page.goto('/dashboard/inventory');
+      await main.getByRole('button', { name: 'Bajas' }).click();
+    },
+    target: {
+      table: 'Solicitudes de baja pendientes de aprobación',
+      list: 'Solicitudes de baja pendientes de aprobación',
+      sample: 'Aprobar',
+    },
+  },
+  {
+    name: 'productos del catálogo',
+    open: async (page, main) => {
+      await page.goto('/dashboard/inventory?tab=catalog');
+      await main.getByRole('tab', { name: 'Productos' }).click();
+    },
+    target: {
+      table: 'Productos del catálogo',
+      list: 'Productos del catálogo',
+      sample: 'CAB-DROP',
+    },
+  },
+  {
+    name: 'categorías del catálogo',
+    open: async (page, main) => {
+      await page.goto('/dashboard/inventory?tab=catalog');
+      await main.getByRole('tab', { name: 'Categorías' }).click();
+    },
+    target: {
+      table: 'Categorías del catálogo',
+      list: 'Categorías del catálogo',
+      sample: 'CPE',
+    },
+  },
+];
+
+test.describe('Portal Inventario / DataList R3 resto de listados (ola 5, M5)', () => {
+  test.beforeEach(async ({ page }) => {
+    const state = createInventoryMockState();
+    state.stockIssues.push({
+      id: 'issue-r3-001',
+      tenantId: 'tenant-inventory-001',
+      type: 'TECHNICIAN_CUSTODY',
+      status: 'REQUESTED',
+      sourceLocationId: LOC_MAIN,
+      destinationLocationId: LOC_TECH,
+      destinationRefId: null,
+      originRefId: null,
+      commercialRefId: null,
+      reason: null,
+      costCenter: null,
+      handoffMethod: null,
+      handoffNotes: null,
+      handoffAttachments: null,
+      createdByUserId: NOC_USER_ID,
+      dispatchedByUserId: null,
+      closedAt: null,
+      stockMovementId: null,
+      createdAt: nowIso(-30),
+      updatedAt: nowIso(-30),
+    });
+    state.stockCounts.push({
+      id: 'cnt-r3-001',
+      tenantId: 'tenant-inventory-001',
+      countNumber: 'CNT-000900',
+      status: 'COUNTING',
+      locationId: LOC_MAIN,
+      categoryId: null,
+      notes: null,
+      createdByUserId: NOC_USER_ID,
+      closedByUserId: null,
+      closedAt: null,
+      stockMovementId: null,
+      createdAt: nowIso(-30),
+      updatedAt: nowIso(-30),
+    });
+    state.loans.push({
+      id: 'loan-r3-001',
+      serializedAssetId: ASSET_ID,
+      subscriberRefId: SUBSCRIBER_REF_ID,
+      contractRefId: CONTRACT_REF_ID,
+      installedAt: nowIso(-60),
+      removedAt: null,
+      executionOrderRefId: EXECUTION_ORDER_REF_ID,
+      stockMovementId: 'mov-r3-001',
+      status: 'abierto',
+    });
+    const writeOffBase = {
+      tenantId: 'tenant-inventory-001',
+      reason: 'DAMAGED',
+      requestedByUserId: NOC_USER_ID,
+      approvedByUserId: null,
+      approvedAt: null,
+      rejectedByUserId: null,
+      rejectedAt: null,
+      rejectionNotes: null,
+      stockMovementId: null,
+      notes: null,
+      idempotencyKey: null,
+      createdAt: nowIso(-20),
+      updatedAt: nowIso(-20),
+    };
+    state.writeOffs.push(
+      {
+        ...writeOffBase,
+        id: 'wo-r3-history',
+        serializedAssetId: null,
+        itemId: ITEM_CONSUMABLE_ID,
+        locationId: LOC_MAIN,
+        quantity: '1',
+        status: 'COMPLETED',
+        approvedByUserId: ADMIN_USER_ID,
+        approvedAt: nowIso(-10),
+      },
+      {
+        ...writeOffBase,
+        id: 'wo-r3-pending',
+        serializedAssetId: ASSET_ID,
+        itemId: null,
+        locationId: LOC_MAIN,
+        quantity: '1',
+        status: 'PENDING_APPROVAL',
+      },
+    );
+    await setupInventoryMocks(page, state, { role: 'ADMIN' });
+    await seedPortalSession(page, { role: 'ADMIN' });
+  });
+
+  for (const listing of INVENTORY_R3_LISTINGS) {
+    test(`${listing.name}: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados`, async ({
+      page,
+    }) => {
+      const main = page.locator('main');
+      await listing.open(page, main);
+      await expect(
+        main.getByText(listing.target.sample).filter({ visible: true }).first(),
+      ).toBeVisible();
+      await expectDataListSingleCopy(page, listing.target);
+    });
+  }
+});
+
+test.describe('Portal Inventario / objetivos táctiles (ola 5)', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('proveedores: los controles de la lista miden al menos 44 px', async ({ page }) => {
+    const state = createInventoryMockState();
+    await setupInventoryMocks(page, state);
+    await seedPortalSession(page);
+
+    await page.goto('/dashboard/inventory?tab=suppliers');
+    const list = page.getByRole('list', { name: 'Proveedores registrados' });
+    await expect(list).toBeVisible();
+    await expectTouchTargets(list);
+  });
+});
+
+/**
+ * Botones de texto `size="lg"` de Compras y Salidas (contrato DS v2.38 §2.5, CA-5): 44 px con cualquier
+ * puntero. Se mide con puntero fino (1280 px, el `page` por defecto) y, como control de la medida, con
+ * puntero táctil (390 px).
+ */
+for (const { pointer, label, use } of [
+  { pointer: 'fine', label: 'puntero fino', use: {} },
+  {
+    pointer: 'coarse',
+    label: 'puntero táctil',
+    use: { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } },
+  },
+] as const) {
+  test.describe(`Portal Inventario / botones lg de 44 px con ${label} (v2.38)`, () => {
+    test.use(use);
+
+    test.beforeEach(async ({ page }) => {
+      const state = createInventoryMockState();
+      await setupInventoryMocks(page, state);
+      await seedPortalSession(page);
+    });
+
+    test('Compras: las fases del workbench de solicitud', async ({ page }) => {
+      // Enlace directo: bajo `lg` el menú de secciones es un cajón y no hay botón «Compras» a la vista.
+      await page.goto('/dashboard/inventory?tab=purchasing');
+      const main = page.locator('main');
+      await expect(main.getByText('Resumen de compras')).toBeVisible();
+      // El número de la solicitud abre el workbench a cualquier ancho; «Abrir» solo existe en la tabla.
+      await main
+        .getByRole('button', { name: /^PR-\d+$/u })
+        .first()
+        .click();
+
+      const phases = page
+        .getByRole('dialog', { name: 'Trabajar solicitud' })
+        .getByRole('navigation', { name: 'Fase del flujo' })
+        .getByRole('button');
+      await expect(phases.first()).toBeVisible();
+      const names = await phases.allTextContents();
+      expect(names, 'el workbench muestra sus tres fases').toHaveLength(3);
+      await expectControlHeights(
+        page,
+        pointer,
+        Object.fromEntries(names.map((name, index) => [`Fase ${name}`, phases.nth(index)])),
+      );
+    });
+
+    test('Salidas: «Modificar» y «Quitar» de una línea del borrador', async ({ page }) => {
+      // Enlace directo: bajo `lg` el menú de secciones es un cajón y no hay botón «Salidas» a la vista.
+      await page.goto('/dashboard/inventory?tab=issues');
+      const main = page.locator('main');
+      await main.getByRole('button', { name: 'Crear salida' }).first().click();
+      await expect(main.getByRole('heading', { name: 'Nueva salida' })).toBeVisible();
+      await selectComboboxOption(
+        page,
+        main.getByRole('combobox', { name: 'Tipo' }),
+        'Entrega a técnico',
+      );
+      await selectComboboxOption(
+        page,
+        main.getByRole('combobox', { name: 'Origen' }),
+        'BOD-01 · Bodega principal (Bodega principal)',
+      );
+      await selectComboboxOption(
+        page,
+        main.getByRole('combobox', { name: 'Destino' }),
+        'TEC-01 · Custodia técnico (Técnico en campo)',
+      );
+      await waitForIssueSourceMaterial(main);
+      await addIssueCatalogItemsToDraft(page, main, [/Seleccionar .*CAB-DROP/i]);
+
+      // Bajo `md` el borrador pasa a un segundo paso («Revisar selección»); a 1280 px ya está a la vista.
+      const review = main.getByRole('button', { name: 'Revisar selección' });
+      if (await review.isVisible()) await review.click();
+
+      const draft = main.getByRole('tabpanel', { name: 'Salidas' });
+      await expectControlHeights(page, pointer, {
+        'Modificar (línea del borrador)': draft.getByRole('button', { name: 'Modificar' }),
+        'Quitar (línea del borrador)': draft.getByRole('button', { name: 'Quitar' }),
+      });
+    });
+  });
+}
+
+/**
+ * Contraste del enlace «PR-…» sobre la fila seleccionada (contrato DS v2.38 d.1): `link` dentro de
+ * `TableRow selected` usa `iwana-secondary-800` en claro y `iwana-secondary-400` en oscuro. Se mide en el
+ * navegador con `getComputedStyle` (texto) y el fondo efectivo de la fila a 1280 px.
+ */
+test.describe('Portal Inventario / contraste del enlace en la fila seleccionada (v2.38 d.1)', () => {
+  test.beforeEach(async ({ page }) => {
+    const state = createInventoryMockState();
+    await setupInventoryMocks(page, state);
+    await seedPortalSession(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/dashboard/inventory?tab=purchasing');
+    await expect(page.locator('main').getByText('Resumen de compras')).toBeVisible();
+    // Abrir el workbench deja la fila de la solicitud seleccionada (`aria-selected`) bajo la capa.
+    await page
+      .locator('main')
+      .getByRole('button', { name: /^PR-\d+$/u })
+      .first()
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Trabajar solicitud' })).toBeVisible();
+    await page.mouse.move(0, 0);
+  });
+
+  for (const { theme, min } of [
+    { theme: 'claro', min: 6.29 },
+    { theme: 'oscuro', min: 9.16 },
+  ] as const) {
+    test(`tema ${theme}: el enlace mide al menos ${min}:1`, async ({ page }) => {
+      await page.evaluate(
+        (dark) => document.documentElement.classList.toggle('dark', dark),
+        theme === 'oscuro',
+      );
+      const row = page.locator('main tr[aria-selected="true"]');
+      await expect(row, 'una fila seleccionada').toHaveCount(1);
+      const link = row.getByRole('button', { name: /^PR-\d+$/u });
+      // `transition-colors` (150 ms): se espera a que dos lecturas seguidas coincidan.
+      let previous = '';
+      await expect
+        .poll(async () => {
+          const now = JSON.stringify(await measureContrast(link, row));
+          const stable = now === previous;
+          previous = now;
+          return stable;
+        })
+        .toBe(true);
+      const measured = await measureContrast(link, row);
+      console.log(`[contraste-d1] ${theme} 1280 px · ${JSON.stringify(measured)}`);
+      // El contrato da las razones redondeadas a dos decimales (6,29 es 6,2891 sin redondear).
+      expect(Math.round(measured.ratio * 100) / 100).toBeGreaterThanOrEqual(min);
+    });
+  }
+});
+
+/**
+ * Extensión de d.1 a `DataListItem selected` (contrato DS v2.38, §3.1): la tarjeta seleccionada bajo `md`
+ * usa `iwana-secondary-800` en claro y `iwana-secondary-400` en oscuro para el enlace «PR-…». Se mide a 390 px.
+ */
+test.describe('Portal Inventario / contraste del enlace en la tarjeta seleccionada (v2.38 d.1, 390 px)', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test.beforeEach(async ({ page }) => {
+    const state = createInventoryMockState();
+    await setupInventoryMocks(page, state);
+    await seedPortalSession(page);
+    await page.goto('/dashboard/inventory?tab=purchasing');
+    await expect(page.locator('main').getByText('Resumen de compras')).toBeVisible();
+    // Abrir el workbench deja la tarjeta de la solicitud seleccionada (`data-selected`) bajo la capa.
+    await page
+      .locator('main')
+      .getByRole('button', { name: /^PR-\d+$/u })
+      .first()
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Trabajar solicitud' })).toBeVisible();
+  });
+
+  for (const { theme, min } of [
+    { theme: 'claro', min: 6.29 },
+    { theme: 'oscuro', min: 9.16 },
+  ] as const) {
+    test(`tema ${theme}: el enlace mide al menos ${min}:1`, async ({ page }) => {
+      await page.evaluate(
+        (dark) => document.documentElement.classList.toggle('dark', dark),
+        theme === 'oscuro',
+      );
+      const card = page.locator('main article[data-selected="true"]');
+      await expect(card, 'una tarjeta seleccionada').toHaveCount(1);
+      const link = card.getByRole('button', { name: /^PR-\d+$/u });
+      // `transition-colors` (150 ms): se espera a que dos lecturas seguidas coincidan.
+      let previous = '';
+      await expect
+        .poll(async () => {
+          const now = JSON.stringify(await measureContrast(link, card));
+          const stable = now === previous;
+          previous = now;
+          return stable;
+        })
+        .toBe(true);
+      const measured = await measureContrast(link, card);
+      console.log(`[contraste-d1-tarjeta] ${theme} 390 px · ${JSON.stringify(measured)}`);
+      expect(Math.round(measured.ratio * 100) / 100).toBeGreaterThanOrEqual(min);
+    });
+  }
+});
+
+test.describe('Portal Inventario / inercia del shell (ola 5, M4)', () => {
+  test.beforeEach(async ({ page }) => {
+    const state = createInventoryMockState();
+    await setupInventoryMocks(page, state);
+    await seedPortalSession(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // Inventario → Inicio (menú) → Atrás: Inventario vuelve montado y «Adelante» lo desmonta con la capa abierta.
+    await page.goto('/dashboard/inventory');
+    await expect(page.locator('main').getByRole('button', { name: 'Compras' })).toBeVisible();
+    await page.locator('#sidebar').getByRole('link', { name: 'Inicio', exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/dashboard\/inventory/);
+  });
+
+  const leaveWithForward = (page: import('@playwright/test').Page) => async () => {
+    await page.goForward();
+    await expect(page).toHaveURL(/\/dashboard$/);
+  };
+
+  test('detalle de ítem de stock: inerta el shell, lo libera al cerrar y al salir, y devuelve el foco', async ({
+    page,
+  }) => {
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Existencias', exact: true }).click();
+    await expect(main.getByRole('cell', { name: 'CAB-DROP', exact: true }).first()).toBeVisible();
+
+    await expectShellLayerCycle(page, {
+      trigger: main.getByRole('button', { name: 'Ver detalle' }).first(),
+      layer: page.getByRole('dialog'),
+      close: async () => {
+        await page.getByRole('button', { name: /^Cerrar /u }).click();
+      },
+      unmount: leaveWithForward(page),
+    });
+  });
+
+  test('catálogo: «Editar producto» inerta el shell, lo libera con Escape y al salir, y devuelve el foco', async ({
+    page,
+  }) => {
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Catálogo' }).click();
+    await main.getByRole('tab', { name: 'Productos' }).click();
+    await expect(main.getByText('Catálogo de productos')).toBeVisible();
+
+    await expectShellLayerCycle(page, {
+      trigger: main.getByRole('button', { name: /^Editar producto /u }).first(),
+      layer: page.getByRole('dialog', { name: 'Editar producto' }),
+      close: async () => {
+        await page.keyboard.press('Escape');
+      },
+      unmount: leaveWithForward(page),
+    });
+  });
+
+  test('Compras: el workbench de solicitud inerta el shell, lo libera al cerrar y al salir, y devuelve el foco', async ({
+    page,
+  }) => {
+    const main = page.locator('main');
+    await main.getByRole('button', { name: 'Compras' }).click();
+    await expect(main.getByText('Resumen de compras')).toBeVisible();
+
+    await expectShellLayerCycle(page, {
+      trigger: main.getByRole('button', { name: 'Abrir' }).first(),
+      layer: page.getByRole('dialog', { name: 'Trabajar solicitud' }),
+      close: async () => {
+        await page.getByRole('button', { name: 'Cerrar Trabajar solicitud' }).click();
+      },
+      unmount: leaveWithForward(page),
+    });
+  });
+});
+
 test.describe('Portal Inventario / Conteos', () => {
   test('crea conteo, captura cantidades y cierra como ADMIN', async ({ page }) => {
     const state = createInventoryMockState();
@@ -5102,7 +5706,7 @@ test.describe('Portal Inventario / Conteos', () => {
     await confirmation.getByRole('button', { name: 'Cerrar conteo' }).click();
 
     await expect(main.getByRole('heading', { name: 'Conteos físicos' })).toBeVisible();
-    await expect(main.getByText('CNT-000001')).toBeVisible();
+    await expect(main.getByText('CNT-000001').filter({ visible: true })).toBeVisible();
     await expect(
       main.locator('tr').filter({ hasText: 'CNT-000001' }).getByText('Cerrado', { exact: true }),
     ).toBeVisible();
@@ -5187,8 +5791,8 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
 
     await main.getByRole('tab', { name: 'Por bodega' }).click();
     await main.getByRole('button', { name: 'Ver existencias de Bodega principal' }).click();
-    await expect(main.getByText(/CAB-DROP · Cable drop/i)).toBeVisible();
-    await expect(main.getByText('13', { exact: true })).toBeVisible();
+    await expect(main.getByText(/CAB-DROP · Cable drop/i).filter({ visible: true })).toBeVisible();
+    await expect(main.getByText('13', { exact: true }).filter({ visible: true })).toBeVisible();
   });
 
   test('rechaza transferencia sobre stock comprometido', async ({ page }) => {
@@ -5308,7 +5912,7 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     expect(parseInventoryQty(cabBalance?.quantityReserved)).toBe(2);
     expect(state.stockIssueDispatchCount).toBe(1);
 
-    await detail.getByRole('button', { name: 'Cerrar' }).click();
+    await detail.getByRole('button', { name: 'Cerrar', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Detalle de salida' })).toHaveCount(0);
 
     await main.getByRole('button', { name: 'Existencias' }).click();

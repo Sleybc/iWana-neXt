@@ -43,6 +43,47 @@ const sortOptions = [
 ];
 
 describe('ListToolbar · buscador', () => {
+  it('al desmontar antes del debounce no emite: si es una navegación, el `replace` tardío la revertiría', () => {
+    const onSearchChange = jest.fn();
+    render({ search: { value: '', onSearchChange, label: 'Buscar' } });
+
+    type('fibra');
+    act(() => void jest.advanceTimersByTime(100));
+    act(() => root.unmount());
+    act(() => void jest.advanceTimersByTime(500));
+
+    expect(onSearchChange).not.toHaveBeenCalled();
+    root = createRoot(container);
+  });
+
+  it('al perder el foco antes del debounce confirma el valor al instante y una sola vez', () => {
+    const onSearchChange = jest.fn();
+    render({ search: { value: '', onSearchChange, label: 'Buscar' } });
+
+    act(() => input().focus());
+    type('fibra');
+    act(() => void jest.advanceTimersByTime(100));
+    expect(onSearchChange).not.toHaveBeenCalled();
+
+    act(() => input().blur());
+    expect(onSearchChange).toHaveBeenCalledTimes(1);
+    expect(onSearchChange).toHaveBeenCalledWith('fibra');
+
+    act(() => void jest.advanceTimersByTime(500));
+    act(() => root.unmount());
+    expect(onSearchChange).toHaveBeenCalledTimes(1);
+    root = createRoot(container);
+  });
+
+  it('perder el foco sin haber tecleado no emite', () => {
+    const onSearchChange = jest.fn();
+    render({ search: { value: 'ana', onSearchChange, label: 'Buscar' } });
+
+    act(() => input().focus());
+    act(() => input().blur());
+    expect(onSearchChange).not.toHaveBeenCalled();
+  });
+
   it('es un campo de búsqueda con nombre accesible y placeholder del dominio', () => {
     render({
       search: {
@@ -142,6 +183,58 @@ describe('ListToolbar · chips de estado', () => {
     expect(onValueChange).not.toHaveBeenCalled();
     act(() => button('Activos').click());
     expect(onValueChange).toHaveBeenCalledWith('active');
+  });
+});
+
+describe('ListToolbar · chips de estado con multiple (v2.38, d.4)', () => {
+  const multiple = (value: string[], onValueChange = jest.fn()) => ({
+    multiple: true as const,
+    label: 'Filtrar por estado',
+    value,
+    onValueChange,
+    options: [
+      { value: 'active', label: 'Activos', count: 14 },
+      { value: 'inactive', label: 'Inactivos', count: 3 },
+      { value: 'draft', label: 'Borrador' },
+    ],
+  });
+  const pressed = () =>
+    Array.from(container.querySelectorAll('[role="group"] button')).map((chip) =>
+      chip.getAttribute('aria-pressed'),
+    );
+
+  it('cada chip es un aria-pressed independiente: puede haber 0, 1 o varios', () => {
+    render({ statusFilter: multiple([]) });
+    expect(pressed()).toEqual(['false', 'false', 'false']);
+    render({ statusFilter: multiple(['active', 'draft']) });
+    expect(pressed()).toEqual(['true', 'false', 'true']);
+  });
+
+  it('pulsar uno suma al conjunto y pulsar uno activo lo quita, siempre con string[]', () => {
+    const onValueChange = jest.fn();
+    render({ statusFilter: multiple(['active'], onValueChange) });
+
+    act(() => button('Inactivos').click());
+    expect(onValueChange).toHaveBeenLastCalledWith(['active', 'inactive']);
+    act(() => button('Activos').click());
+    expect(onValueChange).toHaveBeenLastCalledWith([]);
+  });
+
+  it('sin multiple conserva el valor único: pulsar el activo no lo apaga', () => {
+    const onValueChange = jest.fn();
+    render({
+      statusFilter: {
+        label: 'Filtrar por estado',
+        value: 'active',
+        onValueChange,
+        options: [
+          { value: 'active', label: 'Activos' },
+          { value: 'inactive', label: 'Inactivos' },
+        ],
+      },
+    });
+    act(() => button('Activos').click());
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 });
 

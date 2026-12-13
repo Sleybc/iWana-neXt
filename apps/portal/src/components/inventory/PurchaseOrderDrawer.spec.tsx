@@ -4,6 +4,7 @@ import { PurchaseRequestStatus, PurchaseRequestType } from '@iwana/shared';
 import type { PurchaseRequestDetailRecord } from '@/lib/api-client';
 import { purchasingApi } from '@/lib/api-client';
 import { triggerBlobDownload } from '@/lib/blob-download';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { PurchaseOrderDrawer } from './PurchaseOrderDrawer';
 
 jest.mock('./SupplierPicker', () => ({
@@ -197,6 +198,10 @@ describe('PurchaseOrderDrawer', () => {
     expect(screen.getByText(/Órdenes de compra desde adjudicación/i)).toBeInTheDocument();
     expect(screen.getByText('Proveedor A')).toBeInTheDocument();
     expect(screen.getByText('Proveedor B')).toBeInTheDocument();
+    // Ortografía (P3-11): «órdenes» lleva tilde.
+    expect(
+      screen.getByText(/Se generarán 2 órdenes \(una por proveedor adjudicado\)/),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Generar 2 órdenes/i }));
 
@@ -355,5 +360,47 @@ describe('PurchaseOrderDrawer', () => {
     await user.click(screen.getByRole('button', { name: /Generar 2 órdenes/i }));
     expect(onOrderCreated).not.toHaveBeenCalled();
     expect(screen.getByText('No fue posible crear las órdenes de compra')).toBeInTheDocument();
+  });
+});
+
+describe('PurchaseOrderDrawer — guarda del velo (§3.16, req. 5)', () => {
+  function renderManual(onClose: () => void) {
+    render(
+      <PurchaseOrderDrawer
+        open
+        request={buildDetail().request}
+        items={[]}
+        latestOrder={null}
+        createError={null}
+        isSubmittingOrder={false}
+        onClose={onClose}
+        onCreateOrder={jest.fn()}
+        onOrderCreated={jest.fn()}
+      />,
+    );
+  }
+
+  it('sin cambios el velo cierra el diálogo', () => {
+    const onClose = jest.fn();
+    renderManual(onClose);
+    pressVeil();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('con un campo tocado el velo no cierra el diálogo', async () => {
+    const onClose = jest.fn();
+    renderManual(onClose);
+    await userEvent.type(screen.getByLabelText('Notas'), 'urgente');
+    pressVeil();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('«Agregar línea» cambia el borrador sin despachar input: marca la capa y el velo no cierra', async () => {
+    const onClose = jest.fn();
+    renderManual(onClose);
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar línea' }));
+    expect(screen.getAllByLabelText('Producto')).toHaveLength(2);
+    pressVeil();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

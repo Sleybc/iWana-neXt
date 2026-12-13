@@ -1,6 +1,5 @@
 import type { BillingAccountStatement } from '@iwana/shared';
-import { Badge } from '@iwana/ui';
-import { PortalPanel } from '@/components/shared/portal-ui';
+import { Badge, Panel } from '@iwana/ui';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 import {
   COURTESY_REASONS,
@@ -37,7 +36,7 @@ export function StatementCourtesyList({
   const documents = new Map(statement.documents.map((document) => [document.id, document]));
 
   const list = (
-    <ul aria-label="Cortesías" className="divide-y divide-gray-100 dark:divide-dark-border">
+    <ul aria-label="Cortesías" className="divide-y divide-line-subtle">
       {visible.map((courtesy) => {
         const status = COURTESY_STATUSES[courtesy.status];
         const document = documents.get(courtesy.documentId);
@@ -48,10 +47,10 @@ export function StatementCourtesyList({
             className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
           >
             <div className="min-w-0 space-y-0.5">
-              <p className="text-sm font-semibold text-gray-900 dark:text-white">
+              <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                 {COURTESY_REASONS[courtesy.reasonCode]}
               </p>
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 <time dateTime={courtesy.createdAt}>{formatBillingDate(courtesy.createdAt)}</time>
                 {document ? (
                   <>
@@ -61,7 +60,7 @@ export function StatementCourtesyList({
                 ) : null}
               </p>
               {courtesy.voidReasonCode ? (
-                <p className="text-xs text-gray-600 dark:text-gray-400">
+                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Anulada: {COURTESY_VOID_REASONS[courtesy.voidReasonCode]}
                 </p>
               ) : null}
@@ -71,8 +70,8 @@ export function StatementCourtesyList({
               <span
                 className={
                   voided
-                    ? 'text-sm font-semibold tabular-nums text-gray-500 line-through dark:text-gray-400'
-                    : 'text-sm font-semibold tabular-nums text-gray-900 dark:text-white'
+                    ? 'text-sm font-semibold tabular-nums text-iwana-neutral-700 line-through dark:text-iwana-neutral-400'
+                    : 'text-sm font-semibold tabular-nums text-iwana-primary dark:text-white/90'
                 }
               >
                 −{formatBillingMoney(courtesy.amount)}
@@ -96,8 +95,8 @@ export function StatementCourtesyList({
   }
 
   return (
-    <PortalPanel title={COURTESY_PANEL_TITLE} description={COURTESY_PANEL_DESCRIPTION} labelled>
+    <Panel title={COURTESY_PANEL_TITLE} description={COURTESY_PANEL_DESCRIPTION}>
       {list}
-    </PortalPanel>
+    </Panel>
   );
 }

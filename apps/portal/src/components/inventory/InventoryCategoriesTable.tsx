@@ -1,21 +1,25 @@
 'use client';
 
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
-import { Loader2, Pencil } from 'lucide-react';
-
-import { Badge, Button } from '@iwana/ui';
-
-import type { InventoryCategoryRecord } from '@/lib/api-client';
+import { Pencil } from 'lucide-react';
 
 import {
-  PortalActionToolbar,
-  PortalEmptyState,
-  interactiveFocusClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+  DataList,
+  DataListItem,
+  Badge,
+  Button,
+  EmptyState,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSkeletonRows,
+} from '@iwana/ui';
+
+import type { InventoryCategoryRecord } from '@/lib/api-client';
 
 import {
   getInventoryCategoryStatusBadgeVariant,
@@ -49,10 +53,6 @@ function resolveColumnCount(hasActions: boolean): number {
   return hasActions ? COL_SPAN_BASE + 1 : COL_SPAN_BASE;
 }
 
-function stopRowActivation(event: MouseEvent | KeyboardEvent) {
-  event.stopPropagation();
-}
-
 export function InventoryCategoriesTable({
   categories,
 
@@ -74,9 +74,6 @@ export function InventoryCategoriesTable({
 }: InventoryCategoriesTableProps) {
   const showLoading = isLoading || isRefreshing;
   const colSpan = resolveColumnCount(Boolean(onRowClick));
-  const rowClassName = onRowClick
-    ? `cursor-pointer ${portalTableRowHoverClassName} ${interactiveFocusClassName}`
-    : '';
 
   const emptyTitle = catalogIsEmpty
     ? 'Sin categorías registradas'
@@ -99,139 +96,70 @@ export function InventoryCategoriesTable({
       emptyAction
     );
 
+  if (!showLoading && categories.length === 0 && !suppressEmptyState) {
+    return (
+      <EmptyState
+        variant="block"
+        title={emptyTitle}
+        message={emptyDescription}
+        action={catalogIsEmpty || !hasActiveFilters ? emptyAction : filteredEmptyAction}
+      />
+    );
+  }
+
   return (
-    <div className="relative overflow-x-auto" aria-busy={isRefreshing}>
-      <table className="w-full min-w-[720px] text-sm">
-        <caption className="sr-only">Categorías del catálogo</caption>
-
-        <thead>
-          <tr className="border-b border-gray-100 bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-3">
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Nombre
-            </th>
-
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Prefijo de código
-            </th>
-
-            <th scope="col" className={`${portalDataTableHeadClassName} hidden md:table-cell`}>
-              Descripción
-            </th>
-
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Estado
-            </th>
-
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Productos asociados
-            </th>
-
-            {onRowClick ? (
-              <th scope="col" className={`${portalDataTableHeadClassName} text-right`}>
-                Acciones
-              </th>
-            ) : null}
-          </tr>
-        </thead>
-
-        <tbody>
-          {showLoading && categories.length === 0 ? (
-            <tr>
-              <td
-                colSpan={colSpan}
-                className="px-4 py-12 text-center text-gray-500 dark:text-gray-400"
-              >
-                <div
-                  className="flex items-center justify-center gap-2"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                  Cargando categorías…
-                </div>
-              </td>
-            </tr>
-          ) : null}
-
-          {showLoading && categories.length > 0 ? (
-            <tr>
-              <td
-                colSpan={colSpan}
-                className="px-4 py-2 text-center text-xs text-gray-500 dark:text-gray-400"
-              >
-                <div
-                  className="flex items-center justify-center gap-2"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Actualizando categorías…
-                </div>
-              </td>
-            </tr>
-          ) : null}
-
-          {!showLoading && categories.length === 0 && !suppressEmptyState ? (
-            <tr>
-              <td colSpan={colSpan} className="px-4 py-12">
-                <PortalEmptyState
-                  title={emptyTitle}
-                  description={emptyDescription}
-                  action={catalogIsEmpty || !hasActiveFilters ? emptyAction : filteredEmptyAction}
-                  className="w-full"
-                />
-              </td>
-            </tr>
-          ) : null}
+    <>
+      <Table
+        caption="Categorías del catálogo"
+        className="max-md:hidden"
+        busy={showLoading}
+        busyLabel={categories.length === 0 ? 'Cargando categorías…' : 'Actualizando categorías…'}
+      >
+        <TableHeader>
+          <TableRow>
+            <TableHead>Nombre</TableHead>
+            <TableHead>Prefijo de código</TableHead>
+            <TableHead className="hidden md:table-cell">Descripción</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead>Productos asociados</TableHead>
+            {onRowClick ? <TableHead align="right">Acciones</TableHead> : null}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {showLoading && categories.length === 0 ? <TableSkeletonRows columns={colSpan} /> : null}
 
           {categories.map((category) => (
-            <tr
+            <TableRow
               key={category.id}
-              className={`border-b border-gray-50 align-top dark:border-dark-border ${rowClassName}`}
-              onClick={onRowClick ? () => onRowClick(category) : undefined}
-              onKeyDown={
-                onRowClick
-                  ? (event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-
-                        onRowClick(category);
-                      }
-                    }
-                  : undefined
-              }
-              tabIndex={onRowClick ? 0 : undefined}
-              aria-label={onRowClick ? `Abrir categoría ${category.name}` : undefined}
+              {...(onRowClick ? { onActivate: () => onRowClick(category) } : {})}
             >
-              <td
-                className={`${portalDataTableCellClassName} font-medium text-gray-900 dark:text-white`}
-              >
-                {category.name}
-              </td>
-
-              <td className={`${portalDataTableCellClassName} font-mono text-xs`}>
-                {category.codePrefix}
-              </td>
-
-              <td className={`${portalDataTableCellClassName} hidden md:table-cell`}>
+              <TableCell>
+                {onRowClick ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    aria-label={`Abrir categoría ${category.name}`}
+                    onClick={() => onRowClick(category)}
+                  >
+                    {category.name}
+                  </Button>
+                ) : (
+                  <span className="font-medium">{category.name}</span>
+                )}
+              </TableCell>
+              <TableCell mono>{category.codePrefix}</TableCell>
+              <TableCell className="hidden md:table-cell">
                 {category.description?.trim() || '—'}
-              </td>
-
-              <td className={portalDataTableCellClassName}>
+              </TableCell>
+              <TableCell>
                 <Badge variant={getInventoryCategoryStatusBadgeVariant(category.status)}>
                   {getInventoryCategoryStatusLabel(category.status)}
                 </Badge>
-              </td>
-
-              <td className={portalDataTableCellClassName}>{category.productCount}</td>
-
+              </TableCell>
+              <TableCell numeric>{category.productCount}</TableCell>
               {onRowClick ? (
-                <td
-                  className={portalDataTableCellClassName}
-                  onClick={stopRowActivation}
-                  onKeyDown={stopRowActivation}
-                >
-                  <PortalActionToolbar compact align="end" className="ml-auto !inline-flex !w-fit">
+                <TableCell>
+                  <div className="flex items-center justify-end gap-1">
                     <Button
                       type="button"
                       variant="ghost"
@@ -241,13 +169,50 @@ export function InventoryCategoriesTable({
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                  </PortalActionToolbar>
-                </td>
+                  </div>
+                </TableCell>
               ) : null}
-            </tr>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+
+      <DataList
+        label="Categorías del catálogo"
+        loading={showLoading && categories.length === 0}
+        loadingLabel="Cargando categorías…"
+      >
+        {categories.map((category) => (
+          <DataListItem
+            key={category.id}
+            {...(onRowClick ? { onActivate: () => onRowClick(category) } : {})}
+            title={
+              onRowClick ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  aria-label={`Abrir categoría ${category.name}`}
+                  onClick={() => onRowClick(category)}
+                >
+                  {category.name}
+                </Button>
+              ) : (
+                category.name
+              )
+            }
+            subtitle={category.codePrefix}
+            meta={
+              <Badge variant={getInventoryCategoryStatusBadgeVariant(category.status)}>
+                {getInventoryCategoryStatusLabel(category.status)}
+              </Badge>
+            }
+            fields={[
+              { label: 'Productos asociados', value: category.productCount, numeric: true },
+              { label: 'Descripción', value: category.description?.trim() || '—' },
+            ]}
+          />
+        ))}
+      </DataList>
+    </>
   );
 }

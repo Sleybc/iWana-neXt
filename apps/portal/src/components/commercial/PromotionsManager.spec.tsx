@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PromotionsManager } from './PromotionsManager';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
+import { pressVeil } from '@/test-utils/layer-veil';
 
 const mockGetPromotions = jest.fn();
 const mockCreatePromotion = jest.fn();
@@ -61,6 +62,10 @@ const samplePromotion = {
   isActive: true,
 };
 
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const promotionTable = async () =>
+  within(await screen.findByRole('table', { name: 'Promociones del catálogo' }));
+
 describe('PromotionsManager', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -95,9 +100,11 @@ describe('PromotionsManager', () => {
 
     render(<PromotionsManager canEdit />);
 
-    expect(await screen.findByText('Promo abril')).toBeInTheDocument();
+    expect(await (await promotionTable()).findByText('Promo abril')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Editar promoción Promo abril/i }));
+    await user.click(
+      (await promotionTable()).getByRole('button', { name: /Editar promoción Promo abril/i }),
+    );
 
     expect(await screen.findByRole('dialog', { name: 'Editar promoción' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument();
@@ -119,8 +126,10 @@ describe('PromotionsManager', () => {
 
     render(<PromotionsManager canEdit />);
 
-    expect(await screen.findByText('Promo abril')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Editar promoción Promo abril/i }));
+    expect(await (await promotionTable()).findByText('Promo abril')).toBeInTheDocument();
+    await user.click(
+      (await promotionTable()).getByRole('button', { name: /Editar promoción Promo abril/i }),
+    );
 
     const nameInput = await screen.findByLabelText('Nombre');
     await user.clear(nameInput);
@@ -153,15 +162,15 @@ describe('PromotionsManager', () => {
 
     render(<PromotionsManager canEdit />);
 
-    expect(await screen.findByText('Promo abril')).toBeInTheDocument();
+    expect(await (await promotionTable()).findByText('Promo abril')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Desactivar/i }));
+    await user.click((await promotionTable()).getByRole('button', { name: /Desactivar/i }));
 
-    const confirmDialog = await screen.findByRole('dialog', { name: 'Desactivar promoción' });
+    const confirmDialog = await screen.findByRole('alertdialog', { name: 'Desactivar promoción' });
     await user.click(within(confirmDialog).getByRole('button', { name: 'Desactivar' }));
 
     expect(await screen.findByText('No fue posible desactivar')).toBeInTheDocument();
-    expect(screen.getAllByText('Promo abril').length).toBeGreaterThanOrEqual(1);
+    expect((await promotionTable()).getAllByText('Promo abril').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('No fue posible cargar promociones')).not.toBeInTheDocument();
   });
 
@@ -178,7 +187,7 @@ describe('PromotionsManager', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
 
-    expect(await screen.findByText('Promo abril')).toBeInTheDocument();
+    expect(await (await promotionTable()).findByText('Promo abril')).toBeInTheDocument();
   });
 
   it('muestra columna Estado con canEdit={false}', async () => {
@@ -193,8 +202,8 @@ describe('PromotionsManager', () => {
     render(<PromotionsManager canEdit={false} />);
 
     expect(await screen.findByRole('columnheader', { name: 'Estado' })).toBeInTheDocument();
-    expect(screen.getByText('Activa')).toBeInTheDocument();
-    expect(screen.getByText('Inactiva')).toBeInTheDocument();
+    expect((await promotionTable()).getByText('Activa')).toBeInTheDocument();
+    expect((await promotionTable()).getByText('Inactiva')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Desactivar/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument();
   });
@@ -228,8 +237,8 @@ describe('PromotionsManager', () => {
         true,
       );
     });
-    expect(await screen.findByText('Promo por vencer')).toBeInTheDocument();
-    expect(screen.getByText('Promo cerca de usos')).toBeInTheDocument();
+    expect(await (await promotionTable()).findByText('Promo por vencer')).toBeInTheDocument();
+    expect((await promotionTable()).getByText('Promo cerca de usos')).toBeInTheDocument();
     expect(screen.getByText('Filtro activo')).toBeInTheDocument();
   });
 
@@ -262,12 +271,12 @@ describe('PromotionsManager', () => {
 
     render(<PromotionsManager canEdit />);
 
-    expect(await screen.findByText('Promo abril')).toBeInTheDocument();
+    expect(await (await promotionTable()).findByText('Promo abril')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cargar más' }));
 
     // Mientras la página siguiente no resuelve, la tabla no se desmonta y el CTA queda en loading.
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByText('Promo abril')).toBeInTheDocument();
+    expect((await promotionTable()).getByText('Promo abril')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cargar más' })).toBeDisabled();
 
     resolveSecondPage({
@@ -275,8 +284,8 @@ describe('PromotionsManager', () => {
       meta: { ...EMPTY_LIST_META, nextCursor: null, total: 2 },
     });
 
-    expect(await screen.findByText('Promo mayo')).toBeInTheDocument();
-    expect(screen.getByText('Promo abril')).toBeInTheDocument();
+    expect(await (await promotionTable()).findByText('Promo mayo')).toBeInTheDocument();
+    expect((await promotionTable()).getByText('Promo abril')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     expect(mockGetPromotions).toHaveBeenNthCalledWith(
       2,
@@ -298,5 +307,33 @@ describe('PromotionsManager', () => {
 
     await waitFor(() => expect(mockGetPromotions).toHaveBeenCalledTimes(2));
     expect(mockGetPromotions.mock.calls.at(-1)?.[0]).toMatchObject({ offerStatus: 'expiring' });
+  });
+
+  describe('guarda del velo (§3.16, req. 5)', () => {
+    async function openEditPeek() {
+      const user = userEvent.setup();
+      render(<PromotionsManager canEdit />);
+      expect(await (await promotionTable()).findByText('Promo abril')).toBeInTheDocument();
+      await user.click(
+        (await promotionTable()).getByRole('button', { name: /Editar promoción Promo abril/i }),
+      );
+      await screen.findByRole('dialog', { name: 'Editar promoción' });
+      return user;
+    }
+
+    it('sin cambios el velo cierra el panel', async () => {
+      await openEditPeek();
+      pressVeil();
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Editar promoción' })).not.toBeInTheDocument(),
+      );
+    });
+
+    it('con un campo tocado el velo no cierra el panel', async () => {
+      const user = await openEditPeek();
+      await user.type(screen.getByLabelText('Nombre'), ' mayo');
+      pressVeil();
+      expect(screen.getByRole('dialog', { name: 'Editar promoción' })).toBeInTheDocument();
+    });
   });
 });

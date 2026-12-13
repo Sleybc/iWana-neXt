@@ -1,7 +1,31 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Input,
+  MetricCard,
+  Panel,
+  Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePager,
+  TablePageSizeSelect,
+  TableRow,
+} from '@iwana/ui';
 import { StockCountStatus, type ListMeta } from '@iwana/shared';
 import {
   ApiError,
@@ -17,21 +41,7 @@ import { usePortalConfirmation } from '@/components/shared/use-portal-confirmati
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-  portalDataBusyRegionClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   STOCK_COMMITTED_NEXT_STEP_TEXT,
   formatInventoryQuantity,
@@ -51,20 +61,19 @@ function isCommittedStockError(message: string): boolean {
 
 function StockCountErrorAlert({ message }: { message: string }) {
   return (
-    <PortalAlert
-      variant="error"
-      title="Error"
-      description={
-        isCommittedStockError(message) ? (
+    <Alert variant="error">
+      <AlertTitle>Error</AlertTitle>
+      <AlertDescription>
+        {isCommittedStockError(message) ? (
           <>
             <p>{message}</p>
             <p className="mt-1">{STOCK_COMMITTED_NEXT_STEP_TEXT}</p>
           </>
         ) : (
           message
-        )
-      }
-    />
+        )}
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -242,13 +251,6 @@ function StockCountsWorkspaceInner({
   const randomAccess = meta.capabilities.randomAccess;
   const showPager = !isLoading && meta.total > 0;
   const showPageSize = showPager && randomAccess && meta.total > Math.min(10, 20, 50);
-  const resultsLabel =
-    meta.total === 0 && !statusFilter
-      ? '0 conteos'
-      : counts.length === 0
-        ? 'Sin resultados con estos filtros'
-        : `${from}–${to} de ${meta.total} conteo${meta.total === 1 ? '' : 's'}`;
-
   const kpis = useMemo(() => {
     const byStatus = {
       [StockCountStatus.COUNTING]: 0,
@@ -467,8 +469,7 @@ function StockCountsWorkspaceInner({
 
   if (mode === 'create') {
     return (
-      <PortalPanel
-        eyebrow="Conteos"
+      <Panel
         title="Nuevo conteo físico"
         description="Elige bodega y, si aplica, una categoría para congelar lo esperado."
         actions={
@@ -491,7 +492,6 @@ function StockCountsWorkspaceInner({
           />
           <Select
             label="Categoría (opcional)"
-            aria-label="Categoría del conteo"
             value={categoryId}
             onChange={(event) => setCategoryId(event.target.value)}
             options={[
@@ -499,26 +499,23 @@ function StockCountsWorkspaceInner({
               ...categories.map((category) => ({ value: category.id, label: category.name })),
             ]}
           />
-          <label className="block space-y-1 text-sm">
-            <span>Notas</span>
-            <Input
-              aria-label="Notas del conteo"
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-            />
-          </label>
+          <Input
+            label="Notas"
+            aria-label="Notas del conteo"
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+          />
           <Button type="button" onClick={() => void handleCreate()} disabled={isSubmitting}>
             Iniciar conteo
           </Button>
         </div>
-      </PortalPanel>
+      </Panel>
     );
   }
 
   if (mode === 'detail' && detail) {
     return (
-      <PortalPanel
-        eyebrow="Conteos"
+      <Panel
         title={detail.countNumber}
         description={`${locationMap.get(detail.locationId)?.name ?? 'Bodega'} · ${getStockCountStatusLabel(detail.status)}`}
         actions={
@@ -530,60 +527,60 @@ function StockCountsWorkspaceInner({
         <div className="space-y-4">
           {confirmation}
           {actionError ? <StockCountErrorAlert message={actionError} /> : null}
-          <div className="rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-            <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-              <Input
-                label="Código de barras"
-                value={barcodeQuery}
-                onChange={(event) => setBarcodeQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    void handleBarcodeLocate();
-                  }
-                }}
-                helperText="Escanea o escribe el código para ubicar su línea sin buscar a mano."
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                loading={isLocatingBarcode}
-                onClick={() => void handleBarcodeLocate()}
-              >
-                Ubicar línea
-              </Button>
-            </div>
-            {barcodeNotice ? (
-              <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-                {barcodeNotice}
-              </p>
-            ) : null}
-          </div>
-          <div className={portalDataTableShellClassName}>
-            <table className="min-w-full">
-              <thead>
-                <tr>
-                  <th className={portalDataTableHeadClassName}>SKU</th>
-                  <th className={portalDataTableHeadClassName}>Producto</th>
-                  <th className={portalDataTableHeadClassName}>Esperado</th>
-                  <th className={portalDataTableHeadClassName}>Contado</th>
-                  <th className={portalDataTableHeadClassName}>Diferencia</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Card variant="soft" density="compact">
+            <CardContent>
+              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+                <Input
+                  label="Código de barras"
+                  value={barcodeQuery}
+                  onChange={(event) => setBarcodeQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void handleBarcodeLocate();
+                    }
+                  }}
+                  helperText="Escanea o escribe el código para ubicar su línea sin buscar a mano."
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={isLocatingBarcode}
+                  onClick={() => void handleBarcodeLocate()}
+                >
+                  Ubicar línea
+                </Button>
+              </div>
+              {barcodeNotice ? (
+                <p
+                  role="status"
+                  className="mt-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                >
+                  {barcodeNotice}
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
+          <Card padding="none" className="overflow-hidden">
+            <Table caption="Líneas del conteo físico">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>SKU</TableHead>
+                  <TableHead>Producto</TableHead>
+                  <TableHead>Esperado</TableHead>
+                  <TableHead>Contado</TableHead>
+                  <TableHead>Diferencia</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {detail.lines.map((line) => (
-                  <tr
-                    key={line.id}
-                    className={`${portalTableRowHoverClassName} ${
-                      locatedLineId === line.id ? 'bg-iwana-primary/5 dark:bg-dark-surface-2' : ''
-                    }`}
-                  >
-                    <td className={portalDataTableCellClassName}>{line.itemSku ?? '—'}</td>
-                    <td className={portalDataTableCellClassName}>{line.itemName ?? line.itemId}</td>
-                    <td className={`${portalDataTableCellClassName} tabular-nums`}>
+                  <TableRow key={line.id}>
+                    <TableCell>{line.itemSku ?? '—'}</TableCell>
+                    <TableCell>{line.itemName ?? line.itemId}</TableCell>
+                    <TableCell className="tabular-nums">
                       {formatInventoryQuantity(line.expectedQty)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
+                    </TableCell>
+                    <TableCell>
                       {editable ? (
                         <Input
                           id={`count-qty-${line.id}`}
@@ -591,7 +588,7 @@ function StockCountsWorkspaceInner({
                           min="0"
                           step="any"
                           aria-label={`Cantidad contada ${line.itemSku ?? line.itemId}`}
-                          className="w-28 tabular-nums"
+                          containerClassName="w-32"
                           value={quantities[line.id] ?? ''}
                           onChange={(event) =>
                             setQuantities((current) => ({
@@ -605,15 +602,15 @@ function StockCountsWorkspaceInner({
                           {line.countedQty == null ? '—' : formatInventoryQuantity(line.countedQty)}
                         </span>
                       )}
-                    </td>
-                    <td className={`${portalDataTableCellClassName} tabular-nums`}>
+                    </TableCell>
+                    <TableCell className="tabular-nums">
                       {line.variance == null ? '—' : formatInventoryQuantity(line.variance)}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
+          </Card>
           <div className="flex flex-wrap gap-2">
             {editable ? (
               <Button
@@ -642,13 +639,12 @@ function StockCountsWorkspaceInner({
             ) : null}
           </div>
         </div>
-      </PortalPanel>
+      </Panel>
     );
   }
 
   return (
-    <PortalPanel
-      eyebrow="Operación"
+    <Panel
       title="Conteos físicos"
       description="Reconcilia el saldo del sistema contra lo contado en bodega."
       actions={
@@ -663,29 +659,16 @@ function StockCountsWorkspaceInner({
         {actionError ? <StockCountErrorAlert message={actionError} /> : null}
 
         {outOfRangeNotice ? (
-          <PortalAlert
-            variant="warning"
-            title="Página fuera de rango"
-            description={outOfRangeNotice}
-            live="polite"
-          />
+          <Alert variant="warning" live="polite">
+            <AlertTitle>Página fuera de rango</AlertTitle>
+            <AlertDescription>{outOfRangeNotice}</AlertDescription>
+          </Alert>
         ) : null}
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-gray-200 p-4">
-            <p className="portal-eyebrow-muted">En conteo</p>
-            <p className="text-2xl font-semibold tabular-nums">{kpis[StockCountStatus.COUNTING]}</p>
-          </div>
-          <div className="rounded-2xl border border-gray-200 p-4">
-            <p className="portal-eyebrow-muted">Cerrados</p>
-            <p className="text-2xl font-semibold tabular-nums">{kpis[StockCountStatus.CLOSED]}</p>
-          </div>
-          <div className="rounded-2xl border border-gray-200 p-4">
-            <p className="portal-eyebrow-muted">Cancelados</p>
-            <p className="text-2xl font-semibold tabular-nums">
-              {kpis[StockCountStatus.CANCELLED]}
-            </p>
-          </div>
+          <MetricCard label="En conteo" value={kpis[StockCountStatus.COUNTING]} />
+          <MetricCard label="Cerrados" value={kpis[StockCountStatus.CLOSED]} />
+          <MetricCard label="Cancelados" value={kpis[StockCountStatus.CANCELLED]} />
         </div>
 
         <div className="max-w-xs">
@@ -708,16 +691,13 @@ function StockCountsWorkspaceInner({
           />
         </div>
 
-        {counts.length === 0 && !isLoading ? (
-          <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-        ) : null}
-
         {isLoading ? (
-          <PortalSkeletonBlock className="h-48 rounded-xl" />
+          <SkeletonBlock className="h-48 rounded-xl" />
         ) : counts.length === 0 ? (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
             title={statusFilter ? 'Sin resultados con estos filtros' : 'Sin conteos'}
-            description={
+            message={
               statusFilter
                 ? 'Cambia el filtro de estado o limpia el filtro para ver otros conteos.'
                 : 'Crea un conteo por bodega para capturar diferencias y cerrar el ajuste.'
@@ -739,57 +719,71 @@ function StockCountsWorkspaceInner({
             }
           />
         ) : (
-          <div ref={tableShellRef} className={portalDataTableShellClassName}>
-            <div
-              className={
-                isRefreshing
-                  ? `overflow-x-auto ${portalDataBusyRegionClassName}`
-                  : 'overflow-x-auto'
-              }
-              aria-busy={isRefreshing || undefined}
+          <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+            <Table
+              caption="Conteos físicos"
+              className="max-md:hidden"
+              busy={isRefreshing}
+              busyLabel="Actualizando conteos…"
             >
-              <table className="min-w-full">
-                <thead>
-                  <tr>
-                    <th className={portalDataTableHeadClassName}>Número</th>
-                    <th className={portalDataTableHeadClassName}>Bodega</th>
-                    <th className={portalDataTableHeadClassName}>Estado</th>
-                    <th className={portalDataTableHeadClassName}>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {counts.map((row) => (
-                    <tr
-                      key={row.id}
-                      className={portalTableRowHoverClassName}
-                      data-testid={`count-row-${row.id}`}
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Número</TableHead>
+                  <TableHead>Bodega</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Acciones</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {counts.map((row) => (
+                  <TableRow key={row.id} data-testid={`count-row-${row.id}`}>
+                    <TableCell>{row.countNumber}</TableCell>
+                    <TableCell>{locationMap.get(row.locationId)?.name ?? row.locationId}</TableCell>
+                    <TableCell>
+                      <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
+                        {getStockCountStatusLabel(row.status)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void handleOpen(row.id)}
+                      >
+                        Abrir
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <DataList label="Conteos físicos">
+              {counts.map((row) => (
+                <DataListItem
+                  key={row.id}
+                  title={row.countNumber}
+                  subtitle={locationMap.get(row.locationId)?.name ?? row.locationId}
+                  meta={
+                    <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
+                      {getStockCountStatusLabel(row.status)}
+                    </Badge>
+                  }
+                  actions={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void handleOpen(row.id)}
                     >
-                      <td className={portalDataTableCellClassName}>{row.countNumber}</td>
-                      <td className={portalDataTableCellClassName}>
-                        {locationMap.get(row.locationId)?.name ?? row.locationId}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Badge variant={getStockCountStatusBadgeVariant(row.status)}>
-                          {getStockCountStatusLabel(row.status)}
-                        </Badge>
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void handleOpen(row.id)}
-                        >
-                          Abrir
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      Abrir
+                    </Button>
+                  }
+                />
+              ))}
+            </DataList>
             {showPager && randomAccess ? (
-              <PortalTablePager
+              <TablePager
                 page={effectivePage}
                 pageCount={Math.max(1, pageCount)}
                 onPageChange={setPage}
@@ -800,7 +794,7 @@ function StockCountsWorkspaceInner({
                 loading={isRefreshing}
                 pageSizeControl={
                   showPageSize ? (
-                    <PortalPageSizeSelect
+                    <TablePageSizeSelect
                       value={pageSize}
                       onChange={setPageSize}
                       disabled={isRefreshing}
@@ -810,7 +804,7 @@ function StockCountsWorkspaceInner({
               />
             ) : null}
             {showPager && !randomAccess ? (
-              <PortalTablePagination
+              <OperationsLoadMore
                 hasMore={meta.hasMore}
                 onLoadMore={() => setPage(page + 1)}
                 loading={isRefreshing}
@@ -819,16 +813,16 @@ function StockCountsWorkspaceInner({
                 total={meta.total}
               />
             ) : null}
-          </div>
+          </Card>
         )}
       </div>
-    </PortalPanel>
+    </Panel>
   );
 }
 
 export function StockCountsWorkspace(props: StockCountsWorkspaceProps) {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-72" />}>
+    <Suspense fallback={<SkeletonBlock className="h-72" />}>
       <StockCountsWorkspaceInner {...props} />
     </Suspense>
   );

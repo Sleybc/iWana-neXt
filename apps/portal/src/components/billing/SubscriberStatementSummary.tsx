@@ -2,12 +2,7 @@
 
 import { ChevronRight } from 'lucide-react';
 import type { BillingAccountStatement } from '@iwana/shared';
-import { Badge, cn, MetricCard } from '@iwana/ui';
-import {
-  PortalAlert,
-  PortalPanel,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
+import { Badge, Button, MetricCard, Panel } from '@iwana/ui';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 import { pendingDocuments } from './BillingPaymentDialog';
 import {
@@ -28,7 +23,7 @@ import {
 import { StatementCourtesyList } from './StatementCourtesyList';
 import { StatementWithholdingList } from './StatementWithholdingList';
 import { BillingNotStartedNotice } from './BillingNotStartedNotice';
-import { BillingLoadState } from './billing-ui';
+import { BillingNotice, BillingLoadState } from './billing-ui';
 import type { SubscriberStatementLoad } from './use-subscriber-statement';
 
 const VISIBLE_DOCUMENTS = 3;
@@ -50,28 +45,27 @@ export function SubscriberStatementSummary({
   const { data, loading, error, reload } = statement;
   if (anonymized) {
     return (
-      <PortalPanel as="section" labelled title="Estado de cuenta" contentClassName="space-y-4">
+      <Panel title="Estado de cuenta">
         <AnonymizedStatementNotice />
-      </PortalPanel>
+      </Panel>
     );
   }
   return (
-    <PortalPanel
-      as="section"
-      labelled
-      density="dense"
+    <Panel
+      density="compact"
       title="Estado de cuenta"
       actions={<OpenBillingLink label="Ver facturación" onClick={onOpenBilling} />}
-      contentClassName="space-y-4"
     >
-      {/* Fuera del condicional: el resultado del primer cobro sobrevive a la recarga. */}
-      <BillingNotStartedNotice statement={data} contracts={contracts} onGenerated={reload} />
-      {data ? (
-        <StatementBody statement={data} onOpenBilling={onOpenBilling} />
-      ) : (
-        <BillingLoadState loading={loading} error={error} onRetry={reload} />
-      )}
-    </PortalPanel>
+      <div className="space-y-4">
+        {/* Fuera del condicional: el resultado del primer cobro sobrevive a la recarga. */}
+        <BillingNotStartedNotice statement={data} contracts={contracts} onGenerated={reload} />
+        {data ? (
+          <StatementBody statement={data} onOpenBilling={onOpenBilling} />
+        ) : (
+          <BillingLoadState loading={loading} error={error} onRetry={reload} />
+        )}
+      </div>
+    </Panel>
   );
 }
 
@@ -90,11 +84,11 @@ function StatementBody({
   return (
     <>
       {statement.buyerProtected ? (
-        <PortalAlert variant="info" title={PROTECTED_LABEL} description={PROTECTED_NOTICE} />
+        <BillingNotice variant="primary" title={PROTECTED_LABEL} description={PROTECTED_NOTICE} />
       ) : null}
       {statement.impersonationHold ? (
-        <PortalAlert
-          variant="info"
+        <BillingNotice
+          variant="primary"
           title={IMPERSONATION_HOLD_TITLE}
           description={IMPERSONATION_HOLD_NOTICE}
         />
@@ -118,7 +112,7 @@ function StatementBody({
         />
       </div>
       {courtesyTotal ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Cortesías otorgadas:{' '}
           <span className="font-semibold tabular-nums">{formatBillingMoney(courtesyTotal)}</span>,
           ya descontadas de la deuda pendiente.
@@ -126,7 +120,7 @@ function StatementBody({
       ) : null}
       <StatementCourtesyList statement={statement} limit={VISIBLE_DOCUMENTS} framed={false} />
       {withholdingTotal ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Retenciones del cliente:{' '}
           <span className="font-semibold tabular-nums">{formatBillingMoney(withholdingTotal)}</span>
           . {WITHHOLDING_INCLUDED_NOTE}
@@ -134,7 +128,7 @@ function StatementBody({
       ) : null}
       <StatementWithholdingList statement={statement} limit={VISIBLE_DOCUMENTS} framed={false} />
       {pending.length ? (
-        <ul className="divide-y divide-gray-200 dark:divide-dark-border">
+        <ul className="divide-y divide-line-subtle">
           {pending.slice(0, VISIBLE_DOCUMENTS).map((document) => (
             <li
               key={document.id}
@@ -144,19 +138,19 @@ function StatementBody({
                 <p className="text-sm font-semibold">
                   {document.number ?? document.externalNumber ?? 'Factura sin número'}
                 </p>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   {document.periodStart && document.periodEnd
                     ? `Periodo ${formatOptionalBillingDate(document.periodStart)} – ${formatOptionalBillingDate(document.periodEnd)}`
                     : 'Sin periodo'}{' '}
                   · Vence {formatBillingDate(document.dueDate)}
                 </p>
                 {documentCourtesyAmount(document) ? (
-                  <p className="text-xs text-gray-600 dark:text-gray-400">
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     Cortesía −{formatBillingMoney(documentCourtesyAmount(document) ?? '0')}
                   </p>
                 ) : null}
                 {withholdingAmountOrNull(document.withholdingAmount) ? (
-                  <p className="text-xs text-gray-600 dark:text-gray-400">
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     Retenciones {formatBillingMoney(document.withholdingAmount ?? '0')}
                   </p>
                 ) : null}
@@ -173,7 +167,9 @@ function StatementBody({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-gray-600 dark:text-gray-300">No hay facturas pendientes</p>
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          No hay facturas pendientes
+        </p>
       )}
       {pending.length > VISIBLE_DOCUMENTS ? (
         <OpenBillingLink
@@ -187,8 +183,8 @@ function StatementBody({
 
 export function AnonymizedStatementNotice() {
   return (
-    <PortalAlert
-      variant="info"
+    <BillingNotice
+      variant="primary"
       title={ANONYMIZED_STATEMENT_TITLE}
       description={ANONYMIZED_STATEMENT_NOTICE}
     />
@@ -197,9 +193,9 @@ export function AnonymizedStatementNotice() {
 
 function OpenBillingLink({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={cn(portalInlineTextLinkClassName, 'gap-1')}>
+    <Button type="button" variant="link" onClick={onClick}>
       {label}
-      <ChevronRight className="h-4 w-4" aria-hidden />
-    </button>
+      <ChevronRight aria-hidden="true" />
+    </Button>
   );
 }

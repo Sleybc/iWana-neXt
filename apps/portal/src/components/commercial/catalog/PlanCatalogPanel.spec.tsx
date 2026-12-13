@@ -1,10 +1,16 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import userEvent from '@testing-library/user-event';
 import { InstallationRule, NetworkType, VatConcept } from '@iwana/shared';
 import { PlanCatalogPanel } from './PlanCatalogPanel';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import type { PlanCatalogItem } from '@/lib/api-client';
+
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const planTable = () => screen.findByRole('table', { name: 'Planes del catálogo' });
+const planInTable = async (text: string) => within(await planTable()).findByText(text);
+const editPlanButton = async (name: string) =>
+  within(await planTable()).findByRole('button', { name: `Editar plan ${name}` });
 
 const mockGetPlans = jest.fn();
 const mockCreatePlan = jest.fn();
@@ -195,7 +201,7 @@ describe('PlanCatalogPanel', () => {
     expect(screen.getByRole('button', { name: 'Sin precio vigente' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Columnas de la tabla' })).toBeInTheDocument();
     expect(screen.getAllByText(/1 plan/).length).toBeGreaterThan(0);
-    expect(screen.getByText('Hogar 300')).toBeInTheDocument();
+    expect(await planInTable('Hogar 300')).toBeInTheDocument();
   });
 
   it('no envía isActive al listar planes', async () => {
@@ -206,7 +212,7 @@ describe('PlanCatalogPanel', () => {
 
     render(<PlanCatalogPanel canEdit />);
 
-    await screen.findByText('Hogar 300');
+    await planInTable('Hogar 300');
     const lastCall = mockGetPlans.mock.calls.at(-1)?.[0] as Record<string, unknown>;
     expect(lastCall).not.toHaveProperty('isActive');
   });
@@ -219,7 +225,7 @@ describe('PlanCatalogPanel', () => {
 
     render(<PlanCatalogPanel canEdit />);
 
-    expect(await screen.findByText('Hogar 300')).toBeInTheDocument();
+    expect(await planInTable('Hogar 300')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sin precio vigente' }));
 
     await waitFor(() => {
@@ -235,7 +241,7 @@ describe('PlanCatalogPanel', () => {
     });
 
     render(<PlanCatalogPanel canEdit />);
-    expect(await screen.findByText('Hogar 300')).toBeInTheDocument();
+    expect(await planInTable('Hogar 300')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sin concepto fiscal' }));
 
     await waitFor(() => {
@@ -243,6 +249,35 @@ describe('PlanCatalogPanel', () => {
       expect(lastCall).toEqual(
         expect.objectContaining({ missingVatConcept: true, page: 1, limit: 20 }),
       );
+    });
+  });
+
+  it('los dos filtros se combinan: cada chip es un interruptor independiente (v2.38, d.4)', async () => {
+    mockGetPlans.mockResolvedValue({
+      data: [buildPlan({ basePrice: null, currentPrice: null, vatConcept: null })],
+      meta: pageMeta({ total: 1 }),
+    });
+
+    render(<PlanCatalogPanel canEdit />);
+    expect(await planInTable('Hogar 300')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sin precio vigente' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sin concepto fiscal' }));
+
+    await waitFor(() => {
+      const lastCall = mockGetPlans.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(lastCall).toEqual(
+        expect.objectContaining({ missingPrice: true, missingVatConcept: true }),
+      );
+    });
+    expect(screen.getByRole('button', { name: 'Sin precio vigente' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Sin precio vigente' }));
+    await waitFor(() => {
+      const lastCall = mockGetPlans.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(lastCall).not.toHaveProperty('missingPrice', true);
+      expect(lastCall).toEqual(expect.objectContaining({ missingVatConcept: true }));
     });
   });
 
@@ -276,7 +311,7 @@ describe('PlanCatalogPanel', () => {
 
     render(<PlanCatalogPanel canEdit />);
 
-    expect(await screen.findByText('Plan Alto')).toBeInTheDocument();
+    expect(await planInTable('Plan Alto')).toBeInTheDocument();
     expect(screen.getAllByText(/1 plan/).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /cargar más/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: /Paginación/ })).not.toBeInTheDocument();
@@ -299,11 +334,11 @@ describe('PlanCatalogPanel', () => {
 
     render(<PlanCatalogPanel canEdit />);
 
-    expect(await screen.findByText('Plan página 1')).toBeInTheDocument();
+    expect(await planInTable('Plan página 1')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: /Paginación/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /cargar más/i })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
 
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalled();
@@ -328,7 +363,7 @@ describe('PlanCatalogPanel', () => {
 
     render(<PlanCatalogPanel canEdit />);
 
-    expect(await screen.findByText('Hogar 300')).toBeInTheDocument();
+    expect(await planInTable('Hogar 300')).toBeInTheDocument();
     const sizeSelects = screen.getAllByRole('combobox', { name: 'Filas por página' });
     await user.click(sizeSelects[0]!);
     await user.click(await screen.findByRole('option', { name: '50' }));
@@ -363,7 +398,7 @@ describe('PlanCatalogPanel', () => {
     const firstCall = mockGetPlans.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(firstCall).toEqual({ page: 2, limit: 10, name: 'gpon' });
     expect(firstCall).not.toHaveProperty('cursor');
-    expect(await screen.findByText('GPON 200')).toBeInTheDocument();
+    expect(await planInTable('GPON 200')).toBeInTheDocument();
   });
 
   it('hidrata sortBy/sortDir y los envía al API', async () => {
@@ -399,7 +434,7 @@ describe('PlanCatalogPanel', () => {
     });
 
     render(<PlanCatalogPanel canEdit />);
-    expect(await screen.findByText('Hogar 300')).toBeInTheDocument();
+    expect(await planInTable('Hogar 300')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Ordenar por Plan, ascendente' }));
 
@@ -432,7 +467,7 @@ describe('PlanCatalogPanel', () => {
     });
 
     render(<PlanCatalogPanel canEdit />);
-    expect(await screen.findByText('Hogar 300')).toBeInTheDocument();
+    expect(await planInTable('Hogar 300')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Buscar plan'), { target: { value: 'gpon' } });
 
@@ -452,10 +487,10 @@ describe('PlanCatalogPanel', () => {
     const user = userEvent.setup();
     render(<PlanCatalogPanel canEdit={false} canEditPrice />);
 
-    await screen.findByText('Hogar 300');
+    await planInTable('Hogar 300');
     expect(screen.queryByRole('button', { name: 'Nuevo plan' })).not.toBeInTheDocument();
 
-    await user.click(await screen.findByRole('button', { name: 'Editar plan Hogar 300' }));
+    await user.click(await editPlanButton('Hogar 300'));
     expect(screen.getByLabelText('Nombre del plan')).toBeDisabled();
     const price = screen.getByLabelText('Precio base (COP)');
     expect(price).toBeEnabled();
@@ -481,10 +516,10 @@ describe('PlanCatalogPanel', () => {
     const user = userEvent.setup();
     render(<PlanCatalogPanel canEdit canEditPrice={false} />);
 
-    await screen.findByText('Hogar 300');
+    await planInTable('Hogar 300');
     expect(screen.queryByRole('button', { name: 'Nuevo plan' })).not.toBeInTheDocument();
 
-    await user.click(await screen.findByRole('button', { name: 'Editar plan Hogar 300' }));
+    await user.click(await editPlanButton('Hogar 300'));
     expect(screen.getByLabelText('Precio base (COP)')).toBeDisabled();
     expect(screen.getByLabelText('Nombre del plan')).toBeEnabled();
   });

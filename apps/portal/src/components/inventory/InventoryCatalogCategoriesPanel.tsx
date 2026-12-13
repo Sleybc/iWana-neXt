@@ -2,18 +2,11 @@
 
 import type { ReactNode } from 'react';
 import { FolderTree } from 'lucide-react';
-import { Badge, Button } from '@iwana/ui';
+import { Button, Card, EmptyState, ListToolbar, TableResultsStrip } from '@iwana/ui';
 import type { InventoryCategoryRecord } from '@/lib/api-client';
-import {
-  PortalEmptyState,
-  PortalResultsStrip,
-  PortalSearchField,
-  PortalTablePagination,
-  portalDataTableShellClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import { InventoryCategoriesTable } from './InventoryCategoriesTable';
 import { InventoryCatalogProductsSkeleton } from './InventoryCatalogProductsSkeleton';
-import { formatInventoryResultsLabel } from './inventory-list-pagination';
 
 interface InventoryCatalogCategoriesPanelProps {
   categories: InventoryCategoryRecord[];
@@ -47,13 +40,6 @@ export function InventoryCatalogCategoriesPanel({
 }: InventoryCatalogCategoriesPanelProps) {
   const resultCount = categories.length;
   const hasSearch = Boolean(search.trim());
-  const resultsLabel = formatInventoryResultsLabel({
-    loaded: resultCount,
-    total: totalCount,
-    hasMore,
-    singular: 'categoría',
-    plural: 'categorías',
-  });
 
   const emptyAction = createAction ?? (
     <Button type="button" onClick={onCreateCategory}>
@@ -67,10 +53,11 @@ export function InventoryCatalogCategoriesPanel({
 
   if (totalCount === 0 && !hasSearch) {
     return (
-      <PortalEmptyState
+      <EmptyState
+        variant="block"
         title="Sin categorías registradas"
-        description="Crea categorías para clasificar los productos del catálogo."
-        icon={FolderTree}
+        message="Crea categorías para clasificar los productos del catálogo."
+        icon={<FolderTree />}
         action={emptyAction}
       />
     );
@@ -78,34 +65,32 @@ export function InventoryCatalogCategoriesPanel({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-3 border-b border-gray-100 pb-4 dark:border-dark-border">
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1.5fr)_auto] xl:items-end">
-          <PortalSearchField
-            id="catalog-category-search"
-            label="Buscar categoría"
-            placeholder="Nombre, código o prefijo"
-            value={search}
-            onChange={onSearchChange}
-          />
-          {hasSearch ? (
-            <Button
-              type="button"
-              variant="secondary"
-              className="h-12 px-4"
-              onClick={() => onSearchChange('')}
-            >
-              Limpiar búsqueda
-            </Button>
-          ) : null}
-        </div>
-      </div>
-
-      <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+      <ListToolbar
+        search={{
+          label: 'Buscar categoría',
+          placeholder: 'Nombre, código o prefijo',
+          value: search,
+          onSearchChange: onSearchChange,
+        }}
+      />
+      {hasSearch ? (
+        <TableResultsStrip
+          activeFilters={[
+            {
+              key: 'search',
+              label: `Búsqueda: ${search.trim()}`,
+              onRemove: () => onSearchChange(''),
+            },
+          ]}
+          onClearFilters={() => onSearchChange('')}
+        />
+      ) : null}
 
       {resultCount === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin resultados con esta búsqueda"
-          description="Cambia la búsqueda para encontrar otra categoría."
+          message="Cambia la búsqueda para encontrar otra categoría."
           action={
             <Button type="button" variant="secondary" onClick={() => onSearchChange('')}>
               Limpiar búsqueda
@@ -113,18 +98,23 @@ export function InventoryCatalogCategoriesPanel({
           }
         />
       ) : (
-        <div className={portalDataTableShellClassName}>
-          <div className="overflow-x-auto">
-            <InventoryCategoriesTable
-              categories={categories}
-              isLoading={isLoading}
-              isRefreshing={isRefreshing}
-              suppressEmptyState
-              onRowClick={onRowClick}
-            />
-          </div>
+        <Card padding="none" className="overflow-hidden">
+          <InventoryCategoriesTable
+            categories={categories}
+            isLoading={isLoading}
+            isRefreshing={isRefreshing}
+            suppressEmptyState
+            onRowClick={onRowClick}
+          />
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: resultCount,
+              total: totalCount,
+              resource: { singular: 'categoría', plural: 'categorías' },
+            }}
+          />
           {onLoadMore ? (
-            <PortalTablePagination
+            <OperationsLoadMore
               hasMore={hasMore}
               onLoadMore={onLoadMore}
               loading={isLoadingMore}
@@ -133,7 +123,7 @@ export function InventoryCatalogCategoriesPanel({
               total={totalCount}
             />
           ) : null}
-        </div>
+        </Card>
       )}
     </div>
   );

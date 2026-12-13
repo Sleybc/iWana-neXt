@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { StockBalanceCondition, StockLocationStatus, StockLocationType } from '@iwana/shared';
 import type {
   InventoryItemRecord,
@@ -70,10 +70,11 @@ describe('StockByProductTable', () => {
     expect(screen.getByRole('columnheader', { name: 'Reservado' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Disponible' })).toBeInTheDocument();
 
-    // Existencia 10 − reservado 4 = disponible 6.
-    expect(screen.getByText('10')).toBeInTheDocument();
-    expect(screen.getByText('4')).toBeInTheDocument();
-    expect(screen.getByText('6')).toBeInTheDocument();
+    // Existencia 10 − reservado 4 = disponible 6. `DataList` duplica el texto en jsdom: se consulta la tabla.
+    const table = screen.getByRole('table', { name: 'Existencias por producto' });
+    expect(within(table).getByText('10')).toBeInTheDocument();
+    expect(within(table).getByText('4')).toBeInTheDocument();
+    expect(within(table).getByText('6')).toBeInTheDocument();
   });
 
   it('clasifica por disponible: bajo mínimo aunque la existencia lo supere', () => {
@@ -87,7 +88,8 @@ describe('StockByProductTable', () => {
     );
 
     // Disponible 3 < mínimo 5, aunque la existencia (10) esté por encima.
-    expect(screen.getByText('Bajo mínimo')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Existencias por producto' });
+    expect(within(table).getByText('Bajo mínimo')).toBeInTheDocument();
   });
 
   it('explica de dónde sale el material reservado', () => {

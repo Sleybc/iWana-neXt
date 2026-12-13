@@ -3,17 +3,22 @@
 import { useEffect, useState } from 'react';
 import { StockAdjustmentReason, StockBalanceCondition } from '@iwana/shared';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
   Select,
+  Textarea,
 } from '@iwana/ui';
 import { ApiError, inventoryApi } from '@/lib/api-client';
-import { PortalAlert, portalTextareaClassName } from '@/components/shared/portal-ui';
 import { STOCK_ADJUSTMENT_REASON_LABELS, getStockBalanceConditionLabel } from './inventory-labels';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
@@ -109,7 +114,7 @@ export function StockAdjustmentDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
-      <DialogContent className="max-w-lg">
+      <DialogContent size="md" busy={isSubmitting}>
         <DialogHeader>
           <DialogTitle>Ajuste de inventario</DialogTitle>
           <DialogDescription>
@@ -117,13 +122,12 @@ export function StockAdjustmentDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <DialogBody className="space-y-4">
           {error ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible registrar el ajuste"
-              description={error}
-            />
+            <Alert variant="error">
+              <AlertTitle>No fue posible registrar el ajuste</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
 
           <InventoryItemPicker
@@ -188,28 +192,23 @@ export function StockAdjustmentDialog({
             }))}
           />
 
-          <label className="block space-y-1">
-            <span className="text-sm text-iwana-secondary-700 dark:text-iwana-secondary-400">
-              Nota
-            </span>
-            <textarea
-              className={portalTextareaClassName}
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              rows={3}
-              maxLength={4000}
-            />
-          </label>
+          <Textarea
+            label="Nota"
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            rows={3}
+            maxLength={4000}
+          />
+        </DialogBody>
 
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
-              Cancelar
-            </Button>
-            <Button type="button" onClick={() => void handleSubmit()} disabled={isSubmitting}>
-              {isSubmitting ? 'Registrando…' : 'Registrar ajuste'}
-            </Button>
-          </div>
-        </div>
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
+            Cancelar
+          </Button>
+          <Button type="button" onClick={() => void handleSubmit()} disabled={isSubmitting}>
+            {isSubmitting ? 'Registrando…' : 'Registrar ajuste'}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

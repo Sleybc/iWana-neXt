@@ -1101,7 +1101,9 @@ describe('InventoryClient', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Resumen de compras')).toBeInTheDocument();
-      expect(screen.getByText('PR-000001')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('table', { name: 'Solicitudes de compra' })).getByText('PR-000001'),
+      ).toBeInTheDocument();
       expect(screen.getByText('Por cotizar')).toBeInTheDocument();
     });
     expect(screen.queryByText('Productos catalogados')).not.toBeInTheDocument();
@@ -1143,12 +1145,14 @@ describe('InventoryClient', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
 
+    // Ola 5: bajo `md` la lista se pinta también como `DataList`; las consultas van en la tabla.
+    const requestsTable = () => screen.getByRole('table', { name: 'Solicitudes de compra' });
     await waitFor(() => {
-      expect(screen.getByText('PR-000009')).toBeInTheDocument();
+      expect(within(requestsTable()).getByText('PR-000009')).toBeInTheDocument();
     });
 
     // La celda Estado de la fila, no el selector de filtros (que sí lista el enum administrativo).
-    const row = screen.getByText('PR-000009').closest('tr');
+    const row = within(requestsTable()).getByText('PR-000009').closest('tr');
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText('Recibida y cerrada')).toBeInTheDocument();
     expect(
@@ -1281,7 +1285,11 @@ describe('InventoryClient', () => {
       expect(screen.getByRole('heading', { name: 'Bodegas' })).toBeInTheDocument();
     });
 
-    await user.click(await screen.findByRole('button', { name: 'Editar Bodega principal' }));
+    // `DataList` duplica el botón en jsdom: se consulta la tabla de bodegas.
+    const locationsTable = await screen.findByRole('table', { name: 'Bodegas' });
+    await user.click(
+      within(locationsTable).getByRole('button', { name: 'Editar Bodega principal' }),
+    );
 
     const dialog = await screen.findByRole('dialog');
     const nameInput = within(dialog).getByLabelText(/^Nombre de la bodega/);
@@ -1322,9 +1330,11 @@ describe('InventoryClient', () => {
       );
     });
 
+    // `DataList` duplica el texto en jsdom: se consulta la tabla.
     await waitFor(() => {
-      expect(screen.getByText('Técnico zona norte')).toBeInTheDocument();
-      expect(screen.getByText('MOV-02')).toBeInTheDocument();
+      const matrix = screen.getByRole('table', { name: 'Bodegas y existencias' });
+      expect(within(matrix).getByText('Técnico zona norte')).toBeInTheDocument();
+      expect(within(matrix).getByText('MOV-02')).toBeInTheDocument();
       expect(screen.queryByText('BOD-01')).not.toBeInTheDocument();
     });
   });
@@ -1343,15 +1353,19 @@ describe('InventoryClient', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Por bodega' }));
 
+    // `DataList` duplica el botón y el texto en jsdom: se consulta la tabla.
+    const matrix = await screen.findByRole('table', { name: 'Bodegas y existencias' });
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: 'Ver existencias de Bodega principal' }),
+        within(matrix).getByRole('button', { name: 'Ver existencias de Bodega principal' }),
       ).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Ver existencias de Bodega principal' }));
+    await user.click(
+      within(matrix).getByRole('button', { name: 'Ver existencias de Bodega principal' }),
+    );
 
-    expect(await screen.findByText(/ONT-001 · ONT WiFi 6/i)).toBeInTheDocument();
+    expect(await within(matrix).findByText(/ONT-001 · ONT WiFi 6/i)).toBeInTheDocument();
   });
 
   it('bloquea destino sitio del cliente y remite la carga a cierre de OT', async () => {
@@ -1955,8 +1969,8 @@ describe('InventoryClient', () => {
         expect(screen.getAllByText('ONT-001').length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText('Proveedor Alfa')).toBeInTheDocument();
         const productsTab = screen.getByRole('tab', { name: 'Productos', selected: true });
-        expect(productsTab).toHaveClass('border-iwana-secondary');
-        expect(productsTab).not.toHaveClass('bg-iwana-primary');
+        // El estado activo lo pinta la receta subrayada del DS (`data-state`), no clases locales.
+        expect(productsTab).toHaveAttribute('data-state', 'active');
       });
 
       await user.type(screen.getByLabelText('Buscar producto'), 'ONT');
@@ -2103,11 +2117,13 @@ describe('InventoryClient', () => {
       });
     }
 
-    function search(value: string) {
-      return settle(
+    async function search(value: string) {
+      // 200 ms del `ListToolbar` (DS) y, ya renderizado el filtro, 300 ms del debounce del catálogo.
+      await settle(
         () => fireEvent.change(screen.getByLabelText('Buscar producto'), { target: { value } }),
-        300,
+        200,
       );
+      await settle(() => undefined, 300);
     }
 
     async function openCatalog(initial: CatalogPage) {
@@ -3290,7 +3306,12 @@ describe('InventoryClient', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('write-off-history-row-wo-2')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Ver MOV-000005' })).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('table', { name: 'Historial de solicitudes de baja' })).getByRole(
+          'button',
+          { name: 'Ver MOV-000005' },
+        ),
+      ).toBeInTheDocument();
     });
   });
 
@@ -3328,7 +3349,11 @@ describe('InventoryClient', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('useful-life-alerts-panel')).toBeInTheDocument();
-      expect(screen.getByText('ONT-01 · SN-UL-001')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('table', { name: 'Alertas de vida útil' })).getByText(
+          'ONT-01 · SN-UL-001',
+        ),
+      ).toBeInTheDocument();
       expect(
         within(screen.getByTestId('useful-life-alert-row-asset-ul-1')).getByText('Por vencer'),
       ).toBeInTheDocument();

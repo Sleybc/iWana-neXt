@@ -1,6 +1,7 @@
 /** Filtros de la página de Pagos del módulo (usuario 2026-11-14): en la URL, como en Facturas. */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { billingApi } from '@/lib/api-client';
+import { chooseSelectOption } from '@/test-utils/select-option';
 import { BillingPaymentsClient } from './BillingPaymentsClient';
 
 const mockReplace = jest.fn();
@@ -74,7 +75,7 @@ describe('BillingPaymentsClient — filtros', () => {
     render(<BillingPaymentsClient />);
     expect(await screen.findByText('Aún no hay pagos registrados')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Limpiar filtros' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Método'), { target: { value: 'TRANSFERENCIA' } });
+    await chooseSelectOption('Método', 'Transferencia bancaria');
     await waitFor(() => expect(mockReplace).toHaveBeenCalled());
     expect(String(mockReplace.mock.calls.at(-1)?.[0] ?? '')).toContain('method=TRANSFERENCIA');
   });

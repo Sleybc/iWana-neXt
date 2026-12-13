@@ -36,7 +36,6 @@ export function CatalogVatTreatmentField({
       <Select
         label={label}
         helperText={helperText}
-        className="h-11"
         value={treatment}
         disabled={disabled}
         onChange={(event) =>
@@ -54,7 +53,6 @@ export function CatalogVatTreatmentField({
           <Input
             label="Base legal"
             helperText="Código del Estatuto Tributario que sustenta el exento o excluido, por ejemplo ET_476_7."
-            className="h-11"
             required
             maxLength={40}
             autoComplete="off"

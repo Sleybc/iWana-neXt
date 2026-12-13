@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StockBalanceCondition, StockLocationStatus, StockLocationType } from '@iwana/shared';
 import type {
@@ -71,15 +71,17 @@ describe('StockLocationsMatrix', () => {
     expect(screen.getByRole('columnheader', { name: 'Existencia' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Reservado' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Disponible' })).toBeInTheDocument();
-    expect(screen.getByText('7')).toBeInTheDocument();
+    // `DataList` duplica el texto en jsdom: se consulta la tabla.
+    const matrix = screen.getByRole('table', { name: 'Bodegas y existencias' });
+    expect(within(matrix).getByText('7')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /ver existencias/i }));
+    await user.click(within(matrix).getByRole('button', { name: /ver existencias/i }));
 
     expect(screen.getAllByRole('columnheader', { name: 'Existencia' }).length).toBeGreaterThan(1);
     expect(screen.getAllByRole('columnheader', { name: 'Reservado' }).length).toBeGreaterThan(1);
-    expect(screen.getAllByText('10').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('3').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('7').length).toBeGreaterThan(0);
+    expect(within(matrix).getAllByText('10').length).toBeGreaterThan(0);
+    expect(within(matrix).getAllByText('3').length).toBeGreaterThan(0);
+    expect(within(matrix).getAllByText('7').length).toBeGreaterThan(0);
   });
 
   it('ADR-064: alerta de ocupación parcial con CTA de balances', async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { ComponentProps } from 'react';
 import { InstallationRule, NetworkType } from '@iwana/shared';
@@ -41,6 +41,9 @@ function buildPlan(overrides: Partial<PlanCatalogItem> = {}): PlanCatalogItem {
     ...overrides,
   };
 }
+
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const planTable = () => screen.getByRole('table', { name: 'Planes del catálogo' });
 
 function renderTable(overrides: Partial<ComponentProps<typeof PlanCatalogTable>> = {}) {
   const props: ComponentProps<typeof PlanCatalogTable> = {
@@ -113,7 +116,7 @@ describe('PlanCatalogTable', () => {
     });
 
     expect(screen.getByRole('navigation', { name: /Paginación de planes/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Página siguiente' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /cargar más/i })).not.toBeInTheDocument();
     expect(screen.getAllByText(/Mostrando 1–20 de 45 planes/).length).toBeGreaterThan(0);
   });
@@ -130,7 +133,7 @@ describe('PlanCatalogTable', () => {
       onPageChange,
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
     expect(onPageChange).toHaveBeenCalledWith(2);
   });
 
@@ -150,7 +153,7 @@ describe('PlanCatalogTable', () => {
     expect(screen.queryByRole('button', { name: /cargar más/i })).not.toBeInTheDocument();
   });
 
-  it('coloca búsqueda, chip y Columnas en la misma fila', () => {
+  it('coloca búsqueda y chips en la barra del listado y Columnas debajo', () => {
     renderTable({
       filteredPlans: [buildPlan()],
       totalPlans: 1,
@@ -159,20 +162,26 @@ describe('PlanCatalogTable', () => {
     const search = screen.getByLabelText('Buscar plan');
     const chip = screen.getByRole('button', { name: 'Sin precio vigente' });
     const columns = screen.getByRole('button', { name: 'Columnas de la tabla' });
-    const row = chip.closest('div.flex.flex-wrap.items-center.justify-between');
 
     expect(screen.queryByLabelText('Estado')).not.toBeInTheDocument();
     expect(columns.closest('table')).toBeNull();
     expect(columns.closest('th')).toBeNull();
-    expect(row).toBeTruthy();
-    expect(row).toContainElement(search);
-    expect(row).toContainElement(chip);
-    expect(row).toContainElement(columns);
-    expect(chip.className).toMatch(/h-12/);
-    expect(chip.className).toMatch(/bg-amber-50/);
-    expect(chip.className).not.toMatch(/portalFilterChipGroup/);
+    // El chip es un interruptor del DS: `aria-pressed`, sin clases propias del módulo.
+    expect(chip).toHaveAttribute('aria-pressed', 'false');
+    expect(search.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chip.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chip.parentElement).toHaveAttribute('role', 'group');
+    expect(chip.parentElement).toHaveAccessibleName('Filtros del catálogo');
+    // Búsqueda y chips comparten la barra `ListToolbar` (`statusFilter.multiple`, v2.38 d.4);
+    // Columnas va en su propia fila debajo.
+    const toolbar = chip.parentElement?.parentElement;
+    expect(toolbar).toContainElement(search);
+    expect(toolbar).not.toContainElement(columns);
     expect(
-      screen.getByText('Hogar 300').closest('tr')?.querySelectorAll('td[aria-hidden="true"]'),
+      within(planTable())
+        .getByText('Hogar 300')
+        .closest('tr')
+        ?.querySelectorAll('td[aria-hidden="true"]'),
     ).toHaveLength(0);
     expect(screen.getByRole('columnheader', { name: 'Plan' })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Descripción' })).not.toBeInTheDocument();
@@ -191,7 +200,7 @@ describe('PlanCatalogTable', () => {
     fireEvent.click(descriptionItem);
 
     expect(screen.getByRole('columnheader', { name: 'Descripción' })).toBeInTheDocument();
-    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(within(planTable()).getByText('—')).toBeInTheDocument();
     expect(window.localStorage.getItem(PLAN_CATALOG_COLUMNS_STORAGE_KEY)).toContain(
       '"description":true',
     );
@@ -204,17 +213,17 @@ describe('PlanCatalogTable', () => {
     });
 
     expect(screen.getByRole('columnheader', { name: 'Tecnología' })).toBeInTheDocument();
-    const nameCell = screen.getByText('Hogar 300').closest('td');
+    const nameCell = within(planTable()).getByText('Hogar 300').closest('td');
     expect(nameCell).toBeTruthy();
     expect(nameCell).not.toHaveTextContent('GPON');
-    expect(screen.getByText('GPON')).toBeInTheDocument();
+    expect(within(planTable()).getByText('GPON')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Columnas de la tabla' }));
     const technologyItem = await screen.findByRole('menuitem', { name: /Tecnología/ });
     fireEvent.click(technologyItem);
 
     expect(screen.queryByRole('columnheader', { name: 'Tecnología' })).not.toBeInTheDocument();
-    expect(screen.getByText('Hogar 300').closest('td')).toHaveTextContent('GPON');
+    expect(within(planTable()).getByText('Hogar 300').closest('td')).toHaveTextContent('GPON');
   });
 
   it('mantiene el pager y no muestra Cargar más con el menú de columnas', () => {
@@ -273,7 +282,7 @@ describe('PlanCatalogTable', () => {
     expect(onSortChange).toHaveBeenLastCalledWith({ by: 'name', dir: 'desc' });
   });
 
-  it('alinea encabezados a la izquierda y en sentence case con las celdas', () => {
+  it('alinea a la derecha solo la cifra de precio y deja el resto a la izquierda', () => {
     renderTable({
       filteredPlans: [buildPlan()],
       totalPlans: 1,
@@ -288,11 +297,8 @@ describe('PlanCatalogTable', () => {
     const actionsHead = screen.getByRole('columnheader', { name: 'Acciones' });
 
     expect(speedHead.className).not.toContain('text-right');
-    expect(priceHead.className).not.toContain('text-right');
     expect(techHead.className).not.toContain('text-right');
-    expect(speedHead.className).toMatch(/text-sm/);
-    expect(actionsHead.className).toMatch(/text-sm/);
-    expect(actionsHead.className).toMatch(/normal-case/);
+    expect(priceHead.className).toContain('text-right');
     expect(actionsHead).toHaveTextContent('Acciones');
     expect(actionsHead).not.toHaveTextContent('ACCIONES');
   });

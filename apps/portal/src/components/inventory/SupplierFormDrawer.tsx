@@ -1,7 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Input, ModalLayer, Select, overlayEdgeClassName, cn } from '@iwana/ui';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  OperationalSidePeek,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import {
   calculateNitVerificationDigit,
   DocumentTypeParty,
@@ -19,17 +31,11 @@ import type {
   UpdateSupplierDto,
 } from '@/lib/api-client';
 import { purchasingApi } from '@/lib/api-client';
-import {
-  CreateModeMobileStepIndicator,
-  PortalAlert,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
 import { PortalDiscardChangesDialog } from '@/components/shared/PortalDiscardChangesDialog';
 import { useDiscardChangesGuard } from '@/components/shared/use-discard-changes-guard';
-import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
-import { usePortalModalDrawerBroadcast } from '@/components/shared/use-portal-modal-drawer-broadcast';
 import { openSessionRecovery } from '@/components/auth/SessionRecoveryModal';
 import { getSupplierProfileStatusLabel } from './inventory-labels';
+import { PurchaseStepIndicator } from './PurchaseCreateParts';
 import { SupplierSummaryCard } from './SupplierSummaryCard';
 
 type CreateStep = 'identity' | 'commercial';
@@ -249,6 +255,8 @@ interface SupplierFormDrawerProps {
    * «Reintentar», útil también tras re-autenticarse.
    */
   isSessionError?: boolean;
+  /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
   onCreate: (payload: CreateSupplierDto) => Promise<void>;
   onUpdate: (partyRefId: string, payload: UpdateSupplierDto) => Promise<void>;
@@ -261,12 +269,12 @@ export function SupplierFormDrawer({
   isSubmitting,
   error,
   isSessionError = false,
+  returnFocusFallbackRef,
   onClose,
   onCreate,
   onUpdate,
   onSetStatus,
 }: SupplierFormDrawerProps) {
-  const drawerRef = useRef<HTMLElement>(null);
   const isEditing = supplier !== null;
 
   const [createStep, setCreateStep] = useState<CreateStep>('identity');
@@ -324,12 +332,6 @@ export function SupplierFormDrawer({
     isDirty,
     onClose,
   });
-
-  usePortalSideDrawerA11y(open && !discardOpen, drawerRef, requestClose);
-
-  // Difunde la apertura hacia el chrome: inerte bajo el velo mientras el
-  // drawer viva (apilado ADR-075, velo sobre el chrome).
-  usePortalModalDrawerBroadcast(open);
 
   const partySummary = useMemo(() => (supplier ? mapPartyToSummary(supplier) : null), [supplier]);
 
@@ -507,123 +509,33 @@ export function SupplierFormDrawer({
 
   return (
     <>
-      <ModalLayer align="end" onVeilClick={requestClose}>
-        <aside
-          ref={drawerRef}
-          role="dialog"
-          aria-labelledby="supplier-form-drawer-title"
-          aria-describedby="supplier-form-drawer-description"
-          aria-modal="true"
-          tabIndex={-1}
-          className={cn(
-            overlayEdgeClassName,
-            'pointer-events-auto relative flex h-full w-full max-w-2xl flex-col border-l bg-white shadow-2xl outline-none dark:bg-dark-surface-2',
-          )}
-        >
-          <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-5 dark:border-dark-border">
-            <div className="min-w-0">
-              <p className="portal-eyebrow">Proveedores</p>
-              <h2
-                id="supplier-form-drawer-title"
-                className="mt-1 text-xl font-semibold text-gray-900 dark:text-white"
-              >
-                {title}
-              </h2>
-              <p
-                id="supplier-form-drawer-description"
-                className="mt-2 text-sm text-gray-500 dark:text-gray-400"
-              >
-                {isEditing
-                  ? 'Actualiza condiciones comerciales y contacto de compras.'
-                  : 'Registra la identidad del tercero y su perfil comercial de compras.'}
-              </p>
-              {isEditing && supplier ? (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Badge variant="neutral">{supplier.supplierCode}</Badge>
-                  <Badge variant="primary">{getSupplierProfileStatusLabel(supplier.status)}</Badge>
-                </div>
-              ) : null}
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={requestClose}
-              disabled={isSubmitting}
-            >
-              Cerrar
-            </Button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-6 py-5">
-            <div className="space-y-4">
-              {error ? (
-                <PortalAlert
-                  variant="error"
-                  title="No fue posible guardar"
-                  description={error}
-                  action={
-                    isSessionError ? (
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={isSubmitting}
-                          onClick={openSessionRecovery}
-                        >
-                          Iniciar sesión
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={isSubmitting}
-                          onClick={() => void handleSubmit()}
-                        >
-                          Reintentar
-                        </Button>
-                      </div>
-                    ) : undefined
-                  }
-                />
-              ) : null}
-              {validationError ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Revisa el formulario"
-                  description={validationError}
-                />
-              ) : null}
-
-              {isEditing ? (
-                <>
-                  <SupplierSummaryCard summary={partySummary} />
-                  {renderCommercialFields()}
-                  {renderStatusActions()}
-                </>
-              ) : (
-                <>
-                  {!isEditing && createStep === 'identity' ? renderIdentityStep() : null}
-                  {!isEditing && createStep === 'commercial' ? (
-                    <>
-                      {identityReuseNotice ? (
-                        <PortalAlert
-                          variant="info"
-                          title="Identidad reutilizada"
-                          description={identityReuseNotice}
-                        />
-                      ) : null}
-                      {reusedPartySummary ? (
-                        <SupplierSummaryCard summary={reusedPartySummary} />
-                      ) : null}
-                      {renderCommercialFields()}
-                    </>
-                  ) : null}
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-6 py-4 dark:border-dark-border">
+      <OperationalSidePeek
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+        size="wide"
+        busy={isSubmitting}
+        {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
+        eyebrow="Proveedores"
+        title={title}
+        description={
+          <>
+            <span className="block">
+              {isEditing
+                ? 'Actualiza condiciones comerciales y contacto de compras.'
+                : 'Registra la identidad del tercero y su perfil comercial de compras.'}
+            </span>
+            {isEditing && supplier ? (
+              <span className="mt-3 flex flex-wrap gap-2">
+                <Badge variant="neutral">{supplier.supplierCode}</Badge>
+                <Badge variant="primary">{getSupplierProfileStatusLabel(supplier.status)}</Badge>
+              </span>
+            ) : null}
+          </>
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-3">
             {!isEditing && createStep === 'commercial' ? (
               <Button
                 type="button"
@@ -657,8 +569,72 @@ export function SupplierFormDrawer({
               )}
             </div>
           </div>
-        </aside>
-      </ModalLayer>
+        }
+      >
+        <div className="space-y-4">
+          {error ? (
+            <Alert
+              variant="error"
+              action={
+                isSessionError ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isSubmitting}
+                      onClick={openSessionRecovery}
+                    >
+                      Iniciar sesión
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={isSubmitting}
+                      onClick={() => void handleSubmit()}
+                    >
+                      Reintentar
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            >
+              <AlertTitle>No fue posible guardar</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+          {validationError ? (
+            <Alert variant="warning">
+              <AlertTitle>Revisa el formulario</AlertTitle>
+              <AlertDescription>{validationError}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          {isEditing ? (
+            <>
+              <SupplierSummaryCard summary={partySummary} />
+              {renderCommercialFields()}
+              {renderStatusActions()}
+            </>
+          ) : (
+            <>
+              {!isEditing && createStep === 'identity' ? renderIdentityStep() : null}
+              {!isEditing && createStep === 'commercial' ? (
+                <>
+                  {identityReuseNotice ? (
+                    <Alert variant="info">
+                      <AlertTitle>Identidad reutilizada</AlertTitle>
+                      <AlertDescription>{identityReuseNotice}</AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {reusedPartySummary ? <SupplierSummaryCard summary={reusedPartySummary} /> : null}
+                  {renderCommercialFields()}
+                </>
+              ) : null}
+            </>
+          )}
+        </div>
+      </OperationalSidePeek>
 
       <PortalDiscardChangesDialog
         open={discardOpen}
@@ -673,20 +649,22 @@ export function SupplierFormDrawer({
 
     return (
       <div className="space-y-4">
-        <CreateModeMobileStepIndicator currentStep={1} />
+        <PurchaseStepIndicator currentStep={1} />
 
         {identityReuseNotice ? (
-          <PortalAlert
-            variant={reusedHasProfile ? 'warning' : 'info'}
-            title="Tercero existente"
-            description={identityReuseNotice}
-          />
+          <Alert variant={reusedHasProfile ? 'warning' : 'info'}>
+            <AlertTitle>Tercero existente</AlertTitle>
+            <AlertDescription>{identityReuseNotice}</AlertDescription>
+          </Alert>
         ) : null}
 
         {reusedPartySummary ? <SupplierSummaryCard summary={reusedPartySummary} /> : null}
 
         {documentSearchError ? (
-          <PortalAlert variant="warning" title="Búsqueda" description={documentSearchError} />
+          <Alert variant="warning">
+            <AlertTitle>Búsqueda</AlertTitle>
+            <AlertDescription>{documentSearchError}</AlertDescription>
+          </Alert>
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -714,15 +692,12 @@ export function SupplierFormDrawer({
                 disabled={identityDisabled}
                 onChange={(event) => handleDocumentNumberChange(event.target.value)}
               />
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">DV</span>
-                <output
-                  aria-label="Dígito de verificación calculado"
-                  className="flex h-10 w-12 items-center justify-center rounded-xl border border-gray-200 bg-gray-50 text-sm font-semibold text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200"
-                >
-                  {getNitVerificationDigit(identityForm.documentNumber) ?? '—'}
-                </output>
-              </div>
+              <Input
+                label="DV"
+                containerClassName="w-16"
+                readOnly
+                value={getNitVerificationDigit(identityForm.documentNumber) ?? '—'}
+              />
             </div>
           ) : (
             <Input
@@ -827,7 +802,7 @@ export function SupplierFormDrawer({
   function renderCommercialFields() {
     return (
       <div className="space-y-4">
-        {!isEditing ? <CreateModeMobileStepIndicator currentStep={2} /> : null}
+        {!isEditing ? <PurchaseStepIndicator currentStep={2} /> : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
@@ -896,16 +871,13 @@ export function SupplierFormDrawer({
           />
         </div>
 
-        <label className="block space-y-2">
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Notas</span>
-          <textarea
-            className={portalTextareaClassName}
-            rows={4}
-            value={commercialForm.notes}
-            disabled={isSubmitting}
-            onChange={(event) => updateCommercial('notes', event.target.value)}
-          />
-        </label>
+        <Textarea
+          label="Notas"
+          rows={4}
+          value={commercialForm.notes}
+          disabled={isSubmitting}
+          onChange={(event) => updateCommercial('notes', event.target.value)}
+        />
       </div>
     );
   }
@@ -916,44 +888,48 @@ export function SupplierFormDrawer({
     }
 
     return (
-      <div className="space-y-3 rounded-2xl border border-gray-100 p-4 dark:border-dark-border">
-        <p className="text-sm font-medium text-gray-900 dark:text-white">Estado del proveedor</p>
-        <div className="flex flex-wrap gap-2">
-          {supplier.status !== SupplierProfileStatus.ACTIVE ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={isSubmitting}
-              onClick={() => void handleSetStatus(SupplierProfileStatus.ACTIVE)}
-            >
-              Activar
-            </Button>
-          ) : null}
-          {supplier.status !== SupplierProfileStatus.INACTIVE ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={isSubmitting}
-              onClick={() => void handleSetStatus(SupplierProfileStatus.INACTIVE)}
-            >
-              Inactivar
-            </Button>
-          ) : null}
-          {supplier.status !== SupplierProfileStatus.BLOCKED ? (
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              loading={isSubmitting}
-              onClick={() => void handleSetStatus(SupplierProfileStatus.BLOCKED)}
-            >
-              Bloquear
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <Card density="compact">
+        <CardContent className="space-y-3">
+          <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+            Estado del proveedor
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {supplier.status !== SupplierProfileStatus.ACTIVE ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={isSubmitting}
+                onClick={() => void handleSetStatus(SupplierProfileStatus.ACTIVE)}
+              >
+                Activar
+              </Button>
+            ) : null}
+            {supplier.status !== SupplierProfileStatus.INACTIVE ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={isSubmitting}
+                onClick={() => void handleSetStatus(SupplierProfileStatus.INACTIVE)}
+              >
+                Inactivar
+              </Button>
+            ) : null}
+            {supplier.status !== SupplierProfileStatus.BLOCKED ? (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                loading={isSubmitting}
+                onClick={() => void handleSetStatus(SupplierProfileStatus.BLOCKED)}
+              >
+                Bloquear
+              </Button>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
     );
   }
 }

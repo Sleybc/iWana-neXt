@@ -211,7 +211,7 @@ describe('UsefulLifeAlertsPanel ADR-065', () => {
     expect(screen.getAllByText(/Mostrando 1\u201320 de 40 alertas/i).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     rerender(<UsefulLifeAlertsPanel onOpenAssetDetail={jest.fn()} />);
 
     await waitFor(() => {

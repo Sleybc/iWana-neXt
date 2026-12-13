@@ -315,7 +315,7 @@ describe('QuoteComparisonPanel', () => {
 
     await user.click(
       screen.getByRole('button', {
-        name: 'Adjudicar productos de la cotización de Proveedor Alfa',
+        name: 'Adjudicar productos de esta cotización de Proveedor Alfa',
       }),
     );
     expect(onAwardQuote).toHaveBeenCalledWith('quote-1');

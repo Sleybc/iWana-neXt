@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { InventoryCategoryStatus } from '@iwana/shared';
 import type { InventoryCategoryRecord } from '@/lib/api-client';
@@ -339,5 +340,65 @@ describe('InventoryCategoryDrawer', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Descartar cambios' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Seguir editando' })).toBeInTheDocument();
+  });
+
+  it('el velo cierra sin cambios y queda inerte si se cambia un Select del DS (§3.16 req. 5)', async () => {
+    const { onClose } = renderDrawer();
+    await screen.findByRole('dialog', { name: 'Nueva categoría' });
+    const veil = () => document.querySelector<HTMLElement>('[data-portal-veil]') as HTMLElement;
+
+    fireEvent.mouseDown(veil());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    onClose.mockClear();
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Inactiva' }));
+    fireEvent.mouseDown(veil());
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+  });
+
+  it('el × se llama «Cerrar Nueva categoría» y no choca con «Cancelar» del pie', async () => {
+    renderDrawer();
+    await screen.findByRole('dialog', { name: 'Nueva categoría' });
+
+    expect(screen.getByRole('button', { name: 'Cerrar Nueva categoría' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Cancelar$/ })).toHaveLength(1);
+  });
+
+  it('con el diálogo de descarte encima, Escape cierra solo la capa superior', async () => {
+    const { onClose } = renderDrawer();
+    await screen.findByRole('dialog', { name: 'Nueva categoría' });
+
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Consumibles FO' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await screen.findByRole('dialog', { name: 'Descartar cambios' });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('dialog', { name: 'Nueva categoría' })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('«Seguir editando» cierra el diálogo de descarte y devuelve el foco a «Cancelar» (§3.16, req. 4)', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderDrawer();
+    await screen.findByRole('dialog', { name: 'Nueva categoría' });
+
+    await user.type(screen.getByLabelText('Nombre'), 'Consumibles FO');
+    const cancel = screen.getByRole('button', { name: 'Cancelar' });
+    await user.click(cancel);
+    await user.click(await screen.findByRole('button', { name: 'Seguir editando' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('dialog', { name: 'Nueva categoría' })).toBeInTheDocument();
+    expect(cancel).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

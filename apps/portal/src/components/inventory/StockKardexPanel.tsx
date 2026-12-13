@@ -4,25 +4,34 @@ import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState }
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { StockMovementOrigin } from '@iwana/shared';
 import type { ListMeta } from '@iwana/shared';
-import { Badge, Button, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Input,
+  ListToolbar,
+  Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePager,
+  TablePageSizeSelect,
+  TableRow,
+} from '@iwana/ui';
 import { inventoryApi, type StockMovementKardexRecord } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalSearchField,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-  portalDataBusyRegionClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   formatInventoryDate,
   formatInventoryCostOrNone,
@@ -114,22 +123,6 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
   const [locationFilterLabel, setLocationFilterLabel] = useState<string | null>(null);
   const [itemFilterLabel, setItemFilterLabel] = useState<string | null>(null);
-
-  const urlSearch = filters.search ?? '';
-  const [searchDraft, setSearchDraft] = useState(urlSearch);
-
-  useEffect(() => {
-    setSearchDraft(urlSearch);
-  }, [urlSearch]);
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      const trimmed = searchDraft.trim();
-      if (trimmed === urlSearch.trim()) return;
-      applyFilters({ ...filters, search: trimmed });
-    }, 350);
-    return () => window.clearTimeout(timeout);
-  }, [searchDraft]); // eslint-disable-line react-hooks/exhaustive-deps -- solo debounce searchDraft
 
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
@@ -231,16 +224,19 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
 
   return (
     <div className="space-y-4">
+      <ListToolbar
+        search={{
+          label: 'Buscar por número de movimiento',
+          placeholder: 'Número de movimiento',
+          value: filters.search ?? '',
+          onSearchChange: (search) => {
+            const trimmed = search.trim();
+            if (trimmed === (filters.search ?? '').trim()) return;
+            applyFilters({ ...filters, search: trimmed });
+          },
+        }}
+      />
       <div className="grid gap-3 lg:grid-cols-3">
-        <PortalSearchField
-          id="stock-kardex-search"
-          value={searchDraft}
-          onChange={(search) => {
-            setSearchDraft(search);
-          }}
-          placeholder="Número de movimiento"
-          label="Buscar por número de movimiento"
-        />
         <Select
           label="Origen"
           value={filters.origin}
@@ -310,108 +306,161 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
       ) : null}
 
       {error ? (
-        <PortalAlert variant="error" title="Error al cargar el kardex" description={error} />
+        <Alert variant="error">
+          <AlertTitle>Error al cargar el kardex</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
-      {isLoading ? <PortalSkeletonBlock className="h-40" /> : null}
+      {isLoading ? <SkeletonBlock className="h-40" /> : null}
 
       {!isLoading && movements.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin movimientos"
-          description="No hay movimientos que coincidan con los filtros."
+          message="No hay movimientos que coincidan con los filtros."
         />
       ) : null}
 
       {!isLoading && movements.length > 0 ? (
-        <div ref={tableShellRef} className={portalDataTableShellClassName}>
-          <div
-            className={
-              refreshing ? `overflow-x-auto ${portalDataBusyRegionClassName}` : 'overflow-x-auto'
-            }
-            aria-busy={refreshing || undefined}
+        <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+          <Table
+            caption="Movimientos de inventario"
+            className="max-md:hidden"
+            busy={refreshing}
+            busyLabel="Actualizando movimientos…"
           >
-            <table className="min-w-full">
-              <thead>
-                <tr>
-                  <th className={portalDataTableHeadClassName} />
-                  <th className={portalDataTableHeadClassName}>Número</th>
-                  <th className={portalDataTableHeadClassName}>Origen</th>
-                  <th className={portalDataTableHeadClassName}>Razón</th>
-                  <th className={portalDataTableHeadClassName}>Fecha</th>
-                  <th className={portalDataTableHeadClassName}>Líneas</th>
-                </tr>
-              </thead>
-              <tbody>
-                {movements.map((movement) => {
-                  const expanded = expandedId === movement.id;
-                  return (
-                    <Fragment key={movement.id}>
-                      <tr className={portalTableRowHoverClassName}>
-                        <td className={portalDataTableCellClassName}>
-                          <button
-                            type="button"
-                            className="inline-flex items-center text-iwana-secondary-700 dark:text-iwana-secondary-400"
-                            aria-expanded={expanded}
-                            aria-label={expanded ? 'Contraer líneas' : 'Expandir líneas'}
-                            onClick={() =>
-                              setExpandedId((current) =>
-                                current === movement.id ? null : movement.id,
-                              )
-                            }
-                          >
-                            {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                          </button>
-                        </td>
-                        <td className={portalDataTableCellClassName}>{movement.movementNumber}</td>
-                        <td className={portalDataTableCellClassName}>
-                          {getStockMovementOriginLabel(movement.origin)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {movement.adjustmentReason
-                            ? getStockAdjustmentReasonLabel(movement.adjustmentReason)
-                            : '—'}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {formatInventoryDate(movement.createdAt)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>{movement.lines.length}</td>
-                      </tr>
-                      {expanded ? (
-                        <tr>
-                          <td colSpan={6} className={portalDataTableCellClassName}>
-                            <ul className="space-y-1 text-sm text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                              {movement.lines.map((line) => (
-                                <li key={line.id}>
-                                  {line.itemSku ?? line.itemId} ·{' '}
-                                  {line.locationName ?? line.locationId}
-                                  {line.lotNumber ? ` · Lote ${line.lotNumber}` : ''} ·{' '}
-                                  <span className="tabular-nums">
-                                    {formatInventoryQuantity(line.quantity)}
-                                    {line.unitCost != null && line.unitCost !== ''
-                                      ? ` · ${INVENTORY_UNIT_COST_LABEL} ${formatInventoryCostOrNone(line.unitCost)}`
-                                      : ''}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          </td>
-                        </tr>
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+            <TableHeader>
+              <TableRow>
+                <TableHead>
+                  <span className="sr-only">Detalle</span>
+                </TableHead>
+                <TableHead>Número</TableHead>
+                <TableHead>Origen</TableHead>
+                <TableHead>Razón</TableHead>
+                <TableHead>Fecha</TableHead>
+                <TableHead align="right">Líneas</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {movements.map((movement) => {
+                const expanded = expandedId === movement.id;
+                return (
+                  <Fragment key={movement.id}>
+                    <TableRow>
+                      <TableCell>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-expanded={expanded}
+                          aria-label={expanded ? 'Contraer líneas' : 'Expandir líneas'}
+                          onClick={() =>
+                            setExpandedId((current) =>
+                              current === movement.id ? null : movement.id,
+                            )
+                          }
+                        >
+                          {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                        </Button>
+                      </TableCell>
+                      <TableCell>{movement.movementNumber}</TableCell>
+                      <TableCell>{getStockMovementOriginLabel(movement.origin)}</TableCell>
+                      <TableCell>
+                        {movement.adjustmentReason
+                          ? getStockAdjustmentReasonLabel(movement.adjustmentReason)
+                          : '—'}
+                      </TableCell>
+                      <TableCell>{formatInventoryDate(movement.createdAt)}</TableCell>
+                      <TableCell numeric>{movement.lines.length}</TableCell>
+                    </TableRow>
+                    {expanded ? (
+                      <TableRow>
+                        <TableCell colSpan={6}>
+                          <ul className="space-y-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                            {movement.lines.map((line) => (
+                              <li key={line.id}>
+                                {line.itemSku ?? line.itemId} ·{' '}
+                                {line.locationName ?? line.locationId}
+                                {line.lotNumber ? ` · Lote ${line.lotNumber}` : ''} ·{' '}
+                                <span className="tabular-nums">
+                                  {formatInventoryQuantity(line.quantity)}
+                                  {line.unitCost != null && line.unitCost !== ''
+                                    ? ` · ${INVENTORY_UNIT_COST_LABEL} ${formatInventoryCostOrNone(line.unitCost)}`
+                                    : ''}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </TableBody>
+          </Table>
+          <DataList label="Movimientos de inventario">
+            {movements.map((movement) => {
+              const expanded = expandedId === movement.id;
+              return (
+                <DataListItem
+                  key={movement.id}
+                  title={movement.movementNumber}
+                  subtitle={getStockMovementOriginLabel(movement.origin)}
+                  actions={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-expanded={expanded}
+                      aria-label={expanded ? 'Contraer líneas' : 'Expandir líneas'}
+                      onClick={() =>
+                        setExpandedId((current) => (current === movement.id ? null : movement.id))
+                      }
+                    >
+                      {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </Button>
+                  }
+                  meta={
+                    expanded ? (
+                      <ul className="space-y-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {movement.lines.map((line) => (
+                          <li key={line.id}>
+                            {line.itemSku ?? line.itemId} · {line.locationName ?? line.locationId}
+                            {line.lotNumber ? ` · Lote ${line.lotNumber}` : ''} ·{' '}
+                            <span className="tabular-nums">
+                              {formatInventoryQuantity(line.quantity)}
+                              {line.unitCost != null && line.unitCost !== ''
+                                ? ` · ${INVENTORY_UNIT_COST_LABEL} ${formatInventoryCostOrNone(line.unitCost)}`
+                                : ''}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : undefined
+                  }
+                  fields={[
+                    {
+                      label: 'Razón',
+                      value: movement.adjustmentReason
+                        ? getStockAdjustmentReasonLabel(movement.adjustmentReason)
+                        : '—',
+                    },
+                    { label: 'Fecha', value: formatInventoryDate(movement.createdAt) },
+                    { label: 'Líneas', value: movement.lines.length, numeric: true },
+                  ]}
+                />
+              );
+            })}
+          </DataList>
           {showPager && randomAccess ? (
-            <PortalTablePager
+            <TablePager
               page={effectivePage}
               pageCount={Math.max(1, pageCount)}
               onPageChange={setPage}
@@ -422,7 +471,7 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
               loading={refreshing}
               pageSizeControl={
                 showPageSize ? (
-                  <PortalPageSizeSelect
+                  <TablePageSizeSelect
                     value={pageSize}
                     onChange={setPageSize}
                     disabled={refreshing}
@@ -432,7 +481,7 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
             />
           ) : null}
           {showPager && !randomAccess ? (
-            <PortalTablePagination
+            <OperationsLoadMore
               hasMore={totalMeta.hasMore}
               onLoadMore={() => setPage(page + 1)}
               loading={refreshing}
@@ -441,7 +490,7 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
               total={totalMeta.total}
             />
           ) : null}
-        </div>
+        </Card>
       ) : null}
     </div>
   );
@@ -449,7 +498,7 @@ function StockKardexPanelInner({ initialFilters }: StockKardexPanelProps) {
 
 export function StockKardexPanel(props: StockKardexPanelProps) {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-40" />}>
+    <Suspense fallback={<SkeletonBlock className="h-40" />}>
       <StockKardexPanelInner {...props} />
     </Suspense>
   );

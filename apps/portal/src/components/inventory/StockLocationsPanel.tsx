@@ -1,18 +1,26 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Badge, Button } from '@iwana/ui';
-import type { StockBalanceRecord, StockLocationRecord } from '@/lib/api-client';
 import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalResultsStrip,
-  PortalTablePagination,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+} from '@iwana/ui';
+import type { StockBalanceRecord, StockLocationRecord } from '@/lib/api-client';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   formatInventoryQuantity,
   getStockLocationStatusBadgeVariant,
@@ -21,7 +29,6 @@ import {
   getStockLocationTypeLabel,
 } from './inventory-labels';
 import { StockLocationResponsibleHint } from './StockLocationResponsibleHint';
-import { formatInventoryResultsLabel } from './inventory-list-pagination';
 
 interface StockLocationsPanelProps {
   locations: StockLocationRecord[];
@@ -83,21 +90,12 @@ export function StockLocationsPanel({
   );
 
   const resolvedTotal = totalCount ?? locations.length;
-  const resultsLabel = formatInventoryResultsLabel({
-    loaded: locations.length,
-    total: resolvedTotal,
-    hasMore,
-    singular: 'bodega',
-    plural: 'bodegas',
-  });
 
   return (
     <div className="space-y-4">
       {balancesHasMore ? (
-        <PortalAlert
+        <Alert
           variant="warning"
-          title="Ocupación parcial"
-          description="Hay más existencias por cargar. La ocupación de bodega puede quedar corta hasta completar balances."
           action={
             onLoadMoreBalances ? (
               <Button
@@ -112,7 +110,13 @@ export function StockLocationsPanel({
               </Button>
             ) : undefined
           }
-        />
+        >
+          <AlertTitle>Ocupación parcial</AlertTitle>
+          <AlertDescription>
+            Hay más existencias por cargar. La ocupación de bodega puede quedar corta hasta
+            completar balances.
+          </AlertDescription>
+        </Alert>
       ) : null}
       <div className="flex justify-end">
         {onCreateLocation ? (
@@ -122,12 +126,11 @@ export function StockLocationsPanel({
         ) : null}
       </div>
 
-      <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-
       {rows.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin bodegas"
-          description="Crea la primera bodega para operar existencias."
+          message="Crea la primera bodega para operar existencias."
           {...(onCreateLocation
             ? {
                 action: (
@@ -139,53 +142,53 @@ export function StockLocationsPanel({
             : {})}
         />
       ) : (
-        <div className={portalDataTableShellClassName}>
-          <table className="min-w-full">
-            <thead>
-              <tr>
-                <th className={portalDataTableHeadClassName}>Nombre</th>
-                <th className={portalDataTableHeadClassName}>Código</th>
-                <th className={portalDataTableHeadClassName}>Tipo</th>
-                <th className={portalDataTableHeadClassName}>Estado</th>
-                <th className={`${portalDataTableHeadClassName} hidden lg:table-cell`}>
-                  Responsable
-                </th>
-                <th className={portalDataTableHeadClassName}>Capacidad / ocupación</th>
-                <th className={portalDataTableHeadClassName}>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
+        <Card padding="none" className="overflow-hidden">
+          <Table caption="Bodegas" className="max-md:hidden">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Nombre</TableHead>
+                <TableHead>Código</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead className="hidden lg:table-cell">Responsable</TableHead>
+                <TableHead>Capacidad / ocupación</TableHead>
+                <TableHead>Acciones</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rows.map(({ location, occupationLabel }) => (
-                <tr key={location.id} className={portalTableRowHoverClassName}>
-                  <td className={portalDataTableCellClassName}>
+                <TableRow key={location.id}>
+                  <TableCell>
                     {location.name}
                     <div className="text-xs lg:hidden">
-                      <p className="text-gray-500 dark:text-gray-400">Responsable</p>
+                      <p className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        Responsable
+                      </p>
                       <StockLocationResponsibleHint
                         location={location}
                         userLabelById={userLabelById}
                       />
                     </div>
-                  </td>
-                  <td className={portalDataTableCellClassName}>{location.code}</td>
-                  <td className={portalDataTableCellClassName}>
+                  </TableCell>
+                  <TableCell>{location.code}</TableCell>
+                  <TableCell>
                     <Badge variant={getStockLocationTypeBadgeVariant(location.type)}>
                       {getStockLocationTypeLabel(location.type)}
                     </Badge>
-                  </td>
-                  <td className={portalDataTableCellClassName}>
+                  </TableCell>
+                  <TableCell>
                     <Badge variant={getStockLocationStatusBadgeVariant(location.status)}>
                       {getStockLocationStatusLabel(location.status)}
                     </Badge>
-                  </td>
-                  <td className={`${portalDataTableCellClassName} hidden lg:table-cell`}>
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell">
                     <StockLocationResponsibleHint
                       location={location}
                       userLabelById={userLabelById}
                     />
-                  </td>
-                  <td className={portalDataTableCellClassName}>{occupationLabel}</td>
-                  <td className={portalDataTableCellClassName}>
+                  </TableCell>
+                  <TableCell>{occupationLabel}</TableCell>
+                  <TableCell>
                     {onEditLocation ? (
                       <Button
                         type="button"
@@ -197,13 +200,64 @@ export function StockLocationsPanel({
                         Editar
                       </Button>
                     ) : null}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
+          <DataList label="Bodegas">
+            {rows.map(({ location, occupationLabel }) => (
+              <DataListItem
+                key={location.id}
+                title={location.name}
+                subtitle={location.code}
+                meta={
+                  <>
+                    <Badge variant={getStockLocationStatusBadgeVariant(location.status)}>
+                      {getStockLocationStatusLabel(location.status)}
+                    </Badge>
+                    <Badge variant={getStockLocationTypeBadgeVariant(location.type)}>
+                      {getStockLocationTypeLabel(location.type)}
+                    </Badge>
+                  </>
+                }
+                actions={
+                  onEditLocation ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`Editar ${location.name}`}
+                      onClick={() => onEditLocation(location)}
+                    >
+                      Editar
+                    </Button>
+                  ) : undefined
+                }
+                fields={[
+                  {
+                    label: 'Responsable',
+                    value: (
+                      <StockLocationResponsibleHint
+                        location={location}
+                        userLabelById={userLabelById}
+                      />
+                    ),
+                  },
+                  { label: 'Capacidad / ocupación', value: occupationLabel },
+                ]}
+              />
+            ))}
+          </DataList>
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: locations.length,
+              total: resolvedTotal,
+              resource: { singular: 'bodega', plural: 'bodegas' },
+            }}
+          />
           {onLoadMore ? (
-            <PortalTablePagination
+            <OperationsLoadMore
               hasMore={hasMore}
               onLoadMore={onLoadMore}
               loading={isLoadingMore}
@@ -212,7 +266,7 @@ export function StockLocationsPanel({
               total={resolvedTotal}
             />
           ) : null}
-        </div>
+        </Card>
       )}
     </div>
   );

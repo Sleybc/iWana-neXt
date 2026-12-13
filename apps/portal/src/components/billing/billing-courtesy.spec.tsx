@@ -3,6 +3,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import type { BillingDocumentLine, BillingDocumentResponse } from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
+import { chooseSelectOption } from '@/test-utils/select-option';
+import { inTable } from '@/test-utils/table-scope';
 import { BillingCourtesyDialog } from './BillingCourtesyDialog';
 import { BillingDocumentTable } from './BillingDocumentTable';
 import {
@@ -199,9 +201,9 @@ describe('BillingCourtesyDialog', () => {
   it('regala el prorrateo y muestra el saldo resultante antes de confirmar', async () => {
     mockGrant.mockResolvedValue({});
     const onSaved = renderDialog();
-    const select = await screen.findByLabelText('Línea a regalar');
-    fireEvent.change(select, { target: { value: PRORATION.id } });
-    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'PRORRATEO_INICIAL' } });
+    await screen.findByRole('combobox', { name: 'Línea a regalar' });
+    await chooseSelectOption('Línea a regalar', /Prorrateo octubre/u);
+    await chooseSelectOption('Motivo', 'Prorrateo del primer mes');
 
     const preview = screen.getByText('Saldo resultante').closest('dl')!;
     expect(within(preview).getByText(/55\.000/u)).toBeInTheDocument();
@@ -217,12 +219,12 @@ describe('BillingCourtesyDialog', () => {
 
   it('pide nota con «Otro motivo» y bloquea un valor mayor que el saldo', async () => {
     renderDialog();
-    await screen.findByLabelText('Línea a regalar');
+    await screen.findByRole('combobox', { name: 'Línea a regalar' });
     fireEvent.click(screen.getByRole('radio', { name: 'Por valor' }));
     fireEvent.change(screen.getByLabelText('Valor de la cortesía (IVA incluido)'), {
       target: { value: '1000' },
     });
-    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'OTRO' } });
+    await chooseSelectOption('Motivo', 'Otro motivo');
     const submit = screen.getByRole('button', { name: 'Otorgar cortesía' });
     expect(submit).toBeDisabled();
     expect(screen.getByLabelText('Nota (obligatoria con «Otro motivo»)')).toBeRequired();
@@ -257,8 +259,8 @@ describe('BillingCourtesyDialog', () => {
       new ApiError(409, 'BILLING_COURTESY_EXCEEDS_BALANCE', 'La cortesía supera el saldo.'),
     );
     renderDialog();
-    await screen.findByLabelText('Línea a regalar');
-    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'FALLA_DEL_SERVICIO' } });
+    await screen.findByRole('combobox', { name: 'Línea a regalar' });
+    await chooseSelectOption('Motivo', 'Compensación por falla del servicio');
     fireEvent.click(screen.getByRole('button', { name: 'Otorgar cortesía' }));
     expect(await screen.findByText(/supera el saldo pendiente de la factura/u)).toBeInTheDocument();
   });
@@ -312,7 +314,7 @@ describe('BillingDocumentTable con cortesías', () => {
         onChanged={jest.fn()}
       />,
     );
-    expect(screen.getAllByRole('button', { name: /Otorgar cortesía/u })).toHaveLength(1);
+    expect(inTable().getAllByRole('button', { name: /Otorgar cortesía/u })).toHaveLength(1);
   });
 
   it('en el detalle muestra el IVA por línea, la cortesía con su motivo y la anula con motivo', async () => {
@@ -320,7 +322,7 @@ describe('BillingDocumentTable con cortesías', () => {
     mockVoidCourtesy.mockResolvedValue({});
     const onChanged = jest.fn();
     render(<BillingDocumentTable documents={[ISSUED]} onChanged={onChanged} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    fireEvent.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
 
     expect(await screen.findByText('Cortesías aplicadas')).toBeInTheDocument();
     expect(screen.getAllByText('Exento').length).toBeGreaterThan(0);
@@ -328,9 +330,8 @@ describe('BillingDocumentTable con cortesías', () => {
     expect(screen.getByText('Aplicada')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Anular cortesía' }));
-    fireEvent.change(await screen.findByLabelText('Motivo de anulación'), {
-      target: { value: 'VALOR_INCORRECTO' },
-    });
+    await screen.findByRole('combobox', { name: 'Motivo de anulación' });
+    await chooseSelectOption('Motivo de anulación', 'Valor incorrecto');
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar anulación' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(mockVoidCourtesy).toHaveBeenCalledWith(

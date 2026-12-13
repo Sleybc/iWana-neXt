@@ -1,25 +1,36 @@
-import { act, fireEvent, screen } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState, useSyncExternalStore } from 'react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { AdditionalServicesPanel } from './AdditionalServicesPanel';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 
-// Como el router real: `replace` se aplica a la URL un instante después, no en el mismo render.
+// Como el router real: `replace` y `push` se aplican a la URL un instante después, en orden de llamada.
 let urlQuery = 'tab=services';
+let currentHref = '/dashboard/commercial?tab=services';
+const navLog: string[] = [];
 const listeners = new Set<() => void>();
 const parsed = new Map<string, URLSearchParams>();
-const mockReplace = jest.fn((href: string) => {
+const applyHref = (href: string) =>
   setTimeout(() => {
+    currentHref = href;
     urlQuery = href.split('?')[1] ?? '';
     listeners.forEach((listener) => listener());
   }, 50);
+const mockReplace = jest.fn((href: string) => {
+  navLog.push(`replace:${href}`);
+  applyHref(href);
+});
+const mockPush = jest.fn((href: string) => {
+  navLog.push(`push:${href}`);
+  applyHref(href);
 });
 const mockGetAdditionalProducts = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: (() => {
     let router: Record<string, unknown> | undefined;
-    return () => (router ??= { replace: mockReplace });
+    return () => (router ??= { replace: mockReplace, push: mockPush });
   })(),
   usePathname: () => '/dashboard/commercial',
   useSearchParams: () => {
@@ -42,10 +53,38 @@ jest.mock('@/lib/api-client', () => ({
   COMMERCIAL_LIST_PAGE_SIZE: 20,
 }));
 
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const serviceTable = async () =>
+  within(await screen.findByRole('table', { name: 'Servicios del catálogo' }));
+
+/** Una pantalla con un enlace a otra ruta: el clic navega (`push`) y desmonta el panel. */
+function PanelWithLinkToOtherRoute() {
+  const [route, setRoute] = useState<'catalogo' | 'otra'>('catalogo');
+  return route === 'catalogo' ? (
+    <>
+      <AdditionalServicesPanel canEdit />
+      <a
+        href="/dashboard/otra"
+        onClick={(event) => {
+          event.preventDefault();
+          mockPush('/dashboard/otra');
+          setRoute('otra');
+        }}
+      >
+        Ir a otra ruta
+      </a>
+    </>
+  ) : (
+    <p>Otra ruta</p>
+  );
+}
+
 describe('AdditionalServicesPanel — sincronización de filtros con la URL', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     urlQuery = 'tab=services';
+    currentHref = '/dashboard/commercial?tab=services';
+    navLog.length = 0;
     mockGetAdditionalProducts.mockResolvedValue({
       data: [
         {
@@ -79,6 +118,39 @@ describe('AdditionalServicesPanel — sincronización de filtros con la URL', ()
       await new Promise((resolve) => setTimeout(resolve, 100));
     });
     expect(input).toHaveValue('ro');
+  });
+
+  it('navegar con un clic antes del debounce no revierte la ruta de destino', async () => {
+    const user = userEvent.setup();
+    render(<PanelWithLinkToOtherRoute />);
+    const input = await screen.findByLabelText('Buscar servicio');
+
+    await user.type(input, 'ro');
+    await user.click(screen.getByRole('link', { name: 'Ir a otra ruta' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+
+    expect(screen.getByText('Otra ruta')).toBeInTheDocument();
+    // Nada se escribe en la URL después de navegar: el último destino es el que queda.
+    expect(navLog.slice(navLog.findIndex((entry) => entry.startsWith('push:')) + 1)).toEqual([]);
+    expect(currentHref).toBe('/dashboard/otra');
+  });
+
+  it('un desmontaje por navegación sin perder el foco (Atrás) no escribe en la URL', async () => {
+    render(<PanelWithLinkToOtherRoute />);
+    const input = await screen.findByLabelText('Buscar servicio');
+    input.focus();
+
+    fireEvent.change(input, { target: { value: 'ro' } });
+    // `fireEvent.click` no mueve el foco: el campo se desmonta con texto pendiente y foco.
+    fireEvent.click(screen.getByRole('link', { name: 'Ir a otra ruta' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+
+    expect(navLog).toEqual(['push:/dashboard/otra']);
+    expect(currentHref).toBe('/dashboard/otra');
   });
 
   it('mantiene el campo montado, con foco y texto, mientras recarga la lista', async () => {
@@ -166,7 +238,7 @@ describe('AdditionalServicesPanel — sincronización de filtros con la URL', ()
       fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     });
 
-    expect(await screen.findByText('IP pública')).toBeInTheDocument();
+    expect(await (await serviceTable()).findByText('IP pública')).toBeInTheDocument();
     expect(screen.queryByText('No fue posible cargar servicios')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Buscar servicio')).toBeInTheDocument();
   });

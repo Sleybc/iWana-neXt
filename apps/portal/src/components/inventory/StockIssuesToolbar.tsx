@@ -1,9 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Button, Input, Select } from '@iwana/ui';
+import { Button, ListToolbar, Select, TableResultsStrip } from '@iwana/ui';
 import { StockIssueStatus, StockIssueType } from '@iwana/shared';
-import { interactiveFocusClassName } from '@/components/shared/portal-ui';
 import { getStockIssueStatusLabel, getStockIssueTypeLabel } from './inventory-labels';
 import { hasActiveIssueFilters, type StockIssueFilters } from './issue-filters';
 
@@ -74,29 +72,6 @@ export function StockIssuesToolbar({
         ? 'Sin resultados con estos filtros'
         : `${resultCount} salida${resultCount === 1 ? '' : 's'}${resultCount !== totalCount ? ` de ${totalCount}` : ''}`;
 
-  const urlSearch = filters.search ?? '';
-  const [searchDraft, setSearchDraft] = useState(urlSearch);
-
-  useEffect(() => {
-    setSearchDraft(urlSearch);
-  }, [urlSearch]);
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      const trimmed = searchDraft.trim();
-      const current = (filters.search ?? '').trim();
-      if (trimmed === current) return;
-      const next = { ...filters };
-      if (trimmed) {
-        next.search = trimmed;
-      } else {
-        delete next.search;
-      }
-      onFiltersChange(next);
-    }, 350);
-    return () => window.clearTimeout(timeout);
-  }, [searchDraft]); // eslint-disable-line react-hooks/exhaustive-deps -- solo debounce searchDraft
-
   function removeChip(key: keyof StockIssueFilters) {
     const next = { ...filters };
     delete next[key];
@@ -109,20 +84,34 @@ export function StockIssuesToolbar({
         {hideResultsLabel ? (
           <span />
         ) : (
-          <p className="text-sm text-gray-600 dark:text-gray-300">{resultsLabel}</p>
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            {resultsLabel}
+          </p>
         )}
-        <Button
-          type="button"
-          variant="secondary"
-          className={interactiveFocusClassName}
-          disabled={isRefreshing}
-          onClick={onRefresh}
-        >
+        <Button type="button" variant="secondary" disabled={isRefreshing} onClick={onRefresh}>
           {isRefreshing ? 'Actualizando…' : 'Actualizar'}
         </Button>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <ListToolbar
+        search={{
+          label: 'Buscar',
+          placeholder: 'Ubicación o referencia…',
+          value: filters.search ?? '',
+          onSearchChange: (value) => {
+            const trimmed = value.trim();
+            const next = { ...filters };
+            if (trimmed) {
+              next.search = trimmed;
+            } else {
+              delete next.search;
+            }
+            onFiltersChange(next);
+          },
+        }}
+      />
+
+      <div className="grid gap-3 md:grid-cols-2">
         <Select
           id="issue-filter-type"
           label="Tipo de salida"
@@ -147,37 +136,17 @@ export function StockIssuesToolbar({
           }}
           options={STATUS_OPTIONS}
         />
-        <Input
-          id="issue-filter-search"
-          label="Buscar"
-          placeholder="Ubicación o referencia…"
-          value={searchDraft}
-          onChange={(event) => setSearchDraft(event.target.value)}
-        />
       </div>
 
-      {hasActiveIssueFilters(filters) ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {chips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              aria-label={`Quitar filtro: ${chip.label}`}
-              className={`inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200 ${interactiveFocusClassName}`}
-              onClick={() => removeChip(chip.key)}
-            >
-              {chip.label}
-              <span aria-hidden>×</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`text-xs font-medium text-iwana-primary underline-offset-4 hover:underline ${interactiveFocusClassName}`}
-            onClick={onClearFilters}
-          >
-            Limpiar filtros
-          </button>
-        </div>
+      {chips.length > 0 ? (
+        <TableResultsStrip
+          activeFilters={chips.map((chip) => ({
+            key: chip.key,
+            label: chip.label,
+            onRemove: () => removeChip(chip.key),
+          }))}
+          onClearFilters={onClearFilters}
+        />
       ) : null}
     </div>
   );

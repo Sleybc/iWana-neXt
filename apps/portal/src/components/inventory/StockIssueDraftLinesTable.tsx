@@ -4,17 +4,19 @@ import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { memo } from 'react';
 import { getInventoryUnitOfMeasureLabel } from '@iwana/shared';
 import type { StockIssuePickableItem } from '@iwana/shared';
-import { Badge, Button, Input } from '@iwana/ui';
-import { inventoryApi } from '@/lib/api-client';
 import {
-  interactiveFocusClassName,
-  portalDataTableCellClassName,
-  portalDataTableBodyClassName,
-  portalDataTableHeadClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+  Badge,
+  Button,
+  Checkbox,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iwana/ui';
+import { inventoryApi } from '@/lib/api-client';
 import { getStockBalanceConditionLabel } from './inventory-labels';
 import type { StockIssueDraftItemHydration, StockIssueDraftLine } from './stock-issue-draft';
 import { buildDraftProductLabel, resolveLineSerializedAssetIds } from './stock-issue-draft';
@@ -47,8 +49,6 @@ interface StockIssueDraftLinesTableProps {
   pickableById?: Map<string, StockIssuePickableItem>;
   /** Deshabilita los controles de la tabla mientras se envía la salida. */
   busy?: boolean;
-  /** Línea cuya celda de cantidad se resalta como acento de interacción (duplicado). */
-  highlightQuantityLineId?: string | null;
   onItemChange: (lineId: string, hydration: StockIssueDraftItemHydration | null) => void;
   onQuantityChange: (lineId: string, value: string) => void;
   /** Reabre el panel de línea con los valores actuales de la fila (CA-S2-08). */
@@ -88,8 +88,6 @@ function truncateSerialLabels(labels: string[], maxVisible = 2): string {
 interface StockIssueDraftLineRowProps {
   line: StockIssueDraftLine;
   selected: boolean;
-  /** Acento de interacción transitorio sobre la celda de cantidad. */
-  highlighted: boolean;
   serialLabelsById: Record<string, string>;
   lineError?: StockIssueDraftLineError | undefined;
   pickableById?: Map<string, StockIssuePickableItem> | undefined;
@@ -109,7 +107,6 @@ interface StockIssueDraftLineRowProps {
 const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
   line,
   selected,
-  highlighted,
   serialLabelsById,
   lineError,
   pickableById,
@@ -143,18 +140,16 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
     availableQty != null && isRequestedQtyExceedingAvailable(line.requestedQty, availableQty);
 
   return (
-    <tr className={portalTableRowHoverClassName}>
-      <td className={portalDataTableCellClassName}>
-        <input
-          type="checkbox"
-          className={`h-4 w-4 rounded border-gray-300 accent-iwana-primary ${interactiveFocusClassName}`}
+    <TableRow selected={selected}>
+      <TableCell>
+        <Checkbox
           aria-label={`Seleccionar línea ${line.productLabel || 'manual'}`}
           checked={selected}
           disabled={busy}
           onChange={() => onToggleLine(line.id)}
         />
-      </td>
-      <td className={portalDataTableCellClassName}>
+      </TableCell>
+      <TableCell>
         {line.isManual ? (
           <div className="space-y-1">
             <InventoryItemPicker
@@ -218,22 +213,22 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
             ) : null}
           </div>
         ) : (
-          <span className="font-medium text-gray-900 dark:text-white">{line.productLabel}</span>
+          <span className="font-medium">{line.productLabel}</span>
         )}
-      </td>
-      <td className={portalDataTableCellClassName}>
+      </TableCell>
+      <TableCell>
         <div className="flex flex-wrap items-center gap-1">
           <Badge variant={stockConditionBadgeVariant(line.condition)}>
             {getStockBalanceConditionLabel(line.condition)}
           </Badge>
           {lotText ? (
-            <span className="font-mono text-xs text-gray-500 dark:text-gray-400">
+            <span className="font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Lote {lotText}
             </span>
           ) : null}
           {missingSerials ? <Badge variant="warning">Falta configurar seriales</Badge> : null}
           {!missingSerials && serializedIds.length === 1 ? (
-            <span className="font-mono text-xs text-gray-700 dark:text-gray-200">
+            <span className="font-mono text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {serialLabels[0]}
             </span>
           ) : null}
@@ -251,7 +246,7 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
               </PortalInfoHint>
               <span
                 aria-hidden="true"
-                className="max-w-40 truncate font-mono text-xs text-gray-500 dark:text-gray-400"
+                className="max-w-40 truncate font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
               >
                 {truncateSerialLabels(serialLabels)}
               </span>
@@ -263,20 +258,16 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
             {lineError.message}
           </p>
         ) : null}
-      </td>
-      <td
-        className={`${portalDataTableCellClassName}${
-          highlighted ? ' bg-iwana-secondary-50 dark:bg-iwana-secondary-500/10' : ''
-        }`}
-      >
+      </TableCell>
+      <TableCell>
         {serialized ? (
-          <span className="tabular-nums text-gray-900 dark:text-white">{line.requestedQty}</span>
+          <span className="tabular-nums">{line.requestedQty}</span>
         ) : (
           <div className="space-y-1">
             <Input
               id={qtyControlId}
               aria-label={`Cantidad ${line.productLabel || 'manual'}`}
-              className="w-16 text-center tabular-nums"
+              containerClassName="w-20"
               inputMode="decimal"
               value={line.requestedQty}
               disabled={busy}
@@ -290,18 +281,17 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
             ) : null}
           </div>
         )}
-      </td>
-      <td className={`${portalDataTableCellClassName} text-gray-600 dark:text-gray-300`}>
+      </TableCell>
+      <TableCell>
         {line.unitOfMeasure ? getInventoryUnitOfMeasureLabel(line.unitOfMeasure) : '—'}
-      </td>
-      <td className={portalDataTableCellClassName}>
+      </TableCell>
+      <TableCell>
         <div className="flex items-center gap-1">
           <Button
             type="button"
             id={modifyControlId}
             variant="secondary"
-            size="sm"
-            className="min-h-11"
+            size="lg"
             disabled={!line.itemId.trim() || busy}
             onClick={() => onModifyLine(line.id)}
           >
@@ -310,16 +300,15 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="min-h-11"
+            size="lg"
             disabled={busy}
             onClick={() => onRemove(line.id)}
           >
             Quitar
           </Button>
         </div>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 });
 
@@ -339,7 +328,6 @@ export function StockIssueDraftLinesTable({
   liveNotice = '',
   pickableById,
   busy = false,
-  highlightQuantityLineId,
   onItemChange,
   onQuantityChange,
   onModifyLine,
@@ -374,65 +362,50 @@ export function StockIssueDraftLinesTable({
         </div>
       ) : null}
 
-      <div className={portalDataTableShellClassName} aria-busy={busy || undefined}>
-        <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-border">
-          <thead className={portalDataTableHeadRowClassName}>
-            <tr>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                <input
-                  type="checkbox"
-                  className={`h-4 w-4 rounded border-gray-300 accent-iwana-primary ${interactiveFocusClassName}`}
-                  aria-label="Seleccionar todas las líneas"
-                  checked={allSelected}
-                  disabled={busy}
-                  onChange={(event) => onToggleAll(event.target.checked)}
-                />
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Producto
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Detalle
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Cantidad
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Unidad
-              </th>
-              <th scope="col" className={portalDataTableHeadClassName}>
-                Acciones
-              </th>
-            </tr>
-          </thead>
-          <tbody className={portalDataTableBodyClassName}>
-            {lines.map((line) => (
-              <StockIssueDraftLineRow
-                key={line.id}
-                line={line}
-                selected={selectedLineIds.includes(line.id)}
-                highlighted={line.id === highlightQuantityLineId}
-                serialLabelsById={serialLabelsById}
-                lineError={lineErrors[line.id]}
-                pickableById={pickableById}
-                busy={busy}
-                onItemChange={onItemChange}
-                onQuantityChange={onQuantityChange}
-                onModifyLine={onModifyLine}
-                onToggleLine={onToggleLine}
-                onRemove={onRemove}
+      <Table caption="Líneas de la salida en borrador" busy={busy} density="compact">
+        <TableHeader>
+          <TableRow>
+            <TableHead>
+              <Checkbox
+                aria-label="Seleccionar todas las líneas"
+                checked={allSelected}
+                disabled={busy}
+                onChange={(event) => onToggleAll(event.target.checked)}
               />
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </TableHead>
+            <TableHead>Producto</TableHead>
+            <TableHead>Detalle</TableHead>
+            <TableHead>Cantidad</TableHead>
+            <TableHead>Unidad</TableHead>
+            <TableHead>Acciones</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {lines.map((line) => (
+            <StockIssueDraftLineRow
+              key={line.id}
+              line={line}
+              selected={selectedLineIds.includes(line.id)}
+              serialLabelsById={serialLabelsById}
+              lineError={lineErrors[line.id]}
+              pickableById={pickableById}
+              busy={busy}
+              onItemChange={onItemChange}
+              onQuantityChange={onQuantityChange}
+              onModifyLine={onModifyLine}
+              onToggleLine={onToggleLine}
+              onRemove={onRemove}
+            />
+          ))}
+        </TableBody>
+      </Table>
 
       <p className="sr-only" role="status">
         {liveNotice}
       </p>
 
       {needsAssetLabels ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           La cantidad de una línea con seriales es el número de seriales seleccionados; ajústala con
           Modificar.
         </p>

@@ -1,9 +1,12 @@
 'use client';
 
-import { useCallback, useId, useMemo } from 'react';
-import { Button, Input, OperationalSidePeek, Select } from '@iwana/ui';
+import { useCallback, useId, useMemo, type RefObject } from 'react';
+import { Button, Input, OperationalSidePeek, Select, useMarkTouched } from '@iwana/ui';
 import { StockBalanceCondition, getInventoryUnitOfMeasureLabel } from '@iwana/shared';
-import { SearchableMultiPicker } from '@/components/shared/SearchablePicker';
+import {
+  SearchableMultiPicker,
+  type SearchablePickerItem,
+} from '@/components/shared/SearchablePicker';
 import {
   STOCK_AVAILABLE_AT_SOURCE_LABEL,
   formatInventoryQuantity,
@@ -37,6 +40,36 @@ export interface StockIssueLineSidePeekResult {
   requestedQty: string;
 }
 
+/** Vive dentro del peek: marca el campo como tocado para la guarda del velo (§3.16). */
+function SerialsPicker({
+  value,
+  onChange,
+  onSearch,
+  disabled,
+}: {
+  value: SearchablePickerItem[];
+  onChange: (next: SearchablePickerItem[]) => void;
+  onSearch: React.ComponentProps<typeof SearchableMultiPicker>['onSearch'];
+  disabled: boolean;
+}) {
+  const markTouched = useMarkTouched();
+  return (
+    <SearchableMultiPicker
+      resource={{ singular: 'serial', plural: 'seriales' }}
+      label="Seriales"
+      value={value}
+      onChange={(next) => {
+        markTouched();
+        onChange(next);
+      }}
+      onSearch={onSearch}
+      minChars={0}
+      placeholder="Buscar serial disponible"
+      disabled={disabled}
+    />
+  );
+}
+
 export interface StockIssueLineSidePeekProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -49,6 +82,8 @@ export interface StockIssueLineSidePeekProps {
   excludedSerializedAssetIds: string[];
   /** Etiquetas ya resueltas de seriales (hidratación de edición y filas vivas). */
   serialLabelsById: Record<string, string>;
+  /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   busy?: boolean;
   onConfirm: (result: StockIssueLineSidePeekResult) => void;
 }
@@ -68,6 +103,7 @@ export function StockIssueLineSidePeek({
   excludedSerializedAssetIds,
   serialLabelsById,
   busy = false,
+  returnFocusFallbackRef,
   onConfirm,
 }: StockIssueLineSidePeekProps) {
   const {
@@ -188,6 +224,7 @@ export function StockIssueLineSidePeek({
       onOpenChange={onOpenChange}
       size="wide"
       busy={busy}
+      {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
       eyebrow="Configurar línea"
       title={line.productLabel || 'Línea manual'}
       description={headerMeta}
@@ -236,14 +273,10 @@ export function StockIssueLineSidePeek({
 
         {serialized ? (
           <div className="space-y-2">
-            <SearchableMultiPicker
-              resource={{ singular: 'serial', plural: 'seriales' }}
-              label="Seriales"
+            <SerialsPicker
               value={serials}
               onChange={setSerials}
               onSearch={searchSerials}
-              minChars={0}
-              placeholder="Buscar serial disponible"
               disabled={busy || noSerialsInSource}
             />
             {noSerialsInSource ? (
@@ -262,7 +295,7 @@ export function StockIssueLineSidePeek({
             <p
               id={qtyHelpId}
               role="status"
-              className="mt-1 text-xs text-gray-500 dark:text-gray-400"
+              className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
             >
               {SERIAL_QTY_HELP_TEXT}
             </p>
@@ -298,7 +331,7 @@ export function StockIssueLineSidePeek({
         ) : null}
 
         {availableQty != null && line.itemId ? (
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {STOCK_AVAILABLE_AT_SOURCE_LABEL}:{' '}
             <span className="font-medium tabular-nums">
               {formatInventoryQuantity(availableQty)}
@@ -308,7 +341,7 @@ export function StockIssueLineSidePeek({
         ) : null}
 
         {showLotHint ? (
-          <p className="text-xs text-gray-600 dark:text-gray-300">
+          <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {serialized
               ? 'Elige el lote del que salen estos seriales.'
               : 'Elige un lote para ver el disponible de la línea.'}

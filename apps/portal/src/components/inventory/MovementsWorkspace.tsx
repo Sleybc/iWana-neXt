@@ -1,9 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, cn, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Input,
+  Panel,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import { SerializedAssetStatus } from '@iwana/shared';
-import { interactiveFocusClassName, PortalAlert, PortalPanel } from '@/components/shared/portal-ui';
 import { getSerializedAssetStatusLabel } from './inventory-labels';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { InventoryLocationPicker } from './InventoryLocationPicker';
@@ -43,11 +51,6 @@ const RETURN_TARGET_STATUSES = [
   SerializedAssetStatus.IN_TESTING,
 ] as const;
 
-const fieldClassName = cn(
-  'portal-input-surface w-full px-3 py-2 text-sm text-gray-900 dark:text-white',
-  interactiveFocusClassName,
-);
-
 export function MovementsWorkspace({
   saleForm,
   onSaleFormChange,
@@ -72,8 +75,7 @@ export function MovementsWorkspace({
   return (
     <div className="space-y-6" data-testid="movements-workspace">
       <div className="grid gap-6 xl:grid-cols-2">
-        <PortalPanel
-          eyebrow="Venta"
+        <Panel
           title="Registrar venta"
           description="Descuenta unidades desde una bodega y asocia la salida a una referencia comercial."
         >
@@ -120,15 +122,12 @@ export function MovementsWorkspace({
                 onSaleFormChange({ ...saleForm, serialNumber: event.target.value })
               }
             />
-            <label className="space-y-1 text-sm">
-              <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">Notas</span>
-              <textarea
-                rows={3}
-                value={saleForm.notes}
-                onChange={(event) => onSaleFormChange({ ...saleForm, notes: event.target.value })}
-                className={fieldClassName}
-              />
-            </label>
+            <Textarea
+              label="Notas"
+              rows={3}
+              value={saleForm.notes}
+              onChange={(event) => onSaleFormChange({ ...saleForm, notes: event.target.value })}
+            />
             <Button
               type="button"
               loading={isSubmittingMovement}
@@ -138,10 +137,9 @@ export function MovementsWorkspace({
               Registrar venta
             </Button>
           </div>
-        </PortalPanel>
+        </Panel>
 
-        <PortalPanel
-          eyebrow="Devolución"
+        <Panel
           title="Recibir devolución"
           description="Registra material o activo devuelto por un técnico o cliente y muévelo a la bodega que corresponda."
         >
@@ -210,17 +208,12 @@ export function MovementsWorkspace({
               }
               options={returnTargetStatusOptions}
             />
-            <label className="space-y-1 text-sm">
-              <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">Notas</span>
-              <textarea
-                rows={3}
-                value={returnForm.notes}
-                onChange={(event) =>
-                  onReturnFormChange({ ...returnForm, notes: event.target.value })
-                }
-                className={fieldClassName}
-              />
-            </label>
+            <Textarea
+              label="Notas"
+              rows={3}
+              value={returnForm.notes}
+              onChange={(event) => onReturnFormChange({ ...returnForm, notes: event.target.value })}
+            />
             <Button
               type="button"
               loading={isSubmittingMovement}
@@ -234,15 +227,14 @@ export function MovementsWorkspace({
               Registrar devolución
             </Button>
           </div>
-        </PortalPanel>
+        </Panel>
       </div>
 
       {movementError ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible registrar el movimiento"
-          description={movementError}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible registrar el movimiento</AlertTitle>
+          <AlertDescription>{movementError}</AlertDescription>
+        </Alert>
       ) : null}
     </div>
   );

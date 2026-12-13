@@ -1,19 +1,24 @@
 'use client';
 
-import { Badge, Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  DataList,
+  DataListItem,
+  EmptyState,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iwana/ui';
 import { PurchaseRequestPriority } from '@iwana/shared';
 import type { PurchaseRequestRecord } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   formatInventoryDateOnly,
   getPurchaseRequestDisplayStatus,
@@ -34,6 +39,29 @@ interface PurchaseRequestsTableProps {
   onCreateRequest?: () => void;
 }
 
+/** Fecha requerida: una solicitud vencida se marca por token de error y con su insignia «Vencida». */
+function NeededByDate({ request }: { request: PurchaseRequestRecord }) {
+  const text = formatInventoryDateOnly(request.neededByDate);
+  return isPurchaseRequestOverdue(request) ? (
+    <span className="font-medium text-error-700 dark:text-error-400">{text}</span>
+  ) : (
+    <>{text}</>
+  );
+}
+
+function RequestAlerts({ request }: { request: PurchaseRequestRecord }) {
+  const isUrgent = request.priority === PurchaseRequestPriority.URGENT;
+  const isOverdue = isPurchaseRequestOverdue(request);
+  const hasException = Boolean(request.exceptionReason?.trim());
+  return (
+    <div className="flex flex-wrap gap-1">
+      {isUrgent ? <Badge variant="error">Urgente</Badge> : null}
+      {isOverdue ? <Badge variant="warning">Vencida</Badge> : null}
+      {hasException ? <Badge variant="info">Excepción</Badge> : null}
+    </div>
+  );
+}
+
 export function PurchaseRequestsTable({
   requests,
   hasActiveFilters = false,
@@ -45,9 +73,9 @@ export function PurchaseRequestsTable({
 }: PurchaseRequestsTableProps) {
   if (isLoading) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2" aria-busy="true">
         {Array.from({ length: 5 }).map((_, index) => (
-          <PortalSkeletonBlock key={index} className="h-12 rounded-xl" />
+          <SkeletonBlock key={index} className="h-12 rounded-xl" />
         ))}
       </div>
     );
@@ -55,17 +83,21 @@ export function PurchaseRequestsTable({
 
   if (error) {
     return (
-      <PortalAlert variant="error" title="No fue posible cargar solicitudes" description={error} />
+      <Alert variant="error">
+        <AlertTitle>No fue posible cargar solicitudes</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
     );
   }
 
   if (requests.length === 0) {
     return (
-      <PortalEmptyState
+      <EmptyState
+        variant="block"
         title={
           hasActiveFilters ? 'No hay solicitudes con estos filtros' : 'No hay solicitudes de compra'
         }
-        description={
+        message={
           hasActiveFilters
             ? 'Ajusta los filtros o crea una nueva solicitud de compra para iniciar el flujo.'
             : 'Crea una nueva solicitud de compra para iniciar el flujo.'
@@ -82,81 +114,56 @@ export function PurchaseRequestsTable({
   }
 
   return (
-    <div
-      role="region"
-      aria-label="Solicitudes de compra"
-      tabIndex={0}
-      className={`overflow-x-auto ${interactiveFocusClassName}`}
-    >
-      <table className="min-w-full text-sm">
-        <thead className={portalDataTableHeadRowClassName}>
-          <tr>
-            <PortalDataTableHead>Solicitud</PortalDataTableHead>
-            <PortalDataTableHead>Tipo de compra</PortalDataTableHead>
-            <PortalDataTableHead>Prioridad</PortalDataTableHead>
-            <PortalDataTableHead>Área</PortalDataTableHead>
-            <PortalDataTableHead>Estado</PortalDataTableHead>
-            <PortalDataTableHead>Requerida</PortalDataTableHead>
-            <PortalDataTableHead>Alertas</PortalDataTableHead>
-            <PortalDataTableHead>Acción</PortalDataTableHead>
-          </tr>
-        </thead>
-        <tbody className={portalDataTableBodyClassName}>
+    <>
+      <Table caption="Solicitudes de compra" className="max-md:hidden" wide>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Solicitud</TableHead>
+            <TableHead>Tipo de compra</TableHead>
+            <TableHead>Prioridad</TableHead>
+            <TableHead>Área</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead>Requerida</TableHead>
+            <TableHead>Alertas</TableHead>
+            <TableHead>Acción</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {requests.map((request) => {
-            const isSelected = selectedRequestId === request.id;
-            const isOverdue = isPurchaseRequestOverdue(request);
-            const isUrgent = request.priority === PurchaseRequestPriority.URGENT;
-            const hasException = Boolean(request.exceptionReason?.trim());
             const displayStatus = getPurchaseRequestDisplayStatus(request);
-
             return (
-              <tr
+              <TableRow
                 key={request.id}
-                className={`${portalTableRowHoverClassName} ${
-                  isSelected ? 'bg-iwana-primary-50/60 dark:bg-iwana-primary-950/30' : ''
-                }`}
+                selected={selectedRequestId === request.id}
+                onActivate={() => onSelectRequest(request.id)}
               >
-                <td className={portalDataTableCellClassName}>
-                  <button
-                    type="button"
-                    className={`text-left font-semibold text-gray-900 underline-offset-4 hover:underline dark:text-white ${interactiveFocusClassName}`}
-                    onClick={() => onSelectRequest(request.id)}
-                  >
-                    <span className="block">{request.requestNumber}</span>
-                    <span className="mt-0.5 block text-xs font-normal text-gray-600 dark:text-gray-300">
-                      {request.title}
-                    </span>
-                  </button>
-                </td>
-                <td className={portalDataTableCellClassName}>
-                  {getPurchaseRequestTypeLabel(request.requestType)}
-                </td>
-                <td className={portalDataTableCellClassName}>
+                <TableCell>
+                  <Button type="button" variant="link" onClick={() => onSelectRequest(request.id)}>
+                    {request.requestNumber}
+                  </Button>
+                  <span className="block text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    {request.title}
+                  </span>
+                </TableCell>
+                <TableCell>{getPurchaseRequestTypeLabel(request.requestType)}</TableCell>
+                <TableCell>
                   <Badge variant={getPurchaseRequestPriorityBadgeVariant(request.priority)}>
                     {getPurchaseRequestPriorityLabel(request.priority)}
                   </Badge>
-                </td>
-                <td
-                  className={`${portalDataTableCellClassName} min-w-32 max-w-64 [overflow-wrap:anywhere]`}
-                >
+                </TableCell>
+                <TableCell className="min-w-32 max-w-64 whitespace-normal [overflow-wrap:anywhere]">
                   {request.requestingArea ?? 'Sin área'}
-                </td>
-                <td className={portalDataTableCellClassName}>
+                </TableCell>
+                <TableCell>
                   <Badge variant={displayStatus.variant}>{displayStatus.label}</Badge>
-                </td>
-                <td
-                  className={`${portalDataTableCellClassName} ${isOverdue ? 'font-medium text-rose-700 dark:text-rose-300' : ''}`}
-                >
-                  {formatInventoryDateOnly(request.neededByDate)}
-                </td>
-                <td className={portalDataTableCellClassName}>
-                  <div className="flex flex-wrap gap-1">
-                    {isUrgent ? <Badge variant="error">Urgente</Badge> : null}
-                    {isOverdue ? <Badge variant="warning">Vencida</Badge> : null}
-                    {hasException ? <Badge variant="info">Excepción</Badge> : null}
-                  </div>
-                </td>
-                <td className={portalDataTableCellClassName}>
+                </TableCell>
+                <TableCell>
+                  <NeededByDate request={request} />
+                </TableCell>
+                <TableCell>
+                  <RequestAlerts request={request} />
+                </TableCell>
+                <TableCell>
                   <Button
                     type="button"
                     variant="secondary"
@@ -165,12 +172,48 @@ export function PurchaseRequestsTable({
                   >
                     Abrir
                   </Button>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+
+      <DataList label="Solicitudes de compra">
+        {requests.map((request) => {
+          const displayStatus = getPurchaseRequestDisplayStatus(request);
+          return (
+            <DataListItem
+              key={request.id}
+              selected={selectedRequestId === request.id}
+              onActivate={() => onSelectRequest(request.id)}
+              title={
+                <Button type="button" variant="link" onClick={() => onSelectRequest(request.id)}>
+                  {request.requestNumber}
+                </Button>
+              }
+              subtitle={request.title}
+              meta={
+                <>
+                  <Badge variant={displayStatus.variant}>{displayStatus.label}</Badge>
+                  <Badge variant={getPurchaseRequestPriorityBadgeVariant(request.priority)}>
+                    {getPurchaseRequestPriorityLabel(request.priority)}
+                  </Badge>
+                  <RequestAlerts request={request} />
+                </>
+              }
+              fields={[
+                {
+                  label: 'Tipo de compra',
+                  value: getPurchaseRequestTypeLabel(request.requestType),
+                },
+                { label: 'Área', value: request.requestingArea ?? 'Sin área' },
+                { label: 'Requerida', value: <NeededByDate request={request} /> },
+              ]}
+            />
+          );
+        })}
+      </DataList>
+    </>
   );
 }

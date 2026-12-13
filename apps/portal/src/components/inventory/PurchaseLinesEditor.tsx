@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Button } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, EmptyState } from '@iwana/ui';
 import { PurchaseRequestLineSourceKind } from '@iwana/shared';
 import type { InventoryCatalogOptionRecord } from '@/lib/api-client';
-import { PortalAlert, PortalEmptyState, PortalSectionHeader } from '@/components/shared/portal-ui';
+import { PurchaseSectionHeader } from './PurchaseCreateParts';
 import { focusLastMatchingInput } from './line-focus';
 import {
   addCatalogSelectionToDraft,
@@ -178,18 +178,17 @@ export function usePurchaseLinesEditorSections({
 
   const captureSection = (
     <section className="space-y-3">
-      <PortalSectionHeader
+      <PurchaseSectionHeader
         eyebrow="Productos"
         title="Agregar productos"
         description="Busca por nombre o código y selecciona para agregarlo al borrador."
       />
 
       {duplicateAlert ? (
-        <PortalAlert
-          variant="warning"
-          title="Este producto ya lo tienes en tu lista"
-          description={`"${duplicateAlert}" ya fue agregado. Si necesitas más cantidad, ajústala desde la tabla de abajo.`}
-        />
+        <Alert variant="warning">
+          <AlertTitle>Este producto ya lo tienes en tu lista</AlertTitle>
+          <AlertDescription>{`"${duplicateAlert}" ya fue agregado. Si necesitas más cantidad, ajústala desde la tabla de abajo.`}</AlertDescription>
+        </Alert>
       ) : null}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -218,16 +217,17 @@ export function usePurchaseLinesEditorSections({
 
   const draftSection = (
     <section className="space-y-4">
-      <PortalSectionHeader
+      <PurchaseSectionHeader
         eyebrow="Borrador"
         title="Líneas seleccionadas"
         description={draftSummary}
       />
 
       {draft.lines.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Aún no hay líneas en el borrador"
-          description="Busca un producto arriba o agrega una línea manual."
+          message="Busca un producto arriba o agrega una línea manual."
         />
       ) : (
         <PurchaseDraftLinesTable

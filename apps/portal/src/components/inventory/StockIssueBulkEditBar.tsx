@@ -23,7 +23,7 @@ export function StockIssueBulkEditBar({
 
   return (
     <PortalActionToolbar className="flex-wrap gap-2">
-      <span className="px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200">
+      <span className="px-3 py-2 text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
         {selectedCount} línea{selectedCount === 1 ? '' : 's'} seleccionada
         {selectedCount === 1 ? '' : 's'}
       </span>

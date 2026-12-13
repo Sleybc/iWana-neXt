@@ -52,6 +52,7 @@ import {
   retireDisposableTenant,
   rethrowAfterCleanup,
 } from './helpers/disposable-tenant';
+import { chooseSelectOption } from './helpers/select-option';
 import { syntheticCcDocument } from './helpers/synthetic-document';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
@@ -1176,14 +1177,22 @@ async function openPaymentDialog(page: Page, billingTab: Locator): Promise<Locat
   return dialog;
 }
 
+// Rótulos visibles de `WITHHOLDING_TAX_CODES` (billing-copy.ts): el `Select` del DS se elige por su texto.
+const WITHHOLDING_TAX_LABELS: Record<string, string> = {
+  RETE_FUENTE_SERVICIOS: 'Retención en la fuente por servicios',
+  RETE_ICA: 'Retención de ICA',
+};
+
 async function fillWithholding(
+  page: Page,
   dialog: Locator,
   index: number,
   line: { taxCode: string; base: string; rate: string; certificate: string },
 ): Promise<Locator> {
   await dialog.getByRole('button', { name: 'Agregar retención' }).click();
   const group = dialog.getByRole('group', { name: `Retención ${index}` });
-  await group.getByLabel('Tipo de retención').selectOption(line.taxCode);
+  // Select del DS no es nativo (v2.37 §3.2): combobox + opción por su texto visible.
+  await chooseSelectOption(page, group, 'Tipo de retención', WITHHOLDING_TAX_LABELS[line.taxCode]!);
   await group.getByLabel('Base (COP)').fill(line.base);
   await group.getByLabel('Tarifa (%)').fill(line.rate);
   await group.getByLabel('Número de certificado').fill(line.certificate);
@@ -1410,16 +1419,16 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
 
     const dialog = await openPaymentDialog(page, billingTab);
     await expect(dialog).toContainText('El cliente es agente de retención según su RUT.');
-    await dialog.getByLabel('Método de pago').selectOption('TRANSFERENCIA');
+    await chooseSelectOption(page, dialog, 'Método de pago', 'Transferencia bancaria');
     await dialog.getByLabel('Referencia').fill(`QA-PC-${RUN_ID}`);
-    const retefuente = await fillWithholding(dialog, 1, {
+    const retefuente = await fillWithholding(page, dialog, 1, {
       taxCode: 'RETE_FUENTE_SERVICIOS',
       base: '1000000',
       rate: '4',
       certificate: `CERT-RF-${RUN_ID}`,
     });
     await expect(retefuente.getByLabel('Valor retenido (COP)')).toHaveValue('40000');
-    const reteica = await fillWithholding(dialog, 2, {
+    const reteica = await fillWithholding(page, dialog, 2, {
       taxCode: 'RETE_ICA',
       base: '1000000',
       rate: '0.966',
@@ -1486,7 +1495,12 @@ test.describe('MOD14 Primer cobro completo — E2E vivo', () => {
       .click();
     const voidDialog = page.getByRole('dialog', { name: 'Anular pago' });
     await expect(voidDialog).toContainText('Sus retenciones también se anularán.');
-    await voidDialog.getByLabel('Motivo de anulación').selectOption('ERROR_DE_REGISTRO');
+    await chooseSelectOption(
+      page,
+      voidDialog,
+      'Motivo de anulación',
+      'Error de captura en el registro',
+    );
     await voidDialog.getByRole('button', { name: 'Confirmar anulación' }).click();
     await expect(voidDialog).toBeHidden({ timeout: 30_000 });
 

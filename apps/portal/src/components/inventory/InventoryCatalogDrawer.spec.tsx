@@ -153,7 +153,7 @@ describe('InventoryCatalogDrawer · costos F4', () => {
 
     const costsSection = screen
       .getByText(INVENTORY_CATALOG_COSTS_SECTION_HELP_TEXT)
-      .closest('section')!;
+      .closest<HTMLElement>('[role="group"]')!;
     const standardDt = within(costsSection).getByText(INVENTORY_STANDARD_COST_LABEL);
     expect(standardDt.closest('div')).toHaveTextContent(INVENTORY_NO_COST_LABEL);
     expect(screen.getByLabelText('Costo estándar')).toHaveValue('0');
@@ -919,7 +919,7 @@ describe('InventoryCatalogDrawer · F4 código de barras (PRD §11)', () => {
 });
 
 describe('InventoryCatalogDrawer · capas ADR-075', () => {
-  it('velo y panel en la capa z-modal sobre el chrome, con difusión del estado modal', () => {
+  it('velo y panel en la capa z-modal sobre el chrome, sin difundir el estado modal por evento', () => {
     const dispatchSpy = jest.spyOn(window, 'dispatchEvent');
     renderDrawer();
 
@@ -940,13 +940,42 @@ describe('InventoryCatalogDrawer · capas ADR-075', () => {
     expect(dialog).toHaveClass('relative');
     expect(dialog.parentElement).toHaveClass('z-(--z-modal)');
 
-    // El shell difunde la apertura: el layout vuelve el chrome inerte mientras
-    // el drawer viva y el sidebar mobile no coexiste con el drawer.
+    // Ola 5: la capa ya no emite el evento del portal; la inercia del shell la cubre
+    // `useShellContentInert` del primitive (§3.16 req. 4).
     const modalStateEvents = dispatchSpy.mock.calls
       .map(([event]) => event as CustomEvent)
       .filter((event) => event.type === PORTAL_MODAL_DRAWER_STATE_EVENT);
-    expect(modalStateEvents.some((event) => event.detail?.open === true)).toBe(true);
+    expect(modalStateEvents).toHaveLength(0);
 
     dispatchSpy.mockRestore();
+  });
+});
+
+describe('InventoryCatalogDrawer · guarda del velo y capas (ola 5)', () => {
+  it('el velo cierra sin cambios y queda inerte si se cambia un Select del DS', async () => {
+    const { onClose } = renderDrawer();
+    await screen.findByRole('dialog', { name: 'Editar producto' });
+    const veil = () => document.querySelector<HTMLElement>('[data-portal-veil]') as HTMLElement;
+
+    fireEvent.mouseDown(veil());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    onClose.mockClear();
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
+    const inactive = (await screen.findAllByRole('option')).find((option) =>
+      /inactivo/i.test(option.textContent ?? ''),
+    );
+    fireEvent.click(inactive as HTMLElement);
+    fireEvent.mouseDown(veil());
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('el × se llama «Cerrar Editar producto» y el foco inicial va al nombre', async () => {
+    renderDrawer();
+    await screen.findByRole('dialog', { name: 'Editar producto' });
+
+    expect(screen.getByRole('button', { name: 'Cerrar Editar producto' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Nombre')).toHaveFocus());
   });
 });

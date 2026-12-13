@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   AccessPermissionKey,
   AllocateCreditCommandSchema,
@@ -11,24 +11,22 @@ import {
   Badge,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  MetricCard,
+  Panel,
+  Select,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  MetricCard,
 } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  portalResourceTabListClassName,
-  portalResourceTabTriggerClassName,
-} from '@/components/shared/portal-ui';
 import { billingApi, type Contract } from '@/lib/api-client';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 import { BillingContractPolicy } from './BillingContractPolicy';
@@ -55,12 +53,7 @@ import {
 } from './billing-copy';
 import { StatementCourtesyList } from './StatementCourtesyList';
 import { StatementWithholdingList } from './StatementWithholdingList';
-import {
-  BillingLoadState,
-  billingInputClass,
-  useBillingMutation,
-  useBillingUrl,
-} from './billing-ui';
+import { BillingNotice, BillingLoadState, useBillingMutation, useBillingUrl } from './billing-ui';
 import type { SubscriberStatementLoad } from './use-subscriber-statement';
 
 /** Subpestañas de Facturación (spec MOD05↔MOD14 2026-11-13 D2, R1), en el orden de UISP. */
@@ -104,6 +97,9 @@ export function SubscriberBillingTab({
   const [credit, setCredit] = useState(false);
   const [contract, setContract] = useState<Contract>();
   const [paymentId, setPaymentId] = useState<string | null>(null);
+  // Destinos del foco al cerrar una capa cuya fila de origen ya se volvió a pintar (§3.16, req. 4).
+  const servicesTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const paymentsTitleRef = useRef<HTMLHeadingElement | null>(null);
   const { params, update } = useBillingUrl();
   const urlSub = billingSubtab(params.get('sub'));
   const [sub, setSub] = useState<BillingSubtabId>(urlSub);
@@ -144,11 +140,11 @@ export function SubscriberBillingTab({
     <div className="space-y-4">
       {notStarted}
       {data.buyerProtected ? (
-        <PortalAlert variant="info" title={PROTECTED_LABEL} description={PROTECTED_NOTICE} />
+        <BillingNotice variant="primary" title={PROTECTED_LABEL} description={PROTECTED_NOTICE} />
       ) : null}
       {data.impersonationHold ? (
-        <PortalAlert
-          variant="info"
+        <BillingNotice
+          variant="primary"
           title={IMPERSONATION_HOLD_TITLE}
           description={IMPERSONATION_HOLD_NOTICE}
         />
@@ -204,11 +200,11 @@ export function SubscriberBillingTab({
       </div>
       {canRegister ? (
         <div className="flex flex-wrap gap-2">
-          <Button className="min-h-11" onClick={() => setPay(true)}>
+          <Button size="lg" onClick={() => setPay(true)}>
             Registrar pago
           </Button>
           <Button
-            className="min-h-11"
+            size="lg"
             variant="secondary"
             disabled={!canApply}
             onClick={() => setCredit(true)}
@@ -217,16 +213,15 @@ export function SubscriberBillingTab({
           </Button>
         </div>
       ) : null}
-      <Tabs value={sub} onValueChange={(value) => selectSub(billingSubtab(value))}>
-        <TabsList aria-label="Secciones de facturación" className={portalResourceTabListClassName}>
+      <Tabs
+        variant="underline"
+        value={sub}
+        onValueChange={(value) => selectSub(billingSubtab(value))}
+      >
+        <TabsList aria-label="Secciones de facturación">
           {/* Activación manual de la primitive: flechas, Inicio y Fin mueven el foco; Enter o Espacio activan. */}
           {BILLING_SUBTABS.map((tab) => (
-            <TabsTrigger
-              key={tab.id}
-              value={tab.id}
-              tabIndex={sub === tab.id ? 0 : -1}
-              className={portalResourceTabTriggerClassName(sub === tab.id)}
-            >
+            <TabsTrigger key={tab.id} value={tab.id}>
               {tab.label}
             </TabsTrigger>
           ))}
@@ -235,9 +230,9 @@ export function SubscriberBillingTab({
           {data.documents
             .filter((document) => document.unbilledAdditionalCount > 0)
             .map((document) => (
-              <PortalAlert
+              <BillingNotice
                 key={document.id}
-                variant="info"
+                variant="primary"
                 title={additionalNotice(document.unbilledAdditionalCount)}
                 description={documentReference(document)}
               />
@@ -249,8 +244,8 @@ export function SubscriberBillingTab({
             onDocumentsChanged={changed}
           />
           {contracts.length ? (
-            <PortalPanel title="Facturación por servicio">
-              <ul className="divide-y divide-gray-200 dark:divide-dark-border">
+            <Panel titleRef={servicesTitleRef} title="Facturación por servicio">
+              <ul className="divide-y divide-line-subtle">
                 {contracts.map((item) => {
                   const summary = data.contractSummaries.find(
                     (entry) => entry.contractId === item.id,
@@ -279,11 +274,7 @@ export function SubscriberBillingTab({
                       </div>
                       <div className="flex items-center gap-2">
                         {state ? <Badge variant={state.variant}>{state.label}</Badge> : null}
-                        <Button
-                          className="min-h-11"
-                          variant="secondary"
-                          onClick={() => setContract(item)}
-                        >
+                        <Button size="lg" variant="secondary" onClick={() => setContract(item)}>
                           Ver política
                         </Button>
                       </div>
@@ -291,11 +282,11 @@ export function SubscriberBillingTab({
                   );
                 })}
               </ul>
-            </PortalPanel>
+            </Panel>
           ) : null}
         </TabsContent>
         <TabsContent value="pagos" className="space-y-4" tabIndex={0}>
-          <PortalPanel title="Pagos recibidos">
+          <Panel titleRef={paymentsTitleRef} title="Pagos recibidos">
             {data.payments.length ? (
               <BillingPaymentTable
                 payments={data.payments}
@@ -305,12 +296,13 @@ export function SubscriberBillingTab({
                 onOpenDetail={(payment) => setPaymentId(payment.id)}
               />
             ) : (
-              <PortalEmptyState
+              <EmptyState
+                variant="embedded"
                 title="Aún no hay pagos registrados"
-                description="Los pagos recibidos aparecerán en esta sección."
+                message="Los pagos recibidos aparecerán en esta sección."
               />
             )}
-          </PortalPanel>
+          </Panel>
           <StatementWithholdingList statement={data} />
         </TabsContent>
         <TabsContent value="estado" className="space-y-4" tabIndex={0}>
@@ -347,6 +339,7 @@ export function SubscriberBillingTab({
           payment={selectedPayment}
           documents={data.documents}
           subscriberId={subscriberId}
+          returnFocusFallbackRef={paymentsTitleRef}
           onChanged={changed}
           onClose={() => setPaymentId(null)}
         />
@@ -356,6 +349,7 @@ export function SubscriberBillingTab({
           contractId={contract.id}
           contractLabel={contract.alias}
           canManage={canManagePolicy}
+          returnFocusFallbackRef={servicesTitleRef}
           onClose={() => setContract(undefined)}
         />
       ) : null}
@@ -404,6 +398,7 @@ function ApplyCreditDialog({
     );
   }
 
+  const formId = useId();
   return (
     <Dialog
       open
@@ -411,18 +406,17 @@ function ApplyCreditDialog({
         if (!open && !mutation.busy) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent size="md" busy={mutation.busy}>
         <DialogHeader>
           <DialogTitle>Aplicar saldo a favor</DialogTitle>
           <DialogDescription>
             El saldo del pago seleccionado se aplicará a las facturas pendientes más antiguas.
           </DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={submit}>
-          <label className="block space-y-1 text-sm">
-            Pago con saldo a favor
-            <select
-              className={billingInputClass}
+        <DialogBody>
+          <form id={formId} className="space-y-4" onSubmit={submit}>
+            <Select
+              label="Pago con saldo a favor"
               value={paymentId}
               disabled={mutation.busy}
               onChange={(event) => setPaymentId(event.target.value)}
@@ -433,38 +427,39 @@ function ApplyCreditDialog({
                   {formatBillingMoney(payment.unallocatedAmount ?? '0')}
                 </option>
               ))}
-            </select>
-          </label>
-          <ul className="space-y-1 text-sm">
-            {suggested.map((item) => (
-              <li key={item.documentId}>
-                {statement.documents.find((document) => document.id === item.documentId)?.number ??
-                  'Factura'}{' '}
-                · {formatBillingMoney(item.amount)}
-              </li>
-            ))}
-          </ul>
-          {mutation.error ? <PortalAlert variant="error" title={mutation.error} /> : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              className="min-h-11"
-              type="button"
-              variant="secondary"
-              disabled={mutation.busy}
-              onClick={onClose}
-            >
-              Cancelar
-            </Button>
-            <Button
-              className="min-h-11"
-              type="submit"
-              disabled={!suggested.length || mutation.busy}
-              loading={mutation.busy}
-            >
-              Aplicar saldo a favor
-            </Button>
-          </div>
-        </form>
+            </Select>
+            <ul className="space-y-1 text-sm">
+              {suggested.map((item) => (
+                <li key={item.documentId}>
+                  {statement.documents.find((document) => document.id === item.documentId)
+                    ?.number ?? 'Factura'}{' '}
+                  · {formatBillingMoney(item.amount)}
+                </li>
+              ))}
+            </ul>
+            {mutation.error ? <BillingNotice variant="error" title={mutation.error} /> : null}
+          </form>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            size="lg"
+            type="button"
+            variant="secondary"
+            disabled={mutation.busy}
+            onClick={onClose}
+          >
+            Cancelar
+          </Button>
+          <Button
+            size="lg"
+            type="submit"
+            form={formId}
+            disabled={!suggested.length || mutation.busy}
+            loading={mutation.busy}
+          >
+            Aplicar saldo a favor
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

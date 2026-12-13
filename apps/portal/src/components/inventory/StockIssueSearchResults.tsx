@@ -1,12 +1,7 @@
 'use client';
 
 import { memo } from 'react';
-import { Badge } from '@iwana/ui';
-import {
-  interactiveFocusClassName,
-  PortalEmptyState,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
+import { Badge, EmptyState, ListRow, SkeletonBlock } from '@iwana/ui';
 
 export interface StockIssueSearchResultRow {
   itemId: string;
@@ -40,36 +35,30 @@ export const StockIssueSearchResults = memo(function StockIssueSearchResults({
   if (isLoading) {
     return (
       <div className="space-y-2" aria-label="Cargando resultados de la búsqueda" role="status">
-        <PortalSkeletonBlock className="h-14 w-full" />
-        <PortalSkeletonBlock className="h-14 w-full" />
-        <PortalSkeletonBlock className="h-14 w-full" />
+        <SkeletonBlock className="h-14 w-full" />
+        <SkeletonBlock className="h-14 w-full" />
+        <SkeletonBlock className="h-14 w-full" />
       </div>
     );
   }
 
   if (rows.length === 0) {
-    return <PortalEmptyState title={emptyTitle} description={emptyDescription} />;
+    return <EmptyState variant="block" title={emptyTitle} message={emptyDescription} />;
   }
 
   return (
     <ul className="space-y-2">
       {rows.map((row) => (
         <li key={row.itemId}>
-          <button
-            type="button"
-            className={`flex w-full flex-col items-start gap-1 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left transition-colors duration-200 hover:border-iwana-secondary-300 dark:border-dark-border dark:bg-dark-surface-2 dark:hover:border-iwana-secondary-500/40 ${interactiveFocusClassName}`}
-            onClick={() => onOpenItem(row.itemId)}
-          >
-            <span className="text-sm font-medium text-gray-900 dark:text-white">
-              {row.productLabel}
-            </span>
+          <ListRow onClick={() => onOpenItem(row.itemId)}>
+            <span className="text-sm font-medium">{row.productLabel}</span>
             {row.availabilityLabel && !row.noStock ? (
-              <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">
+              <span className="text-xs tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {row.availabilityLabel}
               </span>
             ) : null}
             {row.noStock ? <Badge variant="warning">Sin disponible en origen</Badge> : null}
-          </button>
+          </ListRow>
         </li>
       ))}
     </ul>

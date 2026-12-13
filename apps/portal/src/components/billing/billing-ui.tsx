@@ -1,25 +1,69 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react';
 import type { BillingErrorCode, ListMeta } from '@iwana/shared';
-import { Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  DataList,
+  DataListItem,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePager,
+  TableRow,
+  type AlertProps,
+} from '@iwana/ui';
 import { ApiError } from '@/lib/api-client';
 import { ensureIdempotencyKey } from '@/lib/idempotency-key';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  interactiveFocusClassName,
-} from '@/components/shared/portal-ui';
 
-export const billingInputClass =
-  'min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-2 dark:text-white';
+const ALERT_ICONS = {
+  success: CheckCircle2,
+  warning: TriangleAlert,
+  error: CircleAlert,
+  primary: Info,
+} as const;
+
+/**
+ * Aviso de facturación: composición de `Alert` con título, descripción y acción. Sin clases
+ * propias; el anuncio (`live`) es el del DS salvo que la pantalla lo fije.
+ */
+export function BillingNotice({
+  variant,
+  title,
+  description,
+  action,
+  live,
+  density,
+}: {
+  variant: keyof typeof ALERT_ICONS;
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  live?: AlertProps['live'];
+  density?: AlertProps['density'];
+}) {
+  const Icon = ALERT_ICONS[variant];
+  return (
+    <Alert
+      variant={variant}
+      icon={<Icon />}
+      {...(live ? { live } : {})}
+      {...(density ? { density } : {})}
+      {...(action ? { action } : {})}
+    >
+      <AlertTitle>{title}</AlertTitle>
+      {description ? <AlertDescription>{description}</AlertDescription> : null}
+    </Alert>
+  );
+}
 
 /** Errores de cortesías (spec MOD14 2026-11-12 R4, R5). */
 const COURTESY_ERRORS: Record<string, string> = {
@@ -243,18 +287,18 @@ export function BillingLoadState({
     return (
       <div role="status" aria-label="Cargando información de facturación" className="space-y-3">
         {[0, 1, 2].map((index) => (
-          <PortalSkeletonBlock key={index} className="h-12 w-full rounded-lg" />
+          <SkeletonBlock key={index} className="h-12 w-full rounded-xl" />
         ))}
       </div>
     );
   if (error)
     return (
-      <PortalAlert
+      <BillingNotice
         variant="error"
         title="No pudimos cargar la información de facturación"
         description={error}
         action={
-          <Button className="min-h-11" variant="secondary" onClick={onRetry}>
+          <Button size="lg" variant="secondary" onClick={onRetry}>
             Reintentar
           </Button>
         }
@@ -264,9 +308,20 @@ export function BillingLoadState({
 }
 
 /**
- * Tabla de facturación. El contenedor desplaza en horizontal cuando las columnas no caben (panel
- * lateral, móvil): es una región con nombre y enfocable para que se pueda desplazar con teclado
- * (WCAG 2.1.1; axe `scrollable-region-focusable`).
+ * Cómo se ve cada fila bajo `md` (`DataList`, §3.15): columna del título, de las insignias y de
+ * las acciones; el resto pasa a la lista de campos. Sin esto la tabla es solo de detalle.
+ */
+export interface BillingTableCards {
+  label: string;
+  title: string;
+  subtitle?: string;
+  meta?: readonly string[];
+  actions?: string;
+  select?: string;
+}
+
+/**
+ * Tabla de facturación sobre `Table` del DS. Con `cards`, bajo `md` el listado pasa a `DataList`.
  */
 export function BillingTable({
   label,
@@ -275,6 +330,7 @@ export function BillingTable({
   alignEnd = [],
   srOnlyColumns = [],
   paginate = false,
+  cards,
 }: {
   label: string;
   columns: readonly string[];
@@ -284,7 +340,9 @@ export function BillingTable({
   paginate?: boolean;
   /** Columnas de valores (cargo, abono, saldo) alineadas a la derecha para compararlas a simple vista. */
   alignEnd?: readonly string[];
+  cards?: BillingTableCards;
 }) {
+  const labelId = useId();
   const [requestedPage, setPage] = useState(1);
   const limit = 5;
   const pageCount = Math.ceil(rows.length / limit);
@@ -292,51 +350,73 @@ export function BillingTable({
   const from = (page - 1) * limit;
   const to = Math.min(from + limit, rows.length);
   const visible = paginate ? rows.slice(from, to) : rows;
+  const cellOf = (cells: ReactNode[], column: string | undefined) =>
+    column ? cells[columns.indexOf(column)] : undefined;
+  const cardColumns = new Set(
+    cards ? [cards.title, cards.subtitle, cards.actions, cards.select, ...(cards.meta ?? [])] : [],
+  );
   return (
     <>
-      <div
-        role="region"
-        aria-label={label}
-        tabIndex={0}
-        className={`${portalDataTableShellClassName} ${interactiveFocusClassName}`}
+      {/* Región con nombre y enfocable: la tabla desplaza con teclado (WCAG 2.1.1). */}
+      <span id={labelId} hidden>
+        {label}
+      </span>
+      <Table
+        caption={label}
+        density="compact"
+        regionLabelledBy={labelId}
+        {...(cards ? { className: 'max-md:hidden' } : {})}
       >
-        <table className="w-full min-w-max border-collapse text-left">
-          <thead className={portalDataTableHeadRowClassName}>
-            <tr>
-              {columns.map((column) => (
-                <PortalDataTableHead
-                  key={column}
-                  {...(alignEnd.includes(column) ? { className: 'text-right' } : {})}
-                >
-                  {srOnlyColumns.includes(column) ? (
-                    <span className="sr-only">{column}</span>
-                  ) : (
-                    column
-                  )}
-                </PortalDataTableHead>
-              ))}
-            </tr>
-          </thead>
-          <tbody className={portalDataTableBodyClassName}>
-            {visible.map(({ id, cells }) => (
-              <tr key={id}>
-                {cells.map((cell, index) => (
-                  <td
-                    key={columns[index]}
-                    className={`${portalDataTableCellClassName} tabular-nums${
-                      alignEnd.includes(columns[index] ?? '') ? ' text-right' : ''
-                    }`}
-                  >
-                    {cell}
-                  </td>
-                ))}
-              </tr>
+        <TableHeader>
+          <TableRow>
+            {columns.map((column) => (
+              <TableHead key={column} align={alignEnd.includes(column) ? 'right' : 'left'}>
+                {srOnlyColumns.includes(column) ? (
+                  <span className="sr-only">{column}</span>
+                ) : (
+                  column
+                )}
+              </TableHead>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {visible.map(({ id, cells }) => (
+            <TableRow key={id}>
+              {cells.map((cell, index) => (
+                <TableCell key={columns[index]} numeric={alignEnd.includes(columns[index] ?? '')}>
+                  {cell}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {cards ? (
+        <DataList label={cards.label}>
+          {visible.map(({ id, cells }) => (
+            <DataListItem
+              key={id}
+              title={cellOf(cells, cards.title)}
+              subtitle={cellOf(cells, cards.subtitle)}
+              select={cellOf(cells, cards.select)}
+              actions={cellOf(cells, cards.actions)}
+              meta={cards.meta?.map((column) => (
+                <span key={column}>{cellOf(cells, column)}</span>
+              ))}
+              fields={columns
+                .filter((column) => !cardColumns.has(column))
+                .map((column) => ({
+                  label: column,
+                  value: cellOf(cells, column),
+                  numeric: alignEnd.includes(column),
+                }))}
+            />
+          ))}
+        </DataList>
+      ) : null}
       {paginate && pageCount > 1 ? (
-        <PortalTablePager
+        <TablePager
           page={page}
           pageCount={pageCount}
           onPageChange={setPage}
@@ -362,7 +442,7 @@ export function BillingPager({
   if (!meta.total || !meta.capabilities.randomAccess) return null;
   const page = meta.page ?? 1;
   return (
-    <PortalTablePager
+    <TablePager
       page={page}
       pageCount={meta.totalPages ?? 1}
       onPageChange={onPage}

@@ -2,10 +2,9 @@
 
 import { useEffect, useId, useState } from 'react';
 import type { SubscriberListItem } from '@iwana/shared';
-import { Button } from '@iwana/ui';
+import { Button, Input } from '@iwana/ui';
 import { subscribersApi } from '@/lib/api-client';
 import { PROTECTED_LABEL } from './billing-copy';
-import { billingInputClass } from './billing-ui';
 
 type SubscriberOption = { id: string; label: string };
 
@@ -62,7 +61,7 @@ export function BillingSubscriberPicker({
       <div className="flex flex-wrap items-center gap-2">
         <span>{selected.label}</span>
         <Button
-          className="min-h-11"
+          size="lg"
           type="button"
           variant="ghost"
           disabled={disabled}
@@ -79,12 +78,9 @@ export function BillingSubscriberPicker({
 
   return (
     <div className="space-y-2">
-      <label className="block text-sm font-medium" htmlFor={id}>
-        {label}
-      </label>
-      <input
+      <Input
         id={id}
-        className={billingInputClass}
+        label={label}
         value={query}
         onChange={(event) => {
           setError('');

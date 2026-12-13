@@ -1,4 +1,6 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { TaxCatalogManager } from './TaxCatalogManager';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
@@ -18,6 +20,10 @@ jest.mock('@/lib/api-client', () => ({
     deleteTaxDefinition: (...args: unknown[]) => mockDeleteTaxDefinition(...args),
   },
 }));
+
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const taxTable = async () =>
+  within(await screen.findByRole('table', { name: 'Definiciones tributarias' }));
 
 describe('TaxCatalogManager', () => {
   beforeEach(() => {
@@ -70,16 +76,20 @@ describe('TaxCatalogManager', () => {
     });
 
     expect(
-      await screen.findByRole('button', { name: 'Editar definición tributaria ICA Bogotá' }),
+      await (
+        await taxTable()
+      ).findByRole('button', { name: 'Editar definición tributaria ICA Bogotá' }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: 'Editar definición tributaria IVA 19%' }),
+      await (
+        await taxTable()
+      ).findByRole('button', { name: 'Editar definición tributaria IVA 19%' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Eliminar definición tributaria ICA Bogotá' }),
+      (await taxTable()).getByRole('button', { name: 'Eliminar definición tributaria ICA Bogotá' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Eliminar definición tributaria IVA 19%' }),
+      (await taxTable()).getByRole('button', { name: 'Eliminar definición tributaria IVA 19%' }),
     ).toBeInTheDocument();
     expect(screen.getByText('2 definiciones')).toBeInTheDocument();
   });
@@ -135,7 +145,7 @@ describe('TaxCatalogManager', () => {
         mockListTaxDefinitions.mock.calls.some((call) => call[0]?.cursor === 'tax-cursor-2'),
       ).toBe(true);
     });
-    expect(await screen.findByText('IVA 19%')).toBeInTheDocument();
+    expect(await (await taxTable()).findByText('IVA 19%')).toBeInTheDocument();
     expect(screen.getByText('2 definiciones')).toBeInTheDocument();
   });
 
@@ -147,7 +157,9 @@ describe('TaxCatalogManager', () => {
     });
 
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Editar definición tributaria ICA Bogotá' }),
+      await (
+        await taxTable()
+      ).findByRole('button', { name: 'Editar definición tributaria ICA Bogotá' }),
     );
 
     expect(await screen.findByText(/Modifica los campos editables de/i)).toBeInTheDocument();
@@ -156,7 +168,9 @@ describe('TaxCatalogManager', () => {
   it('F-11: editar y eliminar dependen de claves distintas', async () => {
     const { unmount } = render(<TaxCatalogManager canEdit canDelete={false} />);
     expect(
-      await screen.findByRole('button', { name: 'Editar definición tributaria ICA Bogotá' }),
+      await (
+        await taxTable()
+      ).findByRole('button', { name: 'Editar definición tributaria ICA Bogotá' }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Eliminar definición tributaria/ }),
@@ -165,7 +179,9 @@ describe('TaxCatalogManager', () => {
 
     render(<TaxCatalogManager canEdit={false} canDelete />);
     expect(
-      await screen.findByRole('button', { name: 'Eliminar definición tributaria ICA Bogotá' }),
+      await (
+        await taxTable()
+      ).findByRole('button', { name: 'Eliminar definición tributaria ICA Bogotá' }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Editar definición tributaria/ }),
@@ -175,7 +191,42 @@ describe('TaxCatalogManager', () => {
 
   it('F-11: sin ninguna de las dos claves no hay columna de acciones', async () => {
     render(<TaxCatalogManager canEdit={false} canDelete={false} />);
-    expect(await screen.findByText('ICA Bogotá')).toBeInTheDocument();
+    expect(await (await taxTable()).findByText('ICA Bogotá')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument();
+  });
+
+  describe('guarda del velo (§3.16, req. 5)', () => {
+    async function openEditPeek() {
+      const user = userEvent.setup();
+      render(<TaxCatalogManager canEdit canDelete />);
+      await user.click(
+        await (
+          await taxTable()
+        ).findByRole('button', {
+          name: 'Editar definición tributaria ICA Bogotá',
+        }),
+      );
+      await screen.findByRole('dialog', { name: 'Editar definición tributaria' });
+      return user;
+    }
+
+    it('sin cambios el velo cierra el panel', async () => {
+      await openEditPeek();
+      pressVeil();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Editar definición tributaria' }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
+    it('con un campo tocado el velo no cierra el panel', async () => {
+      const user = await openEditPeek();
+      await user.type(screen.getByDisplayValue('ICA Bogotá'), ' centro');
+      pressVeil();
+      expect(
+        screen.getByRole('dialog', { name: 'Editar definición tributaria' }),
+      ).toBeInTheDocument();
+    });
   });
 });

@@ -1,7 +1,19 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import { Badge, Button, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  EmptyState,
+  Input,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import {
   PurchaseRfqInvitationStatus,
   PurchaseRfqStatus,
@@ -17,12 +29,6 @@ import type {
 } from '@/lib/api-client';
 import { purchasingApi } from '@/lib/api-client';
 import { triggerBlobDownload } from '@/lib/blob-download';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalSectionHeader,
-  interactiveFocusClassName,
-} from '@/components/shared/portal-ui';
 import {
   formatInventoryDate,
   formatInventoryDateOnly,
@@ -59,6 +65,7 @@ import {
   hydrateQuoteUnitCosts,
 } from './quote-form-hydrate';
 import { getQuoteSaveBlockers } from './quote-form-validity';
+import { PurchaseSectionHeader } from './PurchaseCreateParts';
 import { SupplierMultiPicker, type SupplierMultiSelection } from './SupplierMultiPicker';
 
 interface RfqInvitationsPanelProps {
@@ -461,7 +468,7 @@ export function RfqInvitationsPanel({
 
   return (
     <div className="space-y-4">
-      <PortalSectionHeader
+      <PurchaseSectionHeader
         eyebrow="Ronda de cotización"
         title="Invitar proveedores"
         description={
@@ -471,373 +478,384 @@ export function RfqInvitationsPanel({
         }
       />
 
-      {error ? <PortalAlert variant="error" title="Cotización" description={error} /> : null}
-      {success ? <PortalAlert variant="success" title="Cotización" description={success} /> : null}
+      {error ? (
+        <Alert variant="error">
+          <AlertTitle>Cotización</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {success ? (
+        <Alert variant="success">
+          <AlertTitle>Cotización</AlertTitle>
+          <AlertDescription>{success}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {canStartRfq ? (
-        <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-          <p className="text-sm text-gray-600 dark:text-gray-300">
-            Elige primero a quién invitar; luego completa moneda, fecha límite y notas internas.
-          </p>
-          <SupplierMultiPicker
-            label="Proveedores a invitar"
-            value={selectedSuppliers}
-            disabled={panelDisabled}
-            onChange={setSelectedSuppliers}
-          />
-          <Select
-            label="Moneda"
-            value={rfqCurrency}
-            disabled={panelDisabled}
-            onChange={(event) => setRfqCurrency(event.target.value as PurchaseCurrencyOption)}
-          >
-            {PURCHASE_CURRENCY_OPTIONS.map((currency) => (
-              <option key={currency} value={currency}>
-                {currency}
-              </option>
-            ))}
-          </Select>
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium text-gray-900 dark:text-white">Fecha límite</span>
+        <Card>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              Elige primero a quién invitar; luego completa moneda, fecha límite y notas internas.
+            </p>
+            <SupplierMultiPicker
+              label="Proveedores a invitar"
+              value={selectedSuppliers}
+              disabled={panelDisabled}
+              onChange={setSelectedSuppliers}
+            />
+            <Select
+              label="Moneda"
+              value={rfqCurrency}
+              disabled={panelDisabled}
+              onChange={(event) => setRfqCurrency(event.target.value as PurchaseCurrencyOption)}
+            >
+              {PURCHASE_CURRENCY_OPTIONS.map((currency) => (
+                <option key={currency} value={currency}>
+                  {currency}
+                </option>
+              ))}
+            </Select>
             <Input
+              label="Fecha límite"
               type="date"
               value={responseDeadline}
               disabled={panelDisabled}
               onChange={(event) => setResponseDeadline(event.target.value)}
             />
-          </label>
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium text-gray-900 dark:text-white">Notas internas</span>
-            <textarea
-              className={`w-full rounded-2xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white ${interactiveFocusClassName}`}
+            <Textarea
+              label="Notas internas"
               rows={2}
               value={notes}
               disabled={panelDisabled}
               onChange={(event) => setNotes(event.target.value)}
             />
-          </label>
-          <Button
-            type="button"
-            disabled={panelDisabled || selectedSuppliers.length === 0}
-            onClick={() => void handleCreateAndInvite()}
-          >
-            Crear e invitar
-          </Button>
-          {selectedSuppliers.length === 0 ? (
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Selecciona al menos un proveedor para abrir la ronda.
-            </p>
-          ) : null}
-        </div>
+            <Button
+              type="button"
+              disabled={panelDisabled || selectedSuppliers.length === 0}
+              onClick={() => void handleCreateAndInvite()}
+            >
+              Crear e invitar
+            </Button>
+            {selectedSuppliers.length === 0 ? (
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Selecciona al menos un proveedor para abrir la ronda.
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
       ) : null}
 
       {rfq ? (
-        <div className="space-y-4 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-gray-900 dark:text-white">{rfq.rfqNumber}</p>
-              <p className="mt-1 text-sm text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                {rfqStatus ? getPurchaseRfqStatusLabel(rfqStatus) : '—'}
-              </p>
-              <p className="mt-1 text-xs text-gray-500">
-                Fecha límite: {formatInventoryDateOnly(rfq.responseDeadline)}
-              </p>
+        <Card>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                  {rfq.rfqNumber}
+                </p>
+                <p className="mt-1 text-sm text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                  {rfqStatus ? getPurchaseRfqStatusLabel(rfqStatus) : '—'}
+                </p>
+                <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Fecha límite: {formatInventoryDateOnly(rfq.responseDeadline)}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={panelDisabled || invitations.length === 0}
+                  onClick={() => void handleDownloadAllZip()}
+                >
+                  Descargar todos (ZIP)
+                </Button>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={panelDisabled || invitations.length === 0}
-                onClick={() => void handleDownloadAllZip()}
-              >
-                Descargar todos (ZIP)
-              </Button>
-            </div>
-          </div>
 
-          {rfqStatus && canInvite(rfqStatus) ? (
-            <SupplierMultiPicker
-              label="Invitar proveedores"
-              value={selectedSuppliers}
-              disabled={panelDisabled}
-              onChange={setSelectedSuppliers}
-            />
-          ) : null}
-
-          <div className="flex flex-wrap gap-2">
             {rfqStatus && canInvite(rfqStatus) ? (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={panelDisabled || selectedSuppliers.length === 0}
-                onClick={() => void handleInvite()}
-              >
-                Invitar seleccionados
-              </Button>
-            ) : null}
-            {rfqStatus && canSend(rfqStatus) ? (
-              <Button
-                type="button"
-                disabled={sendDisabled}
-                aria-describedby={sendBlockedReason ? sendBlockedReasonId : undefined}
-                onClick={() => void handleSend()}
-              >
-                Enviar solicitud
-              </Button>
-            ) : null}
-            {rfqStatus && canClose(rfqStatus) ? (
-              <Button
-                type="button"
-                variant="secondary"
+              <SupplierMultiPicker
+                label="Invitar proveedores"
+                value={selectedSuppliers}
                 disabled={panelDisabled}
-                onClick={() => void handleClose()}
-              >
-                Cerrar ronda
-              </Button>
+                onChange={setSelectedSuppliers}
+              />
             ) : null}
-          </div>
 
-          {rfqStatus && canSend(rfqStatus) && sendBlockedReason ? (
-            <p id={sendBlockedReasonId} className="text-xs text-gray-500 dark:text-gray-400">
-              {sendBlockedReason}
-            </p>
-          ) : null}
-
-          {invitationSummary.size > 0 ? (
-            <div className="flex flex-wrap gap-2 text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
-              {Array.from(invitationSummary.entries()).map(([status, count]) => (
-                <span key={status}>
-                  {getPurchaseRfqInvitationStatusLabel(status)}: {count}
-                </span>
-              ))}
+            <div className="flex flex-wrap gap-2">
+              {rfqStatus && canInvite(rfqStatus) ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={panelDisabled || selectedSuppliers.length === 0}
+                  onClick={() => void handleInvite()}
+                >
+                  Invitar seleccionados
+                </Button>
+              ) : null}
+              {rfqStatus && canSend(rfqStatus) ? (
+                <Button
+                  type="button"
+                  disabled={sendDisabled}
+                  aria-describedby={sendBlockedReason ? sendBlockedReasonId : undefined}
+                  onClick={() => void handleSend()}
+                >
+                  Enviar solicitud
+                </Button>
+              ) : null}
+              {rfqStatus && canClose(rfqStatus) ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={panelDisabled}
+                  onClick={() => void handleClose()}
+                >
+                  Cerrar ronda
+                </Button>
+              ) : null}
             </div>
-          ) : null}
 
-          {invitations.length === 0 ? (
-            <PortalEmptyState
-              title="Sin invitaciones"
-              description="Invita al menos un proveedor para generar PDFs personalizados."
-            />
-          ) : (
-            <div className="space-y-3">
-              {invitations.some(
-                (invitation) =>
-                  (invitation.status as PurchaseRfqInvitationStatus) ===
-                  PurchaseRfqInvitationStatus.INVITED,
-              ) ? (
-                <label className="block space-y-1 text-sm">
-                  <span className="font-medium text-gray-900 dark:text-white">
-                    Motivo de declinación
+            {rfqStatus && canSend(rfqStatus) && sendBlockedReason ? (
+              <p
+                id={sendBlockedReasonId}
+                className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
+                {sendBlockedReason}
+              </p>
+            ) : null}
+
+            {invitationSummary.size > 0 ? (
+              <div className="flex flex-wrap gap-2 text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                {Array.from(invitationSummary.entries()).map(([status, count]) => (
+                  <span key={status}>
+                    {getPurchaseRfqInvitationStatusLabel(status)}: {count}
                   </span>
-                  <textarea
-                    aria-label="Motivo de declinación"
-                    className={`w-full rounded-2xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white ${interactiveFocusClassName}`}
+                ))}
+              </div>
+            ) : null}
+
+            {invitations.length === 0 ? (
+              <EmptyState
+                variant="block"
+                title="Sin invitaciones"
+                message="Invita al menos un proveedor para generar PDFs personalizados."
+              />
+            ) : (
+              <div className="space-y-3">
+                {invitations.some(
+                  (invitation) =>
+                    (invitation.status as PurchaseRfqInvitationStatus) ===
+                    PurchaseRfqInvitationStatus.INVITED,
+                ) ? (
+                  <Textarea
+                    label="Motivo de declinación"
                     rows={2}
                     placeholder="Describe por qué se declina al proveedor"
                     value={declineReason}
                     disabled={panelDisabled}
                     onChange={(event) => setDeclineReason(event.target.value)}
                   />
-                </label>
-              ) : null}
-              <div className="space-y-2">
-                {invitations.map((invitation) => {
-                  const invitationStatus = invitation.status as PurchaseRfqInvitationStatus;
-                  const supplierName = invitation.displayName?.trim() || 'Proveedor invitado';
-                  const linkedQuote = quotes.find(
-                    (quote) => quote.rfqInvitationId === invitation.id,
-                  );
-                  const showRegisterQuote = canRegisterQuote(rfqStatus, invitationStatus);
-                  const showModifyQuote = canModifyInvitationQuote(
-                    requestStatus,
-                    rfqStatus,
-                    invitationStatus,
-                    linkedQuote,
-                    awardedQuoteIdSet,
-                  );
-                  const quoteFormOpen = quoteFormInvitationId === invitation.id;
-                  const isEditingQuote = quoteFormOpen && editingQuoteId !== null;
-                  return (
-                    <div
-                      key={invitation.id}
-                      className="space-y-2 rounded-2xl border border-gray-200 px-3 py-2 text-sm dark:border-dark-border"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-medium text-gray-900 dark:text-white">
-                            {supplierName}
-                          </p>
-                          <p className="text-xs text-gray-500">
-                            Invitado:{' '}
-                            {formatInventoryDate(invitation.invitedAt?.slice(0, 10) ?? null)}
-                          </p>
-                          {linkedQuote ? (
-                            <p className="mt-1 text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                              {/* La ronda admite COP, USD y EUR: el importe se formatea en la
+                ) : null}
+                <div className="space-y-2">
+                  {invitations.map((invitation) => {
+                    const invitationStatus = invitation.status as PurchaseRfqInvitationStatus;
+                    const supplierName = invitation.displayName?.trim() || 'Proveedor invitado';
+                    const linkedQuote = quotes.find(
+                      (quote) => quote.rfqInvitationId === invitation.id,
+                    );
+                    const showRegisterQuote = canRegisterQuote(rfqStatus, invitationStatus);
+                    const showModifyQuote = canModifyInvitationQuote(
+                      requestStatus,
+                      rfqStatus,
+                      invitationStatus,
+                      linkedQuote,
+                      awardedQuoteIdSet,
+                    );
+                    const quoteFormOpen = quoteFormInvitationId === invitation.id;
+                    const isEditingQuote = quoteFormOpen && editingQuoteId !== null;
+                    return (
+                      <Card key={invitation.id} variant="soft" density="compact">
+                        <CardContent className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                                {supplierName}
+                              </p>
+                              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                Invitado:{' '}
+                                {formatInventoryDate(invitation.invitedAt?.slice(0, 10) ?? null)}
+                              </p>
+                              {linkedQuote ? (
+                                <p className="mt-1 text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                                  {/* La ronda admite COP, USD y EUR: el importe se formatea en la
                                   moneda de la cotización y el código va visible al lado. */}
-                              Cotización:{' '}
-                              {formatInventoryMoney(
-                                resolveQuotePayableAmount(linkedQuote),
-                                linkedQuote.currency,
-                              )}{' '}
-                              {toQuoteCurrency(linkedQuote.currency)}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge
-                            variant={getPurchaseRfqInvitationStatusBadgeVariant(invitationStatus)}
-                          >
-                            {getPurchaseRfqInvitationStatusLabel(invitationStatus)}
-                          </Badge>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={panelDisabled}
-                            aria-label={`Descargar PDF de ${supplierName}`}
-                            onClick={() => void handleDownloadInvitation(invitation)}
-                          >
-                            Descargar PDF
-                          </Button>
-                          {showRegisterQuote ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              disabled={panelDisabled}
-                              aria-label={`Registrar cotización de ${supplierName}`}
-                              onClick={() => openQuoteForm(invitation)}
-                            >
-                              Registrar cotización
-                            </Button>
-                          ) : null}
-                          {showModifyQuote && linkedQuote ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              disabled={panelDisabled}
-                              aria-label={`Modificar cotización de ${supplierName}`}
-                              onClick={() => openModifyQuoteForm(invitation, linkedQuote)}
-                            >
-                              Modificar cotización
-                            </Button>
-                          ) : null}
-                          {invitationStatus === PurchaseRfqInvitationStatus.INVITED ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              disabled={panelDisabled || declineReason.trim().length < 5}
-                              onClick={() => void handleDecline(invitation)}
-                            >
-                              Declinar
-                            </Button>
-                          ) : null}
-                        </div>
-                      </div>
-                      {quoteFormOpen ? (
-                        <div className="space-y-3 border-t border-gray-200 pt-3 dark:border-dark-border">
-                          <div className="grid gap-3 md:grid-cols-2">
-                            <Input
-                              id={`invite-quote-number-${invitation.id}`}
-                              label="Número de cotización"
-                              value={quoteNumber}
-                              disabled={panelDisabled}
-                              requiredIndicator
-                              onChange={(event) => setQuoteNumber(event.target.value)}
-                              error={quoteNumberError}
-                            />
-                            <Select
-                              label="Moneda"
-                              value={quoteCurrency}
-                              disabled={panelDisabled}
-                              onChange={(event) =>
-                                setQuoteCurrency(event.target.value as PurchaseCurrencyOption)
-                              }
-                            >
-                              {PURCHASE_CURRENCY_OPTIONS.map((currency) => (
-                                <option key={currency} value={currency}>
-                                  {currency}
-                                </option>
-                              ))}
-                            </Select>
-                          </div>
-                          {usesQuoteLines ? (
-                            <SupplierQuoteLinesEditor
-                              requestLines={requestLines}
-                              value={quoteUnitCosts}
-                              onChange={setQuoteUnitCosts}
-                              disabled={panelDisabled}
-                            />
-                          ) : (
-                            <Input
-                              id={`invite-quote-amount-${invitation.id}`}
-                              label="Monto"
-                              type="number"
-                              inputMode="decimal"
-                              min="0.01"
-                              step="0.01"
-                              value={quoteAmount}
-                              disabled={panelDisabled}
-                              onChange={(event) => setQuoteAmount(event.target.value)}
-                              error={
-                                quoteAmountTouched && !quoteAmountValid
-                                  ? 'Ingresa un monto válido mayor a cero.'
-                                  : undefined
-                              }
-                            />
-                          )}
-                          <QuoteEconomicsFields
-                            shipping={quoteShipping}
-                            onShippingChange={setQuoteShipping}
-                            taxes={quoteTaxes}
-                            onTaxesChange={setQuoteTaxes}
-                            amount={quoteBaseAmount}
-                            presets={purchaseTaxPresets}
-                            disabled={panelDisabled}
-                            saveHint={quoteSaveBlockers[0] ?? null}
-                            footer={
-                              <>
+                                  Cotización:{' '}
+                                  {formatInventoryMoney(
+                                    resolveQuotePayableAmount(linkedQuote),
+                                    linkedQuote.currency,
+                                  )}{' '}
+                                  {toQuoteCurrency(linkedQuote.currency)}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge
+                                variant={getPurchaseRfqInvitationStatusBadgeVariant(
+                                  invitationStatus,
+                                )}
+                              >
+                                {getPurchaseRfqInvitationStatusLabel(invitationStatus)}
+                              </Badge>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={panelDisabled}
+                                aria-label={`Descargar PDF de ${supplierName}`}
+                                onClick={() => void handleDownloadInvitation(invitation)}
+                              >
+                                Descargar PDF
+                              </Button>
+                              {showRegisterQuote ? (
                                 <Button
                                   type="button"
                                   size="sm"
-                                  disabled={
-                                    panelDisabled ||
-                                    !quoteFormValid ||
-                                    quoteNumber.trim().length === 0
-                                  }
-                                  onClick={() => void handleRegisterInvitationQuote(invitation)}
+                                  variant="secondary"
+                                  disabled={panelDisabled}
+                                  aria-label={`Registrar cotización de ${supplierName}`}
+                                  onClick={() => openQuoteForm(invitation)}
                                 >
-                                  {isEditingQuote ? 'Guardar cambios' : 'Guardar cotización'}
+                                  Registrar cotización
                                 </Button>
+                              ) : null}
+                              {showModifyQuote && linkedQuote ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={panelDisabled}
+                                  aria-label={`Modificar cotización de ${supplierName}`}
+                                  onClick={() => openModifyQuoteForm(invitation, linkedQuote)}
+                                >
+                                  Modificar cotización
+                                </Button>
+                              ) : null}
+                              {invitationStatus === PurchaseRfqInvitationStatus.INVITED ? (
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="ghost"
-                                  disabled={panelDisabled}
-                                  onClick={closeQuoteForm}
+                                  disabled={panelDisabled || declineReason.trim().length < 5}
+                                  onClick={() => void handleDecline(invitation)}
                                 >
-                                  Cancelar
+                                  Declinar
                                 </Button>
-                              </>
-                            }
-                          />
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
+                              ) : null}
+                            </div>
+                          </div>
+                          {quoteFormOpen ? (
+                            <div className="space-y-3 border-t border-line pt-3">
+                              <div className="grid gap-3 md:grid-cols-2">
+                                <Input
+                                  id={`invite-quote-number-${invitation.id}`}
+                                  label="Número de cotización"
+                                  value={quoteNumber}
+                                  disabled={panelDisabled}
+                                  requiredIndicator
+                                  onChange={(event) => setQuoteNumber(event.target.value)}
+                                  error={quoteNumberError}
+                                />
+                                <Select
+                                  label="Moneda"
+                                  value={quoteCurrency}
+                                  disabled={panelDisabled}
+                                  onChange={(event) =>
+                                    setQuoteCurrency(event.target.value as PurchaseCurrencyOption)
+                                  }
+                                >
+                                  {PURCHASE_CURRENCY_OPTIONS.map((currency) => (
+                                    <option key={currency} value={currency}>
+                                      {currency}
+                                    </option>
+                                  ))}
+                                </Select>
+                              </div>
+                              {usesQuoteLines ? (
+                                <SupplierQuoteLinesEditor
+                                  requestLines={requestLines}
+                                  value={quoteUnitCosts}
+                                  onChange={setQuoteUnitCosts}
+                                  disabled={panelDisabled}
+                                />
+                              ) : (
+                                <Input
+                                  id={`invite-quote-amount-${invitation.id}`}
+                                  label="Monto"
+                                  type="number"
+                                  inputMode="decimal"
+                                  min="0.01"
+                                  step="0.01"
+                                  value={quoteAmount}
+                                  disabled={panelDisabled}
+                                  onChange={(event) => setQuoteAmount(event.target.value)}
+                                  error={
+                                    quoteAmountTouched && !quoteAmountValid
+                                      ? 'Ingresa un monto válido mayor a cero.'
+                                      : undefined
+                                  }
+                                />
+                              )}
+                              <QuoteEconomicsFields
+                                shipping={quoteShipping}
+                                onShippingChange={setQuoteShipping}
+                                taxes={quoteTaxes}
+                                onTaxesChange={setQuoteTaxes}
+                                amount={quoteBaseAmount}
+                                presets={purchaseTaxPresets}
+                                disabled={panelDisabled}
+                                saveHint={quoteSaveBlockers[0] ?? null}
+                                footer={
+                                  <>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={
+                                        panelDisabled ||
+                                        !quoteFormValid ||
+                                        quoteNumber.trim().length === 0
+                                      }
+                                      onClick={() => void handleRegisterInvitationQuote(invitation)}
+                                    >
+                                      {isEditingQuote ? 'Guardar cambios' : 'Guardar cotización'}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={panelDisabled}
+                                      onClick={closeQuoteForm}
+                                    >
+                                      Cancelar
+                                    </Button>
+                                  </>
+                                }
+                              />
+                            </div>
+                          ) : null}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </CardContent>
+        </Card>
       ) : !canStartRfq ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Cotización sin ronda formal"
-          description="Esta solicitud se está cotizando sin una ronda formal. Registra cotizaciones directamente en «Cotizaciones»."
+          message="Esta solicitud se está cotizando sin una ronda formal. Registra cotizaciones directamente en «Cotizaciones»."
         />
       ) : null}
     </div>

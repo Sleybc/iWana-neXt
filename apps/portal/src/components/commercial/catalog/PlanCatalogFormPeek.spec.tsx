@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useForm } from 'react-hook-form';
 import { InstallationRule, NetworkType, VatTreatment } from '@iwana/shared';
@@ -32,10 +32,14 @@ function RenderFormPeek({
   speedMode = 'SYMMETRIC',
   technologyInUse = false,
   onClose = () => undefined,
+  editingPlanId = null,
+  deletingPlanId = null,
 }: {
   speedMode?: PlanFormValues['speedMode'];
   technologyInUse?: boolean;
   onClose?: () => void;
+  editingPlanId?: string | null;
+  deletingPlanId?: string | null;
 }) {
   const { control, register, handleSubmit, setValue, formState } = useForm<PlanFormValues>({
     defaultValues: { ...baseFormValues, speedMode },
@@ -48,8 +52,8 @@ function RenderFormPeek({
       onClose={onClose}
       canEdit
       editingPlan={null}
-      editingPlanId={null}
-      deletingPlanId={null}
+      editingPlanId={editingPlanId}
+      deletingPlanId={deletingPlanId}
       serverMessage={null}
       control={control}
       register={register}
@@ -132,4 +136,56 @@ it('permite consultar con teclado el motivo de bloqueo dentro del panel', async 
   expect(screen.queryByRole('dialog', { name: label })).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+describe('PlanCatalogFormPeek — guarda del velo', () => {
+  const veil = () => document.querySelector<HTMLElement>('[data-portal-veil]');
+  const pressVeil = () =>
+    act(() => void veil()?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+
+  it('con un campo tocado el velo no cierra el panel', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    render(<RenderFormPeek onClose={onClose} />);
+    await user.type(screen.getAllByRole('textbox')[0] as HTMLElement, 'x');
+    pressVeil();
+    await act(async () => {});
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('sin campos tocados el velo sí cierra el panel', async () => {
+    const onClose = jest.fn();
+    render(<RenderFormPeek onClose={onClose} />);
+    pressVeil();
+    await act(async () => {});
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('«Usar tecnología» cambia el valor sin despachar input: aun así marca la capa y el velo no cierra', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    render(<RenderFormPeek onClose={onClose} />);
+    await user.click(screen.getByText('Gestionar tecnologías'));
+    await user.click(screen.getByRole('button', { name: 'Usar tecnología GPON' }));
+    pressVeil();
+    await act(async () => {});
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('en «Nuevo plan» «Cancelar» está habilitado y cierra (ningún plan se está eliminando)', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    render(<RenderFormPeek onClose={onClose} />);
+    const cancel = screen.getByRole('button', { name: 'Cancelar' });
+    expect(cancel).toBeEnabled();
+    await user.click(cancel);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('mientras se elimina el plan abierto «Cancelar» queda deshabilitado; si se elimina otro, no', () => {
+    const { rerender } = render(<RenderFormPeek editingPlanId="plan-1" deletingPlanId="plan-1" />);
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    rerender(<RenderFormPeek editingPlanId="plan-1" deletingPlanId="plan-2" />);
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+  });
 });

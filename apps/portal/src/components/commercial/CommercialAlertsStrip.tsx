@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
 import type { CommercialDashboardSummary } from '@/lib/api-client';
 import {
   buildCommercialAlerts,
@@ -10,7 +10,6 @@ import {
 } from '@/components/commercial/commercial-alerts';
 import { useRulesAccess } from '@/components/commercial/commercial-access';
 import type { CommercialNavigateHandler } from '@/components/commercial/commercial-tab-params';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 
 interface CommercialAlertsStripProps {
   summary: CommercialDashboardSummary | null;
@@ -42,7 +41,7 @@ interface CommercialAlertItemProps {
   onNavigateTab: CommercialNavigateHandler | undefined;
 }
 
-/** Render único de una alerta: PortalAlert + CTA de navegación opcional. */
+/** Render único de una alerta: `Alert` + CTA de navegación opcional. */
 function CommercialAlertItem({ alert, onNavigateTab }: CommercialAlertItemProps) {
   const router = useRouter();
   const { canReadTax } = useRulesAccess();
@@ -52,10 +51,8 @@ function CommercialAlertItem({ alert, onNavigateTab }: CommercialAlertItemProps)
   const canAct = alert.href ? canOpenHref : Boolean(onNavigateTab);
 
   return (
-    <PortalAlert
+    <Alert
       variant={alert.variant}
-      title={alert.title}
-      description={alert.description}
       live="off"
       {...(canAct
         ? {
@@ -82,7 +79,10 @@ function CommercialAlertItem({ alert, onNavigateTab }: CommercialAlertItemProps)
             ),
           }
         : {})}
-    />
+    >
+      <AlertTitle>{alert.title}</AlertTitle>
+      <AlertDescription>{alert.description}</AlertDescription>
+    </Alert>
   );
 }
 
@@ -109,7 +109,7 @@ export function CommercialAlertsStrip({
   if (isLoading) {
     return (
       <section className="space-y-3" aria-busy="true" aria-label="Cargando alertas operativas">
-        <PortalSkeletonBlock className="min-h-[72px] rounded-2xl" />
+        <SkeletonBlock className="min-h-18 rounded-2xl" />
       </section>
     );
   }

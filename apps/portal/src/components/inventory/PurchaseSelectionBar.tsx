@@ -1,7 +1,6 @@
 'use client';
 
-import { Button } from '@iwana/ui';
-import { PortalActionToolbar } from '@/components/shared/portal-ui';
+import { Button, Card, CardContent } from '@iwana/ui';
 
 interface PurchaseSelectionBarProps {
   count: number;
@@ -34,20 +33,28 @@ export function PurchaseSelectionBar({
     addLabel ?? (resolveAddLabel ? resolveAddLabel(count) : defaultResolveAddLabel(count));
 
   return (
-    <PortalActionToolbar className="mt-3">
-      <span
-        role="status"
-        aria-live="polite"
-        className="px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200"
-      >
-        {count} productos seleccionados
-      </span>
-      <Button type="button" variant="secondary" size="sm" onClick={onClear} disabled={count === 0}>
-        Limpiar selección
-      </Button>
-      <Button type="button" size="sm" onClick={onAdd} disabled={disabled || count === 0}>
-        {primaryLabel}
-      </Button>
-    </PortalActionToolbar>
+    <Card variant="soft" density="compact" className="mt-3">
+      <CardContent className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <span
+          role="status"
+          aria-live="polite"
+          className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300"
+        >
+          {count} productos seleccionados
+        </span>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={onClear}
+          disabled={count === 0}
+        >
+          Limpiar selección
+        </Button>
+        <Button type="button" size="sm" onClick={onAdd} disabled={disabled || count === 0}>
+          {primaryLabel}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

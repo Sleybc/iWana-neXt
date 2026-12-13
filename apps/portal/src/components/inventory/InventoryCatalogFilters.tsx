@@ -1,14 +1,13 @@
 'use client';
 
-import { Button, Select, cn } from '@iwana/ui';
+import { ListToolbar, Select, TableResultsStrip } from '@iwana/ui';
 import { InventoryItemKind, InventoryItemStatus, InventoryTrackingMode } from '@iwana/shared';
-import { interactiveFocusClassName, PortalSearchField } from '@/components/shared/portal-ui';
 import {
   getInventoryItemKindLabel,
   getInventoryItemStatusLabel,
   getInventoryTrackingModeLabel,
 } from './inventory-labels';
-import { type CatalogFilters, hasActiveCatalogFilters } from './catalog-filters';
+import type { CatalogFilters } from './catalog-filters';
 
 interface CategoryOption {
   value: string;
@@ -107,28 +106,27 @@ export function InventoryCatalogFilters({
   }
 
   return (
-    <div className="space-y-3 border-b border-gray-100 pb-4 dark:border-dark-border">
-      <PortalSearchField
-        id="catalog-product-search"
-        label="Buscar producto"
-        placeholder="Código, código de barras, nombre, marca o modelo"
-        className="w-full"
-        value={filters.search ?? ''}
-        onChange={(value) => {
-          const next = { ...filters };
-          if (value.trim()) {
-            next.search = value;
-          } else {
-            delete next.search;
-          }
-          onFiltersChange(next);
+    <div className="space-y-3">
+      <ListToolbar
+        search={{
+          label: 'Buscar producto',
+          placeholder: 'Código, código de barras, nombre, marca o modelo',
+          value: filters.search ?? '',
+          onSearchChange: (value) => {
+            const next = { ...filters };
+            if (value.trim()) {
+              next.search = value;
+            } else {
+              delete next.search;
+            }
+            onFiltersChange(next);
+          },
         }}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Select
           label="Categoría"
-          className="h-12"
           value={filters.categoryId ?? ''}
           options={[{ value: '', label: 'Todas las categorías' }, ...categoryOptions]}
           onChange={(event) => {
@@ -144,7 +142,6 @@ export function InventoryCatalogFilters({
         />
         <Select
           label="Tipo de producto"
-          className="h-12"
           value={filters.itemKind ?? ''}
           options={ITEM_KIND_OPTIONS}
           onChange={(event) => {
@@ -160,7 +157,6 @@ export function InventoryCatalogFilters({
         />
         <Select
           label="Estado"
-          className="h-12"
           value={filters.status ?? ''}
           options={STATUS_OPTIONS}
           onChange={(event) => {
@@ -176,7 +172,6 @@ export function InventoryCatalogFilters({
         />
         <Select
           label="Control de material"
-          className="h-12"
           value={filters.trackingMode ?? ''}
           options={TRACKING_OPTIONS}
           onChange={(event) => {
@@ -192,7 +187,6 @@ export function InventoryCatalogFilters({
         />
         <Select
           label="Disponible para compras"
-          className="h-12"
           value={filters.purchasable === undefined ? '' : String(filters.purchasable)}
           options={PURCHASABLE_OPTIONS}
           onChange={(event) => {
@@ -206,31 +200,17 @@ export function InventoryCatalogFilters({
             onFiltersChange(next);
           }}
         />
-        {hasActiveCatalogFilters(filters) ? (
-          <Button type="button" variant="secondary" className="h-12 px-4" onClick={onClearFilters}>
-            Limpiar filtros
-          </Button>
-        ) : null}
       </div>
 
       {chips.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {chips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              aria-label={`Quitar filtro ${chip.label}`}
-              className={cn(
-                'inline-flex items-center gap-2 rounded-full border border-gray-200 bg-iwana-surface-soft px-3 py-1 text-xs font-medium text-iwana-secondary-700 dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-200',
-                interactiveFocusClassName,
-              )}
-              onClick={() => removeChip(chip.key)}
-            >
-              {chip.label}
-              <span aria-hidden>×</span>
-            </button>
-          ))}
-        </div>
+        <TableResultsStrip
+          activeFilters={chips.map((chip) => ({
+            key: chip.key,
+            label: chip.label,
+            onRemove: () => removeChip(chip.key),
+          }))}
+          onClearFilters={onClearFilters}
+        />
       ) : null}
     </div>
   );

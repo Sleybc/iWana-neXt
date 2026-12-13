@@ -1,7 +1,19 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Button, DatePicker, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  DatePicker,
+  Input,
+  Panel,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import { PurchaseRequestPriority, PurchaseRequestType } from '@iwana/shared';
 import { useMinWidth } from '@/lib/useMinWidth';
 import type {
@@ -11,14 +23,11 @@ import type {
   UpdatePurchaseRequestDto,
 } from '@/lib/api-client';
 import {
-  PortalAlert,
-  PortalPanel,
-  PortalSectionHeader,
-  CreateModeSummaryFooter,
-  CreateModeMobileCaptureFooter,
-  CreateModeMobileStepIndicator,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
+  PurchaseCaptureFooter,
+  PurchaseSectionHeader,
+  PurchaseStepIndicator,
+  PurchaseSummaryFooter,
+} from './PurchaseCreateParts';
 import {
   formatInventoryCurrency,
   getPurchaseRequestPriorityLabel,
@@ -277,7 +286,7 @@ export function PurchaseRequestComposer({
 
   const requestContextSection = (
     <section className="space-y-3">
-      <PortalSectionHeader
+      <PurchaseSectionHeader
         eyebrow="Solicitud"
         title="Datos de la solicitud"
         description="Contexto minimo para capturar la compra sin convertir esta vista en un formulario largo."
@@ -327,7 +336,7 @@ export function PurchaseRequestComposer({
 
   const justificationSection = (
     <section className="space-y-4">
-      <PortalSectionHeader
+      <PurchaseSectionHeader
         eyebrow="Control"
         title="Justificación"
         description="Explica la necesidad que respalda la solicitud."
@@ -345,22 +354,19 @@ export function PurchaseRequestComposer({
         }
       />
       {justificationExpanded ? (
-        <label className="block space-y-1 text-sm" htmlFor={justificationId}>
-          <span className="font-medium text-gray-900 dark:text-white">Justificación</span>
-          <textarea
-            id={justificationId}
-            className={portalTextareaClassName}
-            rows={3}
-            value={justification}
-            onChange={(event) => setJustification(event.target.value)}
-          />
-        </label>
+        <Textarea
+          id={justificationId}
+          label="Justificación"
+          rows={3}
+          value={justification}
+          onChange={(event) => setJustification(event.target.value)}
+        />
       ) : null}
     </section>
   );
 
   const summaryFooter = (
-    <CreateModeSummaryFooter
+    <PurchaseSummaryFooter
       summary={summaryLabel}
       secondaryAction={
         isMobileCreateFlow && mobileStep === 'review' ? (
@@ -380,23 +386,22 @@ export function PurchaseRequestComposer({
   const content = (
     <div className="space-y-6">
       {error || validationError ? (
-        <PortalAlert
-          variant="error"
-          title={
-            isEditMode ? 'No se pudo actualizar la solicitud' : 'No se pudo crear la solicitud'
-          }
-          description={validationError ?? error ?? ''}
-        />
+        <Alert variant="error">
+          <AlertTitle>
+            {isEditMode ? 'No se pudo actualizar la solicitud' : 'No se pudo crear la solicitud'}
+          </AlertTitle>
+          <AlertDescription>{validationError ?? error ?? ''}</AlertDescription>
+        </Alert>
       ) : null}
 
       {isMobileCreateFlow ? (
         <div className="space-y-6">
-          <CreateModeMobileStepIndicator currentStep={mobileStep === 'capture' ? 1 : 2} />
+          <PurchaseStepIndicator currentStep={mobileStep === 'capture' ? 1 : 2} />
           {requestContextSection}
           {mobileStep === 'capture' ? (
             <>
               {captureSection}
-              <CreateModeMobileCaptureFooter
+              <PurchaseCaptureFooter
                 summary={summaryLabel}
                 disabled={draft.lines.length === 0}
                 onReview={() => setMobileStep('review')}
@@ -417,31 +422,36 @@ export function PurchaseRequestComposer({
             {captureSection}
             {draftSection}
           </div>
-          <aside
-            aria-label="Resumen de la solicitud"
-            className="space-y-4 rounded-2xl border border-gray-200 p-4 dark:border-dark-border lg:sticky lg:top-2"
-          >
+          <aside aria-label="Resumen de la solicitud" className="space-y-4 lg:sticky lg:top-2">
             {justificationSection}
             <div className="space-y-2">
-              <p className="text-sm font-medium text-gray-900 dark:text-white">
+              <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                 Resumen de la solicitud
               </p>
-              <dl className="space-y-1 rounded-2xl border border-gray-200 p-3 text-sm dark:border-dark-border">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-iwana-secondary-700 dark:text-iwana-secondary-400">Líneas</dt>
-                  <dd className="font-medium tabular-nums text-gray-900 dark:text-white">
-                    {draft.lines.length}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 border-t border-gray-100 pt-2 dark:border-dark-border">
-                  <dt className="font-medium text-gray-900 dark:text-white">Total estimado</dt>
-                  <dd className="text-lg font-semibold tabular-nums text-gray-900 dark:text-white">
-                    {draftEstimate.coveredLines > 0
-                      ? formatInventoryCurrency(draftEstimate.total)
-                      : '—'}
-                  </dd>
-                </div>
-              </dl>
+              <Card variant="soft" density="compact">
+                <CardContent>
+                  <dl className="space-y-1 text-sm">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                        Líneas
+                      </dt>
+                      <dd className="font-medium tabular-nums text-iwana-primary dark:text-white/90">
+                        {draft.lines.length}
+                      </dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 border-t border-line-subtle pt-2">
+                      <dt className="font-medium text-iwana-primary dark:text-white/90">
+                        Total estimado
+                      </dt>
+                      <dd className="text-lg font-semibold tabular-nums text-iwana-primary dark:text-white/90">
+                        {draftEstimate.coveredLines > 0
+                          ? formatInventoryCurrency(draftEstimate.total)
+                          : '—'}
+                      </dd>
+                    </div>
+                  </dl>
+                </CardContent>
+              </Card>
             </div>
             {summaryFooter}
           </aside>
@@ -463,12 +473,11 @@ export function PurchaseRequestComposer({
   }
 
   return (
-    <PortalPanel
-      eyebrow="Nueva solicitud"
+    <Panel
       title="Nueva solicitud de compra"
       description="Combina sugerencias, catálogo o líneas manuales en una sola solicitud."
     >
       {content}
-    </PortalPanel>
+    </Panel>
   );
 }

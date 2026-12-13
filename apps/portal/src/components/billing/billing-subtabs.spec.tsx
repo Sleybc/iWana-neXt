@@ -211,7 +211,11 @@ describe('SubscriberBillingTab — filtro del estado de cuenta en la URL (R1)', 
 describe('SubscriberBillingTab — subpestañas', () => {
   it('abre Facturas por defecto y conserva arriba las métricas y los botones', async () => {
     renderTab('tab=facturacion');
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Facturas', 'Pagos', 'Estado de cuenta']);
+    // El trigger del DS repite el rótulo en negrita oculta para no mover el ancho: se compara el nombre accesible.
+    expect(tabs()).toHaveLength(3);
+    ['Facturas', 'Pagos', 'Estado de cuenta'].forEach((name, index) =>
+      expect(tabs()[index]).toHaveAccessibleName(name),
+    );
     const [facturas, pagos, estado] = tabs();
     expect(facturas).toHaveAttribute('aria-selected', 'true');
     expect(pagos).toHaveAttribute('aria-selected', 'false');
@@ -237,7 +241,7 @@ describe('SubscriberBillingTab — subpestañas', () => {
     expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
     const panel = screen.getByRole('tabpanel');
     expect(within(panel).getByRole('columnheader', { name: 'Recibo' })).toBeInTheDocument();
-    expect(within(panel).getByText('N.º 12')).toBeInTheDocument();
+    expect(within(within(panel).getAllByRole('table')[0]!).getByText('N.º 12')).toBeInTheDocument();
     expect(mockDocuments).not.toHaveBeenCalled();
   });
 

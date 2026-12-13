@@ -122,10 +122,14 @@ describe('WriteOffsPanel historial ADR-065', () => {
         canApprove
       />,
     );
-    expect(screen.getByRole('button', { name: 'Aprobar' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeDisabled();
+    // `DataList` duplica los controles en jsdom: se consulta la tabla de pendientes.
+    const pendingTable = screen.getByRole('table', {
+      name: 'Solicitudes de baja pendientes de aprobación',
+    });
+    expect(within(pendingTable).getByRole('button', { name: 'Aprobar' })).toBeDisabled();
+    expect(within(pendingTable).getByRole('button', { name: 'Rechazar' })).toBeDisabled();
     const label = 'Por qué no se puede resolver esta solicitud de baja';
-    await user.click(screen.getByRole('button', { name: label }));
+    await user.click(within(pendingTable).getByRole('button', { name: label }));
     expect(screen.getByRole('dialog', { name: label })).toHaveTextContent(
       'No puedes aprobar ni rechazar una solicitud que creaste tú mismo.',
     );
@@ -154,8 +158,54 @@ describe('WriteOffsPanel historial ADR-065', () => {
       ),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ver MOV-1' }));
+    fireEvent.click(
+      within(screen.getByRole('table', { name: 'Historial de solicitudes de baja' })).getByRole(
+        'button',
+        { name: 'Ver MOV-1' },
+      ),
+    );
     expect(onOpenMovement).toHaveBeenCalledWith('mov-001');
+  });
+
+  it('con el catálogo sin cargar no muestra identificadores internos como producto o equipo', async () => {
+    listWriteOffsMock.mockResolvedValue({
+      data: [
+        buildWriteOff({ id: 'wo-010', itemId: 'item-002' }),
+        buildWriteOff({ id: 'wo-011', itemId: 'item-003', serializedAssetId: 'asset-0099' }),
+      ],
+      total: 2,
+      page: 1,
+      limit: 20,
+    });
+
+    render(<WriteOffsPanel {...baseProps} items={[]} assets={[]} />);
+
+    const table = await screen.findByRole('table', { name: 'Historial de solicitudes de baja' });
+    expect(within(table).getByText('Producto sin identificar')).toBeInTheDocument();
+    expect(within(table).getByText('Equipo sin identificar')).toBeInTheDocument();
+    expect(table).not.toHaveTextContent(/item-00|asset-00|Sin SKU/);
+  });
+
+  it('con el catálogo cargado muestra el SKU y el nombre, o el SKU y el serial', async () => {
+    listWriteOffsMock.mockResolvedValue({
+      data: [
+        buildWriteOff({ id: 'wo-020', itemId: 'item-002' }),
+        buildWriteOff({ id: 'wo-021', itemId: 'item-002', serializedAssetId: 'asset-0099' }),
+      ],
+      total: 2,
+      page: 1,
+      limit: 20,
+    });
+    const items = [{ id: 'item-002', sku: 'ONT-001', name: 'ONT Huawei' }] as never;
+    const assets = [
+      { id: 'asset-0099', inventoryItemId: 'item-002', serialNumber: 'SN-77', assetTag: null },
+    ] as never;
+
+    render(<WriteOffsPanel {...baseProps} items={items} assets={assets} />);
+
+    const table = await screen.findByRole('table', { name: 'Historial de solicitudes de baja' });
+    expect(within(table).getByText('ONT-001 · ONT Huawei')).toBeInTheDocument();
+    expect(within(table).getByText('ONT-001 · SN-77')).toBeInTheDocument();
   });
 
   it('muestra estado vacío del historial', async () => {
@@ -232,7 +282,7 @@ describe('WriteOffsPanel historial ADR-065', () => {
     expect(screen.getAllByText(/Mostrando 1\u201320 de 40 bajas/i).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     rerender(<WriteOffsPanel {...baseProps} />);
 
     await waitFor(() => {

@@ -3,6 +3,7 @@ import {
   COMMERCIAL_TAX_ADMIN_PERMISSIONS,
   mockEffectivePermissions,
 } from './helpers/effective-permissions';
+import { expectDataListSingleCopy } from './helpers/datalist-r3';
 import { seedPortalSession } from './helpers/portal-session';
 
 const MOCK_TENANT_SLUG = 'isp-demo';
@@ -40,6 +41,74 @@ async function setAuthSession(page: Page) {
     effectivePermissions: COMMERCIAL_TAX_ADMIN_PERMISSIONS,
   });
 }
+
+const LIST_META = {
+  nextCursor: null,
+  total: 1,
+  totalIsEstimate: false,
+  page: 1,
+  limit: 20,
+  totalPages: 1,
+  hasMore: false,
+  mode: 'page',
+  capabilities: { randomAccess: true, sortableFields: [] as string[] },
+  sort: null,
+};
+
+const OFFER_TIMESTAMPS = {
+  validFrom: '2026-11-01T00:00:00.000Z',
+  createdAt: '2026-11-01T00:00:00.000Z',
+  updatedAt: '2026-11-01T00:00:00.000Z',
+};
+
+/** Fixtures de los listados de ofertas y compatibilidad (R3 de `DataList`, ola 5). Sin PII. */
+const BUNDLE_R3 = {
+  id: 'bundle-r3',
+  tenantId: 'tenant-uuid-test',
+  name: 'Combo Hogar R3',
+  description: 'Internet y router',
+  discountType: 'PERCENTAGE',
+  discountValue: '10.00',
+  validTo: null,
+  isActive: true,
+  itemCount: 2,
+  ...OFFER_TIMESTAMPS,
+};
+
+const PROMOTION_R3 = {
+  id: 'promo-r3',
+  tenantId: 'tenant-uuid-test',
+  name: 'Promoción Verano R3',
+  code: 'VERANO-R3',
+  description: null,
+  discountType: 'PERCENTAGE',
+  discountValue: '15.00',
+  appliesTo: 'ALL',
+  targetItemId: null,
+  targetBundleId: null,
+  targetSegments: null,
+  maxUses: null,
+  currentUses: 0,
+  validTo: '2027-01-31T00:00:00.000Z',
+  isActive: true,
+  createdBy: 'user-uuid-admin-test',
+  ...OFFER_TIMESTAMPS,
+};
+
+const COMPATIBILITY_RULE_R3 = {
+  id: 'compat-r3',
+  tenantId: 'tenant-uuid-test',
+  ruleType: 'REPLACES',
+  sourceItemId: 'item-origen-r3',
+  targetItemId: 'item-destino-r3',
+  isActive: true,
+  effectiveFrom: null,
+  note: 'Regla de reemplazo R3',
+  createdAt: '2026-11-01T00:00:00.000Z',
+  updatedAt: '2026-11-01T00:00:00.000Z',
+  sourceItem: { id: 'item-origen-r3', name: 'Router origen R3' },
+  targetItem: { id: 'item-destino-r3', name: 'Router destino R3' },
+};
 
 async function setupTaxMocks(page: Page) {
   await page.route('**/api/v1/**', async (route) => {
@@ -173,6 +242,57 @@ async function setupTaxMocks(page: Page) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ data: [] }),
+      });
+      return;
+    }
+
+    if (pathname.endsWith('/commercial/bundles') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: [BUNDLE_R3], meta: LIST_META }),
+      });
+      return;
+    }
+
+    if (pathname.endsWith('/commercial/promotions') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: [PROMOTION_R3], meta: LIST_META }),
+      });
+      return;
+    }
+
+    if (pathname.endsWith('/commercial/compatibility-rules') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: [COMPATIBILITY_RULE_R3], meta: LIST_META }),
+      });
+      return;
+    }
+
+    if (pathname.endsWith('/commercial/dashboard/summary') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          plansCount: 0,
+          activePlansCount: 0,
+          productsCount: 0,
+          activeProductsCount: 0,
+          servicesCount: 0,
+          activeServicesCount: 0,
+          bundlesCount: 1,
+          activeBundlesCount: 1,
+          promotionsCount: 1,
+          activePromotionsCount: 1,
+          compatibilityRulesCount: 1,
+          activeCompatibilityRulesCount: 1,
+          taxRulesCount: 1,
+          activeTaxRulesCount: 1,
+        }),
       });
       return;
     }
@@ -321,8 +441,9 @@ test.describe('Portal tributario — simulador', () => {
       'aria-current',
       'page',
     );
-    await expect(page.getByText('IVA general')).toBeVisible();
-    await expect(page.getByText('19,00%', { exact: true })).toBeVisible();
+    // DataList del DS (§3.15): tabla y tarjetas conviven en el DOM; se cuenta la copia visible.
+    await expect(page.getByText('IVA general').filter({ visible: true })).toBeVisible();
+    await expect(page.getByText('19,00%', { exact: true }).filter({ visible: true })).toBeVisible();
   });
 
   test('reglas de aplicación carga sin error', async ({ page }) => {
@@ -331,7 +452,72 @@ test.describe('Portal tributario — simulador', () => {
     await expect(
       page.getByRole('button', { name: 'Aplicación de impuestos', exact: true }),
     ).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByText('IVA · 19,00% · Estratos 1–6 · Residencial')).toBeVisible();
-    await expect(page.getByText('IVA general', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('IVA · 19,00% · Estratos 1–6 · Residencial').filter({ visible: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('IVA general', { exact: true }).filter({ visible: true }),
+    ).toBeVisible();
+  });
+
+  // R3 de `DataList` (§3.15, ola 5, M5): una sola vista expuesta a 1280 y a 390 px, sin nombres duplicados.
+  test('impuestos: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+    page,
+  }) => {
+    await openRulesTab(page);
+    await expect(page.getByText('IVA general').filter({ visible: true })).toBeVisible();
+    await expectDataListSingleCopy(page, {
+      table: 'Definiciones tributarias',
+      list: 'Definiciones tributarias',
+      sample: 'IVA general',
+    });
+  });
+
+  test('aplicación de impuestos: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+    page,
+  }) => {
+    await openRulesTab(page, 'tax-rules-app');
+    await expect(
+      page.getByText('IVA · 19,00% · Estratos 1–6 · Residencial').filter({ visible: true }),
+    ).toBeVisible();
+    await expectDataListSingleCopy(page, {
+      table: 'Vinculaciones de impuestos',
+      list: 'Vinculaciones de impuestos',
+      sample: 'Residencial',
+    });
+  });
+
+  test('compatibilidad: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+    page,
+  }) => {
+    await page.goto('/dashboard/settings/rules?tab=compatibility');
+    await expect(page.getByText('Router origen R3').filter({ visible: true })).toBeVisible();
+    await expectDataListSingleCopy(page, {
+      table: 'Reglas de reemplazo',
+      list: 'Reglas de reemplazo',
+      sample: 'Router origen R3',
+    });
+  });
+
+  test('combos: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({ page }) => {
+    await page.goto('/dashboard/commercial?tab=bundles');
+    await expect(page.getByText('Combo Hogar R3').filter({ visible: true })).toBeVisible();
+    await expectDataListSingleCopy(page, {
+      table: 'Combos del catálogo',
+      list: 'Combos del catálogo',
+      sample: 'Combo Hogar R3',
+    });
+  });
+
+  test('promociones: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({
+    page,
+  }) => {
+    await page.goto('/dashboard/commercial?tab=promotions');
+    await expect(page.getByText('Promoción Verano R3').filter({ visible: true })).toBeVisible();
+    await expectDataListSingleCopy(page, {
+      table: 'Promociones del catálogo',
+      list: 'Promociones del catálogo',
+      sample: 'Promoción Verano R3',
+    });
   });
 });

@@ -13,13 +13,21 @@ import {
 } from '@iwana/shared';
 import {
   Button,
+  Card,
+  CardContent,
+  Checkbox,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  Input,
+  Select,
+  Textarea,
+  useMarkTouched,
 } from '@iwana/ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { billingApi, tenantSelfApi } from '@/lib/api-client';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
@@ -33,12 +41,7 @@ import {
   moneyCents,
   PAYMENT_METHODS,
 } from './billing-copy';
-import {
-  BillingLoadState,
-  billingInputClass,
-  useBillingLoad,
-  useBillingMutation,
-} from './billing-ui';
+import { BillingNotice, BillingLoadState, useBillingLoad, useBillingMutation } from './billing-ui';
 import {
   attributeWithholdingDrafts,
   existingWithholdings,
@@ -112,6 +115,9 @@ export function BillingPaymentDialog({
       }).format()
     : '';
 
+  const formId = useId();
+  const formReady = Boolean(selectedId && localDate && !account.loading && !account.error);
+
   return (
     <Dialog
       open
@@ -119,55 +125,79 @@ export function BillingPaymentDialog({
         if (!open && !mutation.busy) onClose();
       }}
     >
-      <DialogContent className="max-w-2xl">
+      <DialogContent size="lg" busy={mutation.busy}>
         <DialogHeader>
           <DialogTitle>Registrar pago</DialogTitle>
           <DialogDescription>
             Registra el pago y distribúyelo entre las facturas pendientes del cliente.
           </DialogDescription>
         </DialogHeader>
-        {!subscriberId ? (
-          <BillingSubscriberPicker
-            selected={subscriber}
-            onChange={setSubscriber}
-            label="Cliente"
-            disabled={mutation.busy}
-          />
-        ) : null}
-        <BillingLoadState
-          loading={settings.loading}
-          error={settings.error}
-          onRetry={settings.reload}
-        />
-        {selectedId ? (
-          <>
-            <BillingLoadState
-              loading={account.loading}
-              error={account.error}
-              onRetry={account.reload}
+        <DialogBody className="space-y-4">
+          {!subscriberId ? (
+            <BillingSubscriberPicker
+              selected={subscriber}
+              onChange={setSubscriber}
+              label="Cliente"
+              disabled={mutation.busy}
             />
-            {!canReadDocuments ? (
-              <PortalAlert
-                variant="info"
-                title="Registro sin aplicaciones"
-                description="Tu perfil no puede consultar las facturas. El pago quedará como saldo a favor."
+          ) : null}
+          <BillingLoadState
+            loading={settings.loading}
+            error={settings.error}
+            onRetry={settings.reload}
+          />
+          {selectedId ? (
+            <>
+              <BillingLoadState
+                loading={account.loading}
+                error={account.error}
+                onRetry={account.reload}
               />
-            ) : null}
-            {localDate && !account.loading && !account.error ? (
-              <PaymentForm
-                key={selectedId}
-                subscriberId={selectedId}
-                documents={account.data?.documents ?? []}
-                payments={account.data?.payments ?? []}
-                canExceedRate={canExceedRate}
-                date={localDate}
-                withholding={withholding}
-                mutation={mutation}
-                onSaved={onSaved}
-                onClose={onClose}
-              />
-            ) : null}
-          </>
+              {!canReadDocuments ? (
+                <BillingNotice
+                  variant="primary"
+                  title="Registro sin aplicaciones"
+                  description="Tu perfil no puede consultar las facturas. El pago quedará como saldo a favor."
+                />
+              ) : null}
+              {localDate && !account.loading && !account.error ? (
+                <PaymentForm
+                  key={selectedId}
+                  formId={formId}
+                  subscriberId={selectedId}
+                  documents={account.data?.documents ?? []}
+                  payments={account.data?.payments ?? []}
+                  canExceedRate={canExceedRate}
+                  date={localDate}
+                  withholding={withholding}
+                  mutation={mutation}
+                  onSaved={onSaved}
+                />
+              ) : null}
+            </>
+          ) : null}
+        </DialogBody>
+        {formReady ? (
+          <DialogFooter>
+            <Button
+              size="lg"
+              type="button"
+              variant="secondary"
+              disabled={mutation.busy}
+              onClick={onClose}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="lg"
+              type="submit"
+              form={formId}
+              disabled={mutation.busy}
+              loading={mutation.busy}
+            >
+              Registrar pago
+            </Button>
+          </DialogFooter>
         ) : null}
       </DialogContent>
     </Dialog>
@@ -175,6 +205,7 @@ export function BillingPaymentDialog({
 }
 
 function PaymentForm({
+  formId,
   subscriberId,
   documents,
   payments,
@@ -183,8 +214,8 @@ function PaymentForm({
   withholding,
   mutation,
   onSaved,
-  onClose,
 }: {
+  formId: string;
   subscriberId: string;
   documents: BillingDocumentResponse[];
   payments: readonly BillingPaymentResponse[];
@@ -193,18 +224,17 @@ function PaymentForm({
   withholding: WithholdingOptionsLoad;
   mutation: ReturnType<typeof useBillingMutation>;
   onSaved: () => void;
-  onClose: () => void;
 }) {
+  // El saldo completo y las retenciones cambian valores sin pasar por un campo: marcan la capa (§3.16).
+  const markTouched = useMarkTouched();
   const [amount, setAmount] = useState('');
   const [amountError, setAmountError] = useState<string | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
-  const amountErrorId = useId();
   const [paidAt, setPaidAt] = useState(date);
   const [method, setMethod] = useState('');
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
   const [automatic, setAutomatic] = useState(true);
-  const receivedHintId = useId();
   const [manual, setManual] = useState<Record<string, string>>({});
   const [withholdings, setWithholdings] = useState<WithholdingDraft[]>([]);
   const [showWithholdingErrors, setShowWithholdingErrors] = useState(false);
@@ -278,6 +308,7 @@ function PaymentForm({
   function addWithholding() {
     const option = eligibleOptions?.options[0];
     if (!option) return;
+    markTouched();
     nextWithholdingKey.current += 1;
     // Base prellenada con el saldo que el pago aplica (valor recibido + retenciones); sin valor
     // recibido todavía, con el saldo pendiente.
@@ -359,93 +390,65 @@ function PaymentForm({
   }
 
   return (
-    <form className="space-y-4" onSubmit={submit} noValidate>
+    <form id={formId} className="space-y-4" onSubmit={submit} noValidate>
       <fieldset disabled={mutation.busy} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1 text-sm">
-            Método de pago
-            <select
-              className={billingInputClass}
-              value={method}
-              required
-              onChange={(event) => setMethod(event.target.value)}
-            >
-              <option value="">Selecciona un método</option>
-              {BILLING_PAYMENT_METHODS.map((value) => (
-                <option key={value} value={value}>
-                  {PAYMENT_METHODS[value]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="space-y-1">
-            <label className="block space-y-1 text-sm">
-              Monto del pago (COP)
-              <input
-                className={billingInputClass}
-                ref={amountRef}
-                inputMode="decimal"
-                value={amount}
-                required
-                aria-invalid={amountError ? true : undefined}
-                aria-describedby={
-                  [eligibleOptions && receivedHintId, amountError && amountErrorId]
-                    .filter(Boolean)
-                    .join(' ') || undefined
-                }
-                onChange={(event) => updateAmount(event.target.value)}
-              />
-            </label>
-            {amountError && (
-              <div id={amountErrorId}>
-                <PortalAlert
-                  variant="error"
-                  title={amountError}
-                  density="compact"
-                  live="assertive"
-                />
-              </div>
-            )}
-            {eligibleOptions ? (
-              <p id={receivedHintId} className="text-xs text-gray-600 dark:text-gray-400">
-                Valor recibido, sin las retenciones.
-              </p>
-            ) : null}
-          </div>
-          <label className="block space-y-1 text-sm">
-            Fecha del pago
-            <input
-              className={billingInputClass}
-              type="date"
-              required
-              value={paidAt}
-              onChange={(event) => setPaidAt(event.target.value)}
-            />
-          </label>
-          <label className="block space-y-1 text-sm">
-            Referencia
-            <input
-              className={billingInputClass}
-              maxLength={80}
-              value={reference}
-              onChange={(event) => setReference(event.target.value)}
-            />
-          </label>
+          <Select
+            label="Método de pago"
+            value={method}
+            required
+            onChange={(event) => setMethod(event.target.value)}
+          >
+            <option value="">Selecciona un método</option>
+            {BILLING_PAYMENT_METHODS.map((value) => (
+              <option key={value} value={value}>
+                {PAYMENT_METHODS[value]}
+              </option>
+            ))}
+          </Select>
+          <Input
+            ref={amountRef}
+            label="Monto del pago (COP)"
+            inputMode="decimal"
+            value={amount}
+            required
+            error={amountError ?? undefined}
+            {...(eligibleOptions ? { helperText: 'Valor recibido, sin las retenciones.' } : {})}
+            onChange={(event) => updateAmount(event.target.value)}
+          />
+          <Input
+            label="Fecha del pago"
+            type="date"
+            required
+            value={paidAt}
+            onChange={(event) => setPaidAt(event.target.value)}
+          />
+          <Input
+            label="Referencia"
+            maxLength={80}
+            value={reference}
+            onChange={(event) => setReference(event.target.value)}
+          />
         </div>
         {pendingTotalCents > 0 ? (
-          <p className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-iwana-primary/30 bg-iwana-primary/5 dark:border-iwana-primary-300/20 dark:bg-iwana-primary-400/10 px-3 py-2 text-sm font-semibold text-gray-900 dark:text-white">
-            Saldo pendiente: {formatBillingMoneyExact(fromMoneyCents(pendingTotalCents))}
-            <Button
-              type="button"
-              className="min-h-11"
-              // Con retenciones, el valor recibido es el saldo menos lo retenido.
-              onClick={() =>
-                updateAmount(fromMoneyCents(Math.max(0, pendingTotalCents - withholdingCents)))
-              }
-            >
-              Pagar el saldo completo
-            </Button>
-          </p>
+          <Card variant="soft" density="compact">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                Saldo pendiente: {formatBillingMoneyExact(fromMoneyCents(pendingTotalCents))}
+              </p>
+              <Button
+                size="lg"
+                type="button"
+                // Con retenciones, el valor recibido es el saldo menos lo retenido.
+                onClick={() => {
+                  markTouched();
+                  updateAmount(fromMoneyCents(Math.max(0, pendingTotalCents - withholdingCents)));
+                }}
+              >
+                Pagar el saldo completo
+              </Button>
+            </CardContent>
+          </Card>
         ) : null}
         {cents > 0 ? (
           <p className="text-sm">{formatBillingMoney(fromMoneyCents(cents))} COP</p>
@@ -453,7 +456,7 @@ function PaymentForm({
         {cents > 0 &&
         pendingTotalCents > capacityCents &&
         pendingTotalCents - capacityCents < 100 ? (
-          <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+          <p role="status" className="text-sm text-warning-700 dark:text-warning-400">
             Quedan {formatBillingMoneyExact(fromMoneyCents(pendingTotalCents - capacityCents))} sin
             pagar: una factura quedará con pago parcial.
           </p>
@@ -470,60 +473,50 @@ function PaymentForm({
             onChange={(key, next) =>
               setWithholdings((current) => current.map((line) => (line.key === key ? next : line)))
             }
-            onRemove={(key) =>
-              setWithholdings((current) => current.filter((line) => line.key !== key))
-            }
+            onRemove={(key) => {
+              markTouched();
+              setWithholdings((current) => current.filter((line) => line.key !== key));
+            }}
           />
         ) : withholding.error ? (
-          <PortalAlert
+          <BillingNotice
             variant="warning"
             title="No pudimos consultar si el cliente practica retenciones"
             description="Puedes registrar el pago sin retenciones o volver a intentarlo."
             action={
-              <Button
-                type="button"
-                className="min-h-11"
-                variant="secondary"
-                onClick={withholding.reload}
-              >
+              <Button size="lg" type="button" variant="secondary" onClick={withholding.reload}>
                 Reintentar
               </Button>
             }
           />
         ) : null}
-        <label className="block space-y-1 text-sm">
-          Notas
-          <textarea
-            className={billingInputClass}
-            maxLength={500}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </label>
+        <Textarea
+          label="Notas"
+          maxLength={500}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
         <h3 className="text-sm font-semibold">Aplicación a facturas</h3>
         {pending.length ? (
           <>
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={automatic}
-                onChange={(event) => {
-                  if (!event.target.checked) setManual(appliedAmounts);
-                  setAutomatic(event.target.checked);
-                }}
-              />
-              Distribuir automáticamente (los más antiguos primero)
-            </label>
+            <Checkbox
+              label="Distribuir automáticamente (los más antiguos primero)"
+              checked={automatic}
+              onChange={(event) => {
+                if (!event.target.checked) setManual(appliedAmounts);
+                setAutomatic(event.target.checked);
+              }}
+            />
             <ul className="max-h-52 space-y-2 overflow-y-auto">
               {pending.map((document) => (
                 <li key={document.id}>
-                  <label className="grid items-center gap-2 text-sm sm:grid-cols-2">
-                    <span>
+                  <div className="grid items-center gap-2 text-sm sm:grid-cols-2">
+                    <label htmlFor={`${formId}-${document.id}`}>
                       {documentReference(document)} · {formatBillingDate(document.dueDate)} ·{' '}
                       {formatBillingMoney(document.pendingAmount ?? 0)} pendientes
-                    </span>
-                    <input
-                      className={billingInputClass}
+                    </label>
+                    <Input
+                      id={`${formId}-${document.id}`}
                       value={appliedAmounts[document.id] ?? ''}
                       aria-label={`Monto aplicado a ${documentReference(document)}`}
                       inputMode="decimal"
@@ -532,7 +525,7 @@ function PaymentForm({
                         setManual((current) => ({ ...current, [document.id]: event.target.value }))
                       }
                     />
-                  </label>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -559,21 +552,7 @@ function PaymentForm({
         {formatBillingMoney(fromMoneyCents(Math.max(0, capacityCents - totalApplied)))}. Este monto
         quedará como saldo a favor en la cuenta del cliente y podrá aplicarse a futuras facturas.
       </p>
-      {mutation.error ? <PortalAlert variant="error" title={mutation.error} /> : null}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button
-          className="min-h-11"
-          type="button"
-          variant="secondary"
-          disabled={mutation.busy}
-          onClick={onClose}
-        >
-          Cancelar
-        </Button>
-        <Button className="min-h-11" type="submit" disabled={mutation.busy} loading={mutation.busy}>
-          Registrar pago
-        </Button>
-      </div>
+      {mutation.error ? <BillingNotice variant="error" title={mutation.error} /> : null}
     </form>
   );
 }

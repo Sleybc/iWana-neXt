@@ -2,15 +2,26 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
+  Card,
+  CardContent,
   DatePicker,
+  DescriptionItem,
+  DescriptionList,
   Dialog,
+  DialogBody,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
   Input,
   Select,
-  cn,
+  Textarea,
+  useMarkTouched,
 } from '@iwana/ui';
 import { PurchaseOrderStatus } from '@iwana/shared';
 import type {
@@ -22,11 +33,6 @@ import type {
 } from '@/lib/api-client';
 import { purchasingApi } from '@/lib/api-client';
 import { triggerBlobDownload } from '@/lib/blob-download';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  interactiveFocusClassName,
-} from '@/components/shared/portal-ui';
 import { SupplierPicker } from './SupplierPicker';
 import {
   toDateFromLocalDateValue,
@@ -103,6 +109,24 @@ function buildLineLabels(
     labels[line.id] = 'Línea adjudicada';
   }
   return labels;
+}
+
+/** Dentro del `Dialog`: agregar una línea cambia el borrador sin despachar `input`, así que marca la capa (§3.16, req. 5). */
+function AddOrderLineButton({ onAdd }: { onAdd: () => void }) {
+  const markTouched = useMarkTouched();
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      className="mr-auto"
+      onClick={() => {
+        markTouched();
+        onAdd();
+      }}
+    >
+      Agregar línea
+    </Button>
+  );
 }
 
 export function PurchaseOrderDrawer({
@@ -276,9 +300,36 @@ export function PurchaseOrderDrawer({
 
   const batchBlocked = hasMissingUnitCosts(previews);
 
+  const footer = batchMode ? (
+    <Button
+      type="button"
+      loading={isSubmittingOrder}
+      disabled={previews.length === 0 || batchBlocked || !resolveExpectedDeliveryDateForSubmit()}
+      onClick={() => void handleCreateBatchOrders()}
+    >
+      Generar {previews.length} {previews.length === 1 ? 'orden' : 'órdenes'}
+    </Button>
+  ) : (
+    <>
+      <AddOrderLineButton onAdd={() => setLines((current) => [...current, createOrderLine()])} />
+      <Button
+        type="button"
+        loading={isSubmittingOrder}
+        disabled={
+          !partyRefId ||
+          lines.every((line) => !line.itemId) ||
+          !resolveExpectedDeliveryDateForSubmit()
+        }
+        onClick={() => void handleCreateOrder()}
+      >
+        Generar orden de compra
+      </Button>
+    </>
+  );
+
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-w-5xl">
+      <DialogContent size="lg" busy={isSubmittingOrder}>
         <DialogHeader>
           <DialogTitle>
             {batchMode ? 'Órdenes de compra desde adjudicación' : 'Orden de compra'}
@@ -286,41 +337,27 @@ export function PurchaseOrderDrawer({
         </DialogHeader>
 
         {!request ? null : (
-          <div className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="rounded-2xl border border-gray-200 bg-white p-3 text-sm dark:border-dark-border dark:bg-dark-surface-3">
-                <p className="portal-eyebrow-muted">Solicitud</p>
-                <p className="mt-2 font-medium text-gray-900 dark:text-white">
-                  {request.requestNumber}
-                </p>
-                <p className="text-gray-500 dark:text-gray-400">{request.title}</p>
-              </div>
-              <div className="rounded-2xl border border-gray-200 bg-white p-3 text-sm dark:border-dark-border dark:bg-dark-surface-3">
-                <p className="portal-eyebrow-muted">Estado solicitud</p>
-                <p className="mt-2 font-medium text-gray-900 dark:text-white">
-                  {getPurchaseRequestStatusLabel(request.status)}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-gray-200 bg-white p-3 text-sm dark:border-dark-border dark:bg-dark-surface-3">
-                <p className="portal-eyebrow-muted">Fecha requerida</p>
-                <p className="mt-2 font-medium text-gray-900 dark:text-white">
-                  {formatInventoryDateOnly(request.neededByDate)}
-                </p>
-              </div>
-            </div>
+          <DialogBody className="space-y-4">
+            <Card variant="soft" density="compact">
+              <CardContent className="@container">
+                <DescriptionList>
+                  <DescriptionItem label="Solicitud" secondary={request.title}>
+                    {request.requestNumber}
+                  </DescriptionItem>
+                  <DescriptionItem label="Estado solicitud">
+                    {getPurchaseRequestStatusLabel(request.status)}
+                  </DescriptionItem>
+                  <DescriptionItem label="Fecha requerida">
+                    {formatInventoryDateOnly(request.neededByDate)}
+                  </DescriptionItem>
+                </DescriptionList>
+              </CardContent>
+            </Card>
 
             {orderJustCreated ? (
               <>
-                <PortalAlert
+                <Alert
                   variant="success"
-                  title={
-                    createdOrderCount > 1
-                      ? `${createdOrderCount} órdenes de compra generadas`
-                      : latestOrder
-                        ? `Orden de compra ${latestOrder.orderNumber} generada`
-                        : 'Orden de compra generada'
-                  }
-                  description="Descarga el PDF para enviarlo al proveedor y continúa a Recepciones para registrar la mercancía."
                   action={
                     <span className="flex flex-wrap gap-2">
                       {createdOrderIds.length > 0 ? (
@@ -344,22 +381,33 @@ export function PurchaseOrderDrawer({
                       </Button>
                     </span>
                   }
-                />
+                >
+                  <AlertTitle>
+                    {createdOrderCount > 1
+                      ? `${createdOrderCount} órdenes de compra generadas`
+                      : latestOrder
+                        ? `Orden de compra ${latestOrder.orderNumber} generada`
+                        : 'Orden de compra generada'}
+                  </AlertTitle>
+                  <AlertDescription>
+                    Descarga el PDF para enviarlo al proveedor y continúa a Recepciones para
+                    registrar la mercancía.
+                  </AlertDescription>
+                </Alert>
                 {pdfDownloadError ? (
-                  <PortalAlert
-                    variant="error"
-                    title="No se pudo descargar el PDF"
-                    description={pdfDownloadError}
-                  />
+                  <Alert variant="error">
+                    <AlertTitle>No se pudo descargar el PDF</AlertTitle>
+                    <AlertDescription>{pdfDownloadError}</AlertDescription>
+                  </Alert>
                 ) : null}
               </>
             ) : null}
 
             {batchMode ? (
               <>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Se generarán {previews.length} orden{previews.length === 1 ? '' : 'es'} (una por
-                  proveedor adjudicado) en una sola operación.
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Se generarán {previews.length} {previews.length === 1 ? 'orden' : 'órdenes'} (una
+                  por proveedor adjudicado) en una sola operación.
                 </p>
 
                 <div className="grid gap-4 md:grid-cols-2">
@@ -372,120 +420,100 @@ export function PurchaseOrderDrawer({
                     onChange={(date) => setExpectedDeliveryDate(toLocalDateValue(date))}
                     disabled={isSubmittingOrder}
                   />
-                  <label className="space-y-1 text-sm md:col-span-2">
-                    <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">
-                      Notas (aplican a todas las órdenes)
-                    </span>
-                    <textarea
-                      rows={2}
-                      value={notes}
-                      onChange={(event) => setNotes(event.target.value)}
-                      className={cn(
-                        'w-full rounded-2xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-dark-border dark:bg-dark-surface-3 dark:text-white',
-                        interactiveFocusClassName,
-                      )}
-                    />
-                  </label>
+                  <Textarea
+                    label="Notas (aplican a todas las órdenes)"
+                    rows={2}
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    containerClassName="md:col-span-2"
+                  />
                 </div>
 
                 {previews.length === 0 ? (
-                  <PortalEmptyState
+                  <EmptyState
+                    variant="block"
                     title="Sin líneas convertibles"
-                    description="Las adjudicaciones necesitan ítem de inventario asociado para generar órdenes."
+                    message="Las adjudicaciones necesitan ítem de inventario asociado para generar órdenes."
                   />
                 ) : (
                   <div className="space-y-3">
                     {previews.map((preview) => (
-                      <div
-                        key={preview.partyRefId}
-                        className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-3"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="font-medium text-gray-900 dark:text-white">
-                              {preview.partyLabel}
-                            </p>
-                            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                              {preview.lines.length} línea{preview.lines.length === 1 ? '' : 's'}
+                      <Card key={preview.partyRefId} density="compact">
+                        <CardContent>
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="font-medium text-iwana-primary dark:text-white/90">
+                                {preview.partyLabel}
+                              </p>
+                              <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                {preview.lines.length} línea{preview.lines.length === 1 ? '' : 's'}
+                              </p>
+                            </div>
+                            <p className="text-sm font-medium tabular-nums text-iwana-primary dark:text-white/90">
+                              {formatInventoryCurrency(preview.subtotal)}
                             </p>
                           </div>
-                          <p className="text-sm font-medium text-gray-900 dark:text-white">
-                            {formatInventoryCurrency(preview.subtotal)}
-                          </p>
-                        </div>
-                        <ul className="mt-3 space-y-2">
-                          {preview.lines.map((line) => {
-                            const overrideKey = `${preview.partyRefId}:${line.purchaseRequestLineId}`;
-                            return (
-                              <li
-                                key={overrideKey}
-                                className="grid gap-2 rounded-xl border border-gray-100 p-3 text-sm dark:border-dark-border md:grid-cols-[1fr_8rem]"
-                              >
-                                <div>
-                                  <p className="font-medium text-gray-900 dark:text-white">
-                                    {line.label}
-                                  </p>
-                                  <p className="text-gray-600 dark:text-gray-300">
-                                    Cantidad {line.quantity}
-                                    {line.unitCostSource === 'missing'
-                                      ? ' · Indica el costo unitario'
-                                      : null}
-                                  </p>
-                                </div>
-                                <Input
-                                  label="Costo unitario"
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  value={String(line.unitCost || '')}
-                                  onChange={(event) => {
-                                    const next = Number(event.target.value);
-                                    setUnitCostOverrides((current) => ({
-                                      ...current,
-                                      [overrideKey]: Number.isFinite(next) ? next : 0,
-                                    }));
-                                  }}
-                                />
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
+                          <ul className="mt-3 space-y-2">
+                            {preview.lines.map((line) => {
+                              const overrideKey = `${preview.partyRefId}:${line.purchaseRequestLineId}`;
+                              return (
+                                <li key={overrideKey}>
+                                  <Card variant="soft" density="compact">
+                                    <CardContent className="grid gap-2 md:grid-cols-[1fr_8rem]">
+                                      <div className="text-sm">
+                                        <p className="font-medium text-iwana-primary dark:text-white/90">
+                                          {line.label}
+                                        </p>
+                                        <p className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                          Cantidad {line.quantity}
+                                          {line.unitCostSource === 'missing'
+                                            ? ' · Indica el costo unitario'
+                                            : null}
+                                        </p>
+                                      </div>
+                                      <Input
+                                        label="Costo unitario"
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={String(line.unitCost || '')}
+                                        onChange={(event) => {
+                                          const next = Number(event.target.value);
+                                          setUnitCostOverrides((current) => ({
+                                            ...current,
+                                            [overrideKey]: Number.isFinite(next) ? next : 0,
+                                          }));
+                                        }}
+                                      />
+                                    </CardContent>
+                                  </Card>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </CardContent>
+                      </Card>
                     ))}
                   </div>
                 )}
 
                 {createError ? (
-                  <PortalAlert
-                    variant="error"
-                    title="No fue posible crear las órdenes de compra"
-                    description={createError}
-                  />
+                  <Alert variant="error">
+                    <AlertTitle>No fue posible crear las órdenes de compra</AlertTitle>
+                    <AlertDescription>{createError}</AlertDescription>
+                  </Alert>
                 ) : null}
-
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button
-                    type="button"
-                    loading={isSubmittingOrder}
-                    disabled={
-                      previews.length === 0 ||
-                      batchBlocked ||
-                      !resolveExpectedDeliveryDateForSubmit()
-                    }
-                    onClick={() => void handleCreateBatchOrders()}
-                  >
-                    Generar {previews.length} {previews.length === 1 ? 'orden' : 'órdenes'}
-                  </Button>
-                </div>
               </>
             ) : (
               <>
                 {detail && detail.awards.length === 0 ? (
-                  <PortalAlert
-                    variant="info"
-                    title="Sin adjudicaciones"
-                    description="Adjudica líneas en la pestaña Adjudicación para generar órdenes por proveedor. También puedes crear una orden manual."
-                  />
+                  <Alert variant="info">
+                    <AlertTitle>Sin adjudicaciones</AlertTitle>
+                    <AlertDescription>
+                      Adjudica líneas en la pestaña Adjudicación para generar órdenes por proveedor.
+                      También puedes crear una orden manual.
+                    </AlertDescription>
+                  </Alert>
                 ) : null}
 
                 <div className="grid gap-4 md:grid-cols-2">
@@ -507,112 +535,82 @@ export function PurchaseOrderDrawer({
                     onChange={(date) => setExpectedDeliveryDate(toLocalDateValue(date))}
                     disabled={isSubmittingOrder}
                   />
-                  <label className="space-y-1 text-sm md:col-span-2">
-                    <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">
-                      Notas
-                    </span>
-                    <textarea
-                      rows={3}
-                      value={notes}
-                      onChange={(event) => setNotes(event.target.value)}
-                      className={cn(
-                        'w-full rounded-2xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-dark-border dark:bg-dark-surface-3 dark:text-white',
-                        interactiveFocusClassName,
-                      )}
-                    />
-                  </label>
+                  <Textarea
+                    label="Notas"
+                    rows={3}
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    containerClassName="md:col-span-2"
+                  />
                 </div>
 
                 <div className="space-y-3">
                   {lines.map((line) => (
-                    <div
-                      key={line.id}
-                      className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-3 md:grid-cols-3"
-                    >
-                      <Select
-                        id={`purchase-order-item-${line.id}`}
-                        label="Producto"
-                        value={line.itemId}
-                        onChange={(event) =>
-                          setLines((current) =>
-                            current.map((entry) =>
-                              entry.id === line.id
-                                ? { ...entry, itemId: event.target.value }
-                                : entry,
-                            ),
-                          )
-                        }
-                        options={ITEM_OPTIONS(items)}
-                      />
-                      <Input
-                        label="Cantidad"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.quantity}
-                        onChange={(event) =>
-                          setLines((current) =>
-                            current.map((entry) =>
-                              entry.id === line.id
-                                ? { ...entry, quantity: event.target.value }
-                                : entry,
-                            ),
-                          )
-                        }
-                      />
-                      <Input
-                        label="Costo unitario"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.unitCost}
-                        onChange={(event) =>
-                          setLines((current) =>
-                            current.map((entry) =>
-                              entry.id === line.id
-                                ? { ...entry, unitCost: event.target.value }
-                                : entry,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
+                    <Card key={line.id} density="compact">
+                      <CardContent className="grid gap-3 md:grid-cols-3">
+                        <Select
+                          id={`purchase-order-item-${line.id}`}
+                          label="Producto"
+                          value={line.itemId}
+                          onChange={(event) =>
+                            setLines((current) =>
+                              current.map((entry) =>
+                                entry.id === line.id
+                                  ? { ...entry, itemId: event.target.value }
+                                  : entry,
+                              ),
+                            )
+                          }
+                          options={ITEM_OPTIONS(items)}
+                        />
+                        <Input
+                          label="Cantidad"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={line.quantity}
+                          onChange={(event) =>
+                            setLines((current) =>
+                              current.map((entry) =>
+                                entry.id === line.id
+                                  ? { ...entry, quantity: event.target.value }
+                                  : entry,
+                              ),
+                            )
+                          }
+                        />
+                        <Input
+                          label="Costo unitario"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={line.unitCost}
+                          onChange={(event) =>
+                            setLines((current) =>
+                              current.map((entry) =>
+                                entry.id === line.id
+                                  ? { ...entry, unitCost: event.target.value }
+                                  : entry,
+                              ),
+                            )
+                          }
+                        />
+                      </CardContent>
+                    </Card>
                   ))}
                 </div>
 
                 {createError ? (
-                  <PortalAlert
-                    variant="error"
-                    title="No fue posible crear la orden de compra"
-                    description={createError}
-                  />
+                  <Alert variant="error">
+                    <AlertTitle>No fue posible crear la orden de compra</AlertTitle>
+                    <AlertDescription>{createError}</AlertDescription>
+                  </Alert>
                 ) : null}
-
-                <div className="flex flex-wrap justify-between gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setLines((current) => [...current, createOrderLine()])}
-                  >
-                    Agregar línea
-                  </Button>
-                  <Button
-                    type="button"
-                    loading={isSubmittingOrder}
-                    disabled={
-                      !partyRefId ||
-                      lines.every((line) => !line.itemId) ||
-                      !resolveExpectedDeliveryDateForSubmit()
-                    }
-                    onClick={() => void handleCreateOrder()}
-                  >
-                    Generar orden de compra
-                  </Button>
-                </div>
               </>
             )}
-          </div>
+          </DialogBody>
         )}
+        {request && footer ? <DialogFooter>{footer}</DialogFooter> : null}
       </DialogContent>
     </Dialog>
   );

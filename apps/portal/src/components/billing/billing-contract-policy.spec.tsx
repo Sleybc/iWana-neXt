@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BillingContractPolicyResponse, BillingPolicy } from '@iwana/shared';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { BillingContractPolicy } from './BillingContractPolicy';
 
 const mockContractPolicy = jest.fn();
@@ -53,13 +54,13 @@ const TENANT_POLICY: BillingPolicy = {
   documentPrefix: 'DC',
 };
 
-function renderPolicy() {
+function renderPolicy(onClose = jest.fn()) {
   return render(
     <BillingContractPolicy
       contractId={CONTRACT_ID}
       contractLabel="Internet hogar"
       canManage
-      onClose={jest.fn()}
+      onClose={onClose}
     />,
   );
 }
@@ -84,15 +85,16 @@ describe('BillingContractPolicy: valores heredados (spec 2026-11-09 §4)', () =>
     mockTenantPolicy.mockResolvedValue(TENANT_POLICY);
     renderPolicy();
 
-    expect(
-      await screen.findByRole('option', { name: 'Heredar de la empresa: Cobro anticipado' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('option', { name: 'Heredar de la empresa: Habilitado' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('option', { name: 'Heredar de la empresa: Factura inicial separada' }),
-    ).toBeInTheDocument();
+    // El Select del DS es un combobox: la opción vacía elegida se lee en el propio control.
+    expect(await screen.findByRole('combobox', { name: 'Momento del cobro' })).toHaveTextContent(
+      'Heredar de la empresa: Cobro anticipado',
+    );
+    expect(screen.getByRole('combobox', { name: 'Corte programado' })).toHaveTextContent(
+      'Heredar de la empresa: Habilitado',
+    );
+    expect(screen.getByRole('combobox', { name: 'Primer periodo incompleto' })).toHaveTextContent(
+      'Heredar de la empresa: Factura inicial separada',
+    );
     expect(screen.getByLabelText('Plazo para pagar (días)')).toHaveAccessibleDescription(
       'Vacío: se usa el valor de la empresa (14 días).',
     );
@@ -115,12 +117,35 @@ describe('BillingContractPolicy: valores heredados (spec 2026-11-09 §4)', () =>
     expect(
       await screen.findByText('No fue posible consultar los valores de la empresa'),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole('option', { name: 'Heredar' })).toHaveLength(3);
+    for (const name of ['Momento del cobro', 'Corte programado', 'Primer periodo incompleto']) {
+      expect(screen.getByRole('combobox', { name })).toHaveTextContent(/^Heredar$/u);
+    }
     expect(screen.getByLabelText('Plazo para pagar (días)')).toHaveAccessibleDescription(
       'Vacío: se usa el valor de la empresa.',
     );
     await user.type(screen.getByLabelText('Plazo para pagar (días)'), '20');
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('BillingContractPolicy: guarda del velo', () => {
+  it('con un campo tocado, el velo no cierra el panel', async () => {
+    const user = userEvent.setup();
+    mockTenantPolicy.mockResolvedValue(TENANT_POLICY);
+    const onClose = jest.fn();
+    renderPolicy(onClose);
+    await user.type(await screen.findByLabelText('Plazo para pagar (días)'), '20');
+    pressVeil();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('sin cambios, el velo cierra el panel', async () => {
+    mockTenantPolicy.mockResolvedValue(TENANT_POLICY);
+    const onClose = jest.fn();
+    renderPolicy(onClose);
+    await screen.findByLabelText('Plazo para pagar (días)');
+    pressVeil();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

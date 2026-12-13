@@ -1,7 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, CheckboxCard, Input, Select } from '@iwana/ui';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  CheckboxCard,
+  FormPageSection,
+  Input,
+  OperationalSidePeek,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import {
   areInventoryUnitsDimensionallyCompatible,
   InventoryBarcodeType,
@@ -16,15 +28,9 @@ import type {
   InventoryItemRecord,
   UpdateInventoryItemDto,
 } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalSectionHeader,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
+import { PortalDiscardChangesDialog } from '@/components/shared/PortalDiscardChangesDialog';
 import { useDiscardChangesGuard } from '@/components/shared/use-discard-changes-guard';
-import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
 import { InventoryMetaItem } from './InventoryMetaItem';
-import { InventorySideDrawerShell } from './InventorySideDrawerShell';
 import {
   formatInventoryCostOrNone,
   getInventoryItemKindLabel,
@@ -456,6 +462,8 @@ interface InventoryCatalogDrawerProps {
   preferredSupplierName: string | null;
   isSubmitting: boolean;
   error: string | null;
+  /** Destino del foco al cerrar si la fila que abrió la capa ya no existe (§3.16, req. 4). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
   onUpdate: (id: string, payload: UpdateInventoryItemDto) => Promise<void>;
 }
@@ -472,10 +480,11 @@ export function InventoryCatalogDrawer({
   preferredSupplierName,
   isSubmitting,
   error,
+  returnFocusFallbackRef,
   onClose,
   onUpdate,
 }: InventoryCatalogDrawerProps) {
-  const drawerRef = useRef<HTMLElement>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [form, setForm] = useState<CatalogFormState>(defaultFormState);
   const [baselineForm, setBaselineForm] = useState<CatalogFormState | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CatalogFieldErrorKey, string>>>({});
@@ -527,8 +536,6 @@ export function InventoryCatalogDrawer({
     isDirty,
     onClose,
   });
-
-  usePortalSideDrawerA11y(open && !discardOpen, drawerRef, requestClose);
 
   const canSubmit =
     form.name.trim().length > 0 &&
@@ -681,47 +688,59 @@ export function InventoryCatalogDrawer({
   }
 
   return (
-    <InventorySideDrawerShell
-      open={open}
-      drawerRef={drawerRef}
-      labelledBy="inventory-catalog-edit-title"
-      maxWidthClass="max-w-4xl"
-      onRequestClose={requestClose}
-      discardOpen={discardOpen}
-      onConfirmDiscard={confirmDiscard}
-      onCancelDiscard={cancelDiscard}
-      header={
-        <>
-          <p className="portal-eyebrow">Catálogo</p>
-          <h2
-            id="inventory-catalog-edit-title"
-            className="mt-1 text-xl font-semibold text-gray-900 dark:text-white"
-          >
-            Editar producto
-          </h2>
-          <p className="mt-1 text-base font-medium text-gray-800 dark:text-gray-100">
-            {form.name || item.name}
-          </p>
-          <p className="mt-1 font-mono text-xs text-gray-500 dark:text-gray-400">{form.sku}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Badge variant={getInventoryItemStatusBadgeVariant(form.status)}>
-              {getInventoryItemStatusLabel(form.status)}
-            </Badge>
+    <>
+      <OperationalSidePeek
+        {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+        size="wide"
+        busy={isSubmitting}
+        initialFocusRef={nameInputRef}
+        eyebrow="Catálogo"
+        title="Editar producto"
+        description={
+          <>
+            <span className="block text-base font-medium text-iwana-primary dark:text-white/90">
+              {form.name || item.name}
+            </span>
+            <span className="block font-mono text-xs">{form.sku}</span>
+            <span className="mt-2 flex flex-wrap gap-2">
+              <Badge variant={getInventoryItemStatusBadgeVariant(form.status)}>
+                {getInventoryItemStatusLabel(form.status)}
+              </Badge>
+            </span>
+            <span className="mt-2 block">{INVENTORY_CATALOG_DRAWER_DESCRIPTION}</span>
+          </>
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={requestClose}
+              disabled={isSubmitting}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              loading={isSubmitting}
+              disabled={!canSubmit}
+              onClick={() => void handleSubmit()}
+            >
+              Guardar cambios
+            </Button>
           </div>
-          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            {INVENTORY_CATALOG_DRAWER_DESCRIPTION}
-          </p>
-        </>
-      }
-      bodyClassName="flex-1 overflow-y-auto px-6 py-4"
-      body={
-        <>
+        }
+      >
+        <div className="space-y-5">
           {error ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible guardar el producto"
-              description={error}
-            />
+            <Alert variant="error">
+              <AlertTitle>No fue posible guardar el producto</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
 
           <dl className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -734,12 +753,8 @@ export function InventoryCatalogDrawer({
             <InventoryMetaItem label="Estado" value={getInventoryItemStatusLabel(form.status)} />
           </dl>
 
-          <section className="mb-5 space-y-3">
-            <PortalSectionHeader
-              title="Costos"
-              description={INVENTORY_CATALOG_COSTS_SECTION_HELP_TEXT}
-            />
-            <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <FormPageSection title="Costos" description={INVENTORY_CATALOG_COSTS_SECTION_HELP_TEXT}>
+            <dl className="grid gap-3 sm:grid-cols-2 md:col-span-2 xl:grid-cols-3">
               <InventoryMetaItem
                 label={INVENTORY_AVERAGE_COST_LABEL}
                 value={formatInventoryCostOrNone(item.averageCost)}
@@ -753,349 +768,333 @@ export function InventoryCatalogDrawer({
                 value={formatInventoryCostOrNone(item.standardCost)}
               />
             </dl>
-          </section>
+          </FormPageSection>
 
-          <div className="space-y-4">
-            <PortalSectionHeader
-              title="Datos del producto"
-              description="Actualiza la información base visible en el catálogo."
+          <FormPageSection
+            title="Datos del producto"
+            description="Actualiza la información base visible en el catálogo."
+          >
+            <Input
+              label="Código"
+              value={form.sku}
+              disabled
+              helperText="El código no se puede modificar después de crear el producto."
             />
-            <div className="grid gap-4 md:grid-cols-2">
-              <Input
-                label="Código"
-                value={form.sku}
+            <Input
+              ref={nameInputRef}
+              label="Nombre"
+              value={form.name}
+              onChange={(e) => updateForm('name', e.target.value)}
+            />
+            <Textarea
+              label="Descripción"
+              rows={3}
+              value={form.description}
+              onChange={(e) => updateForm('description', e.target.value)}
+              containerClassName="md:col-span-2"
+            />
+            <Input
+              label="Marca"
+              value={form.brand}
+              onChange={(e) => updateForm('brand', e.target.value)}
+            />
+            <Input
+              label="Modelo"
+              value={form.model}
+              onChange={(e) => updateForm('model', e.target.value)}
+            />
+            <Input
+              label={INVENTORY_BARCODE_LABEL}
+              value={form.barcode}
+              onChange={(e) => updateForm('barcode', e.target.value)}
+              onBlur={handleBarcodeBlur}
+              helperText={INVENTORY_BARCODE_EDIT_HELP_TEXT}
+              error={fieldErrors.barcode}
+            />
+            <Select
+              label={INVENTORY_BARCODE_TYPE_LABEL}
+              value={form.barcodeType}
+              options={[
+                { value: '', label: INVENTORY_BARCODE_NO_CODE_LABEL },
+                ...INVENTORY_BARCODE_TYPE_OPTIONS,
+              ]}
+              onChange={(e) => handleBarcodeTypeChange(e.target.value)}
+              helperText="Va junto al código: uno sin el otro se rechaza."
+            />
+            <Select
+              label="Tipo de producto"
+              value={form.itemKind}
+              options={Object.values(InventoryItemKind).map((value) => ({
+                value,
+                label: getInventoryItemKindLabel(value),
+              }))}
+              onChange={(e) => handleItemKindChange(e.target.value as InventoryItemKind)}
+              helperText={INVENTORY_CATALOG_ITEM_KIND_HELP_TEXT}
+            />
+            <Select
+              label="Categoría"
+              value={form.categoryId}
+              options={[
+                { value: '', label: 'Selecciona una categoría' },
+                ...selectableCategories.map((category) => ({
+                  value: category.id,
+                  label: category.name,
+                })),
+              ]}
+              onChange={(e) => updateForm('categoryId', e.target.value)}
+            />
+            <Select
+              label="Control de material"
+              value={form.trackingMode}
+              options={Object.values(InventoryTrackingMode).map((value) => ({
+                value,
+                label: getInventoryTrackingModeLabel(value),
+              }))}
+              onChange={(e) => handleTrackingModeChange(e.target.value as InventoryTrackingMode)}
+              helperText={INVENTORY_CATALOG_TRACKING_MODE_HELP_TEXT}
+              error={fieldErrors.trackingMode ?? ''}
+            />
+            <Select
+              label="Unidad de medida"
+              value={form.unitOfMeasure}
+              options={[...INVENTORY_UNIT_OF_MEASURE_OPTIONS]}
+              onChange={(e) => handleUnitOfMeasureChange(e.target.value)}
+            />
+            <Select
+              label="Estado"
+              value={form.status}
+              options={Object.values(InventoryItemStatus).map((value) => ({
+                value,
+                label: getInventoryItemStatusLabel(value),
+              }))}
+              onChange={(e) => updateForm('status', e.target.value as InventoryItemStatus)}
+            />
+          </FormPageSection>
+
+          <FormPageSection
+            title={INVENTORY_CATALOG_PURCHASING_SECTION_TITLE}
+            description={INVENTORY_CATALOG_PURCHASING_SECTION_DESCRIPTION}
+          >
+            <div className="md:col-span-2">
+              <CheckboxCard
+                label={INVENTORY_CATALOG_PURCHASABLE_LABEL}
+                description={INVENTORY_CATALOG_PURCHASABLE_HELP_TEXT}
+                checked={form.purchasable}
+                onChange={(event) => updateForm('purchasable', event.target.checked)}
+              />
+            </div>
+            {!canReadPurchasing ? (
+              <Select
+                label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
+                value={form.preferredSupplierRefId}
+                options={
+                  form.preferredSupplierRefId
+                    ? [
+                        {
+                          value: form.preferredSupplierRefId,
+                          label: INVENTORY_CATALOG_SAVED_SUPPLIER_LABEL,
+                        },
+                      ]
+                    : [{ value: '', label: INVENTORY_CATALOG_NO_PREFERRED_SUPPLIER_LABEL }]
+                }
                 disabled
-                helperText="El código no se puede modificar después de crear el producto."
+                helperText={INVENTORY_CATALOG_SUPPLIERS_NO_PERMISSION_HELP_TEXT}
               />
-              <Input
-                label="Nombre"
-                value={form.name}
-                onChange={(e) => updateForm('name', e.target.value)}
-              />
-              <label className="space-y-1 text-sm md:col-span-2">
-                <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">
-                  Descripción
-                </span>
-                <textarea
-                  rows={3}
-                  value={form.description}
-                  onChange={(e) => updateForm('description', e.target.value)}
-                  className={portalTextareaClassName}
-                />
-              </label>
-              <Input
-                label="Marca"
-                value={form.brand}
-                onChange={(e) => updateForm('brand', e.target.value)}
-              />
-              <Input
-                label="Modelo"
-                value={form.model}
-                onChange={(e) => updateForm('model', e.target.value)}
-              />
-              <Input
-                label={INVENTORY_BARCODE_LABEL}
-                value={form.barcode}
-                onChange={(e) => updateForm('barcode', e.target.value)}
-                onBlur={handleBarcodeBlur}
-                helperText={INVENTORY_BARCODE_EDIT_HELP_TEXT}
-                error={fieldErrors.barcode}
-              />
+            ) : supplierOptionsLoading ? (
               <Select
-                label={INVENTORY_BARCODE_TYPE_LABEL}
-                value={form.barcodeType}
+                label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
+                value=""
+                options={[{ value: '', label: INVENTORY_CATALOG_SUPPLIERS_LOADING_LABEL }]}
+                disabled
+                helperText={INVENTORY_CATALOG_SUPPLIERS_LOADING_HELP_TEXT}
+              />
+            ) : supplierOptionsError ? (
+              <Select
+                label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
+                value={form.preferredSupplierRefId}
+                options={
+                  form.preferredSupplierRefId
+                    ? [{ value: form.preferredSupplierRefId, label: savedSupplierLabel }]
+                    : [{ value: '', label: INVENTORY_CATALOG_NO_PREFERRED_SUPPLIER_LABEL }]
+                }
+                disabled
+                helperText={INVENTORY_CATALOG_SUPPLIERS_LOAD_ERROR_HELP_TEXT}
+              />
+            ) : supplierOptions.length === 0 ? (
+              <Select
+                label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
+                value={form.preferredSupplierRefId}
+                onChange={(event) => updateForm('preferredSupplierRefId', event.target.value)}
+                helperText={INVENTORY_CATALOG_NO_SUPPLIERS_HELP_TEXT}
+              >
+                <option value="">{INVENTORY_CATALOG_NO_PREFERRED_SUPPLIER_LABEL}</option>
+                <option value="sin-proveedores" disabled>
+                  {INVENTORY_CATALOG_NO_SUPPLIERS_REGISTERED_LABEL}
+                </option>
+              </Select>
+            ) : (
+              <Select
+                label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
+                value={form.preferredSupplierRefId}
                 options={[
-                  { value: '', label: INVENTORY_BARCODE_NO_CODE_LABEL },
-                  ...INVENTORY_BARCODE_TYPE_OPTIONS,
-                ]}
-                onChange={(e) => handleBarcodeTypeChange(e.target.value)}
-                helperText="Va junto al código: uno sin el otro se rechaza."
-              />
-              <Select
-                label="Tipo de producto"
-                value={form.itemKind}
-                options={Object.values(InventoryItemKind).map((value) => ({
-                  value,
-                  label: getInventoryItemKindLabel(value),
-                }))}
-                onChange={(e) => handleItemKindChange(e.target.value as InventoryItemKind)}
-                helperText={INVENTORY_CATALOG_ITEM_KIND_HELP_TEXT}
-              />
-              <Select
-                label="Categoría"
-                value={form.categoryId}
-                options={[
-                  { value: '', label: 'Selecciona una categoría' },
-                  ...selectableCategories.map((category) => ({
-                    value: category.id,
-                    label: category.name,
+                  { value: '', label: INVENTORY_CATALOG_NO_PREFERRED_SUPPLIER_LABEL },
+                  ...supplierOptions.map((supplier) => ({
+                    value: supplier.id,
+                    label: supplier.name,
                   })),
                 ]}
-                onChange={(e) => updateForm('categoryId', e.target.value)}
+                onChange={(event) => updateForm('preferredSupplierRefId', event.target.value)}
+                helperText={INVENTORY_CATALOG_PREFERRED_SUPPLIER_HELP_TEXT}
               />
-              <Select
-                label="Control de material"
-                value={form.trackingMode}
-                options={Object.values(InventoryTrackingMode).map((value) => ({
-                  value,
-                  label: getInventoryTrackingModeLabel(value),
-                }))}
-                onChange={(e) => handleTrackingModeChange(e.target.value as InventoryTrackingMode)}
-                helperText={INVENTORY_CATALOG_TRACKING_MODE_HELP_TEXT}
-                error={fieldErrors.trackingMode ?? ''}
-              />
-              <Select
-                label="Unidad de medida"
-                value={form.unitOfMeasure}
-                options={[...INVENTORY_UNIT_OF_MEASURE_OPTIONS]}
-                onChange={(e) => handleUnitOfMeasureChange(e.target.value)}
-              />
-              <Select
-                label="Estado"
-                value={form.status}
-                options={Object.values(InventoryItemStatus).map((value) => ({
-                  value,
-                  label: getInventoryItemStatusLabel(value),
-                }))}
-                onChange={(e) => updateForm('status', e.target.value as InventoryItemStatus)}
+            )}
+            <Input
+              label={INVENTORY_CATALOG_SUPPLIER_SKU_LABEL}
+              value={form.supplierSku}
+              onChange={(e) => updateForm('supplierSku', e.target.value)}
+              helperText={INVENTORY_CATALOG_SUPPLIER_SKU_HELP_TEXT}
+            />
+            <Select
+              label={INVENTORY_CATALOG_PURCHASE_UOM_LABEL}
+              value={form.purchaseUnitOfMeasure}
+              options={[
+                { value: '', label: INVENTORY_CATALOG_PURCHASE_UOM_NO_UNIT_LABEL },
+                ...INVENTORY_UNIT_OF_MEASURE_OPTIONS,
+              ]}
+              onChange={(event) => handlePurchaseUnitChange(event.target.value)}
+              helperText={INVENTORY_CATALOG_PURCHASE_UOM_HELP_TEXT}
+              error={fieldErrors.purchaseUnitOfMeasure ?? ''}
+            />
+            <Input
+              label={INVENTORY_CATALOG_PURCHASE_FACTOR_LABEL}
+              value={form.purchaseToBaseUomFactor}
+              inputMode="decimal"
+              onChange={(e) => updateForm('purchaseToBaseUomFactor', e.target.value)}
+              onBlur={handlePurchaseFactorBlur}
+              helperText={INVENTORY_CATALOG_PURCHASE_FACTOR_HELP_TEXT}
+              error={fieldErrors.purchaseToBaseUomFactor}
+            />
+            <Input
+              label={INVENTORY_CATALOG_BASE_COST_LABEL}
+              value={form.baseCost}
+              inputMode="decimal"
+              onChange={(e) => updateForm('baseCost', e.target.value)}
+              onBlur={() => handleNumericBlur('baseCost')}
+              helperText={INVENTORY_CATALOG_BASE_COST_HELP_TEXT}
+              error={fieldErrors.baseCost}
+            />
+            <Input
+              label={INVENTORY_STANDARD_COST_LABEL}
+              value={form.standardCost}
+              inputMode="decimal"
+              onChange={(e) => updateForm('standardCost', e.target.value)}
+              onBlur={() => handleNumericBlur('standardCost')}
+              helperText={INVENTORY_CATALOG_STANDARD_COST_HELP_TEXT}
+              error={fieldErrors.standardCost}
+            />
+            <Input
+              label={INVENTORY_CATALOG_MINIMUM_ORDER_QTY_LABEL}
+              value={form.minimumOrderQty}
+              inputMode="decimal"
+              onChange={(e) => updateForm('minimumOrderQty', e.target.value)}
+              onBlur={() => handleNumericBlur('minimumOrderQty')}
+              helperText={INVENTORY_CATALOG_MINIMUM_ORDER_QTY_HELP_TEXT}
+              error={fieldErrors.minimumOrderQty}
+            />
+            <Input
+              label={INVENTORY_CATALOG_ORDER_MULTIPLE_LABEL}
+              value={form.orderMultiple}
+              inputMode="decimal"
+              onChange={(e) => updateForm('orderMultiple', e.target.value)}
+              onBlur={() => handleNumericBlur('orderMultiple')}
+              helperText={INVENTORY_CATALOG_ORDER_MULTIPLE_HELP_TEXT}
+              error={fieldErrors.orderMultiple}
+            />
+            <Input
+              label={INVENTORY_CATALOG_LEAD_TIME_LABEL}
+              value={form.leadTimeDays}
+              inputMode="numeric"
+              onChange={(e) => updateForm('leadTimeDays', e.target.value)}
+              onBlur={() => handleNumericBlur('leadTimeDays')}
+              helperText={INVENTORY_CATALOG_LEAD_TIME_HELP_TEXT}
+              error={fieldErrors.leadTimeDays}
+            />
+          </FormPageSection>
+
+          <FormPageSection
+            title={INVENTORY_CATALOG_INVENTORY_SECTION_TITLE}
+            description={INVENTORY_CATALOG_INVENTORY_SECTION_DESCRIPTION}
+          >
+            <div className="md:col-span-2">
+              <CheckboxCard
+                label={INVENTORY_CATALOG_INVENTORY_CONTROLLED_LABEL}
+                description={INVENTORY_CATALOG_INVENTORY_CONTROLLED_HELP_TEXT}
+                checked={form.inventoryControlled}
+                onChange={(event) => updateForm('inventoryControlled', event.target.checked)}
               />
             </div>
-          </div>
-
-          <div className="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-border">
-            <PortalSectionHeader
-              title={INVENTORY_CATALOG_PURCHASING_SECTION_TITLE}
-              description={INVENTORY_CATALOG_PURCHASING_SECTION_DESCRIPTION}
-            />
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="md:col-span-2">
-                <CheckboxCard
-                  label={INVENTORY_CATALOG_PURCHASABLE_LABEL}
-                  description={INVENTORY_CATALOG_PURCHASABLE_HELP_TEXT}
-                  checked={form.purchasable}
-                  onChange={(event) => updateForm('purchasable', event.target.checked)}
-                />
-              </div>
-              {!canReadPurchasing ? (
-                <Select
-                  label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
-                  value={form.preferredSupplierRefId}
-                  options={
-                    form.preferredSupplierRefId
-                      ? [
-                          {
-                            value: form.preferredSupplierRefId,
-                            label: INVENTORY_CATALOG_SAVED_SUPPLIER_LABEL,
-                          },
-                        ]
-                      : [{ value: '', label: INVENTORY_CATALOG_NO_PREFERRED_SUPPLIER_LABEL }]
-                  }
-                  disabled
-                  helperText={INVENTORY_CATALOG_SUPPLIERS_NO_PERMISSION_HELP_TEXT}
-                />
-              ) : supplierOptionsLoading ? (
-                <Select
-                  label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
-                  value=""
-                  options={[{ value: '', label: INVENTORY_CATALOG_SUPPLIERS_LOADING_LABEL }]}
-                  disabled
-                  helperText={INVENTORY_CATALOG_SUPPLIERS_LOADING_HELP_TEXT}
-                />
-              ) : supplierOptionsError ? (
-                <Select
-                  label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
-                  value={form.preferredSupplierRefId}
-                  options={
-                    form.preferredSupplierRefId
-                      ? [{ value: form.preferredSupplierRefId, label: savedSupplierLabel }]
-                      : [{ value: '', label: INVENTORY_CATALOG_NO_PREFERRED_SUPPLIER_LABEL }]
-                  }
-                  disabled
-                  helperText={INVENTORY_CATALOG_SUPPLIERS_LOAD_ERROR_HELP_TEXT}
-                />
-              ) : supplierOptions.length === 0 ? (
-                <Select
-                  label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
-                  value={form.preferredSupplierRefId}
-                  onChange={(event) => updateForm('preferredSupplierRefId', event.target.value)}
-                  helperText={INVENTORY_CATALOG_NO_SUPPLIERS_HELP_TEXT}
-                >
-                  <option value="">{INVENTORY_CATALOG_NO_PREFERRED_SUPPLIER_LABEL}</option>
-                  <option value="sin-proveedores" disabled>
-                    {INVENTORY_CATALOG_NO_SUPPLIERS_REGISTERED_LABEL}
-                  </option>
-                </Select>
-              ) : (
-                <Select
-                  label={INVENTORY_CATALOG_PREFERRED_SUPPLIER_LABEL}
-                  value={form.preferredSupplierRefId}
-                  options={[
-                    { value: '', label: INVENTORY_CATALOG_NO_PREFERRED_SUPPLIER_LABEL },
-                    ...supplierOptions.map((supplier) => ({
-                      value: supplier.id,
-                      label: supplier.name,
-                    })),
-                  ]}
-                  onChange={(event) => updateForm('preferredSupplierRefId', event.target.value)}
-                  helperText={INVENTORY_CATALOG_PREFERRED_SUPPLIER_HELP_TEXT}
-                />
-              )}
+            <div className="grid gap-4 md:col-span-2 md:grid-cols-2 xl:grid-cols-3">
               <Input
-                label={INVENTORY_CATALOG_SUPPLIER_SKU_LABEL}
-                value={form.supplierSku}
-                onChange={(e) => updateForm('supplierSku', e.target.value)}
-                helperText={INVENTORY_CATALOG_SUPPLIER_SKU_HELP_TEXT}
-              />
-              <Select
-                label={INVENTORY_CATALOG_PURCHASE_UOM_LABEL}
-                value={form.purchaseUnitOfMeasure}
-                options={[
-                  { value: '', label: INVENTORY_CATALOG_PURCHASE_UOM_NO_UNIT_LABEL },
-                  ...INVENTORY_UNIT_OF_MEASURE_OPTIONS,
-                ]}
-                onChange={(event) => handlePurchaseUnitChange(event.target.value)}
-                helperText={INVENTORY_CATALOG_PURCHASE_UOM_HELP_TEXT}
-                error={fieldErrors.purchaseUnitOfMeasure ?? ''}
-              />
-              <Input
-                label={INVENTORY_CATALOG_PURCHASE_FACTOR_LABEL}
-                value={form.purchaseToBaseUomFactor}
+                label={INVENTORY_CATALOG_MINIMUM_STOCK_LABEL}
+                value={form.minimumStock}
                 inputMode="decimal"
-                onChange={(e) => updateForm('purchaseToBaseUomFactor', e.target.value)}
-                onBlur={handlePurchaseFactorBlur}
-                helperText={INVENTORY_CATALOG_PURCHASE_FACTOR_HELP_TEXT}
-                error={fieldErrors.purchaseToBaseUomFactor}
+                onChange={(e) => updateForm('minimumStock', e.target.value)}
+                onBlur={() => handleNumericBlur('minimumStock')}
+                helperText={INVENTORY_CATALOG_MINIMUM_STOCK_HELP_TEXT}
+                error={fieldErrors.minimumStock}
               />
               <Input
-                label={INVENTORY_CATALOG_BASE_COST_LABEL}
-                value={form.baseCost}
+                label={INVENTORY_CATALOG_REORDER_POINT_LABEL}
+                value={form.reorderPoint}
                 inputMode="decimal"
-                onChange={(e) => updateForm('baseCost', e.target.value)}
-                onBlur={() => handleNumericBlur('baseCost')}
-                helperText={INVENTORY_CATALOG_BASE_COST_HELP_TEXT}
-                error={fieldErrors.baseCost}
+                onChange={(e) => updateForm('reorderPoint', e.target.value)}
+                onBlur={() => handleNumericBlur('reorderPoint')}
+                helperText={INVENTORY_CATALOG_REORDER_POINT_HELP_TEXT}
+                error={fieldErrors.reorderPoint}
               />
               <Input
-                label={INVENTORY_STANDARD_COST_LABEL}
-                value={form.standardCost}
+                label={INVENTORY_CATALOG_TARGET_STOCK_LABEL}
+                value={form.targetStock}
                 inputMode="decimal"
-                onChange={(e) => updateForm('standardCost', e.target.value)}
-                onBlur={() => handleNumericBlur('standardCost')}
-                helperText={INVENTORY_CATALOG_STANDARD_COST_HELP_TEXT}
-                error={fieldErrors.standardCost}
-              />
-              <Input
-                label={INVENTORY_CATALOG_MINIMUM_ORDER_QTY_LABEL}
-                value={form.minimumOrderQty}
-                inputMode="decimal"
-                onChange={(e) => updateForm('minimumOrderQty', e.target.value)}
-                onBlur={() => handleNumericBlur('minimumOrderQty')}
-                helperText={INVENTORY_CATALOG_MINIMUM_ORDER_QTY_HELP_TEXT}
-                error={fieldErrors.minimumOrderQty}
-              />
-              <Input
-                label={INVENTORY_CATALOG_ORDER_MULTIPLE_LABEL}
-                value={form.orderMultiple}
-                inputMode="decimal"
-                onChange={(e) => updateForm('orderMultiple', e.target.value)}
-                onBlur={() => handleNumericBlur('orderMultiple')}
-                helperText={INVENTORY_CATALOG_ORDER_MULTIPLE_HELP_TEXT}
-                error={fieldErrors.orderMultiple}
-              />
-              <Input
-                label={INVENTORY_CATALOG_LEAD_TIME_LABEL}
-                value={form.leadTimeDays}
-                inputMode="numeric"
-                onChange={(e) => updateForm('leadTimeDays', e.target.value)}
-                onBlur={() => handleNumericBlur('leadTimeDays')}
-                helperText={INVENTORY_CATALOG_LEAD_TIME_HELP_TEXT}
-                error={fieldErrors.leadTimeDays}
+                onChange={(e) => updateForm('targetStock', e.target.value)}
+                onBlur={() => handleNumericBlur('targetStock')}
+                helperText={INVENTORY_CATALOG_TARGET_STOCK_HELP_TEXT}
+                error={fieldErrors.targetStock}
               />
             </div>
-          </div>
+          </FormPageSection>
 
-          <div className="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-border">
-            <PortalSectionHeader
-              title={INVENTORY_CATALOG_INVENTORY_SECTION_TITLE}
-              description={INVENTORY_CATALOG_INVENTORY_SECTION_DESCRIPTION}
-            />
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="md:col-span-2">
-                <CheckboxCard
-                  label={INVENTORY_CATALOG_INVENTORY_CONTROLLED_LABEL}
-                  description={INVENTORY_CATALOG_INVENTORY_CONTROLLED_HELP_TEXT}
-                  checked={form.inventoryControlled}
-                  onChange={(event) => updateForm('inventoryControlled', event.target.checked)}
-                />
-              </div>
-              <div className="grid gap-4 md:col-span-2 md:grid-cols-2 xl:grid-cols-3">
-                <Input
-                  label={INVENTORY_CATALOG_MINIMUM_STOCK_LABEL}
-                  value={form.minimumStock}
-                  inputMode="decimal"
-                  onChange={(e) => updateForm('minimumStock', e.target.value)}
-                  onBlur={() => handleNumericBlur('minimumStock')}
-                  helperText={INVENTORY_CATALOG_MINIMUM_STOCK_HELP_TEXT}
-                  error={fieldErrors.minimumStock}
-                />
-                <Input
-                  label={INVENTORY_CATALOG_REORDER_POINT_LABEL}
-                  value={form.reorderPoint}
-                  inputMode="decimal"
-                  onChange={(e) => updateForm('reorderPoint', e.target.value)}
-                  onBlur={() => handleNumericBlur('reorderPoint')}
-                  helperText={INVENTORY_CATALOG_REORDER_POINT_HELP_TEXT}
-                  error={fieldErrors.reorderPoint}
-                />
-                <Input
-                  label={INVENTORY_CATALOG_TARGET_STOCK_LABEL}
-                  value={form.targetStock}
-                  inputMode="decimal"
-                  onChange={(e) => updateForm('targetStock', e.target.value)}
-                  onBlur={() => handleNumericBlur('targetStock')}
-                  helperText={INVENTORY_CATALOG_TARGET_STOCK_HELP_TEXT}
-                  error={fieldErrors.targetStock}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-border">
-            <PortalSectionHeader
-              title={INVENTORY_CATALOG_ASSETS_SECTION_TITLE}
-              description={INVENTORY_CATALOG_ASSETS_SECTION_DESCRIPTION}
-            />
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="md:col-span-2">
-                <CheckboxCard
-                  label={INVENTORY_CATALOG_ASSET_CONTROLLED_LABEL}
-                  description={
-                    isAssetControlledLocked
-                      ? INVENTORY_CATALOG_ASSET_CONTROLLED_LOCKED_HELP_TEXT
-                      : INVENTORY_CATALOG_ASSET_CONTROLLED_HELP_TEXT
-                  }
-                  checked={isAssetControlledLocked ? true : form.assetControlled}
-                  disabled={isAssetControlledLocked}
-                  onChange={(event) => updateForm('assetControlled', event.target.checked)}
-                />
-              </div>
-              <Input
-                label={INVENTORY_CATALOG_USEFUL_LIFE_LABEL}
-                value={form.usefulLifeMonths}
-                inputMode="numeric"
-                onChange={(e) => updateForm('usefulLifeMonths', e.target.value)}
-                onBlur={() => handleNumericBlur('usefulLifeMonths')}
-                helperText={INVENTORY_CATALOG_USEFUL_LIFE_HELP_TEXT}
-                error={fieldErrors.usefulLifeMonths}
+          <FormPageSection
+            title={INVENTORY_CATALOG_ASSETS_SECTION_TITLE}
+            description={INVENTORY_CATALOG_ASSETS_SECTION_DESCRIPTION}
+          >
+            <div className="md:col-span-2">
+              <CheckboxCard
+                label={INVENTORY_CATALOG_ASSET_CONTROLLED_LABEL}
+                description={
+                  isAssetControlledLocked
+                    ? INVENTORY_CATALOG_ASSET_CONTROLLED_LOCKED_HELP_TEXT
+                    : INVENTORY_CATALOG_ASSET_CONTROLLED_HELP_TEXT
+                }
+                checked={isAssetControlledLocked ? true : form.assetControlled}
+                disabled={isAssetControlledLocked}
+                onChange={(event) => updateForm('assetControlled', event.target.checked)}
               />
             </div>
-          </div>
-
-          <div className="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-border">
-            <PortalSectionHeader
-              title="Relación comercial"
-              description="Vincula este producto operativo con un producto adicional de la oferta comercial."
+            <Input
+              label={INVENTORY_CATALOG_USEFUL_LIFE_LABEL}
+              value={form.usefulLifeMonths}
+              inputMode="numeric"
+              onChange={(e) => updateForm('usefulLifeMonths', e.target.value)}
+              onBlur={() => handleNumericBlur('usefulLifeMonths')}
+              helperText={INVENTORY_CATALOG_USEFUL_LIFE_HELP_TEXT}
+              error={fieldErrors.usefulLifeMonths}
             />
+          </FormPageSection>
+
+          <FormPageSection
+            title="Relación comercial"
+            description="Vincula este producto operativo con un producto adicional de la oferta comercial."
+          >
             <Select
               label="Referencia comercial"
               value={form.commercialReferenceId}
@@ -1109,24 +1108,14 @@ export function InventoryCatalogDrawer({
               onChange={(event) => updateForm('commercialReferenceId', event.target.value)}
               helperText="Opcional. Usa el catálogo de Comercial > Productos adicionales."
             />
-          </div>
-        </>
-      }
-      footer={
-        <>
-          <Button type="button" variant="secondary" onClick={requestClose}>
-            Cancelar
-          </Button>
-          <Button
-            type="button"
-            loading={isSubmitting}
-            disabled={!canSubmit}
-            onClick={() => void handleSubmit()}
-          >
-            Guardar cambios
-          </Button>
-        </>
-      }
-    />
+          </FormPageSection>
+        </div>
+      </OperationalSidePeek>
+      <PortalDiscardChangesDialog
+        open={discardOpen}
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+    </>
   );
 }

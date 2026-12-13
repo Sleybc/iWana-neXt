@@ -1,17 +1,29 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CheckCircle2, CircleAlert, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  cn,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Money,
+  OperationalSidePeek,
+  Panel,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
 } from '@iwana/ui';
 import { CatalogItemType, DiscountType } from '@iwana/shared';
 import {
@@ -37,27 +49,9 @@ import {
   applyCommercialOfferStatusToSearchParams,
   parseCommercialOfferStatusFromSearchParams,
 } from '@/components/commercial/commercial-tab-params';
-import {
-  getPortalActiveBadgeVariant,
-  portalActiveCountBadgeVariant,
-} from '@/lib/portal-status-badge-rules';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  PortalResultsStrip,
-  PortalSuccessAlert,
-  PortalTablePagination,
-  portalDataTableCellClassName,
-  portalDataTableBodyClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
+import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import { useCommercialFocusConsume } from '@/components/commercial/useCommercialFocusConsume';
 
 interface BundlesManagerProps {
@@ -68,13 +62,7 @@ interface BundlesManagerProps {
 
 const BUNDLE_FORM_ID = 'bundle-form';
 
-function formatCurrency(value: string): string {
-  return new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0,
-  }).format(Number(value));
-}
+const BUNDLE_RESOURCE = { singular: 'combo', plural: 'combos' } as const;
 
 function formatDateRange(validFrom: string, validTo: string | null): string {
   const from = new Date(validFrom).toLocaleDateString('es-CO');
@@ -82,12 +70,12 @@ function formatDateRange(validFrom: string, validTo: string | null): string {
   return `${from} - ${to}`;
 }
 
-function formatDiscount(bundle: CommercialBundle): string {
+function renderDiscount(bundle: CommercialBundle) {
   if (bundle.discountType === DiscountType.PERCENTAGE) {
     return `${Number(bundle.discountValue)}%`;
   }
 
-  return formatCurrency(bundle.discountValue);
+  return <Money value={Number(bundle.discountValue)} />;
 }
 
 function mapLoadError(error: unknown): string {
@@ -128,6 +116,7 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
   const [isPeekOpen, setIsPeekOpen] = useState(false);
   const [editingBundle, setEditingBundle] = useState<CommercialBundle | null>(null);
   const [deletingBundleId, setDeletingBundleId] = useState<string | null>(null);
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<{
     id: string;
     name: string;
@@ -322,31 +311,67 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
 
   const hasMore = meta?.nextCursor != null;
   const totalBundles = meta?.total ?? bundles.length;
-  const resourceWord = totalBundles === 1 ? 'combo' : 'combos';
-  const resultsLabel = hasMore
-    ? `${visibleBundles.length} de ${totalBundles} ${resourceWord}`
-    : `${totalBundles} ${resourceWord}`;
 
   const showLoadErrorOnly = Boolean(loadError) && bundles.length === 0 && !isLoading;
 
   // El control del filtro vive fuera de la lista: un error no debe esconderlo.
   const expiringFilterBanner =
     offerStatusFilter === 'expiring' ? (
-      <PortalAlert
+      <Alert
         variant="info"
-        title="Filtro activo"
-        description="Mostrando combos que vencen en los próximos 7 días."
         action={
           <Button type="button" variant="ghost" size="sm" onClick={clearExpiringFilter}>
             Quitar filtro
           </Button>
         }
-      />
+      >
+        <AlertTitle>Filtro activo</AlertTitle>
+        <AlertDescription>Mostrando combos que vencen en los próximos 7 días.</AlertDescription>
+      </Alert>
     ) : null;
 
+  const successAlert = successMessage ? (
+    <Alert variant="success" icon={<CheckCircle2 />} onClose={() => setSuccessMessage(null)}>
+      <AlertTitle>Operación completada</AlertTitle>
+      <AlertDescription>{successMessage}</AlertDescription>
+    </Alert>
+  ) : null;
+
+  function renderRowActions(bundle: CommercialBundle) {
+    return (
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => openEditPeek(bundle)}
+          aria-label={`Editar combo ${bundle.name}`}
+        >
+          <Pencil aria-hidden="true" />
+          Editar
+        </Button>
+        <Button
+          type="button"
+          variant="softDestructive"
+          size="sm"
+          disabled={deletingBundleId === bundle.id || !bundle.isActive}
+          loading={deletingBundleId === bundle.id}
+          onClick={() => {
+            setActionError(null);
+            setDeactivateTarget({ id: bundle.id, name: bundle.name });
+          }}
+        >
+          <Trash2 aria-hidden="true" />
+          Desactivar
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <PortalPanel
-      eyebrow="Ofertas"
+    <Panel
+      padding="none"
+      titleRef={panelTitleRef}
       title="Combos"
       description="Administra combos compuestos con descuentos y vigencia."
       actions={
@@ -356,29 +381,26 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
           </Badge>
           {canEdit && (
             <Button onClick={openCreatePeek}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus aria-hidden="true" />
               Crear combo
             </Button>
           )}
         </>
       }
-      contentClassName="space-y-4"
     >
       {isLoading ? (
-        <div className="space-y-2" aria-busy="true">
-          <PortalSkeletonBlock className="h-10 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
-          <PortalSkeletonBlock className="h-12 rounded-xl" />
+        <div className="space-y-2 p-4 md:p-5" aria-busy="true">
+          <SkeletonBlock className="h-10 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
+          <SkeletonBlock className="h-12 rounded-xl" />
         </div>
       ) : showLoadErrorOnly ? (
-        <div className="space-y-4">
+        <div className="space-y-4 p-4 md:p-5">
           {expiringFilterBanner}
-          <PortalAlert
+          <Alert
             variant="error"
-            title="No fue posible cargar combos"
-            description={loadError}
-            icon={CircleAlert}
+            icon={<CircleAlert />}
             action={
               <Button
                 type="button"
@@ -389,19 +411,18 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
                 Reintentar
               </Button>
             }
-          />
+          >
+            <AlertTitle>No fue posible cargar combos</AlertTitle>
+            <AlertDescription>{loadError}</AlertDescription>
+          </Alert>
         </div>
       ) : offerStatusFilter === 'expiring' && bundles.length === 0 ? (
-        <div className="space-y-4">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
-          ) : null}
-          <PortalEmptyState
+        <div className="space-y-4 p-4 md:p-5">
+          {successAlert}
+          <EmptyState
+            variant="embedded"
             title="Sin combos que vencen pronto"
-            description="No hay combos con vigencia en los próximos 7 días."
+            message="No hay combos con vigencia en los próximos 7 días."
             action={
               <Button type="button" variant="secondary" size="sm" onClick={clearExpiringFilter}>
                 Quitar filtro
@@ -410,15 +431,16 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
           />
         </div>
       ) : bundles.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin combos creados"
-          description='Usa "Crear combo" para iniciar tu oferta compuesta.'
-          icon={CheckCircle2}
+          message='Usa "Crear combo" para iniciar tu oferta compuesta.'
+          icon={<CheckCircle2 />}
           {...(canEdit
             ? {
                 action: (
                   <Button onClick={openCreatePeek}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Plus aria-hidden="true" />
                     Crear combo
                   </Button>
                 ),
@@ -426,137 +448,106 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
             : {})}
         />
       ) : (
-        <div className="space-y-4">
-          {successMessage ? (
-            <PortalSuccessAlert
-              message={successMessage}
-              onDismiss={() => setSuccessMessage(null)}
-            />
+        <>
+          {successAlert || (actionError && !deactivateTarget) || expiringFilterBanner ? (
+            <div className="space-y-3 px-4 pt-4 md:px-5">
+              {successAlert}
+
+              {actionError && !deactivateTarget && (
+                <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
+                  <AlertTitle>No fue posible completar la acción</AlertTitle>
+                  <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+              )}
+
+              {expiringFilterBanner}
+            </div>
           ) : null}
 
-          {actionError && !deactivateTarget && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible completar la acción"
-              description={actionError}
-              icon={CircleAlert}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setActionError(null)}
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: hasMore ? visibleBundles.length : totalBundles,
+              total: totalBundles,
+              resource: BUNDLE_RESOURCE,
+            }}
+          />
+
+          <Table caption="Combos del catálogo" fixedColumn="wide" className="max-md:hidden">
+            <TableHeader>
+              <TableRow>
+                <TableHead fixed>Combo</TableHead>
+                <TableHead align="right">Ítems</TableHead>
+                <TableHead align="right">Descuento</TableHead>
+                <TableHead>Vigencia</TableHead>
+                <TableHead>Estado</TableHead>
+                {canEdit && <TableHead>Acciones</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleBundles.map((bundle) => (
+                <TableRow
+                  key={bundle.id}
+                  data-commercial-focus={bundle.id}
+                  data-focused={focusId === bundle.id ? 'true' : undefined}
+                  inactive={!bundle.isActive}
+                  selected={focusId === bundle.id}
                 >
-                  Cerrar
-                </Button>
-              }
-            />
-          )}
+                  <TableCell fixed>
+                    <p className="font-medium">{bundle.name}</p>
+                    {bundle.description && (
+                      <p className="mt-1 max-w-md text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        {bundle.description}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell numeric>{bundle.itemCount ?? 0}</TableCell>
+                  <TableCell numeric>{renderDiscount(bundle)}</TableCell>
+                  <TableCell>{formatDateRange(bundle.validFrom, bundle.validTo)}</TableCell>
+                  <TableCell>
+                    <CatalogStatusBadge isActive={bundle.isActive} />
+                  </TableCell>
+                  {canEdit && <TableCell>{renderRowActions(bundle)}</TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
-          {expiringFilterBanner}
+          <DataList label="Combos del catálogo">
+            {visibleBundles.map((bundle) => (
+              <DataListItem
+                key={bundle.id}
+                title={bundle.name}
+                subtitle={bundle.description ?? undefined}
+                selected={focusId === bundle.id}
+                actions={canEdit ? renderRowActions(bundle) : null}
+                meta={<CatalogStatusBadge isActive={bundle.isActive} />}
+                fields={[
+                  { label: 'Ítems', value: String(bundle.itemCount ?? 0) },
+                  { label: 'Descuento', value: renderDiscount(bundle) },
+                  { label: 'Vigencia', value: formatDateRange(bundle.validFrom, bundle.validTo) },
+                ]}
+              />
+            ))}
+          </DataList>
 
-          <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-
-          <div className={portalDataTableShellClassName}>
-            <div className="overflow-x-auto">
-              <table className="min-w-full">
-                <thead className={portalDataTableHeadRowClassName}>
-                  <tr>
-                    <PortalDataTableHead>Combo</PortalDataTableHead>
-                    <PortalDataTableHead>Ítems</PortalDataTableHead>
-                    <PortalDataTableHead>Descuento</PortalDataTableHead>
-                    <PortalDataTableHead>Vigencia</PortalDataTableHead>
-                    <PortalDataTableHead>Estado</PortalDataTableHead>
-                    {canEdit && <PortalDataTableHead>Acciones</PortalDataTableHead>}
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {visibleBundles.map((bundle) => (
-                    <tr
-                      key={bundle.id}
-                      data-commercial-focus={bundle.id}
-                      data-focused={focusId === bundle.id ? 'true' : undefined}
-                      className={cn(
-                        portalTableRowHoverClassName,
-                        !bundle.isActive && portalDataTableInactiveRowClassName,
-                        focusId === bundle.id &&
-                          'bg-amber-50/80 ring-2 ring-inset ring-amber-400/60 dark:bg-amber-500/10',
-                      )}
-                    >
-                      <td className={portalDataTableCellClassName}>
-                        <p className="font-medium text-gray-800 dark:text-gray-100">
-                          {bundle.name}
-                        </p>
-                        {bundle.description && (
-                          <p className="mt-1 max-w-md text-xs text-gray-500 dark:text-gray-400">
-                            {bundle.description}
-                          </p>
-                        )}
-                      </td>
-                      <td className={`${portalDataTableCellClassName} font-mono tabular-nums`}>
-                        {bundle.itemCount ?? 0}
-                      </td>
-                      <td className={cn(portalDataTableCellClassName, 'font-mono tabular-nums')}>
-                        {formatDiscount(bundle)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {formatDateRange(bundle.validFrom, bundle.validTo)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Badge variant={getPortalActiveBadgeVariant(bundle.isActive)}>
-                          {bundle.isActive ? 'Activo' : 'Inactivo'}
-                        </Badge>
-                      </td>
-                      {canEdit && (
-                        <td className={portalDataTableCellClassName}>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => openEditPeek(bundle)}
-                              aria-label={`Editar combo ${bundle.name}`}
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
-                              Editar
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="softDestructive"
-                              size="sm"
-                              disabled={deletingBundleId === bundle.id || !bundle.isActive}
-                              loading={deletingBundleId === bundle.id}
-                              onClick={() => {
-                                setActionError(null);
-                                setDeactivateTarget({ id: bundle.id, name: bundle.name });
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              Desactivar
-                            </Button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <PortalTablePagination
-              hasMore={hasMore}
-              onLoadMore={handleLoadMore}
-              loading={loadingMore}
-              resourceLabel="combos"
-              shown={visibleBundles.length}
-              total={totalBundles}
-            />
-          </div>
-        </div>
+          <OperationsLoadMore
+            hasMore={hasMore}
+            onLoadMore={handleLoadMore}
+            loading={loadingMore}
+            resourceLabel="combos"
+            shown={visibleBundles.length}
+            total={totalBundles}
+          />
+        </>
       )}
 
-      <PortalSidePeek
+      <OperationalSidePeek
         open={isPeekOpen}
-        onClose={handlePeekClose}
+        onOpenChange={(next) => {
+          if (!next) handlePeekClose();
+        }}
+        busy={isSubmitting}
+        returnFocusFallbackRef={panelTitleRef}
         eyebrow="Ofertas"
         title={isEditMode ? 'Editar combo' : 'Crear combo'}
         description={
@@ -586,9 +577,9 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
           initialBundle={editingBundle}
           onSubmit={handleSubmitBundle}
         />
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
-      <Dialog
+      <ConfirmDialog
         open={!!deactivateTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -596,45 +587,25 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
             setActionError(null);
           }
         }}
+        title="Desactivar combo"
+        description={
+          <>
+            ¿Desactivar <strong>{deactivateTarget?.name}</strong>? Podrás reactivarlo más adelante
+            si el catálogo lo permite.
+          </>
+        }
+        confirmLabel="Desactivar"
+        tone="destructive"
+        loading={!!deletingBundleId}
+        onConfirm={() => void handleDeactivateBundle()}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Desactivar combo</DialogTitle>
-            <DialogDescription>
-              ¿Desactivar <strong>{deactivateTarget?.name}</strong>? Podrás reactivarlo más adelante
-              si el catálogo lo permite.
-            </DialogDescription>
-          </DialogHeader>
-          {actionError && (
-            <PortalAlert
-              variant="error"
-              title="No fue posible desactivar"
-              description={actionError}
-              icon={CircleAlert}
-              className="mt-3"
-            />
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={!!deletingBundleId}
-              onClick={() => {
-                setDeactivateTarget(null);
-                setActionError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleDeactivateBundle()}
-              loading={!!deletingBundleId}
-            >
-              Desactivar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+        {actionError ? (
+          <Alert variant="error" icon={<CircleAlert />}>
+            <AlertTitle>No fue posible desactivar</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+    </Panel>
   );
 }

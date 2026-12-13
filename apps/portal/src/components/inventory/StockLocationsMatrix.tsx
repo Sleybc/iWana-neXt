@@ -3,26 +3,35 @@
 import { Fragment, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Pencil, Warehouse } from 'lucide-react';
 import { StockLocationStatus, StockLocationType } from '@iwana/shared';
-import { Badge, Button, Select, cn } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  cn,
+  DataList,
+  DataListItem,
+  EmptyState,
+  ListToolbar,
+  ProgressMeter,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+} from '@iwana/ui';
 import type {
   InventoryItemRecord,
   StockBalanceRecord,
   StockLocationRecord,
 } from '@/lib/api-client';
 import { StockLocationResponsibleHint } from './StockLocationResponsibleHint';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalResultsStrip,
-  PortalSearchField,
-  PortalTablePagination,
-  interactiveFocusClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalDataTableNestedHeadClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   EMPTY_LOCATION_MATRIX_FILTERS,
   type LocationMatrixCustodyFilter,
@@ -44,7 +53,6 @@ import {
   getStockLocationTypeBadgeVariant,
   getStockLocationTypeLabel,
 } from './inventory-labels';
-import { formatInventoryResultsLabel } from './inventory-list-pagination';
 
 export type { LocationMatrixCustodyFilter } from './location-matrix-filters';
 
@@ -291,10 +299,11 @@ export function StockLocationsMatrix({
 
   if (rows.length === 0 && !hasActiveLocationMatrixFilters(effectiveFilters)) {
     return (
-      <PortalEmptyState
+      <EmptyState
+        variant="block"
         title="Sin bodegas creadas"
-        description="Crea la primera bodega para empezar a recibir y mover material."
-        icon={Warehouse}
+        message="Crea la primera bodega para empezar a recibir y mover material."
+        icon={<Warehouse />}
         action={
           onCreateLocation ? (
             <Button type="button" variant="primary" onClick={onCreateLocation}>
@@ -308,28 +317,23 @@ export function StockLocationsMatrix({
 
   const resolvedTotal = totalCount ?? rows.length;
   const clientFiltering = !serverFiltered && hasActiveLocationMatrixFilters(effectiveFilters);
-  const resultsLabel = formatInventoryResultsLabel({
-    loaded: filteredRows.length,
-    total: clientFiltering ? filteredRows.length : resolvedTotal,
-    hasMore: hasMore && !clientFiltering,
-    singular: 'ubicación',
-    plural: 'ubicaciones',
-  });
+  const loadMoreActive = hasMore && !clientFiltering;
+  const displayedTotal = clientFiltering ? filteredRows.length : resolvedTotal;
 
   return (
     <div className="space-y-4">
       {aggregationPendingNotice ? (
-        <PortalAlert
-          variant="info"
-          title="Ocupación sin agregación servidor"
-          description="La matriz sigue calculando ocupación con balances drenados (tope de seguridad). No se inventó un endpoint nuevo; cuando exista agregación se retirará el drenado."
-        />
+        <Alert variant="info">
+          <AlertTitle>Ocupación sin agregación servidor</AlertTitle>
+          <AlertDescription>
+            La matriz sigue calculando ocupación con balances drenados (tope de seguridad). No se
+            inventó un endpoint nuevo; cuando exista agregación se retirará el drenado.
+          </AlertDescription>
+        </Alert>
       ) : null}
       {balancesHasMore ? (
-        <PortalAlert
+        <Alert
           variant="warning"
-          title="Ocupación parcial"
-          description="Hay más existencias por cargar. La ocupación de bodega puede quedar corta hasta completar balances."
           action={
             onLoadMoreBalances ? (
               <Button
@@ -344,20 +348,26 @@ export function StockLocationsMatrix({
               </Button>
             ) : undefined
           }
-        />
+        >
+          <AlertTitle>Ocupación parcial</AlertTitle>
+          <AlertDescription>
+            Hay más existencias por cargar. La ocupación de bodega puede quedar corta hasta
+            completar balances.
+          </AlertDescription>
+        </Alert>
       ) : null}
-      <div className="space-y-3 border-b border-gray-100 pb-4 dark:border-dark-border">
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1.5fr)_200px_200px_auto] xl:items-end">
-          <PortalSearchField
-            id="locations-matrix-search"
-            label="Buscar bodega"
-            placeholder="Código, nombre o responsable"
-            value={listFilters.search}
-            onChange={(value) => setListFilters((current) => ({ ...current, search: value }))}
-          />
+      <div className="space-y-3">
+        <ListToolbar
+          search={{
+            label: 'Buscar bodega',
+            placeholder: 'Código, nombre o responsable',
+            value: listFilters.search,
+            onSearchChange: (value) => setListFilters((current) => ({ ...current, search: value })),
+          }}
+        />
+        <div className="grid gap-3 sm:grid-cols-2">
           <Select
             label="Tipo"
-            className="h-12"
             value={listFilters.typeFilter}
             options={[
               { value: 'all', label: 'Todos los tipos' },
@@ -375,7 +385,6 @@ export function StockLocationsMatrix({
           />
           <Select
             label="Estado"
-            className="h-12"
             value={resolveLocationStatusSelectValue(listFilters.statusFilter)}
             options={[
               { value: 'all', label: 'Todos los estados' },
@@ -391,40 +400,18 @@ export function StockLocationsMatrix({
               }))
             }
           />
-          {hasActiveLocationMatrixFilters(effectiveFilters) ? (
-            <Button type="button" variant="secondary" className="h-12 px-4" onClick={clearFilters}>
-              Limpiar filtros
-            </Button>
-          ) : null}
         </div>
 
         {filterChips.length > 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {filterChips.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                aria-label={`Quitar filtro ${chip.label}`}
-                className={cn(
-                  'inline-flex items-center gap-2 rounded-full border border-gray-200 bg-iwana-surface-soft px-3 py-1 text-xs font-medium text-iwana-secondary-700 dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-200',
-                  interactiveFocusClassName,
-                )}
-                onClick={chip.onRemove}
-              >
-                {chip.label}
-                <span aria-hidden>×</span>
-              </button>
-            ))}
-          </div>
+          <TableResultsStrip activeFilters={filterChips} onClearFilters={clearFilters} />
         ) : null}
       </div>
 
-      <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-
       {filteredRows.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin resultados con esta búsqueda"
-          description="Cambia la búsqueda o limpia los filtros para ver más bodegas."
+          message="Cambia la búsqueda o limpia los filtros para ver más bodegas."
           action={
             <Button type="button" variant="secondary" onClick={clearFilters}>
               Limpiar filtros
@@ -432,320 +419,326 @@ export function StockLocationsMatrix({
           }
         />
       ) : (
-        <div className={portalDataTableShellClassName}>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1080px] text-sm">
-              <thead>
-                <tr className="border-b border-gray-100 bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-3">
-                  <th scope="col" className={portalDataTableHeadClassName}>
-                    Bodega
-                  </th>
-                  <th scope="col" className={portalDataTableHeadClassName}>
-                    Tipo
-                  </th>
-                  <th scope="col" className={portalDataTableHeadClassName}>
-                    Estado
-                  </th>
-                  <th
-                    scope="col"
-                    className={cn(portalDataTableHeadClassName, 'hidden lg:table-cell')}
-                  >
-                    Persona a cargo
-                  </th>
-                  <th
-                    scope="col"
-                    className={cn(portalDataTableHeadClassName, 'hidden md:table-cell')}
-                  >
-                    Capacidad
-                  </th>
-                  <th scope="col" className={portalDataTableHeadClassName}>
-                    Uso
-                  </th>
-                  <th
-                    scope="col"
-                    className={cn(portalDataTableHeadClassName, 'hidden xl:table-cell')}
-                  >
-                    Detalles
-                  </th>
-                  <th
-                    scope="col"
-                    className={cn(portalDataTableHeadClassName, 'hidden xl:table-cell')}
-                  >
-                    Productos
-                  </th>
-                  <th
-                    scope="col"
-                    className={cn(portalDataTableHeadClassName, 'hidden lg:table-cell')}
-                  >
-                    {STOCK_ON_HAND_LABEL}
-                  </th>
-                  <th
-                    scope="col"
-                    className={cn(portalDataTableHeadClassName, 'hidden lg:table-cell')}
-                  >
-                    {STOCK_RESERVED_LABEL}
-                  </th>
-                  <th scope="col" className={portalDataTableHeadClassName}>
-                    {STOCK_AVAILABLE_LABEL}
-                  </th>
-                  <th scope="col" className={cn(portalDataTableHeadClassName, 'text-right')}>
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRows.map(
-                  ({
-                    location,
-                    locationBalances,
-                    balancesCount,
-                    uniqueItems,
-                    totalOnHand,
-                    totalReserved,
-                    totalAvailable,
-                    occupation,
-                  }) => {
-                    const isExpanded = expandedLocationId === location.id;
-                    const responsibleHint = (
-                      <StockLocationResponsibleHint
-                        location={location}
-                        userLabelById={userLabelById}
-                      />
-                    );
-                    return (
-                      <Fragment key={location.id}>
-                        <tr className={portalTableRowHoverClassName}>
-                          <td className={portalDataTableCellClassName}>
-                            <p className="font-medium text-gray-900 dark:text-white">
-                              {location.name}
+        <Card padding="none" className="overflow-hidden">
+          <Table caption="Bodegas y existencias" className="max-md:hidden" wide>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Bodega</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead className="hidden lg:table-cell">Persona a cargo</TableHead>
+                <TableHead className="hidden md:table-cell">Capacidad</TableHead>
+                <TableHead>Uso</TableHead>
+                <TableHead className="hidden xl:table-cell">Detalles</TableHead>
+                <TableHead className="hidden xl:table-cell">Productos</TableHead>
+                <TableHead align="right" className="hidden lg:table-cell">
+                  {STOCK_ON_HAND_LABEL}
+                </TableHead>
+                <TableHead align="right" className="hidden lg:table-cell">
+                  {STOCK_RESERVED_LABEL}
+                </TableHead>
+                <TableHead align="right">{STOCK_AVAILABLE_LABEL}</TableHead>
+                <TableHead align="right">Acciones</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredRows.map(
+                ({
+                  location,
+                  locationBalances,
+                  balancesCount,
+                  uniqueItems,
+                  totalOnHand,
+                  totalReserved,
+                  totalAvailable,
+                  occupation,
+                }) => {
+                  const isExpanded = expandedLocationId === location.id;
+                  const responsibleHint = (
+                    <StockLocationResponsibleHint
+                      location={location}
+                      userLabelById={userLabelById}
+                    />
+                  );
+                  return (
+                    <Fragment key={location.id}>
+                      <TableRow>
+                        <TableCell>
+                          <p className="font-medium">{location.name}</p>
+                          <p className="mt-0.5 font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {location.code}
+                          </p>
+                          <div className="text-xs lg:hidden">
+                            <p className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              Responsable
                             </p>
-                            <p className="mt-0.5 font-mono text-xs text-gray-500 dark:text-gray-400">
-                              {location.code}
-                            </p>
-                            <div className="text-xs lg:hidden">
-                              <p className="text-gray-500 dark:text-gray-400">Responsable</p>
-                              {responsibleHint}
-                            </div>
-                          </td>
-                          <td className={portalDataTableCellClassName}>
-                            <Badge variant={getStockLocationTypeBadgeVariant(location.type)}>
-                              {getStockLocationTypeLabel(location.type)}
-                            </Badge>
-                          </td>
-                          <td className={portalDataTableCellClassName}>
-                            <Badge variant={getStockLocationStatusBadgeVariant(location.status)}>
-                              {getStockLocationStatusLabel(location.status)}
-                            </Badge>
-                          </td>
-                          <td
-                            className={cn(
-                              portalDataTableCellClassName,
-                              'hidden text-sm lg:table-cell',
-                            )}
-                          >
                             {responsibleHint}
-                          </td>
-                          <td className={cn(portalDataTableCellClassName, 'hidden md:table-cell')}>
-                            {location.maxCapacity
-                              ? formatInventoryQuantity(location.maxCapacity)
-                              : 'Sin límite'}
-                          </td>
-                          <td className={portalDataTableCellClassName}>
-                            <div className="space-y-1.5">
-                              <span
-                                className={cn(
-                                  'text-sm font-medium',
-                                  occupation.tone === 'error'
-                                    ? 'text-red-700 dark:text-red-300'
-                                    : occupation.tone === 'warning'
-                                      ? 'text-amber-700 dark:text-amber-300'
-                                      : 'text-gray-700 dark:text-gray-300',
-                                )}
-                              >
-                                {occupation.label}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={getStockLocationTypeBadgeVariant(location.type)}>
+                            {getStockLocationTypeLabel(location.type)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={getStockLocationStatusBadgeVariant(location.status)}>
+                            {getStockLocationStatusLabel(location.status)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">{responsibleHint}</TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          {location.maxCapacity
+                            ? formatInventoryQuantity(location.maxCapacity)
+                            : 'Sin límite'}
+                        </TableCell>
+                        <TableCell>
+                          <div className="space-y-1.5">
+                            <span
+                              className={cn(
+                                'text-sm font-medium',
+                                occupation.tone === 'error'
+                                  ? 'text-error-700 dark:text-error-400'
+                                  : occupation.tone === 'warning'
+                                    ? 'text-warning-700 dark:text-warning-400'
+                                    : 'text-iwana-neutral-800 dark:text-iwana-neutral-300',
+                              )}
+                            >
+                              {occupation.label}
+                            </span>
+                            {occupation.percent != null ? (
+                              <div className="w-28">
+                                <ProgressMeter
+                                  compact
+                                  value={occupation.percent}
+                                  ariaLabel={`Ocupación de ${location.name}: ${occupation.label}`}
+                                />
+                              </div>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        <TableCell numeric className="hidden xl:table-cell">
+                          {balancesCount}
+                        </TableCell>
+                        <TableCell numeric className="hidden xl:table-cell">
+                          {uniqueItems}
+                        </TableCell>
+                        <TableCell numeric className="hidden lg:table-cell">
+                          {formatInventoryQuantity(totalOnHand)}
+                        </TableCell>
+                        <TableCell numeric className="hidden lg:table-cell">
+                          {formatInventoryQuantity(totalReserved)}
+                        </TableCell>
+                        <TableCell numeric>{formatInventoryQuantity(totalAvailable)}</TableCell>
+                        <TableCell>
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setExpandedLocationId((current) =>
+                                  current === location.id ? null : location.id,
+                                )
+                              }
+                              aria-expanded={isExpanded}
+                              aria-label={`${isExpanded ? 'Ocultar' : 'Ver'} existencias de ${location.name}`}
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                              )}
+                              <span className="sr-only">
+                                {isExpanded ? 'Ocultar existencias' : 'Ver existencias'}
                               </span>
-                              {occupation.percent != null ? (
-                                <div
-                                  className="h-1.5 w-full max-w-[7rem] overflow-hidden rounded-full bg-gray-100 dark:bg-dark-surface-2"
-                                  role="presentation"
-                                >
-                                  <div
-                                    className={cn(
-                                      'h-full rounded-full transition-[width] duration-200',
-                                      occupation.tone === 'error'
-                                        ? 'bg-red-500'
-                                        : occupation.tone === 'warning'
-                                          ? 'bg-amber-500'
-                                          : 'bg-iwana-primary',
-                                    )}
-                                    style={{ width: `${occupation.percent}%` }}
-                                  />
-                                </div>
-                              ) : null}
-                            </div>
-                          </td>
-                          <td className={cn(portalDataTableCellClassName, 'hidden xl:table-cell')}>
-                            {balancesCount}
-                          </td>
-                          <td className={cn(portalDataTableCellClassName, 'hidden xl:table-cell')}>
-                            {uniqueItems}
-                          </td>
-                          <td className={cn(portalDataTableCellClassName, 'hidden lg:table-cell')}>
-                            <span className="tabular-nums text-gray-700 dark:text-gray-300">
-                              {formatInventoryQuantity(totalOnHand)}
-                            </span>
-                          </td>
-                          <td className={cn(portalDataTableCellClassName, 'hidden lg:table-cell')}>
-                            <span className="tabular-nums text-gray-700 dark:text-gray-300">
-                              {formatInventoryQuantity(totalReserved)}
-                            </span>
-                          </td>
-                          <td className={portalDataTableCellClassName}>
-                            <span className="font-semibold tabular-nums text-iwana-primary dark:text-white">
-                              {formatInventoryQuantity(totalAvailable)}
-                            </span>
-                          </td>
-                          <td className={cn(portalDataTableCellClassName, 'text-right')}>
-                            <div className="flex justify-end gap-1">
+                            </Button>
+                            {onEditLocation ? (
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                onClick={() =>
-                                  setExpandedLocationId((current) =>
-                                    current === location.id ? null : location.id,
-                                  )
-                                }
-                                aria-expanded={isExpanded}
-                                aria-label={`${isExpanded ? 'Ocultar' : 'Ver'} existencias de ${location.name}`}
+                                onClick={() => onEditLocation(location)}
+                                aria-label={`Editar ${location.name}`}
                               >
-                                {isExpanded ? (
-                                  <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                                ) : (
-                                  <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                                )}
-                                <span className="sr-only">
-                                  {isExpanded ? 'Ocultar existencias' : 'Ver existencias'}
-                                </span>
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                                <span className="sr-only">Editar</span>
                               </Button>
-                              {onEditLocation ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => onEditLocation(location)}
-                                  aria-label={`Editar ${location.name}`}
-                                >
-                                  <Pencil className="h-4 w-4" aria-hidden="true" />
-                                  <span className="sr-only">Editar</span>
-                                </Button>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                        {isExpanded ? (
-                          <tr key={`${location.id}-balances`}>
-                            <td
-                              colSpan={12}
-                              className="bg-iwana-surface-soft/70 px-4 py-4 dark:bg-dark-surface-2/70"
-                            >
-                              <div className="border-l-2 border-iwana-primary pl-4">
-                                <p className="text-sm font-medium text-gray-900 dark:text-white">
-                                  Material en {location.name}
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                      {isExpanded ? (
+                        <TableRow key={`${location.id}-balances`}>
+                          <TableCell colSpan={12}>
+                            <div className="border-l-2 border-iwana-primary pl-4">
+                              <p className="text-sm font-medium">Material en {location.name}</p>
+                              {locationBalances.length === 0 ? (
+                                <p className="mt-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                  Esta bodega todavía no tiene material registrado.
                                 </p>
-                                {locationBalances.length === 0 ? (
-                                  <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
-                                    Esta bodega todavía no tiene material registrado.
-                                  </p>
-                                ) : (
-                                  <div className="mt-3 overflow-x-auto">
-                                    <table className="w-full min-w-[640px] text-sm">
-                                      <thead>
-                                        <tr className="border-b border-gray-200 dark:border-dark-border">
-                                          <th
-                                            scope="col"
-                                            className={portalDataTableNestedHeadClassName}
-                                          >
-                                            Producto
-                                          </th>
-                                          <th
-                                            scope="col"
-                                            className={portalDataTableNestedHeadClassName}
-                                          >
-                                            Condición
-                                          </th>
-                                          <th
-                                            scope="col"
-                                            className={portalDataTableNestedHeadClassName}
-                                          >
-                                            {STOCK_ON_HAND_LABEL}
-                                          </th>
-                                          <th
-                                            scope="col"
-                                            className={portalDataTableNestedHeadClassName}
-                                          >
-                                            {STOCK_RESERVED_LABEL}
-                                          </th>
-                                          <th
-                                            scope="col"
-                                            className={portalDataTableNestedHeadClassName}
-                                          >
-                                            {STOCK_AVAILABLE_LABEL}
-                                          </th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {locationBalances.map((balance) => {
-                                          const item = itemMap.get(balance.itemId);
-                                          const onHand = Number.parseFloat(balance.quantityOnHand);
-                                          const reserved = Number.parseFloat(
-                                            balance.quantityReserved,
-                                          );
-                                          const available = onHand - reserved;
+                              ) : (
+                                <div className="mt-3">
+                                  <Table caption={`Material en ${location.name}`} density="compact">
+                                    <TableHeader>
+                                      <TableRow>
+                                        <TableHead>Producto</TableHead>
+                                        <TableHead>Condición</TableHead>
+                                        <TableHead align="right">{STOCK_ON_HAND_LABEL}</TableHead>
+                                        <TableHead align="right">{STOCK_RESERVED_LABEL}</TableHead>
+                                        <TableHead align="right">{STOCK_AVAILABLE_LABEL}</TableHead>
+                                      </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                      {locationBalances.map((balance) => {
+                                        const item = itemMap.get(balance.itemId);
+                                        const onHand = Number.parseFloat(balance.quantityOnHand);
+                                        const reserved = Number.parseFloat(
+                                          balance.quantityReserved,
+                                        );
+                                        const available = onHand - reserved;
 
-                                          return (
-                                            <tr
-                                              key={balance.id}
-                                              className="border-b border-gray-100 last:border-b-0 dark:border-dark-border"
-                                            >
-                                              <td className="px-3 py-2 text-gray-700 dark:text-gray-300">
-                                                {item
-                                                  ? `${item.sku} · ${item.name}`
-                                                  : balance.itemId}
-                                              </td>
-                                              <td className="px-3 py-2 text-gray-700 dark:text-gray-300">
-                                                {getStockBalanceConditionLabel(balance.condition)}
-                                              </td>
-                                              <td className="px-3 py-2 tabular-nums text-gray-700 dark:text-gray-300">
-                                                {formatInventoryQuantity(balance.quantityOnHand)}
-                                              </td>
-                                              <td className="px-3 py-2 tabular-nums text-gray-700 dark:text-gray-300">
-                                                {formatInventoryQuantity(balance.quantityReserved)}
-                                              </td>
-                                              <td className="px-3 py-2 font-medium tabular-nums text-iwana-primary dark:text-white">
-                                                {formatInventoryQuantity(available)}
-                                              </td>
-                                            </tr>
-                                          );
-                                        })}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ) : null}
-                      </Fragment>
-                    );
-                  },
-                )}
-              </tbody>
-            </table>
-          </div>
+                                        return (
+                                          <TableRow key={balance.id}>
+                                            <TableCell>
+                                              {item ? `${item.sku} · ${item.name}` : balance.itemId}
+                                            </TableCell>
+                                            <TableCell>
+                                              {getStockBalanceConditionLabel(balance.condition)}
+                                            </TableCell>
+                                            <TableCell numeric>
+                                              {formatInventoryQuantity(balance.quantityOnHand)}
+                                            </TableCell>
+                                            <TableCell numeric>
+                                              {formatInventoryQuantity(balance.quantityReserved)}
+                                            </TableCell>
+                                            <TableCell numeric>
+                                              {formatInventoryQuantity(available)}
+                                            </TableCell>
+                                          </TableRow>
+                                        );
+                                      })}
+                                    </TableBody>
+                                  </Table>
+                                </div>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                    </Fragment>
+                  );
+                },
+              )}
+            </TableBody>
+          </Table>
+          <DataList label="Bodegas y existencias">
+            {filteredRows.map(({ location, locationBalances, totalAvailable, occupation }) => {
+              const isExpanded = expandedLocationId === location.id;
+              return (
+                <DataListItem
+                  key={location.id}
+                  title={location.name}
+                  subtitle={location.code}
+                  meta={
+                    <>
+                      <Badge variant={getStockLocationStatusBadgeVariant(location.status)}>
+                        {getStockLocationStatusLabel(location.status)}
+                      </Badge>
+                      <Badge variant={getStockLocationTypeBadgeVariant(location.type)}>
+                        {getStockLocationTypeLabel(location.type)}
+                      </Badge>
+                      {isExpanded ? (
+                        <div className="w-full">
+                          <p className="font-medium">Material en {location.name}</p>
+                          {locationBalances.length === 0 ? (
+                            <p>Esta bodega todavía no tiene material registrado.</p>
+                          ) : (
+                            <ul className="mt-1 space-y-1">
+                              {locationBalances.map((balance) => {
+                                const item = itemMap.get(balance.itemId);
+                                const available =
+                                  Number.parseFloat(balance.quantityOnHand) -
+                                  Number.parseFloat(balance.quantityReserved);
+                                return (
+                                  <li key={balance.id}>
+                                    {item ? `${item.sku} · ${item.name}` : balance.itemId} ·{' '}
+                                    {getStockBalanceConditionLabel(balance.condition)} ·{' '}
+                                    <span className="tabular-nums">
+                                      {formatInventoryQuantity(available)}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      ) : null}
+                    </>
+                  }
+                  actions={
+                    <div className="flex gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setExpandedLocationId((current) =>
+                            current === location.id ? null : location.id,
+                          )
+                        }
+                        aria-expanded={isExpanded}
+                        aria-label={`${isExpanded ? 'Ocultar' : 'Ver'} existencias de ${location.name}`}
+                      >
+                        {isExpanded ? (
+                          <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </Button>
+                      {onEditLocation ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onEditLocation(location)}
+                          aria-label={`Editar ${location.name}`}
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  }
+                  fields={[
+                    { label: 'Uso', value: occupation.label },
+                    {
+                      label: STOCK_AVAILABLE_LABEL,
+                      value: formatInventoryQuantity(totalAvailable),
+                      numeric: true,
+                    },
+                    {
+                      label: 'Persona a cargo',
+                      value: (
+                        <StockLocationResponsibleHint
+                          location={location}
+                          userLabelById={userLabelById}
+                        />
+                      ),
+                    },
+                  ]}
+                />
+              );
+            })}
+          </DataList>
+          <TableResultsStrip
+            loadMoreCount={{
+              shown: loadMoreActive ? filteredRows.length : displayedTotal,
+              total: displayedTotal,
+              resource: { singular: 'ubicación', plural: 'ubicaciones' },
+            }}
+          />
           {onLoadMore ? (
-            <PortalTablePagination
-              hasMore={hasMore && !clientFiltering}
+            <OperationsLoadMore
+              hasMore={loadMoreActive}
               onLoadMore={onLoadMore}
               loading={isLoadingMore}
               resourceLabel="ubicaciones"
@@ -753,10 +746,10 @@ export function StockLocationsMatrix({
               total={resolvedTotal}
             />
           ) : null}
-          <p className="mt-3 text-xs text-iwana-secondary-700 dark:text-gray-400">
+          <p className="px-4 py-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {STOCK_RESERVED_HELP_TEXT}
           </p>
-        </div>
+        </Card>
       )}
     </div>
   );

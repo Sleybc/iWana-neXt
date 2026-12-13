@@ -11,6 +11,7 @@ import {
   type BillingEmailLogEntry,
 } from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
+import { inTable } from '@/test-utils/table-scope';
 import { BillingDocumentTable } from './BillingDocumentTable';
 import { BillingEmailLog, emailLogEntriesFor, emailSendOutcome } from './BillingEmailLog';
 
@@ -252,7 +253,7 @@ describe('BillingDocumentTable — envío por correo (CA-4, CA-6)', () => {
         subscriberId={SUBSCRIBER_ID}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enviar por correo la factura DC-1' }));
+    await user.click(inTable().getByRole('button', { name: 'Enviar por correo la factura DC-1' }));
     expect(mockSendDocument).toHaveBeenCalledWith(DOCUMENT_ID);
     expect(await screen.findByText('No se envió el correo')).toBeInTheDocument();
     expect(
@@ -272,7 +273,7 @@ describe('BillingDocumentTable — envío por correo (CA-4, CA-6)', () => {
         subscriberId={SUBSCRIBER_ID}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enviar por correo la factura DC-1' }));
+    await user.click(inTable().getByRole('button', { name: 'Enviar por correo la factura DC-1' }));
     expect(
       await screen.findByText(
         'El envío de correos no está disponible en este momento. Intenta en unos minutos.',
@@ -290,7 +291,7 @@ describe('BillingDocumentTable — envío por correo (CA-4, CA-6)', () => {
         subscriberId={SUBSCRIBER_ID}
       />,
     );
-    await user.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    await user.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
     expect(await screen.findByText('Fecha de emisión')).toBeInTheDocument();
     expect(screen.getByText('5 de noviembre de 2026')).toBeInTheDocument();
     const log = await screen.findByRole('region', { name: 'Envíos por correo' });
@@ -323,7 +324,7 @@ describe('BillingDocumentTable — envío por correo (CA-4, CA-6)', () => {
         subscriberId={SUBSCRIBER_ID}
       />,
     );
-    await user.click(screen.getByRole('button', { name: /^Ver detalle de la factura/u }));
+    await user.click(inTable().getByRole('button', { name: /^Ver detalle de la factura/u }));
     const log = await screen.findByRole('region', { name: 'Envíos por correo' });
     expect(within(log).getAllByRole('row')).toHaveLength(6);
     expect(mockEmailLog).toHaveBeenCalledWith(SUBSCRIBER_ID);

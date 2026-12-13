@@ -1,7 +1,7 @@
 'use client';
 
 import type { SupplierSummaryRecord } from '@/lib/api-client';
-import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
+import { Alert, AlertDescription, AlertTitle, Panel, SkeletonBlock } from '@iwana/ui';
 import { getPartyStatusLabel } from './inventory-labels';
 
 interface SupplierSummaryCardProps {
@@ -12,12 +12,15 @@ interface SupplierSummaryCardProps {
 
 export function SupplierSummaryCard({ summary, isLoading, error }: SupplierSummaryCardProps) {
   if (isLoading) {
-    return <PortalSkeletonBlock className="h-32 rounded-2xl" />;
+    return <SkeletonBlock className="h-32 rounded-2xl" />;
   }
 
   if (error) {
     return (
-      <PortalAlert variant="error" title="No fue posible cargar el proveedor" description={error} />
+      <Alert variant="error">
+        <AlertTitle>No fue posible cargar el proveedor</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
     );
   }
 
@@ -27,37 +30,49 @@ export function SupplierSummaryCard({ summary, isLoading, error }: SupplierSumma
   }
 
   return (
-    <PortalPanel
-      eyebrow="Proveedor"
-      title={summary.displayName}
-      description="Resumen de la ficha del proveedor."
-    >
+    <Panel title={summary.displayName} description="Resumen de la ficha del proveedor.">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
-          <dt className="portal-eyebrow-muted">Contacto principal</dt>
-          <dd className="mt-1 text-gray-900 dark:text-white">
+          <dt className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Contacto principal
+          </dt>
+          <dd className="mt-1 text-iwana-primary dark:text-white/90">
             {summary.primaryContact ?? 'Sin contacto'}
           </dd>
         </div>
         <div>
-          <dt className="portal-eyebrow-muted">Teléfono</dt>
-          <dd className="mt-1 text-gray-900 dark:text-white">{summary.phone ?? 'Sin teléfono'}</dd>
+          <dt className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Teléfono
+          </dt>
+          <dd className="mt-1 text-iwana-primary dark:text-white/90">
+            {summary.phone ?? 'Sin teléfono'}
+          </dd>
         </div>
         <div>
-          <dt className="portal-eyebrow-muted">Correo</dt>
-          <dd className="mt-1 text-gray-900 dark:text-white">{summary.email ?? 'Sin correo'}</dd>
+          <dt className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Correo
+          </dt>
+          <dd className="mt-1 text-iwana-primary dark:text-white/90">
+            {summary.email ?? 'Sin correo'}
+          </dd>
         </div>
         <div>
-          <dt className="portal-eyebrow-muted">Ciudad</dt>
-          <dd className="mt-1 text-gray-900 dark:text-white">{summary.city ?? 'Sin ciudad'}</dd>
+          <dt className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Ciudad
+          </dt>
+          <dd className="mt-1 text-iwana-primary dark:text-white/90">
+            {summary.city ?? 'Sin ciudad'}
+          </dd>
         </div>
         <div>
-          <dt className="portal-eyebrow-muted">Estado</dt>
-          <dd className="mt-1 text-gray-900 dark:text-white">
+          <dt className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Estado
+          </dt>
+          <dd className="mt-1 text-iwana-primary dark:text-white/90">
             {getPartyStatusLabel(summary.status)}
           </dd>
         </div>
       </dl>
-    </PortalPanel>
+    </Panel>
   );
 }

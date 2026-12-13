@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { PurchaseRequestPriority, PurchaseRequestStatus, PurchaseRequestType } from '@iwana/shared';
 import type { PurchaseRequestRecord } from '@/lib/api-client';
 import { PurchaseRequestsTable } from './PurchaseRequestsTable';
 
+// Ola 5: la tabla es `Table*` del DS y bajo `md` la misma lista se pinta como `DataList`; en jsdom
+// ambas están en el árbol (el CSS oculta una), así que las consultas van dentro de la tabla.
 const baseRequest: PurchaseRequestRecord = {
   id: 'pr-1',
   tenantId: 'tenant-1',
@@ -41,7 +43,8 @@ describe('PurchaseRequestsTable · fecha requerida (regresión bug offset de zon
   it('muestra 9 de septiembre, no 8, para neededByDate = 2026-09-09', () => {
     render(<PurchaseRequestsTable requests={[baseRequest]} onSelectRequest={jest.fn()} />);
 
-    expect(screen.getByText('9/09/2026')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Solicitudes de compra' });
+    expect(within(table).getByText('9/09/2026')).toBeInTheDocument();
     expect(screen.queryByText('8/09/2026')).not.toBeInTheDocument();
   });
 });

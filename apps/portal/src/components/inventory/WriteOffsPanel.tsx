@@ -2,7 +2,30 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WriteOffReason, WriteOffStatus, type ListMeta } from '@iwana/shared';
-import { Button, cn, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  cn,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Input,
+  Panel,
+  Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePager,
+  TablePageSizeSelect,
+  TableRow,
+  Textarea,
+} from '@iwana/ui';
 import {
   ApiError,
   inventoryApi,
@@ -14,24 +37,7 @@ import {
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  interactiveFocusClassName,
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-  portalTextareaClassName,
-  portalDataBusyRegionClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   formatInventoryDateTime,
   formatInventoryQuantity,
@@ -85,11 +91,6 @@ interface WriteOffsPanelProps {
   onOpenMovement: (stockMovementId: string) => void;
 }
 
-const requestFieldClassName = cn(
-  'portal-input-surface w-full px-3 py-2 text-sm text-gray-900 dark:text-white',
-  interactiveFocusClassName,
-);
-
 function resolveSubjectLabel(
   writeOff: InventoryWriteOffRecord,
   items: InventoryItemRecord[],
@@ -97,10 +98,10 @@ function resolveSubjectLabel(
 ): string {
   if (writeOff.serializedAssetId) {
     const asset = assets.find((entry) => entry.id === writeOff.serializedAssetId);
-    const item = items.find((entry) => entry.id === (asset?.inventoryItemId ?? writeOff.itemId));
-    const sku = item?.sku ?? 'Sin SKU';
-    const serial = asset?.serialNumber ?? asset?.assetTag ?? writeOff.serializedAssetId.slice(0, 8);
-    return `${sku} · ${serial}`;
+    // Con el equipo sin cargar no hay serial que mostrar, y un identificador interno no se muestra.
+    if (!asset) return 'Equipo sin identificar';
+    const item = items.find((entry) => entry.id === (asset.inventoryItemId ?? writeOff.itemId));
+    return `${item?.sku ?? 'Producto sin identificar'} · ${asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}`;
   }
 
   const item = items.find((entry) => entry.id === writeOff.itemId);
@@ -108,7 +109,7 @@ function resolveSubjectLabel(
     return `${item.sku} · ${item.name}`;
   }
 
-  return writeOff.itemId ? `Producto ${writeOff.itemId.slice(0, 8)}` : 'Sin referencia';
+  return writeOff.itemId ? 'Producto sin identificar' : 'Sin referencia';
 }
 
 function resolveLocationLabel(
@@ -276,8 +277,7 @@ function WriteOffHistorySectionInner({
   const showPageSize = showPager && randomAccess && meta.total > Math.min(10, 20, 50);
 
   return (
-    <PortalPanel
-      eyebrow="Historial"
+    <Panel
       title="Solicitudes de baja"
       description="Consulta el estado de las solicitudes y accede al movimiento cuando esté completada."
     >
@@ -304,97 +304,113 @@ function WriteOffHistorySectionInner({
       </div>
 
       {error ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar el historial"
-          description={error}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar el historial</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
 
       {isLoading ? (
-        <PortalSkeletonBlock className="h-48" />
+        <SkeletonBlock className="h-48" />
       ) : history.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin solicitudes registradas"
-          description="Las bajas solicitadas aparecerán aquí con su estado y trazabilidad."
+          message="Las bajas solicitadas aparecerán aquí con su estado y trazabilidad."
         />
       ) : (
-        <div ref={tableShellRef} className={portalDataTableShellClassName}>
-          <div
-            className={
-              refreshing ? `overflow-x-auto ${portalDataBusyRegionClassName}` : 'overflow-x-auto'
-            }
-            aria-busy={refreshing || undefined}
+        <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+          <Table
+            caption="Historial de solicitudes de baja"
+            className="max-md:hidden"
+            busy={refreshing}
+            busyLabel="Actualizando historial…"
           >
-            <table className="min-w-full text-sm">
-              <thead className={portalDataTableHeadRowClassName}>
-                <tr>
-                  <PortalDataTableHead>Referencia</PortalDataTableHead>
-                  <PortalDataTableHead>Motivo</PortalDataTableHead>
-                  <PortalDataTableHead>Estado</PortalDataTableHead>
-                  <PortalDataTableHead>Solicitante</PortalDataTableHead>
-                  <PortalDataTableHead>Solicitada el</PortalDataTableHead>
-                  <PortalDataTableHead>Movimiento</PortalDataTableHead>
-                </tr>
-              </thead>
-              <tbody className={portalDataTableBodyClassName}>
-                {history.map((writeOff) => (
-                  <tr
-                    key={writeOff.id}
-                    className={portalTableRowHoverClassName}
-                    data-testid={`write-off-history-row-${writeOff.id}`}
-                  >
-                    <td className={portalDataTableCellClassName}>
-                      {resolveSubjectLabel(writeOff, items, assets)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {getWriteOffReasonLabel(writeOff.reason)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {getWriteOffStatusLabel(writeOff.status)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {resolveUserLabel(userLabelById, writeOff.requestedByUserId)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {formatInventoryDateTime(writeOff.createdAt)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {writeOff.status === WriteOffStatus.COMPLETED && writeOff.stockMovementId ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => onOpenMovement(writeOff.stockMovementId!)}
-                        >
-                          {writeOff.movementNumber
-                            ? `Ver ${writeOff.movementNumber}`
-                            : 'Ver en kardex'}
-                        </Button>
-                      ) : writeOff.status === WriteOffStatus.REJECTED && writeOff.rejectionNotes ? (
-                        <span className="text-gray-600 dark:text-gray-300">
-                          {writeOff.rejectionNotes}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Referencia</TableHead>
+                <TableHead>Motivo</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead>Solicitante</TableHead>
+                <TableHead>Solicitada el</TableHead>
+                <TableHead>Movimiento</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {history.map((writeOff) => (
+                <TableRow key={writeOff.id} data-testid={`write-off-history-row-${writeOff.id}`}>
+                  <TableCell>{resolveSubjectLabel(writeOff, items, assets)}</TableCell>
+                  <TableCell>{getWriteOffReasonLabel(writeOff.reason)}</TableCell>
+                  <TableCell>{getWriteOffStatusLabel(writeOff.status)}</TableCell>
+                  <TableCell>
+                    {resolveUserLabel(userLabelById, writeOff.requestedByUserId)}
+                  </TableCell>
+                  <TableCell>{formatInventoryDateTime(writeOff.createdAt)}</TableCell>
+                  <TableCell>
+                    {writeOff.status === WriteOffStatus.COMPLETED && writeOff.stockMovementId ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => onOpenMovement(writeOff.stockMovementId!)}
+                      >
+                        {writeOff.movementNumber
+                          ? `Ver ${writeOff.movementNumber}`
+                          : 'Ver en kardex'}
+                      </Button>
+                    ) : writeOff.status === WriteOffStatus.REJECTED && writeOff.rejectionNotes ? (
+                      <span className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {writeOff.rejectionNotes}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <DataList label="Historial de solicitudes de baja">
+            {history.map((writeOff) => (
+              <DataListItem
+                key={writeOff.id}
+                title={resolveSubjectLabel(writeOff, items, assets)}
+                subtitle={getWriteOffReasonLabel(writeOff.reason)}
+                meta={<span>{getWriteOffStatusLabel(writeOff.status)}</span>}
+                actions={
+                  writeOff.status === WriteOffStatus.COMPLETED && writeOff.stockMovementId ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onOpenMovement(writeOff.stockMovementId!)}
+                    >
+                      {writeOff.movementNumber ? `Ver ${writeOff.movementNumber}` : 'Ver en kardex'}
+                    </Button>
+                  ) : undefined
+                }
+                fields={[
+                  {
+                    label: 'Solicitante',
+                    value: resolveUserLabel(userLabelById, writeOff.requestedByUserId),
+                  },
+                  { label: 'Solicitada el', value: formatInventoryDateTime(writeOff.createdAt) },
+                  ...(writeOff.status === WriteOffStatus.REJECTED && writeOff.rejectionNotes
+                    ? [{ label: 'Motivo del rechazo', value: writeOff.rejectionNotes }]
+                    : []),
+                ]}
+              />
+            ))}
+          </DataList>
           {showPager && randomAccess ? (
-            <PortalTablePager
+            <TablePager
               page={effectivePage}
               pageCount={Math.max(1, pageCount)}
               onPageChange={setPage}
@@ -405,7 +421,7 @@ function WriteOffHistorySectionInner({
               loading={refreshing}
               pageSizeControl={
                 showPageSize ? (
-                  <PortalPageSizeSelect
+                  <TablePageSizeSelect
                     value={pageSize}
                     onChange={setPageSize}
                     disabled={refreshing}
@@ -415,7 +431,7 @@ function WriteOffHistorySectionInner({
             />
           ) : null}
           {showPager && !randomAccess ? (
-            <PortalTablePagination
+            <OperationsLoadMore
               hasMore={meta.hasMore}
               onLoadMore={() => setPage(page + 1)}
               loading={refreshing}
@@ -424,15 +440,15 @@ function WriteOffHistorySectionInner({
               total={meta.total}
             />
           ) : null}
-        </div>
+        </Card>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }
 
 function WriteOffHistorySection(props: WriteOffHistorySectionProps) {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-48" />}>
+    <Suspense fallback={<SkeletonBlock className="h-48" />}>
       <WriteOffHistorySectionInner {...props} />
     </Suspense>
   );
@@ -500,10 +516,76 @@ export function WriteOffsPanel({
     setRejectionNotes('');
   }
 
+  function renderPendingActions(writeOff: InventoryWriteOffRecord) {
+    const isSelfRequest = currentUserId === writeOff.requestedByUserId;
+    const isProcessing = processingWriteOffId === writeOff.id;
+    const isRejecting = rejectingId === writeOff.id;
+
+    return !canApprove ? (
+      <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">—</span>
+    ) : isRejecting ? (
+      <div className="space-y-2 min-w-[14rem]">
+        <Textarea
+          aria-label="Motivo del rechazo"
+          rows={2}
+          placeholder="Motivo del rechazo (opcional)"
+          value={rejectionNotes}
+          onChange={(event) => setRejectionNotes(event.target.value)}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            loading={isProcessing}
+            onClick={() => handleConfirmReject(writeOff.id)}
+          >
+            Confirmar rechazo
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={isProcessing}
+            onClick={handleCancelReject}
+          >
+            Cancelar
+          </Button>
+        </div>
+      </div>
+    ) : (
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          loading={isProcessing}
+          disabled={isSelfRequest || isProcessing}
+          onClick={() => onApprove(writeOff.id)}
+        >
+          Aprobar
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isSelfRequest || isProcessing}
+          onClick={() => handleStartReject(writeOff.id)}
+        >
+          Rechazar
+        </Button>
+        {isSelfRequest && (
+          <PortalBlockedActionHint
+            label="Por qué no se puede resolver esta solicitud de baja"
+            reason="No puedes aprobar ni rechazar una solicitud que creaste tú mismo."
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6" data-testid="write-offs-panel">
-      <PortalPanel
-        eyebrow="Bajas"
+      <Panel
         title="Solicitar baja"
         description="Registra una solicitud de salida definitiva por daño, pérdida u obsolescencia. Un segundo usuario debe aprobarla antes de afectar el inventario."
       >
@@ -566,29 +648,27 @@ export function WriteOffsPanel({
             }
             options={writeOffReasonOptions}
           />
-          <label className="space-y-1 text-sm xl:col-span-3">
-            <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">Notas</span>
-            <textarea
-              rows={3}
-              value={requestForm.notes}
-              onChange={(event) =>
-                onRequestFormChange({ ...requestForm, notes: event.target.value })
-              }
-              className={requestFieldClassName}
-            />
-          </label>
+          <Textarea
+            label="Notas"
+            rows={3}
+            value={requestForm.notes}
+            onChange={(event) => onRequestFormChange({ ...requestForm, notes: event.target.value })}
+            containerClassName="xl:col-span-3"
+          />
         </div>
 
         {requestSuccess ? (
-          <PortalAlert variant="success" title="Solicitud enviada" description={requestSuccess} />
+          <Alert variant="success">
+            <AlertTitle>Solicitud enviada</AlertTitle>
+            <AlertDescription>{requestSuccess}</AlertDescription>
+          </Alert>
         ) : null}
 
         {requestError ? (
-          <PortalAlert
-            variant="error"
-            title="No fue posible registrar la solicitud"
-            description={requestError}
-          />
+          <Alert variant="error">
+            <AlertTitle>No fue posible registrar la solicitud</AlertTitle>
+            <AlertDescription>{requestError}</AlertDescription>
+          </Alert>
         ) : null}
 
         <div className="mt-4 flex justify-end">
@@ -603,13 +683,9 @@ export function WriteOffsPanel({
             Solicitar baja
           </Button>
         </div>
-      </PortalPanel>
+      </Panel>
 
-      <PortalPanel
-        eyebrow="Aprobación"
-        title="Pendientes de aprobación"
-        description={pendingCountLabel}
-      >
+      <Panel title="Pendientes de aprobación" description={pendingCountLabel}>
         <div className="mb-4 flex justify-end">
           <Button type="button" size="sm" variant="secondary" onClick={onRefreshPending}>
             Actualizar
@@ -617,145 +693,88 @@ export function WriteOffsPanel({
         </div>
 
         {actionError ? (
-          <PortalAlert
-            variant="error"
-            title="No se pudo procesar la solicitud"
-            description={actionError}
-          />
+          <Alert variant="error">
+            <AlertTitle>No se pudo procesar la solicitud</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
         ) : null}
 
         {pendingError ? (
-          <PortalAlert
-            variant="error"
-            title="No fue posible cargar pendientes"
-            description={pendingError}
-          />
+          <Alert variant="error">
+            <AlertTitle>No fue posible cargar pendientes</AlertTitle>
+            <AlertDescription>{pendingError}</AlertDescription>
+          </Alert>
         ) : null}
 
         {isLoadingPending ? (
-          <PortalSkeletonBlock className="h-48" />
+          <SkeletonBlock className="h-48" />
         ) : pending.length === 0 ? (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
             title="Sin bajas pendientes"
-            description="Las solicitudes en espera de un segundo usuario aparecerán aquí."
+            message="Las solicitudes en espera de un segundo usuario aparecerán aquí."
           />
         ) : (
-          <div className={portalDataTableShellClassName}>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead className={portalDataTableHeadRowClassName}>
-                  <tr>
-                    <PortalDataTableHead>Referencia</PortalDataTableHead>
-                    <PortalDataTableHead>Bodega</PortalDataTableHead>
-                    <PortalDataTableHead>Cantidad</PortalDataTableHead>
-                    <PortalDataTableHead>Motivo</PortalDataTableHead>
-                    <PortalDataTableHead>Solicitante</PortalDataTableHead>
-                    <PortalDataTableHead>Solicitada el</PortalDataTableHead>
-                    <PortalDataTableHead>Acciones</PortalDataTableHead>
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {pending.map((writeOff) => {
-                    const isSelfRequest = currentUserId === writeOff.requestedByUserId;
-                    const isProcessing = processingWriteOffId === writeOff.id;
-                    const isRejecting = rejectingId === writeOff.id;
-
-                    return (
-                      <tr
-                        key={writeOff.id}
-                        className={portalTableRowHoverClassName}
-                        data-testid={`write-off-pending-row-${writeOff.id}`}
-                      >
-                        <td className={portalDataTableCellClassName}>
-                          {resolveSubjectLabel(writeOff, items, assets)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {resolveLocationLabel(writeOff, locations)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {formatInventoryQuantity(writeOff.quantity)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {getWriteOffReasonLabel(writeOff.reason)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {resolveUserLabel(userLabelById, writeOff.requestedByUserId)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {formatInventoryDateTime(writeOff.createdAt)}
-                        </td>
-                        <td className={portalDataTableCellClassName}>
-                          {!canApprove ? (
-                            <span className="text-gray-500 dark:text-gray-400">—</span>
-                          ) : isRejecting ? (
-                            <div className="space-y-2 min-w-[14rem]">
-                              <textarea
-                                aria-label="Motivo del rechazo"
-                                className={portalTextareaClassName}
-                                rows={2}
-                                placeholder="Motivo del rechazo (opcional)"
-                                value={rejectionNotes}
-                                onChange={(event) => setRejectionNotes(event.target.value)}
-                              />
-                              <div className="flex flex-wrap gap-2">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="destructive"
-                                  loading={isProcessing}
-                                  onClick={() => handleConfirmReject(writeOff.id)}
-                                >
-                                  Confirmar rechazo
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={isProcessing}
-                                  onClick={handleCancelReject}
-                                >
-                                  Cancelar
-                                </Button>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="flex flex-wrap gap-2">
-                              <Button
-                                type="button"
-                                size="sm"
-                                loading={isProcessing}
-                                disabled={isSelfRequest || isProcessing}
-                                onClick={() => onApprove(writeOff.id)}
-                              >
-                                Aprobar
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                disabled={isSelfRequest || isProcessing}
-                                onClick={() => handleStartReject(writeOff.id)}
-                              >
-                                Rechazar
-                              </Button>
-                              {isSelfRequest && (
-                                <PortalBlockedActionHint
-                                  label="Por qué no se puede resolver esta solicitud de baja"
-                                  reason="No puedes aprobar ni rechazar una solicitud que creaste tú mismo."
-                                />
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <Card padding="none" className="overflow-hidden">
+            <Table caption="Solicitudes de baja pendientes de aprobación" className="max-md:hidden">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Referencia</TableHead>
+                  <TableHead>Bodega</TableHead>
+                  <TableHead>Cantidad</TableHead>
+                  <TableHead>Motivo</TableHead>
+                  <TableHead>Solicitante</TableHead>
+                  <TableHead>Solicitada el</TableHead>
+                  <TableHead>Acciones</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pending.map((writeOff) => {
+                  return (
+                    <TableRow
+                      key={writeOff.id}
+                      data-testid={`write-off-pending-row-${writeOff.id}`}
+                    >
+                      <TableCell>{resolveSubjectLabel(writeOff, items, assets)}</TableCell>
+                      <TableCell>{resolveLocationLabel(writeOff, locations)}</TableCell>
+                      <TableCell>{formatInventoryQuantity(writeOff.quantity)}</TableCell>
+                      <TableCell>{getWriteOffReasonLabel(writeOff.reason)}</TableCell>
+                      <TableCell>
+                        {resolveUserLabel(userLabelById, writeOff.requestedByUserId)}
+                      </TableCell>
+                      <TableCell>{formatInventoryDateTime(writeOff.createdAt)}</TableCell>
+                      <TableCell>{renderPendingActions(writeOff)}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            <DataList label="Solicitudes de baja pendientes de aprobación">
+              {pending.map((writeOff) => (
+                <DataListItem
+                  key={writeOff.id}
+                  title={resolveSubjectLabel(writeOff, items, assets)}
+                  subtitle={resolveLocationLabel(writeOff, locations)}
+                  meta={renderPendingActions(writeOff)}
+                  fields={[
+                    {
+                      label: 'Cantidad',
+                      value: formatInventoryQuantity(writeOff.quantity),
+                      numeric: true,
+                    },
+                    { label: 'Motivo', value: getWriteOffReasonLabel(writeOff.reason) },
+                    {
+                      label: 'Solicitante',
+                      value: resolveUserLabel(userLabelById, writeOff.requestedByUserId),
+                    },
+                    { label: 'Solicitada el', value: formatInventoryDateTime(writeOff.createdAt) },
+                  ]}
+                />
+              ))}
+            </DataList>
+          </Card>
         )}
-      </PortalPanel>
+      </Panel>
 
       <WriteOffHistorySection
         items={items}

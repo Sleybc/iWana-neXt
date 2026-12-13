@@ -496,7 +496,7 @@ describe('InventoryCreateProductDialog', () => {
 });
 
 describe('InventoryCreateProductDialog · capas ADR-075', () => {
-  it('velo y panel en la capa z-modal sobre el chrome, con difusión del estado modal', async () => {
+  it('velo y panel en la capa z-modal sobre el chrome, sin difundir el estado modal por evento', async () => {
     const dispatchSpy = jest.spyOn(window, 'dispatchEvent');
     renderDialog();
 
@@ -517,12 +517,40 @@ describe('InventoryCreateProductDialog · capas ADR-075', () => {
     expect(dialog).toHaveClass('relative');
     expect(dialog.parentElement).toHaveClass('z-(--z-modal)');
 
-    // La difusión de apertura vuelve el chrome inerte mientras el diálogo viva.
+    // Ola 5: la capa ya no emite el evento del portal; la inercia del shell la cubre
+    // `useShellContentInert` del primitive (§3.16 req. 4).
     const modalStateEvents = dispatchSpy.mock.calls
       .map(([event]) => event as CustomEvent)
       .filter((event) => event.type === PORTAL_MODAL_DRAWER_STATE_EVENT);
-    expect(modalStateEvents.some((event) => event.detail?.open === true)).toBe(true);
+    expect(modalStateEvents).toHaveLength(0);
 
     dispatchSpy.mockRestore();
+  });
+});
+
+describe('InventoryCreateProductDialog · guarda del velo y capas (ola 5)', () => {
+  it('el velo cierra sin cambios y queda inerte si se cambia un Select del DS', async () => {
+    const { onClose } = renderDialog();
+    await screen.findByRole('dialog', { name: 'Nuevo producto' });
+    const veil = () => document.querySelector<HTMLElement>('[data-portal-veil]') as HTMLElement;
+
+    fireEvent.mouseDown(veil());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    onClose.mockClear();
+
+    fireEvent.click(screen.getByRole('combobox', { name: /^Tipo de producto/ }));
+    const options = await screen.findAllByRole('option');
+    fireEvent.click(options[options.length - 1] as HTMLElement);
+    fireEvent.mouseDown(veil());
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('el foco inicial va al nombre y el × se llama «Cerrar Nuevo producto»', async () => {
+    renderDialog();
+    await screen.findByRole('dialog', { name: 'Nuevo producto' });
+
+    expect(screen.getByRole('button', { name: 'Cerrar Nuevo producto' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Nombre')).toHaveFocus());
   });
 });

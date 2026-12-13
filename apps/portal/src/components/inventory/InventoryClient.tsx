@@ -4,18 +4,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  Card,
+  CardContent,
+  ConfirmDialog,
+  EmptyState,
   Input,
+  ListRow,
+  Panel,
+  SkeletonBlock,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
+  Textarea,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -87,19 +93,7 @@ import { triggerBlobDownload } from '@/lib/blob-download';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { buildUserLabelMap, loadTenantUsers } from '@/lib/portal-user-options';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-  PortalModuleSubnav,
-  PortalNavListRow,
-  portalDataTableShellClassName,
-  portalResourceTabIconClassName,
-  portalResourceTabListClassName,
-  portalResourceTabTriggerClassName,
-  portalTextareaClassName,
-} from '@/components/shared/portal-ui';
+import { PortalModuleSubnav } from '@/components/shared/portal-ui';
 import { InventoryDashboard } from './InventoryDashboard';
 import { InventoryCreateProductDialog } from './InventoryCreateProductDialog';
 import { InventoryCatalogDrawer } from './InventoryCatalogDrawer';
@@ -875,6 +869,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     },
     [loadLocationsTab, loadStockLists],
   );
+
+  // Destino del foco al cerrar una capa cuya fila de origen ya se volvió a pintar (§3.16, req. 4).
+  const catalogTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const suppliersTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const stockTitleRef = useRef<HTMLHeadingElement | null>(null);
 
   // La pestaña o los filtros pueden cambiar mientras termina la operación que recarga.
   const reloadTabRef = useRef(() => loadTabData(activeTab));
@@ -2434,27 +2433,29 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       {federatedMode ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="portal-eyebrow">{INVENTORY_FEDERATED_EYEBROW}</p>
-          <Link
-            href="/dashboard/inventory"
-            className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-4 text-sm font-medium text-iwana-primary hover:bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-2 dark:text-iwana-primary-300"
-          >
-            Ir a Inventario completo
-          </Link>
+          <Button asChild variant="secondary" size="lg">
+            <Link href="/dashboard/inventory">Ir a Inventario completo</Link>
+          </Button>
         </div>
       ) : null}
 
       {error && (
-        <PortalAlert variant="error" title="No fue posible cargar Inventario" description={error} />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar Inventario</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {movementNotice && (
-        <PortalAlert variant="success" title="Operación registrada" description={movementNotice} />
+        <Alert variant="success">
+          <AlertTitle>Operación registrada</AlertTitle>
+          <AlertDescription>{movementNotice}</AlertDescription>
+        </Alert>
       )}
       {assetDetail.error && (
-        <PortalAlert
-          variant="warning"
-          title="No fue posible abrir el activo"
-          description={assetDetail.error}
-        />
+        <Alert variant="warning">
+          <AlertTitle>No fue posible abrir el activo</AlertTitle>
+          <AlertDescription>{assetDetail.error}</AlertDescription>
+        </Alert>
       )}
 
       <PortalModuleSubnav
@@ -2477,11 +2478,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
           </Badge>
           <h2
             id="inventory-tab-restricted-title"
-            className="text-xl font-semibold text-gray-900 dark:text-white md:text-2xl"
+            className="text-xl font-semibold text-iwana-primary dark:text-white/90 md:text-2xl"
           >
             No tienes acceso a esta sección
           </h2>
-          <p className="max-w-2xl text-sm leading-6 text-gray-500 dark:text-gray-400">
+          <p className="max-w-2xl text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Tu tipo de usuario y sus perfiles asignados no incluyen el acceso necesario para usar
             esta sección.
           </p>
@@ -2498,26 +2499,25 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
           <InventoryDashboard summary={summary} isLoading={isLoading} />
 
           {isLoading ? (
-            <PortalSkeletonBlock className="min-h-56 rounded-2xl" />
+            <SkeletonBlock className="min-h-56" />
           ) : summary && summary.itemsCount === 0 ? (
-            <PortalPanel
-              eyebrow="Atención"
+            <Panel
               title="Atención ahora"
               description="Excepciones de reposición y seriales que requieren seguimiento."
             >
-              <PortalEmptyState
+              <EmptyState
+                variant="block"
                 title="Aún no hay inventario"
-                description="Crea el primer producto para empezar a operar compras y existencias."
+                message="Crea el primer producto para empezar a operar compras y existencias."
                 action={
                   <Button type="button" onClick={() => handleTabChange('catalog')}>
                     Ir al catálogo
                   </Button>
                 }
               />
-            </PortalPanel>
+            </Panel>
           ) : summary ? (
-            <PortalPanel
-              eyebrow="Atención"
+            <Panel
               title="Atención ahora"
               description="Excepciones de reposición y seriales que requieren seguimiento."
             >
@@ -2526,7 +2526,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3
                       id="overview-low-stock-heading"
-                      className="text-sm font-semibold text-gray-900 dark:text-white"
+                      className="text-sm font-semibold text-iwana-primary dark:text-white/90"
                     >
                       Productos bajo mínimo
                     </h3>
@@ -2540,22 +2540,32 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                     </Button>
                   </div>
                   {lowStockItems.length === 0 ? (
-                    <PortalEmptyState
+                    <EmptyState
+                      variant="block"
                       title="Sin alertas de reposición"
-                      description="El material disponible está por encima del mínimo definido."
+                      message="El material disponible está por encima del mínimo definido."
                     />
                   ) : (
                     <div className="space-y-2">
                       {lowStockItems.map((row) => (
-                        <PortalNavListRow
-                          key={row.itemId}
-                          title={row.itemName}
-                          meta={`${row.itemSku} · mínimo ${formatInventoryQuantity(row.minimumStock)}`}
-                          trailing={formatInventoryQuantity(row.available)}
-                        />
+                        <Card key={row.itemId} variant="soft" density="compact">
+                          <CardContent className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="font-medium text-iwana-primary dark:text-white/90">
+                                {row.itemName}
+                              </p>
+                              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                {`${row.itemSku} · mínimo ${formatInventoryQuantity(row.minimumStock)}`}
+                              </p>
+                            </div>
+                            <span className="shrink-0 text-sm font-medium tabular-nums text-iwana-secondary-700 dark:text-iwana-secondary-300">
+                              {formatInventoryQuantity(row.available)}
+                            </span>
+                          </CardContent>
+                        </Card>
                       ))}
                       {lowStockAlerts.length > lowStockItems.length ? (
-                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           Mostrando {lowStockItems.length} de {lowStockAlerts.length}.
                         </p>
                       ) : null}
@@ -2567,7 +2577,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3
                       id="overview-watch-assets-heading"
-                      className="text-sm font-semibold text-gray-900 dark:text-white"
+                      className="text-sm font-semibold text-iwana-primary dark:text-white/90"
                     >
                       Activos a vigilar
                     </h3>
@@ -2581,22 +2591,25 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                     </Button>
                   </div>
                   {monitoredAssetPreview.length === 0 ? (
-                    <PortalEmptyState
+                    <EmptyState
+                      variant="block"
                       title="Sin activos críticos"
-                      description="No hay activos en estados que demanden seguimiento inmediato."
+                      message="No hay activos en estados que demanden seguimiento inmediato."
                     />
                   ) : (
                     <div className="space-y-2">
                       {monitoredAssetPreview.map((asset) => (
-                        <PortalNavListRow
-                          key={asset.id}
-                          title={asset.serialNumber ?? asset.assetTag ?? 'Sin código'}
-                          meta={getSerializedAssetStatusLabel(asset.currentStatus)}
-                          onClick={() => void assetDetail.open(asset.id)}
-                        />
+                        <ListRow key={asset.id} onClick={() => void assetDetail.open(asset.id)}>
+                          <span className="font-medium text-iwana-primary dark:text-white/90">
+                            {asset.serialNumber ?? asset.assetTag ?? 'Sin código'}
+                          </span>
+                          <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {getSerializedAssetStatusLabel(asset.currentStatus)}
+                          </span>
+                        </ListRow>
                       ))}
                       {monitoredAssets.length > monitoredAssetPreview.length ? (
-                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           Mostrando {monitoredAssetPreview.length} de {monitoredAssets.length}.
                         </p>
                       ) : null}
@@ -2604,7 +2617,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   )}
                 </section>
               </div>
-            </PortalPanel>
+            </Panel>
           ) : null}
         </div>
       ) : null}
@@ -2618,15 +2631,14 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             className="space-y-6"
           >
             {catalogFeedback ? (
-              <PortalAlert
-                variant="success"
-                title="Catálogo actualizado"
-                description={catalogFeedback}
-              />
+              <Alert variant="success">
+                <AlertTitle>Catálogo actualizado</AlertTitle>
+                <AlertDescription>{catalogFeedback}</AlertDescription>
+              </Alert>
             ) : null}
 
-            <PortalPanel
-              eyebrow="Catálogo"
+            <Panel
+              titleRef={catalogTitleRef}
               title={
                 catalogSubView === 'products' ? 'Catálogo de productos' : 'Categorías del catálogo'
               }
@@ -2666,45 +2678,29 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   </div>
                 )
               }
-              contentClassName="space-y-4"
             >
               <Tabs
+                variant="underline"
                 value={catalogSubView}
                 onValueChange={(value) => setCatalogSubView(value as CatalogSubView)}
               >
-                <TabsList
-                  aria-label="Vista del catálogo"
-                  className={portalResourceTabListClassName}
-                >
-                  <TabsTrigger
-                    value="categories"
-                    className={portalResourceTabTriggerClassName(catalogSubView === 'categories')}
-                  >
-                    <Tags
-                      className={portalResourceTabIconClassName(catalogSubView === 'categories')}
-                      aria-hidden="true"
-                    />
+                <TabsList aria-label="Vista del catálogo">
+                  <TabsTrigger value="categories">
+                    <Tags className="size-4" aria-hidden="true" />
                     Categorías
                   </TabsTrigger>
-                  <TabsTrigger
-                    value="products"
-                    className={portalResourceTabTriggerClassName(catalogSubView === 'products')}
-                  >
-                    <Package
-                      className={portalResourceTabIconClassName(catalogSubView === 'products')}
-                      aria-hidden="true"
-                    />
+                  <TabsTrigger value="products">
+                    <Package className="size-4" aria-hidden="true" />
                     Productos
                   </TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="products" className="mt-4">
                   {catalogError ? (
-                    <PortalAlert
-                      variant="error"
-                      title="No fue posible cargar el catálogo"
-                      description={catalogError}
-                    />
+                    <Alert variant="error">
+                      <AlertTitle>No fue posible cargar el catálogo</AlertTitle>
+                      <AlertDescription>{catalogError}</AlertDescription>
+                    </Alert>
                   ) : null}
 
                   <InventoryCatalogProductsPanel
@@ -2739,11 +2735,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
 
                 <TabsContent value="categories" className="mt-4">
                   {categoriesError ? (
-                    <PortalAlert
-                      variant="error"
-                      title="No fue posible cargar las categorías"
-                      description={categoriesError}
-                    />
+                    <Alert variant="error">
+                      <AlertTitle>No fue posible cargar las categorías</AlertTitle>
+                      <AlertDescription>{categoriesError}</AlertDescription>
+                    </Alert>
                   ) : null}
 
                   <InventoryCatalogCategoriesPanel
@@ -2768,7 +2763,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   />
                 </TabsContent>
               </Tabs>
-            </PortalPanel>
+            </Panel>
           </TabsContent>
 
           <TabsContent
@@ -2778,11 +2773,10 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             className="space-y-6"
           >
             {catalogOptionsError ? (
-              <PortalAlert
-                variant="error"
-                title="No fue posible cargar el catálogo de compras"
-                description={catalogOptionsError}
-              />
+              <Alert variant="error">
+                <AlertTitle>No fue posible cargar el catálogo de compras</AlertTitle>
+                <AlertDescription>{catalogOptionsError}</AlertDescription>
+              </Alert>
             ) : null}
             <PurchaseWorkspace
               items={items}
@@ -2859,8 +2853,8 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             aria-labelledby={undefined}
             className="space-y-6"
           >
-            <PortalPanel
-              eyebrow="Abastecimiento"
+            <Panel
+              titleRef={suppliersTitleRef}
               title="Proveedores"
               description="Administra la ficha comercial de los proveedores vinculados a compras."
               actions={
@@ -2877,7 +2871,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   </Button>
                 </div>
               }
-              contentClassName="space-y-4"
             >
               <SuppliersPanel
                 listRevision={suppliersListRevision}
@@ -2889,7 +2882,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   </Button>
                 }
               />
-            </PortalPanel>
+            </Panel>
           </TabsContent>
 
           <TabsContent
@@ -2898,13 +2891,13 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             aria-labelledby={undefined}
             className="space-y-6"
           >
-            <PortalPanel
-              eyebrow="Operación"
+            <Panel
+              titleRef={stockTitleRef}
               title="Existencias"
               description="Consulta saldos por producto o bodega y audita el kardex de movimientos."
-              contentClassName="space-y-4"
             >
               <StockWorkspace
+                returnFocusFallbackRef={stockTitleRef}
                 items={items}
                 balances={balances}
                 locations={locations}
@@ -2941,7 +2934,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   handleTabChange('purchasing');
                 }}
               />
-            </PortalPanel>
+            </Panel>
           </TabsContent>
 
           <TabsContent
@@ -2950,8 +2943,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             aria-labelledby={undefined}
             className="space-y-6"
           >
-            <PortalPanel
-              eyebrow="Red logística"
+            <Panel
               title="Bodegas"
               description="Administra bodegas, capacidad y responsables. Las existencias viven en la pestaña Existencias."
               actions={
@@ -2959,7 +2951,6 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   Ir a existencias
                 </Button>
               }
-              contentClassName="space-y-4"
             >
               <StockLocationsPanel
                 locations={locations}
@@ -2979,7 +2970,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                   setLocationDialogOpen(true);
                 }}
               />
-            </PortalPanel>
+            </Panel>
           </TabsContent>
 
           <TabsContent
@@ -3127,6 +3118,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
 
       <InventoryCreateProductDialog
         open={createProductOpen}
+        returnFocusFallbackRef={catalogTitleRef}
         categories={categories}
         isSubmitting={isSubmittingCatalogItem}
         error={catalogSubmitError}
@@ -3140,18 +3132,16 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
           createCategoryInlineOpen ? (
             <div className="space-y-4">
               {createCategoryInlineError ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Revisa la categoría"
-                  description={createCategoryInlineError}
-                />
+                <Alert variant="warning">
+                  <AlertTitle>Revisa la categoría</AlertTitle>
+                  <AlertDescription>{createCategoryInlineError}</AlertDescription>
+                </Alert>
               ) : null}
               {createCategoryInlineApiError ? (
-                <PortalAlert
-                  variant="error"
-                  title="No fue posible crear la categoría"
-                  description={createCategoryInlineApiError}
-                />
+                <Alert variant="error">
+                  <AlertTitle>No fue posible crear la categoría</AlertTitle>
+                  <AlertDescription>{createCategoryInlineApiError}</AlertDescription>
+                </Alert>
               ) : null}
 
               <Input
@@ -3179,16 +3169,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
                 }}
                 helperText="Se usa para generar el código del producto automáticamente."
               />
-              <label className="space-y-1 text-sm">
-                <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">
-                  Descripción corta
-                </span>
-                <textarea
-                  value={createCategoryInlineDescription}
-                  onChange={(event) => setCreateCategoryInlineDescription(event.target.value)}
-                  className={portalTextareaClassName}
-                />
-              </label>
+              <Textarea
+                label="Descripción corta"
+                value={createCategoryInlineDescription}
+                onChange={(event) => setCreateCategoryInlineDescription(event.target.value)}
+              />
 
               <div className="flex justify-end gap-2">
                 <Button
@@ -3222,6 +3207,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       {catalogEditItem ? (
         <InventoryCatalogDrawer
           open={catalogDrawerOpen}
+          returnFocusFallbackRef={catalogTitleRef}
           item={catalogEditItem}
           categories={categories}
           commercialProductOptions={commercialProductOptions}
@@ -3262,6 +3248,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
 
       <SupplierFormDrawer
         open={supplierDrawerOpen}
+        returnFocusFallbackRef={suppliersTitleRef}
         supplier={supplierEditItem}
         isSubmitting={isSubmittingSupplier}
         error={supplierSubmitError}
@@ -3277,7 +3264,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         onSetStatus={handleSetSupplierStatus}
       />
 
-      <Dialog
+      <ConfirmDialog
         open={deleteConfirmItem !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
@@ -3285,51 +3272,28 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
             setDeleteConfirmError(null);
           }
         }}
+        title={
+          deleteConfirmItem
+            ? `¿Eliminar el producto "${deleteConfirmItem.name}"?`
+            : 'Eliminar producto'
+        }
+        description={
+          deleteConfirmItem
+            ? `Se eliminará el producto ${deleteConfirmItem.sku} y dejará de estar disponible en compras, material y activos. Esta acción no se puede deshacer.`
+            : ''
+        }
+        confirmLabel="Eliminar"
+        tone="destructive"
+        loading={deletingCatalogItemId !== null}
+        onConfirm={() => void confirmDeleteCatalogItem()}
       >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <p className="portal-eyebrow">Catálogo</p>
-            <DialogTitle className="mt-1">Eliminar producto</DialogTitle>
-            <DialogDescription>
-              {deleteConfirmItem
-                ? `¿Eliminar el producto "${deleteConfirmItem.name}"? Esta acción no se puede deshacer.`
-                : null}
-            </DialogDescription>
-          </DialogHeader>
-          {deleteConfirmItem ? (
-            <PortalAlert
-              variant="warning"
-              title="Confirmación requerida"
-              description={`Se eliminará el producto ${deleteConfirmItem.sku} y dejará de estar disponible en compras, material y activos.`}
-            />
-          ) : null}
-          {deleteConfirmError ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible eliminar el producto"
-              description={deleteConfirmError}
-            />
-          ) : null}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={deletingCatalogItemId !== null}
-              onClick={() => setDeleteConfirmItem(null)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              loading={deletingCatalogItemId !== null}
-              onClick={() => void confirmDeleteCatalogItem()}
-            >
-              Eliminar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        {deleteConfirmError ? (
+          <Alert variant="error">
+            <AlertTitle>No fue posible eliminar el producto</AlertTitle>
+            <AlertDescription>{deleteConfirmError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

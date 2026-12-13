@@ -1,7 +1,23 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Input, Select } from '@iwana/ui';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Select,
+  Textarea,
+} from '@iwana/ui';
 import { InventoryCategoryStatus } from '@iwana/shared';
 import type {
   CreateInventoryCategoryDto,
@@ -9,11 +25,9 @@ import type {
   UpdateInventoryCategoryDto,
 } from '@/lib/api-client';
 import { inventoryApi } from '@/lib/api-client';
-import { PortalAlert, portalTextareaClassName } from '@/components/shared/portal-ui';
+import { PortalDiscardChangesDialog } from '@/components/shared/PortalDiscardChangesDialog';
 import { useDiscardChangesGuard } from '@/components/shared/use-discard-changes-guard';
-import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
 import { getInventoryCategoryStatusLabel } from './inventory-category-labels';
-import { InventorySideDrawerShell } from './InventorySideDrawerShell';
 import {
   buildTakenCodePrefixSet,
   isValidCategoryCodePrefix,
@@ -86,7 +100,6 @@ export function InventoryCategoryDrawer({
   onCreate,
   onUpdate,
 }: InventoryCategoryDrawerProps) {
-  const drawerRef = useRef<HTMLElement>(null);
   const [form, setForm] = useState<CategoryFormState>(defaultFormState());
   const [baselineForm, setBaselineForm] = useState<CategoryFormState | null>(null);
   const [codePrefixTouched, setCodePrefixTouched] = useState(false);
@@ -182,8 +195,6 @@ export function InventoryCategoryDrawer({
     isDirty,
     onClose,
   });
-
-  usePortalSideDrawerA11y(open && !discardOpen, drawerRef, requestClose);
 
   function shouldAutoSuggestPrefix(formState: CategoryFormState): boolean {
     return !codePrefixTouched || !formState.codePrefix.trim();
@@ -298,144 +309,132 @@ export function InventoryCategoryDrawer({
   const title = isEditing ? 'Editar categoría' : 'Nueva categoría';
 
   return (
-    <InventorySideDrawerShell
-      open={open}
-      drawerRef={drawerRef}
-      labelledBy="inventory-category-drawer-title"
-      describedBy="inventory-category-drawer-description"
-      maxWidthClass="max-w-2xl"
-      onRequestClose={requestClose}
-      closeDisabled={isSubmitting}
-      discardOpen={discardOpen}
-      onConfirmDiscard={confirmDiscard}
-      onCancelDiscard={cancelDiscard}
-      header={
-        <>
-          <p className="portal-eyebrow">Catálogo</p>
-          <h2
-            id="inventory-category-drawer-title"
-            className="mt-1 text-xl font-semibold text-gray-900 dark:text-white"
-          >
-            {title}
-          </h2>
-          <p
-            id="inventory-category-drawer-description"
-            className="mt-2 text-sm text-gray-500 dark:text-gray-400"
-          >
-            Define cómo se clasifican los productos y cómo se emite el prefijo de nuevos códigos.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Badge variant={form.status === InventoryCategoryStatus.ACTIVE ? 'primary' : 'neutral'}>
-              {getInventoryCategoryStatusLabel(form.status)}
-            </Badge>
-            {isEditing ? (
-              <Badge variant="neutral">{category?.productCount ?? 0} productos</Badge>
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+      >
+        <DialogContent size="md" busy={isSubmitting}>
+          <DialogHeader>
+            <p className="portal-eyebrow">Catálogo</p>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>
+              Define cómo se clasifican los productos y cómo se emite el prefijo de nuevos códigos.
+            </DialogDescription>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Badge
+                variant={form.status === InventoryCategoryStatus.ACTIVE ? 'primary' : 'neutral'}
+              >
+                {getInventoryCategoryStatusLabel(form.status)}
+              </Badge>
+              {isEditing ? (
+                <Badge variant="neutral">{category?.productCount ?? 0} productos</Badge>
+              ) : null}
+            </div>
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            {error ? (
+              <Alert variant="error">
+                <AlertTitle>No fue posible guardar</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             ) : null}
-          </div>
-        </>
-      }
-      body={
-        <div className="space-y-4">
-          {error ? (
-            <PortalAlert variant="error" title="No fue posible guardar" description={error} />
-          ) : null}
-          {validationError ? (
-            <PortalAlert
-              variant="warning"
-              title="Revisa el formulario"
-              description={validationError}
-            />
-          ) : null}
-          {isEditing && hasProducts ? (
-            <PortalAlert
-              variant="info"
-              title="Categoría en uso"
-              description="Esta categoría tiene productos asociados. Solo puedes editarla o inactivarla."
-            />
-          ) : null}
+            {validationError ? (
+              <Alert variant="warning">
+                <AlertTitle>Revisa el formulario</AlertTitle>
+                <AlertDescription>{validationError}</AlertDescription>
+              </Alert>
+            ) : null}
+            {isEditing && hasProducts ? (
+              <Alert variant="info">
+                <AlertTitle>Categoría en uso</AlertTitle>
+                <AlertDescription>
+                  Esta categoría tiene productos asociados. Solo puedes editarla o inactivarla.
+                </AlertDescription>
+              </Alert>
+            ) : null}
 
-          <Input
-            label="Nombre"
-            value={form.name}
-            onChange={(event) => updateName(event.target.value)}
-          />
-          {!isEditing ? (
-            <div className="space-y-1">
+            <Input
+              label="Nombre"
+              value={form.name}
+              onChange={(event) => updateName(event.target.value)}
+            />
+            {!isEditing ? (
               <Input
                 label="Prefijo de código"
                 value={form.codePrefix}
                 onChange={(event) => updateCodePrefix(event.target.value)}
+                helperText="Se genera automáticamente desde el nombre y se usa para crear los códigos de los productos (ej. CFO-SER-ONT-ZTE-F601). Puedes ajustarlo antes de guardar; no se puede cambiar después."
               />
-              <p className="text-xs text-iwana-secondary-700 dark:text-gray-400">
-                Se genera automáticamente desde el nombre y se usa para crear los códigos de los
-                productos (ej. CFO-SER-ONT-ZTE-F601). Puedes ajustarlo antes de guardar; no se puede
-                cambiar después.
-              </p>
-            </div>
-          ) : (
-            <>
-              <Input
-                label="Código"
-                value={form.code}
-                onChange={(event) => updateForm('code', event.target.value)}
-                disabled={hasProducts}
-              />
-              <div className="space-y-1">
-                <Input label="Prefijo de código" value={form.codePrefix} disabled />
-                <p className="text-xs text-iwana-secondary-700 dark:text-gray-400">
-                  Prefijo usado en los códigos de producto de esta categoría. No se puede modificar
-                  después de crear la categoría.
-                </p>
-              </div>
-            </>
-          )}
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-iwana-secondary-700 dark:text-gray-200">
-              Descripción corta
-            </span>
-            <textarea
+            ) : (
+              <>
+                <Input
+                  label="Código"
+                  value={form.code}
+                  onChange={(event) => updateForm('code', event.target.value)}
+                  disabled={hasProducts}
+                />
+                <Input
+                  label="Prefijo de código"
+                  value={form.codePrefix}
+                  disabled
+                  helperText="Prefijo usado en los códigos de producto de esta categoría. No se puede modificar después de crear la categoría."
+                />
+              </>
+            )}
+            <Textarea
+              label="Descripción corta"
               rows={3}
               value={form.description}
               onChange={(event) => updateForm('description', event.target.value)}
-              className={portalTextareaClassName}
             />
-          </label>
-          <Select
-            label="Estado"
-            value={form.status}
-            options={Object.values(InventoryCategoryStatus).map((value) => ({
-              value,
-              label: getInventoryCategoryStatusLabel(value),
-            }))}
-            onChange={(event) =>
-              updateForm('status', event.target.value as InventoryCategoryStatus)
-            }
-          />
-          <Input
-            label="Orden"
-            type="number"
-            min={0}
-            value={form.sortOrder}
-            onChange={(event) => updateSortOrder(event.target.value)}
-          />
-          {!isEditing ? (
-            <p className="text-xs text-iwana-secondary-700 dark:text-gray-400">
-              Se asigna automáticamente al final del listado. Puedes cambiarlo si necesitas otra
-              posición.
-            </p>
-          ) : null}
-        </div>
-      }
-      footer={
-        <>
-          <Button type="button" variant="secondary" onClick={requestClose} disabled={isSubmitting}>
-            Cancelar
-          </Button>
-          <Button type="button" loading={isSubmitting} onClick={() => void handleSubmit()}>
-            {isEditing ? 'Guardar cambios' : 'Crear categoría'}
-          </Button>
-        </>
-      }
-    />
+            <Select
+              label="Estado"
+              value={form.status}
+              options={Object.values(InventoryCategoryStatus).map((value) => ({
+                value,
+                label: getInventoryCategoryStatusLabel(value),
+              }))}
+              onChange={(event) =>
+                updateForm('status', event.target.value as InventoryCategoryStatus)
+              }
+            />
+            <Input
+              label="Orden"
+              type="number"
+              min={0}
+              value={form.sortOrder}
+              onChange={(event) => updateSortOrder(event.target.value)}
+              {...(!isEditing
+                ? {
+                    helperText:
+                      'Se asigna automáticamente al final del listado. Puedes cambiarlo si necesitas otra posición.',
+                  }
+                : {})}
+            />
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={requestClose}
+              disabled={isSubmitting}
+            >
+              Cancelar
+            </Button>
+            <Button type="button" loading={isSubmitting} onClick={() => void handleSubmit()}>
+              {isEditing ? 'Guardar cambios' : 'Crear categoría'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <PortalDiscardChangesDialog
+        open={discardOpen}
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+    </>
   );
 }

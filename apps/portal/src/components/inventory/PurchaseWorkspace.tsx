@@ -6,7 +6,16 @@ import {
   type ListMeta,
   type PurchaseRequestLineAwardInput as ContractAwardInput,
 } from '@iwana/shared';
-import { Badge } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Card,
+  Panel,
+  SkeletonBlock,
+  TablePageSizeSelect,
+  TablePager,
+} from '@iwana/ui';
 import type {
   AddSupplierQuoteDto,
   CancelPurchaseOrderDto,
@@ -36,17 +45,7 @@ import { ApiError, purchasingApi } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalAlert,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableShellClassName,
-  portalDataBusyRegionClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import type { PurchaseComposerInitialValues } from './PurchaseRequestComposer';
 import { PurchaseCreateModeHeader } from './PurchaseCreateModeHeader';
 import { PurchaseCreateModeShell } from './PurchaseCreateModeShell';
@@ -246,6 +245,8 @@ function PurchaseWorkspaceInner({
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
+  // Destino del foco al cerrar el panel de trabajo si la fila de la solicitud ya se volvió a pintar.
+  const requestsTitleRef = useRef<HTMLHeadingElement | null>(null);
 
   const {
     page,
@@ -649,19 +650,16 @@ function PurchaseWorkspaceInner({
     <div className="space-y-6">
       {confirmation}
       {listError ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar solicitudes"
-          description={listError}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar solicitudes</AlertTitle>
+          <AlertDescription>{listError}</AlertDescription>
+        </Alert>
       ) : null}
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
 
       {workspaceMode === 'inbox' ? (
@@ -675,8 +673,8 @@ function PurchaseWorkspaceInner({
       ) : null}
 
       {workspaceMode === 'inbox' ? (
-        <PortalPanel
-          eyebrow="Operación"
+        <Panel
+          titleRef={requestsTitleRef}
           title="Listado de solicitudes"
           description="Tabla densa con filtros rápidos y acceso al panel lateral de trabajo."
         >
@@ -694,24 +692,29 @@ function PurchaseWorkspaceInner({
               {...(onCounterPurchase ? { onOpenCounterPurchase: openCounterPurchaseMode } : {})}
             />
             {requests.length === 0 ? (
-              <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
-            ) : null}
-            <div ref={tableShellRef} className={portalDataTableShellClassName}>
-              <div
-                className={isRefreshing ? `p-4 ${portalDataBusyRegionClassName}` : 'p-4'}
-                aria-busy={isRefreshing || undefined}
+              <p
+                role="status"
+                className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
               >
-                <PurchaseRequestsTable
-                  requests={requests}
-                  hasActiveFilters={activeFilters}
-                  selectedRequestId={selectedRequestId}
-                  isLoading={isLoading}
-                  onSelectRequest={(requestId) => void openWorkbench(requestId)}
-                  onCreateRequest={openCreateMode}
-                />
-              </div>
+                {resultsLabel}
+              </p>
+            ) : null}
+            <Card
+              ref={tableShellRef}
+              padding="none"
+              busy={isRefreshing}
+              className="overflow-hidden"
+            >
+              <PurchaseRequestsTable
+                requests={requests}
+                hasActiveFilters={activeFilters}
+                selectedRequestId={selectedRequestId}
+                isLoading={isLoading}
+                onSelectRequest={(requestId) => void openWorkbench(requestId)}
+                onCreateRequest={openCreateMode}
+              />
               {showPager && randomAccess ? (
-                <PortalTablePager
+                <TablePager
                   page={effectivePage}
                   pageCount={Math.max(1, pageCount)}
                   onPageChange={setPage}
@@ -722,7 +725,7 @@ function PurchaseWorkspaceInner({
                   loading={isRefreshing}
                   pageSizeControl={
                     showPageSize ? (
-                      <PortalPageSizeSelect
+                      <TablePageSizeSelect
                         value={pageSize}
                         onChange={setPageSize}
                         disabled={isRefreshing}
@@ -732,7 +735,7 @@ function PurchaseWorkspaceInner({
                 />
               ) : null}
               {showPager && !randomAccess ? (
-                <PortalTablePagination
+                <OperationsLoadMore
                   hasMore={meta.hasMore}
                   onLoadMore={() => setPage(page + 1)}
                   loading={isRefreshing}
@@ -741,9 +744,9 @@ function PurchaseWorkspaceInner({
                   total={meta.total}
                 />
               ) : null}
-            </div>
+            </Card>
           </div>
-        </PortalPanel>
+        </Panel>
       ) : workspaceMode === 'create' ? (
         <PurchaseCreateModeShell
           header={
@@ -792,6 +795,7 @@ function PurchaseWorkspaceInner({
 
       <PurchaseRequestWorkbenchDrawer
         open={workspaceMode === 'inbox' && Boolean(selectedRequestId) && !orderDrawerOpen}
+        returnFocusFallbackRef={requestsTitleRef}
         detail={detail}
         items={items}
         catalogOptions={catalogOptions}
@@ -956,7 +960,7 @@ function PurchaseWorkspaceInner({
 
 export function PurchaseWorkspace(props: PurchaseWorkspaceProps) {
   return (
-    <Suspense fallback={<PortalSkeletonBlock className="h-96" />}>
+    <Suspense fallback={<SkeletonBlock className="h-96" />}>
       <PurchaseWorkspaceInner {...props} />
     </Suspense>
   );

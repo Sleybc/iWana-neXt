@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
+import { useMarkTouched } from '@iwana/ui';
 import { purchasingApi, mapPickerSearchResponse, type PickerSearchItemDto } from '@/lib/api-client';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import { getPartyStatusLabel } from './inventory-labels';
@@ -46,14 +47,17 @@ export function SupplierPicker({
     return mapPickerSearchResponse({ data: items, total: response.total });
   }, []);
 
+  // Elegir una opción no despacha `input`/`change`: se marca la capa a mano (§3.16 req. 5).
+  const markTouched = useMarkTouched();
   const handleChange = useCallback(
     (item: SearchablePickerItem | null) => {
+      markTouched();
       onChange(item?.id ?? null, item?.label ?? null);
       if (item) {
         onPreview?.(item.id);
       }
     },
-    [onChange, onPreview],
+    [markTouched, onChange, onPreview],
   );
 
   return (

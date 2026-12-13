@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useHasOpenLayer } from '@iwana/ui';
 import {
   InventoryItemCategory,
   InventoryItemKind,
@@ -117,36 +118,7 @@ describe('StockItemDetailDrawer · costos F4 / G6 P2', () => {
     });
   });
 
-  it('difunde el estado modal al abrir para que el chrome quede inerte bajo el velo', async () => {
-    const estados: boolean[] = [];
-    const escucha = (event: Event) => {
-      estados.push((event as CustomEvent<{ open: boolean }>).detail.open);
-    };
-    window.addEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, escucha);
-
-    const { rerender } = render(
-      <StockItemDetailDrawer
-        open={false}
-        item={item}
-        balances={[]}
-        locations={[]}
-        onClose={jest.fn()}
-      />,
-    );
-
-    // Cerrado no difunde: el chrome sigue operable.
-    expect(estados).toEqual([]);
-
-    rerender(
-      <StockItemDetailDrawer open item={item} balances={[]} locations={[]} onClose={jest.fn()} />,
-    );
-
-    await waitFor(() => expect(estados).toEqual([true]));
-
-    window.removeEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, escucha);
-  });
-
-  it('libera el estado modal al desmontar con el drawer abierto', async () => {
+  it('no emite el evento modal del portal: la inercia del shell la cubre el primitive (ola 5)', async () => {
     const estados: boolean[] = [];
     const escucha = (event: Event) => {
       estados.push((event as CustomEvent<{ open: boolean }>).detail.open);
@@ -157,14 +129,41 @@ describe('StockItemDetailDrawer · costos F4 / G6 P2', () => {
       <StockItemDetailDrawer open item={item} balances={[]} locations={[]} onClose={jest.fn()} />,
     );
 
-    await waitFor(() => expect(estados).toEqual([true]));
-
+    await screen.findByRole('dialog');
     unmount();
 
-    // Navegar fuera con el drawer abierto no puede dejar el chrome inerte.
-    await waitFor(() => expect(estados).toEqual([true, false]));
+    expect(estados).toEqual([]);
 
     window.removeEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, escucha);
+  });
+
+  it('abrir registra la capa modal y desmontar con el panel abierto la libera: el shell no queda inerte (§3.16, req. 4)', async () => {
+    function LayerProbe() {
+      return (
+        <output aria-label="Capas abiertas">{useHasOpenLayer() ? 'abierta' : 'ninguna'}</output>
+      );
+    }
+    const drawer = (
+      <StockItemDetailDrawer open item={item} balances={[]} locations={[]} onClose={jest.fn()} />
+    );
+
+    const { rerender } = render(
+      <>
+        <LayerProbe />
+        {drawer}
+      </>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Capas abiertas')).toHaveTextContent('abierta'),
+    );
+
+    // Navegar fuera con el panel abierto desmonta la capa sin pasar por el cierre.
+    rerender(<LayerProbe />);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Capas abiertas')).toHaveTextContent('ninguna'),
+    );
   });
 
   it('velo y panel comparten la capa z-modal, por encima del chrome (ADR-075)', async () => {

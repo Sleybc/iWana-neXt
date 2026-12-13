@@ -3,24 +3,24 @@
 import type { ReactNode } from 'react';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Truck } from 'lucide-react';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  EmptyState,
+  ListToolbar,
+  TablePageSizeSelect,
+  TablePager,
+  TableResultsStrip,
+} from '@iwana/ui';
 import type { ListMeta } from '@iwana/shared';
 import { ApiError, purchasingApi, type SupplierProfileRecord } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalResultsStrip,
-  PortalSearchField,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableShellClassName,
-  portalDataBusyRegionClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import { SuppliersTable } from './SuppliersTable';
 import { InventoryCatalogProductsSkeleton } from './InventoryCatalogProductsSkeleton';
 
@@ -65,26 +65,6 @@ function SuppliersPanelInner({
     });
 
   const search = filters.search ?? '';
-  const [searchInput, setSearchInput] = useState(search);
-
-  useEffect(() => {
-    setSearchInput(search);
-  }, [search]);
-
-  useEffect(() => {
-    const trimmed = searchInput.trim();
-    const current = search.trim();
-    if (trimmed === current) {
-      return;
-    }
-    const handle = window.setTimeout(
-      () => {
-        setFilters({ search: trimmed || null });
-      },
-      trimmed ? 300 : 0,
-    );
-    return () => window.clearTimeout(handle);
-  }, [search, searchInput, setFilters]);
 
   const [suppliers, setSuppliers] = useState<SupplierProfileRecord[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_LIST_META);
@@ -197,106 +177,87 @@ function SuppliersPanelInner({
 
   if (isLoading && suppliers.length === 0 && !hasLoadedOnceRef.current) {
     return listError ? (
-      <PortalAlert
-        variant="error"
-        title="No fue posible cargar los proveedores"
-        description={listError}
-      />
+      <Alert variant="error">
+        <AlertTitle>No fue posible cargar los proveedores</AlertTitle>
+        <AlertDescription>{listError}</AlertDescription>
+      </Alert>
     ) : (
       <InventoryCatalogProductsSkeleton />
     );
   }
 
+  const clearSearch = () => setFilters({ search: null });
+
   return (
     <div className="space-y-4">
       {listError ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar los proveedores"
-          description={listError}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar los proveedores</AlertTitle>
+          <AlertDescription>{listError}</AlertDescription>
+        </Alert>
       ) : null}
 
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <ListToolbar
+        search={{
+          label: 'Buscar proveedor',
+          placeholder: 'Nombre o código',
+          value: search,
+          onSearchChange: (value) => setFilters({ search: value.trim() || null }),
+        }}
+      />
+
+      {hasSearch ? (
+        <TableResultsStrip
+          activeFilters={[
+            { key: 'search', label: `Búsqueda: ${search.trim()}`, onRemove: clearSearch },
+          ]}
+          onClearFilters={clearSearch}
         />
       ) : null}
 
-      <div className="space-y-3 border-b border-gray-100 pb-4 dark:border-dark-border">
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1.5fr)_auto] xl:items-end">
-          <PortalSearchField
-            id="suppliers-search"
-            label="Buscar proveedor"
-            placeholder="Nombre o código"
-            value={searchInput}
-            onChange={setSearchInput}
-          />
-          {hasSearch || searchInput.trim() ? (
-            <Button
-              type="button"
-              variant="secondary"
-              className="h-12 px-4"
-              onClick={() => {
-                setSearchInput('');
-                setFilters({ search: null });
-              }}
-            >
-              Limpiar búsqueda
-            </Button>
-          ) : null}
-        </div>
-      </div>
-
       {suppliers.length === 0 ? (
-        <PortalResultsStrip badge={<Badge variant="neutral">{resultsLabel}</Badge>} />
+        <p role="status" className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          {resultsLabel}
+        </p>
       ) : null}
 
       {!isLoading && suppliers.length === 0 && !hasSearch ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin proveedores registrados"
-          description="Registra proveedores para vincularlos a compras y cotizaciones."
-          icon={Truck}
+          message="Registra proveedores para vincularlos a compras y cotizaciones."
+          icon={<Truck />}
           action={emptyAction}
         />
       ) : !isLoading && suppliers.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin resultados con esta búsqueda"
-          description="Cambia la búsqueda para encontrar otro proveedor."
+          message="Cambia la búsqueda para encontrar otro proveedor."
           action={
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setSearchInput('');
-                setFilters({ search: null });
-              }}
-            >
+            <Button type="button" variant="secondary" onClick={clearSearch}>
               Limpiar búsqueda
             </Button>
           }
         />
       ) : (
-        <div ref={tableShellRef} className={portalDataTableShellClassName}>
-          <div
-            className={
-              isRefreshing ? `overflow-x-auto ${portalDataBusyRegionClassName}` : 'overflow-x-auto'
-            }
-            aria-busy={isRefreshing || undefined}
-          >
-            <SuppliersTable
-              suppliers={suppliers}
-              isLoading={isLoading}
-              isRefreshing={isRefreshing}
-              suppressEmptyState
-              onRowClick={onRowClick}
-            />
-          </div>
+        <Card ref={tableShellRef} padding="none" busy={isRefreshing} className="overflow-hidden">
+          <SuppliersTable
+            suppliers={suppliers}
+            isLoading={isLoading}
+            isRefreshing={isRefreshing}
+            suppressEmptyState
+            onRowClick={onRowClick}
+          />
           {showPager && randomAccess ? (
-            <PortalTablePager
+            <TablePager
               page={effectivePage}
               pageCount={Math.max(1, pageCount)}
               onPageChange={setPage}
@@ -307,7 +268,7 @@ function SuppliersPanelInner({
               loading={isRefreshing}
               pageSizeControl={
                 showPageSize ? (
-                  <PortalPageSizeSelect
+                  <TablePageSizeSelect
                     value={pageSize}
                     onChange={setPageSize}
                     disabled={isRefreshing}
@@ -317,7 +278,7 @@ function SuppliersPanelInner({
             />
           ) : null}
           {showPager && !randomAccess ? (
-            <PortalTablePagination
+            <OperationsLoadMore
               hasMore={meta.hasMore}
               onLoadMore={() => setPage(page + 1)}
               loading={isRefreshing}
@@ -326,7 +287,7 @@ function SuppliersPanelInner({
               total={meta.total}
             />
           ) : null}
-        </div>
+        </Card>
       )}
     </div>
   );

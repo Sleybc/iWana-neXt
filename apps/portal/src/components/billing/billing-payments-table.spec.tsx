@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import { suggestFifoAllocations } from '@iwana/shared';
 import type { BillingPaymentResponse } from '@iwana/shared';
+import { inTable } from '@/test-utils/table-scope';
 import { BillingPaymentTable } from './BillingPaymentsClient';
 import { pendingDocuments } from './BillingPaymentDialog';
 import {
@@ -84,7 +85,7 @@ describe('Pagos y FIFO (CA-UX-FAC-09, 10, 13)', () => {
         showSubscriber
       />,
     );
-    expect(screen.getByText(PROTECTED_LABEL)).toBeInTheDocument();
+    expect(inTable().getByText(PROTECTED_LABEL)).toBeInTheDocument();
     expect(screen.getByText('Datos protegidos')).toBeInTheDocument();
     expect(screen.queryByText('Nombre Real')).not.toBeInTheDocument();
     expect(screen.getByText(PROTECTED_NOTICE)).toBeInTheDocument();

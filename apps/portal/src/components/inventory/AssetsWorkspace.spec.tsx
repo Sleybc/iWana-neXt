@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { inventoryApi, type SerializedAssetRecord } from '@/lib/api-client';
 import { AssetsWorkspace } from './AssetsWorkspace';
@@ -94,13 +94,15 @@ describe('AssetsWorkspace ADR-065 lista', () => {
       expect(screen.getByTestId('asset-row-asset-001')).toBeInTheDocument();
     });
     expect(listAssetsMock).toHaveBeenCalledWith({ page: 1, limit: 20 });
-    expect(screen.getByText('ONT WiFi')).toBeInTheDocument();
+    // `DataList` duplica el texto en jsdom: se consulta la tabla.
+    const table = screen.getByRole('table', { name: 'Activos con serial' });
+    expect(within(table).getByText('ONT WiFi')).toBeInTheDocument();
     const listTab = screen.getByRole('tab', { name: 'Lista de activos', selected: true });
-    expect(listTab).toHaveClass('border-iwana-secondary');
-    expect(listTab).not.toHaveClass('bg-iwana-primary');
+    // El estado activo lo pinta la receta subrayada del DS (`data-state`), no clases locales.
+    expect(listTab).toHaveAttribute('data-state', 'active');
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Ver detalle' }));
+    await userEvent.click(within(table).getByRole('button', { name: 'Ver detalle' }));
     expect(onOpenAssetDetail).toHaveBeenCalledWith('asset-001');
   });
 
@@ -139,7 +141,7 @@ describe('AssetsWorkspace ADR-065 lista', () => {
     });
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     rerender(<AssetsWorkspace items={[]} locations={[]} onOpenAssetDetail={jest.fn()} />);
 
     await waitFor(() => {

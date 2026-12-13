@@ -26,15 +26,17 @@ export function StockIssueCreateModeHeader({
       <div className="min-w-0">
         <p className="portal-eyebrow">{eyebrow}</p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{title}</h1>
+          <h1 className="text-lg font-semibold text-iwana-primary dark:text-white/90">{title}</h1>
           {referenceLabel ? (
-            <span className="font-mono text-xs text-gray-500 dark:text-gray-400">
+            <span className="font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {referenceLabel}
             </span>
           ) : null}
           {statusLabel ? <Badge variant="info">{statusLabel}</Badge> : null}
         </div>
-        <p className="mt-1 text-sm leading-6 text-gray-500 dark:text-gray-400">{description}</p>
+        <p className="mt-1 text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {description}
+        </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="neutral">

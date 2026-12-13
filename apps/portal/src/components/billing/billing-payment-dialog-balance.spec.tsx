@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BillingAccountStatement, BillingDocumentResponse } from '@iwana/shared';
 import { billingApi } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { BillingPaymentDialog } from './BillingPaymentDialog';
 import { formatBillingMoneyExact } from './billing-copy';
 
@@ -127,5 +128,48 @@ describe('BillingPaymentDialog — saldo exacto', () => {
     expect(
       screen.getByText(`Quedan ${money('0.39')} sin pagar: una factura quedará con pago parcial.`),
     ).toBeInTheDocument();
+  });
+
+  it('«Pagar el saldo completo» cambia el monto sin pasar por el campo: marca la capa y el velo no cierra', async () => {
+    const onClose = jest.fn();
+    render(
+      <BillingPaymentDialog
+        statement={STATEMENT}
+        subscriberId={SUBSCRIBER_ID}
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Pagar el saldo completo' }));
+    pressVeil();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('con el monto tocado, el velo no cierra el diálogo; sin cambios, sí', async () => {
+    const onClose = jest.fn();
+    const { unmount } = render(
+      <BillingPaymentDialog
+        statement={STATEMENT}
+        subscriberId={SUBSCRIBER_ID}
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />,
+    );
+    await userEvent.type(await screen.findByLabelText('Monto del pago (COP)'), '10');
+    pressVeil();
+    expect(onClose).not.toHaveBeenCalled();
+    unmount();
+
+    render(
+      <BillingPaymentDialog
+        statement={STATEMENT}
+        subscriberId={SUBSCRIBER_ID}
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />,
+    );
+    await screen.findByLabelText('Monto del pago (COP)');
+    pressVeil();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,31 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Badge, Tabs, TabsContent, TabsList, TabsTrigger } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Panel,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePager,
+  TablePageSizeSelect,
+  TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@iwana/ui';
 import { Handshake, MonitorSmartphone, Timer } from 'lucide-react';
 import type { ListMeta } from '@iwana/shared';
 import {
@@ -14,26 +38,7 @@ import {
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalResultsStrip,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableShellClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataBusyRegionClassName,
-  portalTableRowHoverClassName,
-  portalResourceTabIconClassName,
-  portalResourceTabListClassName,
-  portalResourceTabTriggerClassName,
-} from '@/components/shared/portal-ui';
+import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import { formatInventoryDateOnly, getSerializedAssetStatusLabel } from './inventory-labels';
 import { AssetLoansPanel } from './AssetLoansPanel';
 import { UsefulLifeAlertsPanel } from './UsefulLifeAlertsPanel';
@@ -178,98 +183,108 @@ function AssetsListSection({
   const randomAccess = meta.capabilities.randomAccess;
   const showPager = !isLoading && meta.total > 0;
   const showPageSize = showPager && randomAccess && meta.total > Math.min(10, 20, 50);
-  const resultsLabel =
-    meta.total === 0
-      ? '0 activos'
-      : `${from}–${to} de ${meta.total} activo${meta.total === 1 ? '' : 's'}`;
 
   return (
     <div className="space-y-4">
       {listError ? (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar activos"
-          description={listError}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar activos</AlertTitle>
+          <AlertDescription>{listError}</AlertDescription>
+        </Alert>
       ) : null}
 
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
 
       {isLoading ? (
-        <PortalSkeletonBlock className="h-72" />
+        <SkeletonBlock className="h-72" />
       ) : assets.length === 0 ? (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="Sin activos con serial"
-          description="Recibe una compra o registra equipos con serial para verlos aquí."
+          message="Recibe una compra o registra equipos con serial para verlos aquí."
         />
       ) : (
         <>
-          <div ref={tableShellRef} className={portalDataTableShellClassName}>
-            <div
-              className={
-                isRefreshing
-                  ? `overflow-x-auto ${portalDataBusyRegionClassName}`
-                  : 'overflow-x-auto'
-              }
-              aria-busy={isRefreshing || undefined}
+          <Card ref={tableShellRef} padding="none" className="overflow-hidden">
+            <Table
+              caption="Activos con serial"
+              className="max-md:hidden"
+              busy={isRefreshing}
+              busyLabel="Actualizando activos…"
             >
-              <table className="min-w-full text-sm">
-                <thead className={portalDataTableHeadRowClassName}>
-                  <tr>
-                    <PortalDataTableHead>Serial</PortalDataTableHead>
-                    <PortalDataTableHead>Producto</PortalDataTableHead>
-                    <PortalDataTableHead>Estado</PortalDataTableHead>
-                    <PortalDataTableHead>Ubicación</PortalDataTableHead>
-                    <PortalDataTableHead>Compra</PortalDataTableHead>
-                    <PortalDataTableHead>Acción</PortalDataTableHead>
-                  </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {assets.map((asset) => (
-                    <tr
-                      key={asset.id}
-                      className={portalTableRowHoverClassName}
-                      data-testid={`asset-row-${asset.id}`}
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Serial</TableHead>
+                  <TableHead>Producto</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Ubicación</TableHead>
+                  <TableHead>Compra</TableHead>
+                  <TableHead>Acción</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {assets.map((asset) => (
+                  <TableRow key={asset.id} data-testid={`asset-row-${asset.id}`}>
+                    <TableCell mono>
+                      {asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}
+                    </TableCell>
+                    <TableCell>
+                      {itemMap.get(asset.inventoryItemId)?.name ?? 'Producto no encontrado'}
+                    </TableCell>
+                    <TableCell>{getSerializedAssetStatusLabel(asset.currentStatus)}</TableCell>
+                    <TableCell>
+                      {locationMap.get(asset.currentLocationId ?? '')?.name ?? 'Sin ubicación'}
+                    </TableCell>
+                    <TableCell>{formatInventoryDateOnly(asset.purchaseDate)}</TableCell>
+                    <TableCell>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => onOpenAssetDetail(asset.id)}
+                      >
+                        Ver detalle
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <DataList label="Activos con serial">
+              {assets.map((asset) => (
+                <DataListItem
+                  key={asset.id}
+                  title={asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}
+                  subtitle={itemMap.get(asset.inventoryItemId)?.name ?? 'Producto no encontrado'}
+                  meta={<span>{getSerializedAssetStatusLabel(asset.currentStatus)}</span>}
+                  actions={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onOpenAssetDetail(asset.id)}
                     >
-                      <td className={`${portalDataTableCellClassName} font-mono text-xs`}>
-                        {asset.serialNumber ?? asset.assetTag ?? 'Sin serial'}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {itemMap.get(asset.inventoryItemId)?.name ?? 'Producto no encontrado'}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {getSerializedAssetStatusLabel(asset.currentStatus)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {locationMap.get(asset.currentLocationId ?? '')?.name ?? 'Sin ubicación'}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        {formatInventoryDateOnly(asset.purchaseDate)}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => onOpenAssetDetail(asset.id)}
-                        >
-                          Ver detalle
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      Ver detalle
+                    </Button>
+                  }
+                  fields={[
+                    {
+                      label: 'Ubicación',
+                      value:
+                        locationMap.get(asset.currentLocationId ?? '')?.name ?? 'Sin ubicación',
+                    },
+                    { label: 'Compra', value: formatInventoryDateOnly(asset.purchaseDate) },
+                  ]}
+                />
+              ))}
+            </DataList>
             {showPager && randomAccess ? (
-              <PortalTablePager
+              <TablePager
                 page={effectivePage}
                 pageCount={Math.max(1, pageCount)}
                 onPageChange={setPage}
@@ -280,7 +295,7 @@ function AssetsListSection({
                 loading={isRefreshing}
                 pageSizeControl={
                   showPageSize ? (
-                    <PortalPageSizeSelect
+                    <TablePageSizeSelect
                       value={pageSize}
                       onChange={setPageSize}
                       disabled={isRefreshing}
@@ -290,7 +305,7 @@ function AssetsListSection({
               />
             ) : null}
             {showPager && !randomAccess ? (
-              <PortalTablePagination
+              <OperationsLoadMore
                 hasMore={meta.hasMore}
                 onLoadMore={() => setPage(page + 1)}
                 loading={isRefreshing}
@@ -299,7 +314,7 @@ function AssetsListSection({
                 total={meta.total}
               />
             ) : null}
-          </div>
+          </Card>
         </>
       )}
     </div>
@@ -317,50 +332,32 @@ export function AssetsWorkspace({
   onNavigateToReplenishment,
 }: AssetsWorkspaceProps) {
   return (
-    <PortalPanel
-      eyebrow="Activos"
+    <Panel
       title="Activos con serial"
       description="Equipos identificados por serial para soporte, mantenimiento y comodato."
     >
       <Tabs
+        variant="underline"
         value={initialSubview}
         onValueChange={(value) => onSubviewChange?.(value as AssetsSubview)}
       >
-        <TabsList aria-label="Vistas de activos" className={portalResourceTabListClassName}>
-          <TabsTrigger
-            value="list"
-            className={portalResourceTabTriggerClassName(initialSubview === 'list')}
-          >
-            <MonitorSmartphone
-              className={portalResourceTabIconClassName(initialSubview === 'list')}
-              aria-hidden="true"
-            />
+        <TabsList aria-label="Vistas de activos">
+          <TabsTrigger value="list">
+            <MonitorSmartphone className="size-4" aria-hidden="true" />
             Lista de activos
           </TabsTrigger>
-          <TabsTrigger
-            value="loans"
-            className={portalResourceTabTriggerClassName(initialSubview === 'loans')}
-          >
-            <Handshake
-              className={portalResourceTabIconClassName(initialSubview === 'loans')}
-              aria-hidden="true"
-            />
+          <TabsTrigger value="loans">
+            <Handshake className="size-4" aria-hidden="true" />
             Comodatos
           </TabsTrigger>
-          <TabsTrigger
-            value="useful-life"
-            className={portalResourceTabTriggerClassName(initialSubview === 'useful-life')}
-          >
-            <Timer
-              className={portalResourceTabIconClassName(initialSubview === 'useful-life')}
-              aria-hidden="true"
-            />
+          <TabsTrigger value="useful-life">
+            <Timer className="size-4" aria-hidden="true" />
             Vida útil
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="list" className="space-y-4">
-          <Suspense fallback={<PortalSkeletonBlock className="h-72" />}>
+          <Suspense fallback={<SkeletonBlock className="h-72" />}>
             <AssetsListSection
               items={items}
               locations={locations}
@@ -385,6 +382,6 @@ export function AssetsWorkspace({
           />
         </TabsContent>
       </Tabs>
-    </PortalPanel>
+    </Panel>
   );
 }

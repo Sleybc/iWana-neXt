@@ -1,21 +1,25 @@
 'use client';
 
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
-import { Loader2, Pencil } from 'lucide-react';
-
-import { Badge, Button } from '@iwana/ui';
-
-import type { SupplierProfileRecord } from '@/lib/api-client';
+import { Pencil } from 'lucide-react';
 
 import {
-  PortalActionToolbar,
-  PortalEmptyState,
-  interactiveFocusClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+  Badge,
+  Button,
+  DataList,
+  DataListItem,
+  EmptyState,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSkeletonRows,
+} from '@iwana/ui';
+
+import type { SupplierProfileRecord } from '@/lib/api-client';
 
 import {
   getSupplierProfileStatusBadgeVariant,
@@ -35,10 +39,6 @@ interface SuppliersTableProps {
 }
 
 const COL_SPAN = 5;
-
-function stopRowActivation(event: MouseEvent | KeyboardEvent) {
-  event.stopPropagation();
-}
 
 function resolvePurchasingContact(supplier: SupplierProfileRecord): string {
   return (
@@ -61,9 +61,6 @@ export function SuppliersTable({
   suppressEmptyState = false,
 }: SuppliersTableProps) {
   const showLoading = isLoading || isRefreshing;
-  const rowClassName = onRowClick
-    ? `cursor-pointer ${portalTableRowHoverClassName} ${interactiveFocusClassName}`
-    : '';
 
   const emptyTitle = catalogIsEmpty
     ? 'Sin proveedores registrados'
@@ -87,132 +84,77 @@ export function SuppliersTable({
     );
 
   return (
-    <div className="relative overflow-x-auto" aria-busy={isRefreshing}>
-      <table className="w-full min-w-[720px] text-sm">
-        <caption className="sr-only">Proveedores registrados</caption>
+    <>
+      <Table
+        caption="Proveedores registrados"
+        className="max-md:hidden"
+        busy={showLoading}
+        busyLabel={suppliers.length === 0 ? 'Cargando proveedores…' : 'Actualizando proveedores…'}
+      >
+        <TableHeader>
+          <TableRow>
+            <TableHead>Nombre</TableHead>
+            <TableHead>Código</TableHead>
+            <TableHead>Contacto compras</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead align="right">Acciones</TableHead>
+          </TableRow>
+        </TableHeader>
 
-        <thead>
-          <tr className="border-b border-gray-100 bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-3">
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Nombre
-            </th>
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Código
-            </th>
-            <th scope="col" className={`${portalDataTableHeadClassName} hidden md:table-cell`}>
-              Contacto compras
-            </th>
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Estado
-            </th>
-            <th scope="col" className={`${portalDataTableHeadClassName} text-right`}>
-              Acciones
-            </th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {showLoading && suppliers.length === 0 ? (
-            <tr>
-              <td
-                colSpan={COL_SPAN}
-                className="px-4 py-12 text-center text-gray-500 dark:text-gray-400"
-              >
-                <div
-                  className="flex items-center justify-center gap-2"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                  Cargando proveedores…
-                </div>
-              </td>
-            </tr>
-          ) : null}
-
-          {showLoading && suppliers.length > 0 ? (
-            <tr>
-              <td
-                colSpan={COL_SPAN}
-                className="px-4 py-2 text-center text-xs text-gray-500 dark:text-gray-400"
-              >
-                <div
-                  className="flex items-center justify-center gap-2"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Actualizando proveedores…
-                </div>
-              </td>
-            </tr>
-          ) : null}
+        <TableBody>
+          {showLoading && suppliers.length === 0 ? <TableSkeletonRows columns={COL_SPAN} /> : null}
 
           {!showLoading && suppliers.length === 0 && !suppressEmptyState ? (
-            <tr>
-              <td colSpan={COL_SPAN} className="px-4 py-12">
-                <PortalEmptyState
+            <TableRow>
+              <TableCell colSpan={COL_SPAN}>
+                <EmptyState
+                  variant="block"
                   title={emptyTitle}
-                  description={emptyDescription}
+                  message={emptyDescription}
                   action={catalogIsEmpty || !hasActiveFilters ? emptyAction : filteredEmptyAction}
-                  className="w-full"
                 />
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ) : null}
 
           {suppliers.map((supplier) => {
             const displayName = supplier.party?.displayName ?? 'Sin nombre';
 
             return (
-              <tr
+              <TableRow
                 key={supplier.id}
-                className={`border-b border-gray-50 align-top dark:border-dark-border ${rowClassName}`}
-                onClick={onRowClick ? () => onRowClick(supplier) : undefined}
-                onKeyDown={
-                  onRowClick
-                    ? (event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          onRowClick(supplier);
-                        }
-                      }
-                    : undefined
-                }
-                tabIndex={onRowClick ? 0 : undefined}
-                aria-label={onRowClick ? `Abrir proveedor ${displayName}` : undefined}
+                {...(onRowClick ? { onActivate: () => onRowClick(supplier) } : {})}
               >
-                <td
-                  className={`${portalDataTableCellClassName} font-medium text-gray-900 dark:text-white`}
-                >
-                  {displayName}
-                </td>
+                <TableCell>
+                  {onRowClick ? (
+                    <Button
+                      type="button"
+                      variant="link"
+                      aria-label={`Abrir proveedor ${displayName}`}
+                      onClick={() => onRowClick(supplier)}
+                    >
+                      {displayName}
+                    </Button>
+                  ) : (
+                    <span className="font-medium">{displayName}</span>
+                  )}
+                </TableCell>
 
-                <td className={`${portalDataTableCellClassName} font-mono text-xs`}>
-                  {supplier.supplierCode}
-                </td>
+                <TableCell>
+                  <span className="font-mono text-xs">{supplier.supplierCode}</span>
+                </TableCell>
 
-                <td className={`${portalDataTableCellClassName} hidden md:table-cell`}>
-                  {resolvePurchasingContact(supplier)}
-                </td>
+                <TableCell>{resolvePurchasingContact(supplier)}</TableCell>
 
-                <td className={portalDataTableCellClassName}>
+                <TableCell>
                   <Badge variant={getSupplierProfileStatusBadgeVariant(supplier.status)}>
                     {getSupplierProfileStatusLabel(supplier.status)}
                   </Badge>
-                </td>
+                </TableCell>
 
-                <td
-                  className={portalDataTableCellClassName}
-                  onClick={stopRowActivation}
-                  onKeyDown={stopRowActivation}
-                >
+                <TableCell>
                   {onRowClick ? (
-                    <PortalActionToolbar
-                      compact
-                      align="end"
-                      className="ml-auto !inline-flex !w-fit"
-                    >
+                    <div className="flex items-center justify-end gap-1">
                       <Button
                         type="button"
                         variant="ghost"
@@ -220,16 +162,54 @@ export function SuppliersTable({
                         aria-label={`Editar proveedor ${displayName}`}
                         onClick={() => onRowClick(supplier)}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil />
                       </Button>
-                    </PortalActionToolbar>
+                    </div>
                   ) : null}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+
+      <DataList
+        label="Proveedores registrados"
+        loading={showLoading && suppliers.length === 0}
+        loadingLabel="Cargando proveedores…"
+      >
+        {suppliers.map((supplier) => {
+          const displayName = supplier.party?.displayName ?? 'Sin nombre';
+
+          return (
+            <DataListItem
+              key={supplier.id}
+              {...(onRowClick ? { onActivate: () => onRowClick(supplier) } : {})}
+              title={
+                onRowClick ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    aria-label={`Abrir proveedor ${displayName}`}
+                    onClick={() => onRowClick(supplier)}
+                  >
+                    {displayName}
+                  </Button>
+                ) : (
+                  displayName
+                )
+              }
+              subtitle={supplier.supplierCode}
+              meta={
+                <Badge variant={getSupplierProfileStatusBadgeVariant(supplier.status)}>
+                  {getSupplierProfileStatusLabel(supplier.status)}
+                </Badge>
+              }
+              fields={[{ label: 'Contacto compras', value: resolvePurchasingContact(supplier) }]}
+            />
+          );
+        })}
+      </DataList>
+    </>
   );
 }

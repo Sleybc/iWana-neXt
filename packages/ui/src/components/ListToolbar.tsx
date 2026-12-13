@@ -23,7 +23,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 export interface ListToolbarSearch {
   /** Valor vigente en la URL. */
   value: string;
-  /** Se llama tras 200 ms sin teclear; la pantalla vuelve a página 1 y limpia la selección. */
+  /** Se llama tras 200 ms sin teclear (o al perder el foco antes); la pantalla vuelve a página 1 y limpia la selección. */
   onSearchChange: (value: string) => void;
   /** Nombre accesible del buscador: «Buscar suscriptor». */
   label: string;
@@ -44,13 +44,32 @@ export interface ListToolbarStatusOption {
   ariaLabel?: string;
 }
 
-export interface ListToolbarStatusFilter {
+interface ListToolbarStatusFilterBase {
   /** Nombre del grupo: «Filtrar por estado». */
   label: string;
   options: readonly ListToolbarStatusOption[];
+}
+
+/** Valor único (defecto): siempre hay exactamente un chip pulsado. */
+export interface ListToolbarStatusFilterSingle extends ListToolbarStatusFilterBase {
+  multiple?: false;
   value: string;
   onValueChange: (value: string) => void;
 }
+
+/**
+ * Multiselección (v2.38, d.4): cada chip es un `aria-pressed` independiente; puede haber 0, 1 o
+ * varios pulsados y sin ninguno el listado no filtra por estado.
+ */
+export interface ListToolbarStatusFilterMultiple extends ListToolbarStatusFilterBase {
+  multiple: true;
+  value: readonly string[];
+  onValueChange: (value: string[]) => void;
+}
+
+export type ListToolbarStatusFilter =
+  | ListToolbarStatusFilterSingle
+  | ListToolbarStatusFilterMultiple;
 
 export interface ListToolbarMoreFilters {
   /** Filtros **secundarios** activos; el badge se oculta en 0. */
@@ -97,15 +116,29 @@ function SearchField({ search }: { search: ListToolbarSearch }) {
   const [draft, setDraft] = React.useState(value);
   const timer = React.useRef<number | undefined>(undefined);
   const lastEmitted = React.useRef(value);
+  // Valor tecleado aún sin confirmar; se confirma al perder el foco (clic en otra pestaña o filtro).
+  const pending = React.useRef<string | null>(null);
+  const emit = React.useRef(onSearchChange);
+  emit.current = onSearchChange;
 
   // Un cambio externo (p. ej. «Limpiar filtros») reemplaza el borrador; el eco del propio valor emitido no.
   React.useEffect(() => {
     if (value === lastEmitted.current) return;
     window.clearTimeout(timer.current);
+    pending.current = null;
     lastEmitted.current = value;
     setDraft(value);
   }, [value]);
+  // Al desmontar no se emite: si el desmontaje es una navegación, el `replace` del consumidor
+  // (con su ruta y query viejas) revertiría el destino. El clic que navega ya hizo perder el foco.
   React.useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const confirm = (next: string) => {
+    window.clearTimeout(timer.current);
+    pending.current = null;
+    lastEmitted.current = next;
+    emit.current(next);
+  };
 
   return (
     <Input
@@ -122,11 +155,12 @@ function SearchField({ search }: { search: ListToolbarSearch }) {
       onChange={(event) => {
         const next = event.target.value;
         setDraft(next);
+        pending.current = next;
         window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => {
-          lastEmitted.current = next;
-          onSearchChange(next);
-        }, SEARCH_DEBOUNCE_MS);
+        timer.current = window.setTimeout(() => confirm(next), SEARCH_DEBOUNCE_MS);
+      }}
+      onBlur={() => {
+        if (pending.current !== null) confirm(pending.current);
       }}
     />
   );
@@ -206,7 +240,7 @@ function SortMenu({ sort, busy }: { sort: ListToolbarSort; busy: boolean }) {
 /**
  * Barra de herramientas del listado (contrato DS 2026-12-08 §3.15 «ListToolbar»): buscador con
  * debounce de 200 ms, «Más filtros» con conteo, orden (menú desde `md`, `Select` «Ordenar por» bajo
- * `md`, las mismas opciones), chips de estado (siempre exactamente uno pulsado) y densidad. El
+ * `md`, las mismas opciones), chips de estado (exactamente uno pulsado; con `multiple`, 0..n) y densidad. El
  * estado vive en la URL de la pantalla y llega por callbacks; la franja de filtros activos y el
  * orden vigente son de `TableResultsStrip`.
  */
@@ -277,15 +311,25 @@ function ListToolbar({
       {statusFilter ? (
         <div role="group" aria-label={statusFilter.label} className="flex flex-wrap gap-2">
           {statusFilter.options.map((option) => {
-            const pressed = option.value === statusFilter.value;
+            const pressed = statusFilter.multiple
+              ? statusFilter.value.includes(option.value)
+              : option.value === statusFilter.value;
             return (
               <FilterChip
                 key={option.value}
                 pressed={pressed}
                 {...(option.count !== undefined ? { count: option.count } : {})}
                 {...(option.ariaLabel ? { 'aria-label': option.ariaLabel } : {})}
-                // Pulsar el activo no lo apaga: siempre hay exactamente uno.
                 onClick={() => {
+                  if (statusFilter.multiple) {
+                    statusFilter.onValueChange(
+                      pressed
+                        ? statusFilter.value.filter((value) => value !== option.value)
+                        : [...statusFilter.value, option.value],
+                    );
+                    return;
+                  }
+                  // Pulsar el activo no lo apaga: siempre hay exactamente uno.
                   if (!pressed) statusFilter.onValueChange(option.value);
                 }}
               >

@@ -105,18 +105,20 @@ describe('AssetLoansPanel ADR-065', () => {
     });
 
     expect(listLoansMock).toHaveBeenCalledWith({ page: 1, limit: 20 });
-    expect(screen.getByText('ONT-001 · SN-001')).toBeInTheDocument();
+    // `DataList` duplica el texto en jsdom: se consulta la tabla.
+    const table = screen.getByRole('table', { name: 'Comodatos de equipos' });
+    expect(within(table).getByText('ONT-001 · SN-001')).toBeInTheDocument();
     expect(
-      screen.getByText(formatInventoryOpaqueRef('subscriber', SUBSCRIBER_REF)),
+      within(table).getByText(formatInventoryOpaqueRef('subscriber', SUBSCRIBER_REF)),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(formatInventoryOpaqueRef('contract', CONTRACT_REF)),
+      within(table).getByText(formatInventoryOpaqueRef('contract', CONTRACT_REF)),
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId('asset-loan-row-loan-001')).getByText('Abierto'),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ver ficha 360' }));
+    fireEvent.click(within(table).getByRole('button', { name: 'Ver ficha 360' }));
     expect(onOpenAssetDetail).toHaveBeenCalledWith('asset-001');
   });
 
@@ -196,7 +198,7 @@ describe('AssetLoansPanel ADR-065', () => {
     expect(screen.getAllByText(/Mostrando 1\u201320 de 40 comodatos/i).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     rerender(<AssetLoansPanel onOpenAssetDetail={jest.fn()} />);
 
     await waitFor(() => {

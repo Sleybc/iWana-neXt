@@ -1,18 +1,23 @@
 'use client';
 
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
-import { Loader2, Pencil, Trash2 } from 'lucide-react';
-import { Badge, Button } from '@iwana/ui';
+import type { ReactNode } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
+import {
+  DataList,
+  DataListItem,
+  Badge,
+  Button,
+  EmptyState,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSkeletonRows,
+} from '@iwana/ui';
 import { getInventoryUnitOfMeasureLabel } from '@iwana/shared';
 import type { InventoryItemRecord } from '@/lib/api-client';
-import {
-  PortalActionToolbar,
-  PortalEmptyState,
-  interactiveFocusClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   formatInventoryCurrency,
   formatInventoryCostOrNone,
@@ -41,9 +46,6 @@ interface InventoryItemsTableProps {
   suppressEmptyState?: boolean;
 }
 
-const tableHeadClass = portalDataTableHeadClassName;
-const cellClass = portalDataTableCellClassName;
-
 function resolveSupplierLabel(
   item: InventoryItemRecord,
   supplierLabels?: Record<string, string>,
@@ -53,10 +55,6 @@ function resolveSupplierLabel(
   }
 
   return supplierLabels?.[item.preferredSupplierRefId] ?? 'Proveedor asignado';
-}
-
-function stopRowActivation(event: MouseEvent | KeyboardEvent) {
-  event.stopPropagation();
 }
 
 function resolveColumnCount(showCatalogColumns: boolean, hasDelete: boolean): number {
@@ -83,10 +81,6 @@ export function InventoryItemsTable({
   suppressEmptyState = false,
 }: InventoryItemsTableProps) {
   const showLoading = isLoading || isRefreshing;
-  const rowInteractive = Boolean(onRowClick);
-  const rowClassName = rowInteractive
-    ? `cursor-pointer ${portalTableRowHoverClassName} ${interactiveFocusClassName}`
-    : '';
   const colSpan = resolveColumnCount(showCatalogColumns, Boolean(onDelete));
 
   const emptyTitle = catalogIsEmpty
@@ -110,179 +104,115 @@ export function InventoryItemsTable({
       emptyAction
     );
 
+  if (!showLoading && items.length === 0 && !suppressEmptyState) {
+    return (
+      <EmptyState
+        variant="block"
+        title={emptyTitle}
+        message={emptyDescription}
+        action={catalogIsEmpty || !hasActiveFilters ? emptyAction : filteredEmptyAction}
+      />
+    );
+  }
+
   return (
-    <div className="relative overflow-x-auto" aria-busy={isRefreshing}>
-      <table className="w-full min-w-[960px] text-sm">
-        <caption className="sr-only">Productos del catálogo</caption>
-        <thead>
-          <tr className="border-b border-gray-100 bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-3">
-            <th scope="col" className={tableHeadClass}>
-              Código
-            </th>
-            <th scope="col" className={tableHeadClass}>
-              Producto
-            </th>
+    <>
+      <Table
+        caption="Productos del catálogo"
+        className="max-md:hidden"
+        busy={showLoading}
+        busyLabel={items.length === 0 ? 'Cargando productos…' : 'Actualizando productos…'}
+        wide
+      >
+        <TableHeader>
+          <TableRow>
+            <TableHead>Código</TableHead>
+            <TableHead>Producto</TableHead>
+            {showCatalogColumns ? <TableHead>Tipo</TableHead> : null}
+            <TableHead>Categoría</TableHead>
+            <TableHead>Control de material</TableHead>
             {showCatalogColumns ? (
-              <th scope="col" className={tableHeadClass}>
-                Tipo
-              </th>
+              <TableHead className="hidden lg:table-cell">Para compras</TableHead>
             ) : null}
-            <th scope="col" className={tableHeadClass}>
-              Categoría
-            </th>
-            <th scope="col" className={tableHeadClass}>
-              Control de material
-            </th>
-            {showCatalogColumns ? (
-              <th scope="col" className={`${tableHeadClass} hidden lg:table-cell`}>
-                Para compras
-              </th>
-            ) : null}
-            <th scope="col" className={tableHeadClass}>
-              Estado
-            </th>
+            <TableHead>Estado</TableHead>
             {showCatalogColumns ? (
               <>
-                <th scope="col" className={`${tableHeadClass} hidden lg:table-cell`}>
-                  Proveedor sugerido
-                </th>
-                <th scope="col" className={`${tableHeadClass} hidden md:table-cell`}>
+                <TableHead className="hidden lg:table-cell">Proveedor sugerido</TableHead>
+                <TableHead className="hidden md:table-cell">
                   {INVENTORY_AVERAGE_COST_LABEL}
-                </th>
-                <th scope="col" className={`${tableHeadClass} hidden md:table-cell`}>
-                  Nivel de reposición
-                </th>
+                </TableHead>
+                <TableHead className="hidden md:table-cell">Nivel de reposición</TableHead>
               </>
             ) : (
               <>
-                <th scope="col" className={tableHeadClass}>
-                  Costo base
-                </th>
-                <th scope="col" className={tableHeadClass}>
-                  Stock mínimo
-                </th>
+                <TableHead>Costo base</TableHead>
+                <TableHead>Stock mínimo</TableHead>
               </>
             )}
-            {onDelete ? (
-              <th scope="col" className={`${tableHeadClass} text-right`}>
-                Acciones
-              </th>
-            ) : null}
-          </tr>
-        </thead>
-        <tbody>
-          {showLoading && items.length === 0 ? (
-            <tr>
-              <td
-                colSpan={colSpan}
-                className="px-4 py-12 text-center text-gray-500 dark:text-gray-400"
-              >
-                <div
-                  className="flex items-center justify-center gap-2"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                  Cargando productos…
-                </div>
-              </td>
-            </tr>
-          ) : null}
-
-          {showLoading && items.length > 0 ? (
-            <tr>
-              <td
-                colSpan={colSpan}
-                className="px-4 py-2 text-center text-xs text-gray-500 dark:text-gray-400"
-              >
-                <div
-                  className="flex items-center justify-center gap-2"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Actualizando productos…
-                </div>
-              </td>
-            </tr>
-          ) : null}
-
-          {!showLoading && items.length === 0 && !suppressEmptyState ? (
-            <tr>
-              <td colSpan={colSpan} className="px-4 py-12">
-                <PortalEmptyState
-                  title={emptyTitle}
-                  description={emptyDescription}
-                  action={catalogIsEmpty || !hasActiveFilters ? emptyAction : filteredEmptyAction}
-                  className="w-full"
-                />
-              </td>
-            </tr>
-          ) : null}
+            {onDelete ? <TableHead align="right">Acciones</TableHead> : null}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {showLoading && items.length === 0 ? <TableSkeletonRows columns={colSpan} /> : null}
 
           {items.map((item) => (
-            <tr
-              key={item.id}
-              className={`border-b border-gray-50 align-top dark:border-dark-border ${rowClassName}`}
-              onClick={onRowClick ? () => onRowClick(item) : undefined}
-              onKeyDown={
-                onRowClick
-                  ? (event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        onRowClick(item);
-                      }
-                    }
-                  : undefined
-              }
-              tabIndex={onRowClick ? 0 : undefined}
-              aria-label={onRowClick ? `Abrir producto ${item.name}` : undefined}
-            >
-              <td className={`${cellClass} font-mono text-xs`}>{item.sku}</td>
-              <td className={cellClass}>
-                <p className="font-medium text-gray-900 dark:text-white">{item.name}</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+            <TableRow key={item.id} {...(onRowClick ? { onActivate: () => onRowClick(item) } : {})}>
+              <TableCell mono>{item.sku}</TableCell>
+              <TableCell>
+                {onRowClick ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    aria-label={`Abrir producto ${item.name}`}
+                    onClick={() => onRowClick(item)}
+                  >
+                    {item.name}
+                  </Button>
+                ) : (
+                  <p className="font-medium">{item.name}</p>
+                )}
+                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {getInventoryUnitOfMeasureLabel(item.unitOfMeasure)}
                 </p>
-              </td>
+              </TableCell>
               {showCatalogColumns ? (
-                <td className={cellClass}>{getInventoryItemKindLabel(item.itemKind)}</td>
+                <TableCell>{getInventoryItemKindLabel(item.itemKind)}</TableCell>
               ) : null}
-              <td className={cellClass}>{item.categoryName}</td>
-              <td className={cellClass}>{getInventoryTrackingModeLabel(item.trackingMode)}</td>
+              <TableCell>{item.categoryName}</TableCell>
+              <TableCell>{getInventoryTrackingModeLabel(item.trackingMode)}</TableCell>
               {showCatalogColumns ? (
-                <td className={`${cellClass} hidden lg:table-cell`}>
+                <TableCell className="hidden lg:table-cell">
                   <Badge variant={item.purchasable ? 'primary' : 'neutral'}>
                     {item.purchasable ? 'Sí' : 'No'}
                   </Badge>
-                </td>
+                </TableCell>
               ) : null}
-              <td className={cellClass}>
+              <TableCell>
                 <Badge variant={getInventoryItemStatusBadgeVariant(item.status)}>
                   {getInventoryItemStatusLabel(item.status)}
                 </Badge>
-              </td>
+              </TableCell>
               {showCatalogColumns ? (
                 <>
-                  <td className={`${cellClass} hidden lg:table-cell`}>
+                  <TableCell className="hidden lg:table-cell">
                     {resolveSupplierLabel(item, supplierLabels)}
-                  </td>
-                  <td className={`${cellClass} hidden md:table-cell tabular-nums`}>
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell tabular-nums">
                     {formatInventoryCostOrNone(item.averageCost)}
-                  </td>
-                  <td className={`${cellClass} hidden md:table-cell`}>
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
                     {formatInventoryQuantity(item.reorderPoint)}
-                  </td>
+                  </TableCell>
                 </>
               ) : (
                 <>
-                  <td className={cellClass}>{formatInventoryCurrency(item.baseCost)}</td>
-                  <td className={cellClass}>{formatInventoryQuantity(item.minimumStock)}</td>
+                  <TableCell>{formatInventoryCurrency(item.baseCost)}</TableCell>
+                  <TableCell>{formatInventoryQuantity(item.minimumStock)}</TableCell>
                 </>
               )}
               {onDelete ? (
-                <td className={cellClass} onClick={stopRowActivation} onKeyDown={stopRowActivation}>
-                  <PortalActionToolbar compact align="end" className="ml-auto !inline-flex !w-fit">
+                <TableCell>
+                  <div className="flex items-center justify-end gap-1">
                     {onRowClick ? (
                       <Button
                         type="button"
@@ -301,18 +231,96 @@ export function InventoryItemsTable({
                       aria-label={`Eliminar producto ${item.name}`}
                       loading={deletingItemId === item.id}
                       disabled={deletingItemId === item.id}
-                      className="hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30 dark:hover:text-red-400"
                       onClick={() => onDelete(item)}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
-                  </PortalActionToolbar>
-                </td>
+                  </div>
+                </TableCell>
               ) : null}
-            </tr>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+
+      <DataList
+        label="Productos del catálogo"
+        loading={showLoading && items.length === 0}
+        loadingLabel="Cargando productos…"
+      >
+        {items.map((item) => (
+          <DataListItem
+            key={item.id}
+            {...(onRowClick ? { onActivate: () => onRowClick(item) } : {})}
+            title={
+              onRowClick ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  aria-label={`Abrir producto ${item.name}`}
+                  onClick={() => onRowClick(item)}
+                >
+                  {item.name}
+                </Button>
+              ) : (
+                item.name
+              )
+            }
+            subtitle={`${item.sku} · ${getInventoryUnitOfMeasureLabel(item.unitOfMeasure)}`}
+            meta={
+              <>
+                <Badge variant={getInventoryItemStatusBadgeVariant(item.status)}>
+                  {getInventoryItemStatusLabel(item.status)}
+                </Badge>
+                <span>{item.categoryName}</span>
+              </>
+            }
+            fields={[
+              {
+                label: 'Control de material',
+                value: getInventoryTrackingModeLabel(item.trackingMode),
+              },
+              showCatalogColumns
+                ? {
+                    label: INVENTORY_AVERAGE_COST_LABEL,
+                    value: formatInventoryCostOrNone(item.averageCost),
+                    numeric: true,
+                  }
+                : {
+                    label: 'Costo base',
+                    value: formatInventoryCurrency(item.baseCost),
+                    numeric: true,
+                  },
+              showCatalogColumns
+                ? {
+                    label: 'Nivel de reposición',
+                    value: formatInventoryQuantity(item.reorderPoint),
+                    numeric: true,
+                  }
+                : {
+                    label: 'Stock mínimo',
+                    value: formatInventoryQuantity(item.minimumStock),
+                    numeric: true,
+                  },
+            ]}
+            actions={
+              onDelete ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Eliminar producto ${item.name}`}
+                  loading={deletingItemId === item.id}
+                  disabled={deletingItemId === item.id}
+                  onClick={() => onDelete(item)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              ) : undefined
+            }
+          />
+        ))}
+      </DataList>
+    </>
   );
 }

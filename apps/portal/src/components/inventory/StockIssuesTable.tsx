@@ -1,20 +1,23 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  DataList,
+  DataListItem,
+  EmptyState,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iwana/ui';
 import { StockIssueStatus } from '@iwana/shared';
 import type { StockIssueRecord, StockLocationRecord } from '@/lib/api-client';
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
-import {
-  PortalActionToolbar,
-  portalDataTableBodyClassName,
-  PortalEmptyState,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   formatInventoryDateTime,
   getStockIssueStatusBadgeVariant,
@@ -58,7 +61,7 @@ export function StockIssuesTable({
     return (
       <div className="space-y-2" aria-busy="true">
         {Array.from({ length: 5 }).map((_, index) => (
-          <PortalSkeletonBlock key={index} className="h-12 rounded-xl" />
+          <SkeletonBlock key={index} className="h-12 rounded-xl" />
         ))}
       </div>
     );
@@ -87,131 +90,123 @@ export function StockIssuesTable({
       );
 
     return (
-      <PortalEmptyState
-        className="w-full"
+      <EmptyState
+        variant="block"
         title={emptyTitle}
-        description={emptyDescription}
+        message={emptyDescription}
         action={filteredEmptyAction}
       />
     );
   }
 
+  function deriveIssue(issue: StockIssueRecord) {
+    const source = locationMap.get(issue.sourceLocationId);
+    const destination = issue.destinationLocationId
+      ? locationMap.get(issue.destinationLocationId)
+      : null;
+    const sourceCode = issue.sourceLocationCode?.trim() || source?.code?.trim() || '';
+    const sourceName = issue.sourceLocationName?.trim() || source?.name?.trim() || '';
+    const sourceLabel =
+      sourceCode && sourceName
+        ? `${sourceCode} · ${sourceName}`
+        : sourceCode || sourceName || 'Ubicación no disponible';
+    const sourceHint = (
+      <div className="flex min-w-0 items-center gap-1">
+        <span className="max-w-40 truncate">{sourceLabel}</span>
+        <PortalInfoHint label={`Consultar origen de salida ${issue.id.slice(0, 8).toUpperCase()}`}>
+          <p className="font-semibold">Origen</p>
+          <p>
+            {sourceCode || sourceName
+              ? sourceLabel
+              : `Ubicación no disponible · Código ${issue.sourceLocationId}`}
+          </p>
+        </PortalInfoHint>
+      </div>
+    );
+    const destCode = issue.destinationLocationCode?.trim() || destination?.code?.trim() || '';
+    const destName = issue.destinationLocationName?.trim() || destination?.name?.trim() || '';
+    const destinationLabel =
+      destCode && destName
+        ? `${destCode} · ${destName}`
+        : destCode || destName || (issue.destinationRefId ?? '—');
+    const ref = issue.commercialRefId ?? issue.originRefId ?? issue.costCenter ?? '—';
+    const canDispatch = DISPATCHABLE_STATUSES.has(issue.status);
+    const linesCount = (issue as StockIssueRecord & { linesCount?: number }).linesCount;
+    return {
+      destination,
+      sourceHint,
+      destinationLabel,
+      ref,
+      canDispatch,
+      linesCount,
+    };
+  }
+
   return (
-    <div className="relative overflow-x-auto" aria-busy={isRefreshing}>
-      <table className="w-full min-w-[960px] text-sm">
-        <caption className="sr-only">Salidas de bodega</caption>
-        <thead>
-          <tr>
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Número
-            </th>
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Tipo
-            </th>
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Estado
-            </th>
-            <th scope="col" className={`${portalDataTableHeadClassName} hidden lg:table-cell`}>
-              Origen
-            </th>
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Destino
-            </th>
-            <th scope="col" className={`${portalDataTableHeadClassName} hidden md:table-cell`}>
-              Líneas
-            </th>
-            <th scope="col" className={`${portalDataTableHeadClassName} hidden xl:table-cell`}>
-              Referencia
-            </th>
-            <th scope="col" className={`${portalDataTableHeadClassName} hidden md:table-cell`}>
-              Fecha
-            </th>
-            <th scope="col" className={portalDataTableHeadClassName}>
-              Acción
-            </th>
-          </tr>
-        </thead>
-        <tbody className={portalDataTableBodyClassName}>
+    <>
+      <Table
+        caption="Salidas de bodega"
+        className="max-md:hidden"
+        busy={isRefreshing}
+        busyLabel="Actualizando salidas…"
+        wide
+      >
+        <TableHeader>
+          <TableRow>
+            <TableHead>Número</TableHead>
+            <TableHead>Tipo</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead className="hidden lg:table-cell">Origen</TableHead>
+            <TableHead>Destino</TableHead>
+            <TableHead className="hidden md:table-cell">Líneas</TableHead>
+            <TableHead className="hidden xl:table-cell">Referencia</TableHead>
+            <TableHead className="hidden md:table-cell">Fecha</TableHead>
+            <TableHead align="right">Acción</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {issues.map((issue) => {
-            const source = locationMap.get(issue.sourceLocationId);
-            const destination = issue.destinationLocationId
-              ? locationMap.get(issue.destinationLocationId)
-              : null;
-            const sourceCode = issue.sourceLocationCode?.trim() || source?.code?.trim() || '';
-            const sourceName = issue.sourceLocationName?.trim() || source?.name?.trim() || '';
-            const sourceLabel =
-              sourceCode && sourceName
-                ? `${sourceCode} · ${sourceName}`
-                : sourceCode || sourceName || 'Ubicación no disponible';
-            const sourceHint = (
-              <div className="flex min-w-0 items-center gap-1">
-                <span className="max-w-40 truncate">{sourceLabel}</span>
-                <PortalInfoHint
-                  label={`Consultar origen de salida ${issue.id.slice(0, 8).toUpperCase()}`}
-                >
-                  <p className="font-semibold">Origen</p>
-                  <p>
-                    {sourceCode || sourceName
-                      ? sourceLabel
-                      : `Ubicación no disponible · Código ${issue.sourceLocationId}`}
-                  </p>
-                </PortalInfoHint>
-              </div>
-            );
-            const destCode =
-              issue.destinationLocationCode?.trim() || destination?.code?.trim() || '';
-            const destName =
-              issue.destinationLocationName?.trim() || destination?.name?.trim() || '';
-            const destinationLabel =
-              destCode && destName
-                ? `${destCode} · ${destName}`
-                : destCode || destName || (issue.destinationRefId ?? '—');
-            const ref = issue.commercialRefId ?? issue.originRefId ?? issue.costCenter ?? '—';
-            const canDispatch = DISPATCHABLE_STATUSES.has(issue.status);
-            const linesCount = (issue as StockIssueRecord & { linesCount?: number }).linesCount;
+            const { destination, sourceHint, destinationLabel, ref, canDispatch, linesCount } =
+              deriveIssue(issue);
 
             return (
-              <tr key={issue.id} className={portalTableRowHoverClassName}>
-                <td className={portalDataTableCellClassName}>
-                  <button
-                    type="button"
-                    className={`font-mono text-xs font-semibold text-gray-900 underline-offset-4 hover:underline dark:text-white ${interactiveFocusClassName}`}
-                    onClick={() => onOpenDetail(issue.id)}
-                  >
-                    {issue.id.slice(0, 8).toUpperCase()}
-                  </button>
+              <TableRow key={issue.id} onActivate={() => onOpenDetail(issue.id)}>
+                <TableCell>
+                  <Button type="button" variant="link" onClick={() => onOpenDetail(issue.id)}>
+                    <span className="font-mono text-xs font-semibold">
+                      {issue.id.slice(0, 8).toUpperCase()}
+                    </span>
+                  </Button>
                   <div className="text-xs lg:hidden">{sourceHint}</div>
-                </td>
-                <td className={portalDataTableCellClassName}>
+                </TableCell>
+                <TableCell>
                   <Badge variant={getStockIssueTypeBadgeVariant(issue.type)}>
                     {getStockIssueTypeLabel(issue.type)}
                   </Badge>
-                </td>
-                <td className={portalDataTableCellClassName}>
+                </TableCell>
+                <TableCell>
                   <Badge variant={getStockIssueStatusBadgeVariant(issue.status)}>
                     {getStockIssueStatusLabel(issue.status)}
                   </Badge>
-                </td>
-                <td className={`${portalDataTableCellClassName} hidden lg:table-cell`}>
-                  {sourceHint}
-                </td>
-                <td className={portalDataTableCellClassName}>
+                </TableCell>
+                <TableCell className="hidden lg:table-cell">{sourceHint}</TableCell>
+                <TableCell>
                   <span className="block">{destinationLabel}</span>
                   {destination ? (
-                    <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                    <span className="mt-1 block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       {getStockLocationTypeLabel(destination.type)}
                     </span>
                   ) : null}
-                </td>
-                <td className={`${portalDataTableCellClassName} hidden md:table-cell`}>
+                </TableCell>
+                <TableCell className="hidden md:table-cell">
                   {typeof linesCount === 'number' ? linesCount : '—'}
-                </td>
-                <td className={`${portalDataTableCellClassName} hidden xl:table-cell`}>{ref}</td>
-                <td className={`${portalDataTableCellClassName} hidden md:table-cell`}>
+                </TableCell>
+                <TableCell className="hidden xl:table-cell">{ref}</TableCell>
+                <TableCell className="hidden md:table-cell">
                   {formatInventoryDateTime(issue.createdAt)}
-                </td>
-                <td className={portalDataTableCellClassName}>
-                  <PortalActionToolbar compact align="end" className="!inline-flex !w-fit">
+                </TableCell>
+                <TableCell>
+                  <div className="flex justify-end">
                     <Button
                       type="button"
                       size="sm"
@@ -220,13 +215,72 @@ export function StockIssuesTable({
                     >
                       {canDispatch ? 'Despachar' : 'Ver detalle'}
                     </Button>
-                  </PortalActionToolbar>
-                </td>
-              </tr>
+                  </div>
+                </TableCell>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+
+      <DataList label="Salidas de bodega">
+        {issues.map((issue) => {
+          const { destination, sourceHint, destinationLabel, ref, canDispatch, linesCount } =
+            deriveIssue(issue);
+          return (
+            <DataListItem
+              key={issue.id}
+              onActivate={() => onOpenDetail(issue.id)}
+              title={
+                <Button type="button" variant="link" onClick={() => onOpenDetail(issue.id)}>
+                  <span className="font-mono text-xs font-semibold">
+                    {issue.id.slice(0, 8).toUpperCase()}
+                  </span>
+                </Button>
+              }
+              subtitle={destinationLabel}
+              actions={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={canDispatch ? 'primary' : 'secondary'}
+                  onClick={() => onOpenDetail(issue.id)}
+                >
+                  {canDispatch ? 'Despachar' : 'Ver detalle'}
+                </Button>
+              }
+              meta={
+                <>
+                  <Badge variant={getStockIssueStatusBadgeVariant(issue.status)}>
+                    {getStockIssueStatusLabel(issue.status)}
+                  </Badge>
+                  <Badge variant={getStockIssueTypeBadgeVariant(issue.type)}>
+                    {getStockIssueTypeLabel(issue.type)}
+                  </Badge>
+                </>
+              }
+              fields={[
+                {
+                  label: 'Líneas',
+                  value: typeof linesCount === 'number' ? linesCount : '—',
+                  numeric: true,
+                },
+                { label: 'Origen', value: sourceHint },
+                { label: 'Fecha', value: formatInventoryDateTime(issue.createdAt) },
+                { label: 'Referencia', value: ref },
+                ...(destination
+                  ? [
+                      {
+                        label: 'Tipo de destino',
+                        value: getStockLocationTypeLabel(destination.type),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          );
+        })}
+      </DataList>
+    </>
   );
 }

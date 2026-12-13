@@ -1,7 +1,8 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { PortalModuleSubnav, PortalSkeletonBlock } from '@/components/shared/portal-ui';
+import { SkeletonBlock } from '@iwana/ui';
+import { PortalModuleSubnav } from '@/components/shared/portal-ui';
 import {
   getCommercialNavGroups,
   resolveCommercialNavId,
@@ -15,8 +16,8 @@ export type { CommercialTab, TaxationSubTab };
 function TabPanelFallback() {
   return (
     <div className="space-y-2" aria-busy="true" data-testid="commercial-tab-loading">
-      <PortalSkeletonBlock className="h-10 rounded-xl" />
-      <PortalSkeletonBlock className="h-32 rounded-xl" />
+      <SkeletonBlock className="h-10 rounded-xl" />
+      <SkeletonBlock className="h-32 rounded-xl" />
     </div>
   );
 }

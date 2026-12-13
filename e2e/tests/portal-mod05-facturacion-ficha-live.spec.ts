@@ -61,6 +61,7 @@ import {
   retireDisposableTenant,
   rethrowAfterCleanup,
 } from './helpers/disposable-tenant';
+import { chooseSelectOption } from './helpers/select-option';
 
 // Fixture sintético de UISP del módulo de migración (mismo cargador que
 // `portal-importacion-uisp-live.spec.ts`: se transpila a CommonJS con su `require` anclado).
@@ -1043,7 +1044,8 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     await billingTab(page).getByRole('button', { name: 'Registrar pago', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Registrar pago' });
     await expect(dialog.getByLabel('Método de pago')).toBeVisible({ timeout: 30_000 });
-    await dialog.getByLabel('Método de pago').selectOption('EFECTIVO');
+    // Select del DS no es nativo (v2.37 §3.2): combobox + opción por su texto visible.
+    await chooseSelectOption(page, dialog, 'Método de pago', 'Efectivo');
     await dialog.getByLabel('Referencia').fill(reference);
     await dialog.getByRole('button', { name: 'Pagar el saldo completo' }).click();
     await dialog.getByRole('button', { name: 'Registrar pago', exact: true }).click();
@@ -1178,7 +1180,7 @@ test.describe('MOD05↔MOD14 Facturación en la ficha estilo UISP — E2E vivo',
     await detail.getByRole('button', { name: `Desasociar de la factura ${issued.number}` }).click();
     const confirm = page.getByRole('dialog', { name: `Desasociar de la factura ${issued.number}` });
     await expect(confirm).toContainText('vuelve al saldo a favor');
-    await confirm.getByLabel('Motivo').selectOption('REASIGNACION');
+    await chooseSelectOption(page, confirm, 'Motivo', 'Se va a aplicar a otra factura');
     await confirm.getByRole('button', { name: 'Desasociar', exact: true }).click();
     await expect(confirm).toBeHidden({ timeout: 30_000 });
 

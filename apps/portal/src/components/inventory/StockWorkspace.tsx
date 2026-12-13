@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type RefObject } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@iwana/ui';
 import { History, Package, PackagePlus, Warehouse } from 'lucide-react';
 import {
@@ -9,11 +9,6 @@ import {
   type StockBalanceRecord,
   type StockLocationRecord,
 } from '@/lib/api-client';
-import {
-  portalResourceTabIconClassName,
-  portalResourceTabListClassName,
-  portalResourceTabTriggerClassName,
-} from '@/components/shared/portal-ui';
 import type { PurchaseComposerInitialValues } from './PurchaseRequestComposer';
 import { StockAdjustmentDialog } from './StockAdjustmentDialog';
 import { StockByProductTable, type StockByProductServerFilters } from './StockByProductTable';
@@ -27,6 +22,8 @@ import type { StockKardexFilters } from './stock-kardex-filters';
 export type StockSubview = 'by-product' | 'by-location' | 'kardex' | 'replenishment';
 
 interface StockWorkspaceProps {
+  /** Título del panel que lo contiene: destino del foco al cerrar el detalle de un ítem. */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null> | undefined;
   items: InventoryItemRecord[];
   balances: StockBalanceRecord[];
   locations: StockLocationRecord[];
@@ -56,6 +53,7 @@ interface StockWorkspaceProps {
 }
 
 export function StockWorkspace({
+  returnFocusFallbackRef,
   items,
   balances,
   locations,
@@ -135,46 +133,26 @@ export function StockWorkspace({
 
   return (
     <div className="space-y-4">
-      <Tabs value={subview} onValueChange={(value) => setSubview(value as StockSubview)}>
-        <TabsList aria-label="Vistas de existencias" className={portalResourceTabListClassName}>
-          <TabsTrigger
-            value="by-product"
-            className={portalResourceTabTriggerClassName(subview === 'by-product')}
-          >
-            <Package
-              className={portalResourceTabIconClassName(subview === 'by-product')}
-              aria-hidden="true"
-            />
+      <Tabs
+        variant="underline"
+        value={subview}
+        onValueChange={(value) => setSubview(value as StockSubview)}
+      >
+        <TabsList aria-label="Vistas de existencias">
+          <TabsTrigger value="by-product">
+            <Package className="size-4" aria-hidden="true" />
             Por producto
           </TabsTrigger>
-          <TabsTrigger
-            value="by-location"
-            className={portalResourceTabTriggerClassName(subview === 'by-location')}
-          >
-            <Warehouse
-              className={portalResourceTabIconClassName(subview === 'by-location')}
-              aria-hidden="true"
-            />
+          <TabsTrigger value="by-location">
+            <Warehouse className="size-4" aria-hidden="true" />
             Por bodega
           </TabsTrigger>
-          <TabsTrigger
-            value="kardex"
-            className={portalResourceTabTriggerClassName(subview === 'kardex')}
-          >
-            <History
-              className={portalResourceTabIconClassName(subview === 'kardex')}
-              aria-hidden="true"
-            />
+          <TabsTrigger value="kardex">
+            <History className="size-4" aria-hidden="true" />
             Kardex
           </TabsTrigger>
-          <TabsTrigger
-            value="replenishment"
-            className={portalResourceTabTriggerClassName(subview === 'replenishment')}
-          >
-            <PackagePlus
-              className={portalResourceTabIconClassName(subview === 'replenishment')}
-              aria-hidden="true"
-            />
+          <TabsTrigger value="replenishment">
+            <PackagePlus className="size-4" aria-hidden="true" />
             Reposición
           </TabsTrigger>
         </TabsList>
@@ -235,6 +213,7 @@ export function StockWorkspace({
 
       <StockItemDetailDrawer
         open={Boolean(detailItem)}
+        returnFocusFallbackRef={returnFocusFallbackRef}
         item={detailItem}
         balances={balances}
         locations={locations}

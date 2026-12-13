@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { InventoryTrackingMode, SerializedAssetStatus, StockBalanceCondition } from '@iwana/shared';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { SERIAL_QTY_HELP_TEXT, StockIssueLineSidePeek } from './StockIssueLineSidePeek';
 import type { StockIssueDraftLine } from './stock-issue-draft';
 
@@ -472,5 +473,38 @@ describe('StockIssueLineSidePeek', () => {
       screen.getByText('Elige un lote para ver el disponible de la línea.'),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Supera el material disponible/)).not.toBeInTheDocument();
+  });
+});
+
+describe('StockIssueLineSidePeek — guarda del velo (§3.16, req. 5)', () => {
+  it('sin cambios el velo cierra el panel', async () => {
+    const onOpenChange = jest.fn();
+    render(
+      <StockIssueLineSidePeek
+        {...baseProps}
+        mode="create"
+        onOpenChange={onOpenChange}
+        line={buildLine()}
+      />,
+    );
+    pressVeil();
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('con un campo tocado el velo no cierra el panel', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = jest.fn();
+    render(
+      <StockIssueLineSidePeek
+        {...baseProps}
+        mode="create"
+        onOpenChange={onOpenChange}
+        line={buildLine()}
+      />,
+    );
+    await user.type(screen.getByLabelText('Cantidad'), '4');
+    pressVeil();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

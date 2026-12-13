@@ -6,7 +6,9 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import { expectDataListSingleCopy } from './helpers/datalist-r3';
 import { seedPortalSession } from './helpers/portal-session';
+import { expectShellLayerCycle } from './helpers/shell-inert';
 import {
   COMMERCIAL_TAX_ADMIN_PERMISSIONS,
   mockEffectivePermissions,
@@ -117,8 +119,10 @@ function pageMeta(page: number, limit: number, total: number) {
   };
 }
 
+// TablePager del DS (§3.15): el conteo es un único `<p aria-live="polite">` visible; ya no hay una
+// copia solo para lector aparte que obligue a excluir `aria-live`.
 function visiblePagerCount(page: Page, text: string) {
-  return page.locator('p:not([aria-live])').filter({ hasText: text });
+  return page.locator('p[aria-live="polite"]').filter({ hasText: text });
 }
 
 async function seedSession(page: Page) {
@@ -321,18 +325,19 @@ test.describe('MOD06 — Planes paginación numerada', () => {
     await page.goto('/dashboard/commercial');
     await expect(page.getByRole('heading', { name: 'Planes' })).toBeVisible();
     await expect(page).not.toHaveURL(/tab=plans/);
-    await expect(page.getByText('Plan Uno 0')).toBeVisible();
+    // DataList (§3.15): la copia móvil queda en `display:none` pero `getByText` la cuenta; se pide la visible.
+    await expect(page.getByText('Plan Uno 0').filter({ visible: true })).toBeVisible();
     await expect(visiblePagerCount(page, 'Mostrando 1–20 de 45 planes')).toBeVisible();
 
     await page.getByRole('button', { name: 'Siguiente' }).click();
     await expect(page).toHaveURL(/page=2/);
     await expect(page).not.toHaveURL(/tab=plans/);
-    await expect(page.getByText('Plan Dos 0')).toBeVisible();
+    await expect(page.getByText('Plan Dos 0').filter({ visible: true })).toBeVisible();
     await expect(visiblePagerCount(page, 'Mostrando 21–40 de 45 planes')).toBeVisible();
 
     await page.goBack();
     await expect(page).not.toHaveURL(/page=2/);
-    await expect(page.getByText('Plan Uno 0')).toBeVisible();
+    await expect(page.getByText('Plan Uno 0').filter({ visible: true })).toBeVisible();
 
     const pageSizeSelect = page.getByRole('combobox', { name: 'Filas por página' });
     await pageSizeSelect.click();
@@ -353,7 +358,7 @@ test.describe('MOD06 — Planes paginación numerada', () => {
     );
     await page.goto('/dashboard/commercial?page=2&size=10&q=Dos');
     await planListRequest;
-    await expect(page.getByText('Plan Dos 10')).toBeVisible();
+    await expect(page.getByText('Plan Dos 10').filter({ visible: true })).toBeVisible();
     await expect(page).toHaveURL(/page=2/);
     await expect(page).toHaveURL(/size=10/);
     await expect(page).toHaveURL(/q=Dos/);
@@ -363,5 +368,48 @@ test.describe('MOD06 — Planes paginación numerada', () => {
     await expect(page).toHaveURL(/tab=products/);
     await expect(page.getByRole('button', { name: 'Cargar más' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: /Paginación de planes/ })).toHaveCount(0);
+  });
+
+  // R3 de `DataList` (§3.15, ola 5): una sola vista expuesta a 1280 y a 390 px, sin nombres duplicados.
+  test('planes: la tabla a 1280 px y las tarjetas a 390 px, sin duplicados', async ({ page }) => {
+    await setupMocks(page);
+    await seedSession(page);
+
+    await page.goto('/dashboard/commercial');
+    await expect(page.getByRole('heading', { name: 'Planes' })).toBeVisible();
+    await expectDataListSingleCopy(page, {
+      table: 'Planes del catálogo',
+      list: 'Planes del catálogo',
+      sample: 'Plan Uno 0',
+    });
+  });
+  // M4 (ola 5): el peek de plan es una capa del DS; inerta el shell y lo libera al cerrar o al salir.
+  test('«Nuevo plan»: el peek inerta el shell, lo libera al cerrar y al salir, y devuelve el foco', async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    await seedSession(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Comercial → Inicio (menú) → Atrás: Comercial vuelve montado y «Adelante» lo desmonta con la capa abierta.
+    await page.goto('/dashboard/commercial');
+    await expect(page.getByText('Plan Uno 0').filter({ visible: true })).toBeVisible();
+    await page.locator('#sidebar').getByRole('link', { name: 'Inicio', exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/dashboard\/commercial/);
+    await expect(page.getByText('Plan Uno 0').filter({ visible: true })).toBeVisible();
+
+    await expectShellLayerCycle(page, {
+      trigger: page.locator('main').getByRole('button', { name: 'Nuevo plan' }).first(),
+      layer: page.getByRole('dialog', { name: 'Nuevo plan' }),
+      close: async () => {
+        await page.getByRole('button', { name: 'Cerrar Nuevo plan' }).click();
+      },
+      unmount: async () => {
+        await page.goForward();
+        await expect(page).toHaveURL(/\/dashboard$/);
+      },
+    });
   });
 });

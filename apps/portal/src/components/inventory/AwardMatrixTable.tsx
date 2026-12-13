@@ -1,17 +1,23 @@
 'use client';
 
 import { memo, useId } from 'react';
-import { Badge, Button, Input, cn } from '@iwana/ui';
-import type { AwardMatrixQuoteColumn, AwardMatrixRow } from '@iwana/shared';
 import {
-  PortalDataTableHead,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+  cn,
   interactiveFocusClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+} from '@iwana/ui';
+import type { AwardMatrixQuoteColumn, AwardMatrixRow } from '@iwana/shared';
 import { formatInventoryMoney, formatInventoryQuantity } from './inventory-labels';
 import { getAwardColumnControlId } from './award-matrix';
 import { decimalStringToCents, formatCentsAsDecimal2 } from './decimal-cents';
@@ -24,12 +30,10 @@ import { decimalStringToCents, formatCentsAsDecimal2 } from './decimal-cents';
  * vive en `award-matrix.ts`, no en el render: cada fila es un `radiogroup`
  * nativo (un solo radio marcable por fila).
  *
- * Recetas: `portalDataTableShell` / `PortalDataTableHead` /
- * `portalDataTableCellClassName` / `portalTableRowHoverClassName`. El checkbox
- * de columna es idéntico al de `PurchaseDraftLinesTable` /
- * `StockIssueDraftLinesTable` (h-4 w-4, accent-iwana-primary). El área táctil
- * de 24 px de la celda la aporta el `<label>` que envuelve control + precio
- * (spec §8: el área activa es la celda, no solo el control).
+ * Recetas: `Table` del DS con columna fija; el checkbox de columna es el
+ * `Checkbox` del DS. El área táctil de la celda la aporta el `<label>` que
+ * envuelve control + precio (spec §8: el área activa es la celda, no solo el
+ * control). El radio de celda es nativo: el DS no tiene primitive de radio suelto.
  */
 
 export interface AwardMatrixTableProps {
@@ -73,12 +77,8 @@ function resolveColumnCheckState(
   };
 }
 
-const COLUMN_CHECKBOX_CLASS_NAME = `h-4 w-4 rounded border-gray-300 accent-iwana-primary ${interactiveFocusClassName}`;
-
-const CELL_RADIO_CLASS_NAME = `h-4 w-4 shrink-0 accent-iwana-primary ${interactiveFocusClassName}`;
-
-/** Texto secundario sobre blanco: token con AA verificada (regla dura del track). */
-const SECONDARY_TEXT_CLASS_NAME = 'text-iwana-secondary-700 dark:text-gray-300';
+/** Radio de celda: foco visible del DS (el DS no tiene radio suelto). */
+const CELL_RADIO_CLASS_NAME = `size-4 shrink-0 accent-iwana-primary ${interactiveFocusClassName}`;
 
 interface AwardMatrixRowViewProps {
   row: AwardMatrixRow;
@@ -111,23 +111,18 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
   const quantityControlId = `award-matrix-qty-${lineId}`;
 
   return (
-    <tr role="radiogroup" aria-label={productLabel} className={portalTableRowHoverClassName}>
-      <td
-        className={cn(
-          portalDataTableCellClassName,
-          'sticky left-0 z-10 bg-white dark:bg-dark-surface-2',
-        )}
-      >
-        <p className="font-medium text-gray-900 dark:text-white">{productLabel}</p>
+    <TableRow role="radiogroup" aria-label={productLabel}>
+      <TableCell fixed>
+        <p className="font-medium">{productLabel}</p>
         {row.sku.trim() ? (
-          <p className={cn('mt-0.5 font-mono text-xs', SECONDARY_TEXT_CLASS_NAME)}>
+          <p className="mt-0.5 font-mono text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {row.sku.trim()}
           </p>
         ) : null}
-        <p className={cn('mt-0.5 text-xs tabular-nums', SECONDARY_TEXT_CLASS_NAME)}>
+        <p className="mt-0.5 text-xs tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
           {formatInventoryQuantity(row.quantityRequested)} {row.unitOfMeasure}
         </p>
-      </td>
+      </TableCell>
 
       {columns.map((column) => {
         const cell = row.cells[column.quoteId];
@@ -136,32 +131,33 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
 
         if (state === 'sin-cotizar' || !quoteLine) {
           return (
-            <td key={column.quoteId} className={portalDataTableCellClassName}>
-              <span role="img" aria-label="Sin cotizar" className={SECONDARY_TEXT_CLASS_NAME}>
+            <TableCell key={column.quoteId}>
+              <span
+                role="img"
+                aria-label="Sin cotizar"
+                className="text-iwana-neutral-800 dark:text-iwana-neutral-300"
+              >
                 —
               </span>
-            </td>
+            </TableCell>
           );
         }
 
         if (state === 'adjudicado' || state === 'ordenado') {
           return (
-            <td key={column.quoteId} className={portalDataTableCellClassName}>
+            <TableCell key={column.quoteId}>
               {state === 'adjudicado' ? (
                 <Badge variant="success">Adjudicado</Badge>
               ) : (
                 <Badge variant="neutral">Ordenado</Badge>
               )}
-            </td>
+            </TableCell>
           );
         }
 
         const selected = state === 'seleccionado';
         return (
-          <td
-            key={column.quoteId}
-            className={cn(portalDataTableCellClassName, selected && 'bg-iwana-primary/5')}
-          >
+          <TableCell key={column.quoteId}>
             <label
               className={cn(
                 'flex min-h-6 min-w-6 items-start gap-2',
@@ -178,10 +174,10 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
                 onChange={() => onToggleCell(lineId, column.quoteId)}
               />
               <span className="min-w-0">
-                <span className="block font-medium tabular-nums text-gray-900 dark:text-white">
+                <span className="block font-medium tabular-nums">
                   {formatInventoryMoney(quoteLine.unitCost, column.currency)} / u.
                 </span>
-                <span className={cn('block text-xs tabular-nums', SECONDARY_TEXT_CLASS_NAME)}>
+                <span className="block text-xs tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   {formatInventoryMoney(quoteLine.lineAmount, column.currency)}
                 </span>
                 {cell?.cheapest === true ? (
@@ -191,30 +187,30 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
                 ) : null}
               </span>
             </label>
-          </td>
+          </TableCell>
         );
       })}
 
-      <td className={portalDataTableCellClassName}>
+      <TableCell>
         {locked ? (
-          <span className="font-medium tabular-nums text-gray-900 dark:text-white">
+          <span className="font-medium tabular-nums">
             {formatInventoryQuantity(row.awardedQuantity)} {row.unitOfMeasure}
           </span>
         ) : quantityEditable && canEdit ? (
           <Input
             id={quantityControlId}
             aria-label={`Cantidad adjudicada de ${productLabel}`}
-            className="w-24 tabular-nums"
+            containerClassName="w-24"
             inputMode="decimal"
             value={row.awardedQuantity}
             onChange={(event) => onQuantityChange?.(lineId, event.target.value)}
           />
         ) : (
           <span className="space-y-1">
-            <span className="block font-medium tabular-nums text-gray-900 dark:text-white">
+            <span className="block font-medium tabular-nums">
               {formatInventoryQuantity(row.awardedQuantity)} {row.unitOfMeasure}
             </span>
-            <span className={cn('block text-xs', SECONDARY_TEXT_CLASS_NAME)}>
+            <span className="block text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
               En este tipo de compra la adjudicación cubre la cantidad total.
             </span>
           </span>
@@ -232,8 +228,8 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
             </Button>
           </span>
         ) : null}
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 });
 
@@ -250,52 +246,41 @@ export function AwardMatrixTable({
   const groupPrefix = useId();
 
   return (
-    <div className={portalDataTableShellClassName}>
-      <table
-        className="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-border"
-        aria-label="Adjudicación por cotización"
-      >
-        <thead className={portalDataTableHeadRowClassName}>
-          <tr>
-            <PortalDataTableHead className="sticky left-0 z-10 bg-iwana-surface-soft dark:bg-dark-surface-3">
-              Producto
-            </PortalDataTableHead>
+    <Card padding="none" className="overflow-hidden">
+      <Table caption="Adjudicación por cotización" wide fixedColumn="narrow">
+        <TableHeader>
+          <TableRow>
+            <TableHead fixed>Producto</TableHead>
             {columns.map((column) => {
               const check = resolveColumnCheckState(column, rows);
               return (
-                <PortalDataTableHead key={column.quoteId}>
+                <TableHead key={column.quoteId}>
                   <span className="block min-w-36 space-y-1">
-                    <span className="block font-medium text-gray-900 dark:text-white">
+                    <span className="block font-medium text-iwana-primary dark:text-white/90">
                       {column.supplierLabel}
                     </span>
-                    <span className={cn('block text-xs', SECONDARY_TEXT_CLASS_NAME)}>
+                    <span className="block text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {column.quoteNumber?.trim() || 'Sin número'} · {column.currency}
                     </span>
-                    <span className="block text-xs tabular-nums text-gray-900 dark:text-white">
+                    <span className="block text-xs tabular-nums text-iwana-primary dark:text-white/90">
                       {formatInventoryMoney(column.payableAmount, column.currency)}
                     </span>
-                    <input
-                      ref={(element) => {
-                        if (element) {
-                          element.indeterminate = check.indeterminate;
-                        }
-                      }}
+                    <Checkbox
                       id={getAwardColumnControlId(column.quoteId)}
-                      type="checkbox"
-                      className={COLUMN_CHECKBOX_CLASS_NAME}
+                      indeterminate={check.indeterminate}
                       aria-label={`Adjudicar productos libres a ${column.supplierLabel}`}
                       checked={check.checked}
                       disabled={!canEdit || check.freeCount === 0}
                       onChange={() => onToggleColumn(column.quoteId)}
                     />
                   </span>
-                </PortalDataTableHead>
+                </TableHead>
               );
             })}
-            <PortalDataTableHead>Cantidad adjudicada</PortalDataTableHead>
-          </tr>
-        </thead>
-        <tbody className={portalDataTableBodyClassName}>
+            <TableHead>Cantidad adjudicada</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map((row) => (
             <AwardMatrixRowView
               key={row.purchaseRequestLineId}
@@ -309,12 +294,10 @@ export function AwardMatrixTable({
               {...(onRevokeRequest ? { onRevokeRequest } : {})}
             />
           ))}
-        </tbody>
-        <tfoot className={portalDataTableHeadRowClassName}>
-          <tr>
-            <td className={portalDataTableCellClassName}>
-              <span className="font-medium text-gray-900 dark:text-white">Subtotal</span>
-            </td>
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableCell fixed>Subtotal</TableCell>
             {columns.map((column) => {
               let markedCount = 0;
               let totalCents = 0;
@@ -333,18 +316,18 @@ export function AwardMatrixTable({
               }
               const productWord = markedCount === 1 ? 'producto' : 'productos';
               return (
-                <td key={column.quoteId} className={portalDataTableCellClassName}>
-                  <span className="block text-xs tabular-nums text-gray-900 dark:text-white">
+                <TableCell key={column.quoteId}>
+                  <span className="block text-xs tabular-nums">
                     {markedCount} {productWord} ·{' '}
                     {formatInventoryMoney(formatCentsAsDecimal2(totalCents), column.currency)}
                   </span>
-                </td>
+                </TableCell>
               );
             })}
-            <td className={portalDataTableCellClassName} aria-hidden="true" />
-          </tr>
-        </tfoot>
-      </table>
-    </div>
+            <TableCell aria-hidden="true" />
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </Card>
   );
 }

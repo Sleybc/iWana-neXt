@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   InventoryItemCategory,
@@ -19,7 +19,13 @@ import type {
   PurchaseTaxPresetRecord,
   SupplierQuoteRecord,
 } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { PurchaseRequestWorkbenchDrawer } from './PurchaseRequestWorkbenchDrawer';
+import {
+  AWARD_TEST_SUPPLIER_LABELS,
+  buildAwardTestItems,
+  buildAwardedTestDetail,
+} from './award-matrix-test-fixtures';
 
 const catalogOptions: InventoryCatalogOptionRecord[] = [
   {
@@ -788,9 +794,54 @@ describe('PurchaseRequestWorkbenchDrawer — adjudicación FE-3', () => {
 
     await user.click(
       screen.getByRole('button', {
-        name: 'Adjudicar productos de la cotización de Proveedor no identificado',
+        name: 'Adjudicar productos de esta cotización de Proveedor no identificado',
       }),
     );
     expect(onActiveTabChange).toHaveBeenCalledWith('awards');
+  });
+});
+
+describe('PurchaseRequestWorkbenchDrawer — foco de retorno con capas anidadas (§3.16, req. 4)', () => {
+  it('cerrar el diálogo de revocar adjudicación devuelve el foco al botón que lo abrió y el peek sigue abierto', async () => {
+    const user = userEvent.setup();
+    const detail = buildAwardedTestDetail();
+    render(
+      <PurchaseRequestWorkbenchDrawer
+        {...buildProps(detail)}
+        items={buildAwardTestItems(detail)}
+        supplierLabels={AWARD_TEST_SUPPLIER_LABELS}
+        activeTab="awards"
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: 'Revocar adjudicación de Producto 1' });
+    await user.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Revocar adjudicación' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Revocar adjudicación' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('dialog', { name: 'Trabajar solicitud' })).toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+});
+
+describe('PurchaseRequestWorkbenchDrawer — guarda del velo (§3.16, req. 5)', () => {
+  it('sin cambios el velo cierra el panel', () => {
+    const props = buildProps(buildDetail());
+    render(<PurchaseRequestWorkbenchDrawer {...props} />);
+    pressVeil();
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('con un campo tocado el velo no cierra el panel', async () => {
+    const user = userEvent.setup();
+    const props = buildProps(buildDetail());
+    render(<PurchaseRequestWorkbenchDrawer {...props} />);
+    await user.click(screen.getByRole('button', { name: /Editar líneas/i }));
+    await user.type(screen.getByRole('combobox', { name: /Buscar producto/i }), 'ONT');
+    pressVeil();
+    expect(props.onClose).not.toHaveBeenCalled();
   });
 });

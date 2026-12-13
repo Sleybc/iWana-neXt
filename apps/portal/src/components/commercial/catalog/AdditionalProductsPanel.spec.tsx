@@ -1,5 +1,6 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
+import { pressVeil } from '@/test-utils/layer-veil';
 import userEvent from '@testing-library/user-event';
 import { AdditionalProductsPanel } from './AdditionalProductsPanel';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
@@ -41,6 +42,10 @@ const sampleProduct = {
   updatedAt: '2026-05-02T11:00:00.000Z',
 };
 
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const productTable = async () =>
+  within(await screen.findByRole('table', { name: 'Productos del catálogo' }));
+
 describe('AdditionalProductsPanel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -62,10 +67,10 @@ describe('AdditionalProductsPanel', () => {
 
     expect(await screen.findByRole('button', { name: 'Agregar producto' })).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: 'Editar producto Router WiFi 6' }),
+      await (await productTable()).findByRole('button', { name: 'Editar producto Router WiFi 6' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Eliminar producto Router WiFi 6' }),
+      (await productTable()).getByRole('button', { name: 'Eliminar producto Router WiFi 6' }),
     ).toBeInTheDocument();
   });
 
@@ -75,9 +80,11 @@ describe('AdditionalProductsPanel', () => {
 
     render(<AdditionalProductsPanel canEdit />);
 
-    expect(await screen.findByText('Router WiFi 6')).toBeInTheDocument();
+    expect(await (await productTable()).findByText('Router WiFi 6')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Eliminar producto Router WiFi 6' }));
+    await user.click(
+      (await productTable()).getByRole('button', { name: 'Eliminar producto Router WiFi 6' }),
+    );
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
 
     expect(await screen.findByText('No fue posible eliminar')).toBeInTheDocument();
@@ -102,7 +109,7 @@ describe('AdditionalProductsPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
 
-    expect(await screen.findByText('Router WiFi 6')).toBeInTheDocument();
+    expect(await (await productTable()).findByText('Router WiFi 6')).toBeInTheDocument();
   });
 
   it('filtra categoría con chips y no expone select de categoría en toolbar', async () => {
@@ -117,7 +124,7 @@ describe('AdditionalProductsPanel', () => {
     const user = userEvent.setup();
     render(<AdditionalProductsPanel canEdit />);
 
-    expect(await screen.findByText('Router WiFi 6')).toBeInTheDocument();
+    expect(await (await productTable()).findByText('Router WiFi 6')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Red/i }));
 
     await waitFor(() => {
@@ -179,14 +186,14 @@ describe('AdditionalProductsPanel', () => {
   it('ADR-120: solo catalog.manage no crea; solo pricing.manage no elimina ni crea', async () => {
     const { unmount } = render(<AdditionalProductsPanel canEdit canEditPrice={false} />);
     expect(
-      await screen.findByRole('button', { name: 'Editar producto Router WiFi 6' }),
+      await (await productTable()).findByRole('button', { name: 'Editar producto Router WiFi 6' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Agregar producto/ })).not.toBeInTheDocument();
     unmount();
 
     render(<AdditionalProductsPanel canEdit={false} canEditPrice />);
     expect(
-      await screen.findByRole('button', { name: 'Editar producto Router WiFi 6' }),
+      await (await productTable()).findByRole('button', { name: 'Editar producto Router WiFi 6' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Agregar producto/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Eliminar producto/ })).not.toBeInTheDocument();
@@ -196,7 +203,9 @@ describe('AdditionalProductsPanel', () => {
     const user = userEvent.setup();
     render(<AdditionalProductsPanel canEdit={false} canEditPrice />);
 
-    await user.click(await screen.findByRole('button', { name: 'Editar producto Router WiFi 6' }));
+    await user.click(
+      await (await productTable()).findByRole('button', { name: 'Editar producto Router WiFi 6' }),
+    );
     const price = await screen.findByLabelText(/Precio base/);
     await user.clear(price);
     await user.type(price, '99000');
@@ -206,5 +215,36 @@ describe('AdditionalProductsPanel', () => {
     const dto = mockUpdateAdditionalProduct.mock.calls[0][1] as Record<string, unknown>;
     expect(Object.keys(dto).sort()).toEqual(['basePrice']);
     expect(dto.basePrice).toBe(99000);
+  });
+
+  describe('guarda del velo (§3.16, req. 5)', () => {
+    async function openEditPeek() {
+      const user = userEvent.setup();
+      render(<AdditionalProductsPanel canEdit />);
+      await user.click(
+        await (
+          await productTable()
+        ).findByRole('button', { name: 'Editar producto Router WiFi 6' }),
+      );
+      await screen.findByRole('dialog', { name: 'Editar producto adicional' });
+      return user;
+    }
+
+    it('sin cambios el velo cierra el panel', async () => {
+      await openEditPeek();
+      pressVeil();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Editar producto adicional' }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
+    it('con un campo tocado el velo no cierra el panel', async () => {
+      const user = await openEditPeek();
+      await user.type(screen.getByLabelText(/Precio base/), '1');
+      pressVeil();
+      expect(screen.getByRole('dialog', { name: 'Editar producto adicional' })).toBeInTheDocument();
+    });
   });
 });

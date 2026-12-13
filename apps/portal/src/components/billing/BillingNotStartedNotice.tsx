@@ -9,11 +9,11 @@ import {
 } from '@iwana/shared';
 import { Button } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { formatBillingDate } from '@/components/crm/subscribers/billing-cycle-ui';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { formatBillingMoney, moneyCents } from './billing-copy';
+import { BillingNotice } from './billing-ui';
 
 export const BILLING_NOT_STARTED_TITLE = 'Contrato activo sin facturas emitidas';
 export const BILLING_NOT_STARTED_NOTICE = 'El saldo en cero no significa que esté al día.';
@@ -127,7 +127,7 @@ export function BillingNotStartedNotice({
           tabIndex={-1}
           className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary"
         >
-          <PortalAlert
+          <BillingNotice
             variant={result.variant}
             density="compact"
             title={result.title}
@@ -148,7 +148,7 @@ export function BillingNotStartedNotice({
       {affected.map((summary) => {
         const alias = contracts.find((contract) => contract.id === summary.contractId)?.alias;
         return (
-          <PortalAlert
+          <BillingNotice
             key={summary.contractId}
             variant="warning"
             density="compact"

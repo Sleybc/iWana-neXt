@@ -6,6 +6,7 @@ import type {
   BillingDocumentResponse,
   BillingPaymentResponse,
 } from '@iwana/shared';
+import { inTable } from '@/test-utils/table-scope';
 import { BillingPaymentTable } from './BillingPaymentsClient';
 import { SubscriberBillingTab } from './SubscriberBillingTab';
 import { SubscriberStatementSummary } from './SubscriberStatementSummary';
@@ -234,11 +235,11 @@ describe('Retenciones en el estado de cuenta (spec MOD14 2026-11-13 R8)', () => 
   it('la tabla de pagos muestra la retención por pago y avisa que se anulan con el pago', async () => {
     render(<BillingPaymentTable payments={[payment()]} onChanged={jest.fn()} />);
     expect(screen.getByRole('columnheader', { name: 'Retenciones' })).toBeInTheDocument();
-    expect(screen.getByText(money('49660'))).toBeInTheDocument();
+    expect(inTable().getByText(money('49660'))).toBeInTheDocument();
     expect(
-      screen.getByText('Retención en la fuente por servicios · Retención de ICA'),
+      inTable().getByText('Retención en la fuente por servicios · Retención de ICA'),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /^Anular el pago/u }));
+    await userEvent.click(inTable().getByRole('button', { name: /^Anular el pago/u }));
     expect(await screen.findByText(/Sus retenciones también se anularán\./u)).toBeInTheDocument();
   });
 
@@ -268,6 +269,6 @@ describe('Retenciones en el estado de cuenta (spec MOD14 2026-11-13 R8)', () => 
         onChanged={jest.fn()}
       />,
     );
-    expect(screen.getByText('Anuladas')).toBeInTheDocument();
+    expect(inTable().getByText('Anuladas')).toBeInTheDocument();
   });
 });

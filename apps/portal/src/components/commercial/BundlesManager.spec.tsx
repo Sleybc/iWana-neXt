@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BundlesManager } from './BundlesManager';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
+import { pressVeil } from '@/test-utils/layer-veil';
 
 const mockGetBundles = jest.fn();
 const mockCreateBundle = jest.fn();
@@ -56,6 +57,10 @@ const sampleBundle = {
   itemCount: 2,
 };
 
+/** `DataList` duplica el listado bajo `md` (en jsdom las dos vistas están en el árbol): se consulta la tabla. */
+const bundleTable = async () =>
+  within(await screen.findByRole('table', { name: 'Combos del catálogo' }));
+
 describe('BundlesManager', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -86,9 +91,11 @@ describe('BundlesManager', () => {
 
     render(<BundlesManager canEdit />);
 
-    expect(await screen.findByText('Combo hogar')).toBeInTheDocument();
+    expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Editar combo Combo hogar/i }));
+    await user.click(
+      (await bundleTable()).getByRole('button', { name: /Editar combo Combo hogar/i }),
+    );
 
     expect(await screen.findByRole('dialog', { name: 'Editar combo' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument();
@@ -109,8 +116,10 @@ describe('BundlesManager', () => {
 
     render(<BundlesManager canEdit />);
 
-    expect(await screen.findByText('Combo hogar')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Editar combo Combo hogar/i }));
+    expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
+    await user.click(
+      (await bundleTable()).getByRole('button', { name: /Editar combo Combo hogar/i }),
+    );
 
     const nameInput = await screen.findByLabelText('Nombre');
     await user.clear(nameInput);
@@ -129,10 +138,10 @@ describe('BundlesManager', () => {
 
     render(<BundlesManager canEdit />);
 
-    expect(await screen.findByText('Combo hogar')).toBeInTheDocument();
+    expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Desactivar/i }));
-    const confirmDialog = await screen.findByRole('dialog', { name: 'Desactivar combo' });
+    await user.click((await bundleTable()).getByRole('button', { name: /Desactivar/i }));
+    const confirmDialog = await screen.findByRole('alertdialog', { name: 'Desactivar combo' });
     await user.click(within(confirmDialog).getByRole('button', { name: 'Desactivar' }));
 
     expect(await screen.findByText('Operación completada')).toBeInTheDocument();
@@ -160,7 +169,7 @@ describe('BundlesManager', () => {
         true,
       );
     });
-    expect(await screen.findByText('Combo por vencer')).toBeInTheDocument();
+    expect(await (await bundleTable()).findByText('Combo por vencer')).toBeInTheDocument();
     expect(screen.getByText('Filtro activo')).toBeInTheDocument();
   });
 
@@ -196,15 +205,15 @@ describe('BundlesManager', () => {
 
     render(<BundlesManager canEdit />);
 
-    expect(await screen.findByText('Combo hogar')).toBeInTheDocument();
+    expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Desactivar/i }));
+    await user.click((await bundleTable()).getByRole('button', { name: /Desactivar/i }));
 
-    const confirmDialog = await screen.findByRole('dialog', { name: 'Desactivar combo' });
+    const confirmDialog = await screen.findByRole('alertdialog', { name: 'Desactivar combo' });
     await user.click(within(confirmDialog).getByRole('button', { name: 'Desactivar' }));
 
     expect(await screen.findByText('No fue posible desactivar')).toBeInTheDocument();
-    expect(screen.getAllByText('Combo hogar').length).toBeGreaterThanOrEqual(1);
+    expect((await bundleTable()).getAllByText('Combo hogar').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('No fue posible cargar combos')).not.toBeInTheDocument();
   });
 
@@ -221,7 +230,7 @@ describe('BundlesManager', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
 
-    expect(await screen.findByText('Combo hogar')).toBeInTheDocument();
+    expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
   });
 
   it('mantiene la tabla visible y el botón inactivo mientras se carga la página siguiente', async () => {
@@ -240,12 +249,12 @@ describe('BundlesManager', () => {
 
     render(<BundlesManager canEdit />);
 
-    expect(await screen.findByText('Combo hogar')).toBeInTheDocument();
+    expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cargar más' }));
 
     // Mientras la página siguiente no resuelve, la tabla no se desmonta y el CTA queda en loading.
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByText('Combo hogar')).toBeInTheDocument();
+    expect((await bundleTable()).getByText('Combo hogar')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cargar más' })).toBeDisabled();
 
     resolveSecondPage({
@@ -253,8 +262,8 @@ describe('BundlesManager', () => {
       meta: { ...EMPTY_LIST_META, nextCursor: null, total: 2 },
     });
 
-    expect(await screen.findByText('Combo dúo')).toBeInTheDocument();
-    expect(screen.getByText('Combo hogar')).toBeInTheDocument();
+    expect(await (await bundleTable()).findByText('Combo dúo')).toBeInTheDocument();
+    expect((await bundleTable()).getByText('Combo hogar')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     expect(mockGetBundles).toHaveBeenNthCalledWith(
       2,
@@ -276,5 +285,33 @@ describe('BundlesManager', () => {
 
     await waitFor(() => expect(mockGetBundles).toHaveBeenCalledTimes(2));
     expect(mockGetBundles.mock.calls.at(-1)?.[0]).toMatchObject({ offerStatus: 'expiring' });
+  });
+
+  describe('guarda del velo (§3.16, req. 5)', () => {
+    async function openEditPeek() {
+      const user = userEvent.setup();
+      render(<BundlesManager canEdit />);
+      expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
+      await user.click(
+        (await bundleTable()).getByRole('button', { name: /Editar combo Combo hogar/i }),
+      );
+      await screen.findByRole('dialog', { name: 'Editar combo' });
+      return user;
+    }
+
+    it('sin cambios el velo cierra el panel', async () => {
+      await openEditPeek();
+      pressVeil();
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Editar combo' })).not.toBeInTheDocument(),
+      );
+    });
+
+    it('con un campo tocado el velo no cierra el panel', async () => {
+      const user = await openEditPeek();
+      await user.type(screen.getByLabelText('Nombre'), ' plus');
+      pressVeil();
+      expect(screen.getByRole('dialog', { name: 'Editar combo' })).toBeInTheDocument();
+    });
   });
 });

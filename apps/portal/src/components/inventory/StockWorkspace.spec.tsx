@@ -80,14 +80,13 @@ describe('StockWorkspace', () => {
       <StockWorkspace items={[]} balances={[]} locations={[]} onAdjustmentRegistered={jest.fn()} />,
     );
 
-    expect(screen.getByText('Por producto')).toBeInTheDocument();
-    expect(screen.getByText('Por bodega')).toBeInTheDocument();
-    expect(screen.getByText('Kardex')).toBeInTheDocument();
-    expect(screen.getByText('Reposición')).toBeInTheDocument();
+    // El `Tabs` subrayado del DS repite la etiqueta en un `span` oculto: se consulta por rol.
+    for (const name of ['Por producto', 'Por bodega', 'Kardex', 'Reposición']) {
+      expect(screen.getByRole('tab', { name })).toBeInTheDocument();
+    }
     expect(screen.getByText('Tabla por producto')).toBeInTheDocument();
-    const productTab = screen.getByRole('tab', { name: 'Por producto', selected: true });
-    expect(productTab).toHaveClass('border-iwana-secondary');
-    expect(productTab).not.toHaveClass('bg-iwana-primary');
+    // La pestaña activa la marca `aria-selected` (receta subrayada del DS, no clases locales).
+    expect(screen.getByRole('tab', { name: 'Por producto', selected: true })).toBeInTheDocument();
   });
 
   it('abre Por bodega cuando el filtro de custodia es móvil', () => {
