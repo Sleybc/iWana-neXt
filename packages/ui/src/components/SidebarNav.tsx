@@ -11,6 +11,7 @@ import { trapTab } from '../lib/focus-trap';
 import { useLayerStack, useModalLayerCount } from '../lib/layer-stack';
 import { useShellContentInert } from './ShellLayout';
 import { cn } from '../lib/utils';
+import { SIDEBAR_COLLAPSED_STORAGE_KEY } from '../sidebar-bootstrap';
 
 /**
  * Menú lateral (contrato DS 2026-12-08 §3.6, v2.34): `SidebarNav` (aside y cajón), `SidebarGroup`,
@@ -22,15 +23,6 @@ import { cn } from '../lib/utils';
  */
 
 // --- Estado contraído -------------------------------------------------------------------------
-
-/** Preferencia de interfaz, no un token (ADR-081). Es la clave que ya usa el portal. */
-export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'iwana-portal-sidebar-collapsed';
-
-/**
- * Script en línea para el `<head>` (mismo patrón que `THEME_BOOTSTRAP_SCRIPT`): fija `data-nav` antes
- * del primer pintado. Solo escribe `data-nav`; el `<html>` lleva `suppressHydrationWarning`.
- */
-export const SIDEBAR_NAV_BOOTSTRAP_SCRIPT = `(function(){var d=document.documentElement;try{d.setAttribute('data-nav',localStorage.getItem('${SIDEBAR_COLLAPSED_STORAGE_KEY}')==='true'?'collapsed':'expanded')}catch(e){d.setAttribute('data-nav','expanded')}})();`;
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
 const DRAWER_QUERY = '(max-width: 1023px)';

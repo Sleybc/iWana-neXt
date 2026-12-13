@@ -127,6 +127,7 @@ export type {
 
 // Providers
 export * from './theme-bootstrap';
+export * from './sidebar-bootstrap';
 export * from './components/ThemeProvider';
 
 // Shell compartido

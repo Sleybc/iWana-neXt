@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { Home } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from './Dialog';
 import {
-  SIDEBAR_COLLAPSED_STORAGE_KEY,
-  SIDEBAR_NAV_BOOTSTRAP_SCRIPT,
   SidebarGroup,
   SidebarItem,
   SidebarNav,
@@ -14,6 +12,7 @@ import {
   toggleSidebarCollapsed,
   useSidebarCollapsed,
 } from './SidebarNav';
+import { SIDEBAR_COLLAPSED_STORAGE_KEY, SIDEBAR_NAV_BOOTSTRAP_SCRIPT } from '../sidebar-bootstrap';
 import { installViewport, mount, press, setNavState, type Mounted } from '../lib/sidebar-testing';
 
 let view: Mounted;
