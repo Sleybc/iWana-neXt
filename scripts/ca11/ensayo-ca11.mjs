@@ -96,6 +96,7 @@ const env = {
   CA11_JWT_PRIVATE_KEY: keys.privateKey,
   CA11_JWT_PUBLIC_KEY: keys.publicKey,
   CA11_IDEMPOTENCY_SECRET: hex(32),
+  CA11_TASK_IDEMPOTENCY_SECRET: hex(32),
   CA11_QUEUE_KEY: randomBytes(32).toString('base64'),
   CA11_MFA_KEY: hex(32),
   CA11_PII_HASH_KEY: hex(32),

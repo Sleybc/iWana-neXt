@@ -16,6 +16,7 @@ describe('AppModule configuration', () => {
       JWT_PRIVATE_KEY: 'synthetic-test-private-key',
       JWT_PUBLIC_KEY: 'synthetic-test-public-key',
       EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+      TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
       MFA_ENCRYPTION_KEY: validAesKey,
       PII_HASH_KEY: 'fedcba9876543210'.repeat(4),
       STORAGE_DRIVER: 'minio',
@@ -62,6 +63,7 @@ describe('AppModule configuration', () => {
       JWT_PRIVATE_KEY: 'synthetic-test-private-key',
       JWT_PUBLIC_KEY: 'synthetic-test-public-key',
       EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+      TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
       MFA_ENCRYPTION_KEY: validAesKey,
       PII_HASH_KEY: 'fedcba9876543210'.repeat(4),
     });
@@ -75,15 +77,31 @@ describe('AppModule configuration', () => {
     ['REDIS_PASSWORD', { REDIS_PASSWORD: '   ' }],
     ['EXECUTION_ORDER_IDEMPOTENCY_SECRET', {}],
     ['EXECUTION_ORDER_IDEMPOTENCY_SECRET', { EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'short' }],
-    ['JWT_PRIVATE_KEY', { EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32) }],
+    ['TASK_IDEMPOTENCY_SECRET', { EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32) }],
+    [
+      'TASK_IDEMPOTENCY_SECRET',
+      { EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32), TASK_IDEMPOTENCY_SECRET: 'short' },
+    ],
+    [
+      'JWT_PRIVATE_KEY',
+      {
+        EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+      },
+    ],
     [
       'JWT_PUBLIC_KEY',
-      { EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32), JWT_PRIVATE_KEY: 'not-a-real-key' },
+      {
+        EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        JWT_PRIVATE_KEY: 'not-a-real-key',
+      },
     ],
     [
       'MFA_ENCRYPTION_KEY',
       {
         EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
         JWT_PRIVATE_KEY: 'not-a-real-key',
         JWT_PUBLIC_KEY: 'not-a-real-key',
       },
@@ -92,6 +110,7 @@ describe('AppModule configuration', () => {
       'PII_HASH_KEY',
       {
         EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
         JWT_PRIVATE_KEY: 'not-a-real-key',
         JWT_PUBLIC_KEY: 'not-a-real-key',
         MFA_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
@@ -118,6 +137,7 @@ describe('AppModule configuration', () => {
         JWT_PRIVATE_KEY: 'not-a-real-key',
         JWT_PUBLIC_KEY: 'not-a-real-key',
         EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
         MFA_ENCRYPTION_KEY: 'a'.repeat(64),
         PII_HASH_KEY: '0123456789abcdef'.repeat(4),
         ...(service === 'S3/MinIO credentials'
@@ -149,6 +169,7 @@ describe('AppModule configuration', () => {
         JWT_PRIVATE_KEY: 'not-a-real-key',
         JWT_PUBLIC_KEY: 'not-a-real-key',
         EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
         MFA_ENCRYPTION_KEY: 'a'.repeat(64),
         PII_HASH_KEY: '0123456789abcdef'.repeat(4),
         STORAGE_DRIVER: 'local',
@@ -175,6 +196,7 @@ describe('AppModule configuration', () => {
         JWT_PRIVATE_KEY: 'not-a-real-key',
         JWT_PUBLIC_KEY: 'not-a-real-key',
         EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
         MFA_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
         PII_ENCRYPTION_KEY: 'fedcba9876543210'.repeat(4),
         PII_HASH_KEY: 'fedcba9876543210'.repeat(4),
@@ -210,6 +232,7 @@ describe('AppModule configuration', () => {
         JWT_PRIVATE_KEY: 'not-a-real-key',
         JWT_PUBLIC_KEY: 'not-a-real-key',
         EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+        TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
         MFA_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
         PII_HASH_KEY: 'fedcba9876543210'.repeat(4),
         S3_ACCESS_KEY_ID: 'not-a-secret',

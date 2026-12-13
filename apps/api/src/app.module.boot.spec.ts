@@ -59,6 +59,7 @@ describe('AppModule boot', () => {
     JWT_PRIVATE_KEY: 'synthetic-boot-test-private-key',
     JWT_PUBLIC_KEY: 'synthetic-boot-test-public-key',
     EXECUTION_ORDER_IDEMPOTENCY_SECRET: 'x'.repeat(32),
+    TASK_IDEMPOTENCY_SECRET: 'x'.repeat(32),
     MFA_ENCRYPTION_KEY: 'a3d9f1c7b5e20846'.repeat(4),
     PII_ENCRYPTION_KEY: '4f8a2c1e9b7d3065'.repeat(4),
     PII_HASH_KEY: 'f'.repeat(64),

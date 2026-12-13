@@ -135,12 +135,17 @@ const isOwnCrmInstallation = (task: OperationalTask, actor: JwtPayload): boolean
 
 @Injectable()
 export class TasksService {
+  private readonly idempotencySecret: string;
+
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly timelineService: TaskTimelineService,
     private readonly usersService: UsersService,
-    private readonly config: ConfigService,
-  ) {}
+    config: ConfigService,
+  ) {
+    // Como en OT, falla al arrancar si falta el secreto, no en la primera petición.
+    this.idempotencySecret = config.getOrThrow<string>('TASK_IDEMPOTENCY_SECRET');
+  }
 
   async generateTaskNumber(
     manager: Pick<EntityManager, 'createQueryBuilder'>,
@@ -179,7 +184,7 @@ export class TasksService {
           // La llave se reserva y se graba en la misma transacción que crea la tarea.
           const reservation = idempotencyKey
             ? await beginTaskIdempotency(qr.manager, {
-                secret: this.config.getOrThrow<string>('EXECUTION_ORDER_IDEMPOTENCY_SECRET'),
+                secret: this.idempotencySecret,
                 tenantId,
                 actorId: actor.sub,
                 key: idempotencyKey,

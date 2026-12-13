@@ -106,6 +106,7 @@ const syntheticEnvironmentKeys = [
   'JWT_PRIVATE_KEY',
   'JWT_PUBLIC_KEY',
   'EXECUTION_ORDER_IDEMPOTENCY_SECRET',
+  'TASK_IDEMPOTENCY_SECRET',
   'INTERNAL_QUEUE_SIGNING_KEY',
   'MFA_ENCRYPTION_KEY',
   'PII_ENCRYPTION_KEY',
@@ -161,6 +162,7 @@ function installSyntheticEnvironment(): void {
   }
   process.env['JWT_PUBLIC_KEY'] = syntheticAuthKeys.publicKey;
   process.env['EXECUTION_ORDER_IDEMPOTENCY_SECRET'] = randomBytes(32).toString('hex');
+  process.env['TASK_IDEMPOTENCY_SECRET'] = randomBytes(32).toString('hex');
   process.env['INTERNAL_QUEUE_SIGNING_KEY'] = syntheticSigningKey;
   process.env['MFA_ENCRYPTION_KEY'] = syntheticMfaEncryptionKey;
   process.env['PII_ENCRYPTION_KEY'] = syntheticPiiEncryptionKey;

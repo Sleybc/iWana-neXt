@@ -42,6 +42,7 @@ const DEVELOPMENT_ENV: Record<string, string> = {
   JWT_PRIVATE_KEY: 'test-only-private-key-material',
   JWT_PUBLIC_KEY: 'test-only-public-key-material',
   EXECUTION_ORDER_IDEMPOTENCY_SECRET: '0123456789abcdef0123456789abcdef',
+  TASK_IDEMPOTENCY_SECRET: '0123456789abcdef0123456789abcdef',
   MFA_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
   PII_HASH_KEY: 'fedcba9876543210'.repeat(4),
 };

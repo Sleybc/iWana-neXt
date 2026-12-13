@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHmac } from 'node:crypto';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import {
@@ -87,7 +88,13 @@ describe('TasksService', () => {
       {} as DataSource,
       timelineService,
       usersService as unknown as UsersService,
-      { getOrThrow: () => IDEMPOTENCY_SECRET } as unknown as ConfigService,
+      {
+        getOrThrow: (name: string) => {
+          if (name !== 'TASK_IDEMPOTENCY_SECRET')
+            throw new Error(`Configuration key "${name}" does not exist`);
+          return IDEMPOTENCY_SECRET;
+        },
+      } as unknown as ConfigService,
     );
     jest.clearAllMocks();
   });
@@ -1179,8 +1186,38 @@ describe('TasksService.create con Idempotency-Key', () => {
           isOperationalResource: false,
         }),
       } as unknown as UsersService,
-      { getOrThrow: () => IDEMPOTENCY_SECRET } as unknown as ConfigService,
+      {
+        getOrThrow: (name: string) => {
+          if (name !== 'TASK_IDEMPOTENCY_SECRET')
+            throw new Error(`Configuration key "${name}" does not exist`);
+          return IDEMPOTENCY_SECRET;
+        },
+      } as unknown as ConfigService,
     );
+  });
+
+  it('el HMAC de la llave usa TASK_IDEMPOTENCY_SECRET', async () => {
+    await service.create(input, actor, 'ALL', KEY);
+    const expected = createHmac('sha256', IDEMPOTENCY_SECRET)
+      .update(`${actor.sub}:${KEY}`, 'utf8')
+      .digest('hex');
+    const other = createHmac('sha256', 'otro-secreto'.padEnd(32, 'x'))
+      .update(`${actor.sub}:${KEY}`, 'utf8')
+      .digest('hex');
+    expect(store[0]?.keyHmac).toBe(expected);
+    expect(store[0]?.keyHmac).not.toBe(other);
+  });
+
+  it('falla al arrancar si falta TASK_IDEMPOTENCY_SECRET, como OT', () => {
+    const missing = {
+      getOrThrow: jest.fn(() => {
+        throw new Error('Configuration key "TASK_IDEMPOTENCY_SECRET" is missing');
+      }),
+    } as unknown as ConfigService;
+    expect(
+      () =>
+        new TasksService({} as DataSource, {} as TaskTimelineService, {} as UsersService, missing),
+    ).toThrow('TASK_IDEMPOTENCY_SECRET');
   });
 
   it('sin cabecera no toca la tabla de llaves', async () => {

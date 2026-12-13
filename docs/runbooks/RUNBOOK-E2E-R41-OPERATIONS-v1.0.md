@@ -38,6 +38,8 @@ se carga con el perfil `production`.
   - `MFA_ENCRYPTION_KEY` — 64 hex (`openssl rand -hex 32`).
   - `EXECUTION_ORDER_IDEMPOTENCY_SECRET` — mínimo 32 caracteres
     (`openssl rand -hex 24`).
+  - `TASK_IDEMPOTENCY_SECRET` — mínimo 32 caracteres (`openssl rand -hex 24`),
+    distinto del anterior.
 - No se requiere ningún secreto de CI para MinIO: el script genera credenciales
   efímeras en memoria cuando el entorno no las proporciona y no las imprime.
 
@@ -98,8 +100,8 @@ proceso los valores de laboratorio necesarios para:
 - MinIO (`MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `S3_*`).
 - Typesense y referencias de imágenes fijadas.
 - Claves de API/worker: `PII_HASH_KEY`, `MFA_ENCRYPTION_KEY` y
-  `EXECUTION_ORDER_IDEMPOTENCY_SECRET` (defaults efímeros si el entorno no las
-  aporta; `worker-e2e` exige `PII_HASH_KEY` vía Compose `:?`).
+  `EXECUTION_ORDER_IDEMPOTENCY_SECRET` y `TASK_IDEMPOTENCY_SECRET` (defaults
+  efímeros si el entorno no las aporta; `worker-e2e` exige `PII_HASH_KEY` vía Compose `:?`).
 
 No registrar el entorno completo, ejecutar `docker compose config` sin
 `--quiet`, ni imprimir logs que contengan variables. Las credenciales efímeras
@@ -145,7 +147,7 @@ para la evidencia R4.1. No reintentar ocultando el fallo con skips, mocks o
 El job `execution-orders-e2e` de `.github/workflows/ci.yml` instala las
 dependencias y navegadores, genera credenciales efímeras enmascaradas
 (`PLATFORM_SUPER_ADMIN_*`, `EXECUTION_ORDER_IDEMPOTENCY_SECRET`,
-`MFA_ENCRYPTION_KEY`, `PII_HASH_KEY`), ejecuta el mismo provisionador y
+`TASK_IDEMPOTENCY_SECRET`, `MFA_ENCRYPTION_KEY`, `PII_HASH_KEY`), ejecuta el mismo provisionador y
 publica un resumen saneado aunque el job falle; nunca sube reportes crudos de
 Playwright. El job usa Docker efímero del runner y no usa el perfil de
 producción.

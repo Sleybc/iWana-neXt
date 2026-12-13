@@ -301,6 +301,8 @@ export function createAppConfigurationSchema(): Joi.ObjectSchema {
     ),
     // Secreto HMAC para idempotencia durable de comandos de órdenes de ejecución.
     EXECUTION_ORDER_IDEMPOTENCY_SECRET: Joi.string().min(32).required(),
+    // Secreto HMAC propio de la idempotencia de `POST /tasks`; no se reutiliza el de OT.
+    TASK_IDEMPOTENCY_SECRET: Joi.string().min(32).required(),
     // D8 (MOD11↔MOD12): la clave de firma de Redis solo se exige en producción.
     // 32 bytes aleatorios en base64 (openssl rand -base64 32); los marcadores
     // de las plantillas no son secretos operativos ni válidos para producción.

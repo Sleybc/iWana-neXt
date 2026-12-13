@@ -35,6 +35,7 @@ describe('check-config', () => {
     JWT_PRIVATE_KEY: 'test-only-private-key-material',
     JWT_PUBLIC_KEY: 'test-only-public-key-material',
     EXECUTION_ORDER_IDEMPOTENCY_SECRET: randomBytes(32).toString('hex'),
+    TASK_IDEMPOTENCY_SECRET: randomBytes(32).toString('hex'),
     MFA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     PII_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     PII_HASH_KEY: randomBytes(32).toString('hex'),
