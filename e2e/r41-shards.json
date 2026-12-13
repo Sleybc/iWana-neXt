@@ -152,6 +152,10 @@
       "shard": 2
     },
     {
+      "file": "portal-datalist-r3-ola5.spec.ts",
+      "shard": 1
+    },
+    {
       "file": "portal-field-flow-ticket-ot-inventory.spec.ts",
       "shard": 2
     },

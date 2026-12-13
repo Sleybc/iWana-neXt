@@ -2316,6 +2316,18 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     d: 'apps/api/src/modules/crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant.ts (R-1 B3)',
   },
   {
+    t: 'operational_task_idempotency_records',
+    c: 'key_hmac',
+    k: 'EXCLUIDA',
+    d: 'EFIMERA: envoltorio técnico de confiabilidad',
+  },
+  {
+    t: 'operational_task_idempotency_records',
+    c: 'payload_hmac',
+    k: 'EXCLUIDA',
+    d: 'EFIMERA: envoltorio técnico de confiabilidad',
+  },
+  {
     t: 'operational_tasks',
     c: 'description',
     k: 'CUBIERTA',
