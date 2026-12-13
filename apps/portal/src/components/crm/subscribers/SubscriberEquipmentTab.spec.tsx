@@ -550,11 +550,12 @@ describe('SubscriberEquipmentTab y tarjeta Equipos instalados', () => {
       const trigger = await screen.findByRole('button', {
         name: 'Acciones de HG8145X6, serial SN-0001',
       });
-      // El tamaño táctil lo da `Button size="icon"` (`pointer-coarse:size-11`) y el ítem del menú.
-      expect(trigger).toHaveClass('pointer-coarse:size-11');
+      // Disparador `Button size="icon-lg"` y menú `size="lg"`: 44 px con cualquier puntero.
+      expect(trigger).toHaveClass('size-11');
       await user.click(trigger);
       for (const item of screen.getAllByRole('menuitem')) {
-        expect(item).toHaveClass('pointer-coarse:h-11');
+        expect(item).toHaveClass('in-data-[size=lg]:h-11');
+        expect(item.closest('[role="menu"]')).toHaveAttribute('data-size', 'lg');
       }
     });
   });

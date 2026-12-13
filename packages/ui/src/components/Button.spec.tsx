@@ -40,3 +40,15 @@ describe('Button: las demás variantes conservan su tamaño', () => {
     expect(renderToStaticMarkup(<Button variant="secondary">Ok</Button>)).toContain('h-10 px-4');
   });
 });
+
+describe('Button size="icon-lg" (v2.37)', () => {
+  it('mide 44×44 con cualquier puntero y no cambia icon', () => {
+    const lg = renderToStaticMarkup(<Button size="icon-lg" aria-label="Más" />);
+    expect(lg).toMatch(/\bsize-11\b/);
+    expect(lg).toMatch(/\bp-0\b/);
+    expect(lg).not.toMatch(/\bsize-10\b/);
+    expect(renderToStaticMarkup(<Button size="icon" aria-label="Más" />)).toContain(
+      'size-10 p-0 pointer-coarse:size-11',
+    );
+  });
+});

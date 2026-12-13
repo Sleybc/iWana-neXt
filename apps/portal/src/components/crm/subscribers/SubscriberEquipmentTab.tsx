@@ -170,7 +170,7 @@ function EquipmentActionsMenu({
         <Button
           type="button"
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           aria-label={
             item.serialNumber
               ? `Acciones de ${name}, serial ${item.serialNumber}`
@@ -180,7 +180,7 @@ function EquipmentActionsMenu({
           <MoreHorizontal className="h-4 w-4" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={8}>
+      <DropdownMenuContent align="end" sideOffset={8} size="lg">
         {onOpenDetail ? (
           <DropdownMenuItem onClick={onOpenDetail}>Ver ficha del equipo</DropdownMenuItem>
         ) : null}

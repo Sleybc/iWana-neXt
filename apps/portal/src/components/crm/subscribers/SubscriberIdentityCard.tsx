@@ -94,6 +94,7 @@ export function SubscriberIdentityCard({
   return (
     <Panel
       title="Contacto"
+      density="compact"
       actions={
         <Button type="button" variant="ghost" size="sm" onClick={onOpenData}>
           Ver datos
@@ -152,8 +153,9 @@ export function SubscriberIdentityCard({
           </FieldRow>
         )}
       </FieldList>
-      {personalVisible && fieldAccess.contact ? (
-        <div className="pt-2">
+      {/* Llamar y WhatsApp comparten fila con «Mostrar más»: una fila menos en la primera pantalla (CA-7). */}
+      <div className="flex flex-wrap items-center gap-2 pt-2">
+        {personalVisible && fieldAccess.contact ? (
           <SubscriberContactActions
             name={name}
             phone={subscriber.phone}
@@ -161,8 +163,20 @@ export function SubscriberIdentityCard({
             whatsapp={subscriber.whatsapp}
             countryPrefix={getCountryPhonePrefix()}
           />
+        ) : null}
+        <div className="ml-auto">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-expanded={expanded}
+            aria-controls={expanded ? moreId : undefined}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? 'Mostrar menos' : 'Mostrar más'}
+          </Button>
         </div>
-      ) : null}
+      </div>
       {expanded ? (
         <div id={moreId}>
           <div className="border-t border-line-subtle">
@@ -186,18 +200,6 @@ export function SubscriberIdentityCard({
           </div>
         </div>
       ) : null}
-      <div className="flex justify-end pt-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-expanded={expanded}
-          aria-controls={expanded ? moreId : undefined}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? 'Mostrar menos' : 'Mostrar más'}
-        </Button>
-      </div>
     </Panel>
   );
 }

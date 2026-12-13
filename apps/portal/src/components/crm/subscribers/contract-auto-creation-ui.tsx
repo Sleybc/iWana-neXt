@@ -65,23 +65,25 @@ export function ContractAutoCreationIssueNotice({
         </div>
       }
     >
-      <AlertTitle>No se pudo crear el contrato automáticamente</AlertTitle>
-      <details className="group mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-200">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:min-h-6">
-          Ver qué falta para el contrato ({issue.missing.length})
-        </summary>
-        <div className="pb-1">
-          Completa estos datos o crea el contrato a mano:
-          <ul
-            aria-label="Datos que faltan para el contrato"
-            className="mt-1 list-disc space-y-0.5 pl-5"
-          >
-            {issue.missing.map((field) => (
-              <li key={field}>{CONTRACT_AUTO_CREATION_FIELD_LABELS[field]}</li>
-            ))}
-          </ul>
-        </div>
-      </details>
+      <div className="flex flex-wrap items-start gap-x-3">
+        <AlertTitle>No se pudo crear el contrato automáticamente</AlertTitle>
+        <details className="group text-sm text-iwana-neutral-800 dark:text-iwana-neutral-200">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:min-h-6">
+            Ver qué falta para el contrato ({issue.missing.length})
+          </summary>
+          <div className="pb-1">
+            Completa estos datos o crea el contrato a mano:
+            <ul
+              aria-label="Datos que faltan para el contrato"
+              className="mt-1 list-disc space-y-0.5 pl-5"
+            >
+              {issue.missing.map((field) => (
+                <li key={field}>{CONTRACT_AUTO_CREATION_FIELD_LABELS[field]}</li>
+              ))}
+            </ul>
+          </div>
+        </details>
+      </div>
     </Alert>
   );
 }

@@ -12,7 +12,8 @@ import { interactiveFocusClassName } from '../focus';
  * Variantes: primary (CTA de página y acción de sección/modal), secondary (absorbe `outline`),
  * ghost, destructive, softDestructive, lime (marca/auth/avance explícito; no es CTA operativo), link
  * y bare (v2.35: solo el foco; medio o fila multilínea donde el contenido pone la presentación).
- * Tamaños: sm 32 px, md 40 px (defecto), icon, icon-sm; 44 px con puntero grueso (`pointer-coarse`).
+ * Tamaños: sm 32 px, md 40 px (defecto), icon, icon-sm; 44 px con puntero grueso (`pointer-coarse`);
+ * icon-lg (v2.37): 44×44 con cualquier puntero, para el disparador que debe medir 44 siempre.
  * Sin sombra en ninguna variante. Foco único `--color-focus` con desfase (§2.4).
  * ADR-026: shadcn/ui + CVA.
  */
@@ -51,6 +52,7 @@ const buttonVariants = cva(
         md: 'h-10 px-4 pointer-coarse:h-11',
         icon: 'size-10 p-0 pointer-coarse:size-11',
         'icon-sm': 'size-8 p-0 pointer-coarse:size-11',
+        'icon-lg': 'size-11 p-0',
       },
       // Solo `link`: en línea dentro de una frase (sin objetivo táctil) o suelto (§3.1, «Enlace»).
       inline: { true: '', false: '' },

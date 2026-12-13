@@ -187,10 +187,12 @@ export interface DropdownMenuContentProps extends React.HTMLAttributes<HTMLDivEl
   align?: 'start' | 'center' | 'end';
   sideOffset?: number;
   width?: string;
+  /** `lg` (v2.37, aditivo): los ítems miden 44 px con cualquier puntero. Sin valor, no cambia nada. */
+  size?: 'lg';
 }
 
 const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContentProps>(
-  ({ className, align = 'end', sideOffset = 6, width = 'w-56', children, ...props }, ref) => {
+  ({ className, align = 'end', sideOffset = 6, width = 'w-56', size, children, ...props }, ref) => {
     const { open, setOpen, triggerRef, contentRef } = useDropdownMenuContext('DropdownMenuContent');
     const [style, setStyle] = React.useState<React.CSSProperties>({});
     const [mounted, setMounted] = React.useState(false);
@@ -319,6 +321,7 @@ const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContent
           }
         }}
         role="menu"
+        data-size={size}
         style={style}
         className={cn(
           overlayEdgeClassName,
@@ -339,7 +342,7 @@ DropdownMenuContent.displayName = 'DropdownMenuContent';
 // Ítem de menú (contrato DS 2026-12-08 §3.10): `h-8` (44 px en táctil), foco con anillo interior
 // porque el contenedor recorta con `overflow-hidden`; el color de texto de cada tono cumple AA.
 const dropdownMenuItemVariants = cva(
-  'flex h-8 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-medium transition-colors pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+  'flex h-8 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-medium transition-colors pointer-coarse:h-11 in-data-[size=lg]:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
   {
     variants: {
       variant: {

@@ -205,14 +205,14 @@ export function ContractCard({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon"
+                  size="icon-lg"
                   disabled={busy}
                   aria-label={actionsLabel}
                 >
                   <MoreVertical className="h-4 w-4" aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={8}>
+              <DropdownMenuContent align="end" sideOffset={8} size="lg">
                 {actions.map((action) => (
                   <DropdownMenuItem
                     key={action.action}

@@ -206,7 +206,7 @@ export function PendingVisitRequestDetailPanel({
             type="button"
             onClick={onClose}
             variant="secondary"
-            size="icon"
+            size="icon-lg"
             aria-label="Cerrar panel"
           >
             <X className="h-4 w-4" aria-hidden="true" />

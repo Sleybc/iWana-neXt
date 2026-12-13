@@ -233,6 +233,7 @@ export function SubscriberHeader({
                   width="w-56"
                   align="end"
                   sideOffset={8}
+                  size="lg"
                 >
                   {registerActions.map((action) => (
                     <DropdownMenuItem key={action.id} onClick={action.onSelect}>
@@ -257,6 +258,7 @@ export function SubscriberHeader({
                     width="w-72"
                     align="end"
                     sideOffset={8}
+                    size="lg"
                   >
                     {subscriber.hasLiveContracts && (
                       <DropdownMenuItem
