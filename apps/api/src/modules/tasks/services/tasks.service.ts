@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { Brackets, DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { OperationalTask, TenantContext, runInTenantSchema } from '@iwana/db';
@@ -42,6 +43,7 @@ import {
 } from '../../access-control/decorators/read-scope-permissions.decorator';
 import { UsersService } from '../../users/users.service';
 import { TaskTimelineService } from './task-timeline.service';
+import { beginTaskIdempotency, recordTaskIdempotency } from './task-create-idempotency';
 import { clampPage } from '../../../common/pagination/clamp-page';
 import { applySort } from '../../../common/pagination/apply-sort';
 import { buildPageMeta } from '../../../common/pagination/build-page-meta';
@@ -137,6 +139,7 @@ export class TasksService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly timelineService: TaskTimelineService,
     private readonly usersService: UsersService,
+    private readonly config: ConfigService,
   ) {}
 
   async generateTaskNumber(
@@ -162,6 +165,7 @@ export class TasksService {
     input: CreateTaskInput,
     actor: JwtPayload,
     scope: ReadAccessScope,
+    idempotencyKey?: string,
   ): Promise<OperationalTask> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = CreateTaskSchema.parse(input);
@@ -172,6 +176,17 @@ export class TasksService {
     for (let attempt = 0; attempt < MAX_TASK_NUMBER_RETRIES; attempt += 1) {
       try {
         return await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+          // La llave se reserva y se graba en la misma transacción que crea la tarea.
+          const reservation = idempotencyKey
+            ? await beginTaskIdempotency(qr.manager, {
+                secret: this.config.getOrThrow<string>('EXECUTION_ORDER_IDEMPOTENCY_SECRET'),
+                tenantId,
+                actorId: actor.sub,
+                key: idempotencyKey,
+                payload: validated,
+              })
+            : null;
+          if (reservation?.replay) return reservation.replay;
           const taskNumber = await this.generateTaskNumber(qr.manager, tenantId);
           const {
             dueAt,
@@ -199,6 +214,14 @@ export class TasksService {
             dueAt: dueAt ? new Date(dueAt) : null,
           });
           const saved = await qr.manager.save(OperationalTask, entity);
+          if (reservation) {
+            await recordTaskIdempotency(qr.manager, {
+              tenantId,
+              keyHmac: reservation.keyHmac,
+              payloadHmac: reservation.payloadHmac,
+              taskId: saved.id,
+            });
+          }
 
           await this.timelineService.recordWithManager(qr.manager, {
             taskId: saved.id,

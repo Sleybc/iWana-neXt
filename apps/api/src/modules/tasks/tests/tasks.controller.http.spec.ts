@@ -226,6 +226,40 @@ describe('TasksController HTTP', () => {
     );
   });
 
+  it('pasa la cabecera Idempotency-Key al servicio y la omite si no llega', async () => {
+    tasksServiceMock.create.mockResolvedValue({ id: TASK_UUID });
+    const payload = {
+      type: TaskType.INTERNAL_OPERATION,
+      priority: TaskPriority.NORMAL,
+      title: 'Validar cambio de router',
+      originContext: TaskOriginContext.MANUAL,
+      responsibleType: TaskResponsibleType.USER,
+      responsibleRefId: 'user-123',
+      recipientType: TaskRecipientType.INTERNAL_AREA,
+      recipientRefId: 'noc-area',
+      executionMode: TaskExecutionMode.IMMEDIATE,
+      scheduledRequired: false,
+    };
+    await request(app.getHttpServer())
+      .post('/api/v1/tasks')
+      .set('Authorization', 'Bearer support-token')
+      .set('Idempotency-Key', 'una-llave-de-16-o-mas')
+      .send(payload)
+      .expect(201);
+    expect(tasksServiceMock.create).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      'una-llave-de-16-o-mas',
+    );
+    await request(app.getHttpServer())
+      .post('/api/v1/tasks')
+      .set('Authorization', 'Bearer support-token')
+      .send(payload)
+      .expect(201);
+    expect(tasksServiceMock.create.mock.calls.at(-1)?.[3]).toBeUndefined();
+  });
+
   it('returns 403 when TECHNICIAN tries to create a task', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/tasks')

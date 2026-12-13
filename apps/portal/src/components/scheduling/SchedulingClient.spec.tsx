@@ -622,7 +622,7 @@ describe('SchedulingClient', () => {
 
       expect(await screen.findByText('Crear tarea con agenda sugerida')).toBeInTheDocument();
       const dialog = screen.getByRole('dialog');
-      expect(within(dialog).getByText(/Paso 1 de 3/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Paso 1 de 2/)).toBeInTheDocument();
       // F5: el responsable es un combobox typeahead; el valor precargado
       // muestra la etiqueta del técnico de la franja.
       expect(within(dialog).getByRole('combobox', { name: 'Responsable' })).toHaveValue(
@@ -635,13 +635,56 @@ describe('SchedulingClient', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Continuar' }));
 
       await waitFor(() => {
-        expect(within(dialog).getByText(/Paso 2 de 3/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/Paso 2 de 2/)).toBeInTheDocument();
       });
       expect(within(dialog).getByText('Agenda - Tipo de Trabajo')).toBeInTheDocument();
       expect(within(dialog).getByRole('combobox', { name: 'Hora de llegada' })).toHaveTextContent(
         '07:00',
       );
     } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('ante un 409 de llave con otro cuerpo muestra que la tarea ya existe y no crea otra', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-06-23T06:00:00'));
+    // jsdom no trae crypto.randomUUID; la llave del envío lo necesita.
+    Object.defineProperty(globalThis.crypto, 'randomUUID', {
+      configurable: true,
+      value: () => '00000000-0000-4000-8000-000000000001',
+    });
+    tasksApiMock.create.mockRejectedValue(
+      new ApiError(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key reutilizada con otro cuerpo'),
+    );
+
+    try {
+      render(<SchedulingClient surface="agenda" />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Crear evento para Luisa Campos a las 07:00/i }),
+      );
+      await screen.findByText('Crear tarea con agenda sugerida');
+      const dialog = screen.getByRole('dialog');
+
+      fireEvent.change(within(dialog).getByLabelText('Titulo'), {
+        target: { value: 'Visita rapida centro' },
+      });
+      fireEvent.change(within(dialog).getByLabelText('Destinatario'), {
+        target: { value: 'operations-area' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Continuar' }));
+      await within(dialog).findByText(/Paso 2 de 2/);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Crear tarea y agenda' }));
+
+      expect(
+        await within(dialog).findByText(
+          'La tarea ya se creó en un intento anterior y no se creará otra. Revísala en Tareas.',
+        ),
+      ).toBeInTheDocument();
+      expect(tasksApiMock.create).toHaveBeenCalledTimes(1);
+      expect(tasksApiMock.linkScheduleEvent).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
       jest.useRealTimers();
     }
   });

@@ -1,4 +1,5 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import {
@@ -31,7 +32,10 @@ jest.mock('@iwana/db', () => ({
   },
   runInTenantSchema: jest.fn(),
   OperationalTask: class OperationalTask {},
+  OperationalTaskIdempotencyRecord: class OperationalTaskIdempotencyRecord {},
 }));
+
+const IDEMPOTENCY_SECRET = 'unit-test-secret-'.padEnd(32, 'x');
 
 /** Cláusulas que el alcance agrega dentro del `Brackets` que recibe `andWhere`. */
 function scopedClauses(andWhere: jest.Mock): Array<[string, unknown]> {
@@ -83,6 +87,7 @@ describe('TasksService', () => {
       {} as DataSource,
       timelineService,
       usersService as unknown as UsersService,
+      { getOrThrow: () => IDEMPOTENCY_SECRET } as unknown as ConfigService,
     );
     jest.clearAllMocks();
   });
@@ -1112,5 +1117,115 @@ describe('TasksService', () => {
     expect(result.data).toEqual([
       expect.objectContaining({ id: 'task-003', responsibleLabel: null }),
     ]);
+  });
+});
+
+describe('TasksService.create con Idempotency-Key', () => {
+  const actor = { sub: 'user-123', tenantId: 'tenant-001' } as JwtPayload;
+  const input = {
+    type: TaskType.INTERNAL_OPERATION,
+    priority: TaskPriority.NORMAL,
+    title: 'Validar equipo retirado',
+    originContext: TaskOriginContext.MANUAL,
+    responsibleType: TaskResponsibleType.USER,
+    responsibleRefId: 'user-123',
+    recipientType: TaskRecipientType.INTERNAL_AREA,
+    recipientRefId: 'operations-area',
+    executionMode: TaskExecutionMode.IMMEDIATE,
+    scheduledRequired: false,
+  };
+  const KEY = 'a-key-of-at-least-16-chars';
+  let service: TasksService;
+  let store: Array<{ tenantId: string; keyHmac: string; payloadHmac: string; taskId: string }>;
+  let query: jest.Mock;
+  let manager: Record<string, jest.Mock>;
+
+  beforeEach(() => {
+    store = [];
+    query = jest.fn().mockResolvedValue([]);
+    manager = {
+      query,
+      createQueryBuilder: jest.fn().mockReturnValue({
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue(null),
+      }),
+      create: jest.fn((_entity, payload) => payload),
+      findOne: jest.fn(async (entity: { name: string }, opts: { where: Record<string, string> }) =>
+        entity.name === 'OperationalTaskIdempotencyRecord'
+          ? (store.find((r) => r.keyHmac === opts.where['keyHmac']) ?? null)
+          : { id: opts.where['id'], taskNumber: 'TSK-1' },
+      ),
+      save: jest.fn(async (entity: { name: string }, payload: Record<string, unknown>) => {
+        if (entity.name === 'OperationalTaskIdempotencyRecord') {
+          store.push(payload as (typeof store)[number]);
+          return payload;
+        }
+        return { id: 'task-001', taskNumber: 'TSK-1', ...payload };
+      }),
+    };
+    (runInTenantSchema as jest.Mock).mockImplementation(async (_ds, _schema, fn) =>
+      fn({ manager } as never),
+    );
+    service = new TasksService(
+      {} as DataSource,
+      { recordWithManager: jest.fn() } as unknown as TaskTimelineService,
+      {
+        findOne: jest.fn().mockResolvedValue({
+          id: 'user-123',
+          role: UserRole.SUPPORT,
+          status: UserStatus.ACTIVE,
+          isOperationalResource: false,
+        }),
+      } as unknown as UsersService,
+      { getOrThrow: () => IDEMPOTENCY_SECRET } as unknown as ConfigService,
+    );
+  });
+
+  it('sin cabecera no toca la tabla de llaves', async () => {
+    await service.create(input, actor, 'ALL');
+    expect(store).toHaveLength(0);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('graba solo HMAC de la llave y toma el lock por tenant y llave', async () => {
+    await service.create(input, actor, 'ALL', KEY);
+    expect(store).toHaveLength(1);
+    expect(JSON.stringify(store[0])).not.toContain(KEY);
+    expect(store[0]?.taskId).toBe('task-001');
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('pg_advisory_xact_lock'), [
+      expect.stringContaining('tenant-001'),
+    ]);
+  });
+
+  it('misma llave y mismo cuerpo devuelve la tarea existente sin crear otra', async () => {
+    await service.create(input, actor, 'ALL', KEY);
+    const taskSaves = () =>
+      manager['save']!.mock.calls.filter(([e]) => e.name !== 'OperationalTaskIdempotencyRecord');
+    expect(taskSaves()).toHaveLength(1);
+    const replay = await service.create({ ...input }, actor, 'ALL', KEY);
+    expect(replay).toEqual(expect.objectContaining({ id: 'task-001' }));
+    expect(taskSaves()).toHaveLength(1);
+  });
+
+  it('misma llave con otro cuerpo responde IDEMPOTENCY_CONFLICT', async () => {
+    await service.create(input, actor, 'ALL', KEY);
+    await expect(
+      service.create({ ...input, title: 'Otro título' }, actor, 'ALL', KEY),
+    ).rejects.toMatchObject({ response: { code: 'IDEMPOTENCY_CONFLICT' } });
+  });
+
+  it('la llave es del actor: otro usuario con la misma cadena no recibe la tarea', async () => {
+    await service.create(input, actor, 'ALL', KEY);
+    await service.create(input, { ...actor, sub: 'user-999' }, 'ALL', KEY);
+    expect(store).toHaveLength(2);
+  });
+
+  it.each(['corta', 'x'.repeat(201)])('rechaza una llave fuera de 16..200 (%#)', async (key) => {
+    await expect(service.create(input, actor, 'ALL', key)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(store).toHaveLength(0);
   });
 });

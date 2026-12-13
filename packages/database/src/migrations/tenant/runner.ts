@@ -195,6 +195,7 @@ import { AccessGovernanceKeys2350000000235 } from './235_access_governance_keys'
 import { AccessWfmSearchKeys2360000000236 } from './236_access_wfm_search_keys';
 import { BackfillStandardTemplateAssignments2370000000237 } from './237_backfill_standard_template_assignments';
 import { BackfillInactiveProfileSuspensions2380000000238 } from './238_backfill_inactive_profile_suspensions';
+import { CreateOperationalTaskIdempotencyRecords2390000000239 } from './239_create_operational_task_idempotency_records';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -471,6 +472,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   AccessWfmSearchKeys2360000000236,
   BackfillStandardTemplateAssignments2370000000237,
   BackfillInactiveProfileSuspensions2380000000238,
+  CreateOperationalTaskIdempotencyRecords2390000000239,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

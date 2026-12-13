@@ -40,7 +40,8 @@ import {
 } from './CreateTaskSchedulingDialog';
 import {
   buildOrchestrationFeedback,
-  createTaskWithOptionalScheduling,
+  submitTaskWithAttempt,
+  type TaskSubmitAttempt,
 } from './scheduling-task-orchestration';
 import { SchedulingToolbar } from './SchedulingToolbar';
 import { MoveEventToPendingDialog } from './MoveEventToPendingDialog';
@@ -112,6 +113,9 @@ function mapSchedulingError(error: unknown): string {
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente para continuar.';
     if (error.status === 403) return 'No tienes permisos para consultar esta vista del portal.';
     if (error.status === 404) return 'El registro solicitado ya no está disponible.';
+    if (error.code === 'IDEMPOTENCY_CONFLICT') {
+      return 'La tarea ya se creó en un intento anterior y no se creará otra. Revísala en Tareas.';
+    }
     return error.message;
   }
 
@@ -213,6 +217,9 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // Llave y progreso del envío en curso de cada diálogo; se descartan al cerrar o tras el éxito.
+  const createAttemptRef = useRef<TaskSubmitAttempt | null>(null);
+  const quickCreateAttemptRef = useRef<TaskSubmitAttempt | null>(null);
   const [isCreateSubmitting, setIsCreateSubmitting] = useState(false);
   const [createInitialValues, setCreateInitialValues] = useState<
     ScheduleEventFormInitialValues | undefined
@@ -372,11 +379,13 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     setExpedienteContextId(null);
     setInstallationTicketId(null);
     setCreateError(null);
+    createAttemptRef.current = null;
   }, []);
 
   const clearQuickCreateContext = useCallback(() => {
     setQuickCreateInitialValues(null);
     setQuickCreateError(null);
+    quickCreateAttemptRef.current = null;
   }, []);
 
   const handlePendingVisitDrop = useCallback(
@@ -767,10 +776,11 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     async (
       values: CreateTaskSchedulingValues,
       setErrorMessage: (message: string | null) => void,
+      attemptRef: { current: TaskSubmitAttempt | null },
     ) => {
       setErrorMessage(null);
 
-      const result = await createTaskWithOptionalScheduling({
+      const result = await submitTaskWithAttempt(attemptRef, {
         values,
         sourceContext: expedienteContextId ? TaskOriginContext.CRM : TaskOriginContext.MANUAL,
         linkedTicketId: installationTicketId,
@@ -1660,7 +1670,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         onSubmit={async (values) => {
           setIsCreateSubmitting(true);
           try {
-            await finalizeTaskSchedulingCreate(values, setCreateError);
+            await finalizeTaskSchedulingCreate(values, setCreateError, createAttemptRef);
           } catch (createTaskError) {
             setCreateError(mapSchedulingError(createTaskError));
           } finally {
@@ -1686,7 +1696,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         onSubmit={async (values) => {
           setIsQuickCreateSubmitting(true);
           try {
-            await finalizeTaskSchedulingCreate(values, setQuickCreateError);
+            await finalizeTaskSchedulingCreate(values, setQuickCreateError, quickCreateAttemptRef);
           } catch (createTaskError) {
             setQuickCreateError(mapSchedulingError(createTaskError));
           } finally {

@@ -57,6 +57,7 @@ export { TicketWorkOrderLink } from './ticket-work-order-link.entity';
 // MOD11 — Ejecucion Operativa / Tareas
 export { OperationalTask } from './operational-task.entity';
 export { TaskTimelineEvent } from './task-timeline-event.entity';
+export { OperationalTaskIdempotencyRecord } from './operational-task-idempotency.entity';
 export { TaskAssignmentHistory } from './task-assignment-history.entity';
 export { ExecutionOrder } from './execution-order.entity';
 export { ExecutionOrderActivity } from './execution-order-activity.entity';

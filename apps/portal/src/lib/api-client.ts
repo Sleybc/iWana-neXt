@@ -8143,10 +8143,15 @@ export const tasksApi = {
   get: (id: string, tenantSlug?: string) =>
     request<OperationalTaskRecord>(`/tasks/${id}`, { returnFullResponse: true }, tenantSlug),
 
-  create: (dto: CreateOperationalTaskDto, tenantSlug?: string) =>
+  create: (dto: CreateOperationalTaskDto, idempotencyKey?: string, tenantSlug?: string) =>
     request<OperationalTaskRecord>(
       '/tasks',
-      { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
+      {
+        method: 'POST',
+        ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
+        body: JSON.stringify(dto),
+        returnFullResponse: true,
+      },
       tenantSlug,
     ),
 

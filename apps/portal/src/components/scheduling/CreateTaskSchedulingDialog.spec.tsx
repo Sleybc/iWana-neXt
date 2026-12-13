@@ -84,7 +84,7 @@ describe('CreateTaskSchedulingDialog', () => {
 
     render(<CreateTaskSchedulingDialog {...defaultProps} onSubmit={onSubmit} />);
 
-    expect(screen.getByText('Paso 1 de 3')).toBeInTheDocument();
+    expect(screen.getByText('Paso 1 de 2')).toBeInTheDocument();
     expect(screen.queryByLabelText('Fecha de visita')).not.toBeInTheDocument();
 
     // Completar Paso 1
@@ -97,41 +97,71 @@ describe('CreateTaskSchedulingDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Continuar' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Paso 2 de 3')).toBeInTheDocument();
+      expect(screen.getByText('Paso 2 de 2')).toBeInTheDocument();
     });
 
     expect(screen.getByLabelText('Fecha de visita')).toBeInTheDocument();
   });
 
-  it('skips agenda step when execution mode is immediate', async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    const onSubmit = jest.fn();
-
+  it('skips agenda and work order steps when execution mode is immediate', async () => {
     render(
       <CreateTaskSchedulingDialog
         {...defaultProps}
         initialValues={{ executionMode: TaskExecutionMode.IMMEDIATE }}
-        onSubmit={onSubmit}
       />,
     );
 
-    expect(screen.getByText('Paso 1 de 2')).toBeInTheDocument();
-
-    // Completar Paso 1
-    await user.type(screen.getByLabelText('Titulo'), 'Tarea Inmediata');
-    await user.type(screen.getByLabelText('Responsable'), 'Lau');
-    await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
-    await user.selectOptions(screen.getByLabelText('Destinatario'), 'operations-area');
-
-    // Click Continuar para ir al Paso 2 (OT)
-    await user.click(screen.getByRole('button', { name: 'Continuar' }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Paso 2 de 2')).toBeInTheDocument();
-    });
-
+    expect(screen.getByText('Paso 1 de 1')).toBeInTheDocument();
     expect(screen.queryByLabelText('Fecha de visita')).not.toBeInTheDocument();
+    expect(screen.queryByText('Continuidad operativa')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crear tarea' })).toBeInTheDocument();
+  });
+
+  // La OT solo se ofrece en trabajo de campo: el backend rechaza vincularla a otros modos.
+  it('offers the work order step only in field service mode', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    const { rerender } = render(
+      <CreateTaskSchedulingDialog
+        {...defaultProps}
+        initialValues={{
+          title: 'Instalacion de servicio',
+          responsibleRefId: 'user-123',
+          recipientType: TaskRecipientType.INTERNAL_AREA,
+          recipientRefId: 'operations-area',
+          recipientLabel: 'Operaciones',
+          scheduledDateLocal: '2026-06-24',
+          scheduledStartTimeLocal: '09:00',
+          executionMode: TaskExecutionMode.FIELD_SERVICE,
+        }}
+      />,
+    );
+
+    expect(screen.getByText('Paso 1 de 3')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Continuar' }));
+    await screen.findByText('Paso 2 de 3');
+    await user.click(screen.getByRole('button', { name: 'Continuar' }));
+    await screen.findByText('Paso 3 de 3');
     expect(screen.getByText('Continuidad operativa')).toBeInTheDocument();
+
+    rerender(
+      <CreateTaskSchedulingDialog
+        {...defaultProps}
+        initialValues={{ executionMode: TaskExecutionMode.SCHEDULED }}
+      />,
+    );
+    expect(screen.getByText('Paso 1 de 2')).toBeInTheDocument();
+    expect(screen.queryByText('Continuidad operativa')).not.toBeInTheDocument();
+  });
+
+  it('starts a suggestion that carries a work order in field service mode, not scheduled', () => {
+    render(
+      <CreateTaskSchedulingDialog
+        {...defaultProps}
+        initialValues={{ createWorkOrder: true, workOrderSummary: 'Instalación' }}
+      />,
+    );
+
+    expect(screen.getByText('Paso 1 de 3')).toBeInTheDocument();
   });
 
   // Ola 4 · B1 (remate): diálogo estructurado; el velo respeta el campo tocado (§3.16 req. 5).
@@ -168,7 +198,7 @@ describe('CreateTaskSchedulingDialog', () => {
           />,
         );
         await user.click(screen.getByRole('button', { name: 'Continuar' }));
-        await screen.findByText('Paso 2 de 3');
+        await screen.findByText('Paso 2 de 2');
 
         fireEvent.click(screen.getByRole('button', { name: buttonName }));
         pressVeil();

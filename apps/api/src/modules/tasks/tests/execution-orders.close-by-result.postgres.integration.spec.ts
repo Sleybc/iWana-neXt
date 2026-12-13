@@ -124,6 +124,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       dataSource,
       new TaskTimelineService(dataSource),
       undefined as never,
+      undefined as never,
     );
     const reliabilityService = new ExecutionOrderReliabilityService({
       getOrThrow: () => idempotencySecret,

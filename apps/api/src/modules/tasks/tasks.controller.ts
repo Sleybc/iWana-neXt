@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -11,7 +12,14 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { AccessPermissionKey } from '@iwana/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuditEntity } from '../audit/decorators/audit-entity.decorator';
@@ -87,13 +95,29 @@ export class TasksController {
     own: AccessPermissionKey.OPERATIONS_TASKS_CREATE_CRM_INSTALLATION,
   })
   @ApiOperation({ summary: 'Crear tarea operativa' })
-  @ApiResponse({ status: 201, description: 'Tarea creada' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Llave de idempotencia (16 a 200 caracteres; se recomienda un UUID). Con la misma llave y el ' +
+      'mismo cuerpo se devuelve la tarea ya creada (201, mismo id). Sin la cabecera cada petición crea una tarea.',
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Tarea creada, o la ya creada con la misma llave y cuerpo',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'IDEMPOTENCY_CONFLICT: la llave ya se usó con otro cuerpo. IDEMPOTENCY_KEY_INVALID: la llave no tiene entre 16 y 200 caracteres.',
+  })
   create(
     @Body(new ZodValidationPipe(CreateTaskSchema)) body: CreateTaskDto,
     @CurrentUser() actor: JwtPayload,
     @RequestAccessScope() scope: ReadAccessScope,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.tasksService.create(body, actor, scope);
+    return this.tasksService.create(body, actor, scope, idempotencyKey);
   }
 
   @Get(':id')

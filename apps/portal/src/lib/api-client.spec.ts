@@ -562,6 +562,28 @@ describe('tasksApi execution order payloads', () => {
     window.localStorage.clear();
   });
 
+  it.each([
+    ['con llave', 'task-key-0000000001', 'task-key-0000000001'],
+    ['sin llave', undefined, null],
+  ])(
+    'POST /tasks %s: la cabecera Idempotency-Key viaja solo si hay llave',
+    async (_name, key, expected) => {
+      const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
+      global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push([input, init]);
+        return createJsonResponse(201, { id: 'task-1' });
+      }) as unknown as typeof fetch;
+
+      const { persistAccessToken, tasksApi } = await import('./api-client');
+      persistAccessToken('access-token');
+      await tasksApi.create({ title: 'Visita' } as never, key, 'isp-demo');
+
+      expect(String(calls[0]?.[0])).toMatch(/\/tasks$/);
+      expect(calls[0]?.[1]?.method).toBe('POST');
+      expect(new Headers(calls[0]?.[1]?.headers).get('Idempotency-Key')).toBe(expected);
+    },
+  );
+
   it('consulta el estado de un asset de evidencia en la ruta existente', async () => {
     const receipt = {
       intentId: 'intent-001',

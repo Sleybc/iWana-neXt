@@ -21,6 +21,8 @@ import type { CreateTaskSchedulingValues } from './CreateTaskSchedulingDialog';
 import {
   buildOrchestrationFeedback,
   createTaskWithOptionalScheduling,
+  submitTaskWithAttempt,
+  type TaskSubmitAttempt,
 } from './scheduling-task-orchestration';
 
 // ——— Mocks de módulo ———
@@ -88,6 +90,15 @@ const MOCK_TASK = { id: 'task-001', taskNumber: 'TSK-001' } as any;
 const MOCK_EVENT = { id: 'evt-001', workOrderId: 'wo-001' } as any;
 const MOCK_EVENT_NO_WO = { id: 'evt-002', workOrderId: null } as any;
 
+// jsdom no trae crypto.randomUUID: llaves únicas y deterministas.
+let uuidCounter = 0;
+beforeAll(() => {
+  Object.defineProperty(globalThis.crypto, 'randomUUID', {
+    configurable: true,
+    value: () => `00000000-0000-4000-8000-${String(++uuidCounter).padStart(12, '0')}`,
+  });
+});
+
 // ——— Suite ———
 
 describe('createTaskWithOptionalScheduling', () => {
@@ -120,7 +131,7 @@ describe('createTaskWithOptionalScheduling', () => {
     });
 
     it('vincula la OT a la tarea cuando el evento la incluye', async () => {
-      const values = makeScheduledValues();
+      const values = makeScheduledValues({ executionMode: TaskExecutionMode.FIELD_SERVICE });
       await createTaskWithOptionalScheduling({ values });
 
       expect(tasksApi.linkWorkOrder).toHaveBeenCalledWith('task-001', {
@@ -245,6 +256,193 @@ describe('createTaskWithOptionalScheduling', () => {
       const values = makeScheduledValues();
 
       await expect(createTaskWithOptionalScheduling({ values })).rejects.toThrow('Schedule error');
+    });
+  });
+});
+
+// ——— Reintento tras un fallo posterior a crear la tarea ———
+
+/**
+ * Los cuatro pasos son llamadas HTTP independientes. El reenvío conserva la llave y el progreso
+ * (`submitTaskWithAttempt`); el backend simulado deduplica `POST /tasks` por llave como el real.
+ */
+describe('reintento tras un fallo posterior a crear la tarea', () => {
+  let persistedTasks: Array<{ id: string; taskNumber: string }>;
+  let tasksByKey: Map<string, { id: string; taskNumber: string }>;
+  let attemptRef: { current: TaskSubmitAttempt | null };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    persistedTasks = [];
+    tasksByKey = new Map();
+    attemptRef = { current: null };
+    (tasksApi.create as jest.Mock).mockImplementation(async (_dto: unknown, key?: string) => {
+      const existing = key ? tasksByKey.get(key) : undefined;
+      if (existing) return existing;
+      const task = {
+        id: `task-${persistedTasks.length + 1}`,
+        taskNumber: `TSK-${persistedTasks.length + 1}`,
+      };
+      persistedTasks.push(task);
+      if (key) tasksByKey.set(key, task);
+      return task;
+    });
+    (wfmApi.events.create as jest.Mock).mockResolvedValue(MOCK_EVENT);
+    (tasksApi.linkScheduleEvent as jest.Mock).mockResolvedValue({});
+    (tasksApi.linkWorkOrder as jest.Mock).mockResolvedValue({});
+  });
+
+  async function submitTwiceWithSameValues(): Promise<void> {
+    const values = makeScheduledValues({ executionMode: TaskExecutionMode.FIELD_SERVICE });
+    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('fallo simulado');
+    await submitTaskWithAttempt(attemptRef, { values });
+  }
+
+  it('tras un fallo al crear el evento de agenda, el reintento no crea otra tarea', async () => {
+    (wfmApi.events.create as jest.Mock).mockRejectedValueOnce(new Error('fallo simulado'));
+
+    await submitTwiceWithSameValues();
+
+    expect(persistedTasks).toHaveLength(1);
+  });
+
+  it('tras un fallo al vincular el evento a la tarea, el reintento no crea otra tarea ni otro evento', async () => {
+    (tasksApi.linkScheduleEvent as jest.Mock).mockRejectedValueOnce(new Error('fallo simulado'));
+
+    await submitTwiceWithSameValues();
+
+    expect(persistedTasks).toHaveLength(1);
+    expect(wfmApi.events.create).toHaveBeenCalledTimes(1);
+    expect(tasksApi.linkScheduleEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('tras un fallo al vincular la orden de trabajo, el reintento no repite tarea, evento ni vínculo del evento', async () => {
+    (tasksApi.linkWorkOrder as jest.Mock).mockRejectedValueOnce(new Error('fallo simulado'));
+
+    await submitTwiceWithSameValues();
+
+    expect(persistedTasks).toHaveLength(1);
+    expect(wfmApi.events.create).toHaveBeenCalledTimes(1);
+    expect(tasksApi.linkScheduleEvent).toHaveBeenCalledTimes(1);
+    expect(tasksApi.linkWorkOrder).toHaveBeenCalledTimes(2);
+  });
+
+  it('si se pierde la respuesta de POST /tasks tras crear la tarea, el reintento con la misma llave no crea otra', async () => {
+    const realCreate = (tasksApi.create as jest.Mock).getMockImplementation()!;
+    (tasksApi.create as jest.Mock).mockImplementationOnce(async (...args: unknown[]) => {
+      await realCreate(...args);
+      throw new Error('fallo simulado');
+    });
+
+    await submitTwiceWithSameValues();
+
+    expect(persistedTasks).toHaveLength(1);
+    const keys = (tasksApi.create as jest.Mock).mock.calls.map((call) => call[1]);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('el reintento tras un fallo del evento conserva la tarea aunque cambien los datos de agenda', async () => {
+    (wfmApi.events.create as jest.Mock).mockRejectedValueOnce(new Error('fallo simulado'));
+    const values = makeScheduledValues();
+    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('fallo simulado');
+
+    await submitTaskWithAttempt(attemptRef, {
+      values: { ...values, title: 'Otro título', scheduledStartTimeLocal: '10:00' },
+    });
+
+    expect(persistedTasks).toHaveLength(1);
+    expect(tasksApi.create).toHaveBeenCalledTimes(1);
+    const eventDto = (wfmApi.events.create as jest.Mock).mock.calls[1][0];
+    expect(eventDto.title).toBe('Otro título');
+  });
+
+  it('un 409 por llave con otro cuerpo se relanza tal cual y no crea otra tarea', async () => {
+    const conflict = Object.assign(new Error('conflicto'), { code: 'IDEMPOTENCY_CONFLICT' });
+    const realCreate = (tasksApi.create as jest.Mock).getMockImplementation()!;
+    (tasksApi.create as jest.Mock)
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        await realCreate(...args);
+        throw new Error('fallo simulado');
+      })
+      .mockRejectedValueOnce(conflict);
+    const values = makeScheduledValues();
+    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('fallo simulado');
+
+    await expect(
+      submitTaskWithAttempt(attemptRef, { values: { ...values, title: 'Título editado' } }),
+    ).rejects.toBe(conflict);
+
+    expect(persistedTasks).toHaveLength(1);
+    expect(attemptRef.current).not.toBeNull();
+  });
+});
+
+describe('llave de envío', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (tasksApi.create as jest.Mock).mockResolvedValue(MOCK_TASK);
+    (wfmApi.events.create as jest.Mock).mockResolvedValue(MOCK_EVENT);
+    (tasksApi.linkScheduleEvent as jest.Mock).mockResolvedValue({});
+    (tasksApi.linkWorkOrder as jest.Mock).mockResolvedValue({});
+  });
+
+  it('es la misma en cada reintento y nueva tras un envío exitoso', async () => {
+    const attemptRef: { current: TaskSubmitAttempt | null } = { current: null };
+    const values = makeManualValues();
+    (tasksApi.create as jest.Mock)
+      .mockRejectedValueOnce(new Error('red'))
+      .mockRejectedValueOnce(new Error('red'));
+
+    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('red');
+    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('red');
+    await submitTaskWithAttempt(attemptRef, { values });
+    expect(attemptRef.current).toBeNull();
+    await submitTaskWithAttempt(attemptRef, { values });
+
+    const keys = (tasksApi.create as jest.Mock).mock.calls.map((call) => call[1]);
+    expect(keys).toHaveLength(4);
+    expect(new Set(keys.slice(0, 3)).size).toBe(1);
+    expect(keys[3]).not.toBe(keys[0]);
+  });
+
+  it('es nueva si el llamador descarta el intento al cerrar el diálogo', async () => {
+    const attemptRef: { current: TaskSubmitAttempt | null } = { current: null };
+    const values = makeManualValues();
+    (tasksApi.create as jest.Mock).mockRejectedValueOnce(new Error('red'));
+    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('red');
+
+    attemptRef.current = null;
+    await submitTaskWithAttempt(attemptRef, { values });
+
+    const keys = (tasksApi.create as jest.Mock).mock.calls.map((call) => call[1]);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+});
+
+describe('orden de trabajo solo en FIELD_SERVICE', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (tasksApi.create as jest.Mock).mockResolvedValue(MOCK_TASK);
+    (tasksApi.linkScheduleEvent as jest.Mock).mockResolvedValue({});
+    (tasksApi.linkWorkOrder as jest.Mock).mockResolvedValue({});
+    (wfmApi.events.create as jest.Mock).mockResolvedValue(MOCK_EVENT_NO_WO);
+  });
+
+  it('en SCHEDULED no envía workOrder aunque el formulario traiga la OT marcada', async () => {
+    await createTaskWithOptionalScheduling({ values: makeScheduledValues() });
+
+    expect((wfmApi.events.create as jest.Mock).mock.calls[0][0].workOrder).toBeUndefined();
+  });
+
+  it('en FIELD_SERVICE envía workOrder', async () => {
+    await createTaskWithOptionalScheduling({
+      values: makeScheduledValues({ executionMode: TaskExecutionMode.FIELD_SERVICE }),
+    });
+
+    expect((wfmApi.events.create as jest.Mock).mock.calls[0][0].workOrder).toMatchObject({
+      summary: 'OT de instalación cliente Demo',
     });
   });
 });

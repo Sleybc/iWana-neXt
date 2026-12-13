@@ -34,6 +34,7 @@ import { ExecutionOrder } from './entities/execution-order.entity';
 import { ExecutionOrderOutboxEvent } from './entities/execution-order-outbox-event.entity';
 import { ExecutionOrderInboxEvent } from './entities/execution-order-inbox-event.entity';
 import { ExecutionOrderIdempotencyRecord } from './entities/execution-order-idempotency.entity';
+import { OperationalTaskIdempotencyRecord } from './entities/operational-task-idempotency.entity';
 import { ExecutionOrderAuditIntent } from './entities/execution-order-audit-intent.entity';
 
 /**
@@ -152,6 +153,7 @@ export const dataSourceOptions: DataSourceOptions = {
     ExecutionOrderOutboxEvent,
     ExecutionOrderInboxEvent,
     ExecutionOrderIdempotencyRecord,
+    OperationalTaskIdempotencyRecord,
     ExecutionOrderAuditIntent,
   ],
   // Lista explícita, no glob: el glob dejaba el orden en manos del sufijo de

@@ -191,11 +191,18 @@ export interface CreateTaskSchedulingDialogProps {
 }
 
 function buildDefaultValues(initialValues: any): CreateTaskSchedulingValues {
+  // La OT solo existe en trabajo de campo: una sugerencia con OT arranca en ese modo.
+  const executionMode: TaskExecutionMode =
+    initialValues?.executionMode ??
+    (initialValues?.createWorkOrder
+      ? TaskExecutionMode.FIELD_SERVICE
+      : TaskExecutionMode.SCHEDULED);
+
   return {
     title: initialValues?.title ?? '',
     type: initialValues?.taskType ?? TaskType.INTERNAL_OPERATION,
     priority: initialValues?.priority ?? TaskPriority.NORMAL,
-    executionMode: initialValues?.executionMode ?? TaskExecutionMode.SCHEDULED,
+    executionMode,
     dueAt: initialValues?.dueAt ?? '',
     responsibleRefId: initialValues?.responsibleRefId ?? initialValues?.assignedUserId ?? '',
     recipientType: initialValues?.recipientType ?? TaskRecipientType.INTERNAL_AREA,
@@ -212,7 +219,8 @@ function buildDefaultValues(initialValues: any): CreateTaskSchedulingValues {
     sector: initialValues?.sector ?? '',
     coordinates: initialValues?.coordinates ?? '',
 
-    createWorkOrder: initialValues?.createWorkOrder ?? false,
+    createWorkOrder:
+      executionMode === TaskExecutionMode.FIELD_SERVICE && Boolean(initialValues?.createWorkOrder),
     workOrderSummary: initialValues?.workOrderSummary ?? '',
     workOrderNotes: initialValues?.workOrderNotes ?? '',
     workOrderPriority: initialValues?.workOrderPriority ?? WorkOrderPriority.NORMAL,
@@ -268,7 +276,15 @@ export function CreateTaskSchedulingDialog({
   const requiresAgenda = [TaskExecutionMode.SCHEDULED, TaskExecutionMode.FIELD_SERVICE].includes(
     executionMode,
   );
-  const totalSteps = requiresAgenda ? 3 : 2;
+  const allowsWorkOrder = executionMode === TaskExecutionMode.FIELD_SERVICE;
+  // Pasos: datos de la tarea, agenda (si la exige) y orden de trabajo (solo trabajo de campo).
+  const totalSteps = 1 + (requiresAgenda ? 1 : 0) + (allowsWorkOrder ? 1 : 0);
+
+  useEffect(() => {
+    if (!allowsWorkOrder && form.getValues('createWorkOrder')) {
+      form.setValue('createWorkOrder', false);
+    }
+  }, [allowsWorkOrder, form]);
 
   const handleNext = async () => {
     // Validar solo los campos del paso actual antes de avanzar
@@ -362,7 +378,7 @@ export function CreateTaskSchedulingDialog({
               <TaskAgendaStep form={form} technicians={technicians} />
             )}
 
-            {step === totalSteps && <TaskOperationalFollowUpStep form={form} />}
+            {step === 3 && allowsWorkOrder && <TaskOperationalFollowUpStep form={form} />}
           </div>
         </DialogBody>
 
