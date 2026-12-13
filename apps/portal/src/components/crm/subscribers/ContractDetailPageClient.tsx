@@ -5,10 +5,10 @@ import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import { AccessPermissionKey } from '@iwana/shared';
 import type { LifecycleAction } from '@iwana/shared';
+import { Alert, AlertDescription, AlertTitle, SkeletonBlock } from '@iwana/ui';
 import type { Contract } from '@/lib/api-client';
 import { ApiError, contractsApi } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { ActivateServiceDialog } from './ActivateServiceDialog';
 import { ContractDetailView } from './ContractDetailDrawer';
 import { SubscriberLifecycleDialog } from './SubscriberLifecycleDialog';
@@ -20,7 +20,7 @@ import { subscriberServicesHref, useSubscriber360 } from './use-subscriber-360';
 
 const LocationPreviewMap = dynamic(() => import('./LocationPreviewMap'), {
   ssr: false,
-  loading: () => <div className="h-44 rounded-lg bg-gray-100 dark:bg-dark-surface-3" />,
+  loading: () => <SkeletonBlock className="h-44 rounded-lg" />,
 });
 
 /**
@@ -69,13 +69,13 @@ export function ContractDetailPageClient() {
         const map =
           personalVisible && subscriber.latitude != null && subscriber.longitude != null ? (
             <figure aria-label="Mapa del punto de servicio" className="space-y-1">
-              <div className="h-44 overflow-hidden rounded-lg border border-gray-200 dark:border-dark-border">
+              <div className="h-44 overflow-hidden rounded-lg border border-line dark:border-dark-border">
                 <LocationPreviewMap
                   latitude={Number(subscriber.latitude)}
                   longitude={Number(subscriber.longitude)}
                 />
               </div>
-              <figcaption className="text-xs text-gray-500 dark:text-gray-400">
+              <figcaption className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 © Colaboradores de OpenStreetMap
               </figcaption>
             </figure>
@@ -83,12 +83,13 @@ export function ContractDetailPageClient() {
         return (
           <div className="space-y-4">
             {feedback ? (
-              <PortalAlert
+              <Alert
                 variant={feedback.variant}
                 live={feedback.variant === 'error' ? 'assertive' : 'polite'}
-                title={feedback.title}
-                description={feedback.description}
-              />
+              >
+                <AlertTitle>{feedback.title}</AlertTitle>
+                <AlertDescription>{feedback.description}</AlertDescription>
+              </Alert>
             ) : null}
             <ContractDetailView
               layout="page"

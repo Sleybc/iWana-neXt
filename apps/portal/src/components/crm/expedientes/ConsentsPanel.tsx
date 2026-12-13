@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   Dialog,
@@ -12,6 +16,11 @@ import {
   DialogTitle,
   FormStatus,
   Select,
+  SkeletonBlock,
+  cn,
+  toneSurfaceVariants,
+  toneTextVariants,
+  type Tone,
 } from '@iwana/ui';
 import { Plus, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import {
@@ -27,7 +36,6 @@ import {
   type CreateConsentDto,
 } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { getSafeCrmErrorMessage } from './crm-error-message';
 import { ApiError, privacyApi } from '@/lib/api-client';
 import { LegalTextContent } from '@/components/privacy/LegalTextContent';
@@ -205,20 +213,17 @@ function SubscriberConsentsPanel({
   }, [attempt, canRead, subscriberId]);
 
   return (
-    <PortalPanel
-      as="section"
-      labelled
+    <Panel
       title="Consentimientos (Ley 1581)"
       description="Autorizaciones del suscriptor vinculado."
     >
       {!canRead || restricted ? (
-        <p className="text-sm text-gray-600 dark:text-gray-400">
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Autorizaciones restringidas para tu perfil.
         </p>
       ) : failed ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar las autorizaciones del suscriptor."
           action={
             <Button
               type="button"
@@ -232,17 +237,16 @@ function SubscriberConsentsPanel({
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar las autorizaciones del suscriptor.</AlertTitle>
+        </Alert>
       ) : authorizations === null ? (
-        <p role="status" className="text-sm text-gray-600 dark:text-gray-400">
+        <p role="status" className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Cargando autorizaciones
         </p>
       ) : (
         <>
-          <ul
-            aria-label="Autorizaciones por finalidad"
-            className="divide-y divide-gray-100 dark:divide-dark-border"
-          >
+          <ul aria-label="Autorizaciones por finalidad" className="divide-y divide-line-subtle">
             {SUBSCRIBER_CONSENT_PURPOSES.map(({ key, label }) => {
               // La API de privacidad devuelve primero el evento más reciente de cada finalidad.
               const current = authorizations.find((item) => item.purpose === key);
@@ -282,7 +286,7 @@ function SubscriberConsentsPanel({
           </Button>
         </>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }
 
@@ -405,266 +409,271 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
   );
 
   const canRegister = !authorizationTextLoading && Boolean(authorizationText);
-  const authorizationStatusClass = (consent: ConsentRecordItem | undefined) => {
-    const accepted = consent?.status === 'ACCEPTED' || consent?.status === 'ACEPTADO';
-    const rejected =
+  const authorizationTone = (consent: ConsentRecordItem | undefined): Tone => {
+    if (consent?.status === 'ACCEPTED' || consent?.status === 'ACEPTADO') return 'success';
+    if (
       consent?.status === 'REJECTED' ||
       consent?.status === 'RECHAZADO' ||
       consent?.status === 'REVOKED' ||
-      consent?.status === 'REVOCADO';
-    if (accepted)
-      return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300';
-    if (rejected) return 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300';
-    return 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300';
+      consent?.status === 'REVOCADO'
+    )
+      return 'error';
+    return 'warning';
   };
 
   return (
-    <PortalPanel
-      as="section"
-      labelled
-      eyebrow="Ley 1581"
+    <Panel
       title="Consentimientos (Ley 1581)"
       description="Autorizaciones de tratamiento de datos y contacto."
-      contentClassName="space-y-3"
     >
-      {/* Con el diálogo abierto, el error se muestra dentro de él. */}
-      <FormStatus
-        status={error && !showForm ? 'error' : successMessage ? 'success' : 'idle'}
-        message={(showForm ? null : error) ?? successMessage ?? undefined}
-      />
+      <div className="space-y-3">
+        {/* Con el diálogo abierto, el error se muestra dentro de él. */}
+        <FormStatus
+          status={error && !showForm ? 'error' : successMessage ? 'success' : 'idle'}
+          message={(showForm ? null : error) ?? successMessage ?? undefined}
+        />
 
-      {!authorizationTextLoading && !authorizationText ? (
-        textError ? (
-          <PortalAlert
-            variant="error"
-            title="No fue posible cargar el texto vigente."
-            action={
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setAuthorizationTextLoading(true);
-                  setTextError(false);
-                  setTextRetry((value) => value + 1);
-                }}
-              >
-                Reintentar
-              </Button>
-            }
-          />
+        {!authorizationTextLoading && !authorizationText ? (
+          textError ? (
+            <Alert
+              variant="error"
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setAuthorizationTextLoading(true);
+                    setTextError(false);
+                    setTextRetry((value) => value + 1);
+                  }}
+                >
+                  Reintentar
+                </Button>
+              }
+            >
+              <AlertTitle>No fue posible cargar el texto vigente.</AlertTitle>
+            </Alert>
+          ) : (
+            <Alert
+              variant="warning"
+              action={
+                <Button variant="secondary" size="sm" asChild>
+                  <Link href="/dashboard/privacy?view=legal">Administrar textos legales</Link>
+                </Button>
+              }
+            >
+              <AlertTitle>No hay un texto de autorización vigente</AlertTitle>
+              <AlertDescription>La captura está bloqueada hasta publicar uno.</AlertDescription>
+            </Alert>
+          )
+        ) : null}
+
+        {loading ? (
+          <div className="space-y-2" aria-busy="true">
+            <span className="sr-only" role="status">
+              Cargando autorizaciones
+            </span>
+            <SkeletonBlock className="h-14 rounded-xl" />
+            <SkeletonBlock className="h-14 rounded-xl" />
+            <SkeletonBlock className="h-14 rounded-xl" />
+          </div>
         ) : (
-          <PortalAlert
-            variant="warning"
-            title="No hay un texto de autorización vigente"
-            description="La captura está bloqueada hasta publicar uno."
-            action={
-              <Button variant="secondary" size="sm" asChild>
-                <Link href="/dashboard/privacy?view=legal">Administrar textos legales</Link>
-              </Button>
-            }
-          />
-        )
-      ) : null}
+          // Una lista: las tres finalidades se leen de un vistazo, con su estado como etiqueta.
+          <ul aria-label="Autorizaciones por finalidad" className="divide-y divide-line-subtle">
+            {consentTypes.map((type) => {
+              const consent = consentsByType[type];
+              const Icon = getConsentTypeIcon(type, consent?.status ?? '');
+              const isRejected =
+                consent?.status === 'REJECTED' ||
+                consent?.status === 'RECHAZADO' ||
+                consent?.status === 'REVOKED' ||
+                consent?.status === 'REVOCADO';
 
-      {loading ? (
-        <div className="space-y-2" aria-busy="true">
-          <span className="sr-only" role="status">
-            Cargando autorizaciones
-          </span>
-          <PortalSkeletonBlock className="h-14 rounded-xl" />
-          <PortalSkeletonBlock className="h-14 rounded-xl" />
-          <PortalSkeletonBlock className="h-14 rounded-xl" />
-        </div>
-      ) : (
-        // Una lista: las tres finalidades se leen de un vistazo, con su estado como etiqueta.
-        <ul
-          aria-label="Autorizaciones por finalidad"
-          className="divide-y divide-gray-100 dark:divide-dark-border"
-        >
-          {consentTypes.map((type) => {
-            const consent = consentsByType[type];
-            const Icon = getConsentTypeIcon(type, consent?.status ?? '');
-            const isRejected =
-              consent?.status === 'REJECTED' ||
-              consent?.status === 'RECHAZADO' ||
-              consent?.status === 'REVOKED' ||
-              consent?.status === 'REVOCADO';
-
-            return (
-              <li key={type} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${authorizationStatusClass(consent)}`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">
-                      {getConsentTypeLabel(type)}
-                    </p>
-                    {consent ? (
-                      <Badge variant={getConsentStatusBadgeVariant(consent.status)}>
-                        {getConsentStatusLabel(consent.status)}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="text-xs text-gray-600 dark:text-gray-400">
-                    {consent
-                      ? [
-                          new Date(consent.obtainedAt).toLocaleString('es-CO', {
-                            dateStyle: 'medium',
-                          }),
-                          consent.channel
-                            ? `Medio: ${getConsentChannelLabel(consent.channel)}`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : 'Sin registro'}
-                  </p>
-                </div>
-                {canRevokeConsents && consent && !isRejected ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="min-h-11 shrink-0"
-                    aria-label={`Revocar ${getConsentTypeLabel(type).toLowerCase()}`}
-                    onClick={() => void handleRevoke(consent.id)}
-                    loading={revoking === consent.id}
-                  >
-                    Revocar
-                  </Button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {/* Al pie de la lista: en la columna angosta del tablero, en la cabecera apretaba el título. */}
-      {canManageConsents ? (
-        <Button
-          type="button"
-          variant="secondary"
-          className="min-h-11 w-full gap-1.5"
-          onClick={() => setShowForm(true)}
-          disabled={!canRegister}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Registrar autorización
-        </Button>
-      ) : null}
-
-      {/* El texto legal vigente se lee al registrar: es lo que la persona revisa y acepta. */}
-      <Dialog open={showForm && Boolean(authorizationText)} onOpenChange={setShowForm}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Registrar autorización</DialogTitle>
-            <DialogDescription>
-              Cada decisión se guarda con el texto exacto que la persona revisa.
-            </DialogDescription>
-          </DialogHeader>
-          {authorizationText ? (
-            <div className="space-y-4">
-              <section className="space-y-2" aria-label="Texto de autorización vigente">
-                <p className="text-sm font-semibold">
-                  Texto vigente · versión {authorizationText.version}
-                </p>
-                <div
-                  role="region"
-                  aria-label={`Texto de autorización, versión ${authorizationText.version}`}
-                  tabIndex={0}
-                  className="iwana-scroll-inset max-h-64 overflow-y-auto rounded-xl bg-iwana-surface-soft p-4 dark:bg-dark-surface-3"
-                >
-                  <LegalTextContent
-                    content={authorizationText.content}
-                    format={authorizationText.format}
-                  />
-                </div>
-                <LegalTextReferences />
-              </section>
-              <section className="space-y-4" aria-labelledby="expediente-authorization-form-title">
-                <div>
-                  <h4 id="expediente-authorization-form-title" className="font-semibold">
-                    Registrar una autorización
-                  </h4>
-                  <p className="text-sm text-gray-600 dark:text-gray-300">
-                    El medio indica cómo la persona otorgó su autorización.
-                  </p>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Select
-                    id="expediente-consent-type"
-                    label="Finalidad"
-                    value={consentType}
-                    options={CONSENT_TYPE_OPTIONS.filter((option) =>
-                      purposes.enabled.includes(
-                        option.value === 'COMMERCIAL_CONTACT'
-                          ? 'CONTACTO_COMERCIAL'
-                          : 'TRATAMIENTO_CONTRACTUAL',
-                      ),
+              return (
+                <li key={type} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                  <span
+                    className={cn(
+                      'grid size-9 shrink-0 place-items-center rounded-xl',
+                      toneSurfaceVariants({ tone: authorizationTone(consent) }),
+                      toneTextVariants({ tone: authorizationTone(consent) }),
                     )}
-                    onChange={(event) => setConsentType(event.target.value)}
-                  />
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                        {getConsentTypeLabel(type)}
+                      </p>
+                      {consent ? (
+                        <Badge variant={getConsentStatusBadgeVariant(consent.status)}>
+                          {getConsentStatusLabel(consent.status)}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      {consent
+                        ? [
+                            new Date(consent.obtainedAt).toLocaleString('es-CO', {
+                              dateStyle: 'medium',
+                            }),
+                            consent.channel
+                              ? `Medio: ${getConsentChannelLabel(consent.channel)}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : 'Sin registro'}
+                    </p>
+                  </div>
+                  {canRevokeConsents && consent && !isRejected ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0"
+                      aria-label={`Revocar ${getConsentTypeLabel(type).toLowerCase()}`}
+                      onClick={() => void handleRevoke(consent.id)}
+                      loading={revoking === consent.id}
+                    >
+                      Revocar
+                    </Button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {/* Al pie de la lista: en la columna angosta del tablero, en la cabecera apretaba el título. */}
+        {canManageConsents ? (
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full"
+            onClick={() => setShowForm(true)}
+            disabled={!canRegister}
+          >
+            <Plus aria-hidden="true" />
+            Registrar autorización
+          </Button>
+        ) : null}
+
+        {/* El texto legal vigente se lee al registrar: es lo que la persona revisa y acepta. */}
+        <Dialog open={showForm && Boolean(authorizationText)} onOpenChange={setShowForm}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Registrar autorización</DialogTitle>
+              <DialogDescription>
+                Cada decisión se guarda con el texto exacto que la persona revisa.
+              </DialogDescription>
+            </DialogHeader>
+            {authorizationText ? (
+              <div className="space-y-4">
+                <section className="space-y-2" aria-label="Texto de autorización vigente">
+                  <p className="text-sm font-semibold">
+                    Texto vigente · versión {authorizationText.version}
+                  </p>
+                  <div
+                    role="region"
+                    aria-label={`Texto de autorización, versión ${authorizationText.version}`}
+                    tabIndex={0}
+                    className="iwana-scroll-inset max-h-64 overflow-y-auto rounded-xl bg-iwana-surface-soft p-4 dark:bg-dark-surface-3"
+                  >
+                    <LegalTextContent
+                      content={authorizationText.content}
+                      format={authorizationText.format}
+                    />
+                  </div>
+                  <LegalTextReferences />
+                </section>
+                <section
+                  className="space-y-4"
+                  aria-labelledby="expediente-authorization-form-title"
+                >
+                  <div>
+                    <h4 id="expediente-authorization-form-title" className="font-semibold">
+                      Registrar una autorización
+                    </h4>
+                    <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-300">
+                      El medio indica cómo la persona otorgó su autorización.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Select
+                      id="expediente-consent-type"
+                      label="Finalidad"
+                      value={consentType}
+                      options={CONSENT_TYPE_OPTIONS.filter((option) =>
+                        purposes.enabled.includes(
+                          option.value === 'COMMERCIAL_CONTACT'
+                            ? 'CONTACTO_COMERCIAL'
+                            : 'TRATAMIENTO_CONTRACTUAL',
+                        ),
+                      )}
+                      onChange={(event) => setConsentType(event.target.value)}
+                    />
+                    <Select
+                      id="expediente-consent-status"
+                      label="Decisión registrada"
+                      value={status}
+                      options={CONSENT_STATUS_OPTIONS}
+                      onChange={(event) => setStatus(event.target.value)}
+                    />
+                  </div>
                   <Select
-                    id="expediente-consent-status"
-                    label="Decisión registrada"
-                    value={status}
-                    options={CONSENT_STATUS_OPTIONS}
-                    onChange={(event) => setStatus(event.target.value)}
+                    id="expediente-consent-channel"
+                    label="Medio por el que la persona otorgó la autorización"
+                    value={channel}
+                    options={CONSENT_CHANNEL_OPTIONS}
+                    placeholder="Selecciona un medio"
+                    onChange={(event) => setChannel(event.target.value as ConsentChannel | '')}
+                    required
+                    aria-required="true"
                   />
-                </div>
-                <Select
-                  id="expediente-consent-channel"
-                  label="Medio por el que la persona otorgó la autorización"
-                  value={channel}
-                  options={CONSENT_CHANNEL_OPTIONS}
-                  placeholder="Selecciona un medio"
-                  onChange={(event) => setChannel(event.target.value as ConsentChannel | '')}
-                  required
-                  aria-required="true"
-                />
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Texto vinculado: versión {authorizationText.version}. No se adjuntan archivos
-                  desde la oportunidad.
-                </p>
-                {/* Un fallo al registrar se ve dentro del diálogo, no detrás de él. */}
-                {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="min-h-11"
-                    disabled={submitting}
-                    onClick={() => setShowForm(false)}
-                  >
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="button"
-                    className="min-h-11"
-                    onClick={() => void handleCreateConsent()}
-                    loading={submitting}
-                    disabled={
-                      submitting ||
-                      !channel ||
-                      !purposes.enabled.includes(
-                        consentType === 'COMMERCIAL_CONTACT'
-                          ? 'CONTACTO_COMERCIAL'
-                          : 'TRATAMIENTO_CONTRACTUAL',
-                      )
-                    }
-                  >
-                    Registrar autorización
-                  </Button>
-                </div>
-              </section>
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-300">
+                    Texto vinculado: versión {authorizationText.version}. No se adjuntan archivos
+                    desde la oportunidad.
+                  </p>
+                  {/* Un fallo al registrar se ve dentro del diálogo, no detrás de él. */}
+                  {error ? (
+                    <Alert variant="error" live="assertive">
+                      <AlertTitle>{error}</AlertTitle>
+                    </Alert>
+                  ) : null}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={submitting}
+                      onClick={() => setShowForm(false)}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => void handleCreateConsent()}
+                      loading={submitting}
+                      disabled={
+                        submitting ||
+                        !channel ||
+                        !purposes.enabled.includes(
+                          consentType === 'COMMERCIAL_CONTACT'
+                            ? 'CONTACTO_COMERCIAL'
+                            : 'TRATAMIENTO_CONTRACTUAL',
+                        )
+                      }
+                    >
+                      Registrar autorización
+                    </Button>
+                  </div>
+                </section>
+              </div>
+            ) : null}
+          </DialogContent>
+        </Dialog>
+      </div>
+    </Panel>
   );
 }

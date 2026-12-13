@@ -14,3 +14,11 @@ export const ASSURANCE_CREATE_FROM_QUERY_KEY = 'crearDesde';
 export function getAssuranceCreateFromTicketPath(ticketId: string): string {
   return `${ASSURANCE_PATH}?${ASSURANCE_CREATE_FROM_QUERY_KEY}=${encodeURIComponent(ticketId)}`;
 }
+
+/** Tablero de la mesa de ayuda (contrato DS §3.36, «Tablero»). */
+export const ASSURANCE_DASHBOARD_PATH = `${ASSURANCE_PATH}/tablero`;
+
+/** Bandeja abierta en una cola de trabajo (`?queue=`, spec MOD10 §3 J). */
+export function getAssuranceQueuePath(queue: string): string {
+  return `${ASSURANCE_PATH}?queue=${encodeURIComponent(queue)}`;
+}

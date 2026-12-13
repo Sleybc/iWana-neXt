@@ -147,24 +147,18 @@ export const CUSTOMER_SEGMENT_META: Record<CustomerSegment, { label: string }> =
   WHOLESALE: { label: 'Mayorista' },
 };
 
-export const VAT_TREATMENT_META: Record<
-  VatTreatment,
-  { label: string; description: string; accentClass: string }
-> = {
+export const VAT_TREATMENT_META: Record<VatTreatment, { label: string; description: string }> = {
   EXEMPT: {
     label: 'Exento',
     description: 'Tarifa 0% por tratamiento exento.',
-    accentClass: 'border-emerald-400 text-emerald-700 dark:text-emerald-300',
   },
   EXCLUDED: {
     label: 'Excluido',
     description: 'Operación excluida del IVA.',
-    accentClass: 'border-amber-400 text-amber-700 dark:text-amber-300',
   },
   STANDARD: {
     label: 'Estándar',
     description: 'Tarifa general vigente.',
-    accentClass: 'border-rose-400 text-rose-700 dark:text-rose-300',
   },
 };
 

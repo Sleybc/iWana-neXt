@@ -37,10 +37,46 @@ const badgeVariants = cva(
 );
 
 export interface BadgeProps
-  extends React.HTMLAttributes<HTMLSpanElement>, VariantProps<typeof badgeVariants> {}
+  extends React.HTMLAttributes<HTMLSpanElement>, VariantProps<typeof badgeVariants> {
+  /**
+   * Color que es dato del usuario (etiquetas del suscriptor), no marca (§3.11, v2.35 E4b): `#RRGGBB`.
+   * El texto es negro o blanco, el de mayor razón de contraste (peor caso 4,585:1). Si no cumple el
+   * formato, cae a `neutral`. Sustituye al `variant` cuando es válido.
+   */
+  dataColor?: `#${string}` | undefined;
+}
 
-function Badge({ className, variant, size, ...props }: BadgeProps) {
-  return <span className={cn(badgeVariants({ variant, size }), className)} {...props} />;
+const DATA_COLOR = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/;
+
+/** Luminancia relativa WCAG de un color `#RRGGBB` ya validado. */
+function luminance(match: RegExpExecArray): number {
+  const [r, g, b] = [match[1], match[2], match[3]].map((hex) => {
+    const channel = parseInt(hex as string, 16) / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function Badge({ className, variant, size, dataColor, style, ...props }: BadgeProps) {
+  const match = dataColor ? DATA_COLOR.exec(dataColor) : null;
+  if (!match) {
+    return (
+      <span
+        className={cn(badgeVariants({ variant: dataColor ? 'neutral' : variant, size }), className)}
+        style={style}
+        {...props}
+      />
+    );
+  }
+  // El cruce entre texto negro y blanco está en L = 0,179: ahí ambos dan 4,585:1.
+  const textClassName = luminance(match) > 0.179 ? 'text-black' : 'text-white';
+  return (
+    <span
+      className={cn(badgeVariants({ variant: null, size }), textClassName, className)}
+      style={{ backgroundColor: dataColor as string, ...style }}
+      {...props}
+    />
+  );
 }
 
 export { Badge, badgeVariants };

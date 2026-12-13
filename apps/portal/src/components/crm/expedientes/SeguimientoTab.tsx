@@ -1,8 +1,22 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Badge, Button, Input, Select } from '@iwana/ui';
-import { ArrowRightLeft, PhoneOutgoing, TrendingUp, User, UserCheck } from 'lucide-react';
+import {
+  Panel,
+  Alert,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardTitle,
+  DescriptionItem,
+  DescriptionList,
+  Input,
+  Select,
+  Textarea,
+} from '@iwana/ui';
+import { PhoneOutgoing, TrendingUp, UserCheck } from 'lucide-react';
 import {
   commercialApi,
   crmApi,
@@ -15,7 +29,6 @@ import {
   type ExpedienteOperationalMetadata,
   type ResponsibilitySnapshot,
 } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import { getPortalUserRoleLabel } from '@/lib/user-labels';
 import {
@@ -526,7 +539,9 @@ export function SeguimientoTab({
       <div className={msg ? 'mb-5' : undefined}>
         <div role="alert" aria-atomic="true">
           {msg?.tone === 'error' && (
-            <PortalAlert key={msg.id} variant="error" title={msg.text} live="off" />
+            <Alert key={msg.id} variant="error" live="off">
+              <AlertTitle>{msg.text}</AlertTitle>
+            </Alert>
           )}
         </div>
         <div aria-live="polite" aria-atomic="true" className="sr-only">
@@ -534,7 +549,9 @@ export function SeguimientoTab({
         </div>
         {msg?.tone === 'success' && (
           <div aria-hidden="true">
-            <PortalAlert variant="success" title={msg.text} live="off" />
+            <Alert variant="success" live="off">
+              <AlertTitle>{msg.text}</AlertTitle>
+            </Alert>
           </div>
         )}
       </div>
@@ -552,7 +569,7 @@ export function SeguimientoTab({
                 variant={activePanel === 'contact' ? 'secondary' : 'primary'}
                 onClick={() => togglePanel('contact')}
               >
-                <PhoneOutgoing className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                <PhoneOutgoing aria-hidden="true" />
                 {activePanel === 'contact' ? 'Cancelar' : 'Registrar contacto'}
               </Button>
             )}
@@ -563,78 +580,59 @@ export function SeguimientoTab({
                 variant={activePanel === 'responsibility' ? 'secondary' : 'ghost'}
                 onClick={() => togglePanel('responsibility')}
               >
-                <UserCheck className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                <UserCheck aria-hidden="true" />
                 {activePanel === 'responsibility' ? 'Cancelar' : 'Reasignar responsable'}
               </Button>
             )}
             {canManageAttribution && (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={activePanel === 'attribution' ? 'secondary' : 'ghost'}
-                  onClick={() => togglePanel('attribution')}
-                >
-                  <TrendingUp className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                  {activePanel === 'attribution' ? 'Cancelar' : 'Gestionar originador'}
-                </Button>
-              </>
+              <Button
+                type="button"
+                size="sm"
+                variant={activePanel === 'attribution' ? 'secondary' : 'ghost'}
+                onClick={() => togglePanel('attribution')}
+              >
+                <TrendingUp aria-hidden="true" />
+                {activePanel === 'attribution' ? 'Cancelar' : 'Gestionar originador'}
+              </Button>
             )}
           </div>
 
-          <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2 dark:border-dark-border dark:bg-dark-surface-3">
+          <Alert variant="neutral" density="compact" live="off">
             {activePanel ? (
-              <div>
-                <p className="text-xs font-semibold text-gray-800 dark:text-gray-100">
-                  {activePanelMeta[activePanel].title}
-                </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {activePanelMeta[activePanel].description}
-                </p>
-              </div>
+              <>
+                <AlertTitle>{activePanelMeta[activePanel].title}</AlertTitle>
+                <p>{activePanelMeta[activePanel].description}</p>
+              </>
             ) : (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <p>
                 Selecciona una acción rápida para iniciar una gestión operativa en esta oportunidad.
               </p>
             )}
-          </div>
+          </Alert>
 
           {/* Panel intento de contacto */}
           {activePanel === 'contact' && (
-            <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-dark-border dark:bg-dark-surface-2">
-              <p className="mb-4 text-sm font-bold text-gray-900 dark:text-white">
-                Nuevo intento de contacto
-              </p>
+            <Panel title="Nuevo intento de contacto" headingLevel={3}>
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Select
                     id="ct-channel"
                     label="Canal"
                     value={contactForm.channel}
+                    options={[...CHANNEL_OPTS]}
                     onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                       setContactForm({ ...contactForm, channel: e.target.value })
                     }
-                  >
-                    {CHANNEL_OPTS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </Select>
+                  />
                   <Select
                     id="ct-result"
                     label="Resultado"
                     value={contactForm.result}
+                    options={[...RESULT_OPTS]}
                     onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                       setContactForm({ ...contactForm, result: e.target.value })
                     }
-                  >
-                    {RESULT_OPTS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </Select>
+                  />
                 </div>
                 <Input
                   id="ct-duration"
@@ -649,24 +647,16 @@ export function SeguimientoTab({
                   }
                   placeholder="Duración de la llamada"
                 />
-                <div>
-                  <label
-                    htmlFor="ct-notes"
-                    className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
-                  >
-                    Notas
-                  </label>
-                  <textarea
-                    id="ct-notes"
-                    value={contactForm.notes ?? ''}
-                    onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
-                      setContactForm({ ...contactForm, notes: e.target.value || undefined })
-                    }
-                    rows={3}
-                    placeholder="Observaciones del contacto..."
-                    className="flex w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 placeholder-gray-400 focus:border-iwana-primary focus:outline-none focus:ring-2 focus:ring-iwana-primary/20 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200 dark:placeholder-gray-500"
-                  />
-                </div>
+                <Textarea
+                  id="ct-notes"
+                  label="Notas"
+                  value={contactForm.notes ?? ''}
+                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                    setContactForm({ ...contactForm, notes: e.target.value || undefined })
+                  }
+                  rows={3}
+                  placeholder="Observaciones del contacto..."
+                />
                 <div className="flex justify-end gap-2">
                   <Button
                     type="button"
@@ -687,15 +677,12 @@ export function SeguimientoTab({
                   </Button>
                 </div>
               </div>
-            </div>
+            </Panel>
           )}
 
           {/* Panel reasignar responsable */}
           {activePanel === 'responsibility' && (
-            <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-dark-border dark:bg-dark-surface-2">
-              <p className="mb-4 text-sm font-bold text-gray-900 dark:text-white">
-                Reasignar responsable
-              </p>
+            <Panel title="Reasignar responsable" headingLevel={3}>
               <div className="space-y-4">
                 <SearchablePicker
                   id="rs-user"
@@ -747,15 +734,12 @@ export function SeguimientoTab({
                   </Button>
                 </div>
               </div>
-            </div>
+            </Panel>
           )}
 
           {/* Panel gestionar originador */}
           {activePanel === 'attribution' && (
-            <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-dark-border dark:bg-dark-surface-2">
-              <p className="mb-4 text-sm font-bold text-gray-900 dark:text-white">
-                Gestionar originador comercial
-              </p>
+            <Panel title="Gestionar originador comercial" headingLevel={3}>
               <div className="space-y-4">
                 <SearchablePicker
                   id="at-actor"
@@ -779,6 +763,10 @@ export function SeguimientoTab({
                   id="at-channel"
                   label="Canal de captación"
                   value={attributionForm.acquisitionChannel}
+                  options={ACQUISITION_CHANNEL_OPTIONS.map(({ value, label }) => ({
+                    value,
+                    label,
+                  }))}
                   onChange={(e) =>
                     setAttributionForm((curr) => ({
                       ...curr,
@@ -786,13 +774,7 @@ export function SeguimientoTab({
                         .value as CreateAttributionDto['acquisitionChannel'],
                     }))
                   }
-                >
-                  {ACQUISITION_CHANNEL_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </Select>
+                />
                 <Input
                   id="at-notes"
                   label="Notas (opcional)"
@@ -842,30 +824,30 @@ export function SeguimientoTab({
 
                 {/* Revocar atribución — dentro del mismo panel */}
                 {currentAttribution && (
-                  <div className="mt-2 space-y-3 rounded-2xl border border-red-100 bg-red-50/50 p-4 dark:border-red-900/30 dark:bg-red-900/10">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-red-500 dark:text-red-400">
-                      Revocar atribución actual
-                    </p>
-                    <Input
-                      id="at-revoke"
-                      label="Motivo de revocación"
-                      value={revokeReason}
-                      onChange={(e) => setRevokeReason(e.target.value)}
-                      placeholder="Motivo obligatorio"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      loading={savingAttribution}
-                      onClick={handleRevokeSubmit}
-                    >
-                      Revocar atribución
-                    </Button>
-                  </div>
+                  <Card variant="danger">
+                    <CardContent className="space-y-3">
+                      <CardTitle as="h4">Revocar atribución actual</CardTitle>
+                      <Input
+                        id="at-revoke"
+                        label="Motivo de revocación"
+                        value={revokeReason}
+                        onChange={(e) => setRevokeReason(e.target.value)}
+                        placeholder="Motivo obligatorio"
+                      />
+                      <Button
+                        type="button"
+                        variant="softDestructive"
+                        size="sm"
+                        loading={savingAttribution}
+                        onClick={handleRevokeSubmit}
+                      >
+                        Revocar atribución
+                      </Button>
+                    </CardContent>
+                  </Card>
                 )}
               </div>
-            </div>
+            </Panel>
           )}
 
           {/* ── Timeline unificado ─────────────────────────────── */}
@@ -887,158 +869,123 @@ export function SeguimientoTab({
           />
         </div>
 
-        {/* ── Columna derecha: Sidebar de estado ──────────────── */}
-        <aside className="space-y-4">
-          {/* Responsable actual */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2">
-            <div className="mb-3 flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-iwana-primary/10">
-                <UserCheck className="h-3.5 w-3.5 text-iwana-primary" aria-hidden="true" />
-              </span>
-              <p className="portal-eyebrow-muted">Responsable</p>
-            </div>
-            {responsibility?.currentResponsibleUserId ? (
-              <>
-                <p className="font-semibold text-gray-900 dark:text-white">
-                  {responsibility.currentResponsible?.name || 'Usuario asignado'}
-                </p>
-                <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  {responsibility.currentResponsible?.role
-                    ? getPortalUserRoleLabel(responsibility.currentResponsible.role)
-                    : 'Rol no disponible'}
-                </p>
-                {responsibility.currentResponsibleAssignedAt && (
-                  <p className="mt-1 text-xs text-gray-400 dark:text-gray-400">
-                    Desde {formatCrmDateTime(responsibility.currentResponsibleAssignedAt)}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-gray-400 dark:text-gray-400">Sin responsable asignado</p>
-            )}
-          </div>
+        {/* ── Columna derecha: datos de la gestión ─────────────── */}
+        <Card role="complementary" aria-label="Datos de la gestión" className="self-start">
+          <CardContent className="space-y-4">
+            <DescriptionList columns={1}>
+              <DescriptionItem
+                label="Responsable"
+                empty={!responsibility?.currentResponsibleUserId}
+                emptyLabel="Sin responsable asignado"
+                secondary={
+                  responsibility?.currentResponsibleUserId ? (
+                    <>
+                      <span className="block">
+                        {responsibility.currentResponsible?.role
+                          ? getPortalUserRoleLabel(responsibility.currentResponsible.role)
+                          : 'Rol no disponible'}
+                      </span>
+                      {responsibility.currentResponsibleAssignedAt && (
+                        <span className="block">
+                          Desde {formatCrmDateTime(responsibility.currentResponsibleAssignedAt)}
+                        </span>
+                      )}
+                    </>
+                  ) : undefined
+                }
+              >
+                {responsibility?.currentResponsible?.name || 'Usuario asignado'}
+              </DescriptionItem>
 
-          {/* Asesor de origen */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2">
-            <div className="mb-3 flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-iwana-secondary/15 dark:bg-iwana-secondary-700/20">
-                <TrendingUp className="h-3.5 w-3.5 text-iwana-secondary-700" aria-hidden="true" />
-              </span>
-              <p className="portal-eyebrow-muted">Asesor de origen</p>
-            </div>
-            {currentAttribution ? (
-              <>
-                <p className="font-semibold text-gray-900 dark:text-white">
-                  {currentAttribution.actorName}
-                </p>
-                <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  {getPortalUserRoleLabel(currentAttribution.actorRole)}
-                </p>
-                <div className="mt-2">
-                  <Badge variant="neutral">
-                    {formatAcquisitionChannel(currentAttribution.acquisitionChannel)}
-                  </Badge>
-                </div>
-                <p className="mt-1.5 text-xs text-gray-400 dark:text-gray-400">
-                  Desde {formatCrmDateTime(currentAttribution.attributedAt)}
-                </p>
-              </>
-            ) : originCreator?.name?.trim() ? (
-              <>
-                <p className="font-semibold text-gray-900 dark:text-white">
-                  {originCreator.name.trim()}
-                </p>
-                <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Creado por</p>
-              </>
-            ) : (
-              <p className="text-sm text-gray-400 dark:text-gray-400">Sin atribución activa</p>
-            )}
+              <DescriptionItem
+                label="Asesor de origen"
+                empty={!currentAttribution && !originCreator?.name?.trim()}
+                emptyLabel="Sin atribución activa"
+                secondary={
+                  currentAttribution ? (
+                    <>
+                      <span className="block">
+                        {getPortalUserRoleLabel(currentAttribution.actorRole)}
+                      </span>
+                      <span className="block">
+                        Desde {formatCrmDateTime(currentAttribution.attributedAt)}
+                      </span>
+                    </>
+                  ) : originCreator?.name?.trim() ? (
+                    'Creado por'
+                  ) : undefined
+                }
+              >
+                {currentAttribution ? (
+                  <>
+                    {currentAttribution.actorName}
+                    <span className="mt-1 flex">
+                      <Badge variant="neutral">
+                        {formatAcquisitionChannel(currentAttribution.acquisitionChannel)}
+                      </Badge>
+                    </span>
+                  </>
+                ) : (
+                  originCreator?.name?.trim()
+                )}
+              </DescriptionItem>
+
+              <DescriptionItem label="Interés del cliente">
+                {interestedPlanId
+                  ? catalogLabelFromMap(
+                      interestedPlanId,
+                      planNameById,
+                      catalogLabelsLoading,
+                      CATALOG_PLAN_UNAVAILABLE,
+                    )
+                  : 'Plan no registrado'}
+              </DescriptionItem>
+              {additionalProductIds.length > 0 && (
+                <DescriptionItem label="Productos adicionales">
+                  <span className="flex flex-wrap gap-1.5">
+                    {additionalProductIds.map((id) => (
+                      <Badge key={id} variant="neutral">
+                        {catalogLabelFromMap(
+                          id,
+                          productNameById,
+                          catalogLabelsLoading,
+                          CATALOG_ITEM_UNAVAILABLE,
+                        )}
+                      </Badge>
+                    ))}
+                  </span>
+                </DescriptionItem>
+              )}
+              {additionalServiceIds.length > 0 && (
+                <DescriptionItem label="Servicios adicionales">
+                  <span className="flex flex-wrap gap-1.5">
+                    {additionalServiceIds.map((id) => (
+                      <Badge key={id} variant="neutral">
+                        {catalogLabelFromMap(
+                          id,
+                          serviceNameById,
+                          catalogLabelsLoading,
+                          CATALOG_ITEM_UNAVAILABLE,
+                        )}
+                      </Badge>
+                    ))}
+                  </span>
+                </DescriptionItem>
+              )}
+
+              <DescriptionItem label="Origen">
+                {formatAcquisitionChannel(
+                  currentAttribution?.acquisitionChannel ?? expediente.acquisitionChannel,
+                )}
+              </DescriptionItem>
+            </DescriptionList>
             {!canManageAttribution && (
-              <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Tu perfil no permite editar el origen.
               </p>
             )}
-          </div>
-
-          {/* Interés del cliente */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2">
-            <div className="mb-3 flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-900/20">
-                <User className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
-              </span>
-              <p className="portal-eyebrow-muted">Interés del cliente</p>
-            </div>
-            <p className="text-sm font-medium text-gray-900 dark:text-white">
-              {interestedPlanId
-                ? catalogLabelFromMap(
-                    interestedPlanId,
-                    planNameById,
-                    catalogLabelsLoading,
-                    CATALOG_PLAN_UNAVAILABLE,
-                  )
-                : 'Plan no registrado'}
-            </p>
-            {(additionalProductIds.length > 0 || additionalServiceIds.length > 0) && (
-              <div className="mt-2 space-y-1 border-t border-gray-50 pt-2 dark:border-dark-border/50">
-                {additionalProductIds.length > 0 && (
-                  <>
-                    <p className="portal-eyebrow-muted">Productos adicionales</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {additionalProductIds.map((id) => (
-                        <span
-                          key={id}
-                          className="rounded-full bg-iwana-surface-soft px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-dark-surface-3 dark:text-gray-200"
-                        >
-                          {catalogLabelFromMap(
-                            id,
-                            productNameById,
-                            catalogLabelsLoading,
-                            CATALOG_ITEM_UNAVAILABLE,
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {additionalServiceIds.length > 0 && (
-                  <>
-                    <p className="portal-eyebrow-muted pt-2">Servicios adicionales</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {additionalServiceIds.map((id) => (
-                        <span
-                          key={id}
-                          className="rounded-full bg-iwana-surface-soft px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-dark-surface-3 dark:text-gray-200"
-                        >
-                          {catalogLabelFromMap(
-                            id,
-                            serviceNameById,
-                            catalogLabelsLoading,
-                            CATALOG_ITEM_UNAVAILABLE,
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Origen de la oportunidad */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2">
-            <div className="mb-3 flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-900/20">
-                <ArrowRightLeft className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-              </span>
-              <p className="portal-eyebrow-muted">Origen</p>
-            </div>
-            <p className="text-sm font-medium text-gray-900 dark:text-white">
-              {formatAcquisitionChannel(
-                currentAttribution?.acquisitionChannel ?? expediente.acquisitionChannel,
-              )}
-            </p>
-          </div>
-        </aside>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

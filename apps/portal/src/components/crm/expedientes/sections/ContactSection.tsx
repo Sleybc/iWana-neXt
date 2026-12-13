@@ -30,7 +30,7 @@ export function ContactSection({ draftValues, onChange, saving, onSave }: Contac
           placeholder={FIELD_PLACEHOLDERS.emailPrimary!}
         />
       </div>
-      <div className="border-t border-gray-200 pt-4 dark:border-dark-border" />
+      <div className="border-t border-line pt-4" />
       <div className="grid gap-4 md:grid-cols-2">
         <Input
           id="contact-altContactName"

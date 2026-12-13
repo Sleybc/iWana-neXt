@@ -315,7 +315,7 @@ describe('SubscriberSupportTab — rediseño (spec 2026-11-17)', () => {
     const status = await screen.findByText('Ticket creado y vinculado al suscriptor');
     expect(status.closest('[role="status"]')).not.toBeNull();
     await waitFor(() => expect(rows()).toHaveLength(4));
-    expect(screen.getByRole('button', { name: /^Abrir ticket TK-new:/ })).toHaveClass(
+    expect(screen.getByRole('button', { name: /^Abrir ticket TK-new:/ }).closest('li')).toHaveClass(
       'bg-iwana-surface-soft',
     );
     await user.click(screen.getByRole('button', { name: 'Cerrar' }));

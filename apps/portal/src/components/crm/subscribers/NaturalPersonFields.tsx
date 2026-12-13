@@ -46,53 +46,45 @@ export function NaturalPersonFields({
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <div>
-        <Select
-          label="Tipo de documento"
-          className="h-11"
-          options={[...DOCUMENT_TYPE_OPTIONS]}
-          {...register('documentType')}
-        >
-          <option value="">Selecciona</option>
-        </Select>
-        {errors.documentType && (
-          <p className="mt-1 text-xs text-rose-600">{errors.documentType.message}</p>
-        )}
-      </div>
-      <div>
-        <Input
-          label="Número de documento"
-          className="h-11"
-          {...register('documentNumber')}
-          readOnly={documentField.mode === 'readonly'}
-          disabled={documentField.mode === 'disabled'}
-          helperText={documentField.mode === 'editable' ? undefined : documentField.help}
-        />
-        {errors.documentNumber && (
-          <p className="mt-1 text-xs text-rose-600">{errors.documentNumber.message}</p>
-        )}
-      </div>
-      <div>
-        <Input label="Nombre" className="h-11" {...register('firstName')} />
-        {errors.firstName && (
-          <p className="mt-1 text-xs text-rose-600">{errors.firstName.message}</p>
-        )}
-      </div>
-      <div>
-        <Input label="Apellido" className="h-11" {...register('lastName')} />
-        {errors.lastName && <p className="mt-1 text-xs text-rose-600">{errors.lastName.message}</p>}
-      </div>
-      <div>
-        <Select
-          label="Estrato"
-          className="h-11"
-          options={[...STRATUM_OPTIONS]}
-          {...register('stratum')}
-        >
-          <option value="">Selecciona</option>
-        </Select>
-        {errors.stratum && <p className="mt-1 text-xs text-rose-600">{errors.stratum.message}</p>}
-      </div>
+      <Select
+        label="Tipo de documento"
+        options={[...DOCUMENT_TYPE_OPTIONS]}
+        {...(errors.documentType?.message ? { error: errors.documentType.message } : {})}
+        errorOrigin="submit"
+        {...register('documentType')}
+      >
+        <option value="">Selecciona</option>
+      </Select>
+      <Input
+        label="Número de documento"
+        {...(errors.documentNumber?.message ? { error: errors.documentNumber.message } : {})}
+        errorOrigin="submit"
+        {...register('documentNumber')}
+        readOnly={documentField.mode === 'readonly'}
+        disabled={documentField.mode === 'disabled'}
+        helperText={documentField.mode === 'editable' ? undefined : documentField.help}
+      />
+      <Input
+        label="Nombre"
+        {...(errors.firstName?.message ? { error: errors.firstName.message } : {})}
+        errorOrigin="submit"
+        {...register('firstName')}
+      />
+      <Input
+        label="Apellido"
+        {...(errors.lastName?.message ? { error: errors.lastName.message } : {})}
+        errorOrigin="submit"
+        {...register('lastName')}
+      />
+      <Select
+        label="Estrato"
+        options={[...STRATUM_OPTIONS]}
+        {...(errors.stratum?.message ? { error: errors.stratum.message } : {})}
+        errorOrigin="submit"
+        {...register('stratum')}
+      >
+        <option value="">Selecciona</option>
+      </Select>
       <div>
         <Controller
           name="birthDate"
@@ -107,7 +99,6 @@ export function NaturalPersonFields({
               onBlur={field.onBlur}
               error={birthDateError}
               placeholder="Selecciona la fecha"
-              buttonClassName="h-11"
             />
           )}
         />

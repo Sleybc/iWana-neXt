@@ -115,4 +115,18 @@ describe('Timeline (§4.4, contrato congelado v1.1)', () => {
     render({ hasMore: false, onLoadMore, loadingMore: false });
     expect(document.activeElement).toBe(container.querySelector('ol'));
   });
+
+  it('v2.35 E8: el botón se llama «Ver más {label}» y empieza por el texto visible (2.5.3)', () => {
+    render({ hasMore: true, onLoadMore: jest.fn(), label: 'Historia del equipo' });
+
+    const more = container.querySelector('button')!;
+    expect(more.textContent).toBe('Ver más');
+    expect(more.getAttribute('aria-label')).toBe('Ver más historia del equipo');
+  });
+
+  it('sin un label útil el botón queda «Ver más»', () => {
+    render({ hasMore: true, onLoadMore: jest.fn(), label: '  ' });
+
+    expect(container.querySelector('button')!.hasAttribute('aria-label')).toBe(false);
+  });
 });

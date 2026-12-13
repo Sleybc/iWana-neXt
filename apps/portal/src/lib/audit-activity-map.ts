@@ -2,7 +2,11 @@ import { createElement, type ReactNode } from 'react';
 import {
   Building2,
   Clock,
+  FileText,
+  List,
   Lock,
+  LogIn,
+  LogOut,
   Pencil,
   Plus,
   RefreshCw,
@@ -29,6 +33,10 @@ const ACTIVITY_MAP: Record<string, { tone: ActivityTone; icon: LucideIcon }> = {
   LOGIN_FAILED: { tone: 'error', icon: TriangleAlert },
   ACCOUNT_LOCKED: { tone: 'error', icon: Lock },
   MFA_DISABLED: { tone: 'error', icon: ShieldOff },
+  LOGIN: { tone: 'neutral', icon: LogIn },
+  LOGOUT: { tone: 'neutral', icon: LogOut },
+  RECORD_ACCESS: { tone: 'neutral', icon: FileText },
+  LIST_ACCESS: { tone: 'neutral', icon: List },
   // Fuera de la lámina, con el tono que ya tenían en la campana del portal (a confirmar con prod-ux).
   MFA_SETUP_INITIATED: { tone: 'warning', icon: ShieldCheck },
   PASSWORD_RESET_COMPLETED: { tone: 'warning', icon: RefreshCw },

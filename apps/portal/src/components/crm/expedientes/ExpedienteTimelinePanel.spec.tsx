@@ -66,18 +66,11 @@ describe('ExpedienteTimelinePanel — paginación de bitácora', () => {
     expect(screen.getByText('Sin resultados para este filtro')).toBeInTheDocument();
   });
 
-  it('usa chips densos y selector canónico compacto de tamaño de página', () => {
-    const { container } = render(<ExpedienteTimelinePanel {...createProps()} />);
+  it('usa los filtros y el selector de tamaño de página del sistema de diseño', () => {
+    render(<ExpedienteTimelinePanel {...createProps()} />);
 
-    const contactos = screen.getByRole('button', { name: 'Contactos' });
-    expect(contactos).toHaveClass('rounded-full', 'px-3', 'py-1.5', 'text-xs');
-    expect(contactos).not.toHaveClass('min-h-11');
-
-    expect(screen.getByRole('combobox', { name: 'Filas por página' })).toHaveClass('h-8');
-    expect(
-      container.querySelector('[data-density="compact"]#expediente-timeline-page-size') ||
-        container.querySelector('[data-density="compact"]'),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Contactos' })).toHaveAttribute('aria-pressed');
+    expect(screen.getByRole('combobox', { name: 'Filas por página' })).toBeInTheDocument();
     expect(screen.queryByText('Ver', { selector: 'span' })).not.toBeInTheDocument();
   });
 
@@ -172,33 +165,25 @@ describe('ExpedienteTimelinePanel — paginación de bitácora', () => {
     expect(screen.getByText('Oportunidad creada')).toBeInTheDocument();
   });
 
-  it('usa gramática compacta para botones, estado activo y navegación', () => {
+  it('marca la página actual y expone anterior y siguiente en la navegación', () => {
     render(<ExpedienteTimelinePanel {...createProps()} />);
 
     const nav = screen.getByRole('navigation', {
       name: 'Paginación de la bitácora de actividad',
     });
-    const currentPage = within(nav).getByRole('button', { name: 'Página 2' });
-    const inactivePage = within(nav).getByRole('button', { name: 'Página 1' });
 
-    expect(currentPage).toHaveClass('h-8', 'min-w-8', 'rounded-lg', 'bg-iwana-primary');
-    expect(currentPage).toHaveAttribute('aria-current', 'page');
-    expect(currentPage).not.toHaveClass('border');
-    expect(inactivePage).toHaveClass('h-8', 'min-w-8', 'rounded-lg');
-    expect(inactivePage).toHaveClass('hover:bg-iwana-surface-soft');
-    expect(inactivePage).not.toHaveClass('border');
-
-    const previous = within(nav).getByRole('button', { name: 'Anterior' });
-    const next = within(nav).getByRole('button', { name: 'Siguiente' });
-    // contrato 2026-12-08 §3.1: secondary es `rounded-xl` con borde primary-300 (ya no píldora)
-    expect(previous).toHaveClass('rounded-xl', 'border-iwana-primary-300', 'text-xs');
-    expect(previous).not.toHaveClass('min-h-11');
-    expect(next).toHaveClass('rounded-xl', 'border-iwana-primary-300', 'text-xs');
-    expect(next).not.toHaveClass('min-h-11');
-    expect(within(nav).getByText('Página 2 de 3', { selector: 'span' })).toHaveClass('sm:hidden');
+    expect(within(nav).getByRole('button', { name: 'Página 2' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('button', { name: 'Página 1' })).not.toHaveAttribute(
+      'aria-current',
+    );
+    expect(within(nav).getByRole('button', { name: 'Página anterior' })).toBeEnabled();
+    expect(within(nav).getByRole('button', { name: 'Página siguiente' })).toBeEnabled();
   });
 
-  it('expone elipsis no interactivos y oculta los números en mobile', () => {
+  it('expone elipsis no interactivos entre los números de página', () => {
     render(
       <ExpedienteTimelinePanel
         {...createProps({
@@ -216,9 +201,7 @@ describe('ExpedienteTimelinePanel — paginación de bitácora', () => {
     expect(ellipses.length).toBeGreaterThanOrEqual(1);
     ellipses.forEach((ellipsis) => {
       expect(ellipsis).toHaveTextContent('…');
-      expect(ellipsis).toHaveClass('h-8', 'min-w-8', 'sm:inline-flex');
     });
-    expect(within(nav).getByText('Página 5 de 10', { selector: 'span' })).toHaveClass('sm:hidden');
   });
 
   it('anuncia el cambio y restaura el foco dentro de la navegación', async () => {
@@ -250,7 +233,7 @@ describe('ExpedienteTimelinePanel — paginación de bitácora', () => {
     });
 
     const liveRegion = document.querySelector('[aria-live="polite"]');
-    expect(liveRegion).toHaveTextContent(/Página 3 de 3/);
+    expect(liveRegion).toHaveTextContent(/Mostrando 11–15 de 15 eventos/);
   });
 
   it('mantiene anterior y siguiente deshabilitados en los extremos', () => {
@@ -259,13 +242,13 @@ describe('ExpedienteTimelinePanel — paginación de bitácora', () => {
     const nav = screen.getByRole('navigation', {
       name: 'Paginación de la bitácora de actividad',
     });
-    expect(within(nav).getByRole('button', { name: 'Anterior' })).toBeDisabled();
+    expect(within(nav).getByRole('button', { name: 'Página anterior' })).toBeDisabled();
 
     unmount();
     render(<ExpedienteTimelinePanel {...createProps({ timelinePage: 3 })} />);
     const lastPageNav = screen.getByRole('navigation', {
       name: 'Paginación de la bitácora de actividad',
     });
-    expect(within(lastPageNav).getByRole('button', { name: 'Siguiente' })).toBeDisabled();
+    expect(within(lastPageNav).getByRole('button', { name: 'Página siguiente' })).toBeDisabled();
   });
 });

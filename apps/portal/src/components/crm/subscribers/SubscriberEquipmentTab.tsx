@@ -1,14 +1,30 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import Link from 'next/link';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  EmptyState,
+  Panel,
+  Select,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSkeletonRows,
+  Timeline,
+  type TimelineItem,
   cn,
 } from '@iwana/ui';
 import { History, MoreHorizontal, Package, Router } from 'lucide-react';
@@ -33,24 +49,6 @@ import {
   SUBSCRIBER_EQUIPMENT_RETIRED_LABEL,
 } from '@/components/inventory/inventory-labels';
 import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-  PortalTablePagination,
-  PortalTimeline,
-  portalCheckboxClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalFieldClassName,
-  portalInlineTextLinkClassName,
-  type PortalTimelineItem,
-} from '@/components/shared/portal-ui';
-import {
   SUBSCRIBER_EQUIPMENT_EMPTY_DESCRIPTION,
   SUBSCRIBER_EQUIPMENT_EMPTY_TITLE,
 } from './SubscriberOverviewCards';
@@ -59,8 +57,8 @@ import type { SubscriberEquipmentLoad } from './use-subscriber-equipment';
 const EQUIPMENT_COLUMNS = ['Equipo', 'Serial', 'MAC', 'Estado', 'Desde'] as const;
 const MATERIAL_COLUMNS = ['Fecha', 'Material', 'Cantidad', 'OT'] as const;
 const SKELETON_ROWS = 3;
-const monoCellClassName = cn(portalDataTableCellClassName, 'font-mono tabular-nums');
-const mutedClassName = 'text-gray-500 dark:text-gray-400';
+const MONO_CELL = 'font-mono tabular-nums';
+const MUTED_TONE = 'text-iwana-neutral-700 dark:text-iwana-neutral-400';
 
 /** Ruta existente de OT del portal (deep link `?executionOrderId=`). */
 export function executionOrderHref(executionOrderRefId: string): string {
@@ -90,9 +88,9 @@ function useFocusAfterRetry(loading: boolean, titleRef: RefObject<HTMLHeadingEle
   };
 }
 
-function RetryButton({ onClick }: { onClick: () => void }) {
+function RetryAction({ onClick }: { onClick: () => void }) {
   return (
-    <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={onClick}>
+    <Button type="button" variant="secondary" size="sm" onClick={onClick}>
       Reintentar
     </Button>
   );
@@ -101,31 +99,48 @@ function RetryButton({ onClick }: { onClick: () => void }) {
 /** Skeleton con la rejilla de la tabla: encabezados reales y filas de bloques. */
 function TableSkeleton({ caption, columns }: { caption: string; columns: readonly string[] }) {
   return (
-    <div role="status" className={portalDataTableShellClassName}>
-      <span className="sr-only">Cargando {caption.toLowerCase()}…</span>
-      <table className="min-w-full" aria-hidden="true">
-        <thead>
-          <tr className={portalDataTableHeadRowClassName}>
-            {columns.map((column) => (
-              <th key={column} scope="col" className="px-4 py-3 text-left portal-eyebrow-muted">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className={portalDataTableBodyClassName}>
-          {Array.from({ length: SKELETON_ROWS }, (_, row) => (
-            <tr key={row} data-table-skeleton-row="">
-              {columns.map((column) => (
-                <td key={column} className={portalDataTableCellClassName}>
-                  <PortalSkeletonBlock className="h-4 w-full rounded-md" />
-                </td>
-              ))}
-            </tr>
+    <Table
+      caption={`Cargando ${caption.toLowerCase()}`}
+      busy
+      busyLabel={`Cargando ${caption.toLowerCase()}…`}
+    >
+      <TableHeader>
+        <TableRow>
+          {columns.map((column) => (
+            <TableHead key={column}>{column}</TableHead>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableSkeletonRows columns={columns.length} rows={SKELETON_ROWS} />
+      </TableBody>
+    </Table>
+  );
+}
+
+/** Sección titulada de la pestaña: `Panel` con cuerpo apilado. */
+function TitledSection({
+  title,
+  titleRef,
+  busy,
+  actions,
+  children,
+}: {
+  title: string;
+  titleRef?: RefObject<HTMLHeadingElement | null>;
+  busy?: boolean;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Panel
+      title={title}
+      {...(titleRef ? { titleRef } : {})}
+      {...(busy !== undefined ? { busy } : {})}
+      {...(actions ? { actions } : {})}
+    >
+      <div className="space-y-3">{children}</div>
+    </Panel>
   );
 }
 
@@ -156,7 +171,6 @@ function EquipmentActionsMenu({
           type="button"
           variant="ghost"
           size="icon"
-          className="min-h-11 min-w-11"
           aria-label={
             item.serialNumber
               ? `Acciones de ${name}, serial ${item.serialNumber}`
@@ -168,28 +182,20 @@ function EquipmentActionsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={8}>
         {onOpenDetail ? (
-          <DropdownMenuItem className="min-h-11" onClick={onOpenDetail}>
-            Ver ficha del equipo
-          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onOpenDetail}>Ver ficha del equipo</DropdownMenuItem>
         ) : null}
         {orderHref ? (
-          <DropdownMenuItem asChild className="min-h-11">
+          <DropdownMenuItem asChild>
             <Link href={orderHref}>Ver OT</Link>
           </DropdownMenuItem>
         ) : null}
         {item.serialNumber ? (
-          <DropdownMenuItem
-            className="min-h-11"
-            onClick={() => onCopy('Serial', item.serialNumber as string)}
-          >
+          <DropdownMenuItem onClick={() => onCopy('Serial', item.serialNumber as string)}>
             Copiar serial
           </DropdownMenuItem>
         ) : null}
         {item.macAddress ? (
-          <DropdownMenuItem
-            className="min-h-11"
-            onClick={() => onCopy('MAC', item.macAddress as string)}
-          >
+          <DropdownMenuItem onClick={() => onCopy('MAC', item.macAddress as string)}>
             Copiar MAC
           </DropdownMenuItem>
         ) : null}
@@ -232,17 +238,9 @@ function InstalledEquipmentSection({
     retiredCount > 0 ? (
       <label
         htmlFor={switchId}
-        className="flex min-h-11 items-center gap-2 text-sm text-gray-700 dark:text-gray-200"
+        className="flex items-center gap-2 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
       >
-        <input
-          id={switchId}
-          type="checkbox"
-          role="switch"
-          aria-checked={showRetired}
-          className={portalCheckboxClassName}
-          checked={showRetired}
-          onChange={(event) => setShowRetired(event.target.checked)}
-        />
+        <Switch id={switchId} checked={showRetired} onCheckedChange={setShowRetired} />
         Mostrar retirados
       </label>
     ) : undefined;
@@ -252,139 +250,128 @@ function InstalledEquipmentSection({
     body = <TableSkeleton caption="Equipos instalados" columns={EQUIPMENT_COLUMNS} />;
   } else if (equipment.error) {
     body = (
-      <PortalAlert
+      <Alert
         variant="error"
         density="compact"
-        title={equipment.error}
         action={
-          <RetryButton
+          <RetryAction
             onClick={() => {
               markRetried();
               equipment.reload();
             }}
           />
         }
-      />
+      >
+        <AlertTitle>{equipment.error}</AlertTitle>
+      </Alert>
     );
   } else if (items.length === 0) {
     body = (
-      <PortalEmptyState
-        embedded
-        icon={Router}
+      <EmptyState
+        variant="block"
+        icon={<Router />}
         title={SUBSCRIBER_EQUIPMENT_EMPTY_TITLE}
-        description={SUBSCRIBER_EQUIPMENT_EMPTY_DESCRIPTION}
+        message={SUBSCRIBER_EQUIPMENT_EMPTY_DESCRIPTION}
       />
     );
   } else if (rows.length === 0) {
     body = (
-      <PortalEmptyState
-        embedded
-        icon={Router}
+      <EmptyState
+        variant="block"
+        icon={<Router />}
         title="Sin equipos instalados"
-        description="Activa «Mostrar retirados» para ver los equipos que ya se retiraron."
+        message="Activa «Mostrar retirados» para ver los equipos que ya se retiraron."
       />
     );
   } else {
     body = (
-      <div className={portalDataTableShellClassName}>
-        <table className="min-w-full">
-          <caption className="sr-only">Equipos instalados</caption>
-          <thead>
-            <tr className={portalDataTableHeadRowClassName}>
-              {EQUIPMENT_COLUMNS.map((column) => (
-                <PortalDataTableHead key={column}>{column}</PortalDataTableHead>
-              ))}
-              <PortalDataTableHead>
-                <span className="sr-only">Acciones</span>
-              </PortalDataTableHead>
-            </tr>
-          </thead>
-          <tbody className={portalDataTableBodyClassName}>
-            {rows.map((item) => {
-              const retired = item.removedAt !== null;
-              return (
-                <tr
-                  key={item.loanId}
-                  className={cn(retired && portalDataTableInactiveRowClassName)}
-                >
-                  <td className={portalDataTableCellClassName}>
-                    <span className="block font-medium text-gray-900 dark:text-white">
-                      {equipmentName(item)}
+      <Table caption="Equipos instalados" busy={equipment.loading}>
+        <TableHeader>
+          <TableRow>
+            {EQUIPMENT_COLUMNS.map((column) => (
+              <TableHead key={column}>{column}</TableHead>
+            ))}
+            <TableHead>
+              <span className="sr-only">Acciones</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((item) => {
+            const retired = item.removedAt !== null;
+            return (
+              <TableRow key={item.loanId} inactive={retired}>
+                <TableCell>
+                  <span className="block font-medium text-iwana-primary dark:text-white/90">
+                    {equipmentName(item)}
+                  </span>
+                  {item.model ? (
+                    <span className={cn('block text-xs', MUTED_TONE)}>{item.itemName}</span>
+                  ) : null}
+                </TableCell>
+                <TableCell className={MONO_CELL}>
+                  {item.serialNumber ?? <span className={MUTED_TONE}>Sin serial</span>}
+                </TableCell>
+                <TableCell className={MONO_CELL}>
+                  {item.macAddress ?? <span className={MUTED_TONE}>Sin MAC</span>}
+                </TableCell>
+                <TableCell>
+                  {retired ? (
+                    <Badge variant="neutral">{SUBSCRIBER_EQUIPMENT_RETIRED_LABEL}</Badge>
+                  ) : (
+                    <Badge variant={getSerializedAssetStatusBadgeVariant(item.status)}>
+                      {getSerializedAssetStatusLabel(item.status)}
+                    </Badge>
+                  )}
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <time dateTime={item.installedAt}>{formatInventoryDate(item.installedAt)}</time>
+                  {item.removedAt ? (
+                    <span className={cn('block text-xs', MUTED_TONE)}>
+                      Retirado el{' '}
+                      <time dateTime={item.removedAt}>{formatInventoryDate(item.removedAt)}</time>
                     </span>
-                    {item.model ? (
-                      <span className={cn('block text-xs', mutedClassName)}>{item.itemName}</span>
-                    ) : null}
-                  </td>
-                  <td className={monoCellClassName}>
-                    {item.serialNumber ?? <span className={mutedClassName}>Sin serial</span>}
-                  </td>
-                  <td className={monoCellClassName}>
-                    {item.macAddress ?? <span className={mutedClassName}>Sin MAC</span>}
-                  </td>
-                  <td className={portalDataTableCellClassName}>
-                    {retired ? (
-                      <Badge variant="neutral">{SUBSCRIBER_EQUIPMENT_RETIRED_LABEL}</Badge>
-                    ) : (
-                      <Badge variant={getSerializedAssetStatusBadgeVariant(item.status)}>
-                        {getSerializedAssetStatusLabel(item.status)}
-                      </Badge>
-                    )}
-                  </td>
-                  <td className={cn(portalDataTableCellClassName, 'whitespace-nowrap')}>
-                    <time dateTime={item.installedAt}>{formatInventoryDate(item.installedAt)}</time>
-                    {item.removedAt ? (
-                      <span className={cn('block text-xs', mutedClassName)}>
-                        Retirado el{' '}
-                        <time dateTime={item.removedAt}>{formatInventoryDate(item.removedAt)}</time>
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className={cn(portalDataTableCellClassName, 'w-12 text-right')}>
-                    <EquipmentActionsMenu
-                      item={item}
-                      orderHref={orderHref(item.executionOrderRefId)}
-                      onOpenDetail={anonymized ? null : () => void assetDetail.open(item.assetId)}
-                      onCopy={(label, value) => void copy(label, value)}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                  ) : null}
+                </TableCell>
+                <TableCell className="w-12 text-right">
+                  <EquipmentActionsMenu
+                    item={item}
+                    orderHref={orderHref(item.executionOrderRefId)}
+                    onOpenDetail={anonymized ? null : () => void assetDetail.open(item.assetId)}
+                    onCopy={(label, value) => void copy(label, value)}
+                  />
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
     );
   }
 
   return (
-    <PortalPanel
-      as="section"
-      labelled
+    <TitledSection
       title="Equipos instalados"
       titleRef={titleRef}
-      titleTabIndex={-1}
       busy={equipment.loading}
       actions={retiredSwitch}
-      contentClassName="space-y-3"
     >
       {body}
       <p
         role="status"
         aria-live="polite"
         className={cn(
-          'text-sm font-medium text-emerald-700 dark:text-emerald-300',
+          'text-sm font-medium text-success-700 dark:text-success-400',
           !copyStatus && 'sr-only',
         )}
       >
         {copyStatus}
       </p>
       {assetDetail.error ? (
-        <PortalAlert
-          variant="warning"
-          density="compact"
-          title="No pudimos abrir la ficha del equipo"
-          description={assetDetail.error}
-        />
+        <Alert variant="warning" density="compact">
+          <AlertTitle>No pudimos abrir la ficha del equipo</AlertTitle>
+          <AlertDescription>{assetDetail.error}</AlertDescription>
+        </Alert>
       ) : null}
       <SerializedAssetDetailDrawer
         open={Boolean(assetDetail.targetId)}
@@ -396,7 +383,7 @@ function InstalledEquipmentSection({
         onLoadMoreLifecycle={() => void assetDetail.loadMoreLifecycle()}
         onLoadMoreMovements={() => void assetDetail.loadMoreMovements()}
       />
-    </PortalPanel>
+    </TitledSection>
   );
 }
 
@@ -412,18 +399,14 @@ function MaterialOrderCell({
   const href = orderHref(material.executionOrderRefId);
   if (href) {
     return (
-      <Link
-        href={href}
-        className={portalInlineTextLinkClassName}
-        aria-label={`Ver OT del movimiento ${material.movementNumber}`}
-      >
-        Ver OT
-      </Link>
+      <Button asChild variant="link" size="sm">
+        <Link href={href} aria-label={`Ver OT del movimiento ${material.movementNumber}`}>
+          Ver OT
+        </Link>
+      </Button>
     );
   }
-  return (
-    <span className={mutedClassName}>{material.executionOrderRefId ? 'Con OT' : 'Sin OT'}</span>
-  );
+  return <span className={MUTED_TONE}>{material.executionOrderRefId ? 'Con OT' : 'Sin OT'}</span>;
 }
 
 function MaterialsSection({
@@ -439,78 +422,79 @@ function MaterialsSection({
     body = <TableSkeleton caption="Materiales usados" columns={MATERIAL_COLUMNS} />;
   } else if (materials.items.length === 0) {
     body = (
-      <PortalEmptyState
-        embedded
-        icon={Package}
+      <EmptyState
+        variant="block"
+        icon={<Package />}
         title="Sin materiales registrados"
-        description="Los materiales instalados en las órdenes de trabajo aparecerán aquí."
+        message="Los materiales instalados en las órdenes de trabajo aparecerán aquí."
       />
     );
   } else {
     body = (
-      <div className={portalDataTableShellClassName}>
-        <table className="min-w-full">
-          <caption className="sr-only">Materiales usados</caption>
-          <thead>
-            <tr className={portalDataTableHeadRowClassName}>
+      <>
+        <Table caption="Materiales usados" busy={equipment.loading || materials.loadingMore}>
+          <TableHeader>
+            <TableRow>
               {MATERIAL_COLUMNS.map((column) => (
-                <PortalDataTableHead key={column}>{column}</PortalDataTableHead>
+                <TableHead key={column}>{column}</TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody className={portalDataTableBodyClassName}>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {/* `movementId` se repite si el movimiento lleva varios ítems (aviso de A2). */}
             {materials.items.map((material, index) => (
-              <tr key={`${material.movementId}:${material.itemName}:${index}`}>
-                <td className={cn(portalDataTableCellClassName, 'whitespace-nowrap')}>
+              <TableRow key={`${material.movementId}:${material.itemName}:${index}`}>
+                <TableCell className="whitespace-nowrap">
                   <time dateTime={material.occurredAt}>
                     {formatInventoryDate(material.occurredAt)}
                   </time>
-                </td>
-                <td className={portalDataTableCellClassName}>{material.itemName}</td>
-                <td className={cn(monoCellClassName, 'whitespace-nowrap')}>
+                </TableCell>
+                <TableCell>{material.itemName}</TableCell>
+                <TableCell className={cn(MONO_CELL, 'whitespace-nowrap')}>
                   {formatInventoryQuantity(material.quantity)}{' '}
                   <span className="font-sans">
                     {getInventoryUnitOfMeasureLabel(material.unitOfMeasure)}
                   </span>
-                </td>
-                <td className={portalDataTableCellClassName}>
+                </TableCell>
+                <TableCell>
                   <MaterialOrderCell material={material} orderHref={orderHref} />
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-        <PortalTablePagination
-          hasMore={Boolean(materials.meta?.hasMore) && !materials.error}
-          loading={materials.loadingMore}
-          onLoadMore={materials.loadMore}
-          resourceLabel="materiales"
-          shown={materials.items.length}
-          total={materials.meta?.total}
-        />
-      </div>
+          </TableBody>
+        </Table>
+        {materials.meta?.hasMore && !materials.error ? (
+          <div className="flex justify-center">
+            {typeof materials.meta.total === 'number' ? (
+              <p className="sr-only" aria-live="polite" aria-atomic="true">
+                Mostrando {materials.items.length} de {materials.meta.total} materiales
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={materials.loadingMore}
+              disabled={materials.loadingMore}
+              onClick={materials.loadMore}
+            >
+              Cargar más
+            </Button>
+          </div>
+        ) : null}
+      </>
     );
   }
 
   return (
-    <PortalPanel
-      as="section"
-      labelled
-      title="Materiales usados"
-      busy={equipment.loading || materials.loadingMore}
-      contentClassName="space-y-3"
-    >
+    <TitledSection title="Materiales usados" busy={equipment.loading || materials.loadingMore}>
       {body}
       {materials.error ? (
-        <PortalAlert
-          variant="error"
-          density="compact"
-          title={materials.error}
-          action={<RetryButton onClick={materials.retry} />}
-        />
+        <Alert variant="error" density="compact" action={<RetryAction onClick={materials.retry} />}>
+          <AlertTitle>{materials.error}</AlertTitle>
+        </Alert>
       ) : null}
-    </PortalPanel>
+    </TitledSection>
   );
 }
 
@@ -524,7 +508,7 @@ function HistorySection({ equipment }: { equipment: SubscriberEquipmentLoad }) {
   const byAsset = new Map(items.map((item) => [item.assetId, item]));
   const filterOptions = [...byAsset.values()];
 
-  const timelineItems: PortalTimelineItem[] = history.items.map((event) => {
+  const timelineItems: TimelineItem[] = history.items.map((event) => {
     const asset = byAsset.get(event.assetId);
     const serial = event.serialNumber ?? asset?.serialNumber ?? null;
     const parts = [
@@ -540,17 +524,16 @@ function HistorySection({ equipment }: { equipment: SubscriberEquipmentLoad }) {
   });
 
   const empty = history.assetId ? (
-    <PortalEmptyState
-      embedded
-      icon={History}
+    <EmptyState
+      variant="block"
+      icon={<History />}
       title="Ningún evento coincide con el filtro"
-      description="Este equipo no tiene eventos mientras estuvo con el suscriptor."
+      message="Este equipo no tiene eventos mientras estuvo con el suscriptor."
       action={
         <Button
           type="button"
           variant="secondary"
           size="sm"
-          className="min-h-11"
           onClick={() => history.setAssetId(null)}
         >
           Quitar filtro
@@ -558,51 +541,47 @@ function HistorySection({ equipment }: { equipment: SubscriberEquipmentLoad }) {
       }
     />
   ) : (
-    <PortalEmptyState
-      embedded
-      icon={History}
+    <EmptyState
+      variant="block"
+      icon={<History />}
       title="Sin eventos de equipos"
-      description="Aquí verás instalaciones, retiros y reparaciones de los equipos del suscriptor."
+      message="Aquí verás instalaciones, retiros y reparaciones de los equipos del suscriptor."
     />
   );
 
   return (
-    <PortalPanel
-      as="section"
-      labelled
+    <TitledSection
       title="Historial de equipos"
       titleRef={titleRef}
-      titleTabIndex={-1}
-      contentClassName="space-y-3"
       actions={
         filterOptions.length > 0 ? (
-          <div className="flex min-h-11 items-center gap-2">
+          <div className="flex items-center gap-2">
             <label
               htmlFor={filterId}
-              className="text-sm font-medium text-gray-700 dark:text-gray-200"
+              className="text-sm font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400"
             >
               Equipo
             </label>
-            <select
+            <Select
               id={filterId}
+              size="sm"
               value={history.assetId ?? ''}
-              className={cn(portalFieldClassName, 'min-h-11 w-auto')}
-              onChange={(event) => history.setAssetId(event.target.value || null)}
-            >
-              <option value="">Todos los equipos</option>
-              {filterOptions.map((item) => (
-                <option key={item.assetId} value={item.assetId}>
-                  {item.serialNumber
+              options={[
+                { value: '', label: 'Todos los equipos' },
+                ...filterOptions.map((item) => ({
+                  value: item.assetId,
+                  label: item.serialNumber
                     ? `${equipmentName(item)} · ${item.serialNumber}`
-                    : equipmentName(item)}
-                </option>
-              ))}
-            </select>
+                    : equipmentName(item),
+                })),
+              ]}
+              onChange={(event) => history.setAssetId(event.target.value || null)}
+            />
           </div>
         ) : undefined
       }
     >
-      <PortalTimeline
+      <Timeline
         label="Historial de equipos"
         items={timelineItems}
         empty={empty}
@@ -614,7 +593,7 @@ function HistorySection({ equipment }: { equipment: SubscriberEquipmentLoad }) {
         onLoadMore={history.loadMore}
         loadingMore={history.loadingMore}
       />
-    </PortalPanel>
+    </TitledSection>
   );
 }
 

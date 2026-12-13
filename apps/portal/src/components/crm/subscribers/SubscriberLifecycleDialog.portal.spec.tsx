@@ -315,7 +315,9 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
       screen.getByText('No puedes crear ni activar servicios para un suscriptor cancelado.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('SUBSCRIBER_CANCELLED_SENTINEL')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+    // La X del encabezado se llama «Cerrar {título}» (E1) y el botón del pie, «Cerrar».
+    expect(screen.getAllByRole('button', { name: /^Cerrar/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Cerrar' })).toHaveLength(1);
   });
 
   it('protege el diálogo ante cierres durante la aplicación y lo cierra solo al recibir éxito', async () => {
@@ -336,7 +338,7 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
 
     expect(await screen.findByRole('button', { name: 'Suspendiendo…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Cerrar diálogo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Cerrar / })).toBeDisabled();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'Revisa el cambio' })).toBeInTheDocument();

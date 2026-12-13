@@ -144,6 +144,15 @@ describe('TicketListItem · relato y comentarios (spec 2026-11-20 §3 F, CA-9, C
     expect(row).not.toHaveTextContent(/comentario/);
   });
 
+  it('fila densa: el plazo se corta en pantalla, pero el valor completo está en la descripción accesible', () => {
+    const { row } = renderItem({
+      dense: true,
+      slaDeadline: Date.parse('2026-11-18T14:00:00.000Z'),
+    });
+    const visible = within(row).getByText(/^Vence /);
+    expect(row).toHaveAccessibleDescription(expect.stringContaining(visible.textContent as string));
+  });
+
   describe('CUN de la PQR (spec MOD10 2026-11-29 §3.1.7)', () => {
     const pqr = { type: TicketType.PQR, pqrCun: '0042260000000007' };
 

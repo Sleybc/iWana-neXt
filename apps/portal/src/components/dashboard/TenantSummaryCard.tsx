@@ -1,8 +1,7 @@
 import Link from 'next/link';
-import { Badge } from '@iwana/ui';
+import { Panel, Badge, Button, DescriptionItem, DescriptionList } from '@iwana/ui';
 import type { DashboardSummaryTenant, TenantSelfSettings } from '@/lib/api-client';
 import { portalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
-import { PortalPanel, portalInlineTextLinkClassName } from '@/components/shared/portal-ui';
 
 interface TenantSummaryCardProps {
   tenant: DashboardSummaryTenant;
@@ -69,29 +68,32 @@ export function TenantSummaryCard({ tenant, settings }: TenantSummaryCardProps) 
   ];
 
   return (
-    <PortalPanel
+    <Panel
+      density="compact"
+      region={false}
       title={tenant.name}
       description="Resumen operativo de tu empresa"
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <>
           <Badge variant={statusVariant(tenant.status)}>{statusLabel(tenant.status)}</Badge>
-          <Link href="/dashboard/settings" className={portalInlineTextLinkClassName}>
-            Ver en configuración
-          </Link>
-          <Link href="/dashboard/profile" className={portalInlineTextLinkClassName}>
-            Ver mi perfil
-          </Link>
-        </div>
+          <Button asChild variant="link">
+            <Link href="/dashboard/settings">Ver en configuración</Link>
+          </Button>
+          <Button asChild variant="link">
+            <Link href="/dashboard/profile">Ver mi perfil</Link>
+          </Button>
+        </>
       }
     >
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {rows.map((row) => (
-          <div key={row.label} className="min-w-0">
-            <dt className="text-xs text-gray-500 dark:text-gray-400">{row.label}</dt>
-            <dd className="mt-1 text-sm font-medium text-gray-900 dark:text-white">{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </PortalPanel>
+      <div className="@container">
+        <DescriptionList>
+          {rows.map((row) => (
+            <DescriptionItem key={row.label} label={row.label}>
+              {row.value}
+            </DescriptionItem>
+          ))}
+        </DescriptionList>
+      </div>
+    </Panel>
   );
 }

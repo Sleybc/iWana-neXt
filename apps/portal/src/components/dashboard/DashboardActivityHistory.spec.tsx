@@ -1,12 +1,26 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
+import type { AuditLogEntry } from '@/lib/api-client';
 import { DashboardActivityHistory } from './DashboardActivityHistory';
 
 const useAuthMock = jest.fn();
 const listPage = jest.fn();
 
 jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: () => useAuthMock() }));
+jest.mock('next/link', () => {
+  return function MockLink({
+    children,
+    href,
+    ...props
+  }: React.PropsWithChildren<{ href: string }>) {
+    return (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    );
+  };
+});
 jest.mock('@/lib/api-client', () => ({
   auditApi: { listPage: (...args: unknown[]) => listPage(...args) },
 }));
@@ -45,21 +59,109 @@ beforeEach(() => {
   mockUsePermissions.mockReset();
 });
 
-it('usa el cursor de la respuesta para pedir la siguiente página', async () => {
+function logEntry(id: string, overrides: Partial<AuditLogEntry> = {}): AuditLogEntry {
+  return {
+    id,
+    tenantId: 't-1',
+    userId: 'u-1',
+    actor: { id: 'u-1', type: 'tenant', displayName: 'Ana Operaciones' },
+    action: 'UPDATE',
+    entityType: 'Subscriber',
+    entityId: `sub-${id}`,
+    oldValue: { secret: 'no-debe-verse' },
+    newValue: null,
+    ipAddress: '203.0.113.10',
+    userAgent: 'Navegador sensible',
+    requestId: 'req-sensible',
+    createdAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+it('usa el cursor de la respuesta para pedir el siguiente tramo y lo suma a lo cargado', async () => {
   useAuthMock.mockReturnValue({ isLoading: false, user: { id: 'admin-id', role: UserRole.ADMIN } });
   grantPermissions(AccessPermissionKey.AUDIT_LOGS_READ);
   listPage
-    .mockResolvedValueOnce({ data: [], nextCursor: 'older-cursor', total: 21 })
-    .mockResolvedValueOnce({ data: [], nextCursor: null, total: 21 });
+    .mockResolvedValueOnce({ data: [logEntry('a')], nextCursor: 'older-cursor', total: 21 })
+    .mockResolvedValueOnce({ data: [logEntry('b')], nextCursor: null, total: 21 });
 
   render(<DashboardActivityHistory />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Ver cambios anteriores' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Ver más eventos' }));
 
   expect(listPage).toHaveBeenNthCalledWith(1, { limit: 20 });
   expect(listPage).toHaveBeenNthCalledWith(2, { limit: 20, cursor: 'older-cursor' });
   expect(
-    await screen.findByRole('button', { name: 'Volver al inicio del historial' }),
+    await screen.findByText(/Mostrando 2 eventos\. No hay eventos anteriores\./),
   ).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Ver más eventos' })).not.toBeInTheDocument();
+  // Dos eventos del mismo día siguen bajo un solo encabezado de día.
+  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+});
+
+it('agrupa por día, enlaza solo rutas seguras y no muestra valores, IP ni agente', async () => {
+  useAuthMock.mockReturnValue({ isLoading: false, user: { id: 'admin-id', role: UserRole.ADMIN } });
+  grantPermissions(AccessPermissionKey.AUDIT_LOGS_READ);
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  listPage.mockResolvedValue({
+    data: [
+      logEntry('a'),
+      logEntry('b', { entityType: 'User', entityId: 'u-9', createdAt: yesterday }),
+      logEntry('c', { action: 'RECORD_ACCESS', createdAt: yesterday }),
+    ],
+    nextCursor: null,
+    total: 3,
+  });
+
+  render(<DashboardActivityHistory />);
+
+  const headings = await screen.findAllByRole('heading', { level: 2 });
+  expect(headings.map((heading) => heading.textContent)).toEqual([
+    expect.stringMatching(/^Hoy · /),
+    expect.stringMatching(/^Ayer · /),
+  ]);
+  expect(screen.getByRole('link', { name: /Actualización · suscriptor/ })).toHaveAttribute(
+    'href',
+    '/dashboard/crm/subscribers/sub-a',
+  );
+  expect(screen.getByText('Actualización · usuario')).toBeVisible();
+  expect(screen.getByText('Consulta de ficha · suscriptor')).toBeVisible();
+  expect(screen.getAllByText('Datos personales')).toHaveLength(1);
+  expect(
+    screen.queryByText(/no-debe-verse|203\.0\.113\.10|Navegador sensible|req-sensible/),
+  ).toBeNull();
+});
+
+it('si «Ver más» falla conserva lo cargado y permite reintentar', async () => {
+  useAuthMock.mockReturnValue({ isLoading: false, user: { id: 'admin-id', role: UserRole.ADMIN } });
+  grantPermissions(AccessPermissionKey.AUDIT_LOGS_READ);
+  listPage
+    .mockResolvedValueOnce({ data: [logEntry('a')], nextCursor: 'c1', total: 2 })
+    .mockRejectedValueOnce(new Error('red'))
+    .mockResolvedValueOnce({ data: [logEntry('b')], nextCursor: null, total: 2 });
+
+  render(<DashboardActivityHistory />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Ver más eventos' }));
+
+  expect(await screen.findByText('No pudimos cargar más eventos')).toBeVisible();
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+  expect(await screen.findByText(/Mostrando 2 eventos/)).toBeVisible();
+  expect(listPage).toHaveBeenNthCalledWith(3, { limit: 20, cursor: 'c1' });
+});
+
+it('si la primera carga falla ofrece reintentar y vuelve a pedir el primer tramo', async () => {
+  useAuthMock.mockReturnValue({ isLoading: false, user: { id: 'admin-id', role: UserRole.ADMIN } });
+  grantPermissions(AccessPermissionKey.AUDIT_LOGS_READ);
+  listPage
+    .mockRejectedValueOnce(new Error('red'))
+    .mockResolvedValueOnce({ data: [], nextCursor: null, total: 0 });
+
+  render(<DashboardActivityHistory />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+  expect(await screen.findByText('Aún no hay actividad')).toBeVisible();
+  expect(listPage).toHaveBeenCalledTimes(2);
 });
 
 it('un perfil no autorizado no solicita el historial', () => {
@@ -69,7 +171,7 @@ it('un perfil no autorizado no solicita el historial', () => {
   });
   grantPermissions(AccessPermissionKey.SETTINGS_READ);
   render(<DashboardActivityHistory />);
-  expect(screen.getByText('No tienes acceso a este historial')).toBeVisible();
+  expect(screen.getByText('No tienes permiso para ver el historial de actividad')).toBeVisible();
   expect(listPage).not.toHaveBeenCalled();
 });
 
@@ -84,7 +186,9 @@ it('ADR-120 ola 7 D-9: un auditor con audit.logs.read ve el historial', async ()
   render(<DashboardActivityHistory />);
 
   await waitFor(() => expect(listPage).toHaveBeenCalledWith({ limit: 20 }));
-  expect(screen.queryByText('No tienes acceso a este historial')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText('No tienes permiso para ver el historial de actividad'),
+  ).not.toBeInTheDocument();
 });
 
 it('ADR-120 ola 7 D-9: un administrador sin audit.logs.read no solicita el historial', () => {
@@ -93,7 +197,7 @@ it('ADR-120 ola 7 D-9: un administrador sin audit.logs.read no solicita el histo
 
   render(<DashboardActivityHistory />);
 
-  expect(screen.getByText('No tienes acceso a este historial')).toBeVisible();
+  expect(screen.getByText('No tienes permiso para ver el historial de actividad')).toBeVisible();
   expect(listPage).not.toHaveBeenCalled();
 });
 
@@ -109,7 +213,9 @@ it('mientras cargan los permisos no concluye que falte el acceso', () => {
 
   render(<DashboardActivityHistory />);
 
-  expect(screen.queryByText('No tienes acceso a este historial')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText('No tienes permiso para ver el historial de actividad'),
+  ).not.toBeInTheDocument();
   expect(listPage).not.toHaveBeenCalled();
 });
 
@@ -119,7 +225,7 @@ it('F-06: degradado con un conjunto ya confirmado decide por la clave, no por el
 
   render(<DashboardActivityHistory />);
 
-  expect(screen.getByText('No tienes acceso a este historial')).toBeVisible();
+  expect(screen.getByText('No tienes permiso para ver el historial de actividad')).toBeVisible();
   expect(listPage).not.toHaveBeenCalled();
 });
 

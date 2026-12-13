@@ -828,7 +828,7 @@ test.describe('MOD05 · pestaña Soporte', () => {
 
     await page.goto(`/dashboard/crm/subscribers/${SUBSCRIBER_ID}?tab=soporte`);
     await expect(page.getByRole('tab', { name: 'Soporte', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Datos bloqueados' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Datos bloqueados', level: 3 })).toBeVisible();
     expect(calls.tickets).toEqual([]);
     expect(calls.visitRequests).toEqual([]);
     expect(calls.events).toEqual([]);

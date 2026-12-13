@@ -159,11 +159,15 @@ describe('SerializedAssetDetailDrawer · ficha 360 Fase 05A', () => {
     );
 
     const lifecycleSection = screen.getByTestId('asset-detail-section-lifecycle');
-    fireEvent.click(within(lifecycleSection).getByRole('button', { name: 'Ver más' }));
+    fireEvent.click(
+      within(lifecycleSection).getByRole('button', { name: 'Ver más eventos del ciclo de vida' }),
+    );
     expect(onLoadMoreLifecycle).toHaveBeenCalledTimes(1);
 
     const movementsSection = screen.getByTestId('asset-detail-section-movements');
-    fireEvent.click(within(movementsSection).getByRole('button', { name: 'Ver más' }));
+    fireEvent.click(
+      within(movementsSection).getByRole('button', { name: 'Ver más movimientos de inventario' }),
+    );
     expect(onLoadMoreMovements).toHaveBeenCalledTimes(1);
   });
 

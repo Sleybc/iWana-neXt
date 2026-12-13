@@ -1,25 +1,20 @@
-import { cn } from '@iwana/ui';
+import { Badge, cn } from '@iwana/ui';
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import type { SubscriberTagChip as SubscriberTagChipData } from '@iwana/shared';
-import { SUBSCRIBER_TAG_VISIBLE_MAX, subscriberTagTextColor } from './subscriber-tag-ui';
+import { SUBSCRIBER_TAG_VISIBLE_MAX } from './subscriber-tag-ui';
 
 interface SubscriberTagChipProps {
   tag: Pick<SubscriberTagChipData, 'name' | 'color'>;
-  className?: string;
 }
 
-/** Chip con el color de la etiqueta; el texto se elige negro o blanco por contraste. */
-export function SubscriberTagChip({ tag, className }: SubscriberTagChipProps) {
+const isHexColor = (value: string): value is `#${string}` => value.startsWith('#');
+
+/** Chip con el color de la etiqueta (`Badge dataColor`: el texto es negro o blanco por contraste). */
+export function SubscriberTagChip({ tag }: SubscriberTagChipProps) {
   return (
-    <span
-      className={cn(
-        'inline-flex max-w-[10rem] items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ring-black/10 dark:ring-white/25',
-        className,
-      )}
-      style={{ backgroundColor: tag.color, color: subscriberTagTextColor(tag.color) }}
-    >
+    <Badge {...(isHexColor(tag.color) ? { dataColor: tag.color } : {})} className="max-w-40">
       <span className="truncate">{tag.name}</span>
-    </span>
+    </Badge>
   );
 }
 

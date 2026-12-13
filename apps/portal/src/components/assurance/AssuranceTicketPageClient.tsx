@@ -5,15 +5,11 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, SearchX } from 'lucide-react';
 import { AccessPermissionKey } from '@iwana/shared';
+import { Button, Card, EmptyState, SkeletonBlock } from '@iwana/ui';
 import type { InternalUser } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalEmptyState,
-  PortalSkeletonBlock,
-  portalPanelDenseActionClassName,
-} from '@/components/shared/portal-ui';
 import { AssuranceTicketDetail } from './AssuranceTicketDetail';
 import { ASSURANCE_PATH, getAssuranceCreateFromTicketPath } from './assurance-routes';
 import { AssuranceAccessState } from './assurance-ui';
@@ -35,13 +31,12 @@ function readTicketId(value: string | string[] | undefined): string | null {
 }
 
 const backLink = (
-  <Link
-    href={ASSURANCE_PATH}
-    className={`inline-flex items-center gap-1.5 ${portalPanelDenseActionClassName}`}
-  >
-    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-    Volver a la mesa de ayuda
-  </Link>
+  <Button asChild variant="link">
+    <Link href={ASSURANCE_PATH}>
+      <ArrowLeft className="size-4" aria-hidden="true" />
+      Volver a la mesa de ayuda
+    </Link>
+  </Button>
 );
 
 /**
@@ -73,7 +68,7 @@ export function AssuranceTicketPageClient() {
     return (
       <div className="space-y-6" aria-busy="true">
         <PageHeader title="Detalle del ticket" subtitle="Cargando el caso…" actions={backLink} />
-        <PortalSkeletonBlock className="h-96" />
+        <SkeletonBlock className="h-96" />
       </div>
     );
   }
@@ -90,12 +85,15 @@ export function AssuranceTicketPageClient() {
     return (
       <div className="space-y-6">
         <PageHeader title="Ticket no encontrado" actions={backLink} />
-        <PortalEmptyState
-          icon={SearchX}
-          title="Este ticket no existe o ya no está disponible."
-          description="Vuelve a la mesa de ayuda para elegir otro caso."
-          action={backLink}
-        />
+        <Card>
+          <EmptyState
+            variant="block"
+            icon={<SearchX />}
+            title="Este ticket no existe o ya no está disponible."
+            message="Vuelve a la mesa de ayuda para elegir otro caso."
+            action={backLink}
+          />
+        </Card>
       </div>
     );
   }
@@ -132,17 +130,14 @@ export function AssuranceTicketPageClient() {
             subtitle={ticket?.subject ?? 'Consulta comentarios, historial y acciones del caso.'}
             actions={backLink}
           />
-          <section
-            aria-label="Detalle del ticket"
-            className="rounded-2xl border border-gray-200 bg-white dark:border-dark-border dark:bg-dark-surface-2"
-          >
+          <Card role="region" aria-label="Detalle del ticket">
             <div className="px-5 py-4">{content}</div>
             {composer ? (
-              <div className="sticky bottom-0 rounded-b-2xl border-t border-gray-100 bg-white px-5 py-4 dark:border-dark-border dark:bg-dark-surface-2">
+              <div className="sticky bottom-0 rounded-b-2xl border-t border-line-subtle bg-white px-5 py-4 dark:bg-dark-surface-2">
                 {composer}
               </div>
             ) : null}
-          </section>
+          </Card>
         </div>
       )}
     </AssuranceTicketDetail>

@@ -137,8 +137,9 @@ describe('SubscriberMoreFilters', () => {
     await user.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'Más filtros' });
 
-    expect(dialog).toHaveClass('max-md:fixed', 'max-md:h-dvh', 'max-md:overflow-hidden');
-    expect(within(dialog).getByRole('button', { name: 'Cerrar filtros' })).toBeInTheDocument();
+    // El `Dialog` estructurado ya es hoja en móvil: no lleva clases de pantalla completa locales.
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByRole('button', { name: 'Cerrar Más filtros' })).toBeInTheDocument();
     expect(within(dialog).getByRole('combobox', { name: 'Ordenar por' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Aplicar' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Limpiar' })).toBeInTheDocument();

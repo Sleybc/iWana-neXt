@@ -1,26 +1,26 @@
 'use client';
 
-import { Clock } from 'lucide-react';
 import Link from 'next/link';
 import { formatRelativeTime } from '@iwana/shared';
-import { Button } from '@iwana/ui';
-import type { AuditLogEntry } from '@/lib/api-client';
-import { auditFeedSummary } from '@/lib/audit-vocabulary';
 import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
+  Panel,
+  ActivityEventRow,
+  ActivityEventRowSkeleton,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  EmptyState,
+} from '@iwana/ui';
+import type { AuditLogEntry } from '@/lib/api-client';
+import { toActivityEvent } from '@/lib/audit-activity-event';
 
 /**
- * Historial de cambios del inicio (ADMIN / AUDITOR).
- * Vocabulario amigable para `action` y `entityType` — system-vocabulary-review.
+ * «Actividad reciente» del Inicio (contrato DS §3.26, bloque del rol). Cuatro filas cortas, sin
+ * consultas a datos personales, con «Ver historial» como enlace.
  * C-7: consume datos del padre (fuente `audit`); no dispara fetch propio.
- * C-13 / SEC: solo acción, tipo entidad, actor (`displayName`) y tiempo —
- * nunca oldValue/newValue, ipAddress, userAgent ni requestId; sin «ver todo» ni export.
+ * C-13 / SEC: solo acción, entidad, actor y hora; nunca oldValue/newValue, ipAddress, userAgent
+ * ni requestId.
  */
 
 type ActivityLoadStatus = 'idle' | 'loading' | 'updating' | 'success' | 'error';
@@ -30,59 +30,16 @@ export interface RecentActivityPanelProps {
   status?: ActivityLoadStatus;
   error?: string | null;
   onRetry?: () => void;
+  /** Con enlace «Ver historial»; la vista minimizada (C-13 / D-SEC-01) no lo ofrece. */
   dashboardPreview?: boolean;
-  /**
-   * Vista minimizada (AUDITOR): sin CTA a configuración ni «ver todo».
-   * Mismo panel/shell; solo cambia el vacío y la ausencia de destinos amplios.
-   */
+  /** Sin efecto desde B4 (el vacío es uno solo, §3.26); `DashboardClient` aún lo pasa. */
   minimized?: boolean;
 }
 
-function renderRelativeTime(isoDate: string) {
-  const date = new Date(isoDate);
-  const label = formatRelativeTime(isoDate);
-  if (Number.isNaN(date.getTime())) {
-    return label;
-  }
-  return (
-    <time dateTime={isoDate} className="font-mono tabular-nums">
-      {label}
-    </time>
-  );
-}
-
 export { auditActionLabel, auditEntityTypeLabel } from '@/lib/audit-vocabulary';
+export { resolveAuditEntityHref } from '@/lib/audit-activity-event';
 
-/**
- * Deep link solo a rutas de detalle existentes en el portal (C-12 / D-QW-07).
- * Sin ruta segura → null (fila no enlazada).
- */
-export function resolveAuditEntityHref(
-  entityType: string,
-  entityId: string | null | undefined,
-): string | null {
-  if (!entityId || entityId.trim().length === 0) return null;
-  const normalized = entityType.trim();
-  const builders: Record<string, (id: string) => string> = {
-    Expediente: (id) => `/dashboard/crm/expedientes/${encodeURIComponent(id)}`,
-    expediente: (id) => `/dashboard/crm/expedientes/${encodeURIComponent(id)}`,
-    ExpedienteRecord: (id) => `/dashboard/crm/expedientes/${encodeURIComponent(id)}`,
-    expedienterecord: (id) => `/dashboard/crm/expedientes/${encodeURIComponent(id)}`,
-    Subscriber: (id) => `/dashboard/crm/subscribers/${encodeURIComponent(id)}`,
-    subscriber: (id) => `/dashboard/crm/subscribers/${encodeURIComponent(id)}`,
-  };
-  const build = builders[normalized];
-  return build ? build(entityId) : null;
-}
-
-function buildActivitySummary(entry: AuditLogEntry): string {
-  return auditFeedSummary(entry.action, entry.entityType);
-}
-
-function actorDisplayName(entry: AuditLogEntry): string | null {
-  const name = entry.actor?.displayName?.trim();
-  return name && name.length > 0 ? name : null;
-}
+const VISIBLE_ROWS = 4;
 
 export function RecentActivityPanel({
   entries = null,
@@ -90,107 +47,75 @@ export function RecentActivityPanel({
   error = null,
   onRetry,
   dashboardPreview = false,
-  minimized = false,
 }: RecentActivityPanelProps) {
   const isLoading = (status === 'loading' || status === 'idle') && !entries;
-  const isUpdating = status === 'updating';
   const showError = status === 'error';
-  const list = dashboardPreview ? (entries ?? []).slice(0, 4) : (entries ?? []);
+  const list = (entries ?? []).slice(0, VISIBLE_ROWS);
 
   return (
-    <PortalPanel
-      compact
-      title={dashboardPreview ? 'Actividad reciente' : 'Historial de cambios'}
+    <Panel
+      density="compact"
+      region={false}
+      title="Actividad reciente"
+      description="Últimos cambios de tu equipo."
       busy={isLoading}
       actions={
         dashboardPreview && (status === 'success' || status === 'updating') ? (
-          <Link href="/dashboard/actividad" className={`${portalInlineTextLinkClassName} min-h-11`}>
-            Ver historial
-          </Link>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/dashboard/actividad">Ver historial</Link>
+          </Button>
         ) : null
       }
     >
       {isLoading ? (
-        <div className="space-y-1.5" role="status" aria-label="Cargando historial">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <PortalSkeletonBlock key={i} className="h-10 rounded-xl" />
-          ))}
-        </div>
+        <>
+          <p role="status" className="sr-only">
+            Cargando actividad reciente…
+          </p>
+          <ul aria-hidden="true" className="divide-y divide-line-subtle">
+            {Array.from({ length: VISIBLE_ROWS }, (_, index) => (
+              <ActivityEventRowSkeleton key={index} />
+            ))}
+          </ul>
+        </>
       ) : null}
 
-      {isUpdating ? (
-        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
-          Actualizando
+      {status === 'updating' ? (
+        <p role="status" className="sr-only">
+          Actualizando actividad reciente…
         </p>
       ) : null}
 
       {showError ? (
-        <PortalAlert
-          variant="error"
-          title="No pudimos cargar el historial"
-          description={
-            error ?? 'No pudimos cargar el historial de cambios. Reintenta en unos minutos.'
-          }
-          live="polite"
-          action={
-            onRetry ? (
-              <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
-                Reintentar
-              </Button>
-            ) : null
-          }
-        />
+        <Alert variant="error">
+          <AlertTitle>No pudimos cargar la actividad</AlertTitle>
+          <AlertDescription>
+            {error ?? 'No pudimos cargar la actividad. Reintenta en unos minutos.'}
+          </AlertDescription>
+          {onRetry ? (
+            <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={onRetry}>
+              Reintentar
+            </Button>
+          ) : null}
+        </Alert>
       ) : null}
 
       {!isLoading && !showError && list.length === 0 ? (
-        <PortalEmptyState
-          embedded
+        <EmptyState
+          variant="block"
           title="Sin cambios recientes"
-          description={
-            minimized
-              ? 'Cuando tu equipo cree o actualice registros, verás los movimientos recientes aquí.'
-              : 'Cuando tu equipo cree o actualice registros, verás el historial aquí.'
-          }
+          message="Cuando tu equipo cree o actualice registros, verás los movimientos recientes aquí."
         />
       ) : null}
 
       {!isLoading && !showError && list.length > 0 ? (
-        <ul className="space-y-1.5" aria-label="Cambios recientes">
+        <ul aria-label="Cambios recientes" className="divide-y divide-line-subtle">
           {list.map((entry) => {
-            const href = resolveAuditEntityHref(entry.entityType, entry.entityId);
-            const summary = buildActivitySummary(entry);
-            const actor = actorDisplayName(entry);
-            return (
-              <li key={entry.id} className="flex items-start gap-3 text-sm">
-                <div
-                  className="mt-2 h-2 w-2 shrink-0 rounded-full bg-gray-400 dark:bg-gray-500"
-                  aria-hidden="true"
-                />
-                <div className="min-w-0 flex-1">
-                  {href ? (
-                    <Link
-                      href={href}
-                      className={`font-medium text-gray-800 underline-offset-4 hover:underline dark:text-white ${interactiveFocusClassName}`}
-                    >
-                      {summary}
-                    </Link>
-                  ) : (
-                    <p className="font-medium text-gray-800 dark:text-white">{summary}</p>
-                  )}
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-gray-600 dark:text-gray-300">
-                    {actor ? <span>{actor}</span> : null}
-                    {actor ? <span aria-hidden="true">·</span> : null}
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      {renderRelativeTime(entry.createdAt)}
-                    </span>
-                  </p>
-                </div>
-              </li>
-            );
+            const { id, ...row } = toActivityEvent(entry, formatRelativeTime(entry.createdAt));
+            return <ActivityEventRow key={id} linkComponent={Link} {...row} />;
           })}
         </ul>
       ) : null}
-    </PortalPanel>
+    </Panel>
   );
 }

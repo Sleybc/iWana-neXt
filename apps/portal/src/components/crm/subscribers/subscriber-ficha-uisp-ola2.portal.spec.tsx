@@ -324,7 +324,8 @@ describe('Ficha del suscriptor — ola 2 (A, B, G)', () => {
         expect(await screen.findByRole('heading', { name })).toBeInTheDocument();
       }
       const services = screen.getByRole('region', { name: 'Servicios' });
-      expect(within(services).getByText('Fibra 300 · $ 85.000/mes')).toBeInTheDocument();
+      const plan = within(services).getByText(/^Fibra 300 ·/);
+      expect(plan.textContent?.replace(/\s/g, ' ')).toMatch(/85\.000 al mes$/);
       expect(within(services).getByRole('button', { name: 'Agregar servicio' })).toBeEnabled();
     });
 

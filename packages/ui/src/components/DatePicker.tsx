@@ -19,6 +19,7 @@ import {
   type FieldErrorOrigin,
 } from '../lib/field-parts';
 import { cn } from '../lib/utils';
+import { useMarkTouched } from '../lib/touched-fields';
 import { Calendar } from './Calendar';
 import { Popover, PopoverContent, PopoverTrigger } from './Popover';
 
@@ -63,6 +64,7 @@ export function DatePicker({
   size = 'md',
   errorOrigin,
 }: DatePickerProps) {
+  const markTouched = useMarkTouched();
   const [open, setOpen] = React.useState(false);
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
@@ -115,6 +117,7 @@ export function DatePicker({
             required={preserveSelectionOnReselect}
             selected={value}
             onSelect={(date: Date | undefined) => {
+              markTouched();
               onChange?.(date);
               setOpen(false);
             }}

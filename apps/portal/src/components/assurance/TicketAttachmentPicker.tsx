@@ -99,7 +99,7 @@ export function TicketAttachmentPicker({ files, onChange, disabled }: TicketAtta
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-11 w-11 shrink-0"
+                className="shrink-0"
                 disabled={disabled}
                 aria-label={`Quitar ${file.name}`}
                 onClick={() => {

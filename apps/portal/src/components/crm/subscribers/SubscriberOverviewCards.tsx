@@ -1,7 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  DescriptionList,
+  EmptyState,
+  FieldList,
+  FieldRow,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { CalendarClock, LifeBuoy, ReceiptText, Router } from 'lucide-react';
 import type { BillingPolicyPreview } from '@iwana/shared';
 import type { AssuranceTicket, Contract } from '@/lib/api-client';
@@ -17,16 +29,6 @@ import {
   getSerializedAssetStatusBadgeVariant,
   getSerializedAssetStatusLabel,
 } from '@/components/inventory/inventory-labels';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalFieldList,
-  PortalFieldRow,
-  PortalPanel,
-  PortalSkeletonBlock,
-  portalFieldRowClassName,
-  portalPanelDenseActionClassName,
-} from '@/components/shared/portal-ui';
 import { compareTickets, needsAttention } from '@/components/assurance/assurance-ticket-model';
 import {
   isOpenVisitEntry,
@@ -128,37 +130,30 @@ export function RemoteCard<T>({
     }
   }, [load.loading, titleRef]);
   return (
-    <PortalPanel
-      as="section"
-      labelled
-      density="dense"
+    <Panel
       title={title}
-      titleAddon={titleAddon}
-      actions={actions}
-      busy={load.loading}
       titleRef={titleRef}
-      titleTabIndex={-1}
+      density="compact"
+      busy={load.loading}
+      actions={
+        titleAddon || actions ? (
+          <>
+            {titleAddon}
+            {actions}
+          </>
+        ) : undefined
+      }
     >
       {lead}
       {load.loading ? (
-        <div aria-hidden="true">
-          {[0, 1, 2].map((index) => (
-            <div key={index} className={portalFieldRowClassName}>
-              <PortalSkeletonBlock className="h-4 w-24" />
-              <PortalSkeletonBlock className="h-4 w-full" />
-            </div>
-          ))}
-        </div>
+        <DescriptionList loading columns={1} skeletonPairs={3} />
       ) : load.error ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title={errorTitle}
-          description={errorDescription}
           action={
             <Button
               type="button"
               variant="secondary"
-              className="min-h-11"
               onClick={() => {
                 retried.current = true;
                 load.reload();
@@ -167,19 +162,22 @@ export function RemoteCard<T>({
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>{errorTitle}</AlertTitle>
+          <AlertDescription>{errorDescription}</AlertDescription>
+        </Alert>
       ) : load.data !== null ? (
         children(load.data)
       ) : null}
-    </PortalPanel>
+    </Panel>
   );
 }
 
 function GoToLink({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" className={portalPanelDenseActionClassName} onClick={onClick}>
+    <Button type="button" variant="ghost" size="sm" onClick={onClick}>
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -196,29 +194,29 @@ function NextChargeBody({
   const next = preview.cycles[0]?.items[0];
   if (!next) {
     return (
-      <PortalEmptyState
-        embedded
-        icon={ReceiptText}
+      <EmptyState
+        variant="block"
+        icon={<ReceiptText />}
         title="Aún no hay una fecha de cobro estimada"
-        description="La fecha aparece cuando la política de facturación la calcule."
+        message="La fecha aparece cuando la política de facturación la calcule."
       />
     );
   }
   return (
-    <PortalFieldList>
-      <PortalFieldRow label="Periodo">
+    <FieldList>
+      <FieldRow label="Periodo">
         {`${formatBillingDate(next.periodStart)} a ${formatBillingDate(next.periodEnd)}`}
-      </PortalFieldRow>
-      <PortalFieldRow label="Generación">{formatBillingDate(next.generationDate)}</PortalFieldRow>
-      <PortalFieldRow label="Vencimiento">{formatBillingDate(next.dueDate)}</PortalFieldRow>
-      <PortalFieldRow label="Valor mensual" mono empty={plan.price === undefined && !plan.loading}>
+      </FieldRow>
+      <FieldRow label="Generación">{formatBillingDate(next.generationDate)}</FieldRow>
+      <FieldRow label="Vencimiento">{formatBillingDate(next.dueDate)}</FieldRow>
+      <FieldRow label="Valor mensual" mono empty={plan.price === undefined && !plan.loading}>
         {plan.price !== undefined
           ? formatBillingMoney(plan.price)
           : plan.loading
             ? 'Consultando plan…'
             : null}
-      </PortalFieldRow>
-    </PortalFieldList>
+      </FieldRow>
+    </FieldList>
   );
 }
 
@@ -239,14 +237,14 @@ export function SubscriberNextChargeCard({
   const titleAddon = <Badge variant="neutral">Estimado</Badge>;
   if (!contract) {
     return (
-      <PortalPanel as="section" labelled density="dense" title="Siguiente cobro">
-        <PortalEmptyState
-          embedded
-          icon={ReceiptText}
+      <Panel title="Siguiente cobro">
+        <EmptyState
+          variant="block"
+          icon={<ReceiptText />}
           title="Sin servicio activo para estimar el cobro"
-          description="El estimado se calcula con el primer servicio activo."
+          message="El estimado se calcula con el primer servicio activo."
         />
-      </PortalPanel>
+      </Panel>
     );
   }
   return (
@@ -284,11 +282,11 @@ export function SubscriberActiveTicketsCard({
     >
       {(tickets) =>
         tickets.length === 0 ? (
-          <PortalEmptyState
-            embedded
-            icon={LifeBuoy}
+          <EmptyState
+            variant="block"
+            icon={<LifeBuoy />}
             title="Sin tickets activos"
-            description="Los tickets abiertos del suscriptor aparecerán aquí."
+            message="Los tickets abiertos del suscriptor aparecerán aquí."
           />
         ) : (
           <OverviewList
@@ -337,11 +335,11 @@ export function SubscriberOpenVisitsCard({
     >
       {(visits) =>
         visits.length === 0 ? (
-          <PortalEmptyState
-            embedded
-            icon={CalendarClock}
+          <EmptyState
+            variant="block"
+            icon={<CalendarClock />}
             title="Sin visitas abiertas"
-            description="Las visitas pendientes o agendadas aparecerán aquí."
+            message="Las visitas pendientes o agendadas aparecerán aquí."
           />
         ) : (
           <OverviewList
@@ -397,21 +395,21 @@ export function SubscriberInstalledEquipmentCard({
         const installed = (items ?? []).filter((item) => item.removedAt === null);
         if (!items || items.length === 0) {
           return (
-            <PortalEmptyState
-              embedded
-              icon={Router}
+            <EmptyState
+              variant="block"
+              icon={<Router />}
               title={SUBSCRIBER_EQUIPMENT_EMPTY_TITLE}
-              description={SUBSCRIBER_EQUIPMENT_EMPTY_DESCRIPTION}
+              message={SUBSCRIBER_EQUIPMENT_EMPTY_DESCRIPTION}
             />
           );
         }
         if (installed.length === 0) {
           return (
-            <PortalEmptyState
-              embedded
-              icon={Router}
+            <EmptyState
+              variant="block"
+              icon={<Router />}
               title="Sin equipos instalados"
-              description="Los equipos retirados están en la pestaña Equipos."
+              message="Los equipos retirados están en la pestaña Equipos."
             />
           );
         }
@@ -450,21 +448,25 @@ function OverviewList({
   const hidden = total - rows.length;
   return (
     <>
-      <ul className="divide-y divide-gray-100 dark:divide-dark-border">
+      <ul className="divide-y divide-line-subtle">
         {rows.map((row) => (
           <li key={row.key} className="flex items-center justify-between gap-3 py-2">
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-gray-900 dark:text-white">
+              <p className="truncate text-sm font-medium text-iwana-primary dark:text-white/90">
                 {row.title}
               </p>
-              <p className="text-sm text-gray-500 dark:text-gray-400">{row.detail}</p>
+              <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {row.detail}
+              </p>
             </div>
             <span className="shrink-0">{row.badge}</span>
           </li>
         ))}
       </ul>
       {hidden > 0 ? (
-        <p className="pt-2 text-sm text-gray-500 dark:text-gray-400">{moreLabel(hidden)}</p>
+        <p className="pt-2 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {moreLabel(hidden)}
+        </p>
       ) : null}
     </>
   );

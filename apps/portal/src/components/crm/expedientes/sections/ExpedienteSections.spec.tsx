@@ -239,8 +239,8 @@ describe('ExpedienteSections', () => {
     const saveButton = screen.getAllByRole('button', { name: 'Guardar cambios' })[0];
 
     expect(sectionShell).not.toBeNull();
-    expect(sectionShell).toHaveClass('border-gray-200');
-    expect(sectionShell).toHaveClass('shadow-iwana-soft');
+    expect(sectionShell).toHaveClass('border-line');
+    expect(sectionShell).toHaveClass('shadow-iwana-rest');
     expect(saveButton).toHaveClass('bg-iwana-primary');
     // contrato 2026-12-08 §3.1: el botón deja de ser píldora (`rounded-full` → `rounded-xl`)
     expect(saveButton).toHaveClass('rounded-xl');

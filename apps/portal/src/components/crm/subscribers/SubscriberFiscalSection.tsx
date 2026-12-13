@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { FieldList, FieldRow } from '@iwana/ui';
 import { isRutResponsibilitiesRequired, PersonType } from '@iwana/shared';
 import type { RutResponsibility, UpdateSubscriberPayload, VatResponsibility } from '@iwana/shared';
 import type { SubscriberRecord } from '@/lib/api-client';
-import { PortalFieldList, PortalFieldRow } from '@/components/shared/portal-ui';
 import {
   filterRutResponsibilities,
   RUT_RESPONSIBILITY_LABELS,
@@ -133,14 +133,14 @@ export function SubscriberFiscalSection({
         error={null}
         editing={false}
         readView={
-          <PortalFieldList>
-            <PortalFieldRow label="Responsabilidad de IVA" empty={!vatLabel}>
+          <FieldList>
+            <FieldRow label="Responsabilidad de IVA" empty={!vatLabel}>
               {vatLabel}
-            </PortalFieldRow>
-            <PortalFieldRow label="Responsabilidades del RUT" empty={savedRut.length === 0}>
+            </FieldRow>
+            <FieldRow label="Responsabilidades del RUT" empty={savedRut.length === 0}>
               {savedRut.map((code) => RUT_RESPONSIBILITY_LABELS[code]).join(', ')}
-            </PortalFieldRow>
-          </PortalFieldList>
+            </FieldRow>
+          </FieldList>
         }
       >
         {null}

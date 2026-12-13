@@ -86,7 +86,11 @@ export function SubscriberFiscalFields({
           density="compact"
         />
         {vatError && (
-          <p id={vatErrorId} role="alert" className="mt-1 text-xs text-rose-600">
+          <p
+            id={vatErrorId}
+            role="alert"
+            className="mt-1 text-xs text-error-700 dark:text-error-400"
+          >
             {vatError}
           </p>
         )}
@@ -96,10 +100,10 @@ export function SubscriberFiscalFields({
         className="min-w-0 space-y-2"
         aria-describedby={rutError ? `${rutHintId} ${rutErrorId}` : rutHintId}
       >
-        <legend className="text-sm font-medium text-gray-700 dark:text-gray-200">
+        <legend className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Responsabilidades del RUT{rutResponsibilitiesRequired ? '' : ' (opcional)'}
         </legend>
-        <p id={rutHintId} className="text-xs text-gray-500 dark:text-gray-400">
+        <p id={rutHintId} className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {rutResponsibilitiesRequired
             ? 'Marca todas las que figuran en el RUT.'
             : 'Opcional si la persona no tiene RUT. Al facturar se informa como "No aplica, otros".'}
@@ -109,7 +113,6 @@ export function SubscriberFiscalFields({
             {RUT_RESPONSIBILITY_OPTIONS.map((option) => (
               <CheckboxCard
                 key={option.code}
-                className="min-h-11"
                 label={option.label}
                 description={<span className="font-mono">{option.code}</span>}
                 checked={rutResponsibilities.includes(option.code)}
@@ -121,7 +124,6 @@ export function SubscriberFiscalFields({
           <Button
             type="button"
             variant="ghost"
-            className="min-h-11 gap-1.5"
             aria-expanded={false}
             onClick={() => {
               focusRutOnShow.current = true;
@@ -133,7 +135,7 @@ export function SubscriberFiscalFields({
           </Button>
         )}
         {rutError && (
-          <p id={rutErrorId} role="alert" className="text-xs text-rose-600">
+          <p id={rutErrorId} role="alert" className="text-xs text-error-700 dark:text-error-400">
             {rutError}
           </p>
         )}

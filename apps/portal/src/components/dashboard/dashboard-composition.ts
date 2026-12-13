@@ -274,7 +274,7 @@ export const DASHBOARD_BLOCK_REGISTRY: Record<DashboardBlockId, DashboardBlockDe
   },
   'change-history': {
     id: 'change-history',
-    title: 'Historial de cambios',
+    title: 'Actividad reciente',
     sources: ['audit'],
   },
 };

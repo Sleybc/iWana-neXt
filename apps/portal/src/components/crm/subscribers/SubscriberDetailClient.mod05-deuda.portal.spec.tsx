@@ -235,7 +235,8 @@ describe('SubscriberDetailClient — MOD05 deuda CD-04', () => {
       within(fiscalAlert).queryByRole('button', { name: 'Completar datos fiscales' }),
     ).not.toBeInTheDocument();
 
-    expect(screen.getByRole('heading', { name: 'Datos bloqueados' })).toBeInTheDocument();
+    // El nombre de la cabecera (h1) muestra el valor protegido; el aviso (h3) lo repite como título.
+    expect(screen.getAllByRole('heading', { name: 'Datos bloqueados' })).toHaveLength(2);
     expect(screen.getByText(/La información personal está bloqueada/)).toBeInTheDocument();
     expect(screen.queryByText('SENTINEL_PERSONAL')).not.toBeInTheDocument();
     expect(screen.queryByText('SENTINEL_DOCUMENTO')).not.toBeInTheDocument();

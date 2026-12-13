@@ -41,18 +41,31 @@ jest.mock('@iwana/ui', () => {
 
   return {
     ...actual,
+    // `Select` real es un combobox personalizado; aquí se usa un <select> nativo con sus `options`.
     Select: ({
       id,
       value,
       onChange,
-      children,
-      className,
       label,
-    }: React.SelectHTMLAttributes<HTMLSelectElement> & { label?: string }) => (
+      options,
+      placeholder,
+    }: {
+      id?: string;
+      value?: string;
+      onChange?: React.ChangeEventHandler<HTMLSelectElement>;
+      label?: string;
+      options: ReadonlyArray<{ value: string; label: string }>;
+      placeholder?: string;
+    }) => (
       <label>
         {label}
-        <select id={id} value={value} onChange={onChange} className={className}>
-          {children}
+        <select id={id} value={value} onChange={onChange}>
+          {placeholder ? <option value="">{placeholder}</option> : null}
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
         </select>
       </label>
     ),
@@ -199,6 +212,7 @@ describe('ExpedientesLandingClient', () => {
       expect(usersApiMock.list).toHaveBeenCalledWith({ limit: 200, cursor: 'page-2' });
     });
 
+    await screen.findByRole('option', { name: /Mario Inactivo/i });
     const originadorSelect = screen.getByLabelText('Asesor de origen');
     fireEvent.change(originadorSelect, { target: { value: 'user-inactive' } });
 
@@ -242,8 +256,10 @@ describe('ExpedientesLandingClient', () => {
     });
     expect(screen.queryByText('Resumen ejecutivo')).not.toBeInTheDocument();
     expect(screen.getByText('Abiertas')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Abiertas 6' })).toHaveClass('border-iwana-secondary');
-    expect(screen.getByRole('tab', { name: 'Abiertas 6' })).not.toHaveClass('border-iwana-primary');
+    expect(screen.getByRole('tab', { name: 'Abiertas 6' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     const openTabIcon = screen.getByRole('tab', { name: 'Abiertas 6' }).querySelector('svg');
     expect(openTabIcon).not.toBeNull();
     expect(openTabIcon).toHaveAttribute('aria-hidden', 'true');

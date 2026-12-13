@@ -11,7 +11,15 @@ import {
   VisitRequestStatus,
 } from '@iwana/shared';
 import type { SubscriberUpcomingVisitItem, SubscriberUpcomingVisitsResponse } from '@iwana/shared';
-import { Badge, Button, cn, interactiveFocusClassName } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  cn,
+  interactiveFocusClassName,
+  ListRow,
+} from '@iwana/ui';
 import { wfmApi } from '@/lib/api-client';
 import {
   formatWfmDateTime,
@@ -23,7 +31,6 @@ import {
   getVisitRequestStatusLabel,
   getVisitRequestStatusVariant,
 } from '@/components/scheduling/pending-visits-ui';
-import { PortalPanel, portalPanelDenseTitleClassName } from '@/components/shared/portal-ui';
 import {
   VisitDetailSidePeek,
   buildVisitAgendaHref,
@@ -122,19 +129,19 @@ function VisitItem({
     .filter(Boolean)
     .join(', ');
   const body = (
-    <>
-      <span className="shrink-0 font-medium text-gray-900 dark:text-white">{dateLabel}</span>
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+      <span className="shrink-0 font-medium text-iwana-primary dark:text-white/90">
+        {dateLabel}
+      </span>
       <span className="shrink-0 whitespace-nowrap">{workType}</span>
       <Badge variant={status.variant} className="shrink-0 whitespace-nowrap">
         {status.label}
       </Badge>
-      <span className="shrink-0 whitespace-nowrap text-gray-600 dark:text-gray-300">{origin}</span>
+      <span className="shrink-0 whitespace-nowrap text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        {origin}
+      </span>
       {/* La dirección no va en la línea (QA3: quedaba ilegible): nombre accesible y detalle (R9). */}
-    </>
-  );
-  const className = cn(
-    'flex min-h-11 w-full min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3 sm:min-h-9',
-    interactiveFocusClassName,
+    </span>
   );
 
   const ticketId = item.origin.type === 'TICKET' ? item.origin.ticketId : null;
@@ -150,35 +157,36 @@ function VisitItem({
   let main: ReactNode;
   if (ticketId && onOpenTicket) {
     main = (
-      <button
-        type="button"
+      <ListRow
         aria-label={ticketLabel}
-        className={className}
         onClick={(event) => {
           if (onOpenTicket(ticketId, event.currentTarget)) return;
           if (fallback) router.push(fallback);
         }}
       >
         {body}
-      </button>
+      </ListRow>
     );
   } else if (ticketId && fallback) {
     main = (
-      <Link href={fallback} aria-label={ticketLabel} className={className}>
-        {body}
-      </Link>
+      <ListRow asChild>
+        <Link href={fallback} aria-label={ticketLabel}>
+          {body}
+        </Link>
+      </ListRow>
     );
   } else if (ticketId) {
-    main = <span className={cn(className, 'hover:bg-transparent')}>{body}</span>;
+    main = <span className="block w-full min-w-0 px-3 py-2">{body}</span>;
   } else {
     main = (
-      <Link
-        href={agendaHref}
-        aria-label={`Abrir en Agendamiento: visita ${description}, ${origin.toLowerCase()}`}
-        className={className}
-      >
-        {body}
-      </Link>
+      <ListRow asChild>
+        <Link
+          href={agendaHref}
+          aria-label={`Abrir en Agendamiento: visita ${description}, ${origin.toLowerCase()}`}
+        >
+          {body}
+        </Link>
+      </ListRow>
     );
   }
 
@@ -273,13 +281,13 @@ export function SubscriberUpcomingVisitsStrip({
   let content;
   if (loading) {
     content = (
-      <p className="text-xs text-gray-600 dark:text-gray-300" role="status">
+      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400" role="status">
         Cargando próximas visitas…
       </p>
     );
   } else if (error || !data) {
     content = (
-      <p className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+      <p className="flex flex-wrap items-center gap-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
         <span role="alert">No fue posible cargar las próximas visitas.</span>
         <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
           Reintentar
@@ -288,7 +296,7 @@ export function SubscriberUpcomingVisitsStrip({
     );
   } else if (data.items.length === 0) {
     content = (
-      <p className="text-xs text-gray-600 dark:text-gray-300">
+      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
         Este suscriptor no tiene visitas pendientes.
       </p>
     );
@@ -324,7 +332,7 @@ export function SubscriberUpcomingVisitsStrip({
               type="button"
               variant="secondary"
               size="sm"
-              className="min-h-11 shrink-0 self-start sm:min-h-9 sm:self-auto"
+              className="shrink-0 self-start sm:self-auto"
               aria-expanded={expanded}
               aria-controls={UPCOMING_LIST_ID}
               aria-label={
@@ -341,7 +349,7 @@ export function SubscriberUpcomingVisitsStrip({
           ) : null}
         </div>
         {data.truncated ? (
-          <p className="text-xs text-gray-600 dark:text-gray-300">
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Se muestran {data.items.length} de {data.total} visitas pendientes.
           </p>
         ) : null}
@@ -351,20 +359,18 @@ export function SubscriberUpcomingVisitsStrip({
 
   return (
     <>
-      <PortalPanel
-        id={SUBSCRIBER_UPCOMING_VISITS_PANEL_ID}
-        density="dense"
-        contentClassName="px-3 py-1.5 sm:px-4"
-      >
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <h2 className={cn(portalPanelDenseTitleClassName, 'inline-flex items-center gap-1.5')}>
-            <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Próximas visitas
-          </h2>
-          {/* Título y visitas en la misma línea (CA-17): una línea por visita. */}
-          <div className="min-w-0 flex-1 basis-full space-y-1 sm:basis-0">{content}</div>
-        </div>
-      </PortalPanel>
+      <Card id={SUBSCRIBER_UPCOMING_VISITS_PANEL_ID} density="compact">
+        <CardContent className="px-3 py-1.5 sm:px-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <h2 className="inline-flex items-center gap-1.5 text-base font-semibold text-iwana-primary dark:text-white/90">
+              <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Próximas visitas
+            </h2>
+            {/* Título y visitas en la misma línea (CA-17): una línea por visita. */}
+            <div className="min-w-0 flex-1 basis-full space-y-1 sm:basis-0">{content}</div>
+          </div>
+        </CardContent>
+      </Card>
       <VisitDetailSidePeek detail={detail} onClose={closeDetail} />
     </>
   );

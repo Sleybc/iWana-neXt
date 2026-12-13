@@ -41,8 +41,9 @@ export interface EntityHeaderProps {
   className?: string;
 }
 
+// `inline-flex items-center pointer-coarse:min-h-11`: objetivo táctil de 44 px, como el `Button link` suelto (v2.35, E3c).
 const linkClassName =
-  'rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-iwana-neutral-50 dark:focus-visible:ring-offset-dark-surface';
+  'inline-flex items-center rounded-sm pointer-coarse:min-h-11 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-iwana-neutral-50 dark:focus-visible:ring-offset-dark-surface';
 
 export function EntityHeader({
   name,
@@ -134,19 +135,20 @@ export function EntityHeader({
                 {name}
               </Heading>
               {status}
+              {/* v2.35 (E3a): el subtítulo va en la fila del nombre y el estado; envuelve si no cabe. */}
+              {!compact && subtitle != null ? (
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {subtitle}
+                </p>
+              ) : null}
             </div>
-            {!compact && subtitle != null ? (
-              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                {subtitle}
-              </p>
-            ) : null}
             {!compact && meta != null ? (
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">{meta}</div>
             ) : null}
           </div>
         </div>
         {actions != null ? (
-          <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:*:flex-1">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:*:flex-1">
             {actions}
           </div>
         ) : null}

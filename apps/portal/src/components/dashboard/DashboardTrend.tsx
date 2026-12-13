@@ -2,8 +2,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ChartSkeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@iwana/ui';
-import { PortalPanel } from '@/components/shared/portal-ui';
+import { Panel, ChartSkeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@iwana/ui';
 import { PortalChart } from '@/components/shared/portal-chart';
 import type { DashboardTrendTab } from './dashboard-trend';
 import type { DashboardTrendId } from './dashboard-composition';
@@ -44,9 +43,9 @@ export function DashboardTrend({
   if (tabs.length === 0) {
     if (!loading) return null;
     return (
-      <PortalPanel compact title={TREND_TITLE} busy>
+      <Panel density="compact" region={false} title={TREND_TITLE} busy>
         <ChartSkeleton />
-      </PortalPanel>
+      </Panel>
     );
   }
 
@@ -54,22 +53,23 @@ export function DashboardTrend({
 
   if (tabs.length === 1) {
     return (
-      <PortalPanel compact title={TREND_TITLE} description={active.subtitle}>
+      <Panel density="compact" region={false} title={TREND_TITLE} description={active.subtitle}>
         <TrendChart tab={active} />
-      </PortalPanel>
+      </Panel>
     );
   }
 
   return (
     <Tabs value={active.id} onValueChange={(value) => setSelectedId(value as DashboardTrendId)}>
-      <PortalPanel
-        compact
+      <Panel
+        density="compact"
+        region={false}
         title={TREND_TITLE}
         description={active.subtitle}
         actions={
           <TabsList aria-label="Serie de la tendencia" className="flex-wrap">
             {tabs.map((tab) => (
-              <TabsTrigger key={tab.id} value={tab.id} className="min-h-11 px-3">
+              <TabsTrigger key={tab.id} value={tab.id}>
                 {tab.label}
               </TabsTrigger>
             ))}
@@ -81,7 +81,7 @@ export function DashboardTrend({
             <TrendChart tab={tab} />
           </TabsContent>
         ))}
-      </PortalPanel>
+      </Panel>
     </Tabs>
   );
 }

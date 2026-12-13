@@ -105,7 +105,12 @@ export function useSubscriberActionAccess(): SubscriberActionAccess {
 /** Texto de un grupo de campos sin permiso; mismo texto y contraste que el documento restringido. */
 export function RestrictedByRole({ className }: { className?: string }) {
   return (
-    <span className={cn('font-sans text-xs text-gray-600 dark:text-gray-300', className)}>
+    <span
+      className={cn(
+        'font-sans text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300',
+        className,
+      )}
+    >
       {DOCUMENT_RESTRICTED_LABEL}
     </span>
   );

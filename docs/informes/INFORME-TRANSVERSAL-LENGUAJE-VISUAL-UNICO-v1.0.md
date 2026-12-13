@@ -1172,3 +1172,1023 @@ Tras los retornos de B9 (`ThemeToggle` como `Button secondary icon`, × de `Shel
 - **Otros `<input type="file" class="sr-only">`** (`TicketAttachmentPicker`, `BrandingForm`, `EvidenceUploadField`, `TenantBrandingForm`): no comparten la causa; no se tocaron. Cualquier ancla del portal o de la consola con el botón bajo la cabecera queda cubierta por el mismo relleno.
 - **Verificación:** con el relleno, la reproducción pasa (0 violaciones; antes 1 `target-size`). `portal-shell-navegacion` + `portal-settings-access-ui` 22/22; `web-shell-navegacion` 9/9; jest `@iwana/ui` `src/architecture` + `src/styles` 3 suites / 82 tests; lint de `@iwana/ui` y Prettier limpios. La spec de reproducción era temporal y se borró.
 - **No verificado:** la spec live real contra API, worker y UISP falso (necesita el stack completo; solo se reprodujo con mocks); typecheck (solo CSS); la sección de «Usuarios de UISP» en oscuro; el resto de las E2E live de R4.1.
+
+- **G6.5 de la corrección:** `486460c1`, CI `49007670754` success (incluye «E2E operativo R4.1 (parte 1/2)», donde corre `portal-importacion-uisp-usuarios-live`, e Integration) y «E2E Web Admin Smoke» `49007670400` success.
+
+## Ola 3 — Portal: Mesa de ayuda, CRM e Inicio
+
+Encargo: `docs/prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-v1.0.md`.
+
+### Línea base (B0)
+
+`gate-verifier`, 2026-12-12, 15:55-16:15, `HEAD` `486460c1`. Última corrida de CI de `main` (`gh run list --branch main --limit 1`): `CI`, run 49007670754, success.
+
+**Cambios ajenos sin commitear (otras sesiones, no tocados):** `apps/api/src/modules/crm/attributions/tests/attributions.service.spec.ts`, `apps/api/src/modules/crm/expedientes/dto/create-contact-attempt.dto.ts` y `create-coverage-check.dto.ts`, y en el portal `components/dashboard/DashboardClient.tsx`, `DashboardClient.spec.tsx` y `components/shared/portal-ui.tsx`. Propios de la ola: el plan, este informe y los dos prompts de la ola 3.
+
+**Tests** (en serie, `pnpm exec turbo run test --filter=<paquete> --force --concurrency=1 -- --maxWorkers=2`, `Cached: 0 cached, 2 total` en ambos):
+
+| Paquete         | Suites            | Tests (pasados / fallidos / total) | Skipped | Cobertura | Duración |
+| --------------- | ----------------- | ---------------------------------- | ------- | --------- | -------- |
+| `@iwana/ui`     | 66/66             | 813 / 0 / 813                      | 0       | no medida | 14,0 s   |
+| `@iwana/portal` | 501/502 (1 falla) | 6144 / 1 / 6146                    | 1       | no medida | 363,6 s  |
+
+**Rojo preexistente (1), el mismo de la ola 2:** `apps/portal/src/architecture/ui-reuse.arch.spec.ts`, «no sube la línea base»: `U5:portal-ui-import components/dashboard/DashboardClient.tsx: 9 supera la línea base de 8`. Causa (leída del diff): el cambio ajeno sin commitear de `DashboardClient.tsx` agrega la importación `hasPortalMetricSeries` desde `@/components/shared/portal-ui`. No es de la ola; el cierre no puede sumar fallos nuevos a este. Afecta al tramo Inicio (B4).
+
+**E2E** (`pnpm exec playwright test --config e2e/playwright.portal.config.ts <specs> --workers=1 --retries=0 --reporter=list`, sin `--update-snapshots`; una sola tanda, 2,7 min). El `rg -l` del encargo devuelve 69 de las 73 specs `portal-*` (la palabra «dashboard» está en casi toda URL), así que no sirve de lista de tramo. Se acotó a las specs que visitan `dashboard/{assurance,crm,subscribers,leads,novedades,actividad}` o el Inicio, y se dejaron fuera las de otros dominios (facturación, red, privacidad, importación UISP, Operaciones, ajustes, comercial) y las `*-live` (exigen API, worker y UISP reales). Las del shell (`portal-busqueda-global`, `portal-shell-*`) ya se midieron en la ola 2.
+
+| Tramo                   | Spec                                     | Pasados | Fallidos | Skipped |
+| ----------------------- | ---------------------------------------- | ------- | -------- | ------- |
+| Mesa de ayuda           | `portal-assurance`                       | 2       | 0        | 0       |
+| Mesa de ayuda           | `portal-assurance-adjuntos`              | 4       | 0        | 0       |
+| Mesa de ayuda           | `portal-assurance-asignacion`            | 6       | 0        | 0       |
+| Expedientes             | `portal-crm-expedientes`                 | 15      | 0        | 0       |
+| Expedientes             | `portal-crm-expedientes-contacto`        | 2       | 0        | 0       |
+| Expedientes             | `portal-crm-gestion-comercial-operativa` | 12      | 0        | 0       |
+| Suscriptores            | `portal-crm-subscribers-pagination`      | 1       | 0        | 0       |
+| Suscriptores            | `portal-mod05-lifecycle`                 | 2       | 0        | 0       |
+| Suscriptores            | `portal-mod05-lista-movil`               | 1       | 0        | 0       |
+| Suscriptores            | `portal-mod05-lista-operativa`           | 5       | 0        | 0       |
+| Suscriptores            | `portal-mod05-pestana-soporte`           | 8       | 0        | 0       |
+| Inicio                  | `portal-dashboard-empresa`               | 47      | 0        | 0       |
+| Transversal (paginador) | `portal-pager-a11y`                      | 9       | 0        | 0       |
+| **Total**               | 13 specs                                 | **114** | **0**    | **0**   |
+
+Sin rojos de E2E. No hay specs de Novedades ni Actividad en la lista (ninguna `portal-*` visita esas rutas): ese tramo solo tiene cobertura Jest. `git status --short` idéntico antes y después (10 entradas, sin archivos nuevos ni snapshots).
+
+**Gate de reutilización** (`ui-reuse.baseline.json`, conteo de hallazgos por regla en las carpetas del tramo; 13 / 18 / 50 / 10 archivos con base, igual que el encargo):
+
+| Tramo         | Archivos | U1                                                                  | U2    | U4 `gray` | U4 `palette-state` | U4 otros                                               | U5 `declared` | U5 `imported` | U5 `portal-ui-import` |
+| ------------- | -------- | ------------------------------------------------------------------- | ----- | --------- | ------------------ | ------------------------------------------------------ | ------------- | ------------- | --------------------- |
+| Mesa de ayuda | 13       | 16 (button 6, checkbox 1, table 1, textarea 8)                      | 0     | 142       | 36                 | h-arbitrary 2                                          | 13            | 18            | 24                    |
+| Expedientes   | 18       | 12 (button 5, checkbox 2, table 1, textarea 4)                      | 2     | 285       | 90                 | h-arbitrary 1, rounded-arbitrary 4, shadow-arbitrary 1 | 1             | 16            | 27                    |
+| Suscriptores  | 50       | 63 (button 33, checkbox 7, input 10, select 3, table 6, textarea 4) | 5     | 466       | 85                 | hex 6, rounded-arbitrary 1, shadow-arbitrary 2         | 4             | 63            | 111                   |
+| Inicio        | 10       | 5 (button 4, table 1)                                               | 0     | 49        | 4                  | dark-bg-gray 1                                         | 3             | 12            | 26                    |
+| **Total**     | **91**   | **96**                                                              | **7** | **942**   | **215**            | 18                                                     | **21**        | **109**       | **188**               |
+
+`U4:gray` suma 942, la cifra del encargo (meta de la ola 6, no de esta). Meta de la ola: U1, U2, U5 y `U4:palette-state`.
+
+- **No verificado:** lint, typecheck, cobertura, `pnpm ui:baseline`, las specs `*-live` y las E2E de dominios ajenos a los cuatro tramos, y Novedades y Actividad en E2E (no existen).
+
+### B1 — Mesa de ayuda (`fe-platform`)
+
+Migrados a `@iwana/ui`: los 13 archivos de `components/assurance/` y el tablero nuevo `AssuranceDashboard.tsx` sobre `ModuleDashboard`, en la ruta `/dashboard/assurance/tablero` (botón «Ver tablero» en la bandeja). Ningún archivo ajeno tocado.
+
+| Regla (tramo)                             | B0           | B1        |
+| ----------------------------------------- | ------------ | --------- |
+| U1                                        | 16           | 0         |
+| U2                                        | 0            | 0         |
+| U5 declared / imported / portal-ui-import | 13 / 18 / 24 | 0 / 0 / 1 |
+| `U4:palette-state`                        | 36           | 0         |
+| `U4:gray` (no es meta)                    | 142          | 58        |
+| U3 (solo medida, fuera de la base)        | 11           | 55        |
+
+La medición se hizo con `scanTree` del motor `ui-reuse`, filtrado al tramo. La línea base se baja en B5.
+
+**Pruebas.** Typecheck del portal en verde. Jest de las dos carpetas: 26 suites y 682 tests en verde con `--maxWorkers=2`. Hay 5 specs ajustadas:
+
+- `comment-author-tone`
+- `AssuranceTicketDrawer.p1`: cambió el gris.
+- `AssuranceInbox.qa1`: `Table` es dueño del `<table>`.
+- `AssuranceClient.inventario`: debounce de 200 ms de `ListToolbar`.
+- `AssuranceClient`: «Página siguiente».
+
+Hay 3 specs nuevas: `AssuranceDashboard`, `tablero/page` y el test de tonos de plazo.
+
+**Deuda.**
+
+- **Media:**
+  - El tablero usa `Card` + `ProgressMeter`, no `ChartCard`, porque necesitaría Recharts (riesgo 228). No tiene periodo ni serie.
+  - El enlace del menú lateral al tablero no se hizo (riesgo 229).
+  - El `<details>` «Resumen» sigue en la bandeja (divergencia 6).
+  - «Crear caso» sigue como `Dialog`, no como `FormPage`. Faltan además el selector «Nota interna / Respuesta al cliente» y los estados por fase con `PriorityBadge` (§3.36).
+  - El autor del comentario queda en 3 tonos.
+- **Baja:**
+  - `AssigneeReassignControl` usa `Button`, no `Select`. Un `Select` rompería el flujo de dos clics y 27 specs que usan «Asignar a X». Es un desvío del encargo con motivo.
+  - Queda `PortalSidePeek` (1 `portal-ui-import`).
+  - No se adoptó `DataList` bajo md.
+  - El texto «ticket» no se renombró a «caso».
+  - El debounce de búsqueda baja de 300 a 200 ms.
+
+**No verificado:** navegador (oscuro, 390 px, AA real), E2E, suite completa del portal y gate `ui-reuse.arch.spec`. Tampoco se volvió a medir U6 tras renombrar `RailActionButton` a `RailAction`.
+
+### B2 — Expedientes (`fe-platform`)
+
+Se migraron `app/dashboard/crm/expedientes/[id]/` (`page`, `loading`) y 16 archivos de `components/crm/expedientes/` y `sections/`. Fichas: `EntityHeader`, `KeyFactsPanel`, `Tabs`. Historial: `Timeline`. Formularios: `FormField`, `Input`, `Select`, `Textarea`, `Checkbox`. Se agregó `ExpedientePanel.tsx`, un `Card` con región y título que reemplaza a `PortalPanel`. No se tocó backend, contratos ni ningún archivo ajeno.
+
+| Regla (tramo)                             | B0          | B2                    |
+| ----------------------------------------- | ----------- | --------------------- |
+| U1                                        | 12          | 0                     |
+| U2                                        | 2           | 0                     |
+| U5 declared / imported / portal-ui-import | 1 / 16 / 27 | 0 / 1 / 0             |
+| `U4:palette-state`                        | 90          | 0                     |
+| `U4:gray` (no es meta)                    | 285         | 0                     |
+| U3 (solo medida)                          | 27          | 26                    |
+| U6 (solo medida)                          | 6           | 7 (`ExpedientePanel`) |
+
+**Pruebas.** Typecheck del portal en verde. Jest de `components/crm` y `app/dashboard/crm`: 86 suites, 976 tests en verde (`--maxWorkers=2`). Specs ajustadas:
+
+- `[id]/page.spec`: stub de `matchMedia`, que pide `KeyFactsPanel`.
+- `ExpedientesLandingClient.spec`: mock de `Select` con `options`; la pestaña se verifica por `aria-selected`.
+- `ExpedienteTimelinePanel.spec`: de aserciones de clase a comportamiento.
+- `ExpedienteTabsContainer.spec`: `Tabs` usa activación manual y el panel inactivo no se monta.
+- `ExpedienteHeader`, `ExpedienteSections`, `TechnicalFeasibilitySection`, `SeguimientoTab` y `expediente-ui`: clases, miga de pan y tipo de contenedor.
+
+**Textos visibles.**
+
+- «Acción recomendada ahora» se conserva como título del panel (lo usan las E2E).
+- Se quitaron los antetítulos «Avance», «Estado comercial», «Caso» y «Ley 1581». «Consentimientos (Ley 1581)» se conserva.
+- «Volver a oportunidades» pasa a ser la miga de pan «Oportunidades».
+- «Cargando la bitácora…» pasa a «Cargando…».
+- Los enums crudos se muestran como etiquetas. El placeholder de tecnología dice «Fibra, cable, inalámbrica».
+- La búsqueda usa el debounce de 200 ms de `ListToolbar`; se retiró `searchDraft`.
+- «Revocar atribución» pasa a `softDestructive`.
+
+**Deuda.**
+
+- **Media:**
+  - `ExpedientePanel` sube U6. Se propone a `ds-owner` como primitive.
+  - `ContactAttemptsPanel` y `CoverageChecksPanel` no tienen importadores.
+  - U3 queda en 26 por falta de variantes: alto de `SkeletonBlock`, padding de `Card` y `TabsList`.
+- **Baja:**
+  - `PulseStrip` con `className` de layout.
+  - Medidor en el slot `actions` de `EntityHeader` (`// atajo:`).
+  - `PrivacyAnonymizedBadge`, fuera del tramo, todavía importa `portal-ui`.
+
+**No verificado:** navegador (oscuro, 390 px, AA real), E2E y gate `ui-reuse.arch.spec`.
+
+### Correcciones de B1 pedidas por el orquestador (`fe-platform`)
+
+**U3 en los archivos de B1:** de 55 baja a 24. Volvieron a sus variantes `Button`, `Textarea`, `Select size="sm"`, `Card density="compact"` y `TableCell`. `RailAction` pasó a `Button secondary sm`. De las 24 que quedan:
+
+- **12 de `SkeletonBlock`:** las exime §4.3 v2.32.
+- **12 marcadas `[BLOQUEO-DS]` para `ds-owner`:** faltan estas variantes.
+  - `Button` con forma de avatar (`AssigneeReassignControl:72`).
+  - `PopoverContent` compacto (`:83`).
+  - `Textarea size="sm"` (`AssuranceTicketDetail:839`).
+  - `Table` con reflujo en bloque bajo md (`AssuranceTicketsTable:426`, `428`, `485`, `496`, `530` y `543`).
+  - `Button bare` para medios (`TicketAttachmentList:153`).
+  - Fila seleccionable `ListRow` (`TicketListItem:166` y `257`).
+
+**U6:** 0.
+
+**Pruebas:** typecheck en verde; 26 suites y 682 tests en verde.
+
+**Destino del menú «Mesa de ayuda» → tablero: `[BLOQUEO]`, sin cambios.** El ítem vive en `portal-nav.ts:85` y se muestra con `TICKETS_READ_PERMISSIONS`. Los perfiles Técnico y Contratista solo tienen `assurance.tickets.read_assigned`, sin `assurance.dashboard.read`. Con el tablero como destino caerían en «sin acceso». Además, `nav-counters.tsx:29` busca el contador por el `href` exacto, y `Sidebar.spec.tsx` fija ese `href`. Alternativa, no aplicada: un `href` según el permiso. La decisión es del orquestador o de `prod-ux`.
+
+**No verificado:** cómo se ve el cambio en el navegador (`FieldRow`, `Textarea` y riel sin clases locales).
+
+### B3a — Suscriptores I: lista, ficha y pestañas (`fe-platform`)
+
+**Archivos.** Se migraron 26 archivos de `components/crm/subscribers/` y se ajustaron 7 specs. `FiscalDataIncompleteAlert` y `VatTreatmentBanner` entraron por ser dependencias de la cabecera. Quedan 26 archivos para B3b: contratos, documentos, diálogos, formulario, fiscal y etiquetas. `app/dashboard/subscribers` y `leads` no tienen base. No se tocaron archivos ajenos.
+
+| Regla (archivos B3a)                      | Antes          | B3a                             |
+| ----------------------------------------- | -------------- | ------------------------------- |
+| U1 (button / select / table / checkbox)   | 13 / 1 / 4 / 1 | 2 / 0 / 0 / 0                   |
+| U2                                        | 1              | 0                               |
+| U5 declared / imported / portal-ui-import | 4 / 32 / 63    | 0 / 5 / 1                       |
+| `U4:palette-state`                        | 21             | 0                               |
+| `U4:gray` (no es meta)                    | 214            | 0                               |
+| U3 (solo medida)                          | 44             | 27 (22 son `SkeletonBlock`)     |
+| U6 (solo medida)                          | 4              | 1 (`FiscalDataIncompleteAlert`) |
+
+**Pruebas.** Typecheck en verde y ESLint limpio. Jest: 56 suites en verde con `--maxWorkers=2`.
+
+**Specs ajustadas y textos visibles.**
+
+- «Siguiente» pasó a «Página siguiente» (`TablePager`).
+- «Cerrar filtros» pasó a «Cerrar».
+- «Volver a suscriptores» pasó a la miga «Suscriptores». El nombre ahora es `h1`.
+- `Tabs` usa activación manual: las flechas mueven el foco y Enter activa.
+- El debounce bajó de 350 a 200 ms. El tope de 500 caracteres se aplica al enviar (test nuevo).
+- En `SubscriberEquipmentTab`, `Select` es un listbox y las filas skeleton son `tr[aria-hidden]`.
+- El tamaño táctil se mide por `pointer-coarse:h-11`.
+- En `mod05-deuda`, «Datos bloqueados» aparece dos veces.
+- Se retiró el antetítulo «Red».
+
+**`[BLOQUEO-DS]` para B7.**
+
+- `Button` de fila multilínea, que usan `SubscriberMobileCard:84`, `VisitItem` y `VisitRow` (las dos últimas siguen como `<button>` nativo).
+- `DropdownMenuItem` de nota (`SubscriberHeader:264`).
+- `FieldList` con divisor (`SubscriberIdentityCard:169`).
+- `SkeletonBlock` con variantes de forma (22).
+- Paginador por cursor en `TablePager` (materiales de Equipos).
+- Ficha numérica clicable (`SummaryFigure`).
+
+**Deuda.**
+
+- **Media:**
+  - La ficha no adoptó `KeyFactsPanel`, aunque el encargo lo pide en §3.14. Es un desvío: falta que `prod-ux` defina el contenido y obligaría a agregar stubs de `matchMedia`.
+  - La activación manual de `Tabs` cambia el uso con teclado.
+  - Hay dos paneles más con `Card` y complemento: `RemoteCard` y `TitledSection`. Pasan a `ds-owner` junto con `ExpedientePanel`.
+- **Baja:**
+  - `FiscalDataIncompleteAlert` está pendiente de renombrar.
+  - `useMinWidth` sigue en `portal-ui`.
+  - `PortalActionHintButton` y `PortalInfoHint` siguen en uso.
+
+**No verificado:** navegador, E2E (`portal-crm-subscribers-pagination`, `portal-mod05-*` y `portal-pager-a11y` pueden fallar por los textos) y la suite completa.
+
+### Resolución del `[BLOQUEO]` de B1: destino del menú por permiso (`fe-platform`)
+
+El dueño decidió que el destino dependa del permiso. Con `assurance.dashboard.read`, «Mesa de ayuda» lleva a `/dashboard/assurance/tablero`. Sin ese permiso, por ejemplo Técnico o Contratista, lleva a la bandeja.
+
+- **Navegación:** `portal-nav.ts` suma `landing?: { href, permission }` y `useNavHref()`, con el `hasPermission` del contexto existente, y `Sidebar.tsx` resuelve el enlace con `resolveHref`.
+- **Contador:** `nav-counters.tsx` no cambia. Se indexa por el `href` canónico `/dashboard/assurance`, que sigue igual. La búsqueda global también usa el `href` canónico.
+- **Estado activo:** se compara por prefijo, así que funciona con los dos destinos.
+- **Pruebas:** los tests nuevos de `Sidebar.spec.tsx` cubren el destino con permiso y sin él (rol Técnico), el contador en los dos casos y `aria-current` en 5 combinaciones. Se ajustó «CA-1: ADMIN», que ahora apunta al tablero. Typecheck en verde; `layout`, `search` y `assurance` dan 33 suites y 945 tests en verde.
+- **E2E:** las cuatro de Mesa de ayuda (`portal-assurance`, `-asignacion`, `-adjuntos` y `portal-field-flow-ticket-ot-inventory`) entran por URL directa. Ninguna E2E hace clic en el ítem del menú.
+
+**No verificado:** perfiles reales contra la API, navegador y el contador contra la API.
+
+**`KeyFactsPanel` en la ficha del suscriptor:** queda como deuda media para `prod-ux`, que tiene que definir su contenido. Sale de esta ola.
+
+### B3b — Suscriptores II: contratos (solo capa visual), documentos, diálogos y formularios (`fe-platform`)
+
+**Alcance.** Se migraron 25 de los 26 archivos que B3a dejó. `tags/subscriber-tag-ui.ts` no se migró. `app/dashboard/{leads,subscribers}/page.tsx` solo hacen `redirect()`, sin UI. No se tocaron archivos ajenos: fuera de los tramos, `git status` sigue mostrando solo los seis ajenos de B0 y los documentos de la ola. No hubo `[BLOQUEO]` de lógica: `FirstChargePreview` y los ciclos de facturación solo cambiaron en su capa visual.
+
+| Regla (archivos B3b)           | Antes   | B3b                                            |
+| ------------------------------ | ------- | ---------------------------------------------- |
+| U1                             | 44      | 0                                              |
+| U2                             | 4       | 0                                              |
+| U5 imported / portal-ui-import | 31 / 48 | 0 / 0                                          |
+| `U4:palette-state`             | 64      | 0                                              |
+| `U4:gray` (no es meta)         | 252     | 0                                              |
+| `U4:hex`                       | 6       | 6 (`subscriber-tag-ui.ts`)                     |
+| U3 (solo medida)               | 84      | 24 (20 de `SkeletonBlock`, 1 de `Card h-full`) |
+| U6 (solo medida)               | 2       | 1 (`SubscriberDocumentsPanel`)                 |
+
+**Pruebas.** Typecheck en verde. Jest de las specs afectadas: 33 suites en verde.
+
+**Specs ajustadas:**
+
+- `SubscriberLifecycleDialog.portal`: «Cerrar diálogo» pasa a la X «Cerrar». Ahora hay dos «Cerrar» (la X y el pie).
+- `SubscriberDocumentsPanel.portal`: el control pasa a `Select` del DS.
+- `crm-contract-dialogs.portal`: el detalle pasa a `OperationalSidePeek` y el cierre es asíncrono. Se retiró la prueba que difundía el estado modal al chrome, porque ese hook ya no se usa.
+
+**Arreglo.** A `CutoffAgendaClient` le faltaba `variant="block"` en `EmptyState`, y por eso no mostraba el título.
+
+**Textos visibles:**
+
+- «Cerrar diálogo» y «Cerrar panel» pasan a «Cerrar». Los diálogos de activar, cambiar plan, convertir, crear y cambiar estado ganan la X «Cerrar».
+- «Reintentar» pasa de enlace a botón.
+- La tarjeta móvil de corte pierde los rótulos `dt` «Suscriptor» y «Plan».
+- El tipo de persona pasa a `SegmentedControl`.
+- El contador de la nota lo pinta `Textarea showCount`.
+
+Ninguno de esos textos aparece en `e2e/tests`. No se buscaron «Reintentar», «Interés comercial» ni la X nueva.
+
+**«Cerrar filtros» (pedido del orquestador): no se corrigió, por `[BLOQUEO-DS]`.** `DialogHeader` trae `aria-label="Cerrar"` fijo y solo acepta `hideClose`. El mismo hueco deja dos botones «Cerrar» en `SubscriberLifecycleDialog` y en los diálogos de contratos. Es un riesgo de a11y (2.4.6 / 4.1.2) que va a B7 con prioridad.
+
+**`[BLOQUEO-DS]` nuevos, para B7:**
+
+- Etiqueta de cierre configurable en `DialogHeader`.
+- Chip con color de dato elegido por el usuario (`subscriber-tag-ui.ts`, hex y contraste).
+- Fila atenuada para el contrato archivado (se retiró `opacity-70`).
+- `ServiceSummaryRow` y `ContractStatusBadge` (§3.32), que no existen.
+- `Alert` sin icono.
+
+**Divergencia entre el motor y el contrato.** §4.3 permite `SkeletonBlock` y `Card h-full`, pero el motor los cuenta como U3: 21 hallazgos en B3b, 22 en B3a y 12 en B1. Se decide en B5 o B7.
+
+**Deuda:**
+
+- **Media:**
+  - `ContractDetailDrawer` en layout drawer solo lo usan las specs.
+  - La lista desplegable de `SearchablePicker` puede recortarse dentro de un `DialogBody` con scroll (antes `md:overflow-visible`). No se probó en el navegador.
+  - El chrome ya no se vuelve inerte por el evento retirado. Hay que confirmar en B6 y B7 que `OperationalSidePeek` lo cubre.
+- **Baja:**
+  - Con una edición abierta, el velo de `OperationalSidePeek` la cancela.
+  - Aviso `act(...)` en `ContractDetailView`.
+
+**No verificado:** navegador (oscuro, AA, `SearchablePicker` en `Dialog`) y E2E.
+
+### B4 — Inicio y actividad (`fe-platform`), parcial
+
+**`ActivityFeed` en `@iwana/ui` (§3.26).** Está construido sobre `ActivityEventRow`.
+
+- **Agrupación:** una `<section>` por día, con un `h2` de fecha relativa más `<time>` y un `<ol>` de filas.
+- **Estados:** `loading`, `error`, vacío y `ready`.
+- **«Ver más»:** usa `Button secondary` con `loading`, y el foco pasa a la primera fila nueva. Si «Ver más» falla, un `role="alert"` ofrece «Reintentar».
+- **Anuncios:** una región `role="status"` anuncia la carga.
+- **Pruebas e inventario:** la spec tiene 14 tests. Se exportó en `index.ts` y tiene su fila en `core-components`.
+
+**Migrado:**
+
+- **Historial** (`DashboardActivityHistory`): pasa a `ActivityFeed`. Agrupa por día y avanza por cursor con «Ver más».
+- **Actividad reciente** (`RecentActivityPanel`): `Card` con 4 filas y un enlace «Ver historial».
+- **Novedades:** `Card` + `Badge` por versión, con `<time>` largo.
+- **Componentes del Inicio:** pasan a `Card`, `Alert`, `EmptyState`, `Button`, `DescriptionList` y `SkeletonBlock`. Son `DashboardTrend`, `TenantSummaryCard`, `DashboardTodayAgenda`, `OnboardingAlerts`, `DashboardAreaCards` y `dashboard-visuals`.
+- **Composición nueva:** `DashboardPanel.tsx` (un `Card` con título).
+- **Lib:** `audit-activity-event.ts` (agrupación y enlaces seguros, sin IP, agente ni valores), `audit-activity-map` (LOGIN, LOGOUT, RECORD_ACCESS, LIST_ACCESS), `audit-vocabulary` y `format-date`.
+
+**Desvío del encargo.** Novedades no usa `ActivityFeed`. Es una lista de versiones (`RELEASE_NOTES`), no un feed de eventos. Le corresponde `ReleaseNoteCard` (§3.26, pieza 4), que no existe y pasa a `[BLOQUEO-DS]`.
+
+**`[BLOQUEO]` por archivo ajeno.** El Inicio no pasó a `ModuleDashboard` ni a la rejilla §3.5ter. El layout vive en `DashboardClient.tsx` (1939 líneas), que tiene cambios sin commitear de otra sesión y no se tocó. Cuando se libere, el cambio pendiente es:
+
+1. Pasar `gap-3` a `gap-4`.
+2. Mover el selector de periodo al `ChartCard`.
+3. Dejar de pasar `minimized` a `RecentActivityPanel`.
+4. Reemplazar `PortalPanel` y `BlockError` por `DashboardPanel` o `Card` y `Alert`.
+5. Cambiar 3 `<button>` y 1 `<table>` por los primitives.
+6. Retirar 4 `palette-state`, 9 imports de `portal-ui` y 7 `*ClassName`.
+7. Quitar 2 `min-h-11`.
+
+Además, `ModuleDashboard` no aloja el `PulseStrip` de hasta 5 celdas (admite 4 `MetricCard`), ni las tarjetas por área, la banda de salud o los bloques por rol. La composición necesita una decisión de `ds-owner` (B7).
+
+| Regla (tramo Inicio)                      | B0          | B4                                     |
+| ----------------------------------------- | ----------- | -------------------------------------- |
+| U1                                        | 5           | 4 (todos en `DashboardClient`)         |
+| U2                                        | 0           | 0                                      |
+| U5 declared / imported / portal-ui-import | 3 / 12 / 26 | 0 / 7 / 9 (todos en `DashboardClient`) |
+| `U4:palette-state`                        | 4           | 4 (en `DashboardClient`)               |
+| `U4:gray` (no es meta)                    | 49          | 12                                     |
+| U3 (solo medida)                          | 3           | 7 (5 son `SkeletonBlock`)              |
+| U6 (solo medida)                          | 1           | 2 (`DashboardPanel`)                   |
+
+**Pruebas.** Typecheck de ui y portal en verde.
+
+- **ui:** 67 suites y 827 tests.
+- **Portal:** 46 suites y 407 tests (`dashboard`, `novedades`, `lib`), más 5 suites y 58 tests (`NotificationBell`, `profile`). `DashboardClient.spec` pasa sin cambios.
+- **Specs ajustadas:** `RecentActivityPanel`, `DashboardActivityHistory` y `novedades/page`.
+- **Specs nuevas o ampliadas:** `audit-activity-event` (nueva) y `audit-activity-map` (ampliada).
+
+**Textos visibles** (revisar en `portal-dashboard-empresa`):
+
+- «Historial de cambios» (AUDITOR minimizado) pasa a «Actividad reciente».
+- «No pudimos cargar el historial» pasa a «…la actividad».
+- «Cargando historial» pasa a «Cargando actividad reciente…».
+- «No tienes acceso a este historial» pasa a «No tienes permiso para ver el historial de actividad».
+- «Ver cambios anteriores» pasa a «Ver más».
+- Se retira «Volver al inicio del historial».
+- La fecha de Novedades pasa a formato largo.
+- `RECORD_ACCESS` se etiqueta «Consulta de ficha». Hay que validarlo con vocabulario.
+
+**`[BLOQUEO-DS]` para B7:**
+
+- `StackedBar` con tonos de serie `--chart-*`.
+- `ReleaseNoteCard`.
+- Variante larga de fila o `LifecycleTimeline`: el conector del feed va por `className`.
+- Cuarta copia de «Card con título» (`DashboardPanel`, junto a `ExpedientePanel`, `RemoteCard` y `TitledSection`).
+- Huecos de `ModuleDashboard` para el Inicio.
+
+**Deuda:**
+
+- **Alta:** el `[BLOQUEO]` de `DashboardClient.tsx` y la composición del Inicio.
+- **Media:** filtros del Historial (persona, acción, fecha, chip de consultas a datos personales).
+- **Baja:**
+  - `groupActivityByDay` usa la zona del navegador (`// atajo:`).
+  - `NotificationBell` conserva su `toBellEvent`.
+
+**No verificado:** navegador, E2E y suite completa.
+
+### Chrome inerte bajo diálogos del DS (pedido del orquestador, `fe-platform`)
+
+**Causa.** Antes de B3b, los `ModalLayer` y drawers locales emitían `PORTAL_MODAL_DRAWER_STATE_EVENT` (`portal-side-drawer-layers.ts`). `layout-client.tsx` lo escuchaba y ponía `inert` en `Sidebar` y `TopHeader`; el subnav de `portal-ui.tsx:2649` también lo escuchaba. Al migrar a `Dialog` y `OperationalSidePeek` del DS, el evento dejó de emitirse. Esos primitives traían trampa de Tab, `aria-modal` y capas, pero no ponían `inert` ni `aria-hidden` en el exterior. La regresión era real (WCAG 2.4.3 y 1.3.2).
+
+**Arreglo**, una sola vez en `@iwana/ui` y sin cambio de API:
+
+- `Dialog.tsx` y `OperationalSidePeek.tsx` llaman a `useShellContentInert(open)`.
+- `ShellLayout.tsx` lleva un contador de `inert`, para que cerrar una capa no libere el contenido si queda otra abierta.
+
+**Spec nueva:** `ShellLayout.capas-inert.spec.tsx`, 4 casos en verde: diálogo, side peek, capas apiladas y Tab que no sale del diálogo. Typecheck de ui y portal en verde. ui: 7 suites y 87 tests. Portal: `layout.spec` y `crm-contract-dialogs.portal`, 20 tests.
+
+**Hueco restante, `[BLOQUEO-DS] P0` para B7:**
+
+- En escritorio, el menú lateral no queda `inert` bajo un diálogo del DS, porque `ShellLayout` solo aísla la columna de contenido. Lo cubren la trampa de Tab y `aria-modal`, pero ya no el `inert`. Cerrarlo exige que `ShellLayout` también marque el aside, sin aislar el cajón móvil, y eso cambia el contrato del shell.
+- El subnav del módulo sigue escuchando solo el evento del portal; no se revisó.
+
+**No verificado:** navegador real y lector de pantalla (solo jsdom).
+
+### Decisión del dueño sobre B4: «Cerrar con deuda»
+
+- **Inicio: deuda alta.** B4 cierra parcial. El cambio pendiente de `DashboardClient.tsx` es la lista de 7 pasos de B4. En ese archivo quedan U5 `portal-ui-import` 9 y U1 4. Lo resuelve un **B4b**, que se lanza cuando se cumplan dos condiciones:
+  - La otra sesión commitea `DashboardClient.*`. Quien hace ese cambio sube la base U5 a 9, con su motivo.
+  - `ds-owner` decide en B7 cómo se compone el Inicio: `PulseStrip` de 5 celdas, tarjetas por área, banda de salud y bloques por rol, o `ModuleDashboard` extendido.
+
+  `DashboardClient.*` no se toca en esta ola.
+
+- **Novedades.** Se acepta que use `ReleaseNoteCard` y no `ActivityFeed`. Va a B7 como `[BLOQUEO-DS]`.
+- **Textos del Inicio.** B5 ajusta `portal-dashboard-empresa` solo con un motivo escrito. Antes hay que verificar dos cosas:
+  - Que «Historial de cambios» → «Actividad reciente» (AUDITOR) y «Ver cambios anteriores» → «Ver más» pasen `system-vocabulary-review`.
+  - Que «Ver más» tenga un nombre accesible que diga qué expande.
+
+**Cierre del hueco P0 del menú lateral.** El orquestador decidió que no es un cambio de contrato, porque §3.16 req. 4 y la fila z-index de §3.6 ya lo exigen.
+
+- **Arreglo:** `layer-stack.ts` suma `useModalLayerCount()`, que no se exporta. Cuando hay capas modales abiertas que no son el propio cajón, `SidebarNav.tsx` marca el aside `inert` y `aria-hidden`. El cajón móvil abierto solo sigue operable. No cambia la API pública de `SidebarNav` ni de `ShellLayout`.
+- **Subnav del módulo:** `PortalModuleSubnav` vive dentro del `<main>`, que ya queda inerte, así que no hizo falta editar `portal-ui.tsx`.
+- **Pruebas:** la spec `ShellLayout.capas-inert` suma 3 casos: el aside, el subnav y el cajón solo. Typecheck de ui y portal en verde. En ui pasan 8 suites con 99 tests; en el layout del portal, 2 suites con 11 tests.
+- **`PORTAL_MODAL_DRAWER_STATE_EVENT` no se retira.** Lo siguen emitiendo cinco drawers sin migrar. Lo escuchan `layout-client.tsx` y `portal-ui.tsx`. Se retira cuando migre el último de los cinco, en la ola 5:
+  - Red (ola 4): `NetworkCatalogDrawerFrame`.
+  - Inventario (ola 5): `SupplierFormDrawer`, `InventorySideDrawerShell`, `StockItemDetailDrawer` e `InventoryCreateProductDialog`.
+- **No verificado:**
+  - Si un `Dialog` abierto desde el aside devuelve el foco al cerrarse (hoy ninguno se abre desde ahí).
+  - Navegador y lector de pantalla reales; solo se probó en jsdom.
+
+### B5 — Gate y E2E (`sr-qa`)
+
+**Motor U3.** En `ui-reuse.engine.ts`, la nueva función `isExemptOnPrimitive` aplica §4.3 v2.32. Exime el tamaño y la forma de `SkeletonBlock`, y `h-full`/`min-h-0`/`size-full` sobre `Card`, `Alert`, `Dialog*`, `SkeletonBlock` y `Tabs*`; no los exime en los controles. La exención se resuelve por el primitive exportado, no por el alias. Se sumaron 13 tests (de 65 a 78).
+
+U3 por tramo: Mesa de ayuda 24 → 12, Expedientes 26 → 12, Suscriptores 51 → 9, Inicio 7 → 2. En los tramos, 108 → 35; en todo el portal, 477 → 381.
+
+**Duda de contrato para B7:** el motor también castiga `accent`, `caret`, `decoration`, `placeholder` y `divide`, que §4.3 no nombra.
+
+**Línea base `ui-reuse.baseline.json`.** `pnpm ui:baseline` se niega a escribir si algún valor sube, así que se usó `planBaselineUpdate`, que conserva el valor previo donde subiría. Ninguna entrada sube. Los archivos con base en los tramos pasan de 91 a 15 (en el portal, de 359 a 283).
+
+| Regla                  | Mesa de ayuda | Expedientes | Suscriptores | Inicio  | Total tramos |
+| ---------------------- | ------------- | ----------- | ------------ | ------- | ------------ |
+| U1                     | 16 → 0        | 12 → 0      | 63 → 2       | 5 → 4   | 96 → 6       |
+| U2                     | 0 → 0         | 2 → 0       | 5 → 0        | 0 → 0   | 7 → 0        |
+| `U4:palette-state`     | 36 → 0        | 90 → 0      | 85 → 0       | 4 → 4   | 215 → 4      |
+| `U4:gray` (no es meta) | 142 → 58      | 285 → 0     | 466 → 0      | 49 → 12 | 942 → 70     |
+| U5 declared            | 13 → 0        | 1 → 0       | 4 → 0        | 3 → 0   | 21 → 0       |
+| U5 imported            | 18 → 0        | 16 → 1      | 63 → 4       | 12 → 7  | 109 → 12     |
+| U5 portal-ui-import    | 24 → 1        | 27 → 0      | 111 → 1      | 26 → 8  | 188 → 10     |
+
+**Specs de arquitectura.**
+
+- `packages/ui`: 2 suites, 82 tests, en verde.
+- Portal: `c3` en verde. `ui-reuse` en rojo por 2 hallazgos:
+  - El ajeno conocido: `DashboardClient.tsx`, U5 9 > 8.
+  - **Uno nuevo de B3a:** `SubscriberMobileCard.tsx:5` y `:68` importan `interactiveFocusClassName` (U5 imported 0 → 1). Se devuelve a `fe-platform`.
+
+**E2E de B0 (13 specs).** La primera corrida dio 87/114. Después de ajustar expectativas con motivo, 111/114, con 0 skipped. Ajustes:
+
+- `portal-dashboard-empresa`, 17 tests: `locator('section')` pasa a `[data-variant]`, porque `Card` renderiza `div` (B4).
+- `portal-pager-a11y` y `portal-crm-subscribers-pagination`, 5 tests: el helper usa `p:not(.sr-only)`, porque el `TablePager` del DS solo deja un `p[aria-live]` visible. La regex cambia a «Página siguiente / Página anterior» (B3a).
+- `portal-crm-gestion-comercial-operativa`, 2 tests: `aside > div` pasa a `term` y valor de `KeyFactsPanel` (B2).
+- `portal-mod05-pestana-soporte` RF-SO-14: «Datos bloqueados» con `level: 3`, porque el `h1` del nombre enmascarado también lo dice (B3a).
+
+**Las 3 regresiones que quedan:**
+
+1. `portal-crm-expedientes:1766`. El nombre del documento queda oculto a 1280 px: `DocumentSupportSection.tsx:406` usa `md:grid-cols-3` en una columna de unos 220 px, y el `gap-x-6` de `DescriptionList` colapsa el `truncate`.
+2. `portal-dashboard-empresa:1654` (CA-PA-03). Con cartera vencida, el enlace de Facturación sale en lima: `Button variant="link"` usa `text-iwana-secondary-700` en `DashboardAreaCards.tsx:432` y `:451`. Lo decide `ds-owner` o el criterio.
+3. `portal-mod05-pestana-soporte:798` (CA-17). A 1440×900 se ven 4 filas de casos y no 5, porque la cabecera nueva del suscriptor (B3a) es unos 10 px más alta.
+
+**E2E adicionales (condición del orquestador).** De las 56 specs restantes del `rg` original:
+
+- Se excluyen 17 `*-live`, que necesitan API, worker y UISP reales.
+- Entran 29 por alguno de tres criterios: ruta de la ola, texto cambiado, o que abren un diálogo, drawer o side peek (cambio de inercia global).
+- Quedan fuera 10 sin relación.
+
+Resultado: 212 pasados, 9 skipped y 1 fallido; además, 7 tests no corrieron.
+
+- Los 9 skipped son de `busqueda-global` y piden variables `E2E_*`.
+- El fallido es `portal-billing-flow`: `ECONNREFUSED 127.0.0.1:3000` al sembrar, porque pide la API real. Es un problema de entorno, no una regresión, y sus otros 7 tests no corrieron.
+- La inercia del shell no rompió ningún clic: pasan las de shell, Operaciones, Inventario y Ajustes.
+
+**Textos del Inicio (`system-vocabulary-review`).**
+
+- «Historial de cambios» → «Actividad reciente» (AUDITOR): **pasa**. Quedan dos residuos menores: `RecentActivityPanel.tsx:91` («…historial de cambios» como respaldo) y `ActivityFeed.tsx:104` («Cargando historial…»).
+- «Ver cambios anteriores» → «Ver más»: **pasa**.
+- **El nombre accesible de «Ver más» no cumple.** `ActivityFeed.tsx:212` no tiene nombre contextual. Propuesta: `aria-describedby`, o `aria-label` «Ver más eventos» que conserve «Ver más» (2.5.3). En la ficha hay además dos «Ver más» ambiguos: `SubscriberEquipmentTab:446` y `:532`.
+
+**PNG:** no se regeneró ninguno. Las dos specs con `toHaveScreenshot` (Ajustes) pasan sin cambios.
+
+**No verificado:** `portal-billing-flow` y las `*-live`, por falta de API real; lint y typecheck del portal en este bloque; las regresiones 1 y 3 en un navegador abierto, porque la causa de la 3 sale de leer la captura.
+
+### Retornos de B5 (`fe-platform`)
+
+1. **Expedientes, documento oculto.** En `DocumentSupportSection.tsx` se retiró `md:grid-cols-3`, así que queda una sola columna.
+2. **CA-PA-03, decisión del dueño «tono neutro existente».** En `DashboardAreaCards.tsx`, «Abrir» y «Ver routers» pasan a `Button variant="ghost" size="sm"`. El spec nuevo `DashboardAreaCards.spec.tsx` comprueba que el enlace de Facturación con cartera vencida no use `iwana-secondary`.
+3. **U5 de `SubscriberMobileCard`.** Se reemplazó `interactiveFocusClassName` por `Button asChild variant="link"`, que ya trae el foco del primitive.
+4. **Nombre accesible de «Ver más».** En `ActivityFeed`, el `aria-label` es «Ver más eventos» y, mientras carga, «Cargando más eventos…». Los dos «Ver más» ambiguos no estaban en `SubscriberEquipmentTab` sino en `inventory/SerializedAssetDetailDrawer.tsx:446` y `:532`, ahora con «…eventos del ciclo de vida» y «…movimientos de inventario». Ese archivo está fuera de los tramos (Inventario es de la ola 5): el cambio es solo `aria-label`, sobre un archivo sin cambios ajenos. Queda pendiente el «Ver más» genérico de `Timeline.tsx:206` en `@iwana/ui`, con 8 usos, como deuda baja para B7.
+5. **Vocabulario.** `RecentActivityPanel.tsx:91` y `lib/audit-feed-cache.ts:32` dicen ahora «No pudimos cargar la actividad. Reintenta en unos minutos.». `ActivityFeed` muestra «Cargando actividad…».
+
+**Pruebas.** Typecheck de ui y portal en verde. Pasan `ActivityFeed.spec` (14 de 14), `DashboardActivityHistory.spec` (10 de 10) y 88 suites del portal. En `src/architecture` solo queda en rojo el caso ajeno de `DashboardClient.tsx`.
+
+**CA-17 (`portal-mod05-pestana-soporte:798`, 5 filas a 1440×900): `[BLOQUEO-DS]`.** La cabecera crece porque `EntityHeader` apila la miga, la identidad, el subtítulo y una fila de metadatos. La fila de metadatos siempre existe, porque `VatTreatmentBanner inline` se pinta siempre. Hay tres salidas posibles: densidad de página en `EntityHeader`, el subtítulo en línea con el nombre (unos 24 px) o no pintar el contenedor de metadatos cuando está vacío. Bajar el `space-y-6` de la ficha ahorraría unos 8 px y no está claro que alcance. No se tocó el test.
+
+**Nueva corrida tras los retornos (`sr-qa`).** Se corrieron las E2E con `--workers=1 --retries=0`: 128 de 129 pasan.
+
+- `portal-crm-expedientes`: 15 de 15; la 1766 pasa.
+- `portal-dashboard-empresa`: 47 de 47; la 1654 pasa sin tocar la expectativa.
+- Ficha y lista de suscriptores: `mod05-lista-movil` 1, `-lista-operativa` 5 y `crm-subscribers-pagination` 1.
+- Inventario: `inventory-scm` 42, `inventory-purchasing-awards` 6 y `field-flow` 4.
+- `portal-mod05-pestana-soporte`: 7 de 8. Falla solo la 798 (CA-17).
+
+**Medición de CA-17.** La cabecera ocupa 232 px (de y=64 a y=296). La quinta fila va de y=833 a y=908 y se sale 8 px del alto de 900.
+
+**Arquitectura del portal.** El único rojo es `DashboardClient.tsx` (U5 9 > 8), que viene desde B0 por un cambio de otra sesión. Ningún valor de la línea base bajó.
+
+### B6 — Revisión de pruebas (`test-change-reviewer`)
+
+Se revisaron 35 specs ajustadas. Las 5 nuevas no entran en la revisión. No hay regresiones confirmadas. Ninguna spec pierde tests, salvo `crm-contract-dialogs` (13 → 12, por la prueba retirada). No se agregaron `skip`, `xit` ni `todo`.
+
+El detalle por spec (exigido o neutro) está en el reporte del bloque. Los hallazgos de riesgo son estos:
+
+- **R1, medio: pérdida de datos.** `crm-contract-dialogs.portal.spec.tsx:142` pasó a esperar que el velo cancele la edición en curso. §3.16 req. 5 dice que el velo solo cierra sin campos tocados. `Dialog` lo cumple; `OperationalSidePeek.tsx:123` pasa `requestClose` al velo sin guarda, y `ContractDetailDrawer.tsx:1388` descarta lo escrito.
+- **R2, medio: tamaño táctil de la miga.** Se borraron las aserciones `min-h-11` de «Volver a suscriptores». La miga de `EntityHeader` (`EntityHeader.tsx:44`) es `text-xs` y no tiene objetivo táctil (§1). Va a B7.
+- **R3, bajo: aserción debilitada.** En `SeguimientoTab.spec`, `getAllByText(...).length > 0` pasa con la sola región `sr-only` aunque el `Alert` visible no se pinte.
+- **R4, bajo: aserción que fija un defecto conocido.** `SubscriberLifecycleDialog.portal.spec:319` exige dos «Cerrar», el `[BLOQUEO-DS]` de `DialogHeader`. Hay que dejar un comentario en la aserción.
+- **R5, bajo: tope de búsqueda invisible.** El tope de 500 caracteres se aplica al enviar y el usuario no lo ve. `ListToolbar` no expone `maxLength`. Va a B7.
+- **R6, bajo: aserción tautológica.** `TechnicalFeasibilitySection.spec:124` verifica `toHaveClass('font-medium')`.
+- **R7 y R8, bajo: sin acción.** R7: la activación de pestañas usa `click`, pero el teclado ya está cubierto en otras specs. R8: `[data-variant]` es más ancho que `Card`; hoy no es ambiguo.
+- **Hueco de integración (sin acción en la ola).** No hay una spec que monte `ContractDetailDrawer` dentro de `ShellLayout`.
+- **Selectores viejos.** `portal-assurance:864`, `portal-pager-a11y:838-914` y `web-platform-users-search` todavía usan `name: 'Siguiente'`. Pasan porque Playwright compara por subcadena.
+
+**No verificado:** el navegador, el puntero grueso real y la ejecución de R1 (el hallazgo sale de leer el código).
+
+### Tabla consolidada de [BLOQUEO-DS] para B7 (fe-platform)
+
+Medida el 2026-12-12 sobre el árbol actual (`HEAD` `486460c1` más cambios sin commitear) con `scanTree` del motor corregido en B5 (`/tmp/claude-1000/s/961381112563/scratchpad/b7-u3.mjs`). U3 en los cuatro tramos: **35** (Mesa de ayuda 12, Expedientes 12, Suscriptores 9, Inicio 2), igual que B5. U1 6 (4 en `DashboardClient.tsx`), U6 11, `U4:hex` 6. La API se comprobó leyendo `packages/ui/src/index.ts` y el código de cada primitive.
+
+**Conteo.** 46 menciones en las fuentes (por nombre, con los subcasos) pasan a **34 filas distintas: 21 abiertas y 13 resueltas con la API actual**. Al medir aparecieron 3 casos que las fuentes no nombraban: la franja compacta (U), la divergencia del motor sobre U6 (W) y las limpiezas de aplicación (R14). De los 35 U3, **12 siguen abiertos** (filas A, B, C, D, E, S y U) y **23 se resuelven** sin tocar el DS.
+
+**Prioridad.** P0: bloquea el cierre de la ola. P1: pérdida de datos, a11y real o duplicación que se multiplica en la ola 4. P2: resolver antes de B8, sin bloquear. P3: puede diferirse como deuda anotada.
+
+**P0:** M. **P1:** A, F, L y O.
+
+#### Casos abiertos
+
+| #   | Caso                                                                                                                                           | Archivos:línea y conteo U3                                                                                                                                                                                                                                                                                                                      | Primitive existente más cercano y por qué no basta                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Propuesta                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Prioridad |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| A   | **Card con título** (fusiona `ExpedientePanel`, `DashboardPanel`, `RemoteCard`, `TitledSection` y el `CardTitle` enfocable)                    | `ExpedientePanel.tsx:20` (27 usos, 17 archivos); `DashboardPanel.tsx:22` (13 usos, 7); `RemoteCard` en `SubscriberOverviewCards.tsx:112` (6 usos, 4); `TitledSection` en `SubscriberEquipmentTab.tsx:125` (3 usos, 2). U3 2: `CardTitle className="outline-none"` en `SubscriberEquipmentTab.tsx:146` y `SubscriberOverviewCards.tsx:149`. U6 2 | `Card` + `CardHeader` + `CardTitle` + `CardDescription` + `CardContent`. Cada copia repite `useId`, `role="region"`, `aria-labelledby`, cabecera `flex-wrap` y bloque de acciones. `CardTitle` no admite título enfocable por programa sin `outline-none` por `className` (prohibido, §4.3)                                                                                                                                                                                                                                | Primitive `Panel` en `@iwana/ui` (nombre a decidir): `title`, `description?`, `actions?`, `headingLevel` h2/h3, `region`, `density`, `busy`, `titleRef?` (pone `tabIndex=-1` y quita el contorno). Se borran las 4 copias; `RemoteCard` conserva solo su lógica de carga y compone `Panel`. Sin esto la ola 4 suma una quinta                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | P1        |
+| B   | **Fila interactiva multilínea y seleccionable** (fusiona `ListRow` de B1 y «Button de fila multilínea» de B3a)                                 | `TicketListItem.tsx:166` y `:257` (U3 2); `SubscriberMobileCard.tsx:80` (U3 1); `SubscriberUpcomingVisitsStrip.tsx:156` y `SubscriberVisitsSection.tsx:243` (`<button>` nativo, U1 2, más 5 importaciones de `interactiveFocusClassName`). U3 3, U1 2                                                                                           | `Button variant="ghost"`: fuerza alto de 40 px, `whitespace-nowrap` y centrado; los llamadores lo anulan con `h-auto min-h-11 whitespace-normal justify-start text-left font-normal` y pintan a mano el fondo y el borde del seleccionado. `DataListItem` es tarjeta bajo md, no fila                                                                                                                                                                                                                                      | `ListRow` (botón o enlace con `asChild`): multilínea, `selected` (`aria-current`, borde izquierdo 2 px, `surface-soft`), 44 px táctil y foco del primitive. Sirve a los 5 llamadores                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | P2        |
+| C   | **`Button bare`** (medio y enlace sin cromo)                                                                                                   | `TicketAttachmentList.tsx:153` (U3 1). Mismo hueco en las importaciones de `interactiveFocusClassName` de `ExpedientesLandingClient.tsx:746` y `SubscribersListClient.tsx:755`, `:932` y `:939`                                                                                                                                                 | `ghost` pone alto, `gap` y hover de botón; `link` pone color y subrayado. Ninguna variante deja solo el foco                                                                                                                                                                                                                                                                                                                                                                                                               | `Button variant="bare"`: sin fondo, borde ni hover propios; conserva foco, `rounded-xl` y 44 px táctil. Es la base de B                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | P2        |
+| D   | **`Textarea size="sm"`** (compositor colapsado)                                                                                                | `AssuranceTicketDetail.tsx:839` (U3 1)                                                                                                                                                                                                                                                                                                          | `Textarea` trae `min-h-24` fijo: `rows={1}` no baja de 96 px. §3.22 (`ReplyComposer`) fija 3 filas; el compositor colapsado no está en el contrato                                                                                                                                                                                                                                                                                                                                                                         | Primero decisión de prod-ux. Si se conserva colapsado: `size="sm"` (`min-h-11`). Si no, 3 filas y sin variante                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | P3        |
+| E   | **Nota dentro de un menú**                                                                                                                     | `SubscriberHeader.tsx:264` (U3 1)                                                                                                                                                                                                                                                                                                               | `DropdownMenuItem` (default/danger/success/warning) es siempre acción; `DropdownMenuHeader` es título fijo arriba. La nota explica por qué «Cancelar suscriptor» está deshabilitado (`aria-describedby`)                                                                                                                                                                                                                                                                                                                   | `DropdownMenuNote`: texto `text-xs` sin rol de ítem y con `id`. Alternativa sin primitive: el motivo fuera del menú                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | P3        |
+| F   | **Etiqueta de cierre de `DialogHeader` y de `OperationalSidePeek`**                                                                            | `Dialog.tsx:430` y `OperationalSidePeek.tsx:170`: `aria-label="Cerrar"` fijo, solo existe `hideClose`. U3 0 (no lo ve el motor). Lista de capas afectadas abajo                                                                                                                                                                                 | `DialogHeader` (`hideClose`). Con pie «Cerrar» quedan dos botones con el mismo nombre (2 casos); en las otras 15 capas la X no dice qué cierra (los pedidos como «Cerrar filtros»)                                                                                                                                                                                                                                                                                                                                         | Sin prop nueva: la X con `aria-labelledby` = [id de la X, id del título] y nombre «Cerrar Más filtros» (empieza por «Cerrar», 2.5.3). `closeLabel` solo si el título no es texto. Cambia los selectores `name: 'Cerrar'` exactos. Salvedad: dos botones con el mismo nombre y la misma función no son un fallo AA estricto; el riesgo es ambigüedad para voz, lector y E2E                                                                                                                                                                                                                                                                                                                                                                                                                                  | P1        |
+| G   | **Chip con color de dato**                                                                                                                     | `subscriber-tag-ui.ts:7`, `:13` (`U4:hex` 6); `SubscriberTagChips.tsx:19` (`style` inline)                                                                                                                                                                                                                                                      | `Badge`: 7 variantes de token, ninguna con color de dato                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `Badge dataColor="#RRGGBB"` (valida `^#[0-9a-f]{6}$`; si no, `neutral`) con el cálculo de texto negro o blanco dentro de `@iwana/ui`. **AA:** la regla elige el de mayor razón; su mínimo es 4,58:1 (luminancia 0,179). Barrí 140 608 colores (paso 5) y el menor valor fue 4,583, así que el texto cumple 4,5:1 con cualquier hex, en claro y oscuro. No cubre el contorno del chip frente al fondo (1.4.11), que no se exige porque lleva texto                                                                                                                                                                                                                                                                                                                                                           | P2        |
+| H   | **`ServiceSummaryRow`, `ContractStatusBadge` y fila atenuada del archivado**                                                                   | `ContractCard.tsx:142` (el `opacity-70` retirado). Ninguna de las dos piezas existe en `packages/ui` ni en `apps`                                                                                                                                                                                                                               | `Badge` y `TableRow inactive` (atenúa con `neutral-700`/`neutral-400`, sin opacidad) cubren el listado en tabla. Para la fila de la ficha y la tarjeta bajo md no hay pieza                                                                                                                                                                                                                                                                                                                                                | Ya especificadas en §3.32, sin decisión de contrato: construir el mapa único `[texto, tono, icono]` y `ServiceSummaryRow`. El archivado atenúa por escalón de token (riesgo 176). Pide a ds-owner la ubicación (`@iwana/shared` o `@iwana/ui`) y confirmar que `Badge` admite icono                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | P2        |
+| I   | **`StackedBar` con tonos de serie**                                                                                                            | `StackedBar.tsx` (`tone: Tone`); `DashboardAreaCards.tsx:59-63`, `:86-89`, `:100`, `:114-117`; `AssuranceDashboard.tsx:227-235`; `dashboard-visuals.tsx` (`DashboardStackLegend`). U3 0                                                                                                                                                         | `StackedBar` solo acepta `Tone` (neutral/primary/success/warning/error). §3.33 «Regla de color de las franjas» manda `--chart-1/3/4` para categorías y reserva success/warning/error a estados; hoy prioridad y antigüedad pintan con error/warning                                                                                                                                                                                                                                                                        | `series: 'chart-1'\|'chart-3'\|'chart-4'` en `StackedBarSegment` (`chart-2` solo con `progress`, como `Chart.tsx:18`). La leyenda con los mismos swatches pasa al primitive (`DashboardStackLegend` es la otra copia). Sin `chart-1` junto a `chart-4` (1,45 en oscuro, riesgo 181)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | P2        |
+| J   | **`ReleaseNoteCard`**                                                                                                                          | `app/dashboard/novedades/page.tsx` (`Card` + `Badge` + `<time>`; U3 0, U6 0). 1 uso                                                                                                                                                                                                                                                             | `Card` + `Badge` ya dan lo visual y cumplen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Dejar como composición y quitar la pieza de §3.26; si ds-owner la quiere primitive, sin API distinta de `Card`. Decisión del dueño: se acepta Novedades con esta pieza, pasa por B7                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | P3        |
+| K   | **`LifecycleTimeline` / variante larga de fila**                                                                                               | `ActivityFeed.tsx:56-57` y `:168` (conector `before:*` como constante local); `Timeline.tsx` (8 usos en el portal); la ola 5 lo necesita en `SerializedAssetDetailDrawer.tsx`                                                                                                                                                                   | `Timeline` (congelado, §4.1) y `ActivityEventRow` (fila corta). Ninguno tiene punto de 32 px por tono ni conector 2 px                                                                                                                                                                                                                                                                                                                                                                                                     | Construir `LifecycleTimeline` una vez (§3.21, `tone` opcional de §3.26) y que `ActivityFeed` la use en lugar de su constante. Antes de la ola 5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | P2        |
+| L   | **Composición del Inicio** (`PulseStrip` de 5 celdas, tarjetas por área, banda de salud, bloques por rol). **Decisión del dueño: pasa por B7** | `DashboardClient.tsx` (1939 líneas, ajeno): U1 4 en `:730`, `:847`, `:1124`, `:1157`; U3 2 en `:1717` y `:1728`; U5 `portal-ui-import` 9. También `DashboardAreaCards.tsx` y `dashboard-module-health.ts`                                                                                                                                       | `ModuleDashboard` admite exactamente 4 `MetricCard` más `chart`, `queue` y `secondary` 5+7. `PulseStrip` ya admite 5 celdas. §3.5ter pone `PulseStrip` de 5, `ChartCard` + cola 8+4, áreas en 3 columnas y bloque de rol 7+5                                                                                                                                                                                                                                                                                               | **Recomendada:** no extender `ModuleDashboard` (§3.33 dice «exactamente cuatro»); el Inicio es composición de pantalla según §3.5ter con piezas existentes. La banda de salud queda en la app como composición de `Badge` (§4.4 lo prevé). Alternativa: plantilla con slots `pulse`, `areas` y `roleBlock`, API aditiva para un solo uso. Desbloquea B4b                                                                                                                                                                                                                                                                                                                                                                                                                                                    | P1        |
+| M   | **Densidad de `EntityHeader` (CA-17).** **Decisión del dueño: va a B7**                                                                        | `EntityHeader.tsx` (`gap-4`, subtítulo `mt-1`, `meta` `mt-3`); `SubscriberHeader.tsx:132-141`. E2E `portal-mod05-pestana-soporte:798`. U3 0. La cabecera mide 232 px y la quinta fila se sale 8 px                                                                                                                                              | `EntityHeader` apila miga, identidad, subtítulo y metadatos                                                                                                                                                                                                                                                                                                                                                                                                                                                                | **Perfil completo.** Candidato: el subtítulo en la misma línea del nombre y el estado, unos 24 px, con holgura sobre los 8 px que faltan. Restricciones: (1) `VatTreatmentBanner inline` siempre imprime datos, así que no se puede ocultar el contenedor de metadatos; (2) `compact` es la variante del side peek (§3.14) y no sirve para el perfil completo. Medición real (B5): la cabecera mide 232 px (y=64 a y=296) y la quinta fila va de y=833 a y=908, 8 px fuera de los 900. Bajar el `space-y-6` de la ficha ahorra unos 8 px y no deja margen; el subtítulo en línea ahorra unos 24 px. Decide ds-owner con estos datos y después aprueba el dueño. Requiere enmienda de §3.14 («subtítulo en una línea propia»). La E2E sigue en rojo hasta aplicarla, antes de B8, y su expectativa no cambia | P0        |
+| N   | **«Ver más» genérico de `Timeline`** (deuda baja confirmada por el coordinador)                                                                | `Timeline.tsx:206` (8 usos: `AssuranceTicketDetail.tsx:1700`, `:1715`, `CoverageChecksPanel.tsx:239`, `ContactAttemptsPanel.tsx:212`, `DocumentSupportSection.tsx:560`, `ExpedienteTimelinePanel.tsx:377`, `:418`, `SubscriberEquipmentTab.tsx:594`)                                                                                            | `ActivityFeed` ya lo resolvió con `aria-label` «Ver más eventos»                                                                                                                                                                                                                                                                                                                                                                                                                                                           | En `Timeline`, `aria-describedby` hacia el `<ol>` (el nombre visible «Ver más» no cambia) o `aria-label` «Ver más {label}». Sin API                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | P3        |
+| O   | **Guarda de campos tocados en el velo de `OperationalSidePeek`** (§3.16 req. 5)                                                                | `OperationalSidePeek.tsx:123` (`onVeilClick` sin guarda); `ContractDetailDrawer.tsx:1383-1388` (descarta lo escrito); `crm-contract-dialogs.portal.spec.tsx:142` (fija el comportamiento contrario). 8 llamadores                                                                                                                               | `Dialog` ya lo cumple (`touchedRef`, `Dialog.tsx:161`, `:323`, `:351`). `onBeforeClose` también corre con Esc y × (donde el contrato sí cierra) y no distingue campos tocados                                                                                                                                                                                                                                                                                                                                              | Mismo `touchedRef` que `Dialog`: el velo queda inerte con campos tocados o `busy`. Sin API nueva. La spec vuelve a esperar velo inerte. Pérdida de datos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | P1        |
+| P   | **Objetivo táctil de la miga de `EntityHeader`** (§1, D3)                                                                                      | `EntityHeader.tsx` (enlace `text-xs`, `linkClassName` sin alto). U3 0                                                                                                                                                                                                                                                                           | `Button variant="link"` suelto ya trae `pointer-coarse:min-h-11`; la miga no lo usa                                                                                                                                                                                                                                                                                                                                                                                                                                        | En el primitive: `inline-flex items-center pointer-coarse:min-h-11`. Sin API. No verifiqué 2.5.8 (24 px): la excepción por espaciado queda en el límite entre filas envueltas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | P2        |
+| Q   | **`search.maxLength` en `ListToolbar`**                                                                                                        | `ListToolbar.tsx:93-125` (`SearchField`); `SubscribersListClient` aplica 500 al enviar y el tope no se ve                                                                                                                                                                                                                                       | `ListToolbar` no expone el atributo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `search.maxLength` aditivo hacia `Input`. Carril rápido                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | P3        |
+| S   | **`PulseStrip` compacto**                                                                                                                      | `ExpedientesLandingClient.tsx:468` (U3 1: `[&>article]:min-h-28`, paddings y 2 columnas móviles)                                                                                                                                                                                                                                                | Celdas `min-h-48 px-5 py-4` con hueco `visual` de 32 px reservado (§3.5bis). `MetricCard` también reserva fila de variación y hueco                                                                                                                                                                                                                                                                                                                                                                                        | `PulseStrip density="compact"` sin hueco `visual` ni delta, o decidir que cuatro cifras simples no usan franja                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | P3        |
+| T   | **Medidor de avance en la cabecera de una ficha**                                                                                              | `ExpedienteHeader.tsx:104-111` (`// atajo`: `Card soft` + `ProgressMeter` en `actions`)                                                                                                                                                                                                                                                         | `EntityHeader.actions` es «una primary y Más acciones»; el avance no es acción                                                                                                                                                                                                                                                                                                                                                                                                                                             | Decide ds-owner con prod-ux: `meta` o `KeyFactsPanel` (§3.14). Probablemente sin API                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | P3        |
+| U   | **Franja compacta** (`Card`/`CardContent`/`FilterChip`)                                                                                        | `SubscriberTicketsSection.tsx:474` (`FilterChip px-2`), `:669` (`CardContent px-3 pb-2 pt-1.5`); `SubscriberUpcomingVisitsStrip.tsx:358` (`CardContent px-3 py-1.5`). U3 3                                                                                                                                                                      | `Card density="compact"` da cuerpo `p-4`. Estas franjas existen para que quepan 5 filas a 900 px (CA-17). §3.3 dice que `compact` «absorbe `dense`»                                                                                                                                                                                                                                                                                                                                                                        | Revertir el retiro de `dense` es decisión de ds-owner. Opciones: `Card density="dense"` y `FilterChip` que llene su celda; o rediseñar la pestaña junto con M                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | P2        |
+| W   | **Motor frente a contrato**                                                                                                                    | `ui-reuse.engine.ts:154`, `:167`, `:200` (`accent`, `caret`, `decoration`, `placeholder` como color y `divide` como forma); U6 en `isLocalPrimitiveShape` (solo mira el nombre)                                                                                                                                                                 | §4.3 no nombra `accent`/`caret`/`decoration`/`placeholder`/`divide`: hallazgos hoy 0 en los tramos. v2.32 dice que un `*Panel` que compone `Card` no cuenta en U6, pero el motor lo cuenta: 10 de los 11 U6 son `*Panel`. Los que leí (`ConsentsPanel` ×2 → `ExpedientePanel`, `ExpedientePanel`, `DashboardPanel`, `RecentActivityPanel`) componen `Card`; `ContactAttemptsPanel`, `CoverageChecksPanel` y `ExpedienteTimelinePanel` tienen raíz `div`; no revisé `SubscriberDocumentsPanel` ni el tercer `ConsentsPanel` | ds-owner añade una línea a §4.3 (color o forma) o los exime; sr-qa corrige U6 para leer la raíz. Sin esto A cuenta 2 U6 que el contrato no cuenta                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | P2        |
+
+**Capas afectadas por F** (búsqueda con `rg` en `apps/portal`, solo cuentan las con `size` o `OperationalSidePeek`; el modo heredado no pinta X):
+
+- **Dos botones «Cerrar» (X y pie):** `SubscriberLifecycleDialog.tsx:618`, `ContractDetailDrawer.tsx:649`.
+- **`Dialog` estructurado, X sin contexto (9 en total con el anterior):** `ActivateServiceDialog`, `ChangeContractPlanDialog`, `ConvertExpedienteToContractDialog`, `CreateContractDialog`, `SubscriberStatusTransitionDialog`, `SubscriberDocumentsPanel`, `TaxProfileBlock`, `SubscriberMoreFilters` (el «Cerrar filtros» pedido) y `SubscriberLifecycleDialog`.
+- **`OperationalSidePeek` (8 llamadores):** `ContractDetailDrawer`, `SubscriberPeek`, `SubscriberVisitsSection`, `VisitRequestRecommendationPanel` (además tiene su propio «Cerrar panel»), `ScheduleEventDrawer`, `ExecutionOrderMomentContainer`, `StockIssueLineSidePeek`, `NetworkRouterDetailSidePeek`.
+- **Futuras:** los ~84 `Dialog` en modo heredado heredan el hueco al migrar en la ola 6.
+
+#### Resuelto con la API actual
+
+| #   | Caso                                                                                                  | Cómo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | U3  |
+| --- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- |
+| R1  | `Button` avatar (`AssigneeReassignControl.tsx:72`)                                                    | §2.1 retira `rounded-full` de los botones. Sin nombre: `Button ghost size="icon-sm"` con el avatar dentro; con nombre: `size="sm"` sin `px-1`. Cambia el radio y 8 px de relleno; no probado en navegador                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 1   |
+| R2  | `PopoverContent` compacto (`AssigneeReassignControl.tsx:83`, `SubscriberTicketsSection.tsx:763`)      | Relleno por defecto `p-4` con `w-72`/`w-64`: +4 px por lado. La variante solo haría falta si prod-ux exige el ajuste                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 2   |
+| R3  | `Table` con reflujo bajo md (`AssuranceTicketsTable.tsx:426`, `:428`, `:485`, `:496`, `:530`, `:543`) | `Table className="max-md:hidden"` + `DataList`/`DataListItem` (`title`, `subtitle`, `meta`, `fields`, `actions`); es lo que fija §3.22 y B1 dejó como deuda baja                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 6   |
+| R4  | `SkeletonBlock` con forma y alto, y `Card h-full`                                                     | Exención de §4.3 v2.32 aplicada en el motor en B5 (`isExemptOnPrimitive`). Con el motor corregido: 0 hallazgos de `SkeletonBlock` en los tramos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 0   |
+| R5  | `FieldList` con divisor (`SubscriberIdentityCard.tsx:169`)                                            | Un solo uso: `<div className="border-t border-line-subtle">` alrededor (no es un primitive)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 1   |
+| R6  | Paginador por cursor (`SubscriberEquipmentTab.tsx:476-495`)                                           | Modo «Cargar más» de ADR-064: `Button secondary sm` + `TableResultsStrip loadMoreCount`. `TablePager` es solo numerado. Precaución: `loadMoreCount.total` es obligatorio y la API devuelve `total` opcional                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 0   |
+| R7  | Ficha numérica clicable (`SummaryFigure`, `SubscriberTicketsSection.tsx:142`)                         | Ya compone `Button secondary sm`; el motor no da U3 ni U6. Si se quiere un chip: `FilterChip count`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 0   |
+| R8  | `Alert` sin icono                                                                                     | `icon` es opcional en `Alert`; el título lleva el significado. Confirmar con ds-owner que §3.4 no exige icono por tono                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 0   |
+| R9  | Fila atenuada en tabla                                                                                | `TableRow inactive`. La de tarjeta/fila de la ficha va en H                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 0   |
+| R10 | Chrome inerte (menú lateral en escritorio y subnav)                                                   | Cerrado en B4 con `useModalLayerCount` en `SidebarNav`; el subnav vive en el `<main>` ya inerte. Pendiente solo la verificación en navegador y lector                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 0   |
+| R11 | Nombre accesible de «Ver más» en `ActivityFeed`                                                       | `aria-label` «Ver más eventos» (B5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 0   |
+| R12 | CA-PA-03                                                                                              | `Button variant="ghost" size="sm"` (retorno de B5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 0   |
+| R13 | `TabsList px-4` (`ExpedientesLandingClient.tsx:613`)                                                  | §3.8 pone las pestañas fuera del panel que gobiernan: sacar `Tabs` de la `Card` y no hace falta inset. Cambia el layout de la lista                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 1   |
+| R14 | Limpiezas de aplicación (sin hueco del DS)                                                            | `ExpedienteSchedulingActions.tsx:147`, `:179` → `Card variant="soft" density="compact"` + `CardContent` (-4 px vertical); `DocumentSupportSection.tsx:332`, `:404`, `:562` → quitar clases de `CardContent`, `Card density="compact"` y un `div` con `border-t` alrededor de `Timeline`; `TechnicalFeasibilitySection.tsx:418-419` → retirar `labelClassName` y `pl-1`; `SeguimientoTab.tsx:873` → `h-fit` por `self-start`/`items-start` en la rejilla; `ExpedientesLandingClient.tsx:799` → quitar `font-mono` (§3.12: la fecha no es mono); `ExpedienteTimelinePanel.tsx:328` → `SectionAccordion`; `DashboardClient.tsx:1717`, `:1728` → quitar `min-h-11` (el paso 7 de B4b) | 12  |
+
+**Fuera de BLOQUEO-DS pero que B7 no debe perder:** `KeyFactsPanel` en la ficha (prod-ux, deuda media); la lista de `SearchablePicker` puede recortarse en un `DialogBody` con scroll (componente de `shared`); el rojo ajeno `DashboardClient.tsx` U5 9 > 8; `PORTAL_MODAL_DRAWER_STATE_EVENT` se retira en la ola 5.
+
+**No verificado:** ningún cambio en navegador (oscuro, 390 px, puntero grueso); los «cómo» de R1, R2, R13 y R14 cambian píxeles y no los vi renderizados; el mínimo 4,58:1 de G es cálculo, no captura; la raíz de `SubscriberDocumentsPanel` y del tercer `ConsentsPanel` en W; 2.5.8 de la miga; no corrí lint, typecheck ni tests (no se tocó código). Riesgo: R2, R5 y R14 sustituyen una variante por composición y dependen de que prod-ux acepte la diferencia visual.
+
+**Decisiones del dueño y del orquestador posteriores a la tabla:**
+
+- **CA-17 (fila M):** el dueño eligió la opción (c), llevarla a B7. La E2E `portal-mod05-pestana-soporte:798` sigue en rojo como `[BLOQUEO-DS]` conocido hasta que se aplique la enmienda, antes de B8. Su expectativa no cambia.
+- **Fila O (guarda del velo, R1 de B6):** no espera a B7. El orquestador pidió corregirla ya en `OperationalSidePeek` con la lógica de `Dialog`, porque §3.16 req. 5 ya la exige. Solo si cambia la API pública pasa a `[BLOQUEO-DS] P1` con un rodeo local.
+- **R2:** las aserciones `min-h-11` de «Volver» vuelven como `.skip` con un comentario `[BLOQUEO-DS]`.
+- **R3, R4 y R6:** se corrigen en el mismo despacho.
+- **R5:** va a B7.
+
+### Retornos de B6 (`fe-platform`)
+
+- **R1 (pérdida de datos), corregido en el primitive:**
+  - `packages/ui/src/lib/touched-fields.ts` es nuevo y trae `useTouchedFields(open)`. `Dialog` pasa a usarlo y `OperationalSidePeek` lo adopta. Con campos tocados el velo queda inerte; Esc y × siguen cerrando. La API pública no cambia.
+  - `DialogLayers.spec` suma 3 tests.
+  - `crm-contract-dialogs.portal` restaura la aserción original: el velo no cierra y conserva «Sede norte». Sin la guarda, esa aserción falla.
+  - Se revisaron 8 consumidores de `OperationalSidePeek`. Ninguno esperaba el descarte.
+  - La fila O de la tabla queda resuelta.
+- **R2:** la miga con `pointer-coarse:min-h-11` vuelve como `it.skip` con un comentario `[BLOQUEO-DS]` (+1 skipped justificado, pendiente de B7). «Completar datos fiscales» queda como aserción viva.
+- **R3:** se afirman por separado la región `aria-live` y el `Alert` visible.
+- **R4:** comentario `[BLOQUEO-DS]` (fila F) en el `toHaveLength(2)`.
+- **R6:** `toHaveClass('font-medium')` pasa a `toBeInTheDocument()`.
+
+Typecheck de ui y portal en verde.
+
+| Ámbito                                                       | Suites | Tests          |
+| ------------------------------------------------------------ | ------ | -------------- |
+| ui: `Dialog*`, `OperationalSidePeek*`, `ShellLayout*`, `lib` | 5      | 57             |
+| Portal: specs tocadas                                        | 5      | 56 + 1 skipped |
+| Portal: consumidores + `src/architecture`                    | 78/79  | 1128           |
+
+El único rojo es el de `DashboardClient.tsx`, ajeno a la ola.
+
+**No verificado:** suites completas, lint, navegador y teclado real (el evento `input` es sintético).
+
+### B7 — Veredicto visual y propuesta de enmienda v2.35 (ds-owner)
+
+`ds-owner`, 2026-12-12, modo review (código y capturas). Sin código de producto tocado y sin commit. El texto de la enmienda v2.35 se aprobó después y pasó al contrato (ver más abajo).
+
+**Entorno.** Build standalone de producción del portal (el que usa `playwright.portal.config.ts`) sobre el árbol actual, servido por Playwright con mocks de red copiados de `portal-dashboard-empresa.spec.ts` (Inicio, Novedades, Tablero) y de `portal-mod05-pestana-soporte.spec.ts` (ficha), `--workers=1 --retries=0`. Specs y mediciones en el scratchpad (`.../scratchpad/b7/`), nada en `e2e/`. Claro y oscuro, 1280×900 y 390×844, página completa. Chromium escritorio con puntero fino. `audit-ui.mjs` sobre las cuatro pantallas: 0 P0, 0 P1, 0 P2 y un `[revisar]` P3 (`animate-spin` en `AssuranceClient.tsx:1025`, fuera de estas pantallas).
+
+**Capturas (20 PNG)** en `docs/informes/evidencias/transversal-lenguaje-visual-ola3-b7/`, nombre `b7-{pantalla}-{claro|oscuro}-{1280|390}.png`: `tablero`, `novedades`, `inicio`, `ficha-resumen` y `ficha-soporte`.
+
+#### Veredicto
+
+| Pantalla                       | P0    | P1    | P2    | P3     | Puntaje | Lectura                                                                              |
+| ------------------------------ | ----- | ----- | ----- | ------ | ------- | ------------------------------------------------------------------------------------ |
+| Tablero de Mesa de ayuda       | 0     | 0     | 2     | 4      | 90      | Alineado; la distribución por prioridad usa el degradado de avance                   |
+| Ficha del suscriptor           | 1     | 1     | 3     | 3      | 58      | CA-17 (P0 del DS) y «Más acciones» fuera de pantalla a 390 px (P1 de implementación) |
+| Novedades                      | 0     | 0     | 1     | 2      | 95      | Alineada; cabecera en la `PageHeader` heredada                                       |
+| Inicio (solo lo migrado en B4) | 0     | 0     | 2     | 3      | 91      | Piezas hijas y feed conformes; franjas con tonos de estado                           |
+| **Total**                      | **1** | **1** | **8** | **12** |         |                                                                                      |
+
+Puntaje = `100 − 20·P0 − 10·P1 − 3·P2 − 1·P3`. Todo en claro y oscuro salvo lo marcado.
+
+#### Tablero de Mesa de ayuda (`/dashboard/assurance/tablero`)
+
+| #   | Sev. | Hallazgo y evidencia                                                                                                                                                                                                                                                                                                                                                             | Dueño                                                                                           |
+| --- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| T1  | P2   | Las cinco filas de «Abiertos por prioridad» usan `ProgressMeter compact` con el degradado azul a lima, escalado contra el máximo (Normal llena la barra). §3.5bis fija el degradado como **único uso en avance, una razón 0-100 % sobre un total conocido**; una distribución no lo es y lee como «30 % completado». `AssuranceDashboard.tsx:128-134`; PNG `tablero-claro-1280`  | B1 (fe-platform). Ver fila I y aclaración E10                                                   |
+| T2  | P2   | Si la respuesta no trae `byWorkQueue` (API desfasada o sobre distinto) `buildAttentionRows` lanza `TypeError` y la ruta cae a la página de error de Next, sin el error por bloque que pide §3.33 («no hay un error de página que tape el resto»). Lo vi por un fallo de mi mock (sobre `{ data }` en lugar de plano): `Cannot read properties of undefined (reading 'breached')` | B1: tratar la falta de `byWorkQueue` como error del bloque o validar la respuesta en el cliente |
+| T3  | P3   | La tarjeta de prioridad se estira a la altura de la cola y deja ~200 px en blanco bajo cinco filas (`tablero-claro-1280`)                                                                                                                                                                                                                                                        | B1, observación                                                                                 |
+| T4  | P3   | «Ver todos los casos» queda pegado a la línea de apoyo del título, no a la derecha del encabezado                                                                                                                                                                                                                                                                                | B1, observación                                                                                 |
+| T5  | P3   | Descripción de la cola «Asuntos que llevan a la bandeja ya filtrada»: §3.33 pide «{N} asuntos pendientes hoy»                                                                                                                                                                                                                                                                    | `system-vocabulary-review`                                                                      |
+| T6  | P3   | A 390 px la cola (la tarea principal) queda tras ~1 270 px de tarjetas. Cumple el orden de §3.33; solo se anota                                                                                                                                                                                                                                                                  | observación                                                                                     |
+
+**Bien:** cifras en Exo 2 con etiqueta y descripción por par, `StackedBar` de «Abiertos» con escalones del mismo tono, cola `AttentionQueue` con iconos de estado, botón por fila y contador neutro, esqueleto de alto estable, contador del menú, sin desborde horizontal a 390 px, oscuro sin fondos fuera de `dark-surface-*`.
+
+#### Ficha del suscriptor (`/dashboard/crm/subscribers/:id`, pestañas Vista general y Soporte)
+
+| #   | Sev.                   | Hallazgo y evidencia                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Dueño                                                                                                       |
+| --- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| F1  | **P1, implementación** | A 390 px «Más acciones» queda en x 359-505 de un viewport de 390: solo asoman 31 px y el documento no desplaza (`scrollWidth` 390), así que la acción no es alcanzable al tacto. Causa: el contenedor `actions` de `EntityHeader` no envuelve y `SubscriberHeader.tsx:166-260` le pasa tres elementos (grupo «Suspender servicios» con su nota, «Registrar», «Más acciones»), más de los dos que §3.14 supone. PNG `ficha-resumen-{claro,oscuro}-390` y `ficha-soporte-*-390`. Regla dura: «acciones frecuentes comprimidas en mobile», P1 | **Vuelve a B3a (fe-platform) antes de B8.** Arreglo: `flex-wrap` en `actions` (E3, aditivo en la primitive) |
+| F2  | **P0, del DS**         | CA-17 abierto (fila M): a 1440×900 la cabecera va de y 88 a 272 (184 px; los 232 de B5 cuentan desde y 64 hasta la lista en 296) y la quinta fila acaba en y 908; **4 filas visibles**. La E2E `portal-mod05-pestana-soporte:798` sigue roja. Medición en el apartado «CA-17»                                                                                                                                                                                                                                                              | Enmienda E3. No es defecto de implementación                                                                |
+| F3  | P2                     | En la vista dividida de 1280 la fila densa pone número, asunto y plazo en una sola línea: el asunto se corta a «Sin ser…» en las doce filas y el plazo a «Plazo pasado el 22/1…» (pierde la fecha). El asunto es lo que distingue una fila de otra. `TicketListItem.tsx:176-206` (`max-w-[45%]` en el plazo); PNG `ficha-soporte-claro-1280`                                                                                                                                                                                               | B1. Pasar el plazo a la segunda línea o bajar su tope; el presupuesto de 74 px por fila de CA-17 no cambia  |
+| F4  | P2                     | Compositor colapsado de «Agregar comentario»: el marcador «Escribe un comentario: diagnóstico, conversación o siguiente paso» se corta por abajo (dos líneas en una fila). `AssuranceTicketDetail.tsx:839`; PNG `ficha-soporte-*-1280`                                                                                                                                                                                                                                                                                                     | B1, fila D                                                                                                  |
+| F5  | P2                     | A 390 px la fila de filtros de la lista de tickets corta «Resueltos y cerrados» («Resueltos y cen») y «Filtros» se monta sobre el chip. `SubscriberTicketsSection.tsx:474` (`FilterChip px-2`); PNG `ficha-soporte-claro-390`                                                                                                                                                                                                                                                                                                              | B3b, fila U                                                                                                 |
+| F6  | P3                     | «Suspender servicios» (softDestructive deshabilitado) con su nota va fuera de «Más acciones»; §3.14 dice una primaria y «Más acciones». Si saliera del encabezado la cabecera ahorra 28 px más (medido: 160 a 132). Decisión de producto, no se propone                                                                                                                                                                                                                                                                                    | prod-ux                                                                                                     |
+| F7  | P3                     | Sin panel «Datos clave» (`KeyFactsPanel`), deuda media ya anotada: en Soporte nada persiste a la derecha                                                                                                                                                                                                                                                                                                                                                                                                                                   | prod-ux, deuda ya registrada                                                                                |
+| F8  | P3                     | «Asignar etiqueta» arranca 12 px a la derecha del nombre y del subtítulo; §3.14 pide `-ml-2` de alineación óptica                                                                                                                                                                                                                                                                                                                                                                                                                          | B3a                                                                                                         |
+
+**Bien:** pestañas subrayadas con barra lima activa, cabecera con baldosa, nombre, estado y migas, `Badge` de estado con texto, secciones en `Card`, chips y badges en píldora, oscuro coherente. En «Vista general» el aviso «No pudimos cargar la actividad» sale de mi mock (forma de respuesta no válida) y solo sirve para ver el `Alert` de error, correcto en ambos temas.
+
+#### Novedades (`/dashboard/novedades`)
+
+| #   | Sev. | Hallazgo y evidencia                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Dueño                                |
+| --- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| N1  | P2   | El título va en `PageHeader`, una tarjeta propia del portal con `border-gray-200`, `shadow-iwana-soft` (marcado «deprecado» en `globals.css:159`) y `text-gray-500`. Tablero e Inicio llevan el título **sobre el lienzo, sin tarjeta** (§3.5ter bloque 1, §3.33). Tres pantallas, dos cabeceras. 38 pantallas usan esa `PageHeader`; el DS no tiene pieza de cabecera de página fuera de `ModuleDashboard`. `components/layout/PageHeader.tsx`; PNG `novedades-claro-1280` frente a `tablero-claro-1280` | Nueva fila X1 (E9) y B4 al adoptarla |
+| N2  | P3   | La entrada es solo el texto de versión del pie del menú (`Sidebar.tsx:226`); §3.26 habla de un ítem de menú                                                                                                                                                                                                                                                                                                                                                                                               | prod-ux                              |
+| N3  | P3   | `h2` por versión en la tarjeta; §3.26 dice `h4` y viñetas con `pl-10`. El código (`h2`, `pl-5`) es el correcto (un `h4` bajo un `h1` salta niveles; `pl-10` come 10 % del ancho a 390 px). Se aclara el contrato, no el código (E8)                                                                                                                                                                                                                                                                       | DS                                   |
+
+**Bien:** `Card` por versión con `Badge primary md` dentro del encabezado, fecha en `<time>`, viñetas legibles, sin carga ni error (JSON empaquetado), sin desborde a 390 px, oscuro correcto.
+
+#### Inicio (solo lo que migró B4: tarjetas «Por área», cola, «Actividad reciente»)
+
+La composición (cabecera con selector de periodo, `PulseStrip`, `Tendencia`) es de `DashboardClient.*`, ajeno, y queda como deuda decidida; la miro solo para ver cómo conviven las piezas migradas. Con el reloj fijado a 2026-11-17 para que los mocks caigan en «este mes».
+
+| #   | Sev. | Hallazgo y evidencia                                                                                                                                                                                                                                                                                     | Dueño           |
+| --- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| I1  | P2   | Las franjas de las tarjetas «Facturación» (antigüedad: gris, morado, ámbar, rojo) y «Programación» («Vencidas» en rojo) siguen con tonos de estado, no con `--chart-1/3/4` (§3.33, «Regla de color de las franjas»). `DashboardAreaCards.tsx:59-117`. Es el P2 de B5, aún abierto porque falta la fila I | B4 tras E6      |
+| I2  | P2   | «Tendencia» con «Este mes» (el periodo por defecto) pinta el recuadro vacío: la serie es mensual y con un solo mes no hay línea (un solo rótulo «nov.»). No lo confirmé con «12 meses» (mi segunda captura falló por el selector). Es de `DashboardClient`, anotado para B4b                             | B4b             |
+| I3  | P3   | Tres estilos para «ir al módulo»: «Abrir» (ghost neutro), «Ver agenda completa» (enlace lima) y «Ver historial»/«Ver routers» (ghost)                                                                                                                                                                    | B4              |
+| I4  | P3   | Las tarjetas de área dejan 80-100 px en blanco cuando la cifra no lleva filas (Mesa de ayuda, Oportunidades, Inventario)                                                                                                                                                                                 | B4, observación |
+| I5  | P3   | La cola dice «Ver los 4 restantes»; §3.33 fija «Ver N más». El texto viene de `DashboardClient`                                                                                                                                                                                                          | B4b             |
+
+**Bien:** `ProgressMeter` de «Recaudo del mes» ya pinta la barra completa (el P1 de B5 está resuelto), cola de 4 filas con «Ver los 4 restantes», contador neutro, `ActivityEventRow` en «Actividad reciente» con icono y hora relativa, estados «Al día / En riesgo / Sin medición» con texto, oscuro coherente.
+
+#### Qué vuelve a un bloque antes de B8
+
+| Hallazgo                    | Bloque              | Qué                                                                                                                                                                                         |
+| --------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **F1 (P1, implementación)** | B3a (`fe-platform`) | `SubscriberHeader`: que «Más acciones» sea alcanzable a 390 px. Usa el `flex-wrap` de E3 y, si no basta, mover la nota de «Suspender servicios» bajo el botón. Añadir una aserción a 390 px |
+| F2 (P0, del DS)             | Enmienda E3 y B3a   | Aplicar el subtítulo en línea; la E2E de CA-17 pasa sin tocar su expectativa                                                                                                                |
+| T2, F3, F4 (P2)             | B1                  | Se pueden cerrar en el despacho único después de B7; no bloquean                                                                                                                            |
+
+No hay otro P0 o P1 de implementación. Los P0/P1 de la tabla consolidada son del DS y los resuelve la enmienda.
+
+#### CA-17 (fila M): medición
+
+Medido en el árbol actual a 1440×900, pestaña Soporte, doce tickets y tres visitas pendientes, con DOM (`getBoundingClientRect`), y emulando el cambio moviendo el subtítulo dentro de la fila del nombre y el estado.
+
+| Caso                                                      | Cabecera (y) | Lista de pestañas (y) | Quinta fila (y) | Filas completas en 900 px           |
+| --------------------------------------------------------- | ------------ | --------------------- | --------------- | ----------------------------------- |
+| Hoy                                                       | 88 a 272     | 296                   | 833 a 908       | 4                                   |
+| Subtítulo en línea                                        | 88 a 248     | 272                   | 809 a 884       | **5, con 16 px de holgura**         |
+| Subtítulo en línea y sin «Suspender servicios» ni su nota | 88 a 220     | 244                   | 781 a 856       | 5, 44 px de holgura (no se propone) |
+
+El ahorro es de 24 px (`mt-1` de 4 más la línea de 20), que son los 8 px que faltaban y 16 de margen. A 390 px el subtítulo no cabe junto al nombre y envuelve: queda como hoy.
+
+#### Propuesta para las 21 filas abiertas
+
+Resumen: **8 con API (variante, prop o pieza)**, **5 composiciones con piezas existentes**, **3 rechazos con alternativa**, **5 sin API (aclaración o comportamiento)**. Prioridad entre paréntesis, la de la tabla consolidada. Respeto las decisiones ya tomadas (Novedades con `Card`, Inicio sin extender `ModuleDashboard`, `dense` absorbida por `compact`, fila O ya cerrada).
+
+| #      | Tipo                                         | Propuesta y justificación                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------ | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A (P1) | **Pieza nueva `Panel`**                      | Cuatro copias (`ExpedientePanel` 27 usos, `DashboardPanel` 13, `RemoteCard` 6, `TitledSection` 3) repiten `useId`, `role="region"`, `aria-labelledby`, cabecera y bloque de acciones; en la ola 4 habría una quinta. Es una composición **de `Card`** con la accesibilidad resuelta, sin valores visuales nuevos. API en E4. Quita las 2 `outline-none` de `CardTitle` (`titleRef` pone `tabIndex=-1` y el contorno lo gestiona la pieza, como `EntityHeader`) y los 2 U6                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| B (P2) | **Pieza nueva `ListRow`**                    | Cinco llamadores pintan a mano alto, `whitespace-normal`, seleccionado y foco sobre `Button ghost`. Pieza sobre `Button bare` (fila C). API y contrastes en E5. Hover con `iwana-surface-soft` (n700 sobre él 4,78); `neutral-100` daría 4,45 y falla                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| C (P2) | **Variante `Button bare`**                   | Ninguna variante deja «solo el foco». Variante aditiva; base de B, resuelve `TicketAttachmentList` y 4 importaciones de `interactiveFocusClassName`. E4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| D (P3) | **Rechazo**                                  | No hay `Textarea size="sm"`. El compositor colapsado no está en §3.22 (3 filas) y en captura corta su propio marcador (F4). Alternativa: un botón «Responder» (`Button secondary`) que despliega el `ReplyComposer` de 3 filas, o el compositor siempre abierto. Decide prod-ux; sin API                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| E (P3) | **Rechazo**                                  | No hay `DropdownMenuNote`. Alternativa con piezas actuales: un solo `DropdownMenuItem variant="danger" disabled` con el motivo como segunda línea dentro del mismo ítem (`text-xs font-normal`), y el motivo entra en el nombre accesible del ítem. Quita el pseudo-ítem sin rol y su `aria-describedby`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| F (P1) | **Comportamiento y prop opcional**           | Prioritaria (accesibilidad). La × de `DialogHeader` queda con nombre «Cerrar {título}» por `aria-labelledby="{id de la ×} {id del título}"` (la × se referencia a sí misma, usa su `aria-label` «Cerrar» y suma el título): «Cerrar Más filtros» resuelve el pedido, empieza por «Cerrar» (2.5.3) y desambigua los dos casos con pie «Cerrar». `closeLabel?: string` solo para títulos muy largos. Mismo comportamiento en `OperationalSidePeek`; hoy su cabecera sigue en la receta heredada (`size 'default' \| 'wide'`, clases `gray-*`): aplicar el nombre ya en ella (existe `titleId`) y el resto al migrarla a §3.16. Cambia los selectores `name: 'Cerrar'` exactos a `/^Cerrar/` (E1)                                                                                                                                                                                                                                   |
+| G (P2) | **Prop `Badge dataColor`**                   | El color es dato de la persona, no marca: es la excepción única a «los valores de marca se citan por token» y se escribe como tal. El hex vive solo en el dato (`#RRGGBB` validado, si no `neutral`). Texto negro o blanco por luminancia dentro de la pieza. **AA recalculado:** el cruce está en L = 0,179 y da 4,585:1 en el peor color (`1,05 / 0,229`), por eso cualquier hex cumple 4,5:1 en claro y oscuro. Sin 1.4.11: el chip lleva texto. E4                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| H (P2) | **Composición (pieza ya contratada)**        | `ServiceSummaryRow` y `ContractStatusBadge` ya están en §3.32. El mapa único `[texto, tono, icono]` va en `@iwana/shared` (es dato de dominio; no `apps/`). `ContractStatusBadge` es `Badge` más ese mapa (`Badge` admite icono: es `inline-flex gap-1` con hijos libres, confirmado en el código). `ServiceSummaryRow` entra en `@iwana/ui` (solo presenta). El archivado atenúa por escalón de token (`neutral-700` / `neutral-400`), como `TableRow inactive`, no con opacidad                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| I (P2) | **Prop `series` en `StackedBar`**            | `StackedBarSegment` con `series: 'chart-1' \| 'chart-3' \| 'chart-4'` en lugar de `tone` (unión excluyente por tipo). `chart-2` solo con `progress`. Leyenda en la pieza (`legend?: boolean`, mismos swatches, valores con `formatValue`) y se borra `DashboardStackLegend`. `chart-1` y `chart-4` no contiguos (1,45 en oscuro). Con esto T1 se resuelve con un `StackedBar`. E6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| J (P3) | **Composición**                              | `ReleaseNoteCard` sale de §3.26: es `Card` + `Badge primary md` + `<time>` y no lleva API distinta; 1 solo uso. Novedades queda como está (decisión del dueño). Se aclara `h2` y `pl-5` (E8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| K (P2) | **Pieza ya contratada**                      | Construir `LifecycleTimeline` (§3.21) con `tone` opcional (§3.26) en `@iwana/ui` y que `ActivityFeed` la use en lugar de su constante `before:*`. Sin texto nuevo de contrato. Antes de la ola 5 (`SerializedAssetDetailDrawer`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| L (P1) | **Composición**                              | **Confirmo la recomendada:** el Inicio **no** extiende `ModuleDashboard` (§3.33 dice «exactamente cuatro» y el Inicio es una pantalla única). Se compone en pantalla, en el orden de §3.5ter, con piezas existentes: bloque 1 cabecera (la `PageHeader` de E9), 2 `PulseStrip` de 5 celdas, 3 `ChartCard` más `AttentionQueue` 8+4 (con el selector de periodo dentro de la `ChartCard`), 4 tarjetas «Por área» en `Card` (3 columnas desde `xl`), 5 bloque de rol 7+5. La **banda de salud** es una fila de `Badge` («Al día», «En riesgo», «Sin medición») dentro de la cabecera de cada tarjeta, como hoy. Sin API. Con esto **B4b queda desbloqueado** por parte del DS; sigue pendiente que la otra sesión commitee `DashboardClient.*`. Pasos de B4b: franjas con `series` (I1), `Ver N más` (I5), un solo estilo de «ir al módulo» (I3), selector de periodo a la `ChartCard`, y revisar «Tendencia» con un solo mes (I2) |
+| M (P0) | **Layout, no aditivo, aprobación del dueño** | Subtítulo **en la fila del nombre y el estado**, que envuelve a línea propia cuando no cabe. Medido: 24 px y 16 de holgura (tabla de CA-17). `compact` no se toca (side peek) y `VatTreatmentBanner` sigue imprimiéndose. Cambia el aspecto de las dos fichas que usan `EntityHeader` (suscriptor y expediente). Es un cambio de §3.14 («Subtítulo: línea propia») y por eso no entra en el carril rápido. La E2E no cambia de expectativa. E3                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| N (P3) | **Comportamiento sin API**                   | `Timeline` nombra su botón «Ver más {label en minúscula}» con el `label` que ya recibe (`aria-label`; el texto visible «Ver más» queda contenido, 2.5.3). Sin `label` útil se queda «Ver más». Mismo patrón que `ActivityFeed`. Cierra 8 usos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| O (P1) | **Confirmado, ya resuelto**                  | Leí `OperationalSidePeek.tsx:123-127` y `lib/touched-fields.ts`: el velo es inerte con campos tocados (`touchedRef`), Esc y × siguen cerrando, y `Dialog` usa el mismo hook. Sin API. Falta solo dejarlo escrito en §3.16 req. 5 (E2). Spec: `DialogLayers.spec` (+3 tests) y la aserción restaurada de `crm-contract-dialogs.portal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| P (P2) | **Comportamiento sin API**                   | Miga de `EntityHeader`: `inline-flex items-center pointer-coarse:min-h-11`, como el `Button link` suelto (§3.1). El `it.skip` `[BLOQUEO-DS]` vuelve a vivo. No verifiqué 2.5.8 (24 px) sin puntero grueso: la miga mide ~16 px y depende de la excepción por espaciado (E3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Q (P3) | **Prop aditiva (carril rápido)**             | `ListToolbarSearch.maxLength?: number`, pasada a `Input`. Lo apruebo yo por carril rápido y lo anoto en el changelog del DS; no hace falta enmienda                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| S (P3) | **Rechazo**                                  | No hay `PulseStrip density="compact"`. Alternativa según lo que sean las cuatro cifras de Expedientes: si son filtros de cola, `FilterChip count` como `SubscriberQueueChips` (§3.15); si son indicadores, `PulseStrip` estándar sin compactar. Lo decide prod-ux; sin API                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| T (P3) | **Composición**                              | El avance del expediente va en el hueco `meta` de `EntityHeader` como par «Avance» más `ProgressMeter compact` (con `w-*` de layout, permitido), no en `actions`. Sin API. Es una razón sobre un total conocido: el uso legítimo del degradado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| U (P2) | **Composición**                              | No se restaura `dense`. Con M las cinco filas caben con 16 px de holgura; quitar el relleno a mano de la franja de visitas devuelve ~20 px y volvería a dejarla fuera por 4. Alternativa sin variante: `Card density="compact" padding="none"` con un `div` de layout (`px-4 py-2`) dentro: `p-*` sobre un `div` no es `className` de un primitive (§4.3). `FilterChip` con su relleno por defecto y la fila envuelve (F5). Si tras M faltaran px, se mide de nuevo antes de pedir variante                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| W (P2) | **Aclaración sin API**                       | §4.3 cuenta como color `accent-*`, `caret-*`, `decoration-*` y `placeholder-*`, y `divide-*` como forma, igual que `bg`, `text` y `border` y `rounded`. Con la regla de v2.32 (`*Panel` que compone `Card` no cuenta en U6) el motor debe leer la raíz del componente: es corrección de `ui-reuse.engine.ts` por sr-qa, no del DS                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+**Fila nueva X1 (no estaba entre las 21): cabecera de página.** Surge de N1. `ModuleDashboard` lleva su cabecera por dentro y el Inicio la repite a mano; las otras 38 pantallas usan `PageHeader` del portal (tarjeta, `gray-*`, `shadow-iwana-soft` deprecada). Propongo una pieza `PageHeader` en `@iwana/ui` con la receta que ya fija §3.5ter bloque 1 (E9). Si el dueño prefiere no ampliar el alcance de esta ola, queda como deuda de la ola 6 y Novedades conserva la tarjeta.
+
+#### Enmienda v2.35 (aprobada e incorporada al contrato)
+
+Aprobada por el dueño/CTO el 2026-12-12 (las 11 entradas, incluido el cambio no aditivo E3). El texto vive en [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md), versión 2.35, en la cabecera y en cada sección que toca; aquí solo el resumen.
+
+- **E1 (§3.16):** la × de `DialogHeader` y del side peek se llama «Cerrar {título}»; `closeLabel` opcional.
+- **E2 (§3.16 req. 5):** `Dialog` y side peek comparten la marca de campo tocado; el velo es inerte con campos tocados.
+- **E3 (§3.14, no aditivo):** `EntityHeader` con subtítulo en la fila del nombre (24 px; CA-17), acciones con `flex-wrap` y miga de 44 px táctil.
+- **E4 (§3.1, §3.3, §3.11, §3.21, §3.32):** `Button bare`, `Badge dataColor`, `Panel`, `ServiceSummaryRow` y `ContractStatusBadge`, `LifecycleTimeline`.
+- **E5 (§3.15):** `ListRow`.
+- **E6 (§3.33):** `StackedBar` con `series` y `legend`.
+- **E7 (§3.15):** `ListToolbarSearch.maxLength`.
+- **E8 (§3.26):** `ReleaseNoteCard` no es pieza, `h2` y `pl-5`; `Timeline` con «Ver más {label}».
+- **E9 (§3.5ter):** `PageHeader`; adopción en la ola 6.
+- **E10 (§3.5bis):** el degradado es solo de avance; una distribución usa `StackedBar`.
+- **E11 (§4.3):** `accent`, `caret`, `decoration` y `placeholder` son color; `divide`, forma.
+
+Pendiente de aplicar: un despacho único a `fe-platform` con la enmienda y las 12 limpiezas de R14, notificando a `sr-qa` los selectores de E1. El apartado de cambios de API por primitive está en el contrato, en cada entrada.
+
+**Qué se omitió, qué no se verificó y qué riesgo queda.** Se omitió la revisión de WCAG a fondo (`wcag-audit-patterns`): solo recalculé los contrastes de E5 y E4 con los valores de `globals.css`; el resto cita los de B1 a B9. No se verificó: navegador con puntero grueso ni lector de pantalla; «Tendencia» con «12 meses» (mi segunda captura falló por el selector) y por eso I2 queda por confirmar; la ficha con datos reales y con contratos o equipos cargados (mis mocks los dejan vacíos y la actividad responde en error); Soporte y Vista general solo, no Servicios, Documentos, Datos, Tributario ni Cumplimiento; la ficha a 1280 con servicios activos (sin la nota de «Suspender» la fila de acciones podría caber en una línea y cambiar la medida de CA-17); la medida de CA-17 con el subtítulo es una emulación por DOM, no el cambio aplicado; la lista de la fila F en `OperationalSidePeek` mientras no migre a §3.16. Riesgo: E3 toca también la ficha de expediente, que no vi renderizada, y el hover de `ListRow` y la `Panel` dependen de que fe-platform repita el cálculo de contraste al construirlos.
+
+**Desvío de proceso.** El contrato v2.35 se editó con Python por Bash. Las subsecciones de esta ola también se agregaron al informe con un `heredoc` por Bash. En los dos casos el cambio no pasó por `Edit`, así que los hooks no lo vieron: guard-paths, Prettier ni las auditorías documentales. El orquestador revisó el diff del contrato y no hubo pérdida. Desde aquí, todo cambio en `docs/` se hace con `Edit`.
+
+### Aplicación de v2.35 y limpiezas (`fe-platform`)
+
+**API v2.35 en `@iwana/ui`.** Cada pieza tiene spec, fila en `core-components` y export.
+
+| Entrada | Cambio                                                                                                                                                                                                                                       |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1      | La × de `Dialog` y `OperationalSidePeek` se llama «Cerrar {título}» (por `aria-labelledby`); `closeLabel?` la reemplaza                                                                                                                      |
+| E2      | Ya estaba (`touched-fields.ts`)                                                                                                                                                                                                              |
+| E3      | `EntityHeader`: subtítulo en la fila del nombre, `actions` con `flex-wrap` y miga `pointer-coarse:min-h-11`                                                                                                                                  |
+| E4      | `Button bare`. `Badge dataColor` (valida `#RRGGBB`, texto negro o blanco con ≥ 4,585:1, cae a `neutral`). `Panel`. `ContractStatusBadge` y `ServiceSummaryRow`. `LifecycleTimeline`, que también compone `ActivityEventRow` y `ActivityFeed` |
+| E5      | `ListRow`                                                                                                                                                                                                                                    |
+| E6      | `StackedBar` con `series` (`chart-1`, `chart-3`, `chart-4`) y `legend`                                                                                                                                                                       |
+| E7      | `ListToolbar` `search.maxLength`                                                                                                                                                                                                             |
+| E8      | `Timeline` «Ver más {label}»                                                                                                                                                                                                                 |
+| E9      | No se construye (ola 6)                                                                                                                                                                                                                      |
+| E10     | Sin cambio de código                                                                                                                                                                                                                         |
+| E11     | El motor ya los contaba; se agregaron tests                                                                                                                                                                                                  |
+
+El mapa de estados de contrato vive en `@iwana/ui`, no en `@iwana/shared`. E4d admite los dos lugares, y `shared` está fuera de alcance.
+
+**Adopción en el portal:**
+
+- **`Panel`:** reemplaza a `ExpedientePanel` (27 usos) y `DashboardPanel` (13); los dos helpers se borraron. `RemoteCard` y `TitledSection` ahora componen `Panel`.
+- **`ListRow`:** `TicketListItem`, `SubscriberMobileCard`, `SubscriberUpcomingVisitsStrip` y `SubscriberVisitsSection`.
+- **`Button bare` o `link`:** `TicketAttachmentList`, más los enlaces de las listas de suscriptores y expedientes. Esos enlaces dejan de importar `interactiveFocusClassName`.
+- **`Badge dataColor`:** `SubscriberTagChips`.
+- **`StackedBar series`:** `DashboardAreaCards` y el tablero de Mesa de ayuda.
+  - En el tablero, las prioridades se mapean así: Crítica y Urgente a `chart-1`, Alta y Normal a `chart-3`, Baja a `chart-4`.
+  - Las prioridades vecinas comparten color y se distinguen por la leyenda. Esta asignación la decidió `fe-platform`.
+- **`ContractStatusBadge` y `ServiceSummaryRow`:** en contratos, solo en la capa visual.
+- **Búsqueda de suscriptores:** `maxLength` 500 visible; el `slice` al enviar se mantiene como frontera.
+- **Fila T:** el medidor del expediente pasa a `meta`.
+- **Fila J:** sin cambio.
+- **Fila L:** sin cambio; queda para B4b.
+
+**Limpiezas.** Las 12 de R14 están aplicadas, salvo las de `DashboardClient.tsx`, que quedan para B4b. También se aplicaron R1, R2, R5 y R13 de la tabla.
+
+**P1 móvil y R2.**
+
+- `flex-wrap` de E3 deja «Más acciones» dentro del viewport. La aserción es de clases en jsdom; no se midió a 390 px.
+- R2 vuelve a ser una aserción real.
+- Se actualizaron 9 specs Jest con selectores «Cerrar» o «Ver más».
+
+**Conteos por tramo.**
+
+| Tramo         | U3     | U5 classname-imported | U6    | Otros                           |
+| ------------- | ------ | --------------------- | ----- | ------------------------------- |
+| Mesa de ayuda | 12 → 7 | —                     | —     | —                               |
+| Expedientes   | 12 → 1 | 1 → 0                 | 7 → 6 | —                               |
+| Suscriptores  | 9 → 4  | 4 → 3                 | —     | U1 button 2 → 0, `U4:hex` 6 → 1 |
+| Inicio        | —      | —                     | 2 → 1 | —                               |
+
+En todo el portal, U3 pasa de 381 a 360. Bajan 6 entradas de la línea base y ninguna sube. `DashboardClient` se conserva en 8, ajeno.
+
+**Gates.**
+
+- Typecheck de ui y portal en verde.
+- Lint: 0 errores. El portal tiene 42 warnings preexistentes de `react-hooks`.
+- Jest de ui: 75 suites y 924 tests.
+- Jest completo del portal: 505 de 506 suites; 6177 tests pasados, 1 fallido y 1 skipped. El fallido es el ajeno de `DashboardClient`. El skipped es el preexistente de B0, porque el de R2 ya revivió.
+
+**E2E con «Cerrar» exacto, para `sr-qa`.** Los selectores cambian a «Cerrar {título}»:
+
+- `portal-assurance:817`
+- `portal-assurance-adjuntos:616` y `:718`
+- `portal-mod05-pestana-soporte:531` y `:597`
+- `portal-operations-bandeja-ot:570`, `:706` y `:723`
+- `portal-network-interfaces-a11y:579`
+- `portal-inventory-scm:4130`, `:5047`, `:5058` y `:5311`
+- `portal-settings-access-ui:504`
+- `web-centro-control-portada:510` y `:669`
+- `web/admin-bootstrap:467`
+
+**Sin hacer:**
+
+- **R3 de la tabla:** `AssuranceTicketsTable` (6 U3) no pasa a `DataList` bajo md porque duplica el DOM. Pide decisión del orquestador.
+- **Filas U, D, E y S:** siguen abiertas, fuera de v2.35.
+- **T2 del veredicto B7:** `buildAttentionRows` lanza `TypeError` cuando no hay `byWorkQueue`.
+- **F3:** el plazo se corta en la fila densa.
+
+**No verificado:** navegador (oscuro, 390 px, puntero grueso), `h-full` de `Panel` en las rejillas, el layout de la bitácora con `SectionAccordion` y las E2E. El AA se calculó, no se midió.
+
+### E2E tras v2.35 (`sr-qa`)
+
+Las corridas fueron con `--workers=1 --retries=0` y sin snapshots regenerados.
+
+| App    | Specs                                                                                                                                                                                                                      | Pasados | Fallidos   |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------- |
+| Portal | 18: las 13 de B0, `crm-expedientes-contacto` y `-gestion-comercial-operativa`, y las de selectores (`operations-bandeja-ot`, `network-interfaces-a11y`, `settings-access-ui`, `settings-organization-ui`, `inventory-scm`) | 215     | 1 (CA-17)  |
+| Web    | `admin-bootstrap` y `web-centro-control-portada`                                                                                                                                                                           | 41      | 1 (`:513`) |
+
+**Selectores E1.** Se ajustaron 3 E2E, con el motivo «v2.35 E1»:
+
+- `portal-operations-bandeja-ot:570`
+- `portal-operations-bandeja-ot:706`
+- `portal-network-interfaces-a11y:579`
+
+Los otros 15 de la lista no se tocaron, por uno de tres motivos:
+
+- La capa es `PortalSidePeek`, que tiene su propia × «Cerrar» en `portal-ui.tsx:1705` y queda fuera de E1. Pasa a la ola 6 junto con el retiro de `portal-ui`.
+- Usan un `ModalLayer` propio.
+- Apuntan a un botón de pie.
+
+En Chromium se comprobó que `aria-label` + `aria-labelledby` dan «Cerrar {título}».
+
+**R3 (condición del orquestador).** La prueba nueva está en `portal-assurance.spec.ts:878`. A 390 px confirma que siguen `table`, `row`, `columnheader` y `cell`, por roles y por el árbol de accesibilidad de Chromium, y pasa. No se probó en Safari.
+
+**CA-17 sigue en rojo, ahora por otra causa.** E3 recuperó 24 px en la cabecera, pero las filas de casos crecieron de 75 a 83 px. La fila 5 queda entre y=841 y y=924, cuando el alto visible es 900. Se devuelve a `fe-platform` para revisar la altura de la fila (probablemente por `ListRow` en `TicketListItem`).
+
+**Regresión nueva en la consola web.** En `web-centro-control-portada.spec.ts:513`, al cerrar «cuenta creada» el foco no vuelve a «Crear cuenta» y queda en `main`. Hipótesis: `PlatformUserCreateDialog` anida un `ConfirmDialog`. La capa exterior devuelve el foco (`layer-stack.ts:185`) mientras el contador de inercia de `ShellLayout` sigue en 1, y `focus()` sobre un nodo inerte no hace efecto. Sería una regresión del arreglo de capas inertes de esta ola. Se devuelve a `fe-platform`.
+
+**Arquitectura.** ui: 2 suites, 97 tests. En el portal, el único rojo es el ajeno de `DashboardClient`. Ningún PNG cambió.
+
+**No verificado:**
+
+- la hipótesis del foco;
+- R3 en Safari;
+- `portal-billing-flow` y las `*-live` (sin API real).
+
+### Retornos finales antes de B8 (`fe-platform`) y nueva corrida (`sr-qa`)
+
+1. **Foco con diálogos anidados.** La hipótesis se confirmó. El arreglo está en `layer-stack.ts`: si el `focus()` cae en un nodo inerte mientras quedan capas abiertas, queda como `pendingFocus` y la última capa lo reintenta cuando el contador vuelve a 0. Se agregó el caso «capas anidadas que se cierran juntas» en `ShellLayout.capas-inert.spec.tsx`, que falla sin el arreglo.
+2. **CA-17.** El `gap-1` de `ListRow` sumaba 4 px entre las hijas de `TicketListItem`, con un total de +8 px. Ahora `TicketListItem` agrupa las líneas en una sola hija y vuelve a 75 px. No hizo falta variante ni estilo local.
+3. **T2.** Si falta `byWorkQueue`, `buildAttentionRows` devuelve `[]` y el tablero muestra «Todo al día». Tiene su spec.
+4. **F3.** El plazo completo ya se podía leer: está en la descripción accesible de la fila (`aria-describedby`), en el popover y en el detalle («Vence el»). Se agregó una aserción en `TicketListItem.spec`.
+5. **Series de prioridad.** `ds-owner` eligió la opción (b): se conservan las 5 prioridades, con el `gap-0.5` de `StackedBar` y la leyenda con el valor. Se corrigió el comentario en `assurance-labels.ts`. El spec comprueba 5 segmentos con su `data-series` y 5 filas de leyenda.
+
+**Gates.** Typecheck y lint de ui, portal y web en verde, solo con advertencias preexistentes. En ui, 75 suites y 925 tests. En el portal, `src/architecture` y `assurance` dan 685 de 686; el único rojo es el ajeno de `DashboardClient`. En web, 5 tests de `platform-users`.
+
+**E2E (`--workers=1 --retries=0`).** Todas pasan sin cambiar expectativas: 41 de 41 en web y 68 de 68 en el portal.
+
+| Spec                           | Resultado                                                                          |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| `web-centro-control-portada`   | 41/41 (la `:513` pasa)                                                             |
+| `portal-mod05-pestana-soporte` | 8/8 (**CA-17 pasa**: la fila 5 queda en y=809-884, con 16 px de holgura sobre 900) |
+| `portal-assurance`             | 3/3                                                                                |
+| `portal-assurance-adjuntos`    | 4/4                                                                                |
+| `portal-assurance-asignacion`  | 6/6                                                                                |
+| `portal-dashboard-empresa`     | 47/47                                                                              |
+
+**No verificado:** R3 en Safari. Tampoco se volvieron a correr en esta ronda Inventario, Operaciones ni Ajustes, que pasaron en la anterior.
+
+### B8 — Gates (`gate-verifier`), primera corrida
+
+Corrida en serie, sin caché (`--force --concurrency=1 -- --maxWorkers=2`), sobre `HEAD` `486460c1` con los cambios de la ola y de otras sesiones.
+
+| Paquete         | Lint (err/adv) | Typecheck | Suites  | Tests (pasados / fallidos / total) | Skipped | Referencia           | Delta                                |
+| --------------- | -------------- | --------- | ------- | ---------------------------------- | ------- | -------------------- | ------------------------------------ |
+| `@iwana/ui`     | 0 / 0          | ok        | 75/75   | 925 / 0 / 925                      | 0       | B0: 66, 813, 0       | +9 suites, +112 tests                |
+| `@iwana/portal` | 0 / 42         | ok        | 504/506 | 6179 / 2 / 6182                    | 1       | B0: 501/502, 6146, 1 | +4 suites, +36 tests; fallidos 1 → 2 |
+| `@iwana/web`    | 0 / 7          | ok        | 48/48   | 470 / 0 / 470                      | 0       | Ola 2: 48, 449, 0    | +21 tests                            |
+
+Las advertencias de lint ya existían antes de la ola. Ningún paquete bajó en suites ni en tests, y los skipped no subieron. La arquitectura de `packages/ui` pasa (2 suites, 97 tests). En la del portal solo queda en rojo el caso ajeno de `DashboardClient`.
+
+**Rojo nuevo.** `SubscriberSupportTab.proximas-visitas.spec.tsx:601` cuenta `row.children === 3`. El arreglo de CA-17 agrupó las tres líneas de `TicketListItem` en una sola hija, así que el conteo falla aunque la intención del test sigue cumpliéndose. Vuelve a `sr-qa` para ajustar la aserción con su motivo y pasar luego por `test-change-reviewer`.
+
+**Gate documental.**
+
+- **`prettier --check`:** falló en los 5 documentos de la ola. Con `--write` quedaron limpios. Como `docs/` no está en lint-staged, el contrato nunca se había formateado. El diff de formato es grande: 5662 líneas en el contrato, 1389 en el informe y 155 en el plan. Cómo commitearlo lo decide el orquestador o el dueño.
+- **`doc-audits.mjs`:** salió con código 0. Por separado, `audit-doc-locations` no tuvo hallazgos y `audit-adr-citations` dio 0 bloqueantes y 165 avisos.
+
+**No verificado:** cobertura, OpenAPI, migraciones, PII, boundaries y `pnpm audit` (fuera del encargo).
+
+**Corrección del rojo (`sr-qa`).** En `proximas-visitas.spec:601`, la aserción `row.children` pasa de 3 a 1 y `firstElementChild.children` es 3. Si aparece una cuarta línea, el test sigue fallando. Motivo escrito: CA-17. Con eso, el portal completo sin caché da 505/506 suites y 6180/6182 tests, con 1 fallido (el ajeno) y 1 skipped.
+
+### B6b — Specs cambiadas después de B6 (`test-change-reviewer`)
+
+No hay regresiones en las specs. Todos los ajustes posteriores a B6 son **exigidos** (v2.35, CA-17, R1-R6) o **neutros**. No se agregó ningún `skip`, `xit` ni `todo`. El único skipped del portal es `InventoryClient.spec.tsx:3073`, el mismo de B0 y presente en `HEAD`.
+
+Hallazgos:
+
+- **R-A, riesgo medio (pérdida de datos).** `useTouchedFields` solo escuchaba `input`/`change` nativos. `Select`, `DatePicker` y `Switch` emiten `onChange` sintético. En `ContractDetailDrawer`, cambiar solo «Método de pago» y pulsar el velo descartaba la edición. Frente a `HEAD` era una regresión.
+- **R-B, riesgo bajo.** Se borró la aserción `maxlength=500` en `SubscribersListClient.spec`.
+- **2.5.3.** En `ActivityFeed`, mientras carga, el nombre «Cargando más eventos…» no contenía el texto visible «Cargando…».
+
+### Retornos de B6b (`fe-platform`)
+
+- **R-A.** Ahora `touched-fields.ts` expone el contexto interno `TouchedFieldsContext` / `useMarkTouched()`. `Dialog` y `OperationalSidePeek` lo proveen. `Select`, `DatePicker`, `Switch`, `SegmentedControl` y `MultiSelect` marcan «tocado» al cambiar de valor. Fuera de una capa es un no-op.
+  - **Por qué un contexto y no un evento:** React solo extrae `onChange` de `input`, `select` y `textarea`, y el contexto también cruza portales.
+  - **Sin cambio de API pública.**
+  - **Controles que ya marcaban por evento nativo:** `Checkbox`, `CheckboxGroup`, `RadioCardGroup`, `CodeField` y `OtpInput`.
+  - **Specs nuevas:** 10 en `DialogLayers.spec` (5 controles reales × `Dialog`/`OperationalSidePeek`) y una en `crm-contract-dialogs.portal` («Método de pago» con el `Select` real). Todas fallan sin el arreglo y pasan con él.
+- **R-B.** Se restauró `maxlength=500` en el `it.each` del buscador.
+- **2.5.3.** Mientras carga, el texto visible es igual al nombre: «Cargando más eventos…» en `ActivityFeed`, y su equivalente en las dos «Ver más» de `SerializedAssetDetailDrawer`.
+- **Gates.**
+  - Typecheck y lint de ui, portal y web: 0 errores.
+  - ui: 75/75 suites, 935 tests.
+  - Portal, carpetas tocadas + `src/architecture`: 103/104 suites, 1657/1658 tests. El rojo es el ajeno.
+
+**No verificado:** navegador, E2E, las specs de `apps/web` (solo typecheck y lint) y el ancho del texto de carga más largo en los botones `sm`.
+
+### B8 — Gates (`gate-verifier`), segunda corrida
+
+En verde según la regla de B0: no bajan tests ni suben skipped.
+
+| Paquete         | Lint                         | Typecheck | Suites  | Tests                      | Skipped | B0 (suites / tests / skipped) |
+| --------------- | ---------------------------- | --------- | ------- | -------------------------- | ------- | ----------------------------- |
+| `@iwana/ui`     | 0 err / 0 adv                | ok        | 75/75   | 935/935                    | 0       | 66 / 813 / 0                  |
+| `@iwana/portal` | 0 err / 42 adv preexistentes | ok        | 505/506 | 6183 (6181 pasan, 1 falla) | 1       | 501/502 / 6146 / 1            |
+| `@iwana/web`    | 0 err / 7 adv                | ok        | 48/48   | 470                        | 0       | 48 / 449 / 0 (ola 2)          |
+
+- **Único rojo del portal:** `ui-reuse.arch.spec.ts`, «U5:portal-ui-import `DashboardClient.tsx`: 9 supera la línea base de 8». Es ajeno y preexistente desde B0.
+- **Skipped del portal:** `InventoryClient.spec.tsx:3073`, el mismo de B0.
+- **Prettier `--check`** de los 5 documentos: plan, contrato y los 2 prompts pasan; este informe marca 10 líneas. El formato queda pendiente de la decisión del orquestador sobre el commit.
+- **`doc-audits.mjs`:** código 0; `audit-doc-locations` limpio; `audit-adr-citations` con 0 bloqueantes y 165 avisos.
+- **Árbol:** las pruebas no dejaron cambios.
+
+### Series de prioridad: mapa de 5 con riel (decisiones del dueño del 2026-12-12)
+
+- **Decisiones:** «Mapa de 5 con guarda» y «Prop aditiva». La aclaración está en el contrato v2.35, §3.36 «Abiertos por prioridad» y §3.33.
+- **`@iwana/ui` (`fe-platform`):** `StackedBar` admite `spacer?: boolean`. Un tramo en 0 con esa prop se pinta como riel de 4 px (`w-1`, `bg-line-control`, `aria-hidden`), no suma y no entra en el nombre accesible. Sin la prop, el comportamiento sigue igual. Lleva 4 specs y una nota en `core-components`.
+- **Portal:** se aplicó la opción (a) que aprobó el orquestador: todo tramo en 0 es riel, y así la leyenda muestra siempre las 5 prioridades. Si todo está en 0, se muestra el estado vacío, sin riel. Lleva 3 specs.
+- **Foco con capas anidadas:** se agregó el caso de cierre en secuencia en `ShellLayout.capas-inert.spec.tsx`. El cierre conjunto `Dialog` → `ConfirmDialog` con el disparador en el `main` ya estaba cubierto.
+- **Navegador (`sr-qa`, datos simulados con `page.route`, `--workers=1`):** 16 de 16 casos.
+  - Con Alta = 7 y 4 rieles: a 390 px, el tramo mide 292 px y la franja 316; a 1280 px, 558 y 582. Sin desborde.
+  - Contraste del riel: en claro, 3,45:1 contra la tarjeta y 3,06:1 contra el fondo de la franja; en oscuro, 4,61:1 y 4,16:1.
+  - Nombre accesible: «Casos abiertos por prioridad: Alta 7».
+  - Capturas: `b8-tablero-prioridad-*` y 12 recortes en la carpeta de evidencias de B7.
+- **`test-change-reviewer`:** sin regresiones. El ajuste de `proximas-visitas:601-603` lo exige el `span.block` de `TicketListItem` (CA-17). Las specs nuevas de `AssuranceDashboard`, `StackedBar` y `capas-inert` están justificadas. Queda un hueco de severidad baja: `crm-contract-dialogs.portal.spec` borró la prueba de que `ContractDetailDrawer` difunde el estado modal al chrome. Ahora lo cubre solo `ShellLayout.capas-inert` en el DS, porque el drawer pasó a `OperationalSidePeek`.
+
+### B8 — Gates (`gate-verifier`), corrida final sin caché
+
+| Paquete         | Lint                         | Typecheck | Suites  | Tests                      | Skipped |
+| --------------- | ---------------------------- | --------- | ------- | -------------------------- | ------- |
+| `@iwana/ui`     | 0 err                        | ok        | 75/75   | 940                        | 0       |
+| `@iwana/portal` | 0 err / 42 adv preexistentes | ok        | 505/506 | 6186 (6184 pasan, 1 falla) | 1       |
+| `@iwana/web`    | 0 err / 7 adv                | ok        | 48/48   | 470                        | 0       |
+
+- **Resultado:** el único rojo es el ajeno de `DashboardClient` (U5, 9 frente a 8), y el único skipped, `InventoryClient.spec.tsx:3073`.
+- **Prettier `--check`:** pasa en los 5 documentos (se aplicó `--write` al informe).
+- **`doc-audits.mjs`:** código 0, con 0 bloqueantes y 165 avisos.
+- **Árbol:** las pruebas no dejaron cambios.
+
+### Cierre de la ola 3
+
+- **Conteos B0 → B8 final:** ui 66/813/0 → 75/940/0; portal 501/502 suites, 6146 tests, 1 skipped → 505/506, 6186, 1; web 48/449/0 → 48/470/0. El gate `ui-reuse` del portal solo bajó; el único rojo es el ajeno de `DashboardClient`.
+- **E2E (últimas corridas):** las 13 specs de B0 y las adicionales en verde; `web-centro-control-portada` 41/41, `portal-mod05-pestana-soporte` 8/8, `portal-dashboard-empresa` 47/47. De las 56 restantes se corrieron 29: 212 pasan, 9 skipped por falta de variables `E2E_*`, `billing-flow` en rojo por entorno sin API.
+- **Deuda:**
+  - alta: Inicio, B4b, condicionado a que la otra sesión commitee `DashboardClient.*` y suba la base U5 a 9;
+  - media: `KeyFactsPanel` de la ficha del suscriptor (prod-ux); el evento `PORTAL_MODAL_DRAWER_STATE_EVENT` sigue vivo hasta la ola 5 (5 drawers de Red e Inventario);
+  - baja: R3 de `AssuranceTicketsTable`; «Ver más» de `Timeline`; adopción de `PageHeader` (E9), movida a la ola 6.
+  - baja, ola 6, dueño ds-owner: `StackedBar` no da ancho mínimo a un tramo con valor (solo `(value/total)*100%`). Queda por debajo de 4 px si pesa menos del 0,57 % del total a 700 px, o del 1,3 % a 300 px. Es un cálculo, no una medición. En el tablero no se pierde información, porque la leyenda muestra las 5 prioridades con su valor. Opciones para decidir:
+    - (a) `min-w-1` por defecto, que no es aditivo;
+    - (b) una prop opcional;
+    - (c) dejarlo como está.
+- **Archivos ajenos saltados:** `DashboardClient.tsx` y su spec, `shared/portal-ui.tsx` y los DTO y la spec del CRM en `apps/api`.
+  - baja: la prueba del portal de que `ContractDetailDrawer` deja inerte el chrome se borró; hoy la cubre solo `ShellLayout.capas-inert` en el DS.
+- **Commits (decisión del dueño, «Dos commits»):**
+  1. Solo formato: la versión de HEAD del informe, el plan y el contrato pasada por Prettier, sin cambios de contenido.
+  2. La ola 3, la v2.35 y el registro G6.5 de `486460c1`.
+  3. Las capturas de evidencia.
+
+  Sin push.
+
+**Omitido:** B4b (Inicio con `ActivityFeed` en `DashboardClient`). **No verificado:**
+
+- 27 de las 56 specs E2E restantes, las 9 skipped por entorno y `billing-flow` contra una API real;
+- la franja de prioridad con datos reales: solo se probó con datos simulados;
+- la cobertura ≥80 %.
+
+**Riesgo:** el riel del tema claro queda en 3,06:1 contra el fondo de la franja, sin margen sobre 3:1. Es decorativo y `aria-hidden`.

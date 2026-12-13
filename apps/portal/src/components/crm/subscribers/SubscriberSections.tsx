@@ -3,18 +3,25 @@
 import { useEffect, useId, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Pencil } from 'lucide-react';
-import { Button, FormStatus, Input, Select, cn } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertTitle,
+  Button,
+  DescriptionItem,
+  DescriptionList,
+  FieldList,
+  FieldRow,
+  FormStatus,
+  Input,
+  Select,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { DocumentType, isRutResponsibilitiesRequired, PersonType } from '@iwana/shared';
 import type { UpdateSubscriberPayload } from '@iwana/shared';
 import type { SubscriberRecord } from '@/lib/api-client';
 import { ApiError } from '@/lib/api-client';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
-import {
-  PortalFieldList,
-  PortalFieldRow,
-  PortalPanel,
-  portalPanelDenseActionClassName,
-} from '@/components/shared/portal-ui';
 import { formatBillingDate } from './billing-cycle-ui';
 import { DOCUMENT_TYPE_OPTIONS, PERSON_TYPE_OPTIONS } from './subscriber-ui';
 import { validateNitVerificationDigit } from './subscriber-fiscal';
@@ -35,7 +42,7 @@ import {
 
 const LocationPreviewMap = dynamic(() => import('./LocationPreviewMap'), {
   ssr: false,
-  loading: () => <div className="h-full w-full animate-pulse bg-gray-100 dark:bg-dark-surface-3" />,
+  loading: () => <SkeletonBlock className="h-full w-full" />,
 });
 
 interface SubscriberSectionsProps {
@@ -44,7 +51,7 @@ interface SubscriberSectionsProps {
 }
 
 /**
- * Sección editable de la ficha sobre `PortalPanel` (receta de panel del portal): misma cabecera
+ * Sección editable de la ficha sobre `Panel`: misma cabecera
  * y superficie que el resto de bloques, sin tile decorativa. Con `dirty`, «Guardar cambios» solo
  * se habilita si hay cambios pendientes y aparece «Descartar».
  *
@@ -80,22 +87,21 @@ export function SectionCard({
 }) {
   const reading = readView !== undefined && !editing;
   return (
-    <PortalPanel
-      as="section"
-      labelled
+    <Panel
       title={title}
       description={description}
       actions={
         reading && onEdit ? (
-          <button
+          <Button
             type="button"
-            className={cn(portalPanelDenseActionClassName, 'gap-1.5')}
+            variant="ghost"
+            size="sm"
             aria-label={`Editar ${title.toLowerCase()}`}
             onClick={onEdit}
           >
             <Pencil className="h-3.5 w-3.5" aria-hidden />
             Editar
-          </button>
+          </Button>
         ) : undefined
       }
     >
@@ -128,7 +134,7 @@ export function SectionCard({
           </div>
         </>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }
 
@@ -139,11 +145,11 @@ function optionLabel(options: readonly { value: string; label: string }[], value
 /** Sección de un grupo de campos sin permiso: ni datos ni edición (ADR-120 ola 1). */
 function RestrictedSectionCard({ title, description }: { title: string; description: string }) {
   return (
-    <PortalPanel as="section" labelled title={title} description={description}>
+    <Panel title={title} description={description}>
       <p>
         <RestrictedByRole className="text-sm" />
       </p>
-    </PortalPanel>
+    </Panel>
   );
 }
 
@@ -154,21 +160,21 @@ function AddressMapPreview({
   coordinates: { latitude: number; longitude: number } | null | undefined;
 }) {
   return (
-    <div className="rounded-xl border border-gray-100 p-3 dark:border-dark-border">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+    <div className="rounded-xl border border-line-subtle p-3 ">
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-iwana-neutral-700 dark:text-iwana-neutral-400">
         Vista del mapa
       </p>
       {coordinates ? (
         <div className="space-y-2">
-          <div className="h-56 overflow-hidden rounded-lg border border-gray-200 dark:border-dark-border">
+          <div className="h-56 overflow-hidden rounded-lg border border-line-subtle">
             <LocationPreviewMap latitude={coordinates.latitude} longitude={coordinates.longitude} />
           </div>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400">
+          <p className="text-[11px] text-iwana-neutral-700 dark:text-iwana-neutral-400">
             © Colaboradores de OpenStreetMap
           </p>
         </div>
       ) : (
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Ingresa coordenadas en formato latitud, longitud para visualizar el mapa.
         </p>
       )}
@@ -483,13 +489,13 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
   // Fecha de alta: la conversión a cliente (en importados, la fecha de registro de UISP).
   const customerSince = subscriber.convertedAt ?? subscriber.activatedAt ?? null;
   const textRow = (label: string, value: string, mono = false) => (
-    <PortalFieldRow label={label} empty={!value.trim()} mono={mono}>
+    <FieldRow label={label} empty={!value.trim()} mono={mono}>
       {value}
-    </PortalFieldRow>
+    </FieldRow>
   );
 
   const identReadView = (
-    <PortalFieldList>
+    <FieldList>
       {textRow('Tipo de persona', optionLabel(PERSON_TYPE_OPTIONS, savedIdent.personType))}
       {savedJuridica ? (
         <>
@@ -518,22 +524,22 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
         </>
       )}
       {textRow('Cliente desde', customerSince ? formatBillingDate(customerSince) : '')}
-    </PortalFieldList>
+    </FieldList>
   );
 
   const contactReadView = (
-    <PortalFieldList>
+    <FieldList>
       {textRow('Correo principal', savedContact.email)}
       {textRow('Teléfono principal', savedContact.phone, true)}
       {textRow('Contacto alternativo', savedContact.altContactName)}
       {textRow('Teléfono alternativo', savedContact.altContactPhone, true)}
-    </PortalFieldList>
+    </FieldList>
   );
 
   const savedDepartment = DEPARTAMENTOS.find((depto) => depto.value === savedAddress.department);
   const addressReadView = (
     <div className="space-y-4">
-      <PortalFieldList>
+      <FieldList>
         {textRow('Dirección', savedAddress.address)}
         {textRow('Barrio o sector', savedAddress.neighborhood)}
         {textRow(
@@ -548,25 +554,22 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
         {textRow('Departamento', savedDepartment?.label ?? savedAddress.department)}
         {textRow('Código postal', savedAddress.postalCode, true)}
         {textRow('Coordenadas', savedAddress.coordinates, true)}
-      </PortalFieldList>
+      </FieldList>
       <AddressMapPreview coordinates={parseLatLngPair(savedAddress.coordinates)} />
     </div>
   );
 
   if (subscriber.privacyRestricted) {
     return (
-      <div
-        role="status"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-200"
-      >
-        Datos bloqueados
-      </div>
+      <Alert variant="warning" live="polite">
+        <AlertTitle>Datos bloqueados</AlertTitle>
+      </Alert>
     );
   }
 
   if (subscriber.anonymizedAt) {
     const anonymized = privacyDisplayValue(null, { anonymizedAt: subscriber.anonymizedAt });
-    const fields = [
+    const fields: Array<[string, string]> = [
       ['Nombre o razón social', anonymized],
       ['Documento', anonymized],
       ['Fecha de nacimiento', anonymized],
@@ -583,25 +586,15 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
     ];
 
     return (
-      <section
-        aria-labelledby="subscriber-anonymized-data-title"
-        className="rounded-2xl border border-gray-100 bg-white p-5 shadow-[var(--shadow-sm)] dark:border-dark-border dark:bg-dark-surface-2"
-      >
-        <h2
-          id="subscriber-anonymized-data-title"
-          className="text-lg font-semibold text-gray-900 dark:text-white"
-        >
-          Datos del suscriptor
-        </h2>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+      <Panel title="Datos del suscriptor">
+        <DescriptionList>
           {fields.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</dt>
-              <dd className="mt-1 text-sm text-gray-800 dark:text-gray-200">{value}</dd>
-            </div>
+            <DescriptionItem key={label} label={label}>
+              {value}
+            </DescriptionItem>
           ))}
-        </dl>
-      </section>
+        </DescriptionList>
+      </Panel>
     );
   }
 
@@ -667,7 +660,7 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
                         }
                       />
                       {liveDigitError && (
-                        <p role="alert" className="mt-1 text-xs text-rose-600">
+                        <p role="alert" className="mt-1 text-xs text-error-700 dark:text-error-400">
                           {liveDigitError}
                         </p>
                       )}
@@ -724,14 +717,14 @@ export function SubscriberSections({ subscriber, onSave }: SubscriberSectionsPro
                     }
                   />
                   <fieldset className="space-y-3 md:col-span-2">
-                    <legend className="text-sm font-semibold text-gray-900 dark:text-white">
+                    <legend className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                       Representante legal
                     </legend>
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                    <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       {subscriber.legalRepresentative ? (
                         <>
                           Actual:{' '}
-                          <span className="font-semibold text-gray-900 dark:text-white">
+                          <span className="font-semibold text-iwana-primary dark:text-white/90">
                             {subscriber.legalRepresentative.displayName}
                           </span>
                           . Para cambiarlo, registra los datos del nuevo representante.

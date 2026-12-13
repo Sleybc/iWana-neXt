@@ -2,8 +2,7 @@
 // automático. Fuente única para la ficha, la tarjeta de servicio, el detalle y el paso «Contrato».
 import Link from 'next/link';
 import type { ContractAutoCreationIssue, ContractAutoCreationMissingField } from '@iwana/shared';
-import { Button } from '@iwana/ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
+import { Alert, AlertDescription, AlertTitle, Button } from '@iwana/ui';
 import { FISCAL_MISSING_FIELD_LABELS } from './subscriber-fiscal';
 
 export const CONTRACT_AUTO_CREATION_FIELD_LABELS: Record<ContractAutoCreationMissingField, string> =
@@ -49,47 +48,41 @@ export function ContractAutoCreationIssueNotice({
   className,
 }: ContractAutoCreationIssueNoticeProps) {
   return (
-    <PortalAlert
+    <Alert
       variant="warning"
       density="compact"
       {...(className ? { className } : {})}
-      title="No se pudo crear el contrato automáticamente"
-      description={
-        <details className="group">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary md:min-h-6">
-            Ver qué falta para el contrato ({issue.missing.length})
-          </summary>
-          <span className="block pb-1">
-            Completa estos datos o crea el contrato a mano:
-            <ul
-              aria-label="Datos que faltan para el contrato"
-              className="mt-1 list-disc space-y-0.5 pl-5"
-            >
-              {issue.missing.map((field) => (
-                <li key={field}>{CONTRACT_AUTO_CREATION_FIELD_LABELS[field]}</li>
-              ))}
-            </ul>
-          </span>
-        </details>
-      }
       action={
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-11 md:min-h-8"
-            onClick={onCompleteData}
-          >
+          <Button type="button" variant="secondary" size="sm" onClick={onCompleteData}>
             Completar datos
           </Button>
           {createContractHref ? (
-            <Button asChild className="min-h-11 md:min-h-8">
+            <Button asChild size="sm">
               <Link href={createContractHref}>Crear contrato</Link>
             </Button>
           ) : null}
         </div>
       }
-    />
+    >
+      <AlertTitle>No se pudo crear el contrato automáticamente</AlertTitle>
+      <details className="group mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-200">
+        <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:min-h-6">
+          Ver qué falta para el contrato ({issue.missing.length})
+        </summary>
+        <div className="pb-1">
+          Completa estos datos o crea el contrato a mano:
+          <ul
+            aria-label="Datos que faltan para el contrato"
+            className="mt-1 list-disc space-y-0.5 pl-5"
+          >
+            {issue.missing.map((field) => (
+              <li key={field}>{CONTRACT_AUTO_CREATION_FIELD_LABELS[field]}</li>
+            ))}
+          </ul>
+        </div>
+      </details>
+    </Alert>
   );
 }
 
@@ -103,13 +96,14 @@ export function BillingCycleMissingNotice({
   announce?: boolean;
 }) {
   return (
-    <PortalAlert
+    <Alert
       variant="warning"
       density="compact"
       live={announce ? 'polite' : 'off'}
-      title={BILLING_CYCLE_MISSING_COPY.title}
-      description={BILLING_CYCLE_MISSING_COPY.reason}
       {...(className ? { className } : {})}
-    />
+    >
+      <AlertTitle>{BILLING_CYCLE_MISSING_COPY.title}</AlertTitle>
+      <AlertDescription>{BILLING_CYCLE_MISSING_COPY.reason}</AlertDescription>
+    </Alert>
   );
 }

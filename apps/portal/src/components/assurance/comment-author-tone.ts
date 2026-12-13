@@ -1,3 +1,5 @@
+import { cn, toneSurfaceVariants, toneTextVariants, type Tone } from '@iwana/ui';
+
 /**
  * Tono por persona en el hilo de comentarios: quien lee distingue de un vistazo quién escribió
  * cada uno. El tono se asigna por orden de aparición, así dos personas de un mismo hilo nunca
@@ -10,32 +12,22 @@ export interface CommentAuthorTone {
   border: string;
 }
 
-export const COMMENT_AUTHOR_TONES: readonly CommentAuthorTone[] = [
-  {
-    mark: 'bg-iwana-primary-100 text-iwana-primary-700 dark:bg-iwana-primary-900 dark:text-iwana-primary-100',
-    border: 'border-l-iwana-primary-500 dark:border-l-iwana-primary-400',
-  },
-  {
-    mark: 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-100',
-    border: 'border-l-sky-500 dark:border-l-sky-400',
-  },
-  {
-    mark: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-100',
-    border: 'border-l-amber-500 dark:border-l-amber-400',
-  },
-  {
-    mark: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100',
-    border: 'border-l-emerald-500 dark:border-l-emerald-400',
-  },
-  {
-    mark: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-100',
-    border: 'border-l-rose-500 dark:border-l-rose-400',
-  },
-  {
-    mark: 'bg-iwana-secondary-100 text-iwana-secondary-800 dark:bg-iwana-secondary-900 dark:text-iwana-secondary-100',
-    border: 'border-l-iwana-secondary-500 dark:border-l-iwana-secondary-400',
-  },
+/**
+ * Tonos de primitive (`Tone.ts`): primario, neutro y éxito. `warning` y `error` quedan fuera
+ * porque en Mesa de ayuda significan «el plazo» (contrato §3.36), no una persona.
+ */
+const AUTHOR_TONES: ReadonlyArray<{ tone: Tone; border: string }> = [
+  { tone: 'primary', border: 'border-l-iwana-primary dark:border-l-iwana-primary-300' },
+  { tone: 'success', border: 'border-l-success-500 dark:border-l-success-500' },
+  { tone: 'neutral', border: 'border-l-iwana-neutral-400 dark:border-l-iwana-neutral-500' },
 ];
+
+export const COMMENT_AUTHOR_TONES: readonly CommentAuthorTone[] = AUTHOR_TONES.map(
+  ({ tone, border }) => ({
+    mark: cn(toneSurfaceVariants({ tone }), toneTextVariants({ tone })),
+    border,
+  }),
+);
 
 /** Índice de tono por persona, según el orden en que aparece en el hilo. */
 export function buildCommentAuthorTones(authorIds: readonly string[]): Map<string, number> {

@@ -6,6 +6,8 @@ import { ModalLayer } from './ModalLayer';
 import { overlayEdgeClassName } from './ModalLayer';
 import { cn } from '../lib/utils';
 import { useLayerStack } from '../lib/layer-stack';
+import { TouchedFieldsContext, useTouchedFields } from '../lib/touched-fields';
+import { useShellContentInert } from './ShellLayout';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
 
 export interface OperationalSidePeekProps {
@@ -20,6 +22,8 @@ export interface OperationalSidePeekProps {
   /** Destino alternativo de retorno cuando la vista se abrió sin un elemento de origen. */
   returnFocusFallbackRef?: RefObject<HTMLElement | null>;
   footer?: ReactNode;
+  /** Nombre accesible del × si el título es muy largo; sin él es «Cerrar {título}» (§3.16, v2.35 E1). */
+  closeLabel?: string;
   onBeforeClose?: () => boolean | Promise<boolean>;
   children: ReactNode;
   className?: string;
@@ -37,16 +41,19 @@ export function OperationalSidePeek({
   initialFocusRef,
   returnFocusFallbackRef,
   footer,
+  closeLabel,
   onBeforeClose,
   children,
   className,
 }: OperationalSidePeekProps) {
   const titleId = useId();
+  const closeId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLElement>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   const onBeforeCloseRef = useRef(onBeforeClose);
   const scheduleInitialFocus = useDeferredInitialFocus();
+  const { touchedRef, touchedProps, markTouched } = useTouchedFields(open);
 
   useEffect(() => {
     onOpenChangeRef.current = onOpenChange;
@@ -81,6 +88,8 @@ export function OperationalSidePeek({
 
   // Registro de capas compartido (§3.16): Escape cierra solo la capa superior y el candado de
   // scroll cuenta las capas apiladas.
+  // §3.16: el contenido del shell queda inert bajo la capa (antes del registro, para que el foco vuelva).
+  useShellContentInert(open);
   const layer = useLayerStack(open, () => void requestClose(), returnFocusFallbackRef);
 
   useEffect(() => {
@@ -117,7 +126,14 @@ export function OperationalSidePeek({
   // aplica—, así que el velo conserva exactamente el comportamiento de cierre
   // que tenía como botón.
   return (
-    <ModalLayer align="end" onVeilClick={() => void requestClose()}>
+    <ModalLayer
+      align="end"
+      onVeilClick={() => {
+        // §3.16 req. 5: con campos tocados el velo es inerte (Esc y × sí cierran).
+        if (touchedRef.current) return;
+        void requestClose();
+      }}
+    >
       <aside
         ref={panelRef}
         role="dialog"
@@ -126,6 +142,7 @@ export function OperationalSidePeek({
         aria-labelledby={titleId}
         {...(description ? { 'aria-describedby': descriptionId } : {})}
         tabIndex={-1}
+        {...touchedProps}
         // Sin z literal (ADR-075 §2): el panel pinta sobre el velo por orden de
         // documento — es hermano posterior y está posicionado.
         className={cn(
@@ -165,7 +182,10 @@ export function OperationalSidePeek({
               variant="ghost"
               size="icon"
               className="min-h-11 min-w-11"
-              aria-label="Cerrar"
+              id={closeId}
+              aria-label={closeLabel ?? 'Cerrar'}
+              // «Cerrar {título}» (2.5.3): la × se referencia a sí misma, que aporta su `aria-label`.
+              {...(closeLabel ? {} : { 'aria-labelledby': `${closeId} ${titleId}` })}
               disabled={busy}
               onClick={() => void requestClose()}
             >
@@ -175,7 +195,11 @@ export function OperationalSidePeek({
             </Button>
           </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <TouchedFieldsContext.Provider value={markTouched}>
+            {children}
+          </TouchedFieldsContext.Provider>
+        </div>
         {footer ? (
           <footer className="shrink-0 border-t border-gray-100 px-5 py-4 dark:border-dark-border">
             {footer}

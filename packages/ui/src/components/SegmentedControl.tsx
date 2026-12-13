@@ -3,6 +3,7 @@
 
 import * as React from 'react';
 import { cn } from '../lib/utils';
+import { useMarkTouched } from '../lib/touched-fields';
 
 /**
  * Control segmentado del sistema iWana neXt (contrato DS 2026-12-08 §3.9): `radiogroup` con
@@ -33,7 +34,7 @@ export interface SegmentedControlProps extends Omit<
 function SegmentedControl({
   options,
   value,
-  onValueChange,
+  onValueChange: onValueChangeProp,
   size = 'md',
   shape = 'default',
   disabled = false,
@@ -41,6 +42,11 @@ function SegmentedControl({
   onKeyDown,
   ...props
 }: SegmentedControlProps) {
+  const markTouched = useMarkTouched();
+  const onValueChange = (next: string) => {
+    markTouched();
+    onValueChangeProp(next);
+  };
   const pill = shape === 'pill';
   const enabled = options.filter((option) => !(disabled || option.disabled));
   const selectedEnabled = enabled.some((option) => option.value === value);

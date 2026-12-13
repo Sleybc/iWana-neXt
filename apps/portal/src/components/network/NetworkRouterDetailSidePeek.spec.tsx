@@ -165,7 +165,7 @@ describe('NetworkRouterDetailSidePeek', () => {
     render(<SidePeekFocusHarness initiallyOpen />);
 
     await screen.findByRole('button', { name: 'Añadir interfaz' });
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Cerrar / }));
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Routers' })).toHaveFocus());
   });
@@ -177,7 +177,7 @@ describe('NetworkRouterDetailSidePeek', () => {
     fireEvent.click(trigger);
 
     await screen.findByRole('button', { name: 'Añadir interfaz' });
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Cerrar / }));
 
     await waitFor(() => expect(trigger).toHaveFocus());
   });
@@ -205,7 +205,7 @@ describe('NetworkRouterDetailSidePeek', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar interfaz' }));
     await waitFor(() => expect(networkApi.createRouterInterface).toHaveBeenCalled());
 
-    const closeButton = screen.getByRole('button', { name: 'Cerrar' });
+    const closeButton = screen.getByRole('button', { name: /^Cerrar / });
     expect(closeButton).toBeDisabled();
     fireEvent.keyDown(document, { key: 'Escape' });
     const veil = document.querySelector<HTMLElement>('[data-portal-veil]');
@@ -221,6 +221,6 @@ describe('NetworkRouterDetailSidePeek', () => {
       kind: 'PHYSICAL',
       ipv4AddressCount: 0,
     });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Cerrar' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Cerrar / })).toBeEnabled());
   });
 });

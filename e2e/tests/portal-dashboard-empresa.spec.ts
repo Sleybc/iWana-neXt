@@ -1391,10 +1391,10 @@ const BILLING_AREA = 'Facturación';
 /** Importe en pesos pintado en pantalla: «$ 182.400.000», «$182 M»… */
 const MONEY_TEXT = /\$\s?\d/;
 
-/** Bloque Tendencia: la sección más interna que contiene su encabezado. */
+/** Bloque Tendencia: la `Card` más interna que contiene su encabezado (B4: `DashboardPanel` ya no es `<section>`). */
 function trendBlock(page: Page): Locator {
   return page
-    .locator('section')
+    .locator('[data-variant]')
     .filter({ has: page.getByRole('heading', { name: TREND_TITLE, exact: true }) })
     .last();
 }
@@ -1417,7 +1417,7 @@ function pulseCell(page: Page, label: string): Locator {
 function billingArea(page: Page): Locator {
   return page
     .getByRole('region', { name: 'Por área' })
-    .locator('section')
+    .locator('[data-variant]')
     .filter({ has: page.getByRole('heading', { name: BILLING_AREA, exact: true }) });
 }
 

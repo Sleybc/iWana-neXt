@@ -86,6 +86,9 @@ const isFocusDestination = (node: HTMLElement | null | undefined): node is HTMLE
   !!node && node.isConnected && node !== document.body && node !== document.documentElement;
 
 const layers: Layer[] = [];
+// Destino al que un `focus()` no llegó porque quedaba bajo `inert` (otra capa anidada seguía contando
+// en el marco). Se reintenta al cerrar la última capa, cuando el contenido ya es interactivo.
+let pendingFocus: HTMLElement | null = null;
 const subscribers = new Set<() => void>();
 let nextLayerId = 0;
 
@@ -178,11 +181,18 @@ export function useLayerStack(
       if (!modal) return;
       // Foco de vuelta: disparador, su dueño (menú cerrado), el respaldo de la pantalla y, al final,
       // el `<main>`; nunca `body`.
-      const target = [opener?.el, opener?.owner, fallbackRef.current?.current].find(
-        isFocusDestination,
-      );
+      const last = layers.length === 0;
+      const target = [
+        opener?.el,
+        opener?.owner,
+        last ? pendingFocus : null,
+        fallbackRef.current?.current,
+      ].find(isFocusDestination);
+      pendingFocus = last ? null : pendingFocus;
       if (target) {
         target.focus();
+        // Capas anidadas que se cierran juntas: la exterior cierra primero y el marco sigue `inert`.
+        if (!last && document.activeElement !== target) pendingFocus ??= target;
         return;
       }
       // Último recurso: no pisa un foco que otra capa o la pantalla ya colocó. Al desmontar una
@@ -199,6 +209,11 @@ export function useLayerStack(
 
   const isTop = useCallback(() => layers[layers.length - 1]?.id === id, [id]);
   return { isTop };
+}
+
+/** Número de capas modales abiertas (reactivo); el menú lateral lo usa para saber si hay otra por encima. */
+export function useModalLayerCount(): number {
+  return useSyncExternalStore(subscribe, getLayerCount, () => 0);
 }
 
 /** `true` mientras haya una capa modal abierta (el temporizador de los toasts se pausa, §3.4). */

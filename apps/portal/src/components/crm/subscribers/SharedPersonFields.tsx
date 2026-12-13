@@ -13,57 +13,65 @@ interface SharedPersonFieldsProps {
 export function SharedPersonFields({ register, errors }: SharedPersonFieldsProps) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <div>
-        <Select
-          label="Segmento"
-          className="h-11"
-          options={[...CUSTOMER_SEGMENT_OPTIONS]}
-          {...register('customerSegment')}
-        >
-          <option value="">Selecciona</option>
-        </Select>
-        {errors.customerSegment && (
-          <p className="mt-1 text-xs text-rose-600">{errors.customerSegment.message}</p>
-        )}
-      </div>
-      <div>
-        <Input label="Correo" type="email" className="h-11" {...register('email')} />
-        {errors.email && <p className="mt-1 text-xs text-rose-600">{errors.email.message}</p>}
-      </div>
-      <div>
-        <Input label="Teléfono" className="h-11" {...register('phone')} />
-        {errors.phone && <p className="mt-1 text-xs text-rose-600">{errors.phone.message}</p>}
-      </div>
-      <div>
-        <Input label="WhatsApp" className="h-11" {...register('whatsapp')} />
-        {errors.whatsapp && <p className="mt-1 text-xs text-rose-600">{errors.whatsapp.message}</p>}
-      </div>
-      <div className="md:col-span-2">
-        <Input label="Dirección" className="h-11" {...register('address')} />
-        {errors.address && <p className="mt-1 text-xs text-rose-600">{errors.address.message}</p>}
-      </div>
-      <div>
-        <Input label="Barrio" className="h-11" {...register('neighborhood')} />
-        {errors.neighborhood && (
-          <p className="mt-1 text-xs text-rose-600">{errors.neighborhood.message}</p>
-        )}
-      </div>
-      <div>
-        <Input label="Ciudad" className="h-11" {...register('city')} />
-        {errors.city && <p className="mt-1 text-xs text-rose-600">{errors.city.message}</p>}
-      </div>
-      <div>
-        <Input label="Departamento" className="h-11" {...register('department')} />
-        {errors.department && (
-          <p className="mt-1 text-xs text-rose-600">{errors.department.message}</p>
-        )}
-      </div>
-      <div>
-        <Input label="Código postal" className="h-11" {...register('postalCode')} />
-        {errors.postalCode && (
-          <p className="mt-1 text-xs text-rose-600">{errors.postalCode.message}</p>
-        )}
-      </div>
+      <Select
+        label="Segmento"
+        options={[...CUSTOMER_SEGMENT_OPTIONS]}
+        {...(errors.customerSegment?.message ? { error: errors.customerSegment.message } : {})}
+        errorOrigin="submit"
+        {...register('customerSegment')}
+      >
+        <option value="">Selecciona</option>
+      </Select>
+      <Input
+        label="Correo"
+        type="email"
+        {...(errors.email?.message ? { error: errors.email.message } : {})}
+        errorOrigin="submit"
+        {...register('email')}
+      />
+      <Input
+        label="Teléfono"
+        {...(errors.phone?.message ? { error: errors.phone.message } : {})}
+        errorOrigin="submit"
+        {...register('phone')}
+      />
+      <Input
+        label="WhatsApp"
+        {...(errors.whatsapp?.message ? { error: errors.whatsapp.message } : {})}
+        errorOrigin="submit"
+        {...register('whatsapp')}
+      />
+      <Input
+        containerClassName="md:col-span-2"
+        label="Dirección"
+        {...(errors.address?.message ? { error: errors.address.message } : {})}
+        errorOrigin="submit"
+        {...register('address')}
+      />
+      <Input
+        label="Barrio"
+        {...(errors.neighborhood?.message ? { error: errors.neighborhood.message } : {})}
+        errorOrigin="submit"
+        {...register('neighborhood')}
+      />
+      <Input
+        label="Ciudad"
+        {...(errors.city?.message ? { error: errors.city.message } : {})}
+        errorOrigin="submit"
+        {...register('city')}
+      />
+      <Input
+        label="Departamento"
+        {...(errors.department?.message ? { error: errors.department.message } : {})}
+        errorOrigin="submit"
+        {...register('department')}
+      />
+      <Input
+        label="Código postal"
+        {...(errors.postalCode?.message ? { error: errors.postalCode.message } : {})}
+        errorOrigin="submit"
+        {...register('postalCode')}
+      />
     </div>
   );
 }

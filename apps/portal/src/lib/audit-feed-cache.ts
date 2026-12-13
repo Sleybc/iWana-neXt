@@ -29,7 +29,7 @@ function mapAuditFeedError(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) {
     return AUDIT_FEED_FORBIDDEN_MESSAGE;
   }
-  return 'No pudimos cargar el historial de cambios. Reintenta en unos minutos.';
+  return 'No pudimos cargar la actividad. Reintenta en unos minutos.';
 }
 
 export function getAuditFeedSnapshot(): AuditFeedSnapshot | null {

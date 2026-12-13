@@ -234,8 +234,8 @@ describe('SubscriberEquipmentTab y tarjeta Equipos instalados', () => {
       expect(screen.getByText('Cargando equipos instalados…')).toBeInTheDocument();
       expect(screen.getByText('Cargando materiales usados…')).toBeInTheDocument();
       // Equipos y materiales: 3 filas de skeleton cada una, con sus columnas.
-      expect(container.querySelectorAll('[data-table-skeleton-row]')).toHaveLength(6);
-      const firstSkeletonRow = container.querySelector('[data-table-skeleton-row]');
+      expect(container.querySelectorAll('tbody tr[aria-hidden="true"]')).toHaveLength(6);
+      const firstSkeletonRow = container.querySelector('tbody tr[aria-hidden="true"]');
       expect(firstSkeletonRow?.querySelectorAll('td')).toHaveLength(5);
       expect(container.querySelectorAll('[data-timeline-skeleton-row]')).toHaveLength(3);
     });
@@ -268,7 +268,8 @@ describe('SubscriberEquipmentTab y tarjeta Equipos instalados', () => {
       const history = await screen.findByRole('region', { name: 'Historial de equipos' });
       await within(history).findByText('Instalación');
 
-      await user.selectOptions(within(history).getByLabelText('Equipo'), 'asset-2');
+      await user.click(within(history).getByRole('combobox', { name: 'Equipo' }));
+      await user.click(await screen.findByRole('option', { name: /SN-0002/ }));
       expect(spy).toHaveBeenLastCalledWith(SUBSCRIBER_ID, {
         historyPage: 1,
         historyLimit: SUBSCRIBER_EQUIPMENT_DEFAULT_LIMIT,
@@ -409,7 +410,7 @@ describe('SubscriberEquipmentTab y tarjeta Equipos instalados', () => {
         });
       render(<Harness />);
       const history = await screen.findByRole('region', { name: 'Historial de equipos' });
-      await user.click(await within(history).findByRole('button', { name: 'Ver más' }));
+      await user.click(await within(history).findByRole('button', { name: /^Ver más/ }));
       expect(spy).toHaveBeenLastCalledWith(SUBSCRIBER_ID, {
         historyPage: 2,
         historyLimit: SUBSCRIBER_EQUIPMENT_DEFAULT_LIMIT,
@@ -549,10 +550,11 @@ describe('SubscriberEquipmentTab y tarjeta Equipos instalados', () => {
       const trigger = await screen.findByRole('button', {
         name: 'Acciones de HG8145X6, serial SN-0001',
       });
-      expect(trigger).toHaveClass('min-h-11', 'min-w-11');
+      // El tamaño táctil lo da `Button size="icon"` (`pointer-coarse:size-11`) y el ítem del menú.
+      expect(trigger).toHaveClass('pointer-coarse:size-11');
       await user.click(trigger);
       for (const item of screen.getAllByRole('menuitem')) {
-        expect(item).toHaveClass('min-h-11');
+        expect(item).toHaveClass('pointer-coarse:h-11');
       }
     });
   });
@@ -727,7 +729,7 @@ describe('SubscriberEquipmentTab — estados complementarios (QA Ola 3)', () => 
       });
     render(<SubscriberEquipmentTabOnly />);
     const history = await screen.findByRole('region', { name: 'Historial de equipos' });
-    await user.click(await within(history).findByRole('button', { name: 'Ver más' }));
+    await user.click(await within(history).findByRole('button', { name: /^Ver más/ }));
     expect(
       await within(history).findByText('No pudimos cargar el historial de equipos'),
     ).toBeInTheDocument();
@@ -757,7 +759,8 @@ describe('SubscriberEquipmentTab — estados complementarios (QA Ola 3)', () => 
     render(<SubscriberEquipmentTabOnly />);
     const history = await screen.findByRole('region', { name: 'Historial de equipos' });
     await within(history).findByText('Instalación');
-    await user.selectOptions(within(history).getByLabelText('Equipo'), 'asset-2');
+    await user.click(within(history).getByRole('combobox', { name: 'Equipo' }));
+    await user.click(await screen.findByRole('option', { name: /SN-0002/ }));
     expect(
       await within(history).findByText('No pudimos cargar el historial de equipos'),
     ).toBeInTheDocument();
@@ -773,7 +776,7 @@ describe('SubscriberEquipmentTab — estados complementarios (QA Ola 3)', () => 
       historyAssetId: 'asset-2',
     });
     expect(await within(history).findByText(/Serial SN-0002/)).toBeInTheDocument();
-    expect(within(history).getByLabelText('Equipo')).toHaveValue('asset-2');
+    expect(within(history).getByRole('combobox', { name: 'Equipo' })).toHaveTextContent(/SN-0002/);
   });
 
   describe('tarjeta Equipos instalados: estados (CA-1, CA-7)', () => {

@@ -605,10 +605,10 @@ describe('VisitRequestRecommendationPanel - agenda manual', () => {
     expect(screen.getByRole('dialog', { name: 'María Gómez' })).toBeInTheDocument();
     expect(screen.getByText('Despacho de la solicitud')).toBeInTheDocument();
     expect(screen.getByText('Paso 1')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cerrar María Gómez' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cerrar panel' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar María Gómez' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

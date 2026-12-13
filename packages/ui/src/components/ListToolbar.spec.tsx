@@ -58,6 +58,16 @@ describe('ListToolbar · buscador', () => {
     expect(input().autocomplete).toBe('off');
   });
 
+  it('maxLength (v2.35, E7) llega al campo para que el tope sea visible; sin él no hay límite', () => {
+    render({
+      search: { value: '', onSearchChange: () => undefined, label: 'Buscar', maxLength: 500 },
+    });
+    expect(input().maxLength).toBe(500);
+
+    render({ search: { value: '', onSearchChange: () => undefined, label: 'Buscar' } });
+    expect(input().hasAttribute('maxlength')).toBe(false);
+  });
+
   it('emite una sola vez, 200 ms después de la última tecla', () => {
     const onSearchChange = jest.fn();
     render({ search: { value: '', onSearchChange, label: 'Buscar' } });

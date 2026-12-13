@@ -3,7 +3,29 @@
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Badge, Button, cn } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ListToolbar,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableRow,
+  TableSkeletonRows,
+  TableSortableHead,
+  interactiveFocusClassName,
+} from '@iwana/ui';
 import type {
   ListMeta,
   SubscriberListItem,
@@ -34,24 +56,6 @@ import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalDataTableSortableHead,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalSearchField,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  interactiveFocusClassName,
-  portalDataBusyRegionClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   CUSTOMER_SEGMENT_OPTIONS,
   PERSON_TYPE_OPTIONS,
@@ -235,7 +239,6 @@ function SubscribersListClientInner() {
   const [activeRowId, setActiveRowId] = useState<string | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
   const [searchDraft, setSearchDraft] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   useEffect(() => {
     let active = true;
@@ -311,10 +314,8 @@ function SubscribersListClientInner() {
     [],
   );
 
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setDebouncedSearch(searchDraft.trim()), 350);
-    return () => window.clearTimeout(timeout);
-  }, [searchDraft]);
+  // La pausa al teclear es la de `ListToolbar` (200 ms): aquí no se suma otra.
+  const debouncedSearch = searchDraft.trim();
 
   useEffect(() => {
     if (debouncedSearch === appliedSearch) return;
@@ -331,7 +332,9 @@ function SubscribersListClientInner() {
       page,
       limit: pageSize,
     };
-    if (searchTerm) params.search = searchTerm;
+    // `ListToolbar` no limita el largo del campo: el tope se aplica al pedir.
+    // El campo ya limita lo que se escribe; el corte queda como frontera con la API (pegado, URL).
+    if (searchTerm) params.search = searchTerm.slice(0, MAX_SUBSCRIBER_SEARCH_LENGTH);
     if (queueStatus) params.status = queueStatus;
     else if (statusFilter) params.status = statusFilter;
     if (personTypeFilter) params.personType = personTypeFilter as PersonType;
@@ -518,7 +521,6 @@ function SubscribersListClientInner() {
 
   function clearFilters() {
     setSearchDraft('');
-    setDebouncedSearch('');
     setAppliedSearch('');
     setFilters({
       search: null,
@@ -659,17 +661,17 @@ function SubscribersListClientInner() {
   function renderHead(field: string | null, label: string) {
     if (field && sortableFields.includes(field)) {
       return (
-        <PortalDataTableSortableHead
+        <TableSortableHead
           field={field}
           activeSort={activeSort}
           onSortChange={setSort}
           loading={refreshing}
         >
           {label}
-        </PortalDataTableSortableHead>
+        </TableSortableHead>
       );
     }
-    return <PortalDataTableHead>{label}</PortalDataTableHead>;
+    return <TableHead>{label}</TableHead>;
   }
 
   const mobileSortOptions = useMemo(() => {
@@ -684,153 +686,154 @@ function SubscribersListClientInner() {
 
   const mobileSortValue = activeSort ? `${activeSort.by}:${activeSort.dir}` : '';
 
+  const canCreateOpportunity =
+    hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_LIST) &&
+    hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
+  const canSeeCutoffAgenda = hasPermission(AccessPermissionKey.CRM_BILLING_CYCLES_READ);
+
   return (
     <div className="space-y-6 pb-6">
       <PageHeader
         title="Suscriptores"
         subtitle="Consulta y gestiona el ciclo de vida comercial de los suscriptores de la empresa."
         actions={
-          hasPermission(AccessPermissionKey.CRM_BILLING_CYCLES_READ) ? (
-            <Button asChild variant="secondary" className="min-h-11">
-              <Link href="/dashboard/crm/subscribers/agenda-corte">Agenda de corte</Link>
-            </Button>
+          canSeeCutoffAgenda || canCreateOpportunity ? (
+            <>
+              {canSeeCutoffAgenda ? (
+                <Button asChild variant="secondary">
+                  <Link href="/dashboard/crm/subscribers/agenda-corte">Agenda de corte</Link>
+                </Button>
+              ) : null}
+              {canCreateOpportunity ? (
+                <Button asChild>
+                  <Link href="/dashboard/crm/expedientes#nueva-oportunidad">
+                    <Plus aria-hidden="true" />
+                    Nueva oportunidad
+                  </Link>
+                </Button>
+              ) : null}
+            </>
           ) : undefined
         }
       />
 
       {error ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar los suscriptores"
-          description={error}
           action={
             <Button
               type="button"
               variant="secondary"
               size="sm"
               onClick={() => void loadPage(listParams)}
-              className="min-h-11 md:min-h-8"
             >
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar los suscriptores</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
 
       {identifierMatches.length > 0 ? (
-        <PortalPanel labelled title="Coincidencias por documento, teléfono o correo">
+        <Panel title="Coincidencias por documento, teléfono o correo">
           <ul className="flex flex-col gap-1">
             {identifierMatches.map((match) => (
               <li key={match.id}>
-                <Link
-                  href={`/dashboard/crm/subscribers/${match.id}`}
-                  className="inline-flex min-h-11 items-center font-medium text-iwana-secondary-700 underline-offset-2 hover:underline md:min-h-8 dark:text-iwana-secondary-400"
-                >
-                  {match.displayName?.trim() || 'Suscriptor sin nombre'}
-                </Link>
+                <Button asChild variant="link">
+                  <Link href={`/dashboard/crm/subscribers/${match.id}`}>
+                    {match.displayName?.trim() || 'Suscriptor sin nombre'}
+                  </Link>
+                </Button>
               </li>
             ))}
           </ul>
-        </PortalPanel>
+        </Panel>
       ) : null}
 
-      <PortalPanel className="overflow-hidden p-0" contentClassName="p-0">
-        <div className="flex flex-col gap-3 px-5 py-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <PortalSearchField
-              id="subscriber-search"
-              label="Buscar suscriptor"
-              placeholder="Nombre, documento, teléfono o correo"
-              value={searchDraft}
-              maxLength={MAX_SUBSCRIBER_SEARCH_LENGTH}
-              onChange={setSearchDraft}
-              className="min-w-0 flex-1"
-            />
-            {hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_LIST) &&
-            hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE) ? (
-              <Button asChild size="sm" className="h-11 min-h-11 w-full shrink-0 px-3 sm:w-auto">
-                <Link href="/dashboard/crm/expedientes#nueva-oportunidad">
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Nueva oportunidad
-                </Link>
-              </Button>
-            ) : null}
-          </div>
+      <Card padding="none" busy={refreshing}>
+        <ListToolbar
+          search={{
+            value: searchDraft,
+            onSearchChange: setSearchDraft,
+            label: 'Buscar suscriptor',
+            maxLength: MAX_SUBSCRIBER_SEARCH_LENGTH,
+            placeholder: 'Nombre, documento, teléfono o correo',
+          }}
+        />
 
-          <div className="space-y-3">
-            <SubscriberQueueChips
-              counts={queueCounts}
-              loading={queueCountsLoading}
-              error={queueCountsError}
-              selected={queueSlug}
-              onSelect={selectQueue}
-              onRetry={() => void loadQueueCounts()}
-            />
-            <SubscriberMoreFilters
-              status={statusFilter}
-              personType={personTypeFilter}
-              segment={segmentFilter}
-              stratum={stratumFilter}
-              onStatusChange={(value) => setFilters({ status: value || null })}
-              onPersonTypeChange={(value) => setFilters({ personType: value || null })}
-              onSegmentChange={(value) => setFilters({ customerSegment: value || null })}
-              onStratumChange={(value) => setFilters({ stratum: value || null })}
-              tag={tagFilter}
-              tagOptions={tagOptions}
-              onTagChange={(value) => setFilters({ tagId: value || null })}
-              activeFilters={activeFilterItems}
-              hasActiveFilters={hasActiveFilters}
-              onRemoveFilter={removeFilter}
-              onClearFilters={clearFilters}
-              sortValue={mobileSortValue}
-              sortOptions={mobileSortOptions}
-              showSort={canSort}
-              sortDisabled={refreshing}
-              onApply={(draft) => {
-                const [sortBy, sortDir] = draft.sortValue.split(':');
-                let nextSortBy: string | null = null;
-                let nextSortDir: 'asc' | 'desc' | null = null;
-                if (
-                  sortBy &&
-                  sortableFields.includes(sortBy) &&
-                  (sortDir === 'asc' || sortDir === 'desc')
-                ) {
-                  nextSortBy = sortBy;
-                  nextSortDir = sortDir;
-                }
-                setQuery(
-                  {
-                    page: 1,
-                    sortBy: nextSortBy,
-                    sortDir: nextSortDir,
-                    filters: {
-                      status: draft.status || null,
-                      personType: draft.personType || null,
-                      customerSegment: draft.segment || null,
-                      stratum: draft.stratum || null,
-                      tagId: draft.tag || null,
-                    },
+        <div className="space-y-3 px-4 pb-4 md:px-5">
+          <SubscriberQueueChips
+            counts={queueCounts}
+            loading={queueCountsLoading}
+            error={queueCountsError}
+            selected={queueSlug}
+            onSelect={selectQueue}
+            onRetry={() => void loadQueueCounts()}
+          />
+          <SubscriberMoreFilters
+            status={statusFilter}
+            personType={personTypeFilter}
+            segment={segmentFilter}
+            stratum={stratumFilter}
+            onStatusChange={(value) => setFilters({ status: value || null })}
+            onPersonTypeChange={(value) => setFilters({ personType: value || null })}
+            onSegmentChange={(value) => setFilters({ customerSegment: value || null })}
+            onStratumChange={(value) => setFilters({ stratum: value || null })}
+            tag={tagFilter}
+            tagOptions={tagOptions}
+            onTagChange={(value) => setFilters({ tagId: value || null })}
+            activeFilters={activeFilterItems}
+            hasActiveFilters={hasActiveFilters}
+            onRemoveFilter={removeFilter}
+            onClearFilters={clearFilters}
+            sortValue={mobileSortValue}
+            sortOptions={mobileSortOptions}
+            showSort={canSort}
+            sortDisabled={refreshing}
+            onApply={(draft) => {
+              const [sortBy, sortDir] = draft.sortValue.split(':');
+              let nextSortBy: string | null = null;
+              let nextSortDir: 'asc' | 'desc' | null = null;
+              if (
+                sortBy &&
+                sortableFields.includes(sortBy) &&
+                (sortDir === 'asc' || sortDir === 'desc')
+              ) {
+                nextSortBy = sortBy;
+                nextSortDir = sortDir;
+              }
+              setQuery(
+                {
+                  page: 1,
+                  sortBy: nextSortBy,
+                  sortDir: nextSortDir,
+                  filters: {
+                    status: draft.status || null,
+                    personType: draft.personType || null,
+                    customerSegment: draft.segment || null,
+                    stratum: draft.stratum || null,
+                    tagId: draft.tag || null,
                   },
-                  { history: 'replace' },
-                );
-              }}
-            />
-          </div>
+                },
+                { history: 'replace' },
+              );
+            }}
+          />
         </div>
 
-        <div ref={tableShellRef} tabIndex={-1} className="space-y-4 px-5 pb-5">
+        <div ref={tableShellRef} tabIndex={-1}>
           {records.length > 0 || (initialLoading && showInitialSkeleton) ? (
             <div
-              className="space-y-3 md:hidden"
+              className="space-y-3 px-4 pb-4 md:hidden"
               aria-busy={initialLoading || refreshing || undefined}
             >
               {initialLoading && showInitialSkeleton && records.length === 0 ? (
@@ -841,7 +844,7 @@ function SubscribersListClientInner() {
                   <ul aria-label="Suscriptores" className="space-y-3">
                     {Array.from({ length: 5 }, (_, index) => (
                       <li key={`subscriber-mobile-skeleton-${index}`}>
-                        <PortalSkeletonBlock className="h-40 rounded-2xl" />
+                        <SkeletonBlock className="h-40 rounded-2xl" />
                       </li>
                     ))}
                   </ul>
@@ -868,89 +871,70 @@ function SubscribersListClientInner() {
           ) : null}
 
           {!initialLoading && !error && records.length === 0 && identifierMatches.length === 0 ? (
-            <PortalEmptyState
+            <EmptyState
+              variant="embedded"
+              icon={<CircleDashed />}
               title={hasActiveFilters ? 'No se encontraron resultados' : 'Aún no hay suscriptores'}
-              description={
+              message={
                 hasActiveFilters
                   ? 'Ajusta la búsqueda o limpia los filtros para ver otros suscriptores.'
                   : 'Los suscriptores aparecen después de su primera activación.'
               }
-              icon={CircleDashed}
-              className="w-full text-left"
-              embedded
             />
           ) : null}
 
           {records.length > 0 || initialLoading ? (
             <div className="hidden md:block">
-              <div className={portalDataTableShellClassName}>
-                <div
-                  className={
-                    initialLoading || refreshing
-                      ? `overflow-x-auto ${portalDataBusyRegionClassName}`
-                      : 'overflow-x-auto'
-                  }
-                  aria-busy={initialLoading || refreshing || undefined}
-                >
-                  <table className="w-full text-sm" aria-label="Listado de suscriptores">
-                    <thead className={portalDataTableHeadRowClassName}>
-                      <tr>
-                        {renderHead(null, 'Suscriptor')}
-                        {renderHead(null, 'Servicio principal')}
-                        {renderHead('status', 'Estado')}
-                        {renderHead('createdAt', 'Creado')}
-                      </tr>
-                    </thead>
-                    <tbody className={portalDataTableBodyClassName}>
-                      {initialLoading && showInitialSkeleton && records.length === 0
-                        ? Array.from({ length: 5 }, (_, index) => (
-                            <tr key={`subscriber-skeleton-${index}`}>
-                              <td className={portalDataTableCellClassName} colSpan={4}>
-                                <PortalSkeletonBlock className="h-10 w-full rounded-xl" />
-                              </td>
-                            </tr>
-                          ))
-                        : null}
+              <Table
+                caption="Listado de suscriptores"
+                busy={initialLoading || refreshing}
+                busyLabel={initialLoading ? 'Cargando suscriptores…' : 'Actualizando suscriptores…'}
+              >
+                <TableHeader>
+                  <tr>
+                    {renderHead(null, 'Suscriptor')}
+                    {renderHead(null, 'Servicio principal')}
+                    {renderHead('status', 'Estado')}
+                    {renderHead('createdAt', 'Creado')}
+                  </tr>
+                </TableHeader>
+                <TableBody>
+                  {initialLoading && showInitialSkeleton && records.length === 0 ? (
+                    <TableSkeletonRows columns={4} rows={5} />
+                  ) : null}
 
-                      {!initialLoading &&
-                        records.map((subscriber, index) => {
-                          const identityDetails = formatSubscriberListIdentityDetails(subscriber, {
-                            documentRestricted: !fieldAccess.documentList,
-                          });
-                          const service = formatSubscriberPrimaryService(subscriber);
+                  {!initialLoading &&
+                    records.map((subscriber, index) => {
+                      const identityDetails = formatSubscriberListIdentityDetails(subscriber, {
+                        documentRestricted: !fieldAccess.documentList,
+                      });
+                      const service = formatSubscriberPrimaryService(subscriber);
 
-                          return (
-                            <tr
-                              key={subscriber.id}
-                              ref={(node) => {
-                                if (node) rowRefs.current.set(subscriber.id, node);
-                                else rowRefs.current.delete(subscriber.id);
-                              }}
-                              tabIndex={activeRowId === subscriber.id ? 0 : -1}
-                              onFocus={() => setActiveRowId(subscriber.id)}
-                              onKeyDown={(event) => handleRowKeyDown(event, subscriber.id, index)}
-                              onClick={(event) => {
-                                const target = event.target;
-                                if (
-                                  target instanceof Element &&
-                                  target.closest('a,button,input,select,textarea')
-                                ) {
-                                  return;
-                                }
-                                event.currentTarget.focus();
-                                openPeek(subscriber.id, index, event.currentTarget);
-                              }}
-                              className={cn(
-                                portalTableRowHoverClassName,
-                                interactiveFocusClassName,
-                              )}
-                            >
-                              <td className={portalDataTableCellClassName}>
-                                <Link
-                                  href={`/dashboard/crm/subscribers/${encodeURIComponent(subscriber.id)}`}
-                                  className="group block min-h-11"
-                                >
-                                  <p className="font-semibold text-iwana-primary transition-colors group-hover:text-iwana-secondary-700 dark:text-white dark:group-hover:text-iwana-secondary-300">
+                      return (
+                        <TableRow
+                          key={subscriber.id}
+                          ref={(node) => {
+                            if (node) rowRefs.current.set(subscriber.id, node);
+                            else rowRefs.current.delete(subscriber.id);
+                          }}
+                          tabIndex={activeRowId === subscriber.id ? 0 : -1}
+                          onFocus={() => setActiveRowId(subscriber.id)}
+                          onKeyDown={(event) => handleRowKeyDown(event, subscriber.id, index)}
+                          onActivate={() => {
+                            const row = rowRefs.current.get(subscriber.id);
+                            if (!row) return;
+                            row.focus();
+                            openPeek(subscriber.id, index, row);
+                          }}
+                          className={interactiveFocusClassName}
+                        >
+                          <TableCell>
+                            <Button asChild variant="bare">
+                              <Link
+                                href={`/dashboard/crm/subscribers/${encodeURIComponent(subscriber.id)}`}
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-iwana-primary dark:text-white/90">
                                     {privacyDisplayValue(
                                       subscriber.anonymizedAt
                                         ? null
@@ -962,48 +946,47 @@ function SubscribersListClientInner() {
                                     )}
                                   </p>
                                   {identityDetails ? (
-                                    <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                                    <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                                       {identityDetails}
                                     </p>
                                   ) : null}
-                                </Link>
-                                <SubscriberDerivedBadges
-                                  badges={deriveSubscriberListBadges(subscriber)}
-                                  className="mt-1"
-                                />
-                                <SubscriberTagChips tags={subscriber.tags} className="mt-1" />
-                              </td>
-                              <td className={portalDataTableCellClassName}>
-                                <p className="font-medium">{service.title}</p>
-                                {service.details ? (
-                                  <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                                    {service.details}
-                                  </p>
-                                ) : null}
-                              </td>
-                              <td className={portalDataTableCellClassName}>
-                                <Badge
-                                  variant={SUBSCRIBER_STATUS_META[subscriber.status].variant}
-                                  className="rounded-full px-3 py-1 text-xs font-semibold"
-                                >
-                                  {SUBSCRIBER_STATUS_META[subscriber.status].label}
-                                </Badge>
-                              </td>
-                              <td className={portalDataTableCellClassName}>
-                                {formatSubscriberDate(subscriber.createdAt)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                                </div>
+                              </Link>
+                            </Button>
+                            <SubscriberDerivedBadges
+                              badges={deriveSubscriberListBadges(subscriber)}
+                              className="mt-1"
+                            />
+                            <SubscriberTagChips tags={subscriber.tags} className="mt-1" />
+                          </TableCell>
+                          <TableCell>
+                            <p className="font-medium">{service.title}</p>
+                            {service.details ? (
+                              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                {service.details}
+                              </p>
+                            ) : null}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={SUBSCRIBER_STATUS_META[subscriber.status].variant}>
+                              {SUBSCRIBER_STATUS_META[subscriber.status].label}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <span className="tabular-nums">
+                              {formatSubscriberDate(subscriber.createdAt)}
+                            </span>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                </TableBody>
+              </Table>
             </div>
           ) : null}
 
           {showPager ? (
-            <PortalTablePager
+            <TablePager
               page={effectivePage}
               pageCount={Math.max(1, pageCount)}
               onPageChange={setPage}
@@ -1015,7 +998,7 @@ function SubscribersListClientInner() {
               loading={refreshing}
               pageSizeControl={
                 showPageSize ? (
-                  <PortalPageSizeSelect
+                  <TablePageSizeSelect
                     value={pageSize}
                     onChange={setPageSize}
                     disabled={refreshing}
@@ -1025,7 +1008,7 @@ function SubscribersListClientInner() {
             />
           ) : null}
         </div>
-      </PortalPanel>
+      </Card>
       <SubscriberPeek
         open={Boolean(peekId)}
         subscriberId={peekId}
@@ -1047,8 +1030,8 @@ export function SubscribersListClient() {
     <Suspense
       fallback={
         <div className="space-y-4" aria-busy="true">
-          <PortalSkeletonBlock className="h-20 rounded-2xl" />
-          <PortalSkeletonBlock className="h-64 rounded-2xl" />
+          <SkeletonBlock className="h-20 rounded-2xl" />
+          <SkeletonBlock className="h-64 rounded-2xl" />
         </div>
       }
     >

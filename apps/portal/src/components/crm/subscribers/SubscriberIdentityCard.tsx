@@ -1,15 +1,9 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { Avatar, cn } from '@iwana/ui';
+import { Panel, Avatar, Button, FieldList, FieldRow } from '@iwana/ui';
 import { getCountryPhonePrefix, PersonType } from '@iwana/shared';
 import type { SubscriberRecord } from '@/lib/api-client';
-import {
-  PortalFieldList,
-  PortalFieldRow,
-  PortalPanel,
-  portalPanelDenseActionClassName,
-} from '@/components/shared/portal-ui';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import { maskDocument } from '@/components/privacy/privacy-labels';
 import { SubscriberContactActions } from './SubscriberContactActions';
@@ -83,30 +77,27 @@ export function SubscriberIdentityCard({
 
   const textRow = (label: string, value: string | null | undefined, mono = false) =>
     personalVisible ? (
-      <PortalFieldRow label={label} empty={!value?.trim()} mono={mono}>
+      <FieldRow label={label} empty={!value?.trim()} mono={mono}>
         {value}
-      </PortalFieldRow>
+      </FieldRow>
     ) : (
-      <PortalFieldRow label={label}>{anonymizedValue}</PortalFieldRow>
+      <FieldRow label={label}>{anonymizedValue}</FieldRow>
     );
 
   // Grupo sin permiso: una fila que lo dice, en lugar de filas vacías que parecen datos sin registrar.
   const restrictedRow = (label: string) => (
-    <PortalFieldRow label={label}>
+    <FieldRow label={label}>
       <RestrictedByRole className="text-sm" />
-    </PortalFieldRow>
+    </FieldRow>
   );
 
   return (
-    <PortalPanel
-      as="section"
-      labelled
-      density="dense"
+    <Panel
       title="Contacto"
       actions={
-        <button type="button" className={portalPanelDenseActionClassName} onClick={onOpenData}>
+        <Button type="button" variant="ghost" size="sm" onClick={onOpenData}>
           Ver datos
-        </button>
+        </Button>
       }
     >
       <div className="flex items-start gap-3 pb-2">
@@ -114,28 +105,28 @@ export function SubscriberIdentityCard({
         <div className="min-w-0 space-y-1.5">
           <p
             id={nameId}
-            className="break-words text-base font-semibold text-gray-900 dark:text-white"
+            className="break-words text-base font-semibold text-iwana-primary dark:text-white/90"
           >
             {name}
           </p>
           <SubscriberDerivedBadges badges={badges} />
         </div>
       </div>
-      <PortalFieldList>
-        <PortalFieldRow label="ID" mono>
+      <FieldList>
+        <FieldRow label="ID" mono>
           {visibleId(subscriber)}
-        </PortalFieldRow>
+        </FieldRow>
         {personalVisible ? (
-          <PortalFieldRow label="Documento" mono empty={!document}>
+          <FieldRow label="Documento" mono empty={!document}>
             {document}
             {documentRestricted ? (
-              <span className="block font-sans text-xs text-gray-600 dark:text-gray-300">
+              <span className="block font-sans text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {DOCUMENT_RESTRICTED_LABEL}
               </span>
             ) : null}
-          </PortalFieldRow>
+          </FieldRow>
         ) : (
-          <PortalFieldRow label="Documento">{anonymizedValue}</PortalFieldRow>
+          <FieldRow label="Documento">{anonymizedValue}</FieldRow>
         )}
         {personalVisible && !fieldAccess.contact ? (
           restrictedRow('Correo y teléfonos')
@@ -154,13 +145,13 @@ export function SubscriberIdentityCard({
         {personalVisible && !fieldAccess.address ? (
           restrictedRow('Ubicación')
         ) : (
-          <PortalFieldRow label="Ubicación">
+          <FieldRow label="Ubicación">
             {personalVisible
               ? formatSubscriberLocation(subscriber.city, subscriber.department)
               : anonymizedValue}
-          </PortalFieldRow>
+          </FieldRow>
         )}
-      </PortalFieldList>
+      </FieldList>
       {personalVisible && fieldAccess.contact ? (
         <div className="pt-2">
           <SubscriberContactActions
@@ -174,36 +165,39 @@ export function SubscriberIdentityCard({
       ) : null}
       {expanded ? (
         <div id={moreId}>
-          <PortalFieldList className="border-t border-gray-100 dark:border-dark-border">
-            {personalVisible && !fieldAccess.address
-              ? restrictedRow('Dirección')
-              : textRow('Dirección', subscriber.address)}
-            <PortalFieldRow label="Tipo de persona">
-              {PERSON_TYPE_META[subscriber.personType].label}
-            </PortalFieldRow>
-            <PortalFieldRow label="Segmento">
-              {CUSTOMER_SEGMENT_META[subscriber.customerSegment].label}
-            </PortalFieldRow>
-            <PortalFieldRow label="Fecha de alta">
-              {formatSubscriberDate(subscriber.createdAt)}
-            </PortalFieldRow>
-            <PortalFieldRow label="Origen">
-              {hasOrigin ? 'Oportunidad comercial' : 'Registro directo'}
-            </PortalFieldRow>
-          </PortalFieldList>
+          <div className="border-t border-line-subtle">
+            <FieldList>
+              {personalVisible && !fieldAccess.address
+                ? restrictedRow('Dirección')
+                : textRow('Dirección', subscriber.address)}
+              <FieldRow label="Tipo de persona">
+                {PERSON_TYPE_META[subscriber.personType].label}
+              </FieldRow>
+              <FieldRow label="Segmento">
+                {CUSTOMER_SEGMENT_META[subscriber.customerSegment].label}
+              </FieldRow>
+              <FieldRow label="Fecha de alta">
+                {formatSubscriberDate(subscriber.createdAt)}
+              </FieldRow>
+              <FieldRow label="Origen">
+                {hasOrigin ? 'Oportunidad comercial' : 'Registro directo'}
+              </FieldRow>
+            </FieldList>
+          </div>
         </div>
       ) : null}
       <div className="flex justify-end pt-1">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           aria-expanded={expanded}
           aria-controls={expanded ? moreId : undefined}
-          className={cn(portalPanelDenseActionClassName)}
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? 'Mostrar menos' : 'Mostrar más'}
-        </button>
+        </Button>
       </div>
-    </PortalPanel>
+    </Panel>
   );
 }

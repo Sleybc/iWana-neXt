@@ -4,20 +4,26 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { TicketPriority, type SubscriberQueueCounts } from '@iwana/shared';
-import { Badge, StackedBar, type FillEmphasis, type Tone } from '@iwana/ui';
 import {
-  PortalAlert,
-  PortalPanel,
-  PortalSkeletonBlock,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
+  Alert,
+  AlertTitle,
+  Badge,
+  Button,
+  Panel,
+  SkeletonBlock,
+  StackedBar,
+  type StackedBarSeries,
+} from '@iwana/ui';
 import type {
   AssuranceDashboardSummary,
   BillingDashboardSummary,
   InventoryDashboardSummary,
   WfmDashboardSummary,
 } from '@/lib/api-client';
-import { getAssuranceTicketPriorityLabel } from '@/components/assurance/assurance-labels';
+import {
+  ASSURANCE_TICKET_PRIORITY_SERIES,
+  getAssuranceTicketPriorityLabel,
+} from '@/components/assurance/assurance-labels';
 import { formatExpedienteStatus } from '@/components/crm/expedientes/expediente-ui';
 import type {
   DashboardAreaId,
@@ -26,7 +32,6 @@ import type {
 } from './dashboard-composition';
 import {
   DashboardBars,
-  DashboardStackLegend,
   formatDashboardMoneyCompact,
   formatDashboardNumber,
   type DashboardSegment,
@@ -46,43 +51,39 @@ const healthBadge = {
   unknown: { label: 'Sin dato', variant: 'neutral' },
 } as const;
 
-/** Urgencia por tono e intensidad (contrato DS v1.1 §5.5); el lima no es una prioridad (Firma §3). */
-const PRIORITY_SEGMENTS: readonly {
-  priority: TicketPriority;
-  tone: Tone;
-  emphasis?: FillEmphasis;
-}[] = [
-  { priority: TicketPriority.CRITICAL, tone: 'error', emphasis: 'strong' },
-  { priority: TicketPriority.URGENT, tone: 'error', emphasis: 'soft' },
-  { priority: TicketPriority.HIGH, tone: 'warning' },
-  { priority: TicketPriority.NORMAL, tone: 'primary', emphasis: 'soft' },
-  { priority: TicketPriority.LOW, tone: 'neutral' },
-];
+/** De la prioridad más alta a la más baja; el color de cada una es de serie, no de estado (§3.33). */
+const PRIORITY_ORDER = [
+  TicketPriority.CRITICAL,
+  TicketPriority.URGENT,
+  TicketPriority.HIGH,
+  TicketPriority.NORMAL,
+  TicketPriority.LOW,
+] as const;
 
 /** Casos abiertos por prioridad, en el orden de urgencia. */
 export function casePrioritySegments(byPriority: Record<string, number>): DashboardSegment[] {
-  return PRIORITY_SEGMENTS.map(({ priority, tone, emphasis }) => ({
+  return PRIORITY_ORDER.map((priority) => ({
     key: priority,
     label: getAssuranceTicketPriorityLabel(priority),
     value: byPriority[priority] ?? 0,
-    tone,
-    ...(emphasis ? { emphasis } : {}),
+    series: ASSURANCE_TICKET_PRIORITY_SERIES[priority],
   }));
 }
 
 /**
  * Cartera vencida por antigüedad (N1 `overdue.buckets`, siempre los cuatro tramos en orden).
- * La mora nunca va en lima: los tramos recientes en neutro y primario suave, los viejos en
- * advertencia y error (CA-PA-03; contrato DS v1.1 §5.5).
+ * Los tramos son categorías ordenadas, no estados: van con colores de serie (§3.33, v2.35 E6), de
+ * los más recientes a los más viejos, y la gravedad la dicen el texto y el orden. `chart-1` y
+ * `chart-4` no quedan contiguos. La mora nunca va en lima (CA-PA-03).
  */
 const OVERDUE_BUCKET_SEGMENTS: Record<
   BillingDashboardSummary['overdue']['buckets'][number]['bucket'],
-  { label: string; tone: Tone; emphasis?: FillEmphasis }
+  { label: string; series: StackedBarSeries }
 > = {
-  '1_30': { label: '1 a 30 días', tone: 'neutral' },
-  '31_60': { label: '31 a 60 días', tone: 'primary', emphasis: 'soft' },
-  '61_90': { label: '61 a 90 días', tone: 'warning' },
-  '90_plus': { label: 'Más de 90 días', tone: 'error', emphasis: 'strong' },
+  '1_30': { label: '1 a 30 días', series: 'chart-4' },
+  '31_60': { label: '31 a 60 días', series: 'chart-4' },
+  '61_90': { label: '61 a 90 días', series: 'chart-3' },
+  '90_plus': { label: 'Más de 90 días', series: 'chart-1' },
 };
 
 export function overdueBucketSegments(
@@ -93,10 +94,7 @@ export function overdueBucketSegments(
     label: OVERDUE_BUCKET_SEGMENTS[bucket.bucket].label,
     // Texto decimal → número solo para pintar la proporción.
     value: Number(bucket.amount),
-    tone: OVERDUE_BUCKET_SEGMENTS[bucket.bucket].tone,
-    ...(OVERDUE_BUCKET_SEGMENTS[bucket.bucket].emphasis
-      ? { emphasis: OVERDUE_BUCKET_SEGMENTS[bucket.bucket].emphasis }
-      : {}),
+    series: OVERDUE_BUCKET_SEGMENTS[bucket.bucket].series,
   }));
 }
 
@@ -116,8 +114,8 @@ export function subscriberBaseSegments(counts: SubscriberQueueCounts): Dashboard
 
 function AreaLead({ figure, caption }: { figure: string; caption: string }) {
   return (
-    <p className="text-sm text-gray-600 dark:text-gray-400">
-      <span className="mr-1.5 text-3xl leading-none font-bold tabular-nums text-iwana-primary dark:text-white">
+    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+      <span className="mr-1.5 text-3xl leading-none font-bold tabular-nums text-iwana-primary dark:text-white/90">
         {figure}
       </span>
       {caption}
@@ -181,8 +179,12 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
               figure={formatDashboardNumber(open)}
               caption={open > 0 ? 'casos abiertos por prioridad' : 'casos abiertos'}
             />
-            <StackedBar segments={segments} ariaLabel="Casos abiertos por prioridad" size="md" />
-            <DashboardStackLegend segments={segments} />
+            <StackedBar
+              segments={segments}
+              ariaLabel="Casos abiertos por prioridad"
+              size="md"
+              legend
+            />
           </>
         ),
         footer: data
@@ -263,8 +265,8 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
               ariaLabel="Cartera vencida por antigüedad"
               size="md"
               formatValue={formatDashboardMoneyCompact}
+              legend
             />
-            <DashboardStackLegend segments={segments} formatValue={formatDashboardMoneyCompact} />
           </>
         ),
         footer: overdue
@@ -281,8 +283,7 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
         body: (
           <>
             <AreaLead figure={formatDashboardNumber(data?.active ?? 0)} caption="activos" />
-            <StackedBar segments={segments} ariaLabel="Base de suscriptores" size="md" />
-            <DashboardStackLegend segments={segments} />
+            <StackedBar segments={segments} ariaLabel="Base de suscriptores" size="md" legend />
           </>
         ),
         footer: data
@@ -358,12 +359,6 @@ function resolveAreaContent(id: DashboardAreaId, props: DashboardAreaCardsProps)
   }
 }
 
-/** Encabezado de card sin divisor: el estado del área es el titular (dirección §5.3). */
-const areaHeaderClassName = 'mb-0 border-b-0 pb-0';
-/** La card llena la celda de la rejilla y su pie queda anclado abajo. */
-const areaPanelClassName = 'flex h-full flex-col';
-const areaContentClassName = 'flex flex-1 flex-col';
-
 /**
  * B3 · «Por área»: una card por módulo con su estado y una sola visual.
  * No son indicadores: el titular es el estado del área.
@@ -374,7 +369,7 @@ export function DashboardAreaCards(props: DashboardAreaCardsProps) {
   return (
     <section aria-label="Por área" className="space-y-2">
       <p className="portal-eyebrow">Por área</p>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {props.areaIds.map((id) => {
           const health = props.health[id];
           const content = resolveAreaContent(id, props);
@@ -382,100 +377,82 @@ export function DashboardAreaCards(props: DashboardAreaCardsProps) {
 
           if ((status === 'idle' || status === 'loading') && !data) {
             return (
-              <PortalPanel
-                key={id}
-                compact
-                title={health.label}
-                busy
-                headerClassName={areaHeaderClassName}
-                className={areaPanelClassName}
-                contentClassName={areaContentClassName}
-              >
+              <Panel density="compact" region={false} key={id} title={health.label} busy>
                 <div className="space-y-3">
-                  <PortalSkeletonBlock className="h-8 w-40 rounded-lg" />
-                  <PortalSkeletonBlock className="h-14 rounded-xl" />
+                  <SkeletonBlock className="h-8 w-40 rounded-lg" />
+                  <SkeletonBlock className="h-14 rounded-xl" />
                 </div>
-              </PortalPanel>
+              </Panel>
             );
           }
 
           if (status === 'error' && !data) {
             return (
-              <PortalPanel
-                key={id}
-                compact
-                title={health.label}
-                headerClassName={areaHeaderClassName}
-                className={areaPanelClassName}
-                contentClassName={areaContentClassName}
-              >
-                <PortalAlert
+              <Panel density="compact" region={false} key={id} title={health.label}>
+                <Alert
                   variant="error"
-                  title={
-                    content.source.error ??
-                    'No pudimos cargar esta área. Reintenta en unos minutos.'
-                  }
                   live="polite"
                   action={
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
+                      size="sm"
                       onClick={() => props.onRetrySource(content.sourceId)}
-                      className={portalInlineTextLinkClassName}
                     >
                       Reintentar
-                    </button>
+                    </Button>
                   }
-                />
-              </PortalPanel>
+                >
+                  <AlertTitle>
+                    {content.source.error ??
+                      'No pudimos cargar esta área. Reintenta en unos minutos.'}
+                  </AlertTitle>
+                </Alert>
+              </Panel>
             );
           }
 
           const badge = healthBadge[status === 'error' ? 'unknown' : health.status];
           return (
-            <PortalPanel
+            <Panel
+              density="compact"
+              region={false}
               key={id}
-              compact
               title={health.label}
-              headerClassName={areaHeaderClassName}
-              className={areaPanelClassName}
-              contentClassName={areaContentClassName}
               actions={<Badge variant={badge.variant}>{badge.label}</Badge>}
             >
               <div className="flex h-full flex-col gap-3">
                 {content.body}
                 <div className="mt-auto flex items-center justify-between gap-3">
-                  <p className="text-xs text-gray-600 dark:text-gray-400">{content.footer}</p>
-                  <Link
-                    href={health.href}
-                    aria-label={`Abrir ${health.label}`}
-                    className={portalInlineTextLinkClassName}
-                  >
-                    Abrir
-                  </Link>
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {content.footer}
+                  </p>
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href={health.href} aria-label={`Abrir ${health.label}`}>
+                      Abrir
+                    </Link>
+                  </Button>
                 </div>
               </div>
-            </PortalPanel>
+            </Panel>
           );
         })}
         {props.showNetworkAvailability ? (
-          <PortalPanel
-            compact
+          <Panel
+            density="compact"
+            region={false}
             title="Red"
-            headerClassName={areaHeaderClassName}
-            className={areaPanelClassName}
-            contentClassName={areaContentClassName}
             actions={<Badge variant="neutral">Sin medición</Badge>}
           >
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              La disponibilidad de los routers aún no se mide.
-            </p>
-            <Link
-              href="/dashboard/network/routers"
-              className={`${portalInlineTextLinkClassName} mt-auto min-h-11`}
-            >
-              Ver routers
-            </Link>
-          </PortalPanel>
+            <div className="flex h-full flex-col">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                La disponibilidad de los routers aún no se mide.
+              </p>
+              <Button asChild variant="ghost" size="sm" className="mt-auto self-start">
+                <Link href="/dashboard/network/routers">Ver routers</Link>
+              </Button>
+            </div>
+          </Panel>
         ) : null}
       </div>
     </section>

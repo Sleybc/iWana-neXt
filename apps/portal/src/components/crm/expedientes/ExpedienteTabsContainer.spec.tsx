@@ -15,8 +15,9 @@ describe('ExpedienteTabsContainer', () => {
     const panel = screen.getByRole('tabpanel');
 
     expect(resumenTab).toHaveAttribute('aria-controls', panel.id);
-    expect(gestionTab).toHaveAttribute('aria-controls', panel.id);
-    expect(document.getElementById(gestionTab.getAttribute('aria-controls') ?? '')).toBe(panel);
+    expect(document.getElementById(resumenTab.getAttribute('aria-controls') ?? '')).toBe(panel);
+    // `Tabs` no monta el panel inactivo: su `aria-controls` apunta a un panel que aún no existe.
+    expect(gestionTab).toHaveAttribute('aria-selected', 'false');
     expect(panel).toHaveAttribute('aria-labelledby', resumenTab.id);
     expect(screen.getByText('Contenido resumen')).toBeInTheDocument();
     expect(screen.queryByText('Contenido gestión')).not.toBeInTheDocument();
@@ -28,7 +29,11 @@ describe('ExpedienteTabsContainer', () => {
     const resumenTab = screen.getByRole('tab', { name: 'Resumen' });
     const gestionTab = screen.getByRole('tab', { name: 'Gestión' });
 
+    // Activación manual del primitive: la flecha mueve el foco y Enter (clic) activa.
+    resumenTab.focus();
     fireEvent.keyDown(resumenTab, { key: 'ArrowRight' });
+    expect(gestionTab).toHaveFocus();
+    fireEvent.click(gestionTab);
 
     expect(gestionTab).toHaveAttribute('aria-selected', 'true');
     expect(gestionTab).toHaveFocus();

@@ -164,8 +164,8 @@ describe('SubscriberVisitsSection', () => {
     expect(
       await screen.findByRole('heading', { name: 'Detalle de la visita' }),
     ).toBeInTheDocument();
-    // PortalSidePeek (spec 2026-11-17 §5.4): su botón de cierre se llama «Cerrar».
-    const closeButton = screen.getByRole('button', { name: 'Cerrar' });
+    // OperationalSidePeek (contrato DS v2.35, E1): su botón de cierre se llama «Cerrar {título}».
+    const closeButton = screen.getByRole('button', { name: /^Cerrar / });
     await waitFor(() => expect(closeButton).toHaveFocus());
     expect(screen.getByText('Oportunidad')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Abrir en Agendamiento' })).toHaveAttribute(

@@ -8,11 +8,15 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  EmptyState,
   FormStatus,
   Input,
   Select,
+  Textarea,
+  Timeline,
+  type TimelineItem,
 } from '@iwana/ui';
-import { Loader2, Phone, PhoneOutgoing } from 'lucide-react';
+import { Phone, PhoneOutgoing } from 'lucide-react';
 import { crmApi, type ContactAttemptRecord, type CreateContactAttemptDto } from '@/lib/api-client';
 import { getContactResultBadgeVariant, getContactChannelBadgeVariant } from './expediente-ui';
 import { getSafeCrmErrorMessage } from './crm-error-message';
@@ -35,6 +39,9 @@ const RESULT_OPTIONS = [
   { value: 'RECHAZADO', label: 'Rechazado' },
   { value: 'REPROGRAMADO', label: 'Reprogramado' },
 ];
+
+const optionLabel = (options: { value: string; label: string }[], value: string) =>
+  options.find((option) => option.value === value)?.label ?? value;
 
 interface ContactAttemptsPanelProps {
   expedienteId: string;
@@ -95,19 +102,38 @@ export function ContactAttemptsPanel({ expedienteId }: ContactAttemptsPanelProps
     }
   };
 
+  const items: TimelineItem[] = attempts.map((attempt) => ({
+    id: attempt.id,
+    title: optionLabel(CHANNEL_OPTIONS, attempt.channel),
+    at: attempt.attemptedAt,
+    detail: (
+      <div className="space-y-1">
+        <Badge variant={getContactResultBadgeVariant(attempt.result)}>
+          {optionLabel(RESULT_OPTIONS, attempt.result)}
+        </Badge>
+        {attempt.durationMinutes && (
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Duración: {attempt.durationMinutes} min
+          </p>
+        )}
+        {attempt.notes && <p>{attempt.notes}</p>}
+      </div>
+    ),
+  }));
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+          <h3 className="text-lg font-semibold text-iwana-primary dark:text-white/90">
             Intentos de contacto
           </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Registro de comunicaciones con el prospecto
           </p>
         </div>
         <Button type="button" size="sm" onClick={() => setShowForm(!showForm)}>
-          <PhoneOutgoing className="mr-2 h-4 w-4" aria-hidden="true" />
+          <PhoneOutgoing aria-hidden="true" />
           {showForm ? 'Cancelar' : 'Registrar intento'}
         </Button>
       </div>
@@ -118,46 +144,30 @@ export function ContactAttemptsPanel({ expedienteId }: ContactAttemptsPanelProps
       />
 
       {showForm && (
-        <Card className="rounded-2xl border border-white/70 shadow-sm dark:border-dark-border dark:bg-dark-surface-2/95">
+        <Card>
           <CardHeader>
-            <CardTitle className="text-base">Nuevo intento de contacto</CardTitle>
+            <CardTitle>Nuevo intento de contacto</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <Select
-                  id="channel"
-                  label="Canal"
-                  value={formData.channel}
-                  onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                    setFormData({ ...formData, channel: e.target.value })
-                  }
-                  className="h-11"
-                >
-                  {CHANNEL_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <Select
-                  id="result"
-                  label="Resultado"
-                  value={formData.result}
-                  onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                    setFormData({ ...formData, result: e.target.value })
-                  }
-                  className="h-11"
-                >
-                  {RESULT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              <Select
+                id="channel"
+                label="Canal"
+                value={formData.channel}
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                  setFormData({ ...formData, channel: e.target.value })
+                }
+                options={CHANNEL_OPTIONS}
+              />
+              <Select
+                id="result"
+                label="Resultado"
+                value={formData.result}
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                  setFormData({ ...formData, result: e.target.value })
+                }
+                options={RESULT_OPTIONS}
+              />
             </div>
             <Input
               id="duration"
@@ -172,24 +182,16 @@ export function ContactAttemptsPanel({ expedienteId }: ContactAttemptsPanelProps
               }
               placeholder="Duración de la llamada"
             />
-            <div>
-              <label
-                htmlFor="notes"
-                className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
-              >
-                Notas
-              </label>
-              <textarea
-                id="notes"
-                value={formData.notes ?? ''}
-                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
-                  setFormData({ ...formData, notes: e.target.value || undefined })
-                }
-                placeholder="Observaciones del contacto..."
-                rows={3}
-                className="flex w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-iwana-primary/20 focus:border-iwana-primary dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200 dark:focus:border-iwana-primary-300"
-              />
-            </div>
+            <Textarea
+              id="notes"
+              label="Notas"
+              value={formData.notes ?? ''}
+              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                setFormData({ ...formData, notes: e.target.value || undefined })
+              }
+              placeholder="Observaciones del contacto..."
+              rows={3}
+            />
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>
                 Cancelar
@@ -207,61 +209,18 @@ export function ContactAttemptsPanel({ expedienteId }: ContactAttemptsPanelProps
         </Card>
       )}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin text-iwana-primary" aria-hidden="true" />
-        </div>
-      ) : attempts.length === 0 ? (
-        <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft px-4 py-8 text-center shadow-sm dark:border-dark-border dark:bg-dark-surface-3">
-          <Phone className="mx-auto h-8 w-8 text-gray-400" aria-hidden="true" />
-          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            No hay intentos de contacto registrados.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {attempts.map((attempt) => (
-            <div
-              key={attempt.id}
-              className="rounded-2xl border border-gray-200 bg-white px-4 py-3 shadow-sm dark:border-dark-border dark:bg-dark-surface-3"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-xl bg-iwana-primary/10">
-                    <Phone className="h-4 w-4 text-iwana-primary" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={getContactChannelBadgeVariant(attempt.channel)}>
-                        {attempt.channel}
-                      </Badge>
-                      <Badge variant={getContactResultBadgeVariant(attempt.result)}>
-                        {attempt.result}
-                      </Badge>
-                    </div>
-                    {attempt.durationMinutes && (
-                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        Duración: {attempt.durationMinutes} min
-                      </p>
-                    )}
-                    {attempt.notes && (
-                      <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
-                        {attempt.notes}
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {new Date(attempt.attemptedAt).toLocaleString('es-CO', {
-                    dateStyle: 'short',
-                    timeStyle: 'short',
-                  })}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <Timeline
+        label="Intentos de contacto"
+        items={items}
+        busy={loading}
+        empty={
+          <EmptyState
+            variant="embedded"
+            icon={<Phone />}
+            message="No hay intentos de contacto registrados."
+          />
+        }
+      />
     </div>
   );
 }

@@ -58,7 +58,9 @@ describe('ExpedienteHeader privacy states', () => {
     );
 
     rerender(<ExpedienteHeader {...props} canReadPrivacy={false} />);
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: /Ver solicitud de privacidad/ }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText(/Titular anonimizado/)).toBeInTheDocument();
   });
 });

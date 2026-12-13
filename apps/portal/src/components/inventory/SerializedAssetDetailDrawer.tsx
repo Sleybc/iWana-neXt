@@ -442,8 +442,13 @@ export function SerializedAssetDetailDrawer({
                     disabled={isLoadingMoreLifecycle}
                     onClick={() => onLoadMoreLifecycle?.()}
                     data-testid="asset-detail-lifecycle-load-more"
+                    aria-label={
+                      isLoadingMoreLifecycle
+                        ? 'Cargando más eventos del ciclo de vida…'
+                        : 'Ver más eventos del ciclo de vida'
+                    }
                   >
-                    {isLoadingMoreLifecycle ? 'Cargando…' : 'Ver más'}
+                    {isLoadingMoreLifecycle ? 'Cargando más eventos del ciclo de vida…' : 'Ver más'}
                   </Button>
                 </div>
               ) : null}
@@ -528,8 +533,13 @@ export function SerializedAssetDetailDrawer({
                     disabled={isLoadingMoreMovements}
                     onClick={() => onLoadMoreMovements?.()}
                     data-testid="asset-detail-movements-load-more"
+                    aria-label={
+                      isLoadingMoreMovements
+                        ? 'Cargando más movimientos de inventario…'
+                        : 'Ver más movimientos de inventario'
+                    }
                   >
-                    {isLoadingMoreMovements ? 'Cargando…' : 'Ver más'}
+                    {isLoadingMoreMovements ? 'Cargando más movimientos de inventario…' : 'Ver más'}
                   </Button>
                 </div>
               ) : null}

@@ -2,42 +2,28 @@
 
 import { useEffect, useState } from 'react';
 import {
-  Badge,
   Button,
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
+  EmptyState,
   FormStatus,
   Input,
   Select,
+  Timeline,
+  type TimelineItem,
 } from '@iwana/ui';
-import { Loader2, MapPin, MapPinCheck, MapPinX, Radar } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { crmApi, type CoverageCheckRecord, type CreateCoverageCheckDto } from '@/lib/api-client';
 import { getSafeCrmErrorMessage } from './crm-error-message';
 
 const RESULT_OPTIONS = [
-  { value: 'VIABLE', label: 'Viable', variant: 'success' as const },
-  { value: 'CONDITIONAL', label: 'Condicional', variant: 'warning' as const },
-  { value: 'NOT_VISIBLE', label: 'Sin cobertura', variant: 'error' as const },
+  { value: 'VIABLE', label: 'Viable' },
+  { value: 'CONDITIONAL', label: 'Condicional' },
+  { value: 'NOT_VISIBLE', label: 'Sin cobertura' },
 ];
-
-function getResultBadgeVariant(result: string) {
-  switch (result) {
-    case 'VIABLE':
-    case 'VIABLE_COMERCIALMENTE':
-      return 'success';
-    case 'CONDITIONAL':
-    case 'CONDICIONAL':
-      return 'warning';
-    case 'NOT_VISIBLE':
-    case 'NOT_VIABLE':
-    case 'SIN_COBERTURA':
-      return 'error';
-    default:
-      return 'neutral';
-  }
-}
 
 function getResultLabel(result: string) {
   switch (result) {
@@ -53,23 +39,6 @@ function getResultLabel(result: string) {
       return 'Sin cobertura';
     default:
       return result;
-  }
-}
-
-function getResultIcon(result: string) {
-  switch (result) {
-    case 'VIABLE':
-    case 'VIABLE_COMERCIALMENTE':
-      return MapPinCheck;
-    case 'CONDITIONAL':
-    case 'CONDICIONAL':
-      return MapPin;
-    case 'NOT_VISIBLE':
-    case 'NOT_VIABLE':
-    case 'SIN_COBERTURA':
-      return MapPinX;
-    default:
-      return MapPin;
   }
 }
 
@@ -132,36 +101,49 @@ export function CoverageChecksPanel({ expedienteId }: CoverageChecksPanelProps) 
     }
   };
 
+  const items: TimelineItem[] = checks.map((check) => ({
+    id: check.id,
+    title: getResultLabel(check.result),
+    at: check.checkedAt,
+    detail: (
+      <div className="space-y-1">
+        {check.technologyAvailable && <p>{check.technologyAvailable}</p>}
+        {check.addressUsed && <p>{check.addressUsed}</p>}
+        <p className="flex flex-wrap gap-x-4 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {check.latitude && check.longitude && (
+            <span>
+              Coordenadas: {check.latitude.toFixed(5)}, {check.longitude.toFixed(5)}
+            </span>
+          )}
+          {check.distanceM && <span>Distancia: {check.distanceM}m</span>}
+        </p>
+      </div>
+    ),
+  }));
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+          <h3 className="text-lg font-semibold text-iwana-primary dark:text-white/90">
             Verificaciones de cobertura
           </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Historial de validaciones técnicas de viabilidad
           </p>
         </div>
         <Button type="button" size="sm" onClick={() => setShowForm(!showForm)}>
-          <MapPin className="mr-2 h-4 w-4" aria-hidden="true" />
+          <MapPin aria-hidden="true" />
           {showForm ? 'Cancelar' : 'Nueva verificación'}
         </Button>
       </div>
 
       {showForm && (
-        <Card className="rounded-2xl border border-white/70 shadow-sm dark:border-dark-border dark:bg-dark-surface-2/95">
+        <Card>
           <CardHeader>
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-iwana-primary/8 text-iwana-primary dark:bg-iwana-primary-400/20 dark:text-iwana-primary-300">
-                <Radar className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                  Factibilidad técnica
-                </p>
-                <CardTitle className="text-base">Nueva verificación de cobertura</CardTitle>
-              </div>
+            <div>
+              <CardTitle>Nueva verificación de cobertura</CardTitle>
+              <CardDescription>Factibilidad técnica</CardDescription>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -174,21 +156,13 @@ export function CoverageChecksPanel({ expedienteId }: CoverageChecksPanelProps) 
                 placeholder="Dirección utilizada para la consulta"
                 required
               />
-              <div>
-                <Select
-                  id="result"
-                  label="Resultado"
-                  value={formData.result}
-                  onChange={(e) => setFormData({ ...formData, result: e.target.value })}
-                  className="h-11"
-                >
-                  {RESULT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              <Select
+                id="result"
+                label="Resultado"
+                value={formData.result}
+                onChange={(e) => setFormData({ ...formData, result: e.target.value })}
+                options={RESULT_OPTIONS}
+              />
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <Input
@@ -228,7 +202,7 @@ export function CoverageChecksPanel({ expedienteId }: CoverageChecksPanelProps) 
                 onChange={(e) =>
                   setFormData({ ...formData, technologyAvailable: e.target.value || undefined })
                 }
-                placeholder="Fibra, cable,无线"
+                placeholder="Fibra, cable, inalámbrica"
               />
               <Input
                 id="distanceM"
@@ -262,77 +236,18 @@ export function CoverageChecksPanel({ expedienteId }: CoverageChecksPanelProps) 
         </Card>
       )}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin text-iwana-primary" aria-hidden="true" />
-        </div>
-      ) : checks.length === 0 ? (
-        <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft px-4 py-8 text-center shadow-sm dark:border-dark-border dark:bg-dark-surface-3">
-          <MapPin className="mx-auto h-8 w-8 text-gray-400" aria-hidden="true" />
-          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            No hay verificaciones de cobertura registradas.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {checks.map((check) => {
-            const Icon = getResultIcon(check.result);
-            return (
-              <div
-                key={check.id}
-                className="rounded-2xl border border-gray-200 bg-white px-4 py-4 shadow-sm dark:border-dark-border dark:bg-dark-surface-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div
-                      className={`mt-0.5 flex h-10 w-10 items-center justify-center rounded-2xl ${
-                        check.result === 'VIABLE' || check.result === 'VIABLE_COMERCIALMENTE'
-                          ? 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400'
-                          : check.result === 'CONDITIONAL' || check.result === 'CONDICIONAL'
-                            ? 'bg-yellow-100 text-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-400'
-                            : 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400'
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={getResultBadgeVariant(check.result)}>
-                          {getResultLabel(check.result)}
-                        </Badge>
-                        {check.technologyAvailable && (
-                          <span className="text-xs text-gray-500 dark:text-gray-400">
-                            {check.technologyAvailable}
-                          </span>
-                        )}
-                      </div>
-                      {check.addressUsed && (
-                        <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
-                          {check.addressUsed}
-                        </p>
-                      )}
-                      <div className="mt-2 flex flex-wrap gap-4 text-xs text-gray-500 dark:text-gray-400">
-                        {check.latitude && check.longitude && (
-                          <span>
-                            Coordenadas: {check.latitude.toFixed(5)}, {check.longitude.toFixed(5)}
-                          </span>
-                        )}
-                        {check.distanceM && <span>Distancia: {check.distanceM}m</span>}
-                        <span>
-                          {new Date(check.checkedAt).toLocaleString('es-CO', {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <Timeline
+        label="Verificaciones de cobertura"
+        items={items}
+        busy={loading}
+        empty={
+          <EmptyState
+            variant="embedded"
+            icon={<MapPin />}
+            message="No hay verificaciones de cobertura registradas."
+          />
+        }
+      />
     </div>
   );
 }

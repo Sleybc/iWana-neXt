@@ -47,7 +47,7 @@ import {
 import type { AssuranceTicketDetailProps } from '@/components/assurance/AssuranceTicketDetail';
 import { getTicketCommentAttachmentError } from '@/components/assurance/ticket-attachments';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
-import { PortalAlert, PortalSuccessAlert, useMinWidth } from '@/components/shared/portal-ui';
+import { useMinWidth } from '@/components/shared/portal-ui';
 import {
   getPqrCreatedNotice,
   PQR_CONTINUE_TO_SCHEDULE_LABEL,
@@ -55,6 +55,9 @@ import {
 } from '@/components/assurance/assurance-ticket-model';
 import { getAssuranceTicketStatusLabel } from '@/components/assurance/assurance-labels';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
   DialogContent,
@@ -77,7 +80,7 @@ const NO_CONTRACTS: ContractResponse[] = [];
  * Aviso de creación: advertencia si la PQR quedó con el CUN pendiente. Con visita solicitada
  * para una PQR, ofrece seguir a agendar en vez de navegar sin mostrar el CUN (§3.1.7).
  */
-function CreateFeedbackAlert({
+function CreateFeedbackNotice({
   message,
   warning,
   onDismiss,
@@ -93,14 +96,9 @@ function CreateFeedbackAlert({
       {PQR_CONTINUE_TO_SCHEDULE_LABEL}
     </Button>
   ) : null;
-  if (!warning && !continueAction) {
-    return <PortalSuccessAlert message={message} onDismiss={onDismiss} />;
-  }
   return (
-    <PortalAlert
+    <Alert
       variant={warning ? 'warning' : 'success'}
-      title={warning ? 'CUN pendiente' : 'PQR radicada'}
-      description={message}
       action={
         <div className="flex flex-wrap gap-2">
           {continueAction}
@@ -109,7 +107,12 @@ function CreateFeedbackAlert({
           </Button>
         </div>
       }
-    />
+    >
+      <AlertTitle>
+        {warning ? 'CUN pendiente' : continueAction ? 'PQR radicada' : 'Operación completada'}
+      </AlertTitle>
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
   );
 }
 
@@ -136,7 +139,7 @@ async function loadOperationalUsers(): Promise<InternalUser[]> {
 /** Corte de la vista dividida (dictamen D1 §2): `xl`, lista de 25rem y el ticket al lado. */
 const SPLIT_VIEW_QUERY = '(min-width: 1280px)';
 /** Panel del ticket en vista dividida: no más alto que la lista ni que la ventana. */
-const SPLIT_PANE_CLASS_NAME = 'xl:max-h-[min(40rem,calc(100dvh-8rem))]';
+const SPLIT_PANE_MAX_HEIGHT = 'xl:max-h-[min(40rem,calc(100dvh-8rem))]';
 /** Ticket abierto en la URL (spec §3 B); convive con `tab` y los filtros de H6. */
 const TICKET_PARAM = 'ticket';
 
@@ -671,7 +674,7 @@ export function SubscriberSupportTab({
     <div className="space-y-4">
       {/* Sin lectura de tickets no hay lista: el aviso va arriba (con lectura va sobre la lista, §7). */}
       {createFeedback && !canReadTickets ? (
-        <CreateFeedbackAlert
+        <CreateFeedbackNotice
           message={createFeedback}
           warning={createFeedbackIsWarning}
           onDismiss={dismissCreateFeedback}
@@ -716,7 +719,7 @@ export function SubscriberSupportTab({
           onTicketsLoaded={onTicketsLoaded}
           notice={
             createFeedback && canReadTickets ? (
-              <CreateFeedbackAlert
+              <CreateFeedbackNotice
                 message={createFeedback}
                 warning={createFeedbackIsWarning}
                 onDismiss={dismissCreateFeedback}
@@ -730,7 +733,7 @@ export function SubscriberSupportTab({
                 type="button"
                 variant="secondary"
                 size="sm"
-                className="min-h-11 gap-1.5 sm:min-h-9"
+                className="gap-1.5"
                 aria-label="Crear ticket"
                 onClick={() => {
                   setCreateError(null);
@@ -750,7 +753,7 @@ export function SubscriberSupportTab({
             {...ticketDetailProps}
             // Alto acotado con desplazamiento propio (CA-8, §3 E): la grilla no crece con el
             // ticket y «Visitas» queda a la vista; 40rem ≈ el panel de la lista (32rem + cabecera).
-            className={SPLIT_PANE_CLASS_NAME}
+            className={SPLIT_PANE_MAX_HEIGHT}
           />
         ) : null}
       </div>
@@ -780,7 +783,7 @@ export function SubscriberSupportTab({
           </DialogHeader>
           {canManageTickets && createdWithoutVisit ? (
             <div className="space-y-4">
-              <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              <p role="alert" className="text-sm text-error-700 dark:text-error-400">
                 {createError}
               </p>
               <div className="flex justify-end">

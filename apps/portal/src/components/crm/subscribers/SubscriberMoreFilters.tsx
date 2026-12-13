@@ -2,8 +2,18 @@
 
 import { useId, useState } from 'react';
 import { ACTIVATED_SUBSCRIBER_STATUSES } from '@iwana/shared';
-import { Button, Dialog, DialogContent, DialogTitle, Select } from '@iwana/ui';
-import { ChevronDown, X } from 'lucide-react';
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FilterChip,
+  Select,
+} from '@iwana/ui';
+import { ChevronDown } from 'lucide-react';
 import {
   CUSTOMER_SEGMENT_OPTIONS,
   PERSON_TYPE_OPTIONS,
@@ -223,49 +233,31 @@ export function SubscriberMoreFilters({
         </div>
         <Button
           type="button"
-          variant="outline"
+          variant="secondary"
           size="sm"
           aria-haspopup="dialog"
           aria-expanded={mobileOpen}
           aria-controls={mobileOpen ? panelId : undefined}
           onClick={openMobileFilters}
-          className="min-h-11 gap-2 md:hidden"
+          className="md:hidden"
         >
           Más filtros
-          <ChevronDown aria-hidden="true" className="h-4 w-4" />
+          <ChevronDown aria-hidden="true" />
         </Button>
         {hasActiveFilters ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onClearFilters}
-            className="min-h-11"
-          >
+          <Button type="button" variant="ghost" size="sm" onClick={onClearFilters}>
             Limpiar filtros
           </Button>
         ) : null}
       </div>
 
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-        <DialogContent
-          id={panelId}
-          className="max-md:fixed max-md:inset-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:overflow-hidden max-md:rounded-none max-md:p-0 max-md:animate-in max-md:slide-in-from-bottom max-md:duration-300"
-        >
-          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-gray-200 px-5 py-4 dark:border-dark-border">
-            <DialogTitle className="m-0">Más filtros</DialogTitle>
-            <Button
-              type="button"
-              variant="ghost"
-              aria-label="Cerrar filtros"
-              onClick={() => setMobileOpen(false)}
-              className="min-h-11 min-w-11 rounded-full p-0"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </Button>
-          </div>
+        <DialogContent id={panelId} size="md">
+          <DialogHeader>
+            <DialogTitle>Más filtros</DialogTitle>
+          </DialogHeader>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
+          <DialogBody className="space-y-5">
             <SubscriberFilterFields
               status={draft.status}
               personType={draft.personType}
@@ -285,57 +277,41 @@ export function SubscriberMoreFilters({
               <Select
                 id="subscriber-mobile-sort-filter"
                 label="Ordenar por"
-                className="h-12 min-w-0"
+                className="min-w-0"
                 value={draft.sortValue}
                 disabled={sortDisabled}
                 onChange={(event) => updateDraft({ sortValue: event.target.value })}
                 options={[...sortOptions]}
               />
             ) : null}
-          </div>
+          </DialogBody>
 
-          <div className="flex shrink-0 gap-3 border-t border-gray-200 bg-white px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] dark:border-dark-border dark:bg-dark-surface-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={clearDraft}
-              className="min-h-11 flex-1"
-            >
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={clearDraft}>
               Limpiar
             </Button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={applyDraft}
-              className="min-h-11 flex-1"
-            >
+            <Button type="button" variant="primary" onClick={applyDraft}>
               Aplicar
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {activeFilters.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 md:hidden" aria-label="Filtros activos">
+        <div
+          role="group"
+          className="flex flex-wrap items-center gap-2 md:hidden"
+          aria-label="Filtros activos"
+        >
           {activeFilters.map((filter) => (
-            <span
+            <FilterChip
               key={filter.key}
-              className="inline-flex min-h-11 items-center gap-1 rounded-full border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-100"
+              removable
+              onRemove={() => onRemoveFilter(filter.key)}
+              removeLabel={`Quitar filtro: ${filter.label}: ${filter.value}`}
             >
-              <span>
-                {filter.label}: {filter.value}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Quitar filtro: ${filter.label}: ${filter.value}`}
-                onClick={() => onRemoveFilter(filter.key)}
-                className="min-h-11 min-w-11 rounded-full md:min-h-10 md:min-w-10"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </span>
+              {filter.label}: {filter.value}
+            </FilterChip>
           ))}
         </div>
       ) : null}

@@ -4,7 +4,7 @@ import * as React from 'react';
 import { cn } from '../lib/utils';
 
 /**
- * Canal entre el cajón modal de `SidebarNav` y el marco: con el cajón abierto, la columna del contenido
+ * Canal entre las capas modales (cajón de `SidebarNav`, `Dialog`, `OperationalSidePeek`) y el marco: con una abierta, la columna del contenido
  * (cabecera, franja, avisos y `<main>`) queda `inert`. Es imperativo y no estado de React para que el
  * atributo se retire ANTES de que el registro de capas devuelva el foco al botón de menú, que vive allí.
  */
@@ -56,10 +56,13 @@ export interface ShellLayoutProps {
  */
 function ShellLayout({ sidebar, header, stripe = false, notices, children }: ShellLayoutProps) {
   const contentRef = React.useRef<HTMLDivElement>(null);
-  const setContentInert = React.useCallback(
-    (inert: boolean) => contentRef.current?.toggleAttribute('inert', inert),
-    [],
-  );
+  // Contador: con capas apiladas (cajón + diálogo, diálogo sobre side peek) cerrar la superior no
+  // devuelve la interactividad mientras otra siga abierta.
+  const inertCount = React.useRef(0);
+  const setContentInert = React.useCallback((inert: boolean) => {
+    inertCount.current = Math.max(0, inertCount.current + (inert ? 1 : -1));
+    contentRef.current?.toggleAttribute('inert', inertCount.current > 0);
+  }, []);
   return (
     <ShellContentInertContext.Provider value={setContentInert}>
       <div

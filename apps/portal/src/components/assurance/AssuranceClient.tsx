@@ -2,8 +2,11 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ChevronDown, Loader2 } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Loader2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   Dialog,
@@ -11,6 +14,9 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  FilterChip,
+  SkeletonBlock,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -35,12 +41,6 @@ import { useTableQueryState } from '@/lib/use-table-query-state';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalFilterChip,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 import { AssuranceCreateTicketForm } from './AssuranceCreateTicketForm';
 import type { AssuranceCreateTicketSubmitPayload } from './AssuranceCreateTicketForm';
 import { AssuranceTicketDrawer } from './AssuranceTicketDrawer';
@@ -59,7 +59,11 @@ import {
 import type { AssuranceInboxQueue } from './assurance-labels';
 import { AssuranceAccessState } from './assurance-ui';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
-import { ASSURANCE_CREATE_FROM_QUERY_KEY, ASSURANCE_TICKET_QUERY_KEY } from './assurance-routes';
+import {
+  ASSURANCE_CREATE_FROM_QUERY_KEY,
+  ASSURANCE_DASHBOARD_PATH,
+  ASSURANCE_TICKET_QUERY_KEY,
+} from './assurance-routes';
 import { TICKET_CLIENT_SEARCH_PERMISSIONS } from './assurance-ticket-links';
 import type { SearchablePickerItem } from '@/components/shared/SearchablePicker';
 import {
@@ -79,7 +83,6 @@ import {
 const LIST_FILTER_KEYS = ['status', 'priority', 'type', 'queueName', 'slaBreachStatus'] as const;
 /** `queue` = cola de trabajo del servidor (spec §3 J); `search` = búsqueda de servidor (§3 K). */
 const TICKET_FILTER_KEYS = [...LIST_FILTER_KEYS, 'queue', 'search'] as const;
-const SEARCH_DEBOUNCE_MS = 300;
 const CLEARED_LIST_FILTERS = {
   status: null,
   priority: null,
@@ -102,8 +105,8 @@ function mapAssuranceViewError(error: unknown): string {
 function AssuranceSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true">
-      <PortalSkeletonBlock className="h-40" />
-      <PortalSkeletonBlock className="h-[540px]" />
+      <SkeletonBlock className="h-40" />
+      <SkeletonBlock className="h-[540px]" />
     </div>
   );
 }
@@ -258,16 +261,14 @@ function AssuranceClientInner() {
     return next;
   }, [inboxQueue.workQueue, page, pageSize, randomAccess, urlFilters]);
 
-  // K: la búsqueda va a la URL tras una pausa y de ahí al servidor (ya no filtra la página).
+  // K: la búsqueda va a la URL y de ahí al servidor (ya no filtra la página). La pausa al teclear
+  // es la de `ListToolbar` (200 ms): aquí no se suma otra.
   useEffect(() => {
     const parsed = TicketListSearchSchema.safeParse(searchValue);
     const next = parsed.success ? parsed.data : '';
-    if (next === lastUrlSearchRef.current) return undefined;
-    const handle = setTimeout(() => {
-      lastUrlSearchRef.current = next;
-      setFilters({ search: next || null });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(handle);
+    if (next === lastUrlSearchRef.current) return;
+    lastUrlSearchRef.current = next;
+    setFilters({ search: next || null });
   }, [searchValue, setFilters]);
 
   // La URL manda: «Atrás» o un enlace con otra búsqueda actualizan el campo.
@@ -638,15 +639,15 @@ function AssuranceClientInner() {
         className="flex w-max flex-nowrap gap-2 md:w-auto md:flex-wrap"
       >
         {ASSURANCE_INBOX_QUEUES.map((queue) => (
-          <PortalFilterChip
+          <FilterChip
             key={queue.value}
-            active={inboxQueue.active === queue.value}
+            pressed={inboxQueue.active === queue.value}
             onClick={() => selectInboxQueue(queue.value)}
             count={summary?.byWorkQueue?.[queue.value]}
             className="shrink-0"
           >
             {queue.label}
-          </PortalFilterChip>
+          </FilterChip>
         ))}
       </div>
     </div>
@@ -655,17 +656,18 @@ function AssuranceClientInner() {
   return (
     <div className="space-y-4">
       {feedback && (
-        <PortalAlert variant="success" title="Operación completada" description={feedback} />
+        <Alert variant="success" icon={<CheckCircle2 />} live="polite">
+          <AlertTitle>Operación completada</AlertTitle>
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
       )}
       {/* Región viva siempre montada: solo cambia su contenido, para que se anuncie el CUN.
           `contents` evita que, vacía, sume el espacio vertical del contenedor. */}
       <div role="status" aria-live="polite" aria-atomic="true" className="contents">
         {pqrNotice ? (
-          <PortalAlert
+          <Alert
             live="off"
             variant={pqrNotice.tone}
-            title={pqrNotice.tone === 'success' ? 'PQR radicada' : 'CUN pendiente'}
-            description={pqrNotice.message}
             action={
               <div className="flex flex-wrap gap-2">
                 {pqrNotice.continueHref ? (
@@ -683,26 +685,31 @@ function AssuranceClientInner() {
                 </Button>
               </div>
             }
-          />
+          >
+            <AlertTitle>
+              {pqrNotice.tone === 'success' ? 'PQR radicada' : 'CUN pendiente'}
+            </AlertTitle>
+            <AlertDescription>{pqrNotice.message}</AlertDescription>
+          </Alert>
         ) : null}
       </div>
       {error && (
-        <PortalAlert variant="error" title="No fue posible cargar la vista" description={error} />
+        <Alert variant="error" live="polite">
+          <AlertTitle>No fue posible cargar la vista</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {assignError && (
-        <PortalAlert
-          variant="error"
-          title="No fue posible asignarte el ticket"
-          description={assignError}
-        />
+        <Alert variant="error" live="polite">
+          <AlertTitle>No fue posible asignarte el ticket</AlertTitle>
+          <AlertDescription>{assignError}</AlertDescription>
+        </Alert>
       )}
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
 
       {isLoading && tickets.length === 0 ? (
@@ -728,14 +735,14 @@ function AssuranceClientInner() {
             queues={queueChips}
             queueEmptyState={
               inboxQueue.workQueue === 'mine' ? (
-                <PortalEmptyState
+                <EmptyState
+                  variant="embedded"
                   title="No tienes tickets asignados"
-                  description="Cuando te asignen un ticket aparecerá en esta cola."
-                  className="mx-auto max-w-xl text-left"
+                  message="Cuando te asignen un ticket aparecerá en esta cola."
                   action={
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       onClick={() => selectInboxQueue('all')}
                     >
@@ -778,6 +785,7 @@ function AssuranceClientInner() {
             assigneeOptions={assigneeOptions}
             onReassign={(ticket, payload) => void reassignTicket(ticket, payload)}
             assigningTicketId={assigningTicketId}
+            dashboardHref={canViewSummary ? ASSURANCE_DASHBOARD_PATH : undefined}
           />
 
           {canViewSummary ? (
@@ -792,11 +800,10 @@ function AssuranceClientInner() {
               </summary>
               <div className="space-y-4 border-t border-gray-100 px-5 py-4 dark:border-dark-border">
                 {summaryMessage ? (
-                  <PortalAlert
-                    variant="info"
-                    title="Resumen parcial"
-                    description={summaryMessage}
-                  />
+                  <Alert variant="primary" live="polite">
+                    <AlertTitle>Resumen parcial</AlertTitle>
+                    <AlertDescription>{summaryMessage}</AlertDescription>
+                  </Alert>
                 ) : null}
                 <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   {(
@@ -966,9 +973,10 @@ function AssuranceClientInner() {
               }}
             />
           ) : (
-            <PortalEmptyState
+            <EmptyState
+              variant="block"
               title="Creación no disponible"
-              description="Tus accesos permiten consultar la mesa de ayuda, pero no crear tickets desde el portal."
+              message="Tus accesos permiten consultar la mesa de ayuda, pero no crear tickets desde el portal."
             />
           )}
         </DialogContent>

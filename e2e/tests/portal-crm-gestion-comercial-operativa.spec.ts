@@ -752,12 +752,11 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
 
     await page.getByText('Seguimiento', { exact: true }).click();
 
-    const originBlock = page.locator('aside > div').filter({
-      has: page.getByText('Origen', { exact: true }),
-    });
+    const facts = page.getByRole('complementary', { name: 'Datos de la gestión' });
+    const origin = facts.getByRole('term').filter({ hasText: /^Origen$/ });
 
-    await expect(originBlock.getByText('Origen', { exact: true })).toBeVisible();
-    await expect(originBlock.getByText('REFERRAL', { exact: true })).toBeVisible();
+    await expect(origin).toBeVisible();
+    await expect(origin.locator('xpath=following-sibling::*[1]')).toHaveText('REFERRAL');
   });
 
   test('bloque de originador muestra la atribución comercial activa', async ({ page }) => {
@@ -768,13 +767,13 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
 
     await page.getByText('Seguimiento', { exact: true }).click();
 
-    const originatorBlock = page.locator('aside > div').filter({
-      has: page.getByText('Asesor de origen', { exact: true }),
-    });
+    const facts = page.getByRole('complementary', { name: 'Datos de la gestión' });
+    const originator = facts.getByRole('term').filter({ hasText: /^Asesor de origen$/ });
+    const value = originator.locator('xpath=following-sibling::*[1]');
 
-    await expect(originatorBlock.getByText('Asesor de origen', { exact: true })).toBeVisible();
-    await expect(originatorBlock.getByText('Usuario de prueba', { exact: true })).toBeVisible();
-    await expect(originatorBlock.getByText('Administrador', { exact: true })).toBeVisible();
+    await expect(originator).toBeVisible();
+    await expect(value).toContainText('Usuario de prueba');
+    await expect(value.getByText('Administrador', { exact: true })).toBeVisible();
   });
 
   test('bitácora unificada expone filtros de pipeline y asignaciones', async ({ page }) => {

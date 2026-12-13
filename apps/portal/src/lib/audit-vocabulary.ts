@@ -25,6 +25,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   TENANT_ACTIVATED: 'Empresa activada',
   REFRESH: 'Renovación de sesión',
   EMAIL_VERIFIED: 'Correo verificado',
+  RECORD_ACCESS: 'Consulta de ficha',
   LIST_ACCESS: 'Consulta de listado',
 };
 

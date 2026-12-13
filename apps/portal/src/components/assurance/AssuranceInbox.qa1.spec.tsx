@@ -399,7 +399,8 @@ describe('QA1 · CA-8 la tabla se lee como lista bajo md (estructura; el ancho r
   it('tabla, cuerpo y filas pasan a bloque bajo md y la cabecera queda solo para lectores', async () => {
     render(<AssuranceClient />);
     const table = await screen.findByRole('table', { name: 'Bandeja' });
-    expect(table).toHaveClass('max-md:block');
+    // `Table` es dueña del `<table>`: el bloque bajo `md` baja desde su contenedor.
+    expect(table.parentElement).toHaveClass('max-md:[&>table]:block');
     expect(table.className).not.toMatch(/min-w-\[/);
     expect(table.querySelector('thead')).toHaveClass('max-md:sr-only');
     expect(table.querySelector('tbody')).toHaveClass('max-md:block');

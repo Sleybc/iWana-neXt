@@ -193,7 +193,7 @@ describe('AssuranceTicketDrawer P1 — propiedades y vocabulario (§3 C, §4)', 
     const dialog = screen.getByRole('dialog');
     for (const text of ['No requiere', 'Sin vincular']) {
       const value = within(dialog).getByText(text, { selector: 'dd span' });
-      expect(value.className).toContain('text-gray-500');
+      expect(value.className).toContain('text-iwana-neutral-700');
     }
     // Área vive solo en la cabecera (añadido aprobado 2026-11-16): su vacío se lee en el control.
     const area = within(dialog).getByRole('combobox', { name: 'Área' });

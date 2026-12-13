@@ -30,6 +30,7 @@ import {
 import { usePermissions } from '@/components/access-control/permissions-context';
 
 export interface NavItem {
+  /** Ruta canónica y clave estable del ítem (estado activo, contador, búsqueda). */
   href: string;
   label: string;
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
@@ -40,6 +41,8 @@ export interface NavItem {
    * (Inicio, siempre visible).
    */
   permission?: AccessPermissionKey | readonly AccessPermissionKey[];
+  /** Destino del enlace para quien tiene `permission`; sin él, el enlace va a `href`. */
+  landing?: { href: string; permission: AccessPermissionKey };
 }
 
 export interface NavGroup {
@@ -86,6 +89,11 @@ export const navGroups: NavGroup[] = [
         label: 'Mesa de ayuda',
         icon: LifeBuoy,
         permission: TICKETS_READ_PERMISSIONS,
+        // El tablero lo lee `assurance.dashboard.read`; Técnico y Contratista entran a su bandeja.
+        landing: {
+          href: '/dashboard/assurance/tablero',
+          permission: AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
+        },
       },
     ],
   },
@@ -244,6 +252,13 @@ export function useNavVisibility(): (item: NavItem) => ItemVisibility {
     const required = Array.isArray(item.permission) ? item.permission : [item.permission];
     return hasAnyPermission(required) ? 'visible' : 'hidden';
   };
+}
+
+/** Destino del enlace de un ítem según los permisos del usuario (`landing`, si aplica). */
+export function useNavHref(): (item: NavItem) => string {
+  const { hasPermission } = usePermissions();
+  return (item) =>
+    item.landing && hasPermission(item.landing.permission) ? item.landing.href : item.href;
 }
 
 /** Atajos de la búsqueda global: los ítems del menú que el usuario ve ya, con sus mismas etiquetas. */

@@ -13,6 +13,11 @@ import {
 } from './Dialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { OperationalSidePeek } from './OperationalSidePeek';
+import { Select } from './Select';
+import { DatePicker } from './DatePicker';
+import { Switch } from './Switch';
+import { SegmentedControl } from './SegmentedControl';
+import { MultiSelect } from './MultiSelect';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -498,5 +503,234 @@ describe('foco de retorno (§3.16, requisito 4)', () => {
     escape();
     expect(document.activeElement).toBe(menuButton);
     menuButton.remove();
+  });
+});
+
+describe('OperationalSidePeek: velo y campos tocados (§3.16, requisito 5)', () => {
+  const peek = (onOpenChange: (open: boolean) => void) => (
+    <OperationalSidePeek open onOpenChange={onOpenChange} title="Ficha">
+      <input aria-label="Nombre" />
+    </OperationalSidePeek>
+  );
+
+  it('el velo sin campos tocados cierra', async () => {
+    const onOpenChange = jest.fn();
+    render(peek(onOpenChange));
+    mouseDown(veil());
+    await act(async () => {});
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('el velo con campos tocados queda inerte y Escape sí cierra', async () => {
+    const onOpenChange = jest.fn();
+    render(peek(onOpenChange));
+    const input = document.querySelector<HTMLInputElement>('input') as HTMLInputElement;
+    act(() => void input.dispatchEvent(new Event('input', { bubbles: true })));
+    mouseDown(veil());
+    await act(async () => {});
+    expect(onOpenChange).not.toHaveBeenCalled();
+    escape();
+    await act(async () => {});
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('reabrir limpia la marca de campos tocados', async () => {
+    const onOpenChange = jest.fn();
+    render(peek(onOpenChange));
+    const input = document.querySelector<HTMLInputElement>('input') as HTMLInputElement;
+    act(() => void input.dispatchEvent(new Event('input', { bubbles: true })));
+    render(
+      <OperationalSidePeek open={false} onOpenChange={onOpenChange} title="Ficha">
+        <input aria-label="Nombre" />
+      </OperationalSidePeek>,
+    );
+    render(peek(onOpenChange));
+    mouseDown(veil());
+    await act(async () => {});
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+/** Nombre por `aria-labelledby` (la × se referencia a sí misma: aporta su `aria-label`). */
+const nameOf = (el: Element): string =>
+  (el.getAttribute('aria-labelledby') ?? '')
+    .split(' ')
+    .filter(Boolean)
+    .map((id) => {
+      const node = document.getElementById(id);
+      return node === el ? node.getAttribute('aria-label') : node?.textContent;
+    })
+    .join(' ') ||
+  el.getAttribute('aria-label') ||
+  '';
+
+describe('La × de `DialogHeader` y de `OperationalSidePeek`: «Cerrar {título}» (§3.16, v2.35 E1)', () => {
+  const dialog = (closeLabel?: string) => (
+    <Dialog defaultOpen>
+      <DialogContent size="md">
+        <DialogHeader {...(closeLabel ? { closeLabel } : {})}>
+          <DialogTitle>Más filtros</DialogTitle>
+        </DialogHeader>
+        <DialogFooter>
+          <button type="button">Cerrar</button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+  const closeX = () => document.querySelector<HTMLButtonElement>('button[aria-label^="Cerrar"]')!;
+
+  it('el Dialog nombra la × con el título y no repite el nombre del pie «Cerrar»', () => {
+    render(dialog());
+    expect(nameOf(closeX())).toBe('Cerrar Más filtros');
+    expect(nameOf(document.querySelectorAll('button')[1] as Element)).not.toBe(
+      'Cerrar Más filtros',
+    );
+  });
+
+  it('closeLabel sustituye el nombre y retira aria-labelledby', () => {
+    render(dialog('Cerrar filtros'));
+    const close = closeX();
+    expect(close.getAttribute('aria-label')).toBe('Cerrar filtros');
+    expect(close.hasAttribute('aria-labelledby')).toBe(false);
+  });
+
+  it('el side peek nombra la × con su título y admite closeLabel', () => {
+    render(
+      <OperationalSidePeek open onOpenChange={jest.fn()} title="Detalle del contrato">
+        <p>Cuerpo</p>
+      </OperationalSidePeek>,
+    );
+    expect(nameOf(closeX())).toBe('Cerrar Detalle del contrato');
+    render(
+      <OperationalSidePeek
+        open
+        onOpenChange={jest.fn()}
+        title="Detalle del contrato"
+        closeLabel="Cerrar detalle"
+      >
+        <p>Cuerpo</p>
+      </OperationalSidePeek>,
+    );
+    expect(closeX().getAttribute('aria-label')).toBe('Cerrar detalle');
+    expect(closeX().hasAttribute('aria-labelledby')).toBe(false);
+  });
+});
+
+/** Controles reales del DS que no despachan `input`/`change` DOM: cada uno marca por `useMarkTouched`. */
+function SelectField() {
+  const [value, setValue] = useState('a');
+  return (
+    <Select
+      label="Método"
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+      options={[
+        { value: 'a', label: 'Uno' },
+        { value: 'b', label: 'Dos' },
+      ]}
+    />
+  );
+}
+function DateField() {
+  const [value, setValue] = useState<Date | undefined>(new Date(2026, 0, 15));
+  return <DatePicker label="Fecha" value={value} onChange={setValue} />;
+}
+function SwitchField() {
+  const [checked, setChecked] = useState(false);
+  return <Switch aria-label="Activo" checked={checked} onCheckedChange={setChecked} />;
+}
+function SegmentedField() {
+  const [value, setValue] = useState('a');
+  return (
+    <SegmentedControl
+      aria-label="Vista"
+      value={value}
+      onValueChange={setValue}
+      options={[
+        { value: 'a', label: 'Uno' },
+        { value: 'b', label: 'Dos' },
+      ]}
+    />
+  );
+}
+function MultiField() {
+  const [value, setValue] = useState<string[]>([]);
+  return (
+    <MultiSelect
+      label="Varios"
+      value={value}
+      onChange={setValue}
+      options={[{ value: 'a', label: 'Uno' }]}
+    />
+  );
+}
+
+const click = (el: Element | null | undefined) => act(() => void (el as HTMLElement).click());
+const q = <T extends Element>(selector: string) => document.querySelector<T>(selector);
+
+const touchControls: Array<[string, () => React.ReactNode, () => void]> = [
+  [
+    'Select',
+    () => <SelectField />,
+    () => {
+      click(q('[role="combobox"]'));
+      click(q('[role="option"]:not([aria-selected="true"])'));
+    },
+  ],
+  [
+    'DatePicker',
+    () => <DateField />,
+    () => {
+      click(q('button[aria-haspopup="dialog"]'));
+      click(q('[role="grid"] button:not([disabled]):not([aria-selected="true"])'));
+    },
+  ],
+  ['Switch', () => <SwitchField />, () => click(q('[role="switch"]'))],
+  [
+    'SegmentedControl',
+    () => <SegmentedField />,
+    () => click(q('[role="radio"][aria-checked="false"]')),
+  ],
+  [
+    'MultiSelect',
+    () => <MultiField />,
+    () => {
+      click(q('[aria-haspopup]'));
+      click(q('[role="option"]'));
+    },
+  ],
+];
+
+describe('controles sin evento DOM marcan la capa como tocada (§3.16, requisito 5)', () => {
+  describe.each(touchControls)('%s', (_name, field, change) => {
+    it('Dialog: cambiar solo este control y pulsar el velo no cierra', () => {
+      render(
+        <Dialog defaultOpen>
+          <DialogContent size="md">
+            <DialogHeader>
+              <DialogTitle>Título</DialogTitle>
+            </DialogHeader>
+            <DialogBody>{field()}</DialogBody>
+          </DialogContent>
+        </Dialog>,
+      );
+      change();
+      mouseDown(veil());
+      // El popover del control también es role=dialog: se cuenta solo la capa modal.
+      expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+    });
+
+    it('OperationalSidePeek: cambiar solo este control y pulsar el velo no cierra', async () => {
+      const onOpenChange = jest.fn();
+      render(
+        <OperationalSidePeek open onOpenChange={onOpenChange} title="Ficha">
+          {field()}
+        </OperationalSidePeek>,
+      );
+      change();
+      mouseDown(veil());
+      await act(async () => {});
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
   });
 });

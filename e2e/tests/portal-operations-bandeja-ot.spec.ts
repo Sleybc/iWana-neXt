@@ -567,7 +567,8 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await expect(page).toHaveURL(/executionOrderId=eo-p2-0/);
     await expect(page.getByRole('heading', { name: 'OT-P2-0' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Cerrar' }).click();
+    // v2.35 E1: la × del panel se llama «Cerrar {orden}».
+    await page.getByRole('button', { name: /^Cerrar OT-P2-0/u }).click();
 
     await expect(page).not.toHaveURL(/executionOrderId=/);
     await expect(page).toHaveURL(/status=ASSIGNED/);
@@ -703,7 +704,8 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-p1-0');
     await expect(page.getByRole('heading', { name: 'OT-P1-0' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Cerrar' }).click();
+    // v2.35 E1: la × del panel se llama «Cerrar {orden}».
+    await page.getByRole('button', { name: /^Cerrar OT-P1-0/u }).click();
 
     await expect(page).not.toHaveURL(/executionOrderId=/);
     await expect(page.locator('#execution-orders-results')).toBeFocused();

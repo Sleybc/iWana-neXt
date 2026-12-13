@@ -10,7 +10,8 @@ import { interactiveFocusClassName } from '../focus';
 /**
  * Componente Button del sistema de diseño iWana neXt (contrato DS 2026-12-08 §3.1 y §2.5).
  * Variantes: primary (CTA de página y acción de sección/modal), secondary (absorbe `outline`),
- * ghost, destructive, softDestructive, lime (marca/auth/avance explícito; no es CTA operativo) y link.
+ * ghost, destructive, softDestructive, lime (marca/auth/avance explícito; no es CTA operativo), link
+ * y bare (v2.35: solo el foco; medio o fila multilínea donde el contenido pone la presentación).
  * Tamaños: sm 32 px, md 40 px (defecto), icon, icon-sm; 44 px con puntero grueso (`pointer-coarse`).
  * Sin sombra en ninguna variante. Foco único `--color-focus` con desfase (§2.4).
  * ADR-026: shadcn/ui + CVA.
@@ -41,6 +42,9 @@ const buttonVariants = cva(
         softDestructive:
           'border border-error-600/40 bg-white text-error-700 hover:bg-error-50 active:bg-error-50 dark:border-error-400/40 dark:bg-dark-surface-2 dark:text-error-400 dark:hover:bg-error-500/10 dark:active:bg-error-500/20',
         link: 'rounded-sm text-iwana-secondary-700 underline-offset-4 hover:underline dark:text-iwana-secondary-400',
+        // v2.35 (E4a): sin fondo, borde, relleno, alto ni hover; el contenido pone la presentación.
+        // Es la base de `ListRow`; `size` no se aplica.
+        bare: 'h-auto justify-start p-0 text-left font-normal whitespace-normal text-inherit pointer-coarse:min-h-11',
       },
       size: {
         sm: 'h-8 px-3 pointer-coarse:h-11 pointer-coarse:min-w-11',
@@ -105,7 +109,11 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const Comp = asChild ? Slot : 'button';
     return (
       <Comp
-        className={cn(buttonVariants({ variant, size, inline }), className)}
+        className={cn(
+          // `bare` no tiene tamaño: `null` anula el defecto `md`.
+          buttonVariants({ variant, size: variant === 'bare' ? null : size, inline }),
+          className,
+        )}
         ref={ref}
         disabled={disabled}
         aria-busy={loading || undefined}

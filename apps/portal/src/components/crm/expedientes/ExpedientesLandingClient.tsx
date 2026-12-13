@@ -2,7 +2,35 @@
 
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Input, PulseStrip, Select, cn } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  EmptyState,
+  Input,
+  ListToolbar,
+  PulseStrip,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableRow,
+  TableSkeletonRows,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  SkeletonBlock,
+} from '@iwana/ui';
 import type { ListMeta } from '@iwana/shared';
 import { AccessPermissionKey, AcquisitionChannel, CustomerSegment } from '@iwana/shared';
 import { ArrowRight, Building2, CircleDashed, Plus, User } from 'lucide-react';
@@ -19,26 +47,6 @@ import {
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PrivacyMarks } from '@/components/privacy/PrivacyMarks';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalSearchField,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  interactiveFocusClassName,
-  portalCheckboxClassName,
-  portalDataBusyRegionClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalTabLimeActiveClassName,
-  portalTabInactiveClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   ACQUISITION_CHANNEL_OPTIONS,
   CUSTOMER_SEGMENT_OPTIONS,
@@ -147,7 +155,6 @@ function ExpedientesLandingClientInner() {
       anonymizedAt: expediente.anonymizedAt,
     });
 
-  const [searchDraft, setSearchDraft] = useState(urlSearch);
   const [documentDraft, setDocumentDraft] = useState(urlDocument);
   const [expedientes, setExpedientes] = useState<ExpedienteRecord[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_LIST_META);
@@ -177,26 +184,18 @@ function ExpedientesLandingClientInner() {
   const emptyActionKind = getExpedienteEmptyActionKind(effectiveView, hasActiveFilters);
 
   useEffect(() => {
-    setSearchDraft(urlSearch);
-  }, [urlSearch]);
-
-  useEffect(() => {
     setDocumentDraft(urlDocument);
   }, [urlDocument]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
-      const nextSearch = searchDraft.trim();
       const nextDocument = documentDraft.trim();
-      if (nextSearch === urlSearch && nextDocument === urlDocument) return;
-      setFilters({
-        search: nextSearch || null,
-        documentNumber: nextDocument || null,
-      });
+      if (nextDocument === urlDocument) return;
+      setFilters({ documentNumber: nextDocument || null });
     }, 350);
 
     return () => window.clearTimeout(timeout);
-  }, [documentDraft, searchDraft, setFilters, urlDocument, urlSearch]);
+  }, [documentDraft, setFilters, urlDocument]);
 
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
@@ -376,7 +375,6 @@ function ExpedientesLandingClientInner() {
   }
 
   function handleClearFilters() {
-    setSearchDraft('');
     setDocumentDraft('');
     setFilters({
       search: null,
@@ -444,6 +442,8 @@ function ExpedientesLandingClientInner() {
         ? 'Actualizando listado de oportunidades'
         : `${expedientes.length} oportunidades mostradas`;
 
+  const tabValue = effectiveView === 'all' ? 'all' : activeView;
+
   return (
     <div className="min-w-0 space-y-3 pb-6">
       <PageHeader
@@ -468,7 +468,7 @@ function ExpedientesLandingClientInner() {
       ) : null}
 
       {canCreate ? (
-        <PortalPanel compact title="Nueva oportunidad" labelled>
+        <Panel title="Nueva oportunidad">
           <form
             id="nueva-oportunidad"
             onSubmit={handleCreateNew}
@@ -486,117 +486,79 @@ function ExpedientesLandingClientInner() {
                 }
                 placeholder="Ej. Empresa Demo SAS"
                 maxLength={160}
-                className="h-11"
                 containerClassName="max-sm:col-span-2"
               />
-              <div>
-                <label
-                  htmlFor="expediente-customer-segment"
-                  className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
-                >
-                  Tipo de cliente
-                </label>
-                <Select
-                  id="expediente-customer-segment"
-                  value={createValues.customerSegment}
-                  onChange={(event) =>
-                    setCreateValues((current) => ({
-                      ...current,
-                      customerSegment: event.target.value,
-                    }))
-                  }
-                  placeholder="Selecciona"
-                  className="h-11"
-                >
-                  {CUSTOMER_SEGMENT_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label
-                  htmlFor="expediente-acquisition-channel"
-                  className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
-                >
-                  Origen
-                </label>
-                <Select
-                  id="expediente-acquisition-channel"
-                  value={createValues.acquisitionChannel}
-                  onChange={(event) =>
-                    setCreateValues((current) => ({
-                      ...current,
-                      acquisitionChannel: event.target.value,
-                    }))
-                  }
-                  className="h-11"
-                >
-                  {ACQUISITION_CHANNEL_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div className="max-sm:col-span-2">
-                <label
-                  htmlFor="expediente-originador"
-                  className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200"
-                >
-                  Asesor de origen
-                </label>
-                <Select
-                  id="expediente-originador"
-                  value={createValues.originadorId}
-                  onChange={(event) =>
-                    setCreateValues((current) => ({
-                      ...current,
-                      originadorId: event.target.value,
-                    }))
-                  }
-                  className="h-11"
-                >
-                  <option value="">Sin asignar</option>
-                  {employees.map((employee) => (
-                    <option key={employee.id} value={employee.id}>
-                      {[
-                        employee.firstName,
-                        employee.lastName,
-                        employee.firstName || employee.lastName ? '—' : '',
-                        employee.email,
-                      ]
-                        .filter(Boolean)
-                        .join(' ')
-                        .trim()}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              <Select
+                id="expediente-customer-segment"
+                label="Tipo de cliente"
+                value={createValues.customerSegment}
+                onChange={(event) =>
+                  setCreateValues((current) => ({
+                    ...current,
+                    customerSegment: event.target.value,
+                  }))
+                }
+                placeholder="Selecciona"
+                options={CUSTOMER_SEGMENT_OPTIONS.map(({ value, label }) => ({ value, label }))}
+              />
+              <Select
+                id="expediente-acquisition-channel"
+                label="Origen"
+                value={createValues.acquisitionChannel}
+                onChange={(event) =>
+                  setCreateValues((current) => ({
+                    ...current,
+                    acquisitionChannel: event.target.value,
+                  }))
+                }
+                options={ACQUISITION_CHANNEL_OPTIONS.map(({ value, label }) => ({ value, label }))}
+              />
+              <Select
+                id="expediente-originador"
+                label="Asesor de origen"
+                value={createValues.originadorId}
+                onChange={(event) =>
+                  setCreateValues((current) => ({
+                    ...current,
+                    originadorId: event.target.value,
+                  }))
+                }
+                options={[
+                  { value: '', label: 'Sin asignar' },
+                  ...employees.map((employee) => ({
+                    value: employee.id,
+                    label: [
+                      employee.firstName,
+                      employee.lastName,
+                      employee.firstName || employee.lastName ? '—' : '',
+                      employee.email,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
+                      .trim(),
+                  })),
+                ]}
+              />
               <Button
                 type="submit"
                 loading={creating}
-                className="col-span-2 h-11 w-full sm:w-fit xl:col-span-1"
+                className="col-span-2 w-full sm:w-fit xl:col-span-1"
               >
-                {!creating && <Plus className="h-4 w-4" aria-hidden="true" />}
+                {!creating && <Plus aria-hidden="true" />}
                 {creating ? 'Creando…' : 'Crear'}
               </Button>
             </div>
 
             {createError ? (
-              <PortalAlert
-                variant="error"
-                title="No se pudo crear la oportunidad"
-                description={createError}
-              />
+              <Alert variant="error">
+                <AlertTitle>No se pudo crear la oportunidad</AlertTitle>
+                <AlertDescription>{createError}</AlertDescription>
+              </Alert>
             ) : null}
 
             {attributionWarningExpedienteId ? (
-              <PortalAlert
+              <Alert
                 variant="warning"
-                title="La oportunidad se creó, pero falta el asesor de origen"
-                description="La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes corregirlo desde el detalle."
                 live="assertive"
                 action={
                   canRead ? (
@@ -607,252 +569,211 @@ function ExpedientesLandingClientInner() {
                     </Button>
                   ) : undefined
                 }
-              />
+              >
+                <AlertTitle>La oportunidad se creó, pero falta el asesor de origen</AlertTitle>
+                <AlertDescription>
+                  La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes
+                  corregirlo desde el detalle.
+                </AlertDescription>
+              </Alert>
             ) : null}
           </form>
-        </PortalPanel>
+        </Panel>
       ) : null}
 
       {listError ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar las oportunidades"
-          description={listError}
           action={
             <Button type="button" variant="secondary" size="sm" onClick={() => void loadPage()}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar las oportunidades</AlertTitle>
+          <AlertDescription>{listError}</AlertDescription>
+        </Alert>
       ) : null}
 
       {outOfRangeNotice ? (
-        <PortalAlert
-          variant="warning"
-          title="Página fuera de rango"
-          description={outOfRangeNotice}
-          live="polite"
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Página fuera de rango</AlertTitle>
+          <AlertDescription>{outOfRangeNotice}</AlertDescription>
+        </Alert>
       ) : null}
 
-      <PortalPanel className="overflow-hidden p-0" contentClassName="p-0">
-        <div
-          role="tablist"
-          aria-label="Vistas de oportunidades"
-          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] border-b border-gray-100 px-1 sm:flex sm:flex-wrap sm:gap-x-1 sm:px-4 dark:border-dark-border"
-        >
+      <Tabs
+        variant="underline"
+        value={tabValue}
+        onValueChange={(view) => handleTabChange(view as (typeof EXPEDIENTE_TAB_VIEWS)[number])}
+      >
+        <TabsList aria-label="Vistas de oportunidades">
           {EXPEDIENTE_TAB_VIEWS.map((view) => {
-            const label = getExpedienteViewLabel(view);
             const ViewIcon = getExpedienteViewIcon(view);
-            const count = getTabCount(view, counts);
-            const isActive = activeView === view && effectiveView !== 'all';
             return (
-              <button
-                key={view}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => handleTabChange(view)}
-                className={cn(
-                  'flex min-h-11 min-w-0 items-center justify-center gap-1 border-b-2 border-transparent px-1 py-2 text-xs font-medium transition-colors focus-visible:ring-inset sm:gap-2 sm:px-4 sm:text-sm',
-                  interactiveFocusClassName,
-                  isActive ? portalTabLimeActiveClassName : portalTabInactiveClassName,
-                )}
-              >
-                <ViewIcon
-                  className={
-                    isActive
-                      ? 'hidden h-4 w-4 shrink-0 text-iwana-secondary-700 sm:block dark:text-iwana-secondary'
-                      : 'hidden h-4 w-4 shrink-0 text-gray-400 sm:block dark:text-gray-500'
-                  }
-                  aria-hidden="true"
-                />
-                <span>{label}</span>
+              <TabsTrigger key={view} value={view}>
+                <ViewIcon aria-hidden="true" />
+                <span>{getExpedienteViewLabel(view)}</span>
                 {/* El conteo se muestra también en 0: sin él, «En instalación» parecía sin cargar. */}
                 {summary !== null && (
-                  <span className="rounded-full bg-iwana-primary/10 px-1.5 py-0.5 text-xs wrap-anywhere text-iwana-primary tabular-nums dark:bg-iwana-primary/20 dark:text-iwana-primary-300">
-                    {count}
-                  </span>
+                  <Badge variant="primary" className="tabular-nums">
+                    {getTabCount(view, counts)}
+                  </Badge>
                 )}
-              </button>
+              </TabsTrigger>
             );
           })}
-        </div>
-
-        <div className="grid gap-2 px-3 py-3 sm:grid-cols-2 sm:gap-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,220px)_auto_auto] lg:items-center">
-          <PortalSearchField
-            id="expediente-search"
-            value={searchDraft}
-            onChange={setSearchDraft}
-            placeholder="Buscar por nombre…"
-            label="Buscar oportunidad"
+        </TabsList>
+        <Card ref={tableShellRef} padding="none" busy={refreshing} className="overflow-hidden">
+          <ListToolbar
+            search={{
+              value: urlSearch,
+              onSearchChange: (value) => setFilters({ search: value.trim() || null }),
+              label: 'Buscar oportunidad',
+              placeholder: 'Buscar por nombre…',
+            }}
           />
 
-          {canLookupDocument && (
-            <Input
-              id="expediente-document-filter"
-              aria-label="Documento"
-              value={documentDraft}
-              onChange={(event) => setDocumentDraft(event.target.value)}
-              placeholder="Número de documento"
-              className="h-12"
-            />
-          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-4 md:px-5">
+            {canLookupDocument && (
+              <Input
+                id="expediente-document-filter"
+                aria-label="Documento"
+                value={documentDraft}
+                onChange={(event) => setDocumentDraft(event.target.value)}
+                placeholder="Número de documento"
+                containerClassName="min-w-56 flex-1 basis-56"
+              />
+            )}
 
-          <label className="flex min-h-12 items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-            <input
-              type="checkbox"
-              className={portalCheckboxClassName}
+            <Checkbox
+              label="Buscar en todas las pestañas"
               checked={allViewsEnabled}
-              disabled={!searchDraft.trim() && !documentDraft.trim() && !allViewsEnabled}
+              disabled={!urlSearch && !documentDraft.trim() && !allViewsEnabled}
               onChange={(event) => setFilters({ allViews: event.target.checked ? '1' : null })}
             />
-            Buscar en todas las pestañas
-          </label>
 
-          {hasActiveFilters ? (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={handleClearFilters}
-              className="h-12 justify-self-start lg:justify-self-auto"
-            >
-              Limpiar filtros
-            </Button>
-          ) : (
-            <span className="hidden lg:block" />
-          )}
-        </div>
+            {hasActiveFilters ? (
+              <Button type="button" variant="ghost" onClick={handleClearFilters}>
+                Limpiar filtros
+              </Button>
+            ) : null}
+          </div>
 
-        <div className="sr-only" aria-live="polite" aria-atomic="true">
-          {loadingAnnouncement}
-        </div>
+          <div className="sr-only" aria-live="polite" aria-atomic="true">
+            {loadingAnnouncement}
+          </div>
 
-        <div className="px-3 pb-3 sm:px-4 sm:pb-4">
-          <div ref={tableShellRef} className={portalDataTableShellClassName}>
-            <div
-              className={
-                refreshing ? `overflow-x-auto ${portalDataBusyRegionClassName}` : 'overflow-x-auto'
-              }
-              aria-busy={refreshing || undefined}
-            >
-              <table
-                className="w-full min-w-[720px] border-collapse text-sm"
-                aria-label="Listado de oportunidades"
+          <TabsContent
+            value={tabValue}
+            tabIndex={-1}
+            className="mt-0"
+            {...(tabValue === 'all'
+              ? {
+                  'aria-labelledby': undefined,
+                  'aria-label': 'Resultados de todas las pestañas',
+                }
+              : {})}
+          >
+            {!initialLoading && !listError && expedientes.length === 0 ? (
+              <EmptyState
+                variant="embedded"
+                icon={<CircleDashed />}
+                title={emptyCopy.title}
+                message={emptyCopy.description}
+                action={
+                  emptyActionKind === 'clear-filters' ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleClearFilters}
+                    >
+                      Limpiar filtros
+                    </Button>
+                  ) : emptyActionKind === 'create' && canCreate ? (
+                    <Button type="button" variant="primary" size="sm" onClick={focusCreateForm}>
+                      Nueva oportunidad
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <Table
+                caption="Listado de oportunidades"
+                busy={initialLoading || refreshing}
+                busyLabel={
+                  initialLoading ? 'Cargando oportunidades…' : 'Actualizando oportunidades…'
+                }
               >
-                <caption className="sr-only">
-                  Oportunidades comerciales con estado, origen, ubicación y acceso al detalle
-                </caption>
-                <thead className={portalDataTableHeadRowClassName}>
+                <TableHeader>
                   <tr>
-                    <PortalDataTableHead>Nombre</PortalDataTableHead>
-                    <PortalDataTableHead>Estado</PortalDataTableHead>
-                    <PortalDataTableHead>Fuente</PortalDataTableHead>
-                    <PortalDataTableHead>Ubicación</PortalDataTableHead>
-                    <PortalDataTableHead>Creado</PortalDataTableHead>
-                    <PortalDataTableHead className="text-right">Acción</PortalDataTableHead>
+                    <TableHead>Nombre</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Fuente</TableHead>
+                    <TableHead>Ubicación</TableHead>
+                    <TableHead>Creado</TableHead>
+                    <TableHead align="right">Acción</TableHead>
                   </tr>
-                </thead>
-                <tbody className={portalDataTableBodyClassName}>
-                  {initialLoading && expedientes.length === 0
-                    ? Array.from({ length: 5 }, (_, index) => (
-                        <tr key={`expediente-skeleton-${index}`}>
-                          <td className={portalDataTableCellClassName} colSpan={6}>
-                            <PortalSkeletonBlock className="h-10 w-full rounded-xl" />
-                          </td>
-                        </tr>
-                      ))
-                    : null}
-
-                  {!initialLoading && !listError && expedientes.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className={cn(portalDataTableCellClassName, 'py-12')}>
-                        <PortalEmptyState
-                          title={emptyCopy.title}
-                          description={emptyCopy.description}
-                          icon={CircleDashed}
-                          className="w-full text-left"
-                          action={
-                            emptyActionKind === 'clear-filters' ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleClearFilters}
-                              >
-                                Limpiar filtros
-                              </Button>
-                            ) : emptyActionKind === 'create' && canCreate ? (
-                              <Button
-                                type="button"
-                                variant="primary"
-                                size="sm"
-                                onClick={focusCreateForm}
-                              >
-                                Nueva oportunidad
-                              </Button>
-                            ) : undefined
-                          }
-                        />
-                      </td>
-                    </tr>
+                </TableHeader>
+                <TableBody>
+                  {initialLoading && expedientes.length === 0 ? (
+                    <TableSkeletonRows columns={6} rows={5} />
                   ) : null}
 
                   {expedientes.map((expediente) => (
-                    <tr key={expediente.id} className={portalTableRowHoverClassName}>
-                      <td className={portalDataTableCellClassName}>
+                    <TableRow key={expediente.id}>
+                      <TableCell>
                         <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-iwana-primary/10 dark:bg-iwana-primary/20">
+                          <span
+                            aria-hidden="true"
+                            className="grid size-9 shrink-0 place-items-center rounded-xl bg-iwana-primary-100 text-iwana-primary dark:bg-dark-surface-4 dark:text-white"
+                          >
                             {expediente.personType === 'PERSONA_NATURAL' ? (
-                              <User
-                                className="h-5 w-5 text-iwana-primary dark:text-iwana-primary-300"
-                                aria-hidden="true"
-                              />
+                              <User className="size-5" />
                             ) : (
-                              <Building2
-                                className="h-5 w-5 text-iwana-primary dark:text-iwana-primary-300"
-                                aria-hidden="true"
-                              />
+                              <Building2 className="size-5" />
                             )}
-                          </div>
+                          </span>
                           {canRead ? (
-                            <Link
-                              href={`/dashboard/crm/expedientes/${expediente.id}`}
-                              className="block min-w-0 truncate font-medium text-gray-900 transition-colors hover:text-iwana-primary dark:text-white dark:hover:text-iwana-primary-300"
-                            >
-                              {expedienteName(expediente)}
-                            </Link>
+                            <Button asChild variant="link">
+                              <Link href={`/dashboard/crm/expedientes/${expediente.id}`}>
+                                {expedienteName(expediente)}
+                              </Link>
+                            </Button>
                           ) : (
-                            <span className="block min-w-0 truncate font-medium text-gray-900 dark:text-white">
+                            <span className="block min-w-0 truncate font-medium">
                               {expedienteName(expediente)}
                             </span>
                           )}
                           <PrivacyMarks marks={expediente.privacyMarks ?? []} />
                         </div>
-                      </td>
-                      <td className={portalDataTableCellClassName}>
-                        <Badge variant={getStatusMeta(expediente.status).variant}>
-                          {getStatusMeta(expediente.status).label}
-                        </Badge>
-                        {effectiveView === 'all' ? (
-                          <Badge variant="neutral" className="mt-1 block w-fit">
-                            {getExpedienteViewLabel(getOriginViewFromStatus(expediente.status))}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge variant={getStatusMeta(expediente.status).variant}>
+                            {getStatusMeta(expediente.status).label}
                           </Badge>
-                        ) : null}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
+                          {effectiveView === 'all' ? (
+                            <Badge variant="neutral">
+                              {getExpedienteViewLabel(getOriginViewFromStatus(expediente.status))}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell>
                         <Badge variant="neutral">
                           {formatAcquisitionChannel(expediente.acquisitionChannel)}
                         </Badge>
                         {expediente.sourceDetail &&
                         !expediente.privacyRestricted &&
                         !expediente.anonymizedAt ? (
-                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                             {expediente.sourceDetail}
                           </p>
                         ) : null}
-                      </td>
-                      <td className={portalDataTableCellClassName}>
+                      </TableCell>
+                      <TableCell>
                         {addressList || expediente.anonymizedAt || expediente.privacyRestricted ? (
                           privacyDisplayValue(
                             expediente.anonymizedAt
@@ -867,11 +788,9 @@ function ExpedientesLandingClientInner() {
                         ) : (
                           <RestrictedByRole />
                         )}
-                      </td>
-                      <td className={cn(portalDataTableCellClassName, 'font-mono tabular-nums')}>
-                        {formatCrmDate(expediente.createdAt)}
-                      </td>
-                      <td className={cn(portalDataTableCellClassName, 'text-right')}>
+                      </TableCell>
+                      <TableCell>{formatCrmDate(expediente.createdAt)}</TableCell>
+                      <TableCell className="text-right">
                         {canRead ? (
                           <Button variant="ghost" asChild>
                             <Link
@@ -883,42 +802,42 @@ function ExpedientesLandingClientInner() {
                               }`}
                             >
                               Abrir
-                              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                              <ArrowRight aria-hidden="true" />
                             </Link>
                           </Button>
                         ) : null}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            )}
+          </TabsContent>
 
-            {showPager ? (
-              <PortalTablePager
-                page={effectivePage}
-                pageCount={Math.max(1, pageCount)}
-                onPageChange={setPage}
-                from={from}
-                to={to}
-                total={meta.total}
-                resource={OPPORTUNITIES_RESOURCE}
-                totalIsEstimate={meta.totalIsEstimate}
-                loading={refreshing}
-                pageSizeControl={
-                  showPageSize ? (
-                    <PortalPageSizeSelect
-                      value={pageSize}
-                      onChange={setPageSize}
-                      disabled={refreshing}
-                    />
-                  ) : undefined
-                }
-              />
-            ) : null}
-          </div>
-        </div>
-      </PortalPanel>
+          {showPager ? (
+            <TablePager
+              page={effectivePage}
+              pageCount={Math.max(1, pageCount)}
+              onPageChange={setPage}
+              from={from}
+              to={to}
+              total={meta.total}
+              resource={OPPORTUNITIES_RESOURCE}
+              totalIsEstimate={meta.totalIsEstimate}
+              loading={refreshing}
+              pageSizeControl={
+                showPageSize ? (
+                  <TablePageSizeSelect
+                    value={pageSize}
+                    onChange={setPageSize}
+                    disabled={refreshing}
+                  />
+                ) : undefined
+              }
+            />
+          ) : null}
+        </Card>
+      </Tabs>
     </div>
   );
 }
@@ -928,9 +847,9 @@ export function ExpedientesLandingClient() {
     <Suspense
       fallback={
         <div className="space-y-4" aria-busy="true">
-          <PortalSkeletonBlock className="h-20 rounded-2xl" />
-          <PortalSkeletonBlock className="h-28 rounded-2xl" />
-          <PortalSkeletonBlock className="h-64 rounded-2xl" />
+          <SkeletonBlock className="h-20 rounded-2xl" />
+          <SkeletonBlock className="h-28 rounded-2xl" />
+          <SkeletonBlock className="h-64 rounded-2xl" />
         </div>
       }
     >

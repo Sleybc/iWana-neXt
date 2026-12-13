@@ -181,6 +181,155 @@ describe('analyzeSource — U3', () => {
   });
 });
 
+describe('analyzeSource — U3, exenciones de §4.3 (v2.32)', () => {
+  const u3 = (source: string): Finding[] =>
+    analyzeSource(source, 'x.tsx', appCtx).filter((f) => f.rule === 'U3');
+
+  it('SkeletonBlock: medida y forma son su API; color y tipografía siguen contando', () => {
+    const pasa = `
+      import { SkeletonBlock } from '@iwana/ui';
+      export const A = () => <SkeletonBlock className="h-24 w-full rounded-2xl min-h-11 p-2 border shadow-lg" />;`;
+    expect(u3(pasa)).toHaveLength(0);
+    const cuenta = `
+      import { SkeletonBlock } from '@iwana/ui';
+      export const A = () => <SkeletonBlock className="h-24 bg-white text-sm" />;`;
+    expect(u3(cuenta).map((f) => f.categories)).toEqual([['color', 'typography']]);
+  });
+
+  it('SkeletonBlock: el modificador ! sigue contando', () => {
+    const source = `
+      import { SkeletonBlock } from '@iwana/ui';
+      export const A = () => <SkeletonBlock className="!h-24" />;`;
+    expect(u3(source).map((f) => f.categories)).toEqual([['important']]);
+  });
+
+  it.each([
+    'Card',
+    'Alert',
+    'DialogContent',
+    'DialogBody',
+    'TabsList',
+    'TabsContent',
+    'SkeletonBlock',
+  ])('%s: h-full, min-h-0 y size-full son layout (también con variante)', (name) => {
+    const source = `
+        import { ${name} } from '@iwana/ui';
+        export const A = () => <${name} className="h-full min-h-0 size-full md:h-full" />;`;
+    expect(u3(source)).toHaveLength(0);
+  });
+
+  it('h-full, min-h-0 y size-full siguen contando sobre un control', () => {
+    const source = `
+      import { Button, Input, Select, Textarea, DatePicker, MultiSelect, Badge } from '@iwana/ui';
+      export const A = () => (
+        <>
+          <Button className="h-full" />
+          <Input className="min-h-0" />
+          <Select className="size-full" />
+          <Textarea className="h-full" />
+          <DatePicker className="h-full" />
+          <MultiSelect className="min-h-0" />
+          <Badge className="size-full" />
+        </>
+      );`;
+    expect(u3(source)).toHaveLength(7);
+  });
+
+  it('la exención de llenar es solo h-full, min-h-0 y size-full: h-fit, h-auto, h-screen y min-h-11 siguen contando sobre Card', () => {
+    const source = `
+      import { Card } from '@iwana/ui';
+      export const A = () => (
+        <>
+          <Card className="h-fit" />
+          <Card className="h-auto" />
+          <Card className="h-screen" />
+          <Card className="min-h-11" />
+          <Card className="px-4 bg-white" />
+        </>
+      );`;
+    expect(u3(source)).toHaveLength(5);
+  });
+
+  it('la exención se decide por el primitive exportado, no por el alias local ni por el namespace', () => {
+    const alias = `
+      import { Card as Panel, Button as Card } from '@iwana/ui';
+      export const A = () => (
+        <>
+          <Panel className="h-full" />
+          <Card className="h-full" />
+        </>
+      );`;
+    expect(u3(alias)).toHaveLength(1);
+    const namespace = `
+      import * as UI from '@iwana/ui';
+      export const A = () => (
+        <>
+          <UI.Card className="h-full" />
+          <UI.SkeletonBlock className="h-8 rounded-lg" />
+          <UI.Input className="h-full" />
+        </>
+      );`;
+    expect(u3(namespace)).toHaveLength(1);
+  });
+
+  it('las exenciones no tapan otras clases prohibidas del mismo className', () => {
+    const source = `
+      import { Card } from '@iwana/ui';
+      export const A = () => <Card className="h-full min-h-0 bg-white rounded-xl" />;`;
+    const [finding] = u3(source);
+    expect(finding?.categories).toEqual(['color', 'shape']);
+    expect(finding?.detail).not.toContain('h-full');
+  });
+});
+
+describe('analyzeSource — U3, color y forma de §4.3 (v2.35, E11)', () => {
+  it.each([
+    ['accent-iwana-primary', 'color'],
+    ['dark:accent-white', 'color'],
+    ['caret-iwana-primary', 'color'],
+    ['decoration-iwana-secondary-700', 'color'],
+    ['hover:placeholder-gray-400', 'color'],
+    ['divide-line-subtle', 'shape'],
+    ['divide-y', 'shape'],
+    ['md:divide-x', 'shape'],
+  ])('%s cuenta como %s', (token, category) => {
+    expect(classifyClass(token)).toBe(category);
+  });
+
+  it.each([
+    ['accent-iwana-primary', 'color'],
+    ['caret-iwana-primary', 'color'],
+    ['decoration-iwana-primary', 'color'],
+    ['placeholder-iwana-neutral-700', 'color'],
+    ['divide-y', 'shape'],
+  ])('un %s en el className de un primitive es un hallazgo U3 de %s', (token, category) => {
+    const source = `
+      import { Card } from '@iwana/ui';
+      export const A = () => <Card className="${token}">x</Card>;`;
+    const found = analyzeSource(source, 'x.tsx', appCtx).filter((f) => f.rule === 'U3');
+    expect(found.map((f) => f.categories)).toEqual([[category]]);
+  });
+
+  it('las mismas clases sobre un div de layout no cuentan, aunque esté dentro de un Card padding none', () => {
+    const source = `
+      import { Card } from '@iwana/ui';
+      export const A = () => (
+        <Card padding="none">
+          <div className="divide-y accent-red-500 p-4">x</div>
+        </Card>
+      );`;
+    expect(rules(source)).not.toContain('U3');
+  });
+
+  it('el layout de al lado no se contagia: divide-* no tapa ni se suma a clases permitidas', () => {
+    const source = `
+      import { Card } from '@iwana/ui';
+      export const A = () => <Card className="w-full divide-y mt-2">x</Card>;`;
+    const found = analyzeSource(source, 'x.tsx', appCtx).filter((f) => f.rule === 'U3');
+    expect(found.map((f) => f.categories)).toEqual([['shape']]);
+  });
+});
+
 describe('analyzeSource — U4', () => {
   it('cuenta cada familia fuera de token una vez por ocurrencia', () => {
     const source = `

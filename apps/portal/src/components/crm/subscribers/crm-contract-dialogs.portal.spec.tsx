@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ExpedienteStatus } from '@iwana/shared';
-import { PORTAL_MODAL_DRAWER_STATE_EVENT } from '@/components/shared/portal-side-drawer-layers';
 import { contractsApi } from '@/lib/api-client';
 import type { Contract, Subscriber360Response } from '@/lib/api-client';
 import { ContractDetailDrawer } from './ContractDetailDrawer';
@@ -118,7 +117,7 @@ describe('diálogos de contrato de CRM — capa única portalada (ADR-075 + C-DS
       expect(container.contains(dialog)).toBe(false);
     });
 
-    it('conserva el velo `absolute inset-0` y su guarda: cierra en lectura, no cierra en edición', () => {
+    it('conserva el velo `absolute inset-0` y su guarda: cierra en lectura y no descarta una edición con campos tocados', async () => {
       const onClose = jest.fn();
       render(
         <ContractDetailDrawer
@@ -135,16 +134,43 @@ describe('diálogos de contrato de CRM — capa única portalada (ADR-075 + C-DS
 
       // Cierra en `mousedown`, no en `click`.
       fireEvent.mouseDown(veil);
-      expect(onClose).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 
       fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));
-      // En edición el velo queda inerte: sin handler no hay cierre accidental
-      // de una edición en curso, y no queda un `<button>` que anunciar.
+      // §3.16 req. 5: con un campo tocado el velo es inerte; no cierra ni descarta lo escrito.
+      const alias = screen.getByLabelText('Alias del servicio');
+      fireEvent.input(alias, { target: { value: 'Sede norte' } });
       fireEvent.mouseDown(veilOf(screen.getByRole('dialog')));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       expect(onClose).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText('Alias del servicio')).toHaveValue('Sede norte');
     });
 
-    it('Escape cierra en lectura y solo cancela la edición mientras se edita', () => {
+    it('cambiar solo «Método de pago» (Select real) marca la edición como tocada: el velo no la descarta', async () => {
+      const onClose = jest.fn();
+      render(
+        <ContractDetailDrawer
+          contract={CONTRACT}
+          onClose={onClose}
+          onReload={jest.fn(async () => undefined)}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));
+      fireEvent.click(screen.getByRole('combobox', { name: /Método de pago/ }));
+      fireEvent.click(screen.getByRole('option', { name: 'Efectivo' }));
+      const veil = veilOf(screen.getByRole('dialog'));
+      fireEvent.mouseDown(veil);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('combobox', { name: /Método de pago/ })).toHaveTextContent(
+        'Efectivo',
+      );
+      expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeInTheDocument();
+    });
+
+    it('Escape cierra en lectura y solo cancela la edición mientras se edita', async () => {
       const onClose = jest.fn();
       render(
         <ContractDetailDrawer
@@ -159,10 +185,10 @@ describe('diálogos de contrato de CRM — capa única portalada (ADR-075 + C-DS
       fireEvent.click(screen.getByRole('button', { name: 'Editar contrato' }));
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(onClose).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: 'Editar contrato' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Editar contrato' })).toBeInTheDocument();
 
       fireEvent.keyDown(document, { key: 'Escape' });
-      expect(onClose).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     });
 
     it('oculta datos al bloquear y marca campos personales vacíos al anonimizar', () => {
@@ -210,34 +236,6 @@ describe('diálogos de contrato de CRM — capa única portalada (ADR-075 + C-DS
       const anonymizedFields = screen.getAllByPlaceholderText('Anonimizado');
       expect(anonymizedFields.length).toBeGreaterThan(0);
       expect(anonymizedFields.every((field) => (field as HTMLInputElement).readOnly)).toBe(true);
-    });
-  });
-
-  describe('difusión del estado modal hacia el chrome', () => {
-    it('difunde al montar y libera al desmontar, para que el chrome quede inerte', () => {
-      const estados: boolean[] = [];
-      const escucha = (event: Event) => {
-        estados.push((event as CustomEvent<{ open: boolean }>).detail.open);
-      };
-      window.addEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, escucha);
-
-      const { unmount } = render(
-        <ContractDetailDrawer
-          contract={CONTRACT}
-          onClose={jest.fn()}
-          onReload={jest.fn()}
-          onRemove={jest.fn()}
-        />,
-      );
-
-      // Sin esto el chrome queda bajo el velo pero tabulable: el foco escapa.
-      expect(estados).toEqual([true]);
-
-      unmount();
-
-      expect(estados).toEqual([true, false]);
-
-      window.removeEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, escucha);
     });
   });
 

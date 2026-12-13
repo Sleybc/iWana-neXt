@@ -1,9 +1,8 @@
 'use client';
 
-import { Select } from '@iwana/ui';
+import { Alert, AlertTitle, Button, Select } from '@iwana/ui';
 import type { BillingCycleOption } from '@/lib/api-client';
 import { CUTOFF_LABEL, formatBillingDate } from './billing-cycle-ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
 
 interface BillingCycleFieldProps {
   cycles: BillingCycleOption[];
@@ -49,7 +48,6 @@ export function BillingCycleField({
         {...(error !== undefined ? { error } : {})}
         {...(helperText !== undefined ? { helperText } : {})}
         placeholder={placeholder ?? (loading ? 'Cargando ciclos…' : 'Sin asignar')}
-        className="min-h-11"
       >
         {allowUnassigned ? <option value="">Sin asignar</option> : null}
         {cycles.map((cycle) => (
@@ -60,37 +58,37 @@ export function BillingCycleField({
       </Select>
 
       {loading ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400" role="status">
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400" role="status">
           Cargando ciclos de facturación…
         </p>
       ) : null}
 
       {catalogError ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos cargar los ciclos de facturación"
           action={
             onRetry ? (
-              <button
-                type="button"
-                onClick={onRetry}
-                className="min-h-11 rounded-lg px-3 text-sm font-semibold text-iwana-secondary-700 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:text-iwana-secondary-300"
-              >
+              <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
                 Reintentar
-              </button>
+              </Button>
             ) : undefined
           }
-        />
+        >
+          <AlertTitle>No pudimos cargar los ciclos de facturación</AlertTitle>
+        </Alert>
       ) : null}
 
       {!loading && !catalogError && cycles.length === 0 ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400" role="status">
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400" role="status">
           No hay ciclos de facturación disponibles.
         </p>
       ) : null}
 
       {showNextCutoff && selected ? (
-        <p className="text-sm text-gray-700 dark:text-gray-200" aria-live="polite">
+        <p
+          className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+          aria-live="polite"
+        >
           {CUTOFF_LABEL}: {formatBillingDate(selected.nextCutoffDate)}
         </p>
       ) : null}

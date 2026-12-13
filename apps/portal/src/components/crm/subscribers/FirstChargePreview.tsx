@@ -3,20 +3,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ReceiptText } from 'lucide-react';
 import { AccessPermissionKey } from '@iwana/shared';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertTitle,
+  Badge,
+  Button,
+  EmptyState,
+  FieldList,
+  FieldRow,
+  SkeletonBlock,
+} from '@iwana/ui';
 import type { BillingPolicyPreview } from '@iwana/shared';
 import type { PlanCatalogItem } from '@/lib/api-client';
 import { billingApi } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { formatBillingMoney } from '@/components/billing/billing-copy';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalFieldList,
-  PortalFieldRow,
-  PortalPanel,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 import { formatBillingDate } from './billing-cycle-ui';
 
 type PreviewState =
@@ -80,71 +82,60 @@ export function FirstChargePreview({
   const first = cycle?.items[0];
 
   return (
-    <PortalPanel
-      as="section"
-      labelled
-      density="dense"
-      title="Primer cobro"
-      titleAddon={<Badge variant="neutral">Estimado</Badge>}
-      busy={state.status === 'loading'}
-    >
-      {!ready ? (
-        <PortalEmptyState
-          embedded
-          icon={ReceiptText}
-          title="Elige el plan y el ciclo de facturación para estimar el primer cobro"
-          description="El estimado usa la política de facturación vigente."
-        />
-      ) : state.status === 'error' ? (
-        <PortalAlert
-          variant="error"
-          title="No pudimos estimar el primer cobro"
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              onClick={() => void load()}
-            >
-              Reintentar
-            </Button>
-          }
-        />
-      ) : state.status !== 'ready' ? (
-        <div className="space-y-2">
-          <p className="sr-only" role="status">
-            Calculando el primer cobro
-          </p>
-          <PortalSkeletonBlock className="h-4" />
-          <PortalSkeletonBlock className="h-4" />
-          <PortalSkeletonBlock className="h-4" />
-        </div>
-      ) : !first ? (
-        <PortalEmptyState
-          embedded
-          icon={ReceiptText}
-          title="Aún no hay una fecha de cobro para este ciclo"
-          description="La fecha aparece cuando la política de facturación la calcule."
-        />
-      ) : (
-        <PortalFieldList>
-          <PortalFieldRow label="Periodo">
-            {`${formatBillingDate(first.periodStart)} a ${formatBillingDate(first.periodEnd)}`}
-          </PortalFieldRow>
-          <PortalFieldRow label="Generación">
-            {formatBillingDate(first.generationDate)}
-          </PortalFieldRow>
-          <PortalFieldRow label="Vencimiento">{formatBillingDate(first.dueDate)}</PortalFieldRow>
-          <PortalFieldRow label="Valor mensual" mono empty={price == null}>
-            {price == null ? null : formatBillingMoney(price)}
-          </PortalFieldRow>
-          {installationFee != null && installationFee > 0 ? (
-            <PortalFieldRow label="Instalación" mono>
-              {formatBillingMoney(installationFee)}
-            </PortalFieldRow>
-          ) : null}
-        </PortalFieldList>
-      )}
-    </PortalPanel>
+    <Panel title="Primer cobro" actions={<Badge variant="neutral">Estimado</Badge>}>
+      <div aria-busy={state.status === 'loading'}>
+        {!ready ? (
+          <EmptyState
+            variant="embedded"
+            icon={<ReceiptText />}
+            title="Elige el plan y el ciclo de facturación para estimar el primer cobro"
+            message="El estimado usa la política de facturación vigente."
+          />
+        ) : state.status === 'error' ? (
+          <Alert
+            variant="error"
+            action={
+              <Button type="button" variant="secondary" onClick={() => void load()}>
+                Reintentar
+              </Button>
+            }
+          >
+            <AlertTitle>No pudimos estimar el primer cobro</AlertTitle>
+          </Alert>
+        ) : state.status !== 'ready' ? (
+          <div className="space-y-2">
+            <p className="sr-only" role="status">
+              Calculando el primer cobro
+            </p>
+            <SkeletonBlock className="h-4" />
+            <SkeletonBlock className="h-4" />
+            <SkeletonBlock className="h-4" />
+          </div>
+        ) : !first ? (
+          <EmptyState
+            variant="embedded"
+            icon={<ReceiptText />}
+            title="Aún no hay una fecha de cobro para este ciclo"
+            message="La fecha aparece cuando la política de facturación la calcule."
+          />
+        ) : (
+          <FieldList>
+            <FieldRow label="Periodo">
+              {`${formatBillingDate(first.periodStart)} a ${formatBillingDate(first.periodEnd)}`}
+            </FieldRow>
+            <FieldRow label="Generación">{formatBillingDate(first.generationDate)}</FieldRow>
+            <FieldRow label="Vencimiento">{formatBillingDate(first.dueDate)}</FieldRow>
+            <FieldRow label="Valor mensual" mono empty={price == null}>
+              {price == null ? null : formatBillingMoney(price)}
+            </FieldRow>
+            {installationFee != null && installationFee > 0 ? (
+              <FieldRow label="Instalación" mono>
+                {formatBillingMoney(installationFee)}
+              </FieldRow>
+            ) : null}
+          </FieldList>
+        )}
+      </div>
+    </Panel>
   );
 }

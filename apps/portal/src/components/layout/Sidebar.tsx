@@ -18,7 +18,7 @@ import { usePermissions } from '@/components/access-control/permissions-context'
 import { trackEvent } from '@/lib/analytics';
 import { TenantSeal } from './TenantSeal';
 import { useNavCounters } from './nav-counters';
-import { navGroups, useNavVisibility } from './portal-nav';
+import { navGroups, useNavHref, useNavVisibility } from './portal-nav';
 import type { TenantSelf } from '@/lib/api-client';
 
 interface SidebarProps {
@@ -88,6 +88,7 @@ const isItemActive = (pathname: string, href: string) =>
 const NavItems = () => {
   const pathname = usePathname();
   const resolveVisibility = useNavVisibility();
+  const resolveHref = useNavHref();
   const counters = useNavCounters();
 
   // El estado inicial sale solo de la ruta (igual en servidor y cliente); la preferencia guardada
@@ -156,7 +157,7 @@ const NavItems = () => {
               return (
                 <SidebarItem
                   key={item.href}
-                  href={item.href}
+                  href={resolveHref(item)}
                   label={item.label}
                   icon={item.icon}
                   current={isItemActive(pathname, item.href)}

@@ -8,7 +8,7 @@ import { Tooltip, TooltipProvider } from './Tooltip';
 import { SkeletonBlock } from '../skeleton';
 import { interactiveFocusClassName } from '../focus';
 import { trapTab } from '../lib/focus-trap';
-import { useLayerStack } from '../lib/layer-stack';
+import { useLayerStack, useModalLayerCount } from '../lib/layer-stack';
 import { useShellContentInert } from './ShellLayout';
 import { cn } from '../lib/utils';
 
@@ -936,7 +936,10 @@ function SidebarNav({
     () => ({ Link, onNavigate: () => drawerOpen && onOpenChange(false) }),
     [Link, drawerOpen, onOpenChange],
   );
-  const asideInert = (belowLg && !open) || inert;
+  // §3.16 req. 4 y §3.6: una capa modal ajena (Dialog, side peek) vuelve inerte el menú también en
+  // escritorio; el cajón abierto cuenta como una capa propia y no se aísla a sí mismo.
+  const otherModalLayer = useModalLayerCount() > (drawerOpen ? 1 : 0);
+  const asideInert = (belowLg && !open) || inert || otherModalLayer;
 
   return (
     <TooltipProvider delayDuration={300} skipDelayDuration={300}>

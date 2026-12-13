@@ -142,37 +142,19 @@ export type ExpedienteTimelineKind =
   | 'pipeline'
   | 'system';
 
-export function getExpedienteTimelineKindMeta(kind: ExpedienteTimelineKind): {
-  label: string;
-  accentClassName: string;
-} {
+export function getExpedienteTimelineKindMeta(kind: ExpedienteTimelineKind): { label: string } {
   switch (kind) {
     case 'contact':
-      return {
-        label: 'Intento de contacto',
-        accentClassName: 'border-l-iwana-primary',
-      };
+      return { label: 'Intento de contacto' };
     case 'responsibility':
-      return {
-        label: 'Cambio de responsable',
-        accentClassName: 'border-l-iwana-secondary-700',
-      };
+      return { label: 'Cambio de responsable' };
     case 'attribution':
-      return {
-        label: 'Atribución comercial',
-        accentClassName: 'border-l-amber-500',
-      };
+      return { label: 'Atribución comercial' };
     case 'pipeline':
-      return {
-        label: 'Cambio de estado',
-        accentClassName: 'border-l-iwana-primary',
-      };
+      return { label: 'Cambio de estado' };
     case 'system':
     default:
-      return {
-        label: 'Actividad del sistema',
-        accentClassName: 'border-l-gray-300 dark:border-l-gray-600',
-      };
+      return { label: 'Actividad del sistema' };
   }
 }
 

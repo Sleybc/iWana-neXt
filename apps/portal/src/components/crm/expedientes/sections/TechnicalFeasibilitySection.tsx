@@ -7,13 +7,14 @@ import {
   AlertTitle,
   Badge,
   Button,
+  Checkbox,
   Input,
   Select,
   SkeletonBlock,
+  Textarea,
   cn,
-  interactiveFocusClassName,
 } from '@iwana/ui';
-import { Check, Info, MapPin, Star } from 'lucide-react';
+import { MapPin, Star } from 'lucide-react';
 import {
   EMPTY_VALUE,
   EVALUATION_SOURCE_OPTIONS,
@@ -269,39 +270,24 @@ export function TechnicalFeasibilitySection({
           value={draftValues.feasibility ?? EMPTY_VALUE}
           onChange={(event) => onChange('feasibility', event.target.value)}
           placeholder="Selecciona resultado"
-        >
-          {TECHNICAL_VIABILITY_RESULT_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+          options={TECHNICAL_VIABILITY_RESULT_OPTIONS.map(({ value, label }) => ({ value, label }))}
+        />
         <Select
           id="technical-technicalConfidence"
           label={FIELD_LABELS.technicalConfidence!}
           value={draftValues.technicalConfidence ?? EMPTY_VALUE}
           onChange={(event) => onChange('technicalConfidence', event.target.value)}
           placeholder="Selecciona nivel"
-        >
-          {TECHNICAL_CONFIDENCE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+          options={TECHNICAL_CONFIDENCE_OPTIONS.map(({ value, label }) => ({ value, label }))}
+        />
         <Select
           id="technical-evaluationSource"
           label={FIELD_LABELS.evaluationSource!}
           value={draftValues.evaluationSource ?? EMPTY_VALUE}
           onChange={(event) => onChange('evaluationSource', event.target.value)}
           placeholder="Selecciona fuente"
-        >
-          {EVALUATION_SOURCE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+          options={EVALUATION_SOURCE_OPTIONS.map(({ value, label }) => ({ value, label }))}
+        />
       </div>
 
       {/* ── Fila 2: Coordenadas (input único) ──────────────────────────── */}
@@ -318,7 +304,7 @@ export function TechnicalFeasibilitySection({
       </div>
 
       {/* ── Mapa full-width ──────────────────────────────────────────────── */}
-      <div className="flex h-[240px] flex-col overflow-hidden rounded-2xl border border-gray-200 shadow-iwana-soft dark:border-dark-border">
+      <div className="flex h-60 flex-col overflow-hidden rounded-2xl border border-line">
         {hasCoords ? (
           <>
             <div
@@ -341,24 +327,25 @@ export function TechnicalFeasibilitySection({
               )}
               {mapState === 'error' && (
                 <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/90 p-4 dark:bg-dark-surface-2/95">
-                  <Alert variant="error" className="max-w-sm" icon={<MapPin className="h-4 w-4" />}>
+                  <Alert
+                    variant="error"
+                    className="max-w-sm"
+                    icon={<MapPin />}
+                    action={
+                      <Button type="button" variant="secondary" onClick={retryMap}>
+                        Reintentar
+                      </Button>
+                    }
+                  >
                     <AlertTitle>No pudimos cargar el mapa</AlertTitle>
                     <AlertDescription>
                       Intenta nuevamente para consultar la ubicación técnica.
                     </AlertDescription>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="mt-3 min-h-11"
-                      onClick={retryMap}
-                    >
-                      Reintentar
-                    </Button>
                   </Alert>
                 </div>
               )}
             </div>
-            <p className="border-t border-gray-200 px-2 py-1 text-[10px] text-gray-500 dark:border-dark-border dark:text-gray-400">
+            <p className="border-t border-line px-2 py-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               <a
                 href="https://www.openstreetmap.org/copyright"
                 target="_blank"
@@ -371,8 +358,11 @@ export function TechnicalFeasibilitySection({
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-iwana-surface-soft dark:bg-dark-surface-2">
-            <MapPin className="h-7 w-7 text-gray-300 dark:text-gray-400" />
-            <p className="px-4 text-center text-sm font-medium text-gray-600 dark:text-gray-300">
+            <MapPin
+              className="size-7 text-iwana-neutral-600 dark:text-iwana-neutral-400"
+              aria-hidden="true"
+            />
+            <p className="px-4 text-center text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {lat !== '' && lng !== '' && !hasCoords
                 ? 'La latitud debe estar entre -90 y 90 y la longitud entre -180 y 180.'
                 : 'Ingresa latitud y longitud para visualizar la ubicación.'}
@@ -385,24 +375,25 @@ export function TechnicalFeasibilitySection({
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="portal-eyebrow">{FIELD_LABELS.candidateTechnologies}</p>
-            <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              {FIELD_LABELS.candidateTechnologies}
+            </p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               <span>Selecciona las alternativas viables y marca la opción recomendada con</span>
               <Star
-                className="inline-block h-3.5 w-3.5 fill-iwana-secondary-700 text-iwana-secondary-700"
+                className="inline-block size-3.5 fill-iwana-secondary-700 text-iwana-secondary-700"
                 aria-hidden="true"
               />
               <span className="sr-only">estrella</span>
               <span>.</span>
             </p>
           </div>
-          <Badge
-            variant={selectedTechnologies.length > 0 ? 'lime' : 'neutral'}
-            className="h-6 shrink-0 px-2.5 text-xs"
-          >
-            {selectedTechnologies.length}{' '}
-            {selectedTechnologies.length === 1 ? 'opción' : 'opciones'}
-          </Badge>
+          <div className="shrink-0">
+            <Badge variant={selectedTechnologies.length > 0 ? 'lime' : 'neutral'} size="md">
+              {selectedTechnologies.length}{' '}
+              {selectedTechnologies.length === 1 ? 'opción' : 'opciones'}
+            </Badge>
+          </div>
         </div>
 
         <fieldset className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -415,61 +406,27 @@ export function TechnicalFeasibilitySection({
               <div
                 key={option.value}
                 className={cn(
-                  'flex min-h-11 items-center gap-2 rounded-2xl border bg-white px-3 py-2.5 transition-colors dark:bg-dark-surface-3',
-                  'has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-iwana-primary has-[input:focus-visible]:ring-offset-2 has-[input:focus-visible]:ring-offset-white dark:has-[input:focus-visible]:ring-iwana-primary-300 dark:has-[input:focus-visible]:ring-offset-dark-surface-2',
-                  isChecked
-                    ? 'border-iwana-secondary-700 shadow-iwana-soft'
-                    : 'border-gray-200 dark:border-dark-border',
+                  'flex min-h-11 items-center justify-between gap-2 rounded-2xl border bg-white pr-2 dark:bg-dark-surface-3',
+                  isChecked ? 'border-iwana-primary dark:border-iwana-primary-300' : 'border-line',
                 )}
               >
-                <label
-                  htmlFor={`technical-option-${option.value}`}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl"
-                >
-                  <input
-                    id={`technical-option-${option.value}`}
-                    type="checkbox"
-                    name="candidate-technologies"
-                    value={option.value}
-                    checked={isChecked}
-                    onChange={(event) =>
-                      onCandidateTechnologyToggle(option.value, event.target.checked)
-                    }
-                    className="sr-only"
-                  />
-                  <span
-                    className={cn(
-                      'flex h-5 w-5 shrink-0 items-center justify-center rounded-full',
-                      isChecked
-                        ? 'bg-iwana-secondary-700 text-white'
-                        : 'border-2 border-gray-300 bg-transparent dark:border-gray-500',
-                    )}
-                    aria-hidden="true"
-                  >
-                    {isChecked ? <Check className="h-3 w-3 stroke-[3]" /> : null}
-                  </span>
-                  <span
-                    className={cn(
-                      'min-w-0 break-words text-sm font-semibold leading-tight',
-                      isChecked
-                        ? 'text-iwana-secondary-700 dark:text-iwana-secondary-400'
-                        : 'text-gray-800 dark:text-gray-200',
-                    )}
-                  >
-                    {option.label}
-                  </span>
-                </label>
+                <Checkbox
+                  id={`technical-option-${option.value}`}
+                  name="candidate-technologies"
+                  value={option.value}
+                  label={option.label}
+                  className="min-w-0 flex-1"
+                  checked={isChecked}
+                  onChange={(event) =>
+                    onCandidateTechnologyToggle(option.value, event.target.checked)
+                  }
+                />
 
                 {isChecked ? (
-                  <button
+                  <Button
                     type="button"
-                    className={cn(
-                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors',
-                      interactiveFocusClassName,
-                      isRecommended
-                        ? 'bg-iwana-secondary-700 text-white'
-                        : 'border border-gray-200 bg-white text-gray-400 hover:border-iwana-secondary-700 hover:text-iwana-secondary-700 dark:border-dark-border dark:bg-dark-surface-2 dark:hover:text-iwana-secondary-400',
-                    )}
+                    variant={isRecommended ? 'primary' : 'ghost'}
+                    size="icon-sm"
                     aria-label={
                       isRecommended
                         ? `${option.label}: opción principal recomendada`
@@ -478,11 +435,8 @@ export function TechnicalFeasibilitySection({
                     aria-pressed={isRecommended}
                     onClick={() => onChange('availableTechnology', option.value)}
                   >
-                    <Star
-                      className={cn('h-3.5 w-3.5', isRecommended && 'fill-current')}
-                      aria-hidden="true"
-                    />
-                  </button>
+                    <Star className={cn(isRecommended && 'fill-current')} aria-hidden="true" />
+                  </Button>
                 ) : null}
               </div>
             );
@@ -502,29 +456,21 @@ export function TechnicalFeasibilitySection({
       )}
 
       {/* ── Observaciones técnicas ────────────────────────────────────────── */}
-      <div>
-        <label
-          htmlFor="technical-technicalObservations"
-          className="portal-eyebrow-muted mb-2 flex items-center gap-1.5"
-        >
-          <Info className="h-3 w-3" />
-          {FIELD_LABELS.technicalObservations}
-        </label>
-        <textarea
-          id="technical-technicalObservations"
-          value={draftValues.technicalObservations ?? EMPTY_VALUE}
-          onChange={(event) => onChange('technicalObservations', event.target.value)}
-          rows={3}
-          placeholder={FIELD_PLACEHOLDERS.technicalObservations}
-          className="w-full rounded-2xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700 shadow-iwana-soft focus:border-iwana-primary focus:outline-none focus:ring-2 focus:ring-iwana-primary/20 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200"
-        />
-        {(draftValues.feasibility === 'VALIDATION_REQUIRED' ||
-          draftValues.feasibility === 'NOT_VIABLE') && (
-          <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-            Describe brevemente el criterio técnico que justifica el estado seleccionado.
-          </p>
-        )}
-      </div>
+      <Textarea
+        id="technical-technicalObservations"
+        label={FIELD_LABELS.technicalObservations}
+        value={draftValues.technicalObservations ?? EMPTY_VALUE}
+        onChange={(event) => onChange('technicalObservations', event.target.value)}
+        rows={3}
+        placeholder={FIELD_PLACEHOLDERS.technicalObservations}
+        {...(draftValues.feasibility === 'VALIDATION_REQUIRED' ||
+        draftValues.feasibility === 'NOT_VIABLE'
+          ? {
+              helperText:
+                'Describe brevemente el criterio técnico que justifica el estado seleccionado.',
+            }
+          : {})}
+      />
     </div>
   );
 }

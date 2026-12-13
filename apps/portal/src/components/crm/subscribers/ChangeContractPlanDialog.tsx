@@ -1,12 +1,23 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, ModalLayer, cn, overlayEdgeClassName } from '@iwana/ui';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { ApiError, commercialApi, contractsApi, mapPickerSearchResponse } from '@/lib/api-client';
 import type { Contract, PlanCatalogItem } from '@/lib/api-client';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
-import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
 import { CUSTOMER_SEGMENT_REQUIRED_CHANGE_MESSAGE, useContractPlan } from './use-contract-plan';
 
 type PlanSummary = Pick<
@@ -24,8 +35,8 @@ const TECHNOLOGY_LABELS: Record<string, string> = {
 /** Mantiene la misma lectura comercial en el detalle y la comparación. */
 export function ContractPlanSummary({ plan }: { plan: PlanSummary }) {
   return (
-    <div className="min-w-0 space-y-1 text-sm text-gray-700 dark:text-gray-300">
-      <p className="break-words font-semibold text-gray-900 dark:text-white">{plan.name}</p>
+    <div className="min-w-0 space-y-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+      <p className="break-words font-semibold text-iwana-primary dark:text-white/90">{plan.name}</p>
       <p>
         {plan.technology && TECHNOLOGY_LABELS[plan.technology]
           ? `Tecnología: ${TECHNOLOGY_LABELS[plan.technology]}`
@@ -64,7 +75,6 @@ interface Props {
 }
 
 export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props) {
-  const panelRef = useRef<HTMLDivElement>(null);
   const currentPlan = useContractPlan(contract);
   const [selection, setSelection] = useState<SearchablePickerItem | null>(() =>
     contract.planId ? { id: contract.planId, label: currentPlan.name } : null,
@@ -86,7 +96,6 @@ export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props
   const close = () => {
     if (!saving) onClose();
   };
-  usePortalSideDrawerA11y(true, panelRef, close);
 
   // La limpieza invalida respuestas anteriores incluso si la petición no admite abortar.
   useEffect(() => {
@@ -200,39 +209,20 @@ export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props
   }
 
   return (
-    <ModalLayer align="center" onVeilClick={close}>
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="change-contract-plan-title"
-        aria-describedby="change-contract-plan-description"
-        className={cn(
-          overlayEdgeClassName,
-          'relative flex max-h-[90dvh] w-full max-w-lg flex-col rounded-2xl bg-white shadow-iwana-active outline-none dark:bg-dark-surface-2',
-        )}
-      >
-        <div className="border-b border-gray-100 px-6 py-5 dark:border-dark-border">
-          <h2
-            id="change-contract-plan-title"
-            className="text-lg font-semibold text-gray-900 dark:text-white"
-          >
-            Cambiar plan
-          </h2>
-          <p
-            id="change-contract-plan-description"
-            className="mt-2 text-sm text-gray-600 dark:text-gray-300"
-          >
+    <Dialog open onOpenChange={(open) => (!open ? close() : undefined)}>
+      <DialogContent size="md" busy={saving}>
+        <DialogHeader>
+          <DialogTitle>Cambiar plan</DialogTitle>
+          <DialogDescription>
             El nuevo plan se aplicará inmediatamente. Las facturas ya emitidas conservarán sus
             valores.
-          </p>
-        </div>
-        <div className="space-y-5 overflow-y-auto px-6 py-5 md:overflow-visible">
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-5">
           <section aria-labelledby="current-plan-title">
             <h3
               id="current-plan-title"
-              className="mb-2 text-sm font-semibold text-gray-900 dark:text-white"
+              className="mb-2 text-sm font-semibold text-iwana-primary dark:text-white/90"
             >
               Plan actual
             </h3>
@@ -240,7 +230,7 @@ export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props
           </section>
           {currentPlan.loading ? (
             <div role="status" aria-label="Cargando plan actual">
-              <PortalSkeletonBlock className="h-12 w-full" />
+              <SkeletonBlock className="h-12 w-full" />
             </div>
           ) : (
             <SearchablePicker
@@ -260,29 +250,34 @@ export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props
           )}
           {loading ? (
             <div role="status" aria-label="Cargando detalle del plan">
-              <PortalSkeletonBlock className="h-20 w-full" />
+              <SkeletonBlock className="h-20 w-full" />
             </div>
           ) : null}
           {detailError ? (
-            <PortalAlert
+            <Alert
               variant="error"
-              title="No fue posible cargar el plan seleccionado"
-              description="El plan actual se conserva. Reintenta para revisar el nuevo plan."
-            />
-          ) : null}
-          {detailError ? (
-            <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>
-              Reintentar
-            </Button>
+              action={
+                <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>
+                  Reintentar
+                </Button>
+              }
+            >
+              <AlertTitle>No fue posible cargar el plan seleccionado</AlertTitle>
+              <AlertDescription>
+                El plan actual se conserva. Reintenta para revisar el nuevo plan.
+              </AlertDescription>
+            </Alert>
           ) : null}
           {segmentMissing ? (
-            <PortalAlert variant="warning" title={CUSTOMER_SEGMENT_REQUIRED_CHANGE_MESSAGE} />
+            <Alert variant="warning">
+              <AlertTitle>{CUSTOMER_SEGMENT_REQUIRED_CHANGE_MESSAGE}</AlertTitle>
+            </Alert>
           ) : null}
           {resolved && selection?.id === resolved.id && !loading ? (
-            <section aria-labelledby="selected-plan-title">
+            <section aria-labelledby="selected-plan-title" className="space-y-3">
               <h3
                 id="selected-plan-title"
-                className="mb-2 text-sm font-semibold text-gray-900 dark:text-white"
+                className="text-sm font-semibold text-iwana-primary dark:text-white/90"
               >
                 Plan seleccionado
               </h3>
@@ -296,27 +291,21 @@ export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props
                 }}
               />
               {!available ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Este plan ya no está disponible. Elige otro."
-                />
+                <Alert variant="warning">
+                  <AlertTitle>Este plan ya no está disponible. Elige otro.</AlertTitle>
+                </Alert>
               ) : !hasPrice ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Este plan no tiene una tarifa vigente. Elige otro."
-                />
+                <Alert variant="warning">
+                  <AlertTitle>Este plan no tiene una tarifa vigente. Elige otro.</AlertTitle>
+                </Alert>
               ) : null}
             </section>
           ) : null}
-        </div>
-        <div className="space-y-3 border-t border-gray-100 px-6 py-4 dark:border-dark-border">
           {error ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible cambiar el plan"
-              description={error}
-              live="assertive"
-            />
+            <Alert variant="error" live="assertive">
+              <AlertTitle>No fue posible cambiar el plan</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
           {priceChanged ? (
             <Button
@@ -342,16 +331,16 @@ export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props
               Actualizar datos del contrato
             </Button>
           ) : null}
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <Button variant="secondary" disabled={saving} onClick={close}>
-              Cancelar
-            </Button>
-            <Button loading={saving} disabled={!canConfirm} onClick={() => void confirm()}>
-              Confirmar cambio de plan
-            </Button>
-          </div>
-        </div>
-      </div>
-    </ModalLayer>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" disabled={saving} onClick={close}>
+            Cancelar
+          </Button>
+          <Button loading={saving} disabled={!canConfirm} onClick={() => void confirm()}>
+            Confirmar cambio de plan
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

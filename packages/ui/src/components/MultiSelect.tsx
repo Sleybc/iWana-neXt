@@ -11,6 +11,7 @@ import {
   type FieldErrorOrigin,
 } from '../lib/field-parts';
 import { cn } from '../lib/utils';
+import { useMarkTouched } from '../lib/touched-fields';
 import { overlayEdgeClassName } from './ModalLayer';
 
 export interface MultiSelectOption {
@@ -41,7 +42,7 @@ export interface MultiSelectProps {
 export function MultiSelect({
   options,
   value,
-  onChange,
+  onChange: onChangeProp,
   placeholder = 'Seleccionar...',
   searchPlaceholder = 'Buscar...',
   label,
@@ -50,6 +51,11 @@ export function MultiSelect({
   className,
   errorOrigin = 'submit',
 }: MultiSelectProps) {
+  const markTouched = useMarkTouched();
+  const onChange = (next: string[]) => {
+    markTouched();
+    onChangeProp(next);
+  };
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const searchRef = React.useRef<HTMLInputElement>(null);

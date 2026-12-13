@@ -4,7 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { ScheduleEventStatus, VisitRequestStatus, WorkOrderSourceContext } from '@iwana/shared';
-import { Badge, Button, cn, interactiveFocusClassName } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  DescriptionItem,
+  DescriptionList,
+  OperationalSidePeek,
+  SkeletonBlock,
+  cn,
+  ListRow,
+} from '@iwana/ui';
 import type { SubscriberRecord, WfmScheduleEvent, WfmVisitRequest } from '@/lib/api-client';
 import { wfmApi } from '@/lib/api-client';
 import {
@@ -18,13 +32,6 @@ import {
   getVisitRequestStatusVariant,
 } from '@/components/scheduling/pending-visits-ui';
 import { buildPendingVisitSchedulingHref } from '@/components/scheduling/pending-visit-scheduling-handoff';
-import {
-  PortalAlert,
-  PortalPanel,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  portalPanelDenseTitleClassName,
-} from '@/components/shared/portal-ui';
 
 /** Id del panel: la franja de resumen de Tickets salta aquí («Visitas próximas»). */
 export const SUBSCRIBER_VISITS_PANEL_ID = 'subscriber-visits-panel';
@@ -233,29 +240,32 @@ function VisitRow({ entry, onOpen }: { entry: VisitEntry; onOpen: (entry: VisitE
   const dateLabel = validDate(entry.date) ? formatWfmDateTime(entry.date) : 'Pendiente de fecha';
   return (
     <li>
-      <button
-        type="button"
-        className={cn(
-          'flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-left transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
-          interactiveFocusClassName,
-        )}
+      <ListRow
         aria-label={`Ver detalle de visita: ${entry.workType}, ${entry.statusLabel}`}
         onClick={(event) => {
-          // PortalSidePeek devuelve el foco al elemento activo al abrir; Safari no enfoca al hacer clic.
+          // OperationalSidePeek devuelve el foco al elemento activo al abrir; Safari no enfoca al hacer clic.
           event.currentTarget.focus();
           onOpen(entry);
         }}
       >
-        <span className="text-sm font-medium text-gray-900 dark:text-white">{entry.workType}</span>
-        <Badge variant={entry.statusVariant}>{entry.statusLabel}</Badge>
-        <span className="text-xs text-gray-600 dark:text-gray-300">Origen: {entry.origin}</span>
-        <span className="text-xs text-gray-600 dark:text-gray-300 sm:ml-auto">{dateLabel}</span>
-      </button>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-sm font-medium text-iwana-primary dark:text-white/90">
+            {entry.workType}
+          </span>
+          <Badge variant={entry.statusVariant}>{entry.statusLabel}</Badge>
+          <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Origen: {entry.origin}
+          </span>
+          <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 sm:ml-auto">
+            {dateLabel}
+          </span>
+        </span>
+      </ListRow>
     </li>
   );
 }
 
-/** Detalle de solo lectura en `PortalSidePeek`: foco, `Escape` y retorno los da la primitive (§5.4). */
+/** Detalle de solo lectura en `OperationalSidePeek`: foco, `Escape` y retorno los da la primitive (§5.4). */
 export interface VisitDetail {
   workType: string;
   statusLabel: string;
@@ -280,7 +290,7 @@ function toVisitDetail(entry: VisitEntry): VisitDetail {
   };
 }
 
-function VisitDetailPanel({ entry, onClose }: { entry: VisitEntry | null; onClose: () => void }) {
+function VisitDetailHost({ entry, onClose }: { entry: VisitEntry | null; onClose: () => void }) {
   return <VisitDetailSidePeek detail={entry ? toVisitDetail(entry) : null} onClose={onClose} />;
 }
 
@@ -294,53 +304,33 @@ export function VisitDetailSidePeek({
 }) {
   const dateLabel = entry?.dateLabel ?? '';
   return (
-    <PortalSidePeek
+    <OperationalSidePeek
       open={entry !== null}
-      onClose={onClose}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
       title="Detalle de la visita"
       description="Consulta de solo lectura."
     >
       {entry ? (
-        <>
-          <dl className="space-y-4">
-            <div>
-              <dt className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                Tipo de visita
-              </dt>
-              <dd className="mt-1 text-sm text-gray-900 dark:text-white">{entry.workType}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-semibold text-gray-500 dark:text-gray-400">Estado</dt>
-              <dd className="mt-1">
-                <Badge variant={entry.statusVariant}>{entry.statusLabel}</Badge>
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-semibold text-gray-500 dark:text-gray-400">Origen</dt>
-              <dd className="mt-1 text-sm text-gray-900 dark:text-white">{entry.origin}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-semibold text-gray-500 dark:text-gray-400">Fecha</dt>
-              <dd className="mt-1 text-sm text-gray-900 dark:text-white">{dateLabel}</dd>
-            </div>
+        <div className="space-y-6">
+          <DescriptionList columns={1}>
+            <DescriptionItem label="Tipo de visita">{entry.workType}</DescriptionItem>
+            <DescriptionItem label="Estado">
+              <Badge variant={entry.statusVariant}>{entry.statusLabel}</Badge>
+            </DescriptionItem>
+            <DescriptionItem label="Origen">{entry.origin}</DescriptionItem>
+            <DescriptionItem label="Fecha">{dateLabel}</DescriptionItem>
             {entry.address ? (
-              <div>
-                <dt className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                  Dirección
-                </dt>
-                <dd className="mt-1 text-sm text-gray-900 dark:text-white">{entry.address}</dd>
-              </div>
+              <DescriptionItem label="Dirección">{entry.address}</DescriptionItem>
             ) : null}
-          </dl>
-          <Link
-            href={entry.href}
-            className="mt-6 inline-flex min-h-11 items-center rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-iwana-secondary-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border dark:text-gray-200"
-          >
-            {entry.actionLabel ?? 'Abrir en Agendamiento'}
-          </Link>
-        </>
+          </DescriptionList>
+          <Button asChild variant="secondary">
+            <Link href={entry.href}>{entry.actionLabel ?? 'Abrir en Agendamiento'}</Link>
+          </Button>
+        </div>
       ) : null}
-    </PortalSidePeek>
+    </OperationalSidePeek>
   );
 }
 
@@ -402,40 +392,44 @@ export function SubscriberVisitsSection({
   const content = useMemo(() => {
     if (!canRead) {
       return (
-        <PortalAlert
-          variant="warning"
-          title="No tienes acceso a las visitas"
-          description="Solicita el permiso de lectura de programación para consultar esta información."
-        />
+        <Alert variant="warning">
+          <AlertTitle>No tienes acceso a las visitas</AlertTitle>
+          <AlertDescription>
+            Solicita el permiso de lectura de programación para consultar esta información.
+          </AlertDescription>
+        </Alert>
       );
     }
     if (loading && showSkeleton) {
       return (
         <div className="space-y-2" aria-label="Cargando visitas" aria-busy="true">
-          <PortalSkeletonBlock className="h-11 rounded-xl" />
-          <PortalSkeletonBlock className="h-11 rounded-xl" />
+          <SkeletonBlock className="h-11 rounded-xl" />
+          <SkeletonBlock className="h-11 rounded-xl" />
         </div>
       );
     }
     if (loading) {
       return (
-        <p className="text-sm text-gray-600 dark:text-gray-300" role="status">
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400" role="status">
           Cargando visitas…
         </p>
       );
     }
     if (error) {
       return (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar las visitas"
-          description="Intenta de nuevo para consultar las visitas vinculadas."
           action={
             <Button type="button" variant="secondary" size="sm" onClick={() => void loadVisits()}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar las visitas</AlertTitle>
+          <AlertDescription>
+            Intenta de nuevo para consultar las visitas vinculadas.
+          </AlertDescription>
+        </Alert>
       );
     }
     // Lo que ya está en «Próximas visitas» no se repite aquí (CA-14).
@@ -443,7 +437,7 @@ export function SubscriberVisitsSection({
     if (listed.length === 0) {
       // Vacío de una línea (§7): la sección no reserva espacio sin visitas.
       return (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {entries.length === 0
             ? 'Este suscriptor no tiene visitas propias. Las visitas de un ticket se ven en el ticket.'
             : 'No hay otras visitas en el historial.'}
@@ -451,10 +445,7 @@ export function SubscriberVisitsSection({
       );
     }
     return (
-      <ul
-        aria-label="Visitas vinculadas"
-        className="divide-y divide-gray-100 dark:divide-dark-border"
-      >
+      <ul aria-label="Visitas vinculadas" className="divide-y divide-line-subtle">
         {listed.map((entry) => (
           <VisitRow key={entry.key} entry={entry} onOpen={setSelectedVisit} />
         ))}
@@ -464,35 +455,35 @@ export function SubscriberVisitsSection({
 
   return (
     <>
-      <PortalPanel id={SUBSCRIBER_VISITS_PANEL_ID} density="dense">
-        <h2 className={portalPanelDenseTitleClassName}>
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={VISITS_HISTORY_CONTENT_ID}
-            onClick={() => setOpen(!open)}
-            className={cn(
-              'inline-flex min-h-11 items-center gap-1.5 rounded-lg pr-2 text-left sm:min-h-9',
-              interactiveFocusClassName,
-            )}
+      <Card id={SUBSCRIBER_VISITS_PANEL_ID} density="compact">
+        <CardContent>
+          <h2 className="text-base font-semibold text-iwana-primary dark:text-white/90">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={open}
+              aria-controls={VISITS_HISTORY_CONTENT_ID}
+              onClick={() => setOpen(!open)}
+            >
+              <ChevronRight
+                className={cn('h-4 w-4 shrink-0 transition-transform', open && 'rotate-90')}
+                aria-hidden="true"
+              />
+              Historial de visitas
+            </Button>
+          </h2>
+          <div
+            id={VISITS_HISTORY_CONTENT_ID}
+            // Sin permiso o con error, el aviso (y «Reintentar») se ve aunque el historial esté plegado.
+            hidden={canRead && !error && !open}
+            className="mt-2"
           >
-            <ChevronRight
-              className={cn('h-4 w-4 shrink-0 transition-transform', open && 'rotate-90')}
-              aria-hidden="true"
-            />
-            Historial de visitas
-          </button>
-        </h2>
-        <div
-          id={VISITS_HISTORY_CONTENT_ID}
-          // Sin permiso o con error, el aviso (y «Reintentar») se ve aunque el historial esté plegado.
-          hidden={canRead && !error && !open}
-          className="mt-2"
-        >
-          {content}
-        </div>
-      </PortalPanel>
-      <VisitDetailPanel entry={selectedVisit} onClose={closeVisit} />
+            {content}
+          </div>
+        </CardContent>
+      </Card>
+      <VisitDetailHost entry={selectedVisit} onClose={closeVisit} />
     </>
   );
 }

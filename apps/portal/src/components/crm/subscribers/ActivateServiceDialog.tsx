@@ -2,16 +2,20 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@iwana/ui';
 import type { Contract } from '@/lib/api-client';
 import { ApiError, contractsApi } from '@/lib/api-client';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { BillingCycleField } from './BillingCycleField';
 import { useBillingCycles } from './use-billing-cycles';
 
@@ -117,13 +121,13 @@ export function ActivateServiceDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !saving ? onClose() : undefined)}>
-      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
+      <DialogContent size="sm" busy={saving}>
         <DialogHeader>
           <DialogTitle>Activar servicio</DialogTitle>
           <DialogDescription>Elige el ciclo de facturación para continuar.</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <DialogBody className="space-y-4">
           <BillingCycleField
             cycles={billingCycles.cycles}
             value={cycleDay}
@@ -141,48 +145,42 @@ export function ActivateServiceDialog({
           />
 
           {activationError ? (
-            <PortalAlert
+            <Alert
               variant="error"
               live="assertive"
-              title={
-                activationAction === 'draft'
-                  ? 'No puedes activar este servicio'
-                  : activationAction === 'close'
-                    ? 'No puedes crear ni activar servicios'
-                    : 'No fue posible activar el servicio'
-              }
-              description={activationError}
               action={
                 activationAction ? (
-                  <Button type="button" variant="secondary" className="min-h-11" onClick={onClose}>
+                  <Button type="button" variant="secondary" onClick={onClose}>
                     {activationAction === 'draft' ? 'Dejar como borrador' : 'Cerrar'}
                   </Button>
                 ) : undefined
               }
-            />
+            >
+              <AlertTitle>
+                {activationAction === 'draft'
+                  ? 'No puedes activar este servicio'
+                  : activationAction === 'close'
+                    ? 'No puedes crear ni activar servicios'
+                    : 'No fue posible activar el servicio'}
+              </AlertTitle>
+              <AlertDescription>{activationError}</AlertDescription>
+            </Alert>
           ) : null}
+        </DialogBody>
 
-          <div className="flex flex-col-reverse gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end dark:border-dark-border">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              disabled={saving}
-              onClick={onClose}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              className="min-h-11"
-              loading={saving}
-              disabled={!cycleDay || saving || billingCycles.loading || billingCycles.error}
-              onClick={() => void handleActivate()}
-            >
-              Activar servicio
-            </Button>
-          </div>
-        </div>
+        <DialogFooter>
+          <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            loading={saving}
+            disabled={!cycleDay || saving || billingCycles.loading || billingCycles.error}
+            onClick={() => void handleActivate()}
+          >
+            Activar servicio
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

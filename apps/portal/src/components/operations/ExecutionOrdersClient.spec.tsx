@@ -864,7 +864,7 @@ describe('ExecutionOrdersClient', () => {
       render(<ExecutionOrdersClient />);
       await screen.findAllByText('OT-QUEUE-001');
 
-      await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+      await user.click(screen.getByRole('button', { name: 'Cerrar OT-QUEUE-001' }));
 
       expect(mockReplace).toHaveBeenLastCalledWith(`${CANONICAL_PATH}?queue=ACTIVE`);
     });
@@ -897,7 +897,7 @@ describe('ExecutionOrdersClient', () => {
         render(<ExecutionOrdersClient />);
         await screen.findAllByText('OT-FOCUS-001');
 
-        await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+        await user.click(screen.getByRole('button', { name: 'Cerrar OT-FOCUS-001' }));
 
         await waitFor(() => {
           expect(document.getElementById('execution-orders-results')).toHaveFocus();

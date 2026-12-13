@@ -3,13 +3,30 @@
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  FilterChip,
+  FormField,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSortableHead,
+  type TableSort,
 } from '@iwana/ui';
 import { Download, ExternalLink, FileText, Upload } from 'lucide-react';
 import {
@@ -34,22 +51,6 @@ import {
   DOCUMENT_SUPPORT_RESTRICTED_LABEL,
   documentFileLabel,
 } from '@/components/crm/document-support-access';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalDataTableSortableHead,
-  PortalEmptyState,
-  PortalFilterChip,
-  interactiveFocusClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalFieldClassName,
-  portalFilterChipGroupClassName,
-  portalPanelDenseActionClassName,
-  type PortalSortDirection,
-} from '@/components/shared/portal-ui';
 import {
   PortalRowActions,
   PortalRowIconButton,
@@ -366,7 +367,9 @@ function signedContractErrorMessage(error: unknown): string {
   return 'No pudimos descargar el contrato firmado. Intenta de nuevo.';
 }
 
-const EMPTY_VALUE = <span className="text-gray-500 dark:text-gray-400">Sin dato</span>;
+const EMPTY_VALUE = (
+  <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Sin dato</span>
+);
 
 interface SupportsSnapshot {
   items: ExpedienteDocumentItem[];
@@ -529,14 +532,10 @@ export function SubscriberDocumentsPanel({
         errorDescription="Reintenta en unos minutos."
         actions={
           uploadAvailable ? (
-            <button
-              type="button"
-              className={`${portalPanelDenseActionClassName} gap-1`}
-              onClick={() => setUploadOpen(true)}
-            >
+            <Button type="button" variant="secondary" size="sm" onClick={() => setUploadOpen(true)}>
               <Upload className="h-4 w-4" aria-hidden="true" />
               Subir
-            </button>
+            </Button>
           ) : undefined
         }
       >
@@ -550,33 +549,42 @@ export function SubscriberDocumentsPanel({
           return (
             <div className="space-y-3">
               {snapshot.forbidden ? (
-                <PortalAlert
-                  variant="warning"
-                  title="No tienes acceso a los soportes de la oportunidad de origen"
-                  description="Se muestran solo los demás documentos del suscriptor."
-                />
+                <Alert variant="warning">
+                  <AlertTitle>
+                    No tienes acceso a los soportes de la oportunidad de origen
+                  </AlertTitle>
+                  <AlertDescription>
+                    Se muestran solo los demás documentos del suscriptor.
+                  </AlertDescription>
+                </Alert>
               ) : null}
               {signed.error ? (
-                <PortalAlert
-                  variant="warning"
-                  title="No pudimos cargar los contratos firmados"
-                  description="Se muestran los demás documentos del suscriptor."
-                />
+                <Alert variant="warning">
+                  <AlertTitle>No pudimos cargar los contratos firmados</AlertTitle>
+                  <AlertDescription>
+                    Se muestran los demás documentos del suscriptor.
+                  </AlertDescription>
+                </Alert>
               ) : null}
               {imported.error ? (
-                <PortalAlert
-                  variant="warning"
-                  title="No pudimos cargar los soportes importados"
-                  description="Se muestran los demás documentos del suscriptor."
-                />
+                <Alert variant="warning">
+                  <AlertTitle>No pudimos cargar los soportes importados</AlertTitle>
+                  <AlertDescription>
+                    Se muestran los demás documentos del suscriptor.
+                  </AlertDescription>
+                </Alert>
               ) : null}
-              {pdfError ? <PortalAlert variant="error" title={pdfError} /> : null}
+              {pdfError ? (
+                <Alert variant="error">
+                  <AlertTitle>{pdfError}</AlertTitle>
+                </Alert>
+              ) : null}
               {rows.length === 0 ? (
-                <PortalEmptyState
-                  embedded
-                  icon={FileText}
+                <EmptyState
+                  variant="embedded"
+                  icon={<FileText />}
                   title="Aún no hay documentos"
-                  description="Aquí aparecen los soportes de la venta, el soporte de estrato, los contratos firmados y los soportes importados."
+                  message="Aquí aparecen los soportes de la venta, el soporte de estrato, los contratos firmados y los soportes importados."
                 />
               ) : (
                 <DocumentsTable
@@ -672,10 +680,7 @@ function DocumentRowAction({
 
 type SortField = 'documento' | 'fecha' | 'tamano';
 
-function sortRows(
-  rows: SubscriberDocumentRow[],
-  sort: { by: string; dir: PortalSortDirection } | null,
-): SubscriberDocumentRow[] {
+function sortRows(rows: SubscriberDocumentRow[], sort: TableSort | null): SubscriberDocumentRow[] {
   if (!sort) return rows;
   const factor = sort.dir === 'asc' ? 1 : -1;
   const value = (row: SubscriberDocumentRow): string | number =>
@@ -710,7 +715,7 @@ function DocumentsTable({
   onStratum: (contractId: string) => void;
 }) {
   const [tab, setTab] = useState<'todos' | SubscriberDocumentCategory>('todos');
-  const [sort, setSort] = useState<{ by: string; dir: PortalSortDirection } | null>(null);
+  const [sort, setSort] = useState<TableSort | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const counts = rows.reduce<Record<string, number>>((acc, row) => {
     acc[row.category] = (acc[row.category] ?? 0) + 1;
@@ -722,14 +727,14 @@ function DocumentsTable({
     sort,
   );
   const sortableHead = (field: SortField, label: string, align?: 'right') => (
-    <PortalDataTableSortableHead
+    <TableSortableHead
       field={field}
       activeSort={sort}
       onSortChange={setSort}
       {...(align ? { align } : {})}
     >
       {label}
-    </PortalDataTableSortableHead>
+    </TableSortableHead>
   );
 
   const renderRow = (row: SubscriberDocumentRow, nested = false) => {
@@ -738,11 +743,13 @@ function DocumentsTable({
     const isExpanded = expanded.has(row.key);
     return (
       <Fragment key={row.key}>
-        <tr className={nested ? 'bg-iwana-surface-soft/60 dark:bg-dark-surface-3/40' : undefined}>
-          <td className={portalDataTableCellClassName}>
+        <TableRow>
+          <TableCell>
             <div className={nested ? 'min-w-0 space-y-0.5 pl-4' : 'min-w-0 space-y-0.5'}>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-gray-900 dark:text-white">{row.type}</span>
+                <span className="font-medium text-iwana-primary dark:text-white/90">
+                  {row.type}
+                </span>
                 {(row.fileName || row.author) && (
                   <PortalInfoHint label={`Consultar datos de ${row.type}, ${row.version}`}>
                     <div className="space-y-2">
@@ -753,12 +760,16 @@ function DocumentsTable({
                 )}
                 {review ? <Badge variant={review.variant}>{review.label}</Badge> : null}
               </div>
-              <p className="text-xs text-gray-600 dark:text-gray-400">{row.version}</p>
+              <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-400">
+                {row.version}
+              </p>
               {row.previousVersions?.length ? (
-                <button
+                <Button
                   type="button"
+                  variant="link"
+                  size="sm"
+                  inline
                   aria-expanded={isExpanded}
-                  className={`text-xs font-medium text-iwana-primary underline-offset-2 hover:underline dark:text-iwana-primary-300 ${interactiveFocusClassName}`}
                   onClick={() =>
                     setExpanded((current) => {
                       const next = new Set(current);
@@ -770,36 +781,34 @@ function DocumentsTable({
                 >
                   {isExpanded ? 'Ocultar' : 'Ver'} {row.previousVersions.length}{' '}
                   {row.previousVersions.length === 1 ? 'versión anterior' : 'versiones anteriores'}
-                </button>
+                </Button>
               ) : null}
               {row.note ? (
-                <p className="text-xs text-gray-600 dark:text-gray-300">{row.note}</p>
+                <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  {row.note}
+                </p>
               ) : null}
             </div>
-          </td>
-          <td className={portalDataTableCellClassName}>
+          </TableCell>
+          <TableCell>
             {row.fileName ? (
               <span className="block max-w-[12rem] truncate">{row.fileName}</span>
             ) : (
               EMPTY_VALUE
             )}
-          </td>
-          <td className={portalDataTableCellClassName}>
-            {row.origin ?? DOCUMENT_CATEGORY_LABELS[row.category]}
-          </td>
-          <td className={portalDataTableCellClassName}>
+          </TableCell>
+          <TableCell>{row.origin ?? DOCUMENT_CATEGORY_LABELS[row.category]}</TableCell>
+          <TableCell>
             <span className="block whitespace-nowrap tabular-nums">
               {row.date ? formatSubscriberDate(row.date) : EMPTY_VALUE}
             </span>
-            <span className="block max-w-[11rem] truncate text-xs text-gray-600 dark:text-gray-400">
+            <span className="block max-w-[11rem] truncate text-xs text-iwana-neutral-800 dark:text-iwana-neutral-400">
               {row.author ?? EMPTY_VALUE}
             </span>
-          </td>
-          <td className={`${portalDataTableCellClassName} text-right tabular-nums`}>
-            {size ?? EMPTY_VALUE}
-          </td>
-          <td className={portalDataTableCellClassName}>{row.visibleToClient ? 'Sí' : 'No'}</td>
-          <td className={`${portalDataTableCellClassName} text-right`}>
+          </TableCell>
+          <TableCell numeric>{size ?? EMPTY_VALUE}</TableCell>
+          <TableCell>{row.visibleToClient ? 'Sí' : 'No'}</TableCell>
+          <TableCell numeric>
             {row.action ? (
               <PortalRowActions>
                 <DocumentRowAction
@@ -812,56 +821,43 @@ function DocumentsTable({
                 />
               </PortalRowActions>
             ) : null}
-          </td>
-        </tr>
+          </TableCell>
+        </TableRow>
         {isExpanded ? row.previousVersions?.map((version) => renderRow(version, true)) : null}
       </Fragment>
     );
   };
 
+  const regionLabelId = useId();
   return (
     <div className="space-y-3">
       {tabs.length > 2 ? (
-        <div
-          role="group"
-          aria-label="Filtrar documentos"
-          className={portalFilterChipGroupClassName}
-        >
+        <div role="group" aria-label="Filtrar documentos" className="flex flex-wrap gap-2">
           {tabs.map((item) => (
-            <PortalFilterChip
-              key={item.id}
-              active={tab === item.id}
-              onClick={() => setTab(item.id)}
-            >
+            <FilterChip key={item.id} pressed={tab === item.id} onClick={() => setTab(item.id)}>
               {item.label}
               {item.id === 'todos' ? '' : ` (${counts[item.id] ?? 0})`}
-            </PortalFilterChip>
+            </FilterChip>
           ))}
         </div>
       ) : null}
-      <div
-        role="region"
-        aria-label="Documentos del suscriptor"
-        tabIndex={0}
-        className={`${portalDataTableShellClassName} ${interactiveFocusClassName}`}
-      >
-        <table className="w-full min-w-[56rem] border-collapse text-left">
-          <thead className={portalDataTableHeadRowClassName}>
-            <tr>
-              {sortableHead('documento', 'Documento')}
-              <PortalDataTableHead>Archivo</PortalDataTableHead>
-              <PortalDataTableHead>Origen</PortalDataTableHead>
-              {sortableHead('fecha', 'Subido')}
-              {sortableHead('tamano', 'Tamaño', 'right')}
-              <PortalDataTableHead>Visible al cliente</PortalDataTableHead>
-              <PortalDataTableHead className="text-right">Acciones</PortalDataTableHead>
-            </tr>
-          </thead>
-          <tbody className={portalDataTableBodyClassName}>
-            {visible.map((row) => renderRow(row))}
-          </tbody>
-        </table>
-      </div>
+      <span id={regionLabelId} className="sr-only">
+        Documentos del suscriptor
+      </span>
+      <Table caption="Documentos del suscriptor" regionLabelledBy={regionLabelId}>
+        <TableHeader>
+          <TableRow>
+            {sortableHead('documento', 'Documento')}
+            <TableHead>Archivo</TableHead>
+            <TableHead>Origen</TableHead>
+            {sortableHead('fecha', 'Subido')}
+            {sortableHead('tamano', 'Tamaño', 'right')}
+            <TableHead>Visible al cliente</TableHead>
+            <TableHead align="right">Acciones</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>{visible.map((row) => renderRow(row))}</TableBody>
+      </Table>
     </div>
   );
 }
@@ -881,7 +877,7 @@ function UploadDocumentDialog({
 }) {
   const typeId = useId();
   const fileId = useId();
-  const fileHelpId = `${fileId}-ayuda`;
+  const formId = useId();
   const [documentKey, setDocumentKey] = useState(items[0]?.key ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -918,66 +914,54 @@ function UploadDocumentDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={(next) => (!next && saving ? undefined : onOpenChange(next))}>
+      <DialogContent size="sm" busy={saving}>
         <DialogHeader>
           <DialogTitle>Subir documento</DialogTitle>
           <DialogDescription>
             Se guarda como una nueva versión en los soportes de la oportunidad de origen.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={(event) => void submit(event)} className="space-y-4">
-          <div className="space-y-1">
-            <label htmlFor={typeId} className="text-sm font-medium text-gray-900 dark:text-white">
-              Tipo de documento
-            </label>
-            <select
+        <DialogBody>
+          <form id={formId} onSubmit={(event) => void submit(event)} className="space-y-4">
+            <Select
               id={typeId}
+              label="Tipo de documento"
               value={documentKey}
               disabled={saving}
-              className={portalFieldClassName}
               onChange={(event) => setDocumentKey(event.target.value)}
-            >
-              {items.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor={fileId} className="text-sm font-medium text-gray-900 dark:text-white">
-              Archivo
-            </label>
-            <input
-              id={fileId}
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp"
-              disabled={saving}
-              aria-describedby={fileHelpId}
-              className="block w-full text-sm text-gray-900 dark:text-white"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              options={items.map((item) => ({ value: item.key, label: item.label }))}
             />
-            <p id={fileHelpId} className="text-sm text-gray-500 dark:text-gray-400">
-              {STRATUM_EVIDENCE_FORMATS_LABEL}.
-            </p>
-          </div>
-          {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              disabled={saving}
-              onClick={() => onOpenChange(false)}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit" className="min-h-11" loading={saving} disabled={!file}>
-              Subir
-            </Button>
-          </div>
-        </form>
+            <FormField label="Archivo" hint={`${STRATUM_EVIDENCE_FORMATS_LABEL}.`}>
+              <input
+                id={fileId}
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp"
+                disabled={saving}
+                className="block w-full text-sm text-iwana-primary dark:text-white/90"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              />
+            </FormField>
+            {error ? (
+              <Alert variant="error" live="assertive">
+                <AlertTitle>{error}</AlertTitle>
+              </Alert>
+            ) : null}
+          </form>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={saving}
+            onClick={() => onOpenChange(false)}
+          >
+            Cancelar
+          </Button>
+          <Button type="submit" form={formId} loading={saving} disabled={!file}>
+            Subir
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -171,6 +171,25 @@ export function classifyClass(token: string): string | null {
   return null;
 }
 
+/** Primitives sobre los que `h-full`, `min-h-0` y `size-full` son layout (§4.3 v2.32); sobre un control no. */
+const FILL_PRIMITIVES = /^(Card|Alert|Dialog[A-Za-z]*|SkeletonBlock|Tabs[A-Za-z]*)$/;
+const FILL_UTILITIES = new Set(['h-full', 'min-h-0', 'size-full']);
+
+/**
+ * Exenciones de §4.3 (v2.32) que dependen del primitive: `SkeletonBlock` no
+ * tiene medida ni forma propias (`h-* w-* rounded-*` son su API) y los
+ * contenedores pueden llenar o encoger (`h-full`, `min-h-0`, `size-full`).
+ * Todo lo demás sigue contando como U3.
+ */
+export function isExemptOnPrimitive(primitive: string, token: string, category: string): boolean {
+  if (primitive === 'SkeletonBlock' && (category === 'measure' || category === 'shape')) {
+    return true;
+  }
+  if (!FILL_PRIMITIVES.test(primitive)) return false;
+  const { core } = splitVariants(token);
+  return FILL_UTILITIES.has(core);
+}
+
 // ---------------------------------------------------------------------------
 // U4: valores fuera de token (sobre el texto de literales; los comentarios
 // quedan fuera porque no son nodos de texto)
@@ -293,16 +312,18 @@ export function analyzeSource(source: string, fileName: string, ctx: AnalyzeCont
     );
   };
 
-  // Primitives importados de `@iwana/ui` (nombre local) para U3.
-  const uiLocals = new Set<string>();
+  // Primitives importados de `@iwana/ui` (nombre local → nombre exportado; `*` si es namespace) para U3.
+  const uiLocals = new Map<string, string>();
   if (appRules) {
     for (const stmt of sf.statements) {
       if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
       if (stmt.moduleSpecifier.text !== UI_PACKAGE || stmt.importClause?.isTypeOnly) continue;
       const bindings = stmt.importClause?.namedBindings;
-      if (bindings && ts.isNamespaceImport(bindings)) uiLocals.add(bindings.name.text);
+      if (bindings && ts.isNamespaceImport(bindings)) uiLocals.set(bindings.name.text, '*');
       if (bindings && ts.isNamedImports(bindings)) {
-        for (const el of bindings.elements) if (!el.isTypeOnly) uiLocals.add(el.name.text);
+        for (const el of bindings.elements) {
+          if (!el.isTypeOnly) uiLocals.set(el.name.text, (el.propertyName ?? el.name).text);
+        }
       }
     }
   }
@@ -378,6 +399,11 @@ export function analyzeSource(source: string, fileName: string, ctx: AnalyzeCont
         // U3 (solo sobre primitives de @iwana/ui)
         const root = rootIdentifier(node.tagName);
         if (root !== null && uiLocals.has(root)) {
+          const imported = uiLocals.get(root) as string;
+          const primitive =
+            imported === '*' && ts.isPropertyAccessExpression(node.tagName)
+              ? node.tagName.name.text
+              : imported;
           for (const prop of node.attributes.properties) {
             if (!ts.isJsxAttribute(prop) || !ts.isIdentifier(prop.name)) continue;
             if (!/classname$/i.test(prop.name.text) || !prop.initializer) continue;
@@ -387,7 +413,7 @@ export function analyzeSource(source: string, fileName: string, ctx: AnalyzeCont
             const categories = new Set<string>();
             for (const token of fragments.join(' ').split(/\s+/)) {
               const category = token === '' ? null : classifyClass(token);
-              if (category) {
+              if (category && !isExemptOnPrimitive(primitive, token, category)) {
                 bad.push(token);
                 categories.add(category);
               }

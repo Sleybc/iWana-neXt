@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button, cn } from '@iwana/ui';
+import { Button, Card, cn } from '@iwana/ui';
 import { PortalSidePeek } from '@/components/shared/portal-ui';
 import { AssuranceTicketDetail, type AssuranceTicketDetailProps } from './AssuranceTicketDetail';
 import { getAssuranceTicketPath } from './assurance-routes';
@@ -32,7 +32,7 @@ function TicketNavigationBar({ position, total, onPrevious, onNext }: AssuranceT
     >
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         size="sm"
         aria-label="Ticket anterior"
         disabled={!onPrevious}
@@ -42,13 +42,13 @@ function TicketNavigationBar({ position, total, onPrevious, onNext }: AssuranceT
         Anterior
       </Button>
       {position !== null ? (
-        <span className="text-xs text-gray-600 dark:text-gray-300">
+        <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {position} de {total}
         </span>
       ) : null}
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         size="sm"
         aria-label="Ticket siguiente"
         disabled={!onNext}
@@ -112,18 +112,16 @@ export function AssuranceTicketPane({ className, ...detail }: AssuranceTicketPan
   return (
     <AssuranceTicketDetail {...detail}>
       {({ content, composer }) => (
-        <section
+        <Card
+          role="region"
           aria-label="Ticket abierto"
-          className={cn(
-            'flex min-w-0 flex-col rounded-2xl border border-gray-200 bg-white dark:border-dark-border dark:bg-dark-surface-2',
-            className,
-          )}
+          className={cn('flex min-w-0 flex-col', className)}
         >
-          <header className="shrink-0 border-b border-gray-100 px-4 py-3 dark:border-dark-border">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">
+          <header className="shrink-0 border-b border-line-subtle px-4 py-3">
+            <h2 className="text-base font-semibold text-iwana-primary dark:text-white/90">
               {ticket?.ticketNumber ?? 'Detalle del ticket'}
             </h2>
-            <p className="mt-0.5 truncate text-sm text-gray-600 dark:text-gray-300">
+            <p className="mt-0.5 truncate text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {ticket?.subject ?? 'Consulta comentarios, historial y acciones del caso.'}
             </p>
           </header>
@@ -132,11 +130,11 @@ export function AssuranceTicketPane({ className, ...detail }: AssuranceTicketPan
             {content}
           </div>
           {composer ? (
-            <div className="shrink-0 rounded-b-2xl border-t border-gray-100 px-4 py-3 dark:border-dark-border">
+            <div className="shrink-0 rounded-b-2xl border-t border-line-subtle px-4 py-3">
               {composer}
             </div>
           ) : null}
-        </section>
+        </Card>
       )}
     </AssuranceTicketDetail>
   );

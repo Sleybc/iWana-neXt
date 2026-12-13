@@ -2,15 +2,26 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
+  Card,
+  CardContent,
+  CheckboxCard,
   Dialog,
-  DialogClose,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
   FormStatus,
+  Input,
+  SkeletonBlock,
 } from '@iwana/ui';
 import { Check, Plus, Pencil, Receipt, X } from 'lucide-react';
 import { TaxCategory } from '@iwana/shared';
@@ -28,14 +39,6 @@ import {
   useSubscriberActionAccess,
   useSubscriberFieldAccess,
 } from './subscriber-field-access';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-  portalFieldClassName,
-} from '@/components/shared/portal-ui';
 
 // ── Constantes de UI ──────────────────────────────────────────────────────────
 
@@ -166,8 +169,8 @@ function AddTributosModal({
   }, {});
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-lg">
+    <Dialog open={open} onOpenChange={(v) => !v && !saving && onClose()}>
+      <DialogContent size="md" busy={saving}>
         <DialogHeader>
           <DialogTitle>Agregar tributos</DialogTitle>
           <DialogDescription>
@@ -175,97 +178,77 @@ function AddTributosModal({
             no se modifican.
           </DialogDescription>
         </DialogHeader>
+        <DialogBody>
+          {loadingCatalog && (
+            <div
+              role="status"
+              aria-label="Cargando catálogo de tributos"
+              className="space-y-3 py-4"
+            >
+              <span className="sr-only">Cargando catálogo…</span>
+              <SkeletonBlock className="h-10 rounded-xl" />
+              <SkeletonBlock className="h-10 rounded-xl" />
+            </div>
+          )}
 
-        {loadingCatalog && (
-          <div role="status" aria-label="Cargando catálogo de tributos" className="space-y-3 py-4">
-            <span className="sr-only">Cargando catálogo…</span>
-            <PortalSkeletonBlock className="h-10 rounded-xl" />
-            <PortalSkeletonBlock className="h-10 rounded-xl" />
-          </div>
-        )}
+          <FormStatus status={errorMsg ? 'error' : 'idle'} message={errorMsg ?? undefined} />
 
-        <FormStatus status={errorMsg ? 'error' : 'idle'} message={errorMsg ?? undefined} />
+          {!loadingCatalog && !errorMsg && catalog.length === 0 && (
+            <p className="py-4 text-center text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              No hay otros tributos activos en el catálogo. Créalos en{' '}
+              <span className="font-medium">Configuración → Reglas</span>.
+            </p>
+          )}
 
-        {!loadingCatalog && !errorMsg && catalog.length === 0 && (
-          <p className="py-4 text-center text-sm text-gray-400">
-            No hay otros tributos activos en el catálogo. Créalos en{' '}
-            <span className="font-medium">Configuración → Reglas</span>.
-          </p>
-        )}
-
-        {!loadingCatalog && catalog.length > 0 && (
-          <div className="flex flex-col gap-4">
-            {Object.entries(byCategory).map(([category, items]) => (
-              <div key={category}>
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-400">
-                  {CATEGORY_LABELS[category] ?? category}
-                </p>
-                <ul className="flex flex-col gap-1">
-                  {items.map((d) => {
-                    const alreadyAssigned = assignedIds.has(d.id);
-                    const isChecked = alreadyAssigned || selected.has(d.id);
-                    return (
-                      <li key={d.id}>
-                        <label
-                          className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 transition-colors ${
-                            alreadyAssigned
-                              ? 'cursor-default border-emerald-100 bg-emerald-50/50 dark:border-emerald-900/30 dark:bg-emerald-900/10'
-                              : isChecked
-                                ? 'border-iwana-primary/30 bg-iwana-primary/5 dark:border-iwana-primary/40 dark:bg-iwana-primary/10'
-                                : 'border-gray-100 hover:border-gray-200 hover:bg-gray-50 dark:border-dark-border dark:hover:bg-dark-surface-3'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 h-4 w-4 accent-iwana-primary"
+          {!loadingCatalog && catalog.length > 0 && (
+            <div className="flex flex-col gap-4">
+              {Object.entries(byCategory).map(([category, items]) => (
+                <div key={category}>
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {CATEGORY_LABELS[category] ?? category}
+                  </p>
+                  <ul className="flex flex-col gap-1">
+                    {items.map((d) => {
+                      const alreadyAssigned = assignedIds.has(d.id);
+                      const isChecked = alreadyAssigned || selected.has(d.id);
+                      return (
+                        <li key={d.id}>
+                          <CheckboxCard
                             checked={isChecked}
                             disabled={alreadyAssigned}
                             onChange={() => toggleItem(d.id)}
+                            label={
+                              <span className="flex flex-wrap items-center gap-2">
+                                {d.name}
+                                {alreadyAssigned ? (
+                                  <Badge variant="success">Ya asignado</Badge>
+                                ) : null}
+                              </span>
+                            }
+                            description={`${TREATMENT_LABELS[d.treatment] ?? d.treatment}${d.baseRate != null ? ` · ${d.baseRate}%` : ''}${d.notes ? ` · ${d.notes}` : ''}`}
                           />
-                          <div className="flex flex-1 flex-col gap-0.5">
-                            <span className="text-sm font-medium text-gray-900 dark:text-white">
-                              {d.name}
-                            </span>
-                            <span className="text-xs text-gray-500 dark:text-gray-400">
-                              {TREATMENT_LABELS[d.treatment] ?? d.treatment}
-                              {d.baseRate != null && ` · ${d.baseRate}%`}
-                              {d.notes && ` · ${d.notes}`}
-                            </span>
-                          </div>
-                          {alreadyAssigned && (
-                            <span className="shrink-0 self-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300">
-                              Ya asignado
-                            </span>
-                          )}
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="mt-4 flex justify-end gap-2">
-          <DialogClose asChild>
-            <button
-              onClick={onClose}
-              className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 dark:border-dark-border dark:text-gray-300 dark:hover:bg-dark-surface-3"
-            >
-              Cancelar
-            </button>
-          </DialogClose>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
+            Cancelar
+          </Button>
           <Button
             loading={saving}
             disabled={saving || selected.size === 0}
             onClick={() => void handleSave()}
-            className="min-h-11"
           >
             {!saving && <Check className="h-4 w-4" aria-hidden />}
             {selected.size > 0 ? `Agregar (${selected.size})` : 'Agregar'}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -330,16 +313,16 @@ function AssignmentRow({ assignment, canManage, subscriberId, onUpdated }: Assig
   }, [subscriberId, assignment.id, manualRate, reason, onUpdated]);
 
   return (
-    <li className="flex flex-col gap-3 rounded-2xl border border-gray-100 px-4 py-3 dark:border-dark-border">
+    <li className="flex flex-col gap-3 rounded-2xl border border-line-subtle px-4 py-3">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-gray-900 dark:text-white">
+            <span className="text-sm font-semibold text-iwana-primary dark:text-white/90">
               {assignment.taxName}
             </span>
             <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
           </div>
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Tratamiento: {treatmentLabel}
             {assignment.effectiveRate != null ? (
               <>
@@ -349,7 +332,7 @@ function AssignmentRow({ assignment, canManage, subscriberId, onUpdated }: Assig
             ) : null}
           </p>
           {assignment.reason ? (
-            <p className="text-xs text-gray-600 dark:text-gray-400">
+            <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-400">
               Motivo del ajuste: {assignment.reason}
             </p>
           ) : null}
@@ -364,7 +347,6 @@ function AssignmentRow({ assignment, canManage, subscriberId, onUpdated }: Assig
               aria-label={`Confirmar tributo ${assignment.taxName}`}
               disabled={savingConfirm}
               onClick={() => void handleConfirm()}
-              className="min-h-11 gap-1.5"
             >
               {!savingConfirm && <Check className="h-4 w-4" aria-hidden="true" />}
               Confirmar
@@ -378,7 +360,6 @@ function AssignmentRow({ assignment, canManage, subscriberId, onUpdated }: Assig
                 setRowError(null);
                 setAdjusting(true);
               }}
-              className="min-h-11 gap-1.5"
             >
               <Pencil className="h-4 w-4" aria-hidden="true" />
               Ajustar
@@ -388,14 +369,11 @@ function AssignmentRow({ assignment, canManage, subscriberId, onUpdated }: Assig
       </div>
 
       {adjusting ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-gray-100 bg-iwana-surface-soft p-3 dark:border-dark-border dark:bg-dark-surface-3">
-          <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
-            <label className="flex flex-col gap-1">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                Tasa efectiva (%)
-              </span>
-              <input
-                aria-label="Tasa efectiva"
+        <Card variant="soft" density="compact">
+          <CardContent className="flex flex-col gap-3">
+            <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
+              <Input
+                label="Tasa efectiva (%)"
                 type="number"
                 min="0"
                 max="100"
@@ -403,61 +381,52 @@ function AssignmentRow({ assignment, canManage, subscriberId, onUpdated }: Assig
                 inputMode="decimal"
                 value={manualRate}
                 onChange={(e) => setManualRate(e.target.value)}
-                className={portalFieldClassName}
                 placeholder="Ej: 2.5"
               />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                Motivo del ajuste
-              </span>
-              <input
-                aria-label="Motivo del ajuste"
+              <Input
+                label="Motivo del ajuste"
                 type="text"
                 maxLength={300}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                className={portalFieldClassName}
                 placeholder="Ej: Cliente gobierno con estampilla aprobada"
               />
-            </label>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              aria-label="Cancelar ajuste"
-              disabled={savingAdjust}
-              onClick={() => {
-                setAdjusting(false);
-                setRowError(null);
-                setManualRate(assignment.effectiveRate ?? '');
-                setReason('');
-              }}
-              className="min-h-11 gap-1.5"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              loading={savingAdjust}
-              aria-label="Guardar ajuste"
-              disabled={savingAdjust}
-              onClick={() => void handleSaveAdjust()}
-              className="min-h-11 gap-1.5"
-            >
-              {!savingAdjust && <Check className="h-4 w-4" aria-hidden="true" />}
-              Guardar ajuste
-            </Button>
-          </div>
-        </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label="Cancelar ajuste"
+                disabled={savingAdjust}
+                onClick={() => {
+                  setAdjusting(false);
+                  setRowError(null);
+                  setManualRate(assignment.effectiveRate ?? '');
+                  setReason('');
+                }}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                loading={savingAdjust}
+                aria-label="Guardar ajuste"
+                disabled={savingAdjust}
+                onClick={() => void handleSaveAdjust()}
+              >
+                {!savingAdjust && <Check className="h-4 w-4" aria-hidden="true" />}
+                Guardar ajuste
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
 
       {rowError ? (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-          {rowError}
-        </p>
+        <Alert variant="error" live="assertive" density="compact">
+          <AlertTitle>{rowError}</AlertTitle>
+        </Alert>
       ) : null}
     </li>
   );
@@ -542,7 +511,6 @@ function TaxProfileContent({ subscriberId, onNavigateToServices }: TaxProfileBlo
     <Button
       type="button"
       variant="secondary"
-      className="min-h-11 gap-1.5"
       aria-label="Agregar tributos del catálogo"
       onClick={openAddModal}
     >
@@ -554,130 +522,127 @@ function TaxProfileContent({ subscriberId, onNavigateToServices }: TaxProfileBlo
 
   return (
     <>
-      <PortalPanel
-        as="section"
-        labelled
+      <Panel
         title="Otros tributos"
-        titleAddon={
-          ready && pendingCount > 0 ? (
-            <Badge variant="warning">Por confirmar ({pendingCount})</Badge>
-          ) : null
-        }
         description={
           <>
             El IVA se define en cada contrato, en{' '}
-            <button
-              type="button"
-              onClick={onNavigateToServices}
-              className={`inline font-semibold text-iwana-primary underline underline-offset-2 dark:text-iwana-primary-300 ${interactiveFocusClassName}`}
-            >
+            <Button type="button" variant="link" size="sm" inline onClick={onNavigateToServices}>
               Servicios
-            </button>
+            </Button>
             . Aquí se registran solo los otros tributos que le apliquen.
           </>
         }
-        actions={ready && canManageTax && visibleAssignments.length > 0 ? addButton : undefined}
-        busy={loading}
-      >
-        {loading ? (
-          <div
-            role="status"
-            aria-label="Cargando perfil tributario"
-            aria-busy="true"
-            className="space-y-3"
-          >
-            <PortalSkeletonBlock className="h-16 rounded-2xl" />
-            <PortalSkeletonBlock className="h-16 rounded-2xl" />
-          </div>
-        ) : null}
-
-        {error ? (
-          <PortalAlert
-            variant="error"
-            title="No fue posible cargar los tributos"
-            description={error}
-            action={
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => void loadProfile()}
-              >
-                Reintentar
-              </Button>
-            }
-          />
-        ) : null}
-
-        {ready && visibleAssignments.length === 0 ? (
-          <PortalEmptyState
-            embedded
-            icon={Receipt}
-            title="Sin otros tributos"
-            description={
-              profile.profileStatus === 'CONFIGURED' && profile.confirmedAt ? (
-                <>
-                  Revisado: no le aplican otros tributos ({formatReviewDate(profile.confirmedAt)}).
-                  Agrégalos si eso cambia.
-                </>
-              ) : (
-                'Este suscriptor no tiene otros tributos. Confirma la revisión o agrégalos si le aplican.'
-              )
-            }
-            action={
-              !canManageTax ? undefined : (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap gap-2">
-                    {profile.profileStatus !== 'CONFIGURED' ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="min-h-11 gap-1.5"
-                        loading={confirming}
-                        onClick={() => void confirmWithoutTaxes()}
-                      >
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                        Confirmar sin otros tributos
-                      </Button>
-                    ) : null}
-                    {addButton}
-                  </div>
-                  {confirmError ? (
-                    <p role="alert" className="text-xs text-rose-600">
-                      {confirmError}
-                    </p>
-                  ) : null}
-                </div>
-              )
-            }
-          />
-        ) : null}
-
-        {ready && visibleAssignments.length > 0 ? (
+        actions={
           <>
-            <ul
-              aria-label="Asignaciones tributarias del suscriptor"
-              className="flex flex-col gap-2"
-            >
-              {visibleAssignments.map((assignment) => (
-                <AssignmentRow
-                  key={assignment.id}
-                  assignment={assignment}
-                  canManage={canManageTax}
-                  subscriberId={subscriberId}
-                  onUpdated={setProfile}
-                />
-              ))}
-            </ul>
-
-            {profile.confirmedAt && pendingCount === 0 && (
-              <p className="mt-3 text-right text-xs text-gray-500 dark:text-gray-400">
-                Configurado el {formatReviewDate(profile.confirmedAt)}
-              </p>
-            )}
+            {ready && pendingCount > 0 ? (
+              <Badge variant="warning">Por confirmar ({pendingCount})</Badge>
+            ) : null}
+            {ready && canManageTax && visibleAssignments.length > 0 ? addButton : null}
           </>
-        ) : null}
-      </PortalPanel>
+        }
+      >
+        <div aria-busy={loading}>
+          {loading ? (
+            <div
+              role="status"
+              aria-label="Cargando perfil tributario"
+              aria-busy="true"
+              className="space-y-3"
+            >
+              <SkeletonBlock className="h-16 rounded-2xl" />
+              <SkeletonBlock className="h-16 rounded-2xl" />
+            </div>
+          ) : null}
+
+          {error ? (
+            <Alert
+              variant="error"
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void loadProfile()}
+                >
+                  Reintentar
+                </Button>
+              }
+            >
+              <AlertTitle>No fue posible cargar los tributos</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          {ready && visibleAssignments.length === 0 ? (
+            <EmptyState
+              variant="embedded"
+              icon={<Receipt />}
+              title="Sin otros tributos"
+              message={
+                profile.profileStatus === 'CONFIGURED' && profile.confirmedAt ? (
+                  <>
+                    Revisado: no le aplican otros tributos ({formatReviewDate(profile.confirmedAt)}
+                    ). Agrégalos si eso cambia.
+                  </>
+                ) : (
+                  'Este suscriptor no tiene otros tributos. Confirma la revisión o agrégalos si le aplican.'
+                )
+              }
+              action={
+                !canManageTax ? undefined : (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      {profile.profileStatus !== 'CONFIGURED' ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          loading={confirming}
+                          onClick={() => void confirmWithoutTaxes()}
+                        >
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                          Confirmar sin otros tributos
+                        </Button>
+                      ) : null}
+                      {addButton}
+                    </div>
+                    {confirmError ? (
+                      <Alert variant="error" live="assertive" density="compact">
+                        <AlertTitle>{confirmError}</AlertTitle>
+                      </Alert>
+                    ) : null}
+                  </div>
+                )
+              }
+            />
+          ) : null}
+
+          {ready && visibleAssignments.length > 0 ? (
+            <>
+              <ul
+                aria-label="Asignaciones tributarias del suscriptor"
+                className="flex flex-col gap-2"
+              >
+                {visibleAssignments.map((assignment) => (
+                  <AssignmentRow
+                    key={assignment.id}
+                    assignment={assignment}
+                    canManage={canManageTax}
+                    subscriberId={subscriberId}
+                    onUpdated={setProfile}
+                  />
+                ))}
+              </ul>
+
+              {profile.confirmedAt && pendingCount === 0 && (
+                <p className="mt-3 text-right text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Configurado el {formatReviewDate(profile.confirmedAt)}
+                </p>
+              )}
+            </>
+          ) : null}
+        </div>
+      </Panel>
 
       {ready ? (
         <AddTributosModal
@@ -697,16 +662,11 @@ export function TaxProfileBlock(props: TaxProfileBlockProps) {
   const fieldAccess = useSubscriberFieldAccess();
   if (!fieldAccess.tax) {
     return (
-      <PortalPanel
-        as="section"
-        labelled
-        title="Otros tributos"
-        description="Tributos adicionales del suscriptor."
-      >
+      <Panel title="Otros tributos" description="Tributos adicionales del suscriptor.">
         <p>
           <RestrictedByRole className="text-sm" />
         </p>
-      </PortalPanel>
+      </Panel>
     );
   }
   return <TaxProfileContent {...props} />;

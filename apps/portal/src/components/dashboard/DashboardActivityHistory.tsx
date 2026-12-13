@@ -1,15 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Button } from '@iwana/ui';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { ActivityFeed, Card, StatusPage } from '@iwana/ui';
 import { AccessPermissionKey } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { PortalAlert } from '@/components/shared/portal-ui';
-import { auditApi, type AuditLogListResponse } from '@/lib/api-client';
-import { RecentActivityPanel } from './RecentActivityPanel';
+import { auditApi, type AuditLogEntry } from '@/lib/api-client';
+import { groupActivityByDay } from '@/lib/audit-activity-event';
 
+const PAGE_SIZE = 20;
+
+const noop = () => undefined;
+
+/**
+ * Historial de actividad de la empresa (contrato DS §3.26): línea de tiempo por día con «Ver más» por
+ * cursor. Sin filtros todavía (persona, acción, fecha y «Mostrar consultas a datos personales»).
+ */
 export function DashboardActivityHistory() {
   const { user, isLoading } = useAuth();
   const { status, effectivePermissions, hasPermission } = usePermissions();
@@ -17,33 +25,60 @@ export function DashboardActivityHistory() {
   // origen) se deja que el API decida: ocultarlo sería inventar un rol que la UI ya no usa.
   const noConfirmedSet = status === 'degraded' && effectivePermissions.size === 0;
   const canRead = noConfirmedSet || hasPermission(AccessPermissionKey.AUDIT_LOGS_READ);
+  const waiting = isLoading || status === 'loading';
+
+  if (!waiting && !(user && canRead)) {
+    return (
+      <StatusPage
+        kind="forbidden"
+        title="No tienes permiso para ver el historial de actividad"
+        homeHref="/dashboard"
+        linkComponent={Link}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-3">
-      <PageHeader title="Historial de actividad" />
-      {isLoading || status === 'loading' ? (
-        <RecentActivityPanel status="loading" />
-      ) : user && canRead ? (
-        <ActivityPages key={user.id} />
-      ) : (
-        <PortalAlert variant="error" title="No tienes acceso a este historial" />
-      )}
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Historial de actividad"
+        subtitle="Quién hizo qué y cuándo en tu empresa. Los eventos no se pueden ocultar, editar ni borrar."
+      />
+      <Card padding="none" busy={waiting}>
+        {waiting || !user ? (
+          <ActivityFeed
+            days={[]}
+            status="loading"
+            onRetry={noop}
+            hasMore={false}
+            loadingMore={false}
+            loadMoreFailed={false}
+            onLoadMore={noop}
+          />
+        ) : (
+          <ActivityPages key={user.id} />
+        )}
+      </Card>
     </div>
   );
 }
 
 function ActivityPages() {
-  const [cursor, setCursor] = useState<string>();
-  const [page, setPage] = useState<AuditLogListResponse | null>(null);
-  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
+  const [entries, setEntries] = useState<AuditLogEntry[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void auditApi.listPage({ limit: 20, ...(cursor ? { cursor } : {}) }).then(
+    setStatus('loading');
+    void auditApi.listPage({ limit: PAGE_SIZE }).then(
       (result) => {
         if (cancelled) return;
-        setPage(result);
-        setStatus('success');
+        setEntries(result.data);
+        setNextCursor(result.nextCursor);
+        setStatus('ready');
       },
       () => {
         if (!cancelled) setStatus('error');
@@ -52,40 +87,34 @@ function ActivityPages() {
     return () => {
       cancelled = true;
     };
-  }, [attempt, cursor]);
+  }, [attempt]);
 
-  const goTo = (nextCursor?: string) => {
-    setPage(null);
-    setStatus('loading');
-    setCursor(nextCursor);
-    setAttempt((current) => current + 1);
+  const loadMore = () => {
+    if (!nextCursor || more === 'loading') return;
+    setMore('loading');
+    void auditApi.listPage({ limit: PAGE_SIZE, cursor: nextCursor }).then(
+      (result) => {
+        setEntries((current) => [...current, ...result.data]);
+        setNextCursor(result.nextCursor);
+        setMore('idle');
+      },
+      () => setMore('failed'),
+    );
   };
 
+  // Un día que continúa en el tramo siguiente queda en el mismo grupo: se agrupa todo lo cargado.
+  const days = useMemo(() => groupActivityByDay(entries), [entries]);
+
   return (
-    <>
-      <RecentActivityPanel
-        entries={page?.data ?? null}
-        status={status}
-        onRetry={() => goTo(cursor)}
-      />
-      {page && (cursor || page.nextCursor) ? (
-        <nav aria-label="Páginas del historial" className="flex flex-wrap gap-2">
-          {cursor ? (
-            <Button type="button" variant="outline" onClick={() => goTo()}>
-              Volver al inicio del historial
-            </Button>
-          ) : null}
-          {page.nextCursor ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => goTo(page.nextCursor ?? undefined)}
-            >
-              Ver cambios anteriores
-            </Button>
-          ) : null}
-        </nav>
-      ) : null}
-    </>
+    <ActivityFeed
+      days={days}
+      status={status}
+      onRetry={() => setAttempt((current) => current + 1)}
+      hasMore={nextCursor !== null}
+      loadingMore={more === 'loading'}
+      loadMoreFailed={more === 'failed'}
+      onLoadMore={loadMore}
+      linkComponent={Link}
+    />
   );
 }

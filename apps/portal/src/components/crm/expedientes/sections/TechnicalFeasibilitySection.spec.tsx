@@ -121,7 +121,7 @@ describe('TechnicalFeasibilitySection', () => {
       />,
     );
 
-    expect(screen.getByText('Opciones viables', { exact: true })).toHaveClass('portal-eyebrow');
+    expect(screen.getByText('Opciones viables', { exact: true })).toBeInTheDocument();
     expect(screen.getByText('2 opciones')).toHaveClass('bg-iwana-secondary-100');
     expect(
       screen.getByRole('button', { name: 'Fibra óptica: opción principal recomendada' }),

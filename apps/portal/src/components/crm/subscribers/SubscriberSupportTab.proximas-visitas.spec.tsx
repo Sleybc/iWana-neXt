@@ -598,7 +598,9 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
       await screen.findByRole('heading', { name: 'TK-2026-1001' });
       const row = ticketRows()[0]!;
       // Línea 1 número y asunto; línea 2 estado, prioridad y datos; línea 3 relato.
-      expect(row.children).toHaveLength(3);
+      // CA-17: TicketListItem agrupa sus líneas en una sola hija de ListRow.
+      expect(row.children).toHaveLength(1);
+      expect(row.firstElementChild!.children).toHaveLength(3);
       expect(row).toHaveAccessibleName(
         'Abrir ticket TK-2026-1001: Sin servicio sintético, Abierto, prioridad alta, con 1 adjunto, con 2 comentarios',
       );

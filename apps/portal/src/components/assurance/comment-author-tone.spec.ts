@@ -20,6 +20,14 @@ describe('buildCommentAuthorTones', () => {
     expect(tones.get('ana')).toBe(0);
   });
 
+  it('no usa colores crudos ni los tonos de plazo (advertencia y error)', () => {
+    for (const tone of COMMENT_AUTHOR_TONES) {
+      expect(`${tone.mark} ${tone.border}`).not.toMatch(
+        /\b(sky|amber|emerald|rose|red|green)-\d|warning|error/,
+      );
+    }
+  });
+
   it('con más personas que tonos vuelve a empezar, sin fallar', () => {
     const ids = Array.from({ length: COMMENT_AUTHOR_TONES.length + 2 }, (_, i) => `u${i}`);
     const tones = buildCommentAuthorTones(ids);
@@ -30,7 +38,11 @@ describe('buildCommentAuthorTones', () => {
 
   it('cada tono trae clases para el círculo y para el borde, en claro y oscuro', () => {
     for (const tone of COMMENT_AUTHOR_TONES) {
-      expect(tone.mark).toMatch(/bg-.+ text-.+ dark:bg-.+ dark:text-.+/);
+      // El círculo sale de los pares de primitive (superficie y texto del tono, ambos temas).
+      expect(tone.mark).toMatch(/\bbg-/);
+      expect(tone.mark).toMatch(/\btext-/);
+      expect(tone.mark).toMatch(/dark:bg-/);
+      expect(tone.mark).toMatch(/dark:text-/);
       expect(tone.border).toMatch(/border-l-.+ dark:border-l-.+/);
     }
   });

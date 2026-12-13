@@ -18,6 +18,7 @@ import {
   type FieldErrorOrigin,
 } from '../lib/field-parts';
 import { cn } from '../lib/utils';
+import { useMarkTouched } from '../lib/touched-fields';
 
 export interface SelectOption {
   value: string;
@@ -133,6 +134,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     },
     ref,
   ) => {
+    const markTouched = useMarkTouched();
     const generatedId = React.useId();
     const selectId = id ?? generatedId;
     const nativeSelectId = `${selectId}-native`;
@@ -365,12 +367,13 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         }
 
         hiddenSelectRef.current.value = nextValue;
+        markTouched();
         onChange?.({
           target: hiddenSelectRef.current,
           currentTarget: hiddenSelectRef.current,
         } as React.ChangeEvent<HTMLSelectElement>);
       },
-      [onChange],
+      [onChange, markTouched],
     );
 
     const emitBlur = React.useCallback(() => {

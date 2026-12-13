@@ -7,12 +7,24 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type FocusEvent,
+  type HTMLAttributes,
   type ReactNode,
 } from 'react';
+import type { ButtonProps } from '@iwana/ui';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
+  Card,
+  CardContent,
+  Checkbox,
+  EmptyState,
+  FieldList,
+  FieldRow,
   Input,
   Select,
   SkeletonBlock,
@@ -20,7 +32,11 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  Textarea,
+  Timeline,
   cn,
+  toneTextVariants,
+  type TimelineItem,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -65,19 +81,6 @@ import {
 } from '@/components/operations/operations-labels';
 import { getVisitRequestStatusLabel } from '@/components/scheduling/pending-visits-ui';
 import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalFieldList,
-  PortalFieldRow,
-  PortalPanel,
-  PortalTimeline,
-  portalFieldEmptyValueClassName,
-  portalPanelDenseActionClassName,
-  portalPanelDenseClassName,
-  portalPanelDenseTitleClassName,
-  type PortalTimelineItem,
-} from '@/components/shared/portal-ui';
-import {
   ASSURANCE_EMPTY_QUEUE_LABEL,
   ASSURANCE_QUEUE_OPTIONS,
   ASSURANCE_TICKET_STATUS_OPTIONS,
@@ -118,7 +121,6 @@ import {
   getTicketPartyProfileHref,
   getTicketVisitHref,
 } from './assurance-ticket-links';
-import { assuranceTextareaClassName } from './assurance-ui';
 import { ASSIGNMENT_NOTE_MAX_LENGTH, withAssignmentNote } from './AssigneeReassignControl';
 import { TicketAttachmentList } from './TicketAttachmentList';
 import { TicketAttachmentPicker } from './TicketAttachmentPicker';
@@ -223,31 +225,73 @@ type OrderLookup =
   | { kind: 'error'; message: string }
   | { kind: 'found'; order: ExecutionOrderLookupResponse };
 
-/** Botón de la fila de acciones: 44 px de alto bajo `sm` (spec MOD05 §8.4). */
-const actionRowButtonClassName = 'min-h-11 sm:min-h-0';
-
-/** Acciones de la sección Visita y orden: densas desde `sm` para caber en el riel (CA-2). */
-const railActionButtonClassName = 'min-h-11 sm:h-7 sm:min-h-0 sm:px-2.5 sm:text-xs';
-
-const inlineFormClassName =
-  'space-y-3 rounded-xl border border-gray-200 p-3 dark:border-dark-border';
-
-const fieldLabelClassName = 'text-sm font-medium text-gray-700 dark:text-gray-300';
-
-const supportTextClassName = 'text-xs text-gray-600 dark:text-gray-300';
+/** Texto de apoyo del riel; con `id` describe su control. */
+function SupportText({
+  as: Tag = 'p',
+  className,
+  ...props
+}: { as?: 'p' | 'span' } & HTMLAttributes<HTMLElement>) {
+  return (
+    <Tag
+      className={cn('text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400', className)}
+      {...props}
+    />
+  );
+}
 
 /** Sección del riel en un panel: el separador es el `divide-y` del cuerpo (dictamen D3 §2). */
-const railSectionClassName = 'space-y-1.5 px-4 py-2';
+function RailSection({
+  as: Tag = 'section',
+  ...props
+}: { as?: 'section' | 'div' } & HTMLAttributes<HTMLElement>) {
+  return (
+    <Tag
+      className="space-y-1.5 border-t border-line-subtle px-4 py-2 first:border-t-0"
+      {...props}
+    />
+  );
+}
 
-/** Filas de dato del riel con menos aire vertical (CA-2: lateral ≤ 700 px). */
-const railFieldRowClassName = 'py-1';
+function RailTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
+  return (
+    <h3
+      className={cn(
+        'text-xs font-semibold uppercase tracking-wider text-iwana-neutral-700 dark:text-iwana-neutral-400',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 
-/** Selects del riel con el mismo alto denso desde `sm`; bajo `sm` conservan 44 px. */
-const railSelectClassName = 'sm:h-8 sm:py-1';
+/** Formulario en línea de una acción del riel. */
+function InlineForm(props: HTMLAttributes<HTMLDivElement>) {
+  const { children, ...rest } = props;
+  return (
+    <Card variant="soft" density="compact" {...rest}>
+      <CardContent className="space-y-3">{children}</CardContent>
+    </Card>
+  );
+}
 
 /** Cuerpo con riel (spec MOD05 §8.6, D5): con contenedor < 48rem el riel se apila antes del hilo. */
-const detailBodyClassName =
-  'flex flex-col gap-4 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @3xl:gap-6';
+function DetailBody(props: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className="flex flex-col gap-4 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @3xl:gap-6"
+      {...props}
+    />
+  );
+}
+
+/** Enlace de acción del riel (cabecera densa). */
+function RailLink({ className, ...props }: ComponentProps<typeof Link>) {
+  return (
+    <Button asChild variant="link" className={className}>
+      <Link {...props} />
+    </Button>
+  );
+}
 
 const ORDER_NUMBER_EXAMPLE = 'OTE-20261116-001';
 
@@ -278,20 +322,16 @@ function ActionMessages({
   return (
     <div className="space-y-2">
       {feedback ? (
-        <PortalAlert
-          variant="success"
-          density="compact"
-          title="Operación completada"
-          description={feedback}
-        />
+        <Alert variant="success" density="compact" live="polite">
+          <AlertTitle>Operación completada</AlertTitle>
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
       ) : null}
       {error ? (
-        <PortalAlert
-          variant="error"
-          density="compact"
-          title="No fue posible aplicar la acción"
-          description={error}
-        />
+        <Alert variant="error" density="compact" live="polite">
+          <AlertTitle>No fue posible aplicar la acción</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
     </div>
   );
@@ -307,24 +347,19 @@ function TicketPanelSkeleton() {
         <SkeletonBlock className="h-6 w-20 rounded-full" />
         <SkeletonBlock className="h-8 w-56 rounded-xl sm:ml-auto" />
       </div>
-      <div aria-hidden="true" className={detailBodyClassName}>
-        <div
-          className={cn(
-            portalPanelDenseClassName,
-            'divide-y divide-gray-100 dark:divide-dark-border @3xl:col-start-2 @3xl:row-start-1',
-          )}
-        >
+      <DetailBody aria-hidden="true">
+        <Card density="compact" padding="none" className="@3xl:col-start-2 @3xl:row-start-1">
           {Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className={railSectionClassName}>
+            <RailSection key={index} as="div">
               <SkeletonBlock className="h-16 rounded-lg" />
-            </div>
+            </RailSection>
           ))}
-        </div>
+        </Card>
         <div className="space-y-3 @3xl:col-start-1 @3xl:row-start-1">
           <SkeletonBlock className="h-9 w-64 rounded-xl" />
           <SkeletonBlock className="h-20 rounded-xl" />
         </div>
-      </div>
+      </DetailBody>
     </div>
   );
 }
@@ -349,13 +384,13 @@ function TicketPartyValue({
   return (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
       {href ? (
-        <Link href={href} className={cn('self-start', portalPanelDenseActionClassName)}>
+        <RailLink href={href} className="self-start">
           {name}
-        </Link>
+        </RailLink>
       ) : (
         <span>{name}</span>
       )}
-      <span className={supportTextClassName}>{typeLabel}</span>
+      <SupportText as="span">{typeLabel}</SupportText>
     </span>
   );
 }
@@ -372,11 +407,13 @@ function TicketDate({
 }) {
   return (
     <div className="mr-3 inline-block whitespace-nowrap">
-      <dt className="mr-1 inline text-gray-500 dark:text-gray-400">{label}</dt>
+      <dt className="mr-1 inline text-iwana-neutral-700 dark:text-iwana-neutral-400">{label}</dt>
       <dd
         className={cn(
           'inline tabular-nums',
-          children ? 'text-gray-900 dark:text-white' : portalFieldEmptyValueClassName,
+          children
+            ? 'text-iwana-primary dark:text-white/90'
+            : 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
         )}
       >
         {children ?? emptyLabel}
@@ -389,9 +426,9 @@ function TicketDate({
 function RowLink({ href, label }: { href: string | null; label: string }) {
   if (!href) return null;
   return (
-    <Link href={href} aria-label={label} className={portalPanelDenseActionClassName}>
+    <RailLink href={href} aria-label={label}>
       Ver
-    </Link>
+    </RailLink>
   );
 }
 
@@ -685,7 +722,7 @@ export function AssuranceTicketDetail({
     }
   };
 
-  const historyItems: PortalTimelineItem[] = timeline.map((event) => {
+  const historyItems: TimelineItem[] = timeline.map((event) => {
     const actor = event.actorUserId ? usersById.get(event.actorUserId) : null;
     return {
       id: event.id,
@@ -700,7 +737,9 @@ export function AssuranceTicketDetail({
     <>
       {/* Importados de UISP solo con adjuntos llegan sin texto (D4). */}
       {comment.body.trim() ? (
-        <p className="mt-2 text-sm leading-6 text-gray-700 dark:text-gray-200">{comment.body}</p>
+        <p className="mt-2 text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          {comment.body}
+        </p>
       ) : null}
       {ticket ? (
         <TicketAttachmentList
@@ -735,7 +774,7 @@ export function AssuranceTicketDetail({
 
   // «Todo» intercala comentarios e historial por fecha y omite «Comentario agregado», que
   // repetiría el comentario que ya está en la lista (spec MOD10 §3 F, riesgo R6).
-  const allItems: PortalTimelineItem[] = [
+  const allItems: TimelineItem[] = [
     ...comments.map((comment) => ({
       id: `comment-${comment.id}`,
       title: `Comentario de ${getAssuranceCommentAuthorName(comment, usersById)}`,
@@ -752,27 +791,29 @@ export function AssuranceTicketDetail({
     showClosedNotice && ticket ? (
       // Aviso en la cabecera, visible sin desplazar en los tres contenedores (ajuste del usuario
       // 2026-11-20); `role="status"` para que el lector de pantalla lo anuncie.
-      <div
-        role="status"
-        className="flex flex-wrap items-center gap-2 rounded-md bg-gray-50 px-3 py-2 dark:bg-dark-surface-2"
+      <Alert
+        variant="neutral"
+        density="compact"
+        live="polite"
+        action={
+          onCreateFollowUpTicket ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => onCreateFollowUpTicket(ticket)}
+            >
+              Crear ticket
+            </Button>
+          ) : undefined
+        }
       >
-        <p className="mr-auto min-w-0 text-sm text-gray-700 dark:text-gray-200">
+        <p>
           {ticket.status === TicketStatus.CANCELLED
             ? 'Este ticket está cancelado. Si el caso continúa, crea uno nuevo'
             : 'Este ticket está cerrado. Si el caso continúa, crea uno nuevo'}
         </p>
-        {onCreateFollowUpTicket ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className={actionRowButtonClassName}
-            onClick={() => onCreateFollowUpTicket(ticket)}
-          >
-            Crear ticket
-          </Button>
-        ) : null}
-      </div>
+      </Alert>
     ) : undefined;
 
   const composer = showComposer ? (
@@ -783,12 +824,10 @@ export function AssuranceTicketDetail({
       onBlur={handleComposerBlur}
     >
       {messagesFor('comment')}
-      <label htmlFor={commentBodyId} className="sr-only">
-        Nuevo comentario
-      </label>
       <div className="flex flex-wrap items-end gap-2">
-        <textarea
+        <Textarea
           id={commentBodyId}
+          aria-label="Nuevo comentario"
           rows={composerExpanded ? 3 : 1}
           value={commentBody}
           onChange={(event) => setCommentBody(event.target.value)}
@@ -796,12 +835,8 @@ export function AssuranceTicketDetail({
             composerExpanded && !canMarkInternal ? `${idPrefix}-comment-audience` : undefined
           }
           placeholder="Escribe un comentario: diagnóstico, conversación o siguiente paso."
-          className={cn(
-            assuranceTextareaClassName,
-            composerExpanded
-              ? 'min-h-20 basis-full'
-              : 'min-h-11 w-auto min-w-0 flex-1 basis-0 resize-none py-2.5',
-          )}
+          containerClassName={composerExpanded ? 'basis-full' : 'min-w-0 flex-1 basis-0'}
+          className={composerExpanded ? undefined : 'min-h-11 resize-none py-2.5'}
         />
         {composerExpanded ? (
           <>
@@ -814,20 +849,16 @@ export function AssuranceTicketDetail({
             </div>
             <div className="mr-auto flex flex-col">
               {canMarkInternal ? (
-                <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    type="checkbox"
-                    checked={commentIsInternal}
-                    onChange={(event) => setCommentIsInternal(event.target.checked)}
-                    aria-describedby={`${idPrefix}-comment-audience`}
-                    className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary"
-                  />
-                  Interno
-                </label>
+                <Checkbox
+                  label="Interno"
+                  checked={commentIsInternal}
+                  onChange={(event) => setCommentIsInternal(event.target.checked)}
+                  aria-describedby={`${idPrefix}-comment-audience`}
+                />
               ) : null}
               <p
                 id={`${idPrefix}-comment-audience`}
-                className="text-sm text-gray-600 dark:text-gray-300"
+                className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
               >
                 {audienceIsInternal
                   ? 'Solo lo ve el equipo interno'
@@ -835,7 +866,10 @@ export function AssuranceTicketDetail({
               </p>
             </div>
             {isCommentSubmitting && commentFiles.length > 0 ? (
-              <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+              <p
+                role="status"
+                className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
                 Subiendo {formatTicketAttachmentCount(commentFiles.length)}…
               </p>
             ) : null}
@@ -876,7 +910,6 @@ export function AssuranceTicketDetail({
       type="button"
       variant="secondary"
       size="sm"
-      className={actionRowButtonClassName}
       loading={isAssignmentSubmitting}
       disabled={!canManage}
       onClick={async () => {
@@ -925,34 +958,25 @@ export function AssuranceTicketDetail({
               </Badge>
             ) : null}
             {openInPageHref ? (
-              <Link
-                href={openInPageHref}
-                className={cn('ml-auto', portalPanelDenseActionClassName)}
-              >
+              <RailLink href={openInPageHref} className="ml-auto">
                 Abrir en página
-              </Link>
+              </RailLink>
             ) : null}
           </div>
         </div>
 
         {/* J · Dos columnas: el riel va antes del hilo en el DOM y desde `@3xl` pasa a la derecha.
             Riel en un solo panel con cuatro secciones (spec 2026-11-20 §3 A; dictamen D3). */}
-        <div data-testid="ticket-detail-body" className={detailBodyClassName}>
+        <DetailBody data-testid="ticket-detail-body">
           <section
             aria-label="Datos del caso"
             className="min-w-0 @3xl:col-start-2 @3xl:row-start-1"
           >
-            <PortalPanel
-              density="dense"
-              as="div"
-              contentClassName="divide-y divide-gray-100 p-0 dark:divide-dark-border"
-            >
+            <Card density="compact" padding="none">
               {/* 1 · Estado y asignación (§3 B). */}
-              <section aria-labelledby={statusSectionTitleId} className={railSectionClassName}>
+              <RailSection aria-labelledby={statusSectionTitleId}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 id={statusSectionTitleId} className={portalPanelDenseTitleClassName}>
-                    Estado y asignación
-                  </h3>
+                  <RailTitle id={statusSectionTitleId}>Estado y asignación</RailTitle>
                   <Badge variant={getAssuranceTicketStatusVariant(current.status)}>
                     {getAssuranceTicketStatusLabel(current.status)}
                   </Badge>
@@ -961,25 +985,24 @@ export function AssuranceTicketDetail({
                 {/* En estado terminal el estado es solo su insignia: sin control (§3 B). */}
                 {!terminal ? (
                   <div role="group" aria-label="Cambiar estado" className="space-y-1">
-                    <span id={statusLabelId} className={cn('block', fieldLabelClassName)}>
+                    <span
+                      id={statusLabelId}
+                      className="block text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                    >
                       Nuevo estado
                     </span>
                     <Select
                       id={`${idPrefix}-transition-status`}
                       aria-labelledby={statusLabelId}
                       aria-describedby={statusHintId}
-                      className={railSelectClassName}
+                      size="sm"
                       value={nextStatus}
                       placeholder="Selecciona un estado"
                       options={transitionOptions}
                       onChange={(event) => setNextStatus(event.target.value)}
                       disabled={!canOperate || terminal || noTransitions}
                     />
-                    {statusHint ? (
-                      <p id={statusHintId} className={supportTextClassName}>
-                        {statusHint}
-                      </p>
-                    ) : null}
+                    {statusHint ? <SupportText id={statusHintId}>{statusHint}</SupportText> : null}
                     {nextStatus ? (
                       <>
                         <Input
@@ -1028,62 +1051,57 @@ export function AssuranceTicketDetail({
                 {current.type === TicketType.PQR &&
                 !current.pqrCun &&
                 canConfigurePqrOperatorCode ? (
-                  <PortalAlert
+                  <Alert
                     variant="warning"
                     density="compact"
                     live="off"
-                    title={ORGANIZATION_SETTINGS_COPY.operationalPqrCunPendingNotice}
                     action={
-                      <Link
-                        href={PQR_OPERATOR_CODE_SETTINGS_HREF}
-                        className={portalPanelDenseActionClassName}
-                      >
-                        Ir a Configuración
-                      </Link>
+                      <RailLink href={PQR_OPERATOR_CODE_SETTINGS_HREF}>Ir a Configuración</RailLink>
                     }
-                  />
+                  >
+                    <AlertTitle>
+                      {ORGANIZATION_SETTINGS_COPY.operationalPqrCunPendingNotice}
+                    </AlertTitle>
+                  </Alert>
                 ) : null}
 
                 {current.slaBreachStatus !== SlaBreachStatus.OK ? (
-                  <PortalAlert
-                    variant="warning"
-                    density="compact"
-                    title="Plazo de atención en seguimiento"
-                    description={`Estado actual: ${getAssuranceSlaStatusLabel(current.slaBreachStatus)}.`}
-                  />
+                  <Alert variant="warning" density="compact" live="polite">
+                    <AlertTitle>Plazo de atención en seguimiento</AlertTitle>
+                    <AlertDescription>{`Estado actual: ${getAssuranceSlaStatusLabel(current.slaBreachStatus)}.`}</AlertDescription>
+                  </Alert>
                 ) : null}
 
                 {!canOperate ? (
-                  <PortalAlert
-                    variant="warning"
-                    density="compact"
-                    title="Acciones restringidas"
-                    description="Solo puedes consultar este caso. Para actuar sobre él, debe estar asignado a ti o necesitas acceso para gestionar todos los tickets."
-                  />
+                  <Alert variant="warning" density="compact" live="polite">
+                    <AlertTitle>Acciones restringidas</AlertTitle>
+                    <AlertDescription>
+                      Solo puedes consultar este caso. Para actuar sobre él, debe estar asignado a
+                      ti o necesitas acceso para gestionar todos los tickets.
+                    </AlertDescription>
+                  </Alert>
                 ) : null}
 
                 {/* Responsable y Área en una fila con su guardado único. La fila se apila bajo
                     29rem: «Monitoreo operativo», la etiqueta más larga de Área, no cabe en 2/5 del
                     riel de 20rem ni a 375 px (dictamen D3 §3). */}
                 {!assignmentEditable ? (
-                  <PortalFieldList>
-                    <PortalFieldRow className={railFieldRowClassName} label="Responsable">
+                  <FieldList>
+                    <FieldRow label="Responsable">
                       {getAssuranceAssigneeLabel(
                         current.assignedUserId,
                         assignees.find((user) => user.id === current.assignedUserId),
                       )}
-                    </PortalFieldRow>
-                    <PortalFieldRow className={railFieldRowClassName} label="Área">
-                      {getAssuranceQueueLabel(current.queueName)}
-                    </PortalFieldRow>
-                  </PortalFieldList>
+                    </FieldRow>
+                    <FieldRow label="Área">{getAssuranceQueueLabel(current.queueName)}</FieldRow>
+                  </FieldList>
                 ) : (
                   <div className="@container">
                     <div className="grid grid-cols-1 gap-1.5 @[29rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                       <Select
                         id={`${idPrefix}-assign-user`}
                         label="Responsable"
-                        className={railSelectClassName}
+                        size="sm"
                         value={assignedUserId || UNASSIGNED_OPTION_VALUE}
                         placeholder={ASSURANCE_UNAVAILABLE_ASSIGNEE_LABEL}
                         options={assigneeOptions}
@@ -1099,7 +1117,7 @@ export function AssuranceTicketDetail({
                       <Select
                         id={`${idPrefix}-assign-queue`}
                         label="Área"
-                        className={railSelectClassName}
+                        size="sm"
                         value={queueName}
                         placeholder={ASSURANCE_EMPTY_QUEUE_LABEL}
                         options={ASSURANCE_QUEUE_OPTIONS}
@@ -1110,39 +1128,28 @@ export function AssuranceTicketDetail({
                   </div>
                 )}
                 {assignmentEditable && assigneeChanged && canManage ? (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={assignmentNoteId}
-                      className="block text-xs font-medium text-gray-700 dark:text-gray-200"
-                    >
-                      Nota para el nuevo responsable (opcional)
-                    </label>
-                    <textarea
-                      id={assignmentNoteId}
-                      rows={2}
-                      maxLength={ASSIGNMENT_NOTE_MAX_LENGTH}
-                      value={assignmentNote}
-                      onChange={(event) => setAssignmentNote(event.target.value)}
-                      className={cn(assuranceTextareaClassName, 'min-h-14')}
-                    />
-                  </div>
+                  <Textarea
+                    id={assignmentNoteId}
+                    label="Nota para el nuevo responsable (opcional)"
+                    rows={2}
+                    maxLength={ASSIGNMENT_NOTE_MAX_LENGTH}
+                    value={assignmentNote}
+                    onChange={(event) => setAssignmentNote(event.target.value)}
+                  />
                 ) : null}
                 {assignmentEditable && (assigneeChanged || queueChanged) ? (
                   <div className="flex justify-end">{assignmentSave}</div>
                 ) : null}
                 {messagesFor('assignment')}
-              </section>
+              </RailSection>
 
               {/* 2 · Visita y orden: datos, fila de acciones y formularios en línea (§3 C). */}
-              <section aria-labelledby={visitSectionTitleId} className={railSectionClassName}>
-                <h3 id={visitSectionTitleId} className={portalPanelDenseTitleClassName}>
-                  Visita y orden de trabajo
-                </h3>
+              <RailSection aria-labelledby={visitSectionTitleId}>
+                <RailTitle id={visitSectionTitleId}>Visita y orden de trabajo</RailTitle>
                 <div className="space-y-2">
-                  <PortalFieldList>
+                  <FieldList>
                     {visit ? (
-                      <PortalFieldRow
-                        className={railFieldRowClassName}
+                      <FieldRow
                         label="Visita técnica"
                         action={
                           <RowLink
@@ -1157,14 +1164,11 @@ export function AssuranceTicketDetail({
                       >
                         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                           <span>{getVisitRequestStatusLabel(visit.status)}</span>
-                          {visitWindow ? (
-                            <span className={supportTextClassName}>{visitWindow}</span>
-                          ) : null}
+                          {visitWindow ? <SupportText as="span">{visitWindow}</SupportText> : null}
                         </span>
-                      </PortalFieldRow>
+                      </FieldRow>
                     ) : (
-                      <PortalFieldRow
-                        className={railFieldRowClassName}
+                      <FieldRow
                         label="Visita técnica"
                         empty={current.fieldDecision === TicketFieldDecision.NOT_REQUIRED}
                         emptyLabel={getAssuranceFieldDecisionLabel(
@@ -1172,11 +1176,10 @@ export function AssuranceTicketDetail({
                         )}
                       >
                         {getAssuranceFieldDecisionLabel(current.fieldDecision)}
-                      </PortalFieldRow>
+                      </FieldRow>
                     )}
                     {order ? (
-                      <PortalFieldRow
-                        className={railFieldRowClassName}
+                      <FieldRow
                         label="Orden de trabajo"
                         action={
                           <RowLink
@@ -1187,31 +1190,30 @@ export function AssuranceTicketDetail({
                       >
                         <span className="flex min-w-0 flex-col">
                           <span className="font-mono">{order.number}</span>
-                          <span className={supportTextClassName}>
+                          <SupportText as="span">
                             {EXECUTION_ORDER_STATUS_LABELS[order.status] ?? 'Estado no disponible'}
                             {order.result
                               ? ` · ${EXECUTION_ORDER_RESULT_LABELS[order.result] ?? 'Sin resultado'}`
                               : ''}
-                          </span>
+                          </SupportText>
                           {orderCount > 1 ? (
-                            <span className={supportTextClassName}>
+                            <SupportText as="span">
                               {`Hay ${orderCount} órdenes en este caso; se muestra la más reciente.`}
-                            </span>
+                            </SupportText>
                           ) : null}
                         </span>
-                      </PortalFieldRow>
+                      </FieldRow>
                     ) : (
-                      <PortalFieldRow
-                        className={railFieldRowClassName}
+                      <FieldRow
                         label="Orden de trabajo"
                         mono
                         empty={!current.workOrderId}
                         emptyLabel={ASSURANCE_UNLINKED_WORK_ORDER_LABEL}
                       >
                         {formatAssuranceReference(current.workOrderId)}
-                      </PortalFieldRow>
+                      </FieldRow>
                     )}
-                  </PortalFieldList>
+                  </FieldList>
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     {/* Sin permiso de la acción el botón queda deshabilitado y no abre su formulario. */}
@@ -1219,7 +1221,6 @@ export function AssuranceTicketDetail({
                       type="button"
                       variant="secondary"
                       size="sm"
-                      className={railActionButtonClassName}
                       aria-expanded={visitFormVisible}
                       aria-controls={visitFormId}
                       aria-describedby={
@@ -1234,7 +1235,6 @@ export function AssuranceTicketDetail({
                       type="button"
                       variant="secondary"
                       size="sm"
-                      className={railActionButtonClassName}
                       aria-expanded={workOrderFormVisible}
                       aria-controls={workOrderFormId}
                       aria-describedby={canManage && !canLookupOrders ? workOrderHintId : undefined}
@@ -1249,7 +1249,6 @@ export function AssuranceTicketDetail({
                           type="button"
                           variant="secondary"
                           size="sm"
-                          className={railActionButtonClassName}
                           aria-describedby={linkedTaskHintId}
                           onClick={onCreateLinkedTask}
                         >
@@ -1263,7 +1262,7 @@ export function AssuranceTicketDetail({
                   {(canOperate && !terminal && onCreateLinkedTask) ||
                   (canOperate && !fieldServiceAllowed) ||
                   (canManage && !canLookupOrders) ? (
-                    <p className={supportTextClassName}>
+                    <SupportText>
                       {canOperate && !terminal && onCreateLinkedTask ? (
                         <span id={linkedTaskHintId} className="mr-1">
                           No crea una visita automática.
@@ -1279,26 +1278,18 @@ export function AssuranceTicketDetail({
                           Para vincular una orden necesitas acceso a las órdenes de trabajo.
                         </span>
                       ) : null}
-                    </p>
+                    </SupportText>
                   ) : null}
 
                   {visitFormVisible ? (
-                    <div id={visitFormId} className={inlineFormClassName}>
-                      <div>
-                        <label
-                          htmlFor={`${idPrefix}-field-service-notes`}
-                          className={fieldLabelClassName}
-                        >
-                          Nota para el equipo de campo
-                        </label>
-                        <textarea
-                          id={`${idPrefix}-field-service-notes`}
-                          value={fieldServiceNotes}
-                          onChange={(event) => setFieldServiceNotes(event.target.value)}
-                          className={cn(assuranceTextareaClassName, 'min-h-20')}
-                          placeholder="Describe qué debe validar el equipo de campo."
-                        />
-                      </div>
+                    <InlineForm id={visitFormId}>
+                      <Textarea
+                        id={`${idPrefix}-field-service-notes`}
+                        label="Nota para el equipo de campo"
+                        value={fieldServiceNotes}
+                        onChange={(event) => setFieldServiceNotes(event.target.value)}
+                        placeholder="Describe qué debe validar el equipo de campo."
+                      />
                       <Button
                         type="button"
                         loading={isFieldServiceSubmitting}
@@ -1313,11 +1304,11 @@ export function AssuranceTicketDetail({
                       >
                         Confirmar solicitud
                       </Button>
-                    </div>
+                    </InlineForm>
                   ) : null}
 
                   {workOrderFormVisible ? (
-                    <div id={workOrderFormId} className={inlineFormClassName}>
+                    <InlineForm id={workOrderFormId}>
                       <div className="flex flex-wrap items-end gap-2">
                         <Input
                           id={`${idPrefix}-work-order-number`}
@@ -1342,7 +1333,6 @@ export function AssuranceTicketDetail({
                         <Button
                           type="button"
                           variant="secondary"
-                          className={actionRowButtonClassName}
                           loading={orderLookup.kind === 'searching'}
                           disabled={!orderNumber.trim()}
                           onClick={() => void searchOrder()}
@@ -1351,12 +1341,18 @@ export function AssuranceTicketDetail({
                         </Button>
                       </div>
                       {orderLookup.kind === 'invalid' ? (
-                        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                        <p
+                          role="alert"
+                          className={cn('text-sm', toneTextVariants({ tone: 'error' }))}
+                        >
                           {`Escribe el número completo, por ejemplo ${ORDER_NUMBER_EXAMPLE}.`}
                         </p>
                       ) : null}
                       {orderLookup.kind === 'error' ? (
-                        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                        <p
+                          role="alert"
+                          className={cn('text-sm', toneTextVariants({ tone: 'error' }))}
+                        >
                           {orderLookup.message}
                         </p>
                       ) : null}
@@ -1364,7 +1360,7 @@ export function AssuranceTicketDetail({
                         <div
                           role="status"
                           aria-label="Orden encontrada"
-                          className="space-y-1 text-sm text-gray-700 dark:text-gray-200"
+                          className="space-y-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
                         >
                           <p>
                             <span className="font-mono">{lookupOrder.number}</span>
@@ -1374,32 +1370,20 @@ export function AssuranceTicketDetail({
                               : ''}
                           </p>
                           {lookupOrder.linkedTicket === 'THIS' ? (
-                            <p className={supportTextClassName}>
-                              Esta orden ya está vinculada a este caso.
-                            </p>
+                            <SupportText>Esta orden ya está vinculada a este caso.</SupportText>
                           ) : null}
                           {lookupOrder.linkedTicket === 'OTHER' ? (
-                            <p className={supportTextClassName}>
-                              Esta orden ya está vinculada a otro caso.
-                            </p>
+                            <SupportText>Esta orden ya está vinculada a otro caso.</SupportText>
                           ) : null}
                         </div>
                       ) : null}
-                      <div>
-                        <label
-                          htmlFor={`${idPrefix}-link-wo-notes`}
-                          className={fieldLabelClassName}
-                        >
-                          Nota de vínculo
-                        </label>
-                        <textarea
-                          id={`${idPrefix}-link-wo-notes`}
-                          value={workOrderNotes}
-                          onChange={(event) => setWorkOrderNotes(event.target.value)}
-                          className={cn(assuranceTextareaClassName, 'min-h-20')}
-                          placeholder="Opcional: agrega contexto del vínculo."
-                        />
-                      </div>
+                      <Textarea
+                        id={`${idPrefix}-link-wo-notes`}
+                        label="Nota de vínculo"
+                        value={workOrderNotes}
+                        onChange={(event) => setWorkOrderNotes(event.target.value)}
+                        placeholder="Opcional: agrega contexto del vínculo."
+                      />
                       {/* Solo una orden encontrada y libre se puede vincular (spec §3 L). */}
                       {lookupOrder?.linkedTicket === 'NONE' ? (
                         <Button
@@ -1418,45 +1402,40 @@ export function AssuranceTicketDetail({
                           Confirmar vínculo
                         </Button>
                       ) : null}
-                    </div>
+                    </InlineForm>
                   ) : null}
                   {/* Fuera de los formularios: tras confirmar, el estado puede cerrar el formulario y
                     el mensaje debe seguir a la vista junto a la fila de acciones. */}
                   {messagesFor('fieldService')}
                   {messagesFor('workOrder')}
                 </div>
-              </section>
+              </RailSection>
 
               {/* 3 · Datos del caso (§3 D). Grupo, no región: la región externa ya se llama así. */}
-              <div
-                role="group"
-                aria-labelledby={caseSectionTitleId}
-                className={railSectionClassName}
-              >
-                <h3 id={caseSectionTitleId} className={portalPanelDenseTitleClassName}>
-                  Datos del caso
-                </h3>
-                <PortalFieldList>
+              <RailSection as="div" role="group" aria-labelledby={caseSectionTitleId}>
+                <RailTitle id={caseSectionTitleId}>Datos del caso</RailTitle>
+                <FieldList>
                   {current.type === TicketType.PQR ? (
-                    <PortalFieldRow className={railFieldRowClassName} label="CUN">
+                    <FieldRow label="CUN">
                       {current.pqrCun ? (
                         <span className="font-mono tabular-nums">{current.pqrCun}</span>
                       ) : (
-                        <span className={portalFieldEmptyValueClassName}>Pendiente</span>
+                        <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          Pendiente
+                        </span>
                       )}
-                    </PortalFieldRow>
+                    </FieldRow>
                   ) : null}
-                  <PortalFieldRow className={railFieldRowClassName} label="Solicitante">
+                  <FieldRow label="Solicitante">
                     <TicketPartyValue
                       party={current.requester}
                       typeLabel={getAssuranceRequesterTypeLabel(current.requesterType)}
                       hasPermission={hasPermission}
                     />
-                  </PortalFieldRow>
+                  </FieldRow>
                   {/* CA-5: en la ficha no se repite el titular que ya está en pantalla. */}
                   {!relatedIsContext && current.subjectType ? (
-                    <PortalFieldRow
-                      className={railFieldRowClassName}
+                    <FieldRow
                       label="Relacionado con"
                       empty={!current.subjectType}
                       emptyLabel="No disponible"
@@ -1468,24 +1447,19 @@ export function AssuranceTicketDetail({
                           hasPermission={hasPermission}
                         />
                       ) : null}
-                    </PortalFieldRow>
+                    </FieldRow>
                   ) : null}
-                  <PortalFieldRow className={railFieldRowClassName} label="Origen">
-                    {getAssuranceSourceLabel(current.source)}
-                  </PortalFieldRow>
-                </PortalFieldList>
-              </div>
+                  <FieldRow label="Origen">{getAssuranceSourceLabel(current.source)}</FieldRow>
+                </FieldList>
+              </RailSection>
 
               {/* 4 · Fechas en una línea compacta (§3 E). «Actualizado» se retira (D1). */}
-              <section aria-labelledby={datesSectionTitleId} className={railSectionClassName}>
+              <RailSection aria-labelledby={datesSectionTitleId}>
                 {/* Rótulo en línea con las fechas: una sola línea que se parte (CA-2). */}
                 <div className="text-xs leading-5">
-                  <h3
-                    id={datesSectionTitleId}
-                    className={cn('mr-3 inline', portalPanelDenseTitleClassName)}
-                  >
+                  <RailTitle id={datesSectionTitleId} className="mr-3 inline">
                     Fechas
-                  </h3>
+                  </RailTitle>
                   <dl className="inline">
                     <TicketDate label="Abierto">
                       {formatAssuranceDateTime(current.createdAt)}
@@ -1535,7 +1509,6 @@ export function AssuranceTicketDetail({
                       type="button"
                       variant="secondary"
                       size="sm"
-                      className={railActionButtonClassName}
                       aria-expanded={pqrReceivedAtFormVisible}
                       aria-controls={pqrReceivedAtFormId}
                       onClick={() => {
@@ -1554,7 +1527,7 @@ export function AssuranceTicketDetail({
                       Corregir fecha de presentación
                     </Button>
                     {pqrReceivedAtFormVisible ? (
-                      <div id={pqrReceivedAtFormId} className={inlineFormClassName}>
+                      <InlineForm id={pqrReceivedAtFormId}>
                         <Input
                           id={`${idPrefix}-pqr-received-at`}
                           type="datetime-local"
@@ -1572,29 +1545,15 @@ export function AssuranceTicketDetail({
                             setPqrReceivedAt(event.target.value);
                           }}
                         />
-                        <div>
-                          <label
-                            htmlFor={`${idPrefix}-pqr-received-at-reason`}
-                            className={fieldLabelClassName}
-                          >
-                            Justificación
-                          </label>
-                          <textarea
-                            id={`${idPrefix}-pqr-received-at-reason`}
-                            value={pqrReceivedAtReason}
-                            maxLength={500}
-                            onChange={(event) => setPqrReceivedAtReason(event.target.value)}
-                            aria-describedby={`${idPrefix}-pqr-received-at-reason-hint`}
-                            className={cn(assuranceTextareaClassName, 'min-h-20')}
-                            placeholder="Ej. La fecha del radicado físico es anterior al registro."
-                          />
-                          <p
-                            id={`${idPrefix}-pqr-received-at-reason-hint`}
-                            className={supportTextClassName}
-                          >
-                            {`Mínimo ${PQR_RECEIVED_AT_REASON_MIN_LENGTH} caracteres. Queda en el historial del caso. No escribas datos personales del titular.`}
-                          </p>
-                        </div>
+                        <Textarea
+                          id={`${idPrefix}-pqr-received-at-reason`}
+                          label="Justificación"
+                          value={pqrReceivedAtReason}
+                          maxLength={500}
+                          onChange={(event) => setPqrReceivedAtReason(event.target.value)}
+                          helperText={`Mínimo ${PQR_RECEIVED_AT_REASON_MIN_LENGTH} caracteres. Queda en el historial del caso. No escribas datos personales del titular.`}
+                          placeholder="Ej. La fecha del radicado físico es anterior al registro."
+                        />
                         <Button
                           type="button"
                           loading={isPqrReceivedAtSubmitting}
@@ -1612,13 +1571,13 @@ export function AssuranceTicketDetail({
                         >
                           Guardar fecha
                         </Button>
-                      </div>
+                      </InlineForm>
                     ) : null}
                     {messagesFor('pqrReceivedAt')}
                   </div>
                 ) : null}
-              </section>
-            </PortalPanel>
+              </RailSection>
+            </Card>
           </section>
 
           {/* Izquierda: descripción e hilo (el redactor lo ubica el contenedor). */}
@@ -1626,13 +1585,13 @@ export function AssuranceTicketDetail({
             {/* F0: sin descripción pero con comentarios, el relato está en el hilo; no se avisa. */}
             {current.description?.trim() || comments.length === 0 ? (
               <div className="min-w-0">
-                <h3 className={portalPanelDenseTitleClassName}>Descripción</h3>
+                <RailTitle>Descripción</RailTitle>
                 {current.description?.trim() ? (
-                  <p className="mt-1 whitespace-pre-line text-sm text-gray-700 dark:text-gray-200">
+                  <p className="mt-1 whitespace-pre-line text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                     {current.description.trim()}
                   </p>
                 ) : (
-                  <p className={cn('mt-1 text-sm', portalFieldEmptyValueClassName)}>
+                  <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     Sin descripción adicional registrada para este caso.
                   </p>
                 )}
@@ -1642,19 +1601,25 @@ export function AssuranceTicketDetail({
             {/* Adjuntos del caso en el hilo, sobre los comentarios y solo si hay (§3 F, D2). */}
             {ticketAttachments.length > 0 ? (
               <div data-testid="ticket-attachments-section">
-                <PortalPanel
-                  density="dense"
-                  as="section"
-                  labelled
-                  title={`Adjuntos (${ticketAttachments.length})`}
+                <Card
+                  density="compact"
+                  role="region"
+                  aria-labelledby={`${idPrefix}-attachments-title`}
                 >
-                  <TicketAttachmentList
-                    ticketId={current.id}
-                    attachments={ticketAttachments}
-                    variant="compact"
-                    label={`Adjuntos del caso: ${formatTicketAttachmentCount(ticketAttachments.length)}`}
-                  />
-                </PortalPanel>
+                  <div className="px-4 pt-3">
+                    <RailTitle id={`${idPrefix}-attachments-title`}>
+                      {`Adjuntos (${ticketAttachments.length})`}
+                    </RailTitle>
+                  </div>
+                  <div className="px-4 py-3">
+                    <TicketAttachmentList
+                      ticketId={current.id}
+                      attachments={ticketAttachments}
+                      variant="compact"
+                      label={`Adjuntos del caso: ${formatTicketAttachmentCount(ticketAttachments.length)}`}
+                    />
+                  </div>
+                </Card>
               </div>
             ) : null}
 
@@ -1668,10 +1633,10 @@ export function AssuranceTicketDetail({
 
               <TabsContent value="comments" className="mt-3 space-y-3">
                 {conversation.length === 0 ? (
-                  <PortalEmptyState
-                    embedded
+                  <EmptyState
+                    variant="embedded"
                     title="Sin comentarios registrados"
-                    description="Usa este espacio para dejar contexto operativo o trazabilidad de atención."
+                    message="Usa este espacio para dejar contexto operativo o trazabilidad de atención."
                   />
                 ) : (
                   conversation.map((entry) => {
@@ -1679,7 +1644,7 @@ export function AssuranceTicketDetail({
                       return (
                         <div
                           key={`line-${entry.id}`}
-                          className="px-3 text-xs text-gray-600 dark:text-gray-300"
+                          className="px-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
                         >
                           <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                             <span>{entry.text}</span>
@@ -1687,7 +1652,7 @@ export function AssuranceTicketDetail({
                             <time dateTime={entry.at}>{formatAssuranceDateTime(entry.at)}</time>
                           </p>
                           {entry.note ? (
-                            <p className="mt-0.5 whitespace-pre-line break-words text-gray-700 dark:text-gray-200">
+                            <p className="mt-0.5 whitespace-pre-line break-words text-iwana-neutral-800 dark:text-iwana-neutral-300">
                               {entry.note}
                             </p>
                           ) : null}
@@ -1699,33 +1664,32 @@ export function AssuranceTicketDetail({
                     const toneIndex = authorTones.get(commentAuthorToneKey(comment)) ?? 0;
                     const tone = COMMENT_AUTHOR_TONES[toneIndex] ?? COMMENT_AUTHOR_TONES[0]!;
                     return (
-                      <article
-                        key={comment.id}
-                        data-author-tone={toneIndex}
-                        className={cn(
-                          'rounded-xl border border-l-4 border-gray-200 p-3 dark:border-dark-border',
-                          tone.border,
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold leading-none',
-                              tone.mark,
-                            )}
-                          >
-                            {getInitials(authorName)}
-                          </span>
-                          <p className="text-sm font-medium text-gray-900 dark:text-white">
-                            {authorName}
-                          </p>
-                          {renderVisibilityBadge(comment)}
-                          <span className="text-xs text-gray-500 dark:text-gray-400">
-                            {formatAssuranceDateTime(comment.createdAt)}
-                          </span>
+                      <article key={comment.id} data-author-tone={toneIndex}>
+                        <div className={cn('border-l-4 pl-3', tone.border)}>
+                          <Card density="compact">
+                            <CardContent>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className={cn(
+                                    'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold leading-none',
+                                    tone.mark,
+                                  )}
+                                >
+                                  {getInitials(authorName)}
+                                </span>
+                                <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                                  {authorName}
+                                </p>
+                                {renderVisibilityBadge(comment)}
+                                <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                  {formatAssuranceDateTime(comment.createdAt)}
+                                </span>
+                              </div>
+                              {renderCommentBody(comment)}
+                            </CardContent>
+                          </Card>
                         </div>
-                        {renderCommentBody(comment)}
                       </article>
                     );
                   })
@@ -1733,37 +1697,37 @@ export function AssuranceTicketDetail({
               </TabsContent>
 
               <TabsContent value="history" className="mt-3">
-                <PortalTimeline
+                <Timeline
                   label="Historial del caso"
                   items={historyItems}
                   formatAt={formatAssuranceDateTime}
                   empty={
-                    <PortalEmptyState
-                      embedded
+                    <EmptyState
+                      variant="embedded"
                       title="Historial no disponible"
-                      description="Este caso aún no registra hitos funcionales adicionales en la mesa de ayuda."
+                      message="Este caso aún no registra hitos funcionales adicionales en la mesa de ayuda."
                     />
                   }
                 />
               </TabsContent>
 
               <TabsContent value="all" className="mt-3">
-                <PortalTimeline
+                <Timeline
                   label="Comentarios e historial del caso"
                   items={allItems}
                   formatAt={formatAssuranceDateTime}
                   empty={
-                    <PortalEmptyState
-                      embedded
+                    <EmptyState
+                      variant="embedded"
                       title="Sin actividad registrada"
-                      description="Este caso aún no tiene comentarios ni hitos en la mesa de ayuda."
+                      message="Este caso aún no tiene comentarios ni hitos en la mesa de ayuda."
                     />
                   }
                 />
               </TabsContent>
             </Tabs>
           </div>
-        </div>
+        </DetailBody>
       </div>
     );
   };
@@ -1771,9 +1735,14 @@ export function AssuranceTicketDetail({
   const content = isLoading ? (
     <TicketPanelSkeleton />
   ) : error ? (
-    <PortalAlert variant="error" title="No fue posible cargar el ticket" description={error} />
+    <Alert variant="error" live="polite">
+      <AlertTitle>No fue posible cargar el ticket</AlertTitle>
+      <AlertDescription>{error}</AlertDescription>
+    </Alert>
   ) : !ticket ? (
-    <PortalEmptyState title="Ticket no disponible" description={emptyDescription} />
+    <Card>
+      <EmptyState variant="block" title="Ticket no disponible" message={emptyDescription} />
+    </Card>
   ) : (
     renderDetail(ticket)
   );

@@ -593,7 +593,7 @@ async function expectFocusOnPagerButton(page: Page) {
   const ariaLabel = await page.evaluate(() =>
     (document.activeElement as HTMLElement | null)?.getAttribute('aria-label'),
   );
-  expect(ariaLabel).toMatch(/^(Siguiente|Anterior|Página \d+)$/);
+  expect(ariaLabel).toMatch(/^(Página siguiente|Página anterior|Página \d+)$/);
 
   // Verificación adicional: el elemento activo está dentro del nav de paginación
   const inNav = await page.evaluate(() => {
@@ -608,7 +608,7 @@ async function expectFocusOnPagerButton(page: Page) {
 
 /** Conteo visible del pie (excluye aria-live). */
 function visiblePagerCount(page: Page, text: string) {
-  return page.locator('p:not([aria-live])').filter({ hasText: text });
+  return page.locator('p:not(.sr-only)').filter({ hasText: text });
 }
 
 /** Nombre del suscriptor dentro de la tabla visible, sin coincidir con la tarjeta responsive oculta. */

@@ -17,12 +17,10 @@ describe('expediente-ui status labels', () => {
   it('debe resolver metadatos visuales para eventos de seguimiento', () => {
     expect(getExpedienteTimelineKindMeta('contact')).toEqual({
       label: 'Intento de contacto',
-      accentClassName: 'border-l-iwana-primary',
     });
 
     expect(getExpedienteTimelineKindMeta('responsibility')).toEqual({
       label: 'Cambio de responsable',
-      accentClassName: 'border-l-iwana-secondary-700',
     });
   });
 });

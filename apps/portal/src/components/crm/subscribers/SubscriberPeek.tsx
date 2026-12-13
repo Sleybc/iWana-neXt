@@ -2,7 +2,19 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  DescriptionItem,
+  DescriptionList,
+  OperationalSidePeek,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { getCountryPhonePrefix, SubscriberStatus, type SubscriberListItem } from '@iwana/shared';
 import {
   contractsApi,
@@ -10,7 +22,6 @@ import {
   type Contract,
   type SubscriberRecord,
 } from '@/lib/api-client';
-import { PortalAlert, PortalSidePeek, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import {
   CONTRACT_STATUS_META,
@@ -180,59 +191,58 @@ export function SubscriberPeek({
 
   return (
     <>
-      <PortalSidePeek
+      <OperationalSidePeek
         open={open}
-        onClose={onClose}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onClose();
+        }}
         title={title}
         description="Detalle del suscriptor seleccionado"
       >
         {loading ? (
           showLoadingSkeleton ? (
-            <div aria-busy="true" className="space-y-5 p-5">
-              <PortalSkeletonBlock className="h-16 rounded-xl" />
-              <PortalSkeletonBlock className="h-24 rounded-xl" />
-              <PortalSkeletonBlock className="h-40 rounded-xl" />
+            <div aria-busy="true" className="space-y-5">
+              <SkeletonBlock className="h-16 rounded-xl" />
+              <SkeletonBlock className="h-24 rounded-xl" />
+              <SkeletonBlock className="h-40 rounded-xl" />
             </div>
           ) : null
         ) : failed || !data ? (
-          <div className="space-y-4 p-5">
-            <PortalAlert
-              variant="error"
-              title="No pudimos cargar la información del suscriptor"
-              description="Intenta de nuevo en unos minutos."
-              action={
-                <Button type="button" variant="secondary" onClick={() => void loadDetail()}>
-                  Reintentar
-                </Button>
-              }
-            />
-          </div>
+          <Alert
+            variant="error"
+            action={
+              <Button type="button" variant="secondary" onClick={() => void loadDetail()}>
+                Reintentar
+              </Button>
+            }
+          >
+            <AlertTitle>No pudimos cargar la información del suscriptor</AlertTitle>
+            <AlertDescription>Intenta de nuevo en unos minutos.</AlertDescription>
+          </Alert>
         ) : data.subscriber.privacyRestricted ? (
-          <div className="space-y-4 p-5">
-            <header className="space-y-2">
-              <h2 className="text-lg font-semibold text-iwana-primary dark:text-white">
-                Datos bloqueados
-              </h2>
-              <Badge variant={SUBSCRIBER_STATUS_META[data.subscriber.status].variant}>
-                {statusLabel}
-              </Badge>
-            </header>
-            <PortalAlert
-              variant="warning"
-              title="Datos bloqueados"
-              description="La información personal está bloqueada y no se puede editar desde este perfil."
-            />
+          <div className="space-y-4">
+            <Badge variant={SUBSCRIBER_STATUS_META[data.subscriber.status].variant}>
+              {statusLabel}
+            </Badge>
+            <Alert variant="warning">
+              <AlertTitle>Datos bloqueados</AlertTitle>
+              <AlertDescription>
+                La información personal está bloqueada y no se puede editar desde este perfil.
+              </AlertDescription>
+            </Alert>
           </div>
         ) : (
-          <div className="space-y-6 p-5">
-            <header className="space-y-2">
-              <h2 className="text-lg font-semibold text-iwana-primary dark:text-white">
-                {getSafeName(data.subscriber)}
-              </h2>
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <Badge variant={SUBSCRIBER_STATUS_META[data.subscriber.status].variant}>
                 {statusLabel}
               </Badge>
-            </header>
+              <Button asChild variant="secondary" size="sm">
+                <Link href={`/dashboard/crm/subscribers/${encodeURIComponent(data.subscriber.id)}`}>
+                  Abrir ficha
+                </Link>
+              </Button>
+            </div>
 
             {!isAnonymized ? (
               <section aria-labelledby="subscriber-peek-contact-title" className="space-y-2">
@@ -254,29 +264,22 @@ export function SubscriberPeek({
                   />
                 ) : null}
                 {fieldAccess.contact && hasContactData ? (
-                  <dl className="space-y-2 text-sm">
+                  <DescriptionList columns={1}>
                     {data.subscriber.email ? (
-                      <div>
-                        <dt className="text-gray-600 dark:text-gray-300">Correo</dt>
-                        <dd className="break-all">{data.subscriber.email}</dd>
-                      </div>
+                      <DescriptionItem label="Correo" className="break-all">
+                        {data.subscriber.email}
+                      </DescriptionItem>
                     ) : null}
                     {data.subscriber.phone ? (
-                      <div>
-                        <dt className="text-gray-600 dark:text-gray-300">Teléfono</dt>
-                        <dd>{data.subscriber.phone}</dd>
-                      </div>
+                      <DescriptionItem label="Teléfono">{data.subscriber.phone}</DescriptionItem>
                     ) : null}
                     {data.subscriber.whatsapp ? (
-                      <div>
-                        <dt className="text-gray-600 dark:text-gray-300">WhatsApp</dt>
-                        <dd>{data.subscriber.whatsapp}</dd>
-                      </div>
+                      <DescriptionItem label="WhatsApp">{data.subscriber.whatsapp}</DescriptionItem>
                     ) : null}
-                  </dl>
+                  </DescriptionList>
                 ) : null}
                 {fieldAccess.contact && !hasContactData ? (
-                  <p className="text-sm text-gray-600 dark:text-gray-300">
+                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     Sin datos de contacto disponibles.
                   </p>
                 ) : null}
@@ -288,21 +291,24 @@ export function SubscriberPeek({
                 Servicios vigentes
               </h3>
               {liveContracts.length === 0 ? (
-                <p className="text-sm text-gray-600 dark:text-gray-300">Sin servicios vigentes</p>
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Sin servicios vigentes
+                </p>
               ) : (
                 <ul className="space-y-3">
                   {liveContracts.map((contract) => (
-                    <li
-                      key={contract.id}
-                      className="space-y-1 rounded-xl border border-gray-200 p-3 dark:border-dark-border"
-                    >
-                      <p className="font-medium">{getServiceName(contract, isAnonymized)}</p>
-                      <p className="text-sm text-gray-600 dark:text-gray-300">
-                        {CONTRACT_STATUS_META[contract.status].label}
-                        {!isAnonymized
-                          ? ` · ${lifecycleReasonLabel(contract.statusReasonCode)}`
-                          : ''}
-                      </p>
+                    <li key={contract.id}>
+                      <Card variant="soft" density="compact">
+                        <CardContent className="space-y-1">
+                          <p className="font-medium">{getServiceName(contract, isAnonymized)}</p>
+                          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {CONTRACT_STATUS_META[contract.status].label}
+                            {!isAnonymized
+                              ? ` · ${lifecycleReasonLabel(contract.statusReasonCode)}`
+                              : ''}
+                          </p>
+                        </CardContent>
+                      </Card>
                     </li>
                   ))}
                 </ul>
@@ -324,26 +330,19 @@ export function SubscriberPeek({
               </section>
             ) : null}
 
-            <Link
-              href={`/dashboard/crm/subscribers/${encodeURIComponent(data.subscriber.id)}`}
-              className="inline-flex min-h-11 items-center font-medium text-iwana-secondary-700 underline-offset-4 hover:underline dark:text-iwana-secondary"
-            >
-              Abrir ficha
-            </Link>
-
             {canShowLifecycleAction && action ? (
-              <div className="space-y-2 border-t border-gray-200 pt-4 dark:border-dark-border">
+              <div className="space-y-2 border-t border-line-subtle pt-4">
                 <Button
                   type="button"
                   variant="primary"
                   disabled={eligibleActionContracts.length === 0}
                   onClick={() => setLifecycleAction(action)}
-                  className="min-h-11 w-full"
+                  className="w-full"
                 >
                   {action === 'SUSPEND' ? 'Suspender servicios' : 'Reactivar servicios'}
                 </Button>
                 {eligibleActionContracts.length === 0 ? (
-                  <p className="text-sm text-gray-600 dark:text-gray-300">
+                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     {action === 'SUSPEND'
                       ? 'No hay servicios activos para suspender.'
                       : 'No hay servicios suspendidos para reactivar.'}
@@ -353,7 +352,7 @@ export function SubscriberPeek({
             ) : null}
           </div>
         )}
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
       {data && action ? (
         <SubscriberLifecycleDialog

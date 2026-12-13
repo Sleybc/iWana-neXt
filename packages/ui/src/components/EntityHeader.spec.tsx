@@ -120,4 +120,31 @@ describe('EntityHeader (§3.14)', () => {
     expect(container.querySelector('h1')).toBeNull();
     expect(container.textContent).not.toContain('María');
   });
+
+  it('v2.35 E3a: el subtítulo va en la fila del nombre y el estado, sin mt-1', () => {
+    render();
+
+    const row = container.querySelector('h1')!.parentElement!;
+    const subtitle = Array.from(row.querySelectorAll('p')).find((p) =>
+      p.textContent?.includes('Persona natural'),
+    )!;
+    expect(subtitle).toBeDefined();
+    expect(row.className).toContain('flex-wrap');
+    expect(subtitle.className).not.toContain('mt-1');
+  });
+
+  it('v2.35 E3b: el contenedor de acciones envuelve, para que ninguna salga del viewport', () => {
+    render();
+
+    const actions = container.querySelector('button')!.parentElement!;
+    expect(actions.className).toContain('flex-wrap');
+  });
+
+  it('v2.35 E3c: el enlace de miga tiene objetivo táctil de 44 px con puntero grueso', () => {
+    render();
+
+    const link = container.querySelector('nav a')!;
+    expect(link.className).toContain('inline-flex');
+    expect(link.className).toContain('pointer-coarse:min-h-11');
+  });
 });

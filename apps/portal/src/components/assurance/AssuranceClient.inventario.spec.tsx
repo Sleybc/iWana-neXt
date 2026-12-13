@@ -337,7 +337,8 @@ describe('Inventario CA-1 · filtros (H5)', () => {
     const user = userEvent.setup();
     const props = renderTable();
     await user.type(screen.getByRole('searchbox'), 'TK');
-    expect(props.onSearchChange).toHaveBeenCalled();
+    // `ListToolbar` espera 200 ms sin teclear antes de emitir (contrato §3.15).
+    await waitFor(() => expect(props.onSearchChange).toHaveBeenCalledWith('TK'));
   });
 });
 

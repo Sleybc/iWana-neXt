@@ -1,6 +1,11 @@
 import * as React from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { Badge } from './Badge';
+import {
+  LifecycleTimelineItem,
+  lifecycleRowClassName,
+  type LifecycleTone,
+} from './LifecycleTimeline';
 import { interactiveFocusClassName } from '../focus';
 import { cn } from '../lib/utils';
 
@@ -10,17 +15,7 @@ import { cn } from '../lib/utils';
  * aquí, lo resuelve la app (`audit-vocabulary` / `platform-audit-vocabulary`) y llega ya en el modelo.
  * Nunca recibe IP, valores anteriores o nuevos, agente de usuario ni identificadores.
  */
-export type ActivityTone = 'primary' | 'warning' | 'error' | 'neutral';
-
-// Pares de `Badge` (§3.11): la pastilla no define colores nuevos.
-const toneClassName: Record<ActivityTone, string> = {
-  primary:
-    'bg-iwana-primary-100 text-iwana-primary dark:bg-iwana-primary-800/50 dark:text-iwana-primary-200',
-  warning: 'bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400',
-  error: 'bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-400',
-  neutral:
-    'bg-iwana-neutral-100 text-iwana-neutral-800 dark:bg-dark-surface-4 dark:text-iwana-neutral-300',
-};
+export type ActivityTone = LifecycleTone;
 
 export interface ActivityEventRowProps {
   /** Tono del mapa de la app; refuerza el icono, no lo sustituye (§3.11). */
@@ -54,8 +49,6 @@ export function isSafeActivityHref(href: string | undefined): href is string {
   return !!href && /^\/(?![/\\])/.test(href) && !/[\u0000-\u001f]/.test(href);
 }
 
-const rowClassName = 'grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3 rounded-xl py-3';
-
 function ActivityEventRow({
   tone,
   icon,
@@ -71,57 +64,51 @@ function ActivityEventRow({
 }: ActivityEventRowProps) {
   const safeHref = isSafeActivityHref(href) ? href : undefined;
   return (
-    <li tabIndex={-1} className={cn(rowClassName, interactiveFocusClassName, className)}>
-      <span
-        aria-hidden="true"
-        className={cn(
-          'grid size-8 place-items-center rounded-full [&_svg]:size-5',
-          toneClassName[tone],
-        )}
-      >
-        {icon}
-      </span>
-      <div className="min-w-0">
-        {safeHref ? (
-          <Link
-            href={safeHref}
-            className={cn(
-              'rounded-sm text-sm font-semibold whitespace-normal text-iwana-primary underline [overflow-wrap:anywhere] dark:text-white/90',
-              interactiveFocusClassName,
-            )}
-          >
-            {summary}
-            {hrefLabel ? <span className="sr-only">, {hrefLabel}</span> : null}
-          </Link>
-        ) : (
-          <p className="text-sm font-semibold text-iwana-primary [overflow-wrap:anywhere] dark:text-white/90">
-            {summary}
-          </p>
-        )}
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-          {actor ? (
-            <>
-              <span className="[overflow-wrap:anywhere]">{actor}</span>
-              <span aria-hidden="true">·</span>
-            </>
-          ) : null}
-          <time dateTime={dateTime}>{timeLabel}</time>
-          {personalData ? (
-            <Badge variant="neutral">
-              <ShieldCheck aria-hidden="true" className="size-3.5" />
-              Datos personales
-            </Badge>
-          ) : null}
+    <LifecycleTimelineItem
+      tabIndex={-1}
+      icon={icon}
+      tone={tone}
+      className={cn(interactiveFocusClassName, className)}
+    >
+      {safeHref ? (
+        <Link
+          href={safeHref}
+          className={cn(
+            'rounded-sm text-sm font-semibold whitespace-normal text-iwana-primary underline [overflow-wrap:anywhere] dark:text-white/90',
+            interactiveFocusClassName,
+          )}
+        >
+          {summary}
+          {hrefLabel ? <span className="sr-only">, {hrefLabel}</span> : null}
+        </Link>
+      ) : (
+        <p className="text-sm font-semibold text-iwana-primary [overflow-wrap:anywhere] dark:text-white/90">
+          {summary}
         </p>
-      </div>
-    </li>
+      )}
+      <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        {actor ? (
+          <>
+            <span className="[overflow-wrap:anywhere]">{actor}</span>
+            <span aria-hidden="true">·</span>
+          </>
+        ) : null}
+        <time dateTime={dateTime}>{timeLabel}</time>
+        {personalData ? (
+          <Badge variant="neutral">
+            <ShieldCheck aria-hidden="true" className="size-3.5" />
+            Datos personales
+          </Badge>
+        ) : null}
+      </p>
+    </LifecycleTimelineItem>
   );
 }
 
 /** Fila de esqueleto `aria-hidden`: círculo `size-8` y dos barras (`h-4 w-44`, `h-3 w-32`). */
 function ActivityEventRowSkeleton({ className }: { className?: string | undefined }) {
   return (
-    <li aria-hidden="true" className={cn(rowClassName, className)}>
+    <li aria-hidden="true" className={cn(lifecycleRowClassName, className)}>
       <span className="size-8 animate-pulse rounded-full bg-iwana-neutral-100 motion-reduce:animate-none dark:bg-dark-surface-4" />
       <div className="flex min-w-0 flex-col gap-2 pt-1">
         <span className="h-4 w-44 max-w-full animate-pulse rounded-full bg-iwana-neutral-100 motion-reduce:animate-none dark:bg-dark-surface-4" />

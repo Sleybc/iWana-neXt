@@ -1,7 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Button, Input } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  EmptyState,
+  FilterChip,
+  Input,
+} from '@iwana/ui';
 import { ChevronLeft, ChevronRight, History } from 'lucide-react';
 import {
   AccessPermissionKey,
@@ -13,7 +21,6 @@ import {
 import { ApiError, subscribersApi, type AssuranceTicket, type Contract } from '@/lib/api-client';
 import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PortalAlert, PortalEmptyState, PortalFilterChip } from '@/components/shared/portal-ui';
 import {
   loadSubscriberTickets,
   loadSubscriberVisits,
@@ -289,70 +296,71 @@ export function SubscriberActivityCard({
     >
       {(snapshot) =>
         snapshot.forbidden ? (
-          <PortalAlert
-            variant="warning"
-            title="No tienes acceso a la actividad de este suscriptor"
-            description="Los datos del titular están bloqueados para tu perfil."
-          />
+          <Alert variant="warning">
+            <AlertTitle>No tienes acceso a la actividad de este suscriptor</AlertTitle>
+            <AlertDescription>
+              Los datos del titular están bloqueados para tu perfil.
+            </AlertDescription>
+          </Alert>
         ) : (
           <div className="space-y-3">
             {snapshot.partial ? (
-              <PortalAlert
+              <Alert
                 variant="warning"
-                title="Parte de la actividad no se pudo cargar"
-                description="Lo que ves puede estar incompleto. Reintenta en unos minutos."
                 action={
                   <Button
                     type="button"
                     variant="secondary"
-                    className="min-h-11"
                     disabled={loadingMore}
                     onClick={load.reload}
                   >
                     Reintentar
                   </Button>
                 }
-              />
+              >
+                <AlertTitle>Parte de la actividad no se pudo cargar</AlertTitle>
+                <AlertDescription>
+                  Lo que ves puede estar incompleto. Reintenta en unos minutos.
+                </AlertDescription>
+              </Alert>
             ) : null}
             <fieldset
               aria-label="Filtrar actividad por tipo"
               className="flex flex-wrap gap-2"
               disabled={loadingMore}
             >
-              <PortalFilterChip
-                active={filter === 'todas'}
-                className="min-h-11 sm:min-h-0"
+              <FilterChip
+                pressed={filter === 'todas'}
                 onClick={() => {
                   setFilter('todas');
                   resetPage();
                 }}
               >
                 Todas
-              </PortalFilterChip>
+              </FilterChip>
               {kinds.map((kind) => (
-                <PortalFilterChip
+                <FilterChip
                   key={kind}
-                  active={filter === kind}
-                  className="min-h-11 sm:min-h-0"
+                  pressed={filter === kind}
                   onClick={() => {
                     setFilter(kind);
                     resetPage();
                   }}
                 >
                   {ACTIVITY_KIND_LABELS[kind]}
-                </PortalFilterChip>
+                </FilterChip>
               ))}
             </fieldset>
             {visible.length === 0 ? (
-              <PortalEmptyState
-                embedded
-                icon={History}
+              <EmptyState
+                variant="block"
+                icon={<History />}
                 title={
                   filter === 'todas'
                     ? 'Aún no hay actividad registrada'
                     : 'No hay actividad de este tipo'
                 }
-                description={
+                message={
                   filter === 'todas'
                     ? 'Aquí verás cambios de estado, notas, tickets, visitas, facturas y pagos.'
                     : 'Elige «Todas» para ver el resto de la actividad.'
@@ -361,23 +369,28 @@ export function SubscriberActivityCard({
             ) : (
               <ol
                 aria-label="Actividad del suscriptor"
-                className="divide-y divide-gray-100 text-xs dark:divide-dark-border"
+                className="divide-y divide-line-subtle text-xs "
               >
                 {visible.map((item) => (
                   <li key={item.key} className="py-1.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                      <p className="min-w-0 break-words font-medium text-gray-900 dark:text-white">
+                      <p className="min-w-0 break-words font-medium text-iwana-primary dark:text-white/90">
                         {item.title}
                       </p>
-                      <time dateTime={item.at} className="text-gray-600 dark:text-gray-400">
+                      <time
+                        dateTime={item.at}
+                        className="text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                      >
                         {formatActivityDate(item.at)}
                       </time>
                     </div>
                     {item.detail ? (
-                      <p className="text-gray-600 dark:text-gray-400">{item.detail}</p>
+                      <p className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        {item.detail}
+                      </p>
                     ) : null}
                     {item.body ? (
-                      <p className="mt-1 whitespace-pre-line break-words text-gray-700 dark:text-gray-200">
+                      <p className="mt-1 whitespace-pre-line break-words text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         {item.body}
                       </p>
                     ) : null}
@@ -386,19 +399,18 @@ export function SubscriberActivityCard({
               </ol>
             )}
             {moreError ? (
-              <PortalAlert
-                variant="error"
-                title="No pudimos cargar más actividad. Intenta de nuevo."
-              />
+              <Alert variant="error">
+                <AlertTitle>No pudimos cargar más actividad. Intenta de nuevo.</AlertTitle>
+              </Alert>
             ) : null}
             {page > 1 || hasNextPage ? (
               <nav
                 aria-label="Paginación de actividad"
-                className="flex flex-wrap items-center justify-end gap-x-2 border-t border-gray-100 pt-2 dark:border-dark-border"
+                className="flex flex-wrap items-center justify-end gap-x-2 border-t border-line-subtle pt-2 "
               >
                 <span
                   role="status"
-                  className="text-xs tabular-nums text-gray-600 dark:text-gray-400"
+                  className="text-xs tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400"
                 >
                   {visible.length > 0 ? `Registros ${start + 1}–${start + visible.length}` : null}
                   {pendingSources.length === 0 ? ` de ${filtered.length}` : null}
@@ -406,8 +418,7 @@ export function SubscriberActivityCard({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon"
-                  className="size-11"
+                  size="icon-sm"
                   aria-label="Página anterior"
                   disabled={page === 1 || loadingMore}
                   onClick={() => {
@@ -420,8 +431,7 @@ export function SubscriberActivityCard({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon"
-                  className="size-11"
+                  size="icon-sm"
                   aria-label="Página siguiente"
                   disabled={!hasNextPage}
                   loading={loadingMore}
@@ -484,7 +494,9 @@ function SubscriberNoteComposer({
   if (locked) {
     return (
       <div className="pb-3">
-        <PortalAlert variant="warning" title={NOTE_ERROR_MESSAGES.locked} />
+        <Alert variant="warning">
+          <AlertTitle>{NOTE_ERROR_MESSAGES.locked}</AlertTitle>
+        </Alert>
       </div>
     );
   }
@@ -492,7 +504,7 @@ function SubscriberNoteComposer({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="space-y-2 border-b border-gray-100 pb-3 dark:border-dark-border"
+      className="space-y-2 border-b border-line-subtle pb-3 "
       aria-label="Agregar nota"
     >
       <div className="flex items-end gap-2">
@@ -504,34 +516,36 @@ function SubscriberNoteComposer({
           maxLength={SUBSCRIBER_NOTE_BODY_MAX_LENGTH}
           disabled={saving}
           aria-describedby={`${helpId} ${counterId}`}
-          className="h-11"
           containerClassName="min-w-0 flex-1"
           onChange={(event) => setBody(event.target.value)}
         />
-        <Button
-          type="submit"
-          size="sm"
-          className="h-11 shrink-0"
-          loading={saving}
-          disabled={!trimmed}
-        >
+        <Button type="submit" size="sm" className="shrink-0" loading={saving} disabled={!trimmed}>
           Guardar nota
         </Button>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p id={helpId} className="text-sm text-gray-500 dark:text-gray-400">
+        <p id={helpId} className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           No escribas datos sensibles: documentos, contraseñas, datos de salud o de pago. La nota no
           se puede editar después.
         </p>
-        <p id={counterId} className="shrink-0 text-sm text-gray-500 dark:text-gray-400">
+        <p
+          id={counterId}
+          className="shrink-0 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+        >
           {body.length}/{SUBSCRIBER_NOTE_BODY_MAX_LENGTH}
         </p>
       </div>
-      {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
+      {error ? (
+        <Alert variant="error" live="assertive">
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      ) : null}
       <p
         role="status"
         aria-live="polite"
-        className={success ? 'text-sm text-gray-700 dark:text-gray-200' : 'sr-only'}
+        className={
+          success ? 'text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400' : 'sr-only'
+        }
       >
         {success}
       </p>

@@ -576,7 +576,8 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
     await expect(dialog).toHaveAccessibleName(router.name);
     await expect(page.getByRole('heading', { name: 'Información del router' })).toBeFocused();
 
-    const closeButton = dialog.getByRole('button', { name: 'Cerrar' });
+    // v2.35 E1: la × del panel se llama «Cerrar {router}».
+    const closeButton = dialog.getByRole('button', { name: `Cerrar ${router.name}`, exact: true });
     const focusableControls = dialog.locator(
       'button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
     );

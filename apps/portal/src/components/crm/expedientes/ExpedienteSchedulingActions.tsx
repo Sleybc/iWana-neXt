@@ -2,12 +2,19 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  Textarea,
+} from '@iwana/ui';
 import type {
   CrmInstallationFieldWork,
   VisitRequestNextAction,
 } from '@/components/scheduling/visit-request-origin-orchestration';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { useCrmInstallationFieldWork } from './useCrmInstallationFieldWork';
 import { useCrmVisitRequestAction } from './useCrmVisitRequestAction';
 
@@ -124,11 +131,17 @@ export function ExpedienteSchedulingActions(props: {
 
   const copy = buildFieldWorkCopy(fieldWork);
   const combinedError = error ?? fieldWorkError ?? additionalValidationError;
+  const errorAlert = combinedError ? (
+    <Alert variant="error">
+      <AlertTitle>No fue posible coordinar la visita</AlertTitle>
+      <AlertDescription>{combinedError}</AlertDescription>
+    </Alert>
+  ) : null;
 
   if (isFieldWorkLoading) {
     return (
       <div className="space-y-3" aria-busy="true">
-        <p className="text-sm text-sky-800 dark:text-sky-200">
+        <p role="status" className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Consultando visitas de instalación…
         </p>
       </div>
@@ -138,33 +151,33 @@ export function ExpedienteSchedulingActions(props: {
   if (copy && !additionalMode) {
     return (
       <div className="space-y-3">
-        {combinedError && (
-          <PortalAlert
-            variant="error"
-            title="No fue posible coordinar la visita"
-            description={combinedError}
-          />
-        )}
-        <div className="rounded-2xl border border-sky-200 bg-white/80 px-4 py-3 dark:border-sky-900/40 dark:bg-dark-surface-2/80">
-          <p className="text-sm font-semibold text-sky-900 dark:text-sky-100">{copy.title}</p>
-          <p className="mt-1 text-sm text-sky-800 dark:text-sky-200">{copy.body}</p>
-          <div className="mt-3 flex flex-wrap gap-3">
-            <Button
-              type="button"
-              disabled={!fieldWork.href}
-              onClick={() => {
-                if (fieldWork.href) {
-                  router.push(fieldWork.href);
-                }
-              }}
-            >
-              {copy.primaryLabel}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => setAdditionalMode(true)}>
-              Coordinar otra visita
-            </Button>
-          </div>
-        </div>
+        {errorAlert}
+        <Card variant="soft" density="compact">
+          <CardContent>
+            <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+              {copy.title}
+            </p>
+            <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              {copy.body}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <Button
+                type="button"
+                disabled={!fieldWork.href}
+                onClick={() => {
+                  if (fieldWork.href) {
+                    router.push(fieldWork.href);
+                  }
+                }}
+              >
+                {copy.primaryLabel}
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => setAdditionalMode(true)}>
+                Coordinar otra visita
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -172,30 +185,20 @@ export function ExpedienteSchedulingActions(props: {
   if (copy && additionalMode) {
     return (
       <div className="space-y-3">
-        {combinedError && (
-          <PortalAlert
-            variant="error"
-            title="No fue posible coordinar la visita"
-            description={combinedError}
-          />
-        )}
-        <div className="rounded-2xl border border-sky-200 bg-white/80 px-4 py-3 dark:border-sky-900/40 dark:bg-dark-surface-2/80">
-          <p className="text-sm font-semibold text-sky-900 dark:text-sky-100">
-            Coordinar otra visita
-          </p>
-          <p className="mt-1 text-sm text-sky-800 dark:text-sky-200">
-            Indica el motivo de esta visita adicional. Se creará una solicitud nueva sobre el
-            trabajo ya existente.
-          </p>
-          <div className="mt-3 space-y-2">
-            <label
-              htmlFor="crm-additional-visit-reason"
-              className="block text-sm font-medium text-sky-900 dark:text-sky-100"
-            >
-              Motivo de la segunda visita
-            </label>
-            <textarea
+        {errorAlert}
+        <Card variant="soft" density="compact">
+          <CardContent>
+            <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+              Coordinar otra visita
+            </p>
+            <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              Indica el motivo de esta visita adicional. Se creará una solicitud nueva sobre el
+              trabajo ya existente.
+            </p>
+            <Textarea
               id="crm-additional-visit-reason"
+              containerClassName="mt-3"
+              label="Motivo de la segunda visita"
               value={additionalReason}
               maxLength={200}
               rows={3}
@@ -204,54 +207,47 @@ export function ExpedienteSchedulingActions(props: {
                 setAdditionalValidationError(null);
               }}
               placeholder="Describe por qué se necesita otra visita"
-              className="flex w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm text-gray-700 focus:border-iwana-primary focus:outline-none focus:ring-2 focus:ring-iwana-primary/20 dark:border-sky-900/40 dark:bg-dark-surface-3 dark:text-gray-200"
             />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-3">
-            <Button
-              type="button"
-              loading={isSubmitting || isPreparingFieldWork}
-              onClick={() => {
-                const trimmed = additionalReason.trim();
-                if (!trimmed) {
-                  setAdditionalValidationError('Indica el motivo de la visita adicional.');
-                  return;
-                }
-                void submit('schedule-now', {
-                  isAdditional: true,
-                  additionalReason: trimmed,
-                });
-              }}
-            >
-              Agendar de todas formas
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isSubmitting}
-              onClick={() => {
-                setAdditionalMode(false);
-                setAdditionalReason('');
-                setAdditionalValidationError(null);
-              }}
-            >
-              Cancelar
-            </Button>
-          </div>
-        </div>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <Button
+                type="button"
+                loading={isSubmitting || isPreparingFieldWork}
+                onClick={() => {
+                  const trimmed = additionalReason.trim();
+                  if (!trimmed) {
+                    setAdditionalValidationError('Indica el motivo de la visita adicional.');
+                    return;
+                  }
+                  void submit('schedule-now', {
+                    isAdditional: true,
+                    additionalReason: trimmed,
+                  });
+                }}
+              >
+                Agendar de todas formas
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setAdditionalMode(false);
+                  setAdditionalReason('');
+                  setAdditionalValidationError(null);
+                }}
+              >
+                Cancelar
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
 
   return (
     <div className="space-y-3">
-      {combinedError && (
-        <PortalAlert
-          variant="error"
-          title="No fue posible coordinar la visita"
-          description={combinedError}
-        />
-      )}
+      {errorAlert}
       <div className="flex flex-wrap gap-3">
         <Button type="button" loading={isSubmitting} onClick={() => void submit('schedule-now')}>
           Agendar ahora

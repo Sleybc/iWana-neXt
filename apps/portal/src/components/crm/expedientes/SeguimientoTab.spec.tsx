@@ -602,14 +602,16 @@ describe('SeguimientoTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Registrar contacto' }));
     fireEvent.click(screen.getByRole('button', { name: 'Registrar contacto' }));
 
-    await waitFor(() =>
-      expect(
-        screen.getByText(
-          'Intento de contacto guardado. No fue posible actualizar la bitácora; puedes reintentar.',
-          { selector: 'p' },
-        ),
-      ).toBeInTheDocument(),
-    );
+    const message =
+      'Intento de contacto guardado. No fue posible actualizar la bitácora; puedes reintentar.';
+    // Región viva (sr-only) y Alert visible (dentro de un contenedor aria-hidden): se afirman por separado.
+    const liveRegion = () =>
+      screen.getAllByText(message).find((el) => el.getAttribute('aria-live') === 'polite');
+    const visibleAlert = () =>
+      screen.getAllByText(message).find((el) => el.closest('[aria-hidden="true"]') !== null);
+    await waitFor(() => expect(liveRegion()).toBeDefined());
+    expect(liveRegion()).toHaveClass('sr-only');
+    expect(visibleAlert()).toBeDefined();
     expect(screen.queryByText('No fue posible registrar el intento.')).not.toBeInTheDocument();
   });
 

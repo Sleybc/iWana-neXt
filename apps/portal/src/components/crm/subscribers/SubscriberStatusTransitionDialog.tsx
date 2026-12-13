@@ -2,16 +2,21 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Select,
+  Textarea,
 } from '@iwana/ui';
 import { ApiError } from '@/lib/api-client';
-import { PortalAlert, portalTextareaClassName } from '@/components/shared/portal-ui';
 import {
   SubscriberStatus,
   type SubscriberFiscalMissingField,
@@ -135,7 +140,7 @@ export function SubscriberStatusTransitionDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
+      <DialogContent size="md" busy={submitting}>
         <DialogHeader>
           <DialogTitle>{isCancelling ? 'Cancelar suscriptor' : 'Cambiar estado'}</DialogTitle>
           <DialogDescription>
@@ -145,26 +150,21 @@ export function SubscriberStatusTransitionDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <DialogBody className="space-y-4">
           {transitionError && (
-            <PortalAlert
-              variant="error"
-              live="assertive"
-              title="No fue posible cambiar el estado"
-              description={transitionError}
-            />
+            <Alert variant="error" live="assertive">
+              <AlertTitle>No fue posible cambiar el estado</AlertTitle>
+              <AlertDescription>{transitionError}</AlertDescription>
+            </Alert>
           )}
           {liveContractsConflict && (
-            <PortalAlert
+            <Alert
               variant="error"
               live="assertive"
-              title="No fue posible cancelar al suscriptor"
-              description="No puedes cancelar al suscriptor mientras tenga servicios vigentes. Termínalos primero."
               action={
                 <Button
                   type="button"
                   variant="secondary"
-                  className="min-h-11"
                   onClick={() => {
                     handleOpenChange(false);
                     onGoToServices();
@@ -173,7 +173,13 @@ export function SubscriberStatusTransitionDialog({
                   Ir a servicios
                 </Button>
               }
-            />
+            >
+              <AlertTitle>No fue posible cancelar al suscriptor</AlertTitle>
+              <AlertDescription>
+                No puedes cancelar al suscriptor mientras tenga servicios vigentes. Termínalos
+                primero.
+              </AlertDescription>
+            </Alert>
           )}
           {fiscalMissing && (
             <FiscalDataIncompleteAlert
@@ -189,15 +195,12 @@ export function SubscriberStatusTransitionDialog({
             />
           )}
           {contactRequired && (
-            <PortalAlert
+            <Alert
               variant="warning"
-              title="Contacto pendiente"
-              description="Para activar el servicio, registra al menos un teléfono o un correo del suscriptor."
               action={
                 <Button
                   type="button"
                   variant="secondary"
-                  className="min-h-11"
                   onClick={() => {
                     handleOpenChange(false);
                     onAddContact();
@@ -206,7 +209,12 @@ export function SubscriberStatusTransitionDialog({
                   Agregar contacto
                 </Button>
               }
-            />
+            >
+              <AlertTitle>Contacto pendiente</AlertTitle>
+              <AlertDescription>
+                Para activar el servicio, registra al menos un teléfono o un correo del suscriptor.
+              </AlertDescription>
+            </Alert>
           )}
 
           {isCancelling ? (
@@ -216,79 +224,59 @@ export function SubscriberStatusTransitionDialog({
                 label="Motivo *"
                 required
                 aria-required="true"
-                className="min-h-11"
                 value={reasonCode}
                 onChange={(event) => setReasonCode(event.target.value)}
                 options={cancellationReasonOptions()}
               >
                 <option value="">Selecciona un motivo</option>
               </Select>
-              <div className="space-y-1">
-                <label
-                  htmlFor="subscriber-cancellation-note"
-                  className="block text-sm font-medium text-gray-800 dark:text-gray-100"
-                >
-                  Nota (opcional)
-                </label>
-                <textarea
-                  id="subscriber-cancellation-note"
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                  maxLength={500}
-                  rows={3}
-                  placeholder="Agrega un detalle para el historial."
-                  className={portalTextareaClassName}
-                  aria-describedby="subscriber-cancellation-note-count"
-                />
-                <p
-                  id="subscriber-cancellation-note-count"
-                  className="text-right text-xs text-gray-500 dark:text-gray-400"
-                >
-                  {note.length}/500 caracteres
-                </p>
-              </div>
+              <Textarea
+                id="subscriber-cancellation-note"
+                label="Nota (opcional)"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                maxLength={500}
+                showCount
+                rows={3}
+                placeholder="Agrega un detalle para el historial."
+              />
             </>
           ) : (
-            <>
-              <Select
-                id="subscriber-target-status"
-                label="Estado destino"
-                className="min-h-11"
-                value={targetStatus}
-                onChange={(event) => {
-                  setTargetStatus(event.target.value);
-                  setContactRequired(false);
-                  setTransitionError(null);
-                  setFiscalMissing(null);
-                }}
-                options={allowedOptions}
-              >
-                <option value="">Selecciona</option>
-              </Select>
-            </>
+            <Select
+              id="subscriber-target-status"
+              label="Estado destino"
+              value={targetStatus}
+              onChange={(event) => {
+                setTargetStatus(event.target.value);
+                setContactRequired(false);
+                setTransitionError(null);
+                setFiscalMissing(null);
+              }}
+              options={allowedOptions}
+            >
+              <option value="">Selecciona</option>
+            </Select>
           )}
+        </DialogBody>
 
-          <div className="flex justify-end gap-3">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              disabled={submitting}
-              onClick={() => handleOpenChange(false)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              className="min-h-11"
-              loading={submitting}
-              disabled={!canSubmit || submitting}
-              onClick={() => void submit()}
-            >
-              Confirmar
-            </Button>
-          </div>
-        </div>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={submitting}
+            onClick={() => handleOpenChange(false)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            loading={submitting}
+            disabled={!canSubmit || submitting}
+            onClick={() => void submit()}
+          >
+            Confirmar
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

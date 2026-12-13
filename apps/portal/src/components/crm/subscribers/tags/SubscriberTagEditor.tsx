@@ -2,10 +2,17 @@
 
 import { useCallback, useId, useState } from 'react';
 import Link from 'next/link';
-import { Button, Popover, PopoverContent, PopoverTrigger } from '@iwana/ui';
+import {
+  Alert,
+  AlertTitle,
+  Button,
+  Checkbox,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@iwana/ui';
 import { Tag } from 'lucide-react';
 import type { SubscriberTag, SubscriberTagChip } from '@iwana/shared';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { subscriberTagsApi } from '@/lib/api-client';
 import { SubscriberTagChip as TagChip } from './SubscriberTagChips';
 import { subscriberTagErrorMessage } from './subscriber-tag-ui';
@@ -79,31 +86,25 @@ export function SubscriberTagEditor({
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={`min-h-11 gap-1 px-2 text-xs md:min-h-8 ${className ?? ''}`}
-        >
+        <Button type="button" variant="ghost" size="sm" {...(className ? { className } : {})}>
           <Tag className="h-3.5 w-3.5" aria-hidden="true" />
           {tags.length > 0 ? 'Editar etiquetas' : 'Asignar etiqueta'}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 space-y-3" aria-labelledby={headingId}>
-        <p id={headingId} className="text-sm font-semibold text-gray-900 dark:text-white">
+        <p id={headingId} className="text-sm font-semibold text-iwana-primary dark:text-white/90">
           Etiquetas del suscriptor
         </p>
 
         {catalog.status === 'loading' || catalog.status === 'idle' ? (
-          <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+          <p role="status" className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Cargando etiquetas…
           </p>
         ) : null}
 
         {catalog.status === 'error' ? (
-          <PortalAlert
+          <Alert
             variant="error"
-            title="No pudimos cargar las etiquetas."
             action={
               <Button
                 type="button"
@@ -114,11 +115,13 @@ export function SubscriberTagEditor({
                 Reintentar
               </Button>
             }
-          />
+          >
+            <AlertTitle>No pudimos cargar las etiquetas.</AlertTitle>
+          </Alert>
         ) : null}
 
         {catalog.status === 'ready' && catalog.data.length === 0 ? (
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Aún no hay etiquetas. Un administrador puede crearlas en Ajustes.
           </p>
         ) : null}
@@ -133,36 +136,28 @@ export function SubscriberTagEditor({
               const assigned = assignedIds.has(tag.id);
               const inputId = `${headingId}-${tag.id}`;
               return (
-                <div key={tag.id} className="flex min-h-11 items-center gap-2 md:min-h-9">
-                  <input
-                    id={inputId}
-                    type="checkbox"
-                    checked={assigned}
-                    disabled={pendingTagId !== null}
-                    onChange={() => void toggle(tag, assigned)}
-                    className="h-4 w-4 rounded border-gray-300 accent-iwana-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary"
-                  />
-                  <label htmlFor={inputId} className="flex min-w-0 flex-1 cursor-pointer">
-                    <TagChip tag={tag} />
-                  </label>
-                </div>
+                <Checkbox
+                  key={tag.id}
+                  id={inputId}
+                  checked={assigned}
+                  disabled={pendingTagId !== null}
+                  onChange={() => void toggle(tag, assigned)}
+                  label={<TagChip tag={tag} />}
+                />
               );
             })}
           </fieldset>
         ) : null}
 
         {error ? (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+          <p role="alert" className="text-sm text-error-700 dark:text-error-400">
             {error}
           </p>
         ) : null}
 
-        <Link
-          href={SUBSCRIBER_TAGS_SETTINGS_HREF}
-          className="inline-flex min-h-11 items-center text-sm font-medium text-iwana-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary md:min-h-8 dark:text-iwana-primary-300"
-        >
-          Ver etiquetas en Ajustes
-        </Link>
+        <Button asChild variant="link" size="sm">
+          <Link href={SUBSCRIBER_TAGS_SETTINGS_HREF}>Ver etiquetas en Ajustes</Link>
+        </Button>
       </PopoverContent>
     </Popover>
   );

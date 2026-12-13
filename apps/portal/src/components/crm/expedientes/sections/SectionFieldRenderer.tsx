@@ -37,7 +37,7 @@ export function SectionFieldRenderer({
           if (field === 'altContactName') {
             return (
               <div key={field} className="md:col-span-2 space-y-4">
-                <div className="border-t border-gray-200 pt-4" />
+                <div className="border-t border-line pt-4" />
                 <Input
                   id={`field-${field}`}
                   label={FIELD_LABELS[field] ?? field}

@@ -1,12 +1,5 @@
 import Link from 'next/link';
-import { Badge, Button } from '@iwana/ui';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
+import { Panel, Alert, AlertTitle, Badge, Button, EmptyState, SkeletonBlock } from '@iwana/ui';
 import {
   getScheduleEventStatusLabel,
   getScheduleEventStatusVariant,
@@ -48,40 +41,40 @@ export function DashboardTodayAgenda({
   });
 
   return (
-    <PortalPanel
-      compact
-      labelled
+    <Panel
+      density="compact"
       title="Hoy en agenda"
       busy={loading}
       actions={
         visitsAllowed ? (
-          <Link
-            href={`/dashboard/scheduling/agenda?view=day&fromDate=${day}`}
-            className={`${portalInlineTextLinkClassName} min-h-11`}
-          >
-            Ver agenda completa
-          </Link>
+          <Button asChild variant="link">
+            <Link href={`/dashboard/scheduling/agenda?view=day&fromDate=${day}`}>
+              Ver agenda completa
+            </Link>
+          </Button>
         ) : null
       }
     >
-      {loading ? <PortalSkeletonBlock className="h-24 rounded-xl" /> : null}
+      {loading ? <SkeletonBlock className="h-24 rounded-xl" /> : null}
       {unavailable.length > 0 ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title={`No pudimos cargar ${unavailable.join(' y ')}`}
+          live="polite"
           action={
             <Button variant="ghost" size="sm" onClick={onRetry}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>{`No pudimos cargar ${unavailable.join(' y ')}`}</AlertTitle>
+        </Alert>
       ) : null}
       {visits.length > 0 || hasCutoff ? (
-        <ul className="divide-y divide-gray-100 dark:divide-dark-border">
+        <ul className="divide-y divide-line-subtle">
           {visits.slice(0, hasCutoff ? 3 : 4).map((visit) => (
             <li
               key={visit.id}
-              className="flex min-h-11 flex-wrap items-center gap-x-3 py-2 text-sm"
+              className="flex min-h-11 flex-wrap items-center gap-x-3 py-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
             >
               <time dateTime={visit.scheduledStartAt} className="font-mono tabular-nums">
                 {visitTime.format(new Date(visit.scheduledStartAt))}
@@ -94,22 +87,24 @@ export function DashboardTodayAgenda({
           ))}
           {hasCutoff ? (
             <li className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-sm">
-              <Link href={cutoffHref} className={`${portalInlineTextLinkClassName} min-h-11`}>
-                {cutoff === 1
-                  ? '1 servicio con corte programado'
-                  : `${cutoff} servicios con corte programado`}
-              </Link>
+              <Button asChild variant="link">
+                <Link href={cutoffHref}>
+                  {cutoff === 1
+                    ? '1 servicio con corte programado'
+                    : `${cutoff} servicios con corte programado`}
+                </Link>
+              </Button>
               <Badge variant="warning">Hoy</Badge>
             </li>
           ) : null}
         </ul>
       ) : !loading && unavailable.length === 0 ? (
-        <PortalEmptyState
-          embedded
+        <EmptyState
+          variant="block"
           title="Sin eventos para hoy"
-          description="Consulta la agenda completa para ver otras fechas."
+          message="Consulta la agenda completa para ver otras fechas."
         />
       ) : null}
-    </PortalPanel>
+    </Panel>
   );
 }

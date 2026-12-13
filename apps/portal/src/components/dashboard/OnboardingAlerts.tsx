@@ -1,13 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
-import { Button } from '@iwana/ui';
+import { Panel, Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
 import type { DashboardAlert } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalNavListRow,
-  PortalPanel,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 
 export type OnboardingOperationState = 'unknown' | 'not-started' | 'active';
 
@@ -35,15 +29,45 @@ const FIRST_OPERATION_ACTIONS = [
   },
 ] as const;
 
-function alertVariant(severity: DashboardAlert['severity']): 'info' | 'warning' | 'error' {
+function alertVariant(severity: DashboardAlert['severity']): 'primary' | 'warning' | 'error' {
   if (severity === 'error') return 'error';
   if (severity === 'warning') return 'warning';
-  return 'info';
+  return 'primary';
+}
+
+function UpdatingNotice() {
+  return (
+    <p
+      className="mb-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+      aria-live="polite"
+    >
+      Actualizando
+    </p>
+  );
+}
+
+function PendingStep({ alert, live }: { alert: DashboardAlert; live: 'polite' | 'off' }) {
+  return (
+    <Alert
+      variant={alertVariant(alert.severity)}
+      live={live}
+      action={
+        alert.href ? (
+          <Button asChild variant="ghost" size="sm">
+            <Link href={alert.href}>Ir a configuración</Link>
+          </Button>
+        ) : undefined
+      }
+    >
+      <AlertTitle>{alert.title}</AlertTitle>
+      {alert.description ? <AlertDescription>{alert.description}</AlertDescription> : null}
+    </Alert>
+  );
 }
 
 /**
  * Próximo paso de configuración (B2b).
- * Sin mapa de severidad local: `PortalAlert` aporta contraste medido (DS §3.1).
+ * Sin mapa de severidad local: `Alert` aporta contraste medido (DS §3.4).
  */
 export function OnboardingAlerts({
   alerts,
@@ -53,43 +77,38 @@ export function OnboardingAlerts({
   if (alerts.length === 0) {
     if (operationState === 'unknown') {
       return (
-        <PortalPanel title="Estado de configuración" busy>
-          {isUpdating ? (
-            <p className="mb-3 text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
-              Actualizando
-            </p>
-          ) : null}
+        <Panel density="compact" region={false} title="Estado de configuración" busy>
+          {isUpdating ? <UpdatingNotice /> : null}
           <div className="space-y-3" role="status" aria-label="Cargando estado de configuración">
-            <PortalSkeletonBlock className="h-12 rounded-xl" />
-            <PortalSkeletonBlock className="h-12 rounded-xl" />
+            <SkeletonBlock className="h-12 rounded-xl" />
+            <SkeletonBlock className="h-12 rounded-xl" />
           </div>
-        </PortalPanel>
+        </Panel>
       );
     }
 
     if (operationState === 'not-started') {
       return (
-        <PortalPanel title="Empieza tu operación">
-          {isUpdating ? (
-            <p className="mb-3 text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
-              Actualizando
-            </p>
-          ) : null}
+        <Panel density="compact" region={false} title="Empieza tu operación">
+          {isUpdating ? <UpdatingNotice /> : null}
           <nav aria-label="Primeros pasos de operación">
-            <ul className="space-y-2">
+            <ul className="flex flex-col gap-3">
               {FIRST_OPERATION_ACTIONS.map((action) => (
-                <li key={action.href}>
-                  <PortalNavListRow
-                    href={action.href}
-                    title={action.title}
-                    meta={action.meta}
-                    trailing={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
-                  />
+                <li key={action.href} className="flex flex-col items-start gap-1">
+                  <Button asChild variant="secondary" size="sm">
+                    <Link href={action.href}>
+                      {action.title}
+                      <ArrowRight aria-hidden="true" />
+                    </Link>
+                  </Button>
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {action.meta}
+                  </p>
                 </li>
               ))}
             </ul>
           </nav>
-        </PortalPanel>
+        </Panel>
       );
     }
 
@@ -104,7 +123,9 @@ export function OnboardingAlerts({
   const pendingCount = alerts.length;
 
   return (
-    <PortalPanel
+    <Panel
+      density="compact"
+      region={false}
       title="Próximo paso de configuración"
       description={
         pendingCount > 1
@@ -112,32 +133,14 @@ export function OnboardingAlerts({
           : 'Un paso pendiente para completar la configuración'
       }
     >
-      {isUpdating ? (
-        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
-          Actualizando
-        </p>
-      ) : null}
+      {isUpdating ? <UpdatingNotice /> : null}
       <div className="space-y-3" role="list" aria-label="Pasos de configuración">
         <div role="listitem">
-          <PortalAlert
-            variant={alertVariant(next.severity)}
-            title={next.title}
-            description={next.description}
-            live="polite"
-            action={
-              next.href ? (
-                <Button asChild variant="ghost" size="sm">
-                  <Link href={next.href} className="inline-flex min-h-11 items-center">
-                    Ir a configuración
-                  </Link>
-                </Button>
-              ) : undefined
-            }
-          />
+          <PendingStep alert={next} live="polite" />
         </div>
 
         {rest.length > 0 ? (
-          <details className="rounded-xl border border-gray-100 px-3 py-2 dark:border-dark-border">
+          <details className="rounded-xl border border-line-subtle px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium text-iwana-primary dark:text-iwana-primary-300">
               {rest.length === 1
                 ? 'Ver el pendiente restante'
@@ -146,27 +149,13 @@ export function OnboardingAlerts({
             <div className="mt-3 space-y-3">
               {rest.map((alert) => (
                 <div key={alert.id} role="listitem">
-                  <PortalAlert
-                    variant={alertVariant(alert.severity)}
-                    title={alert.title}
-                    description={alert.description}
-                    live="off"
-                    action={
-                      alert.href ? (
-                        <Button asChild variant="ghost" size="sm">
-                          <Link href={alert.href} className="inline-flex min-h-11 items-center">
-                            Ir a configuración
-                          </Link>
-                        </Button>
-                      ) : undefined
-                    }
-                  />
+                  <PendingStep alert={alert} live="off" />
                 </div>
               ))}
             </div>
           </details>
         ) : null}
       </div>
-    </PortalPanel>
+    </Panel>
   );
 }

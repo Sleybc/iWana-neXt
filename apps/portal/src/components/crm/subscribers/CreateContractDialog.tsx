@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useState } from 'react';
+import { Plus } from 'lucide-react';
 import {
   AccessPermissionKey,
   CustomerSegment,
@@ -10,25 +10,31 @@ import {
   type SubscriberFiscalMissingField,
 } from '@iwana/shared';
 import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
+  Card,
+  CardContent,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   FormField,
+  FormSectionTitle,
   FormStatus,
-  ModalLayer,
+  Input,
   SectionAccordion,
   Select,
-  overlayEdgeClassName,
-  cn,
+  SkeletonBlock,
+  Textarea,
 } from '@iwana/ui';
 import type { PlanCatalogItem } from '@/lib/api-client';
 import { ApiError, commercialApi, contractsApi, mapPickerSearchResponse } from '@/lib/api-client';
-import {
-  PortalSkeletonBlock,
-  PortalAlert,
-  PortalPanel,
-  interactiveFocusClassName,
-  portalPanelDenseBodyClassName,
-  portalPanelDenseClassName,
-} from '@/components/shared/portal-ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { DOCUMENT_RESTRICTED_CREATE_HELP } from './subscriber-document-access';
@@ -39,8 +45,6 @@ import { readFiscalDataIncompleteError } from './subscriber-fiscal';
 import { BillingCycleField } from './BillingCycleField';
 import { useBillingCycles } from './use-billing-cycles';
 import { CUSTOMER_SEGMENT_REQUIRED_MESSAGE } from './use-contract-plan';
-import { usePortalModalDrawerBroadcast } from '@/components/shared/use-portal-modal-drawer-broadcast';
-import { usePortalSideDrawerA11y } from '@/components/shared/use-portal-side-drawer-a11y';
 import {
   SearchableMultiPicker,
   SearchablePicker,
@@ -71,18 +75,6 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: 'Tarjeta crédito', label: 'Tarjeta crédito' },
   { value: 'Domiciliación bancaria', label: 'Domiciliación bancaria' },
 ];
-
-// ── Estilos base ──────────────────────────────────────────────────────────────
-
-const inputCls =
-  'w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-iwana-secondary-700 focus:ring-1 focus:ring-iwana-secondary-700/30 dark:border-dark-border dark:bg-dark-surface dark:text-white';
-
-const selectCls = inputCls;
-
-const labelCls = 'mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300';
-
-const sectionTitleCls =
-  'mb-3 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -171,12 +163,6 @@ export function CreateContractForm({
   );
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const billingCycles = useBillingCycles();
-  // Estos diálogos se montan/desmontan desde el padre, así que su apertura es su
-  // propia presencia: se difunde `true` mientras vivan y el hook libera el estado
-  // al desmontar. Sin esto el chrome queda bajo el velo pero NO inerte y el foco
-  // escapa (mismo defecto que M9 corrigió en `PortalSidePeek`).
-  usePortalModalDrawerBroadcast(!isPage);
-
   const [planResolving, setPlanResolving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -191,21 +177,6 @@ export function CreateContractForm({
   const [evidenceUploadError, setEvidenceUploadError] = useState<string | null>(null);
   const [usageError, setUsageError] = useState<string | undefined>();
   const [stratumError, setStratumError] = useState<string | undefined>();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-
-  // Escape, trampa de foco, foco inicial y retorno al disparador. Es
-  // PRERREQUISITO del velo, no un extra: el velo dejó de ser un `<button>`
-  // etiquetado, así que Escape y el botón «Cerrar» de la cabecera son el único
-  // affordance de cierre para teclado y AT (contrato del velo §2).
-  //
-  // Escape replica el botón de la cabecera, que está `disabled` mientras
-  // `saving`: no se descarta un alta en vuelo, igual que el velo inerte.
-  usePortalSideDrawerA11y(!isPage, dialogRef, () => {
-    if (saving) {
-      return;
-    }
-    onClose();
-  });
 
   const segment = customerSegment;
   const segmentLabel = SEGMENT_OPTIONS.find((o) => o.value === segment)?.label ?? '';
@@ -445,7 +416,7 @@ export function CreateContractForm({
       <SearchablePicker
         label={
           <>
-            Plan <span className="text-red-500">*</span>
+            Plan <span className="text-error-700 dark:text-error-400">*</span>
           </>
         }
         resource={{ singular: 'plan', plural: 'planes' }}
@@ -460,26 +431,27 @@ export function CreateContractForm({
       />
       {planResolving && (
         <div role="status" aria-label="Cargando detalle del plan" className="mt-1.5">
-          <PortalSkeletonBlock className="h-4 w-48 rounded" />
+          <SkeletonBlock className="h-4 w-48 rounded" />
         </div>
       )}
       {form.selectedPlan && !planResolving && (
-        <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-1.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {form.selectedPlan.technology} · ↓{form.selectedPlan.downloadSpeedMbps} Mbps · ↑
           {form.selectedPlan.uploadSpeedMbps} Mbps
         </p>
       )}
       {!segment && (
         <div className="mt-2" data-testid="contract-segment-required">
-          <PortalAlert variant="warning" title={SEGMENT_REQUIRED_MESSAGE} />
+          <Alert variant="warning">
+            <AlertTitle>{SEGMENT_REQUIRED_MESSAGE}</AlertTitle>
+          </Alert>
         </div>
       )}
       {segment && form.selectedPlan && !planResolving && (
         <div className="mt-2" data-testid="contract-plan-price">
           {priceState.status === 'error' ? (
-            <PortalAlert
+            <Alert
               variant="error"
-              title={priceState.message ?? 'No fue posible cargar la tarifa del plan'}
               action={
                 <Button
                   type="button"
@@ -489,19 +461,22 @@ export function CreateContractForm({
                   Reintentar
                 </Button>
               }
-            />
+            >
+              <AlertTitle>
+                {priceState.message ?? 'No fue posible cargar la tarifa del plan'}
+              </AlertTitle>
+            </Alert>
           ) : priceState.status === 'ready' && monthlyPrice == null ? (
-            <PortalAlert
-              variant="warning"
-              title={`Este plan no tiene una tarifa vigente para el segmento ${segmentLabel}. Elige otro plan.`}
-            />
+            <Alert variant="warning">
+              <AlertTitle>{`Este plan no tiene una tarifa vigente para el segmento ${segmentLabel}. Elige otro plan.`}</AlertTitle>
+            </Alert>
           ) : monthlyPrice != null ? (
-            <p className="text-sm font-medium tabular-nums text-gray-900 dark:text-white">
+            <p className="text-sm font-medium tabular-nums text-iwana-primary dark:text-white/90">
               {`Tarifa mensual (${segmentLabel}): ${formatBillingMoney(monthlyPrice)}`}
             </p>
           ) : (
             <div role="status" aria-label="Cargando la tarifa del plan">
-              <PortalSkeletonBlock className="h-4 w-48 rounded" />
+              <SkeletonBlock className="h-4 w-48 rounded" />
             </div>
           )}
         </div>
@@ -511,90 +486,58 @@ export function CreateContractForm({
 
   const identInner = (
     <div className="grid gap-4 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <label htmlFor={`${fieldId}-alias`} className={labelCls}>
-          Alias del servicio
-        </label>
-        <input
-          id={`${fieldId}-alias`}
-          type="text"
-          value={form.alias}
-          onChange={set('alias')}
-          placeholder="Ej: Hogar Cra 10 · se autogenera si se deja en blanco"
-          className={inputCls}
-          maxLength={120}
-        />
-      </div>
+      <Input
+        id={`${fieldId}-alias`}
+        label="Alias del servicio"
+        containerClassName="sm:col-span-2"
+        value={form.alias}
+        onChange={set('alias')}
+        placeholder="Ej: Hogar Cra 10 · se autogenera si se deja en blanco"
+        maxLength={120}
+      />
     </div>
   );
 
   const addressInner = (
     <div className="grid gap-4 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <label htmlFor={`${fieldId}-installationAddress`} className={labelCls}>
-          Dirección
-        </label>
-        <input
-          id={`${fieldId}-installationAddress`}
-          type="text"
-          value={form.installationAddress}
-          onChange={set('installationAddress')}
-          placeholder="Cra 10 #23-45"
-          className={inputCls}
-        />
-      </div>
-      <div>
-        <label htmlFor={`${fieldId}-installationCity`} className={labelCls}>
-          Ciudad
-        </label>
-        <input
-          id={`${fieldId}-installationCity`}
-          type="text"
-          value={form.installationCity}
-          onChange={set('installationCity')}
-          placeholder="Bogotá"
-          className={inputCls}
-        />
-      </div>
-      <div>
-        <label htmlFor={`${fieldId}-installationDepartment`} className={labelCls}>
-          Departamento
-        </label>
-        <input
-          id={`${fieldId}-installationDepartment`}
-          type="text"
-          value={form.installationDepartment}
-          onChange={set('installationDepartment')}
-          placeholder="Cundinamarca"
-          className={inputCls}
-        />
-      </div>
-      <div>
-        <label htmlFor={`${fieldId}-installationPostalCode`} className={labelCls}>
-          Código postal
-        </label>
-        <input
-          id={`${fieldId}-installationPostalCode`}
-          type="text"
-          value={form.installationPostalCode}
-          onChange={set('installationPostalCode')}
-          placeholder="110111"
-          className={inputCls}
-        />
-      </div>
-      <div className="sm:col-span-2">
-        <label htmlFor={`${fieldId}-installationNotes`} className={labelCls}>
-          Notas de instalación
-        </label>
-        <textarea
-          id={`${fieldId}-installationNotes`}
-          value={form.installationNotes}
-          onChange={set('installationNotes')}
-          rows={2}
-          placeholder="Instrucciones de acceso, referencias, etc."
-          className={[inputCls, 'resize-none'].join(' ')}
-        />
-      </div>
+      <Input
+        id={`${fieldId}-installationAddress`}
+        label="Dirección"
+        containerClassName="sm:col-span-2"
+        value={form.installationAddress}
+        onChange={set('installationAddress')}
+        placeholder="Cra 10 #23-45"
+      />
+      <Input
+        id={`${fieldId}-installationCity`}
+        label="Ciudad"
+        value={form.installationCity}
+        onChange={set('installationCity')}
+        placeholder="Bogotá"
+      />
+      <Input
+        id={`${fieldId}-installationDepartment`}
+        label="Departamento"
+        value={form.installationDepartment}
+        onChange={set('installationDepartment')}
+        placeholder="Cundinamarca"
+      />
+      <Input
+        id={`${fieldId}-installationPostalCode`}
+        label="Código postal"
+        value={form.installationPostalCode}
+        onChange={set('installationPostalCode')}
+        placeholder="110111"
+      />
+      <Textarea
+        id={`${fieldId}-installationNotes`}
+        label="Notas de instalación"
+        containerClassName="sm:col-span-2"
+        value={form.installationNotes}
+        onChange={set('installationNotes')}
+        rows={2}
+        placeholder="Instrucciones de acceso, referencias, etc."
+      />
     </div>
   );
 
@@ -672,24 +615,19 @@ export function CreateContractForm({
 
   const billingInner = (
     <div className="grid gap-4 sm:grid-cols-2">
-      <div>
-        <label htmlFor={`${fieldId}-paymentMethod`} className={labelCls}>
-          Método de pago
-        </label>
-        <select
-          id={`${fieldId}-paymentMethod`}
-          value={form.paymentMethod}
-          onChange={set('paymentMethod')}
-          className={selectCls}
-        >
-          <option value="">— Sin especificar —</option>
-          {PAYMENT_METHOD_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Select
+        id={`${fieldId}-paymentMethod`}
+        label="Método de pago"
+        value={form.paymentMethod}
+        onChange={set('paymentMethod')}
+      >
+        <option value="">— Sin especificar —</option>
+        {PAYMENT_METHOD_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
       <BillingCycleField
         cycles={billingCycles.cycles}
         value={form.billingCycleDay}
@@ -706,55 +644,30 @@ export function CreateContractForm({
 
   const fiscalInner = (
     <div className="grid gap-4 sm:grid-cols-2">
-      <div>
-        <label htmlFor={`${fieldId}-fiscalName`} className={labelCls}>
-          Nombre fiscal
-        </label>
-        <input
-          id={`${fieldId}-fiscalName`}
-          type="text"
-          value={form.fiscalName}
-          onChange={set('fiscalName')}
-          placeholder="Razón social o nombre"
-          className={inputCls}
-        />
-      </div>
-      <div>
-        <label htmlFor={`${fieldId}-fiscalDocument`} className={labelCls}>
-          Documento / NIT
-        </label>
-        <input
-          id={`${fieldId}-fiscalDocument`}
-          type="text"
-          value={form.fiscalDocument}
-          onChange={set('fiscalDocument')}
-          placeholder="900.123.456-7"
-          readOnly={fiscalDocumentRestricted}
-          aria-describedby={fiscalDocumentRestricted ? `${fieldId}-fiscalDocument-help` : undefined}
-          className={inputCls}
-        />
-        {fiscalDocumentRestricted ? (
-          <p
-            id={`${fieldId}-fiscalDocument-help`}
-            className="mt-1.5 text-xs text-gray-500 dark:text-gray-400"
-          >
-            {DOCUMENT_RESTRICTED_CREATE_HELP}
-          </p>
-        ) : null}
-      </div>
-      <div className="sm:col-span-2">
-        <label htmlFor={`${fieldId}-fiscalAddress`} className={labelCls}>
-          Dirección fiscal
-        </label>
-        <input
-          id={`${fieldId}-fiscalAddress`}
-          type="text"
-          value={form.fiscalAddress}
-          onChange={set('fiscalAddress')}
-          placeholder="Dirección de facturación"
-          className={inputCls}
-        />
-      </div>
+      <Input
+        id={`${fieldId}-fiscalName`}
+        label="Nombre fiscal"
+        value={form.fiscalName}
+        onChange={set('fiscalName')}
+        placeholder="Razón social o nombre"
+      />
+      <Input
+        id={`${fieldId}-fiscalDocument`}
+        label="Documento / NIT"
+        value={form.fiscalDocument}
+        onChange={set('fiscalDocument')}
+        placeholder="900.123.456-7"
+        readOnly={fiscalDocumentRestricted}
+        {...(fiscalDocumentRestricted ? { helperText: DOCUMENT_RESTRICTED_CREATE_HELP } : {})}
+      />
+      <Input
+        id={`${fieldId}-fiscalAddress`}
+        label="Dirección fiscal"
+        containerClassName="sm:col-span-2"
+        value={form.fiscalAddress}
+        onChange={set('fiscalAddress')}
+        placeholder="Dirección de facturación"
+      />
     </div>
   );
 
@@ -787,23 +700,14 @@ export function CreateContractForm({
   if (isPage) {
     const pageActions = (
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={saving}
-          className={cn(
-            'min-h-11 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-40 dark:border-dark-border dark:bg-dark-surface dark:text-gray-300',
-            interactiveFocusClassName,
-          )}
-        >
+        <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
           Cancelar
-        </button>
+        </Button>
         <Button
           loading={saving}
           type="submit"
           form="create-contract-form"
           disabled={submitDisabled}
-          className="min-h-11"
         >
           {!saving && <Plus className="h-4 w-4" aria-hidden />}
           Crear servicio en borrador
@@ -843,28 +747,15 @@ export function CreateContractForm({
           {formStatus}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
             <div className="flex min-w-0 flex-col gap-4">
-              <PortalPanel as="section" labelled density="dense" title="Plan de conectividad">
-                {planInner}
-              </PortalPanel>
-              <PortalPanel
-                as="section"
-                labelled
-                density="dense"
-                title="Identificación del servicio"
-              >
-                {identInner}
-              </PortalPanel>
-              <PortalPanel as="section" labelled density="dense" title="Dirección de instalación">
-                {addressInner}
-              </PortalPanel>
+              <Panel title="Plan de conectividad">{planInner}</Panel>
+              <Panel title="Identificación del servicio">{identInner}</Panel>
+              <Panel title="Dirección de instalación">{addressInner}</Panel>
             </div>
             <div className="flex min-w-0 flex-col gap-4">
-              <div className={cn(portalPanelDenseClassName, portalPanelDenseBodyClassName)}>
-                {servicePoint}
-              </div>
-              <PortalPanel as="section" labelled density="dense" title="Facturación">
-                {billingInner}
-              </PortalPanel>
+              <Card density="compact">
+                <CardContent>{servicePoint}</CardContent>
+              </Card>
+              <Panel title="Facturación">{billingInner}</Panel>
               {firstChargePreview}
             </div>
           </div>
@@ -877,123 +768,73 @@ export function CreateContractForm({
 
   // ── Render en panel ───────────────────────────────────────────────────────
 
-  // Capa única ADR-075 **portalada a `document.body`** (enmienda C-DS-04 §2bis):
-  // velo y diálogo comparten UNA capa `--z-modal`, por encima del chrome. El
-  // velo vive dentro de la capa y el panel es hermano posterior posicionado:
-  // pinta sobre el velo por orden de documento.
-  //
-  // El velo queda INERTE mientras `saving`: no se descarta un alta en vuelo con
-  // un clic fuera. Sin handler no hay elemento accionable que anunciar.
-  //
-  // Velo /40 → /45 (token `--color-veil`): el /40 fallaba WCAG 1.4.11 con
-  // 2,85:1 entre el borde del panel blanco y el fondo velado.
   return (
-    <ModalLayer
-      align="center"
-      className="px-4 sm:px-0"
-      {...(saving ? {} : { onVeilClick: onClose })}
-    >
-      {/* Dialog */}
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-contract-title"
-        className={cn(
-          overlayEdgeClassName,
-          'border relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl outline-none dark:bg-dark-surface-2',
-        )}
-      >
-        {/* Cabecera */}
-        <div className="flex items-center gap-3 border-b border-gray-100 px-6 py-5 dark:border-dark-border">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-iwana-secondary/15 text-iwana-secondary-700">
-            <Plus className="h-4 w-4" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 id="create-contract-title" className="font-bold text-gray-900 dark:text-white">
-              Nuevo servicio contratado
-            </h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Se creará un contrato en estado <strong>Borrador</strong>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 disabled:opacity-40 dark:hover:bg-dark-border"
-            aria-label="Cerrar"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => (!open && !saving ? onClose() : undefined)}>
+      <DialogContent size="lg" busy={saving}>
+        <DialogHeader>
+          <DialogTitle>Nuevo servicio contratado</DialogTitle>
+          <DialogDescription>
+            Se creará un contrato en estado <strong>Borrador</strong>
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* Formulario */}
-        <form onSubmit={handleSubmit} id="create-contract-form" className="flex-1 overflow-y-auto">
-          <div className="space-y-6 p-6">
+        <DialogBody>
+          <form onSubmit={handleSubmit} id="create-contract-form" className="space-y-6">
             {formStatus}
 
             <div>
-              <p className={sectionTitleCls}>Plan de conectividad</p>
+              <FormSectionTitle className="mb-3">Plan de conectividad</FormSectionTitle>
               {planInner}
             </div>
 
             <div>
-              <p className={sectionTitleCls}>Identificación del servicio</p>
+              <FormSectionTitle className="mb-3">Identificación del servicio</FormSectionTitle>
               {identInner}
             </div>
 
             <div>
-              <p className={sectionTitleCls}>Dirección de instalación</p>
+              <FormSectionTitle className="mb-3">Dirección de instalación</FormSectionTitle>
               {addressInner}
             </div>
 
             {servicePoint}
 
             <div>
-              <p className={sectionTitleCls}>Complementos del plan</p>
+              <FormSectionTitle className="mb-3">Complementos del plan</FormSectionTitle>
               {addonsInner}
             </div>
 
             <div>
-              <p className={sectionTitleCls}>Facturación</p>
+              <FormSectionTitle className="mb-3">Facturación</FormSectionTitle>
               {billingInner}
             </div>
 
             {/* Persona natural: el nombre y el documento ya son los del suscriptor. */}
             {personType !== PersonType.NATURAL && (
               <div>
-                <p className={sectionTitleCls}>Datos fiscales (opcional)</p>
+                <FormSectionTitle className="mb-3">Datos fiscales (opcional)</FormSectionTitle>
                 {fiscalInner}
               </div>
             )}
-          </div>
-        </form>
+          </form>
+        </DialogBody>
 
-        {/* Footer */}
-        <div className="flex items-center gap-3 border-t border-gray-100 px-6 py-4 dark:border-dark-border">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="flex-1 rounded-xl border border-gray-200 bg-white py-2.5 text-sm font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-40 dark:border-dark-border dark:bg-dark-surface dark:text-gray-300"
-          >
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancelar
-          </button>
+          </Button>
           <Button
             loading={saving}
             type="submit"
             form="create-contract-form"
             disabled={submitDisabled}
-            className="min-h-11 flex-1"
           >
             {!saving && <Plus className="h-4 w-4" aria-hidden />}
             Crear servicio en borrador
           </Button>
-        </div>
-      </div>
-    </ModalLayer>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1062,10 +903,10 @@ export function ServicePointFields({
   return (
     <section className="space-y-4" aria-labelledby="service-point-title">
       <div>
-        <p id="service-point-title" className={sectionTitleCls}>
+        <FormSectionTitle id="service-point-title" className="mb-3">
           Punto de servicio
-        </p>
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        </FormSectionTitle>
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           El uso del predio determina el tratamiento de IVA de este contrato. Si allí también
           funciona un negocio, selecciona No residencial mientras el contador no indique otra
           clasificación.
@@ -1082,7 +923,6 @@ export function ServicePointFields({
             onChange={(event) => onServiceUsageChange(event.target.value as ServiceUsage | '')}
             disabled={disabled}
             {...(usageError ? { error: usageError } : {})}
-            className="h-11"
             placeholder="Selecciona el uso"
           >
             <option value={ServiceUsage.RESIDENTIAL} disabled={personType === PersonType.JURIDICA}>
@@ -1091,11 +931,12 @@ export function ServicePointFields({
             <option value={ServiceUsage.NON_RESIDENTIAL}>No residencial</option>
           </Select>
           {personType === PersonType.JURIDICA ? (
-            <PortalAlert
-              variant="info"
-              title="Las personas jurídicas no pueden registrar un servicio como residencial. Selecciona No residencial."
-              live="off"
-            />
+            <Alert variant="neutral" live="off">
+              <AlertTitle>
+                Las personas jurídicas no pueden registrar un servicio como residencial. Selecciona
+                No residencial.
+              </AlertTitle>
+            </Alert>
           ) : null}
         </div>
 
@@ -1107,7 +948,6 @@ export function ServicePointFields({
             onChange={(event) => onInstallationStratumChange(event.target.value)}
             disabled={disabled}
             {...(stratumError ? { error: stratumError } : {})}
-            className="h-11"
             placeholder="Selecciona el estrato"
             options={[1, 2, 3, 4, 5, 6].map((stratum) => ({
               value: String(stratum),
@@ -1128,45 +968,41 @@ export function ServicePointFields({
               accept={STRATUM_EVIDENCE_ACCEPT}
               disabled={disabled}
               onChange={(event) => void handleFileChange(event)}
-              className={cn(
-                'min-h-11 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 dark:border-dark-border dark:bg-dark-surface dark:text-gray-200',
-                interactiveFocusClassName,
-              )}
+              className="w-full rounded-xl border border-line-control bg-white px-3 py-2 text-sm text-iwana-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:bg-dark-surface dark:text-iwana-neutral-300"
             />
           </FormField>
           {hasStratumEvidence || pendingEvidenceFile ? (
             <div className="flex flex-wrap items-center gap-3">
               {hasStratumEvidence ? (
-                <p role="status" className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                <p
+                  role="status"
+                  className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                >
                   Soporte cargado
                 </p>
               ) : null}
-              <button
+              <Button
                 type="button"
+                variant="link"
+                size="sm"
                 disabled={disabled}
                 onClick={() => void handleRemoveEvidence()}
-                className={cn(
-                  'min-h-11 rounded-lg px-3 text-sm font-medium text-iwana-secondary-700 underline underline-offset-2 dark:text-iwana-secondary-300',
-                  interactiveFocusClassName,
-                )}
               >
                 Quitar soporte
-              </button>
+              </Button>
             </div>
           ) : pendingEvidenceFile ? null : (
-            <PortalAlert
-              variant="warning"
-              title="Sin soporte del estrato, a este servicio se le aplicará IVA del 19 %."
-              live="off"
-            />
+            <Alert variant="warning" live="off">
+              <AlertTitle>
+                Sin soporte del estrato, a este servicio se le aplicará IVA del 19 %.
+              </AlertTitle>
+            </Alert>
           )}
           {uploadError || uploadErrorMessage ? (
-            <PortalAlert
-              variant="error"
-              title="No se guardó el soporte"
-              description={uploadError ?? uploadErrorMessage ?? undefined}
-              live="assertive"
-            />
+            <Alert variant="error" live="assertive">
+              <AlertTitle>No se guardó el soporte</AlertTitle>
+              <AlertDescription>{uploadError ?? uploadErrorMessage ?? undefined}</AlertDescription>
+            </Alert>
           ) : null}
         </div>
       ) : null}

@@ -1,26 +1,31 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { CalendarClock, ClipboardList, Paperclip } from 'lucide-react';
-import { Badge, Button, Select, cn, interactiveFocusClassName } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ListToolbar,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableResultsStrip,
+  TableRow,
+  TableSkeletonRows,
+  cn,
+  type TableActiveFilter,
+} from '@iwana/ui';
 import { SlaBreachStatus, TicketType } from '@iwana/shared';
 import type { AssuranceTicket, ListAssuranceTicketsParams } from '@/lib/api-client';
 import { formatDueRelative } from '@/lib/format-relative-time';
-import {
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalPageSizeSelect,
-  PortalSearchField,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalDataBusyRegionClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import {
   ASSURANCE_QUEUE_OPTIONS,
   ASSURANCE_SLA_STATUS_OPTIONS,
@@ -51,6 +56,7 @@ import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 
 const TICKETS_RESOURCE = { singular: 'ticket', plural: 'tickets' } as const;
 const TABLE_COLUMNS = ['Ticket', 'Estado', 'Responsable y área', 'Vence', 'Actualizado'] as const;
+const MUTED_TEXT = 'text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400';
 const BREACHED_STATUSES = new Set<string>([
   SlaBreachStatus.FIRST_RESPONSE_BREACHED,
   SlaBreachStatus.RESOLUTION_BREACHED,
@@ -145,6 +151,8 @@ interface AssuranceTicketsTableProps {
    */
   assigneeOptions?: ReadonlyArray<{ value: string; label: string }> | undefined;
   onReassign?: ((ticket: AssuranceTicket, payload: ReassignPayload) => void) | undefined;
+  /** Enlace «Ver tablero»; solo con permiso del resumen (contrato §3.36). */
+  dashboardHref?: string | undefined;
   /** Reloj inyectable para pruebas. */
   now?: number | undefined;
 }
@@ -180,6 +188,7 @@ export function AssuranceTicketsTable({
   assigningTicketId = null,
   assigneeOptions = [],
   onReassign,
+  dashboardHref,
   now = Date.now(),
 }: AssuranceTicketsTableProps) {
   const hasActiveFilters = Boolean(
@@ -214,34 +223,94 @@ export function AssuranceTicketsTable({
     />
   );
 
+  // Franja de filtros activos (§3.15): cada chip quita solo su filtro.
+  const activeFilters: TableActiveFilter[] = [];
+  const addFilter = (
+    key: 'priority' | 'type' | 'queueName' | 'status' | 'slaBreachStatus',
+    label: string,
+    options: ReadonlyArray<{ value: string; label: string }>,
+  ) => {
+    const value = filters[key];
+    if (!value) return;
+    const optionLabel = options.find((option) => option.value === value)?.label ?? value;
+    activeFilters.push({
+      key,
+      label: `${label}: ${optionLabel}`,
+      onRemove: () => onFiltersChange({ ...filters, [key]: undefined }),
+    });
+  };
+  addFilter('priority', 'Prioridad', ASSURANCE_TICKET_PRIORITY_OPTIONS);
+  addFilter('type', 'Tipo', ASSURANCE_TICKET_TYPE_OPTIONS);
+  addFilter('queueName', 'Área', ASSURANCE_QUEUE_OPTIONS);
+  addFilter('status', 'Estado', ASSURANCE_TICKET_STATUS_OPTIONS);
+  addFilter('slaBreachStatus', 'Plazo', ASSURANCE_SLA_STATUS_OPTIONS);
+  if (searchValue.trim()) {
+    activeFilters.push({
+      key: 'search',
+      label: `Búsqueda: ${searchValue.trim()}`,
+      onRemove: () => onSearchChange(''),
+    });
+  }
+
+  const emptyState = (() => {
+    if (hasActiveFilters) {
+      return (
+        <EmptyState
+          variant="embedded"
+          title="Sin resultados"
+          message={
+            searchValue.trim()
+              ? 'Ningún ticket coincide con la búsqueda.'
+              : 'Ningún ticket coincide con los filtros actuales.'
+          }
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={onClearFilters}>
+              Limpiar filtros
+            </Button>
+          }
+        />
+      );
+    }
+    if (queueEmptyState) return queueEmptyState;
+    if (isScopedToAssignee) {
+      return (
+        <EmptyState
+          variant="embedded"
+          title="Sin tickets en esta cola"
+          message="Ningún ticket de esta cola está asignado a ti."
+        />
+      );
+    }
+    return (
+      <EmptyState
+        variant="embedded"
+        title="Aún no hay tickets"
+        message="Crea el primer ticket para operar la mesa de ayuda de tu empresa."
+      />
+    );
+  })();
+
   return (
-    <PortalPanel className="overflow-hidden p-0" contentClassName="p-0">
-      <div className="space-y-4 border-b border-gray-100/80 px-5 py-4 dark:border-dark-border">
-        {/* A · Cabecera en una línea: título, conteo, búsqueda y «Nuevo ticket». */}
+    <Card padding="none" busy={refreshing} className="overflow-hidden">
+      <div className="space-y-4 px-4 pt-4 md:px-5">
+        {/* A · Cabecera en una línea: título, conteo y acciones. */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex min-w-0 items-baseline gap-3">
-            <h1 className="text-xl font-semibold text-iwana-primary dark:text-white">
+            <h1 className="text-xl font-semibold text-iwana-primary dark:text-white/90">
               Mesa de ayuda
             </h1>
             {showPager ? (
-              <span className="text-sm tabular-nums text-gray-600 dark:text-gray-300">
+              <span className="text-sm tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {total} {total === 1 ? TICKETS_RESOURCE.singular : TICKETS_RESOURCE.plural}
               </span>
             ) : null}
           </div>
-          <div className="ml-auto flex w-full flex-wrap items-center gap-3 sm:w-auto">
-            <PortalSearchField
-              id="assurance-search"
-              label="Buscar tickets"
-              value={searchValue}
-              placeholder={
-                searchByClient
-                  ? 'Buscar por número, asunto o cliente…'
-                  : 'Buscar por número o asunto…'
-              }
-              onChange={onSearchChange}
-              className="w-full sm:w-72"
-            />
+          <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {dashboardHref ? (
+              <Button asChild variant="secondary">
+                <Link href={dashboardHref}>Ver tablero</Link>
+              </Button>
+            ) : null}
             {canManage ? (
               <Button type="button" variant="primary" onClick={onOpenCreate}>
                 Nuevo ticket
@@ -249,357 +318,278 @@ export function AssuranceTicketsTable({
             ) : null}
           </div>
         </div>
-
         {queues}
-
-        {/* C · Filtros bajo las colas; el de plazo gana control visible. */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end">
-          {filterSelect(
-            'assurance-filter-priority',
-            'Prioridad',
-            'priority',
-            'Todas',
-            ASSURANCE_TICKET_PRIORITY_OPTIONS,
-          )}
-          {filterSelect(
-            'assurance-filter-type',
-            'Tipo',
-            'type',
-            'Todos',
-            ASSURANCE_TICKET_TYPE_OPTIONS,
-          )}
-          {filterSelect(
-            'assurance-filter-queue',
-            'Área',
-            'queueName',
-            'Todas',
-            ASSURANCE_QUEUE_OPTIONS,
-          )}
-          {filterSelect(
-            'assurance-filter-status',
-            'Estado',
-            'status',
-            'Todos',
-            ASSURANCE_TICKET_STATUS_OPTIONS,
-          )}
-          {filterSelect(
-            'assurance-filter-sla',
-            'Plazo',
-            'slaBreachStatus',
-            'Todos',
-            ASSURANCE_SLA_STATUS_OPTIONS,
-          )}
-          {hasActiveFilters ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={onClearFilters}
-              className="h-12 px-4"
-            >
-              Limpiar filtros
-            </Button>
-          ) : null}
-        </div>
       </div>
 
-      <div className="px-5 pb-5">
-        <div className={portalDataTableShellClassName}>
-          <div
-            className={
-              refreshing ? `overflow-x-auto ${portalDataBusyRegionClassName}` : 'overflow-x-auto'
-            }
-            aria-busy={refreshing || undefined}
-          >
-            {/* CA-8: bajo `md` la tabla se lee como lista (filas en bloque, sin cabecera). */}
-            <table className="w-full text-sm max-md:block" aria-label="Bandeja">
-              <thead className={cn(portalDataTableHeadRowClassName, 'max-md:sr-only')}>
-                <tr>
-                  {TABLE_COLUMNS.map((label) => (
-                    <PortalDataTableHead key={label}>{label}</PortalDataTableHead>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className={cn(portalDataTableBodyClassName, 'max-md:block')}>
-                {isLoading && tickets.length === 0 ? (
-                  <tr className="max-md:block">
-                    <td
-                      colSpan={TABLE_COLUMNS.length}
-                      className={`${portalDataTableCellClassName} py-12 text-center text-gray-500 dark:text-gray-400 max-md:block`}
-                    >
-                      Cargando tickets de la mesa de ayuda...
-                    </td>
-                  </tr>
-                ) : null}
+      <ListToolbar
+        search={{
+          value: searchValue,
+          onSearchChange,
+          label: 'Buscar tickets',
+          placeholder: searchByClient
+            ? 'Buscar por número, asunto o cliente…'
+            : 'Buscar por número o asunto…',
+        }}
+      />
 
-                {!isLoading && tickets.length === 0 ? (
-                  <tr className="max-md:block">
-                    <td
-                      colSpan={TABLE_COLUMNS.length}
-                      className={`${portalDataTableCellClassName} py-12 text-center max-md:block`}
-                    >
-                      {hasActiveFilters ? (
-                        <PortalEmptyState
-                          title="Sin resultados"
-                          description={
-                            searchValue.trim()
-                              ? 'Ningún ticket coincide con la búsqueda.'
-                              : 'Ningún ticket coincide con los filtros actuales.'
-                          }
-                          className="mx-auto max-w-xl text-left"
-                          action={
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={onClearFilters}
-                            >
-                              Limpiar filtros
-                            </Button>
-                          }
-                        />
-                      ) : queueEmptyState ? (
-                        queueEmptyState
-                      ) : isScopedToAssignee ? (
-                        <PortalEmptyState
-                          title="Sin tickets en esta cola"
-                          description="Ningún ticket de esta cola está asignado a ti."
-                          className="mx-auto max-w-xl text-left"
-                        />
-                      ) : (
-                        <div className="relative w-full overflow-hidden px-6 py-2">
-                          <PortalEmptyState
-                            title="Aún no hay tickets"
-                            description="Crea el primer ticket para operar la mesa de ayuda de tu empresa."
-                            embedded
-                            className="relative w-full py-4 text-left"
-                          />
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ) : null}
+      {/* C · Filtros bajo la búsqueda; el de plazo gana control visible. */}
+      <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2 md:px-5 lg:grid-cols-5">
+        {filterSelect(
+          'assurance-filter-priority',
+          'Prioridad',
+          'priority',
+          'Todas',
+          ASSURANCE_TICKET_PRIORITY_OPTIONS,
+        )}
+        {filterSelect(
+          'assurance-filter-type',
+          'Tipo',
+          'type',
+          'Todos',
+          ASSURANCE_TICKET_TYPE_OPTIONS,
+        )}
+        {filterSelect(
+          'assurance-filter-queue',
+          'Área',
+          'queueName',
+          'Todas',
+          ASSURANCE_QUEUE_OPTIONS,
+        )}
+        {filterSelect(
+          'assurance-filter-status',
+          'Estado',
+          'status',
+          'Todos',
+          ASSURANCE_TICKET_STATUS_OPTIONS,
+        )}
+        {filterSelect(
+          'assurance-filter-sla',
+          'Plazo',
+          'slaBreachStatus',
+          'Todos',
+          ASSURANCE_SLA_STATUS_OPTIONS,
+        )}
+      </div>
 
-                {tickets.map((ticket) => {
-                  const due = buildDueCell(ticket, now);
-                  const story = getTicketStory(ticket);
-                  const fieldWork = getTicketFieldWork(ticket);
-                  const FieldWorkIcon = fieldWork?.kind === 'order' ? ClipboardList : CalendarClock;
-                  const attachmentCount = ticket.attachmentCount ?? 0;
-                  const assigneeLabel = ticket.assignedUserId
-                    ? (assigneeLabelById.get(ticket.assignedUserId) ??
-                      getAssuranceAssigneeLabel(ticket.assignedUserId, null))
-                    : getAssuranceAssigneeLabel(null, null);
-                  // Cerrado o cancelado: el responsable queda como dato (spec ticket cerrado §2).
-                  const readOnlyAssignment = isTerminalTicket(ticket);
-                  const showAssignToMe =
-                    canAssignToMe && !ticket.assignedUserId && !readOnlyAssignment;
-                  const showReassign = canReassign && !readOnlyAssignment;
+      {activeFilters.length > 0 || (showPager && !randomAccess) ? (
+        <TableResultsStrip
+          activeFilters={activeFilters}
+          {...(activeFilters.length > 0 ? { onClearFilters } : {})}
+          {...(showPager && !randomAccess
+            ? { loadMoreCount: { shown: to, total, resource: TICKETS_RESOURCE } }
+            : {})}
+        />
+      ) : null}
 
-                  return (
-                    <tr
-                      key={ticket.id}
-                      // La fila entera abre el ticket con el ratón; el teclado usa el número.
-                      onClick={() => onOpenTicket(ticket)}
-                      className={cn(
-                        portalTableRowHoverClassName,
-                        'cursor-pointer max-md:block max-md:border-b max-md:border-gray-100 max-md:py-2 max-md:dark:border-dark-border',
-                      )}
-                    >
-                      <td
-                        className={cn(
-                          portalDataTableCellClassName,
-                          'py-2 max-md:block max-md:py-1',
-                        )}
-                      >
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onOpenTicket(ticket);
-                              }}
-                              className={cn(
-                                'w-fit rounded text-left font-mono font-semibold text-iwana-primary transition hover:text-iwana-primary-700 dark:text-iwana-primary-300',
-                                interactiveFocusClassName,
-                              )}
-                            >
-                              {ticket.ticketNumber}
-                            </button>
-                            <PortalInfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
-                              <div className="space-y-2">
-                                <p className="font-semibold">{ticket.subject}</p>
-                                {ticket.requesterDisplayName && (
-                                  <p>Cliente: {ticket.requesterDisplayName}</p>
-                                )}
-                                {story && <p className="whitespace-pre-wrap">{story}</p>}
-                                <p>Responsable: {assigneeLabel}</p>
-                                {fieldWork && <p>{fieldWork.label}</p>}
-                                {due?.exactDate && <p>Vence: {due.exactDate}</p>}
-                              </div>
-                            </PortalInfoHint>
-                            {ticket.pqrCun ? (
-                              <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
-                                {`CUN ${ticket.pqrCun}`}
-                              </span>
-                            ) : null}
-                            <TicketPriorityBadge priority={ticket.priority} />
-                            <span className="text-xs text-gray-600 dark:text-gray-300">
-                              {getAssuranceTicketTypeLabel(ticket.type)}
-                            </span>
-                            {attachmentCount > 0 ? (
-                              <span className="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
-                                <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                                {formatTicketAttachmentCount(attachmentCount)}
-                              </span>
-                            ) : null}
-                          </div>
-                          {/* L: el cliente va en la línea del asunto para no perder filas (CA-2). */}
-                          <div className="flex min-w-0 items-baseline gap-2">
-                            <span className="line-clamp-1 min-w-0 text-sm text-gray-900 dark:text-white">
-                              {ticket.subject}
-                            </span>
-                            {ticket.requesterDisplayName ? (
-                              <span className="max-w-[45%] shrink-0 truncate text-xs text-gray-600 dark:text-gray-300">
-                                <span className="sr-only">Cliente: </span>
-                                {ticket.requesterDisplayName}
-                              </span>
-                            ) : null}
-                          </div>
-                          {/* §3 G: una línea del relato bajo el asunto; texto, nunca HTML. */}
-                          {story ? (
-                            <span className="line-clamp-1 text-xs text-gray-600 dark:text-gray-300">
-                              {story}
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td
-                        className={cn(
-                          portalDataTableCellClassName,
-                          'py-2 max-md:inline-block max-md:py-1',
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <TicketStatusBadge status={ticket.status} />
-                          {fieldWork ? (
-                            <span className="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
-                              <FieldWorkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                              {fieldWork.label}
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td
-                        className={cn(
-                          portalDataTableCellClassName,
-                          'py-2 max-md:block max-md:py-1',
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                          <div className="flex min-w-0 items-center gap-2">
-                            {showReassign ? (
-                              <AssigneeReassignControl
-                                ticketNumber={ticket.ticketNumber}
-                                assigneeLabel={assigneeLabel}
-                                currentAssigneeId={ticket.assignedUserId ?? null}
-                                options={assigneeOptions}
-                                disabled={assigningTicketId === ticket.id}
-                                onReassign={(payload) => onReassign?.(ticket, payload)}
-                                showName
-                              />
-                            ) : (
-                              <AssigneeMark label={assigneeLabel} showName />
+      {!isLoading && tickets.length === 0 ? (
+        emptyState
+      ) : (
+        <Table
+          caption="Bandeja"
+          className="max-md:[&>table]:block"
+          busy={refreshing || isLoading}
+          busyLabel={isLoading ? 'Cargando tickets de la mesa de ayuda…' : 'Actualizando tickets…'}
+        >
+          {/* CA-8: bajo `md` la tabla se lee como lista (filas en bloque, sin cabecera). */}
+          <TableHeader className="max-md:sr-only">
+            <tr>
+              {TABLE_COLUMNS.map((label) => (
+                <TableHead key={label}>{label}</TableHead>
+              ))}
+            </tr>
+          </TableHeader>
+          <TableBody className="max-md:block">
+            {isLoading && tickets.length === 0 ? (
+              <TableSkeletonRows columns={TABLE_COLUMNS.length} />
+            ) : null}
+
+            {tickets.map((ticket) => {
+              const due = buildDueCell(ticket, now);
+              const story = getTicketStory(ticket);
+              const fieldWork = getTicketFieldWork(ticket);
+              const FieldWorkIcon = fieldWork?.kind === 'order' ? ClipboardList : CalendarClock;
+              const attachmentCount = ticket.attachmentCount ?? 0;
+              const assigneeLabel = ticket.assignedUserId
+                ? (assigneeLabelById.get(ticket.assignedUserId) ??
+                  getAssuranceAssigneeLabel(ticket.assignedUserId, null))
+                : getAssuranceAssigneeLabel(null, null);
+              // Cerrado o cancelado: el responsable queda como dato (spec ticket cerrado §2).
+              const readOnlyAssignment = isTerminalTicket(ticket);
+              const showAssignToMe = canAssignToMe && !ticket.assignedUserId && !readOnlyAssignment;
+              const showReassign = canReassign && !readOnlyAssignment;
+
+              return (
+                <TableRow
+                  key={ticket.id}
+                  // La fila entera abre el ticket con el ratón; el teclado usa el número.
+                  onActivate={() => onOpenTicket(ticket)}
+                  className="max-md:block max-md:h-auto max-md:border-b max-md:border-line-subtle max-md:py-2"
+                >
+                  <TableCell className="max-md:block max-md:border-b-0 max-md:py-1">
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <Button
+                          type="button"
+                          variant="link"
+                          inline
+                          onClick={() => onOpenTicket(ticket)}
+                        >
+                          {ticket.ticketNumber}
+                        </Button>
+                        <PortalInfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
+                          <div className="space-y-2">
+                            <p className="font-semibold">{ticket.subject}</p>
+                            {ticket.requesterDisplayName && (
+                              <p>Cliente: {ticket.requesterDisplayName}</p>
                             )}
-                            <span className="shrink-0 text-xs text-gray-600 dark:text-gray-300">
-                              {getAssuranceQueueLabel(ticket.queueName)}
-                            </span>
+                            {story && <p className="whitespace-pre-wrap">{story}</p>}
+                            <p>Responsable: {assigneeLabel}</p>
+                            {fieldWork && <p>{fieldWork.label}</p>}
+                            {due?.exactDate && <p>Vence: {due.exactDate}</p>}
                           </div>
-                          {showAssignToMe ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              aria-label={`Asignarme ${ticket.ticketNumber}`}
-                              disabled={assigningTicketId === ticket.id}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onAssignToMe?.(ticket);
-                              }}
-                              className="relative min-h-11 md:min-h-8"
-                            >
-                              Asignarme
-                            </Button>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td
-                        className={cn(
-                          portalDataTableCellClassName,
-                          'py-2 max-md:inline-block max-md:py-1',
-                        )}
-                      >
-                        {due ? (
-                          <Badge variant={due.variant}>
-                            {due.text}
-                            {due.stateLabel ? (
-                              <span className="sr-only">, {due.stateLabel}</span>
-                            ) : null}
-                          </Badge>
+                        </PortalInfoHint>
+                        {ticket.pqrCun ? (
+                          <span className="shrink-0 font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {`CUN ${ticket.pqrCun}`}
+                          </span>
+                        ) : null}
+                        <TicketPriorityBadge priority={ticket.priority} />
+                        <span className={MUTED_TEXT}>
+                          {getAssuranceTicketTypeLabel(ticket.type)}
+                        </span>
+                        {attachmentCount > 0 ? (
+                          <span className={cn('inline-flex items-center gap-1', MUTED_TEXT)}>
+                            <Paperclip className="size-3.5" aria-hidden="true" />
+                            {formatTicketAttachmentCount(attachmentCount)}
+                          </span>
+                        ) : null}
+                      </div>
+                      {/* L: el cliente va en la línea del asunto para no perder filas (CA-2). */}
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <span className="line-clamp-1 min-w-0 text-sm text-iwana-primary dark:text-white/90">
+                          {ticket.subject}
+                        </span>
+                        {ticket.requesterDisplayName ? (
+                          <span className={cn('max-w-[45%] shrink-0 truncate', MUTED_TEXT)}>
+                            <span className="sr-only">Cliente: </span>
+                            {ticket.requesterDisplayName}
+                          </span>
+                        ) : null}
+                      </div>
+                      {/* §3 G: una línea del relato bajo el asunto; texto, nunca HTML. */}
+                      {story ? (
+                        <span className={cn('line-clamp-1', MUTED_TEXT)}>{story}</span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="max-md:inline-block max-md:border-b-0 max-md:py-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <TicketStatusBadge status={ticket.status} />
+                      {fieldWork ? (
+                        <span className={cn('inline-flex items-center gap-1', MUTED_TEXT)}>
+                          <FieldWorkIcon className="size-3.5" aria-hidden="true" />
+                          {fieldWork.label}
+                        </span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="max-md:block max-md:border-b-0 max-md:py-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {showReassign ? (
+                          <AssigneeReassignControl
+                            ticketNumber={ticket.ticketNumber}
+                            assigneeLabel={assigneeLabel}
+                            currentAssigneeId={ticket.assignedUserId ?? null}
+                            options={assigneeOptions}
+                            disabled={assigningTicketId === ticket.id}
+                            onReassign={(payload) => onReassign?.(ticket, payload)}
+                            showName
+                          />
                         ) : (
-                          <span className="text-xs text-gray-600 dark:text-gray-300">—</span>
+                          <AssigneeMark label={assigneeLabel} showName />
                         )}
-                      </td>
-                      <td
-                        className={cn(
-                          portalDataTableCellClassName,
-                          'py-2 text-xs text-gray-600 dark:text-gray-300 max-md:block max-md:py-1',
-                        )}
-                      >
-                        <span className="md:sr-only">Actualizado </span>
-                        {formatAssuranceDateTime(ticket.updatedAt)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <span className={cn('shrink-0', MUTED_TEXT)}>
+                          {getAssuranceQueueLabel(ticket.queueName)}
+                        </span>
+                      </div>
+                      {showAssignToMe ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          aria-label={`Asignarme ${ticket.ticketNumber}`}
+                          disabled={assigningTicketId === ticket.id}
+                          onClick={() => onAssignToMe?.(ticket)}
+                        >
+                          Asignarme
+                        </Button>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="max-md:inline-block max-md:border-b-0 max-md:py-1">
+                    {due ? (
+                      <Badge variant={due.variant}>
+                        {due.text}
+                        {due.stateLabel ? (
+                          <span className="sr-only">, {due.stateLabel}</span>
+                        ) : null}
+                      </Badge>
+                    ) : (
+                      <span className={MUTED_TEXT}>—</span>
+                    )}
+                  </TableCell>
+                  <TableCell
+                    className={cn('max-md:block max-md:border-b-0 max-md:py-1', MUTED_TEXT)}
+                  >
+                    <span className="md:sr-only">Actualizado </span>
+                    {formatAssuranceDateTime(ticket.updatedAt)}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
 
-          {showPager && randomAccess ? (
-            <PortalTablePager
-              page={page}
-              pageCount={Math.max(1, pageCount)}
-              onPageChange={onPageChange}
-              from={from}
-              to={to}
-              total={total}
-              resource={TICKETS_RESOURCE}
-              loading={refreshing}
-              pageSizeControl={
-                showPageSize ? (
-                  <PortalPageSizeSelect
+      {showPager && randomAccess ? (
+        <TablePager
+          page={page}
+          pageCount={Math.max(1, pageCount)}
+          onPageChange={onPageChange}
+          from={from}
+          to={to}
+          total={total}
+          resource={TICKETS_RESOURCE}
+          loading={refreshing}
+          {...(showPageSize
+            ? {
+                pageSizeControl: (
+                  <TablePageSizeSelect
                     value={pageSize}
                     onChange={onPageSizeChange}
                     disabled={refreshing}
                   />
-                ) : undefined
+                ),
               }
-            />
-          ) : null}
+            : {})}
+        />
+      ) : null}
 
-          {showPager && !randomAccess ? (
-            <PortalTablePagination
-              hasMore={hasMore}
-              onLoadMore={onLoadMore}
-              loading={refreshing}
-              resourceLabel="tickets"
-              shown={to}
-              total={total}
-            />
-          ) : null}
+      {showPager && !randomAccess && hasMore ? (
+        <div className="flex items-center justify-center border-t border-line-subtle px-5 py-4">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onLoadMore}
+            disabled={refreshing}
+            loading={refreshing}
+          >
+            Cargar más
+          </Button>
         </div>
-      </div>
-    </PortalPanel>
+      ) : null}
+    </Card>
   );
 }

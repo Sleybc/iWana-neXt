@@ -1,10 +1,9 @@
 'use client';
 
-import { useId, useState } from 'react';
-import { Popover, PopoverContent, PopoverTrigger, cn, interactiveFocusClassName } from '@iwana/ui';
+import { useState } from 'react';
+import { Button, Popover, PopoverContent, PopoverTrigger, Textarea } from '@iwana/ui';
 import { AssigneeMark } from './AssigneeMark';
 import { ASSURANCE_UNASSIGNED_LABEL } from './assurance-labels';
-import { assuranceTextareaClassName } from './assurance-ui';
 
 /** Tope de la nota de asignación: el mismo que valida la API (`ASSIGNMENT_NOTE_MAX_LENGTH`). */
 export const ASSIGNMENT_NOTE_MAX_LENGTH = 2000;
@@ -52,7 +51,6 @@ export function AssigneeReassignControl({
 }: AssigneeReassignControlProps) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
-  const noteId = useId();
   const choices = options.filter((option) => option.value !== currentAssigneeId);
 
   return (
@@ -64,85 +62,72 @@ export function AssigneeReassignControl({
       }}
     >
       <PopoverTrigger asChild>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size={showName ? 'sm' : 'icon-sm'}
           aria-label={`Cambiar responsable de ${ticketNumber}: ${assigneeLabel}`}
           disabled={disabled}
           onClick={(event) => event.stopPropagation()}
-          className={cn(
-            'relative inline-flex min-h-11 min-w-11 items-center md:min-h-8 md:min-w-8',
-            showName ? 'min-w-0 max-w-full rounded-md px-1' : 'justify-center rounded-full',
-            'hover:bg-iwana-surface-soft disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-dark-surface-3',
-            interactiveFocusClassName,
-          )}
         >
           <AssigneeMark label={assigneeLabel} showName={showName} />
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
         aria-label={`Cambiar responsable de ${ticketNumber}`}
-        className="w-72 max-w-[calc(100vw-2rem)] space-y-2 p-3"
+        className="w-72 max-w-[calc(100vw-2rem)] space-y-2"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <label
-          htmlFor={noteId}
-          className="block text-xs font-medium text-gray-700 dark:text-gray-200"
-        >
-          Nota para el nuevo responsable (opcional)
-        </label>
-        <textarea
-          id={noteId}
+        <Textarea
+          label="Nota para el nuevo responsable (opcional)"
           rows={2}
           maxLength={ASSIGNMENT_NOTE_MAX_LENGTH}
           value={note}
           onChange={(event) => setNote(event.target.value)}
-          className={cn(assuranceTextareaClassName, 'min-h-14')}
         />
         <ul aria-label="Asignar a" className="max-h-64 space-y-0.5 overflow-y-auto">
           {currentAssigneeId ? (
             <li>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-label="Dejar sin asignar"
                 onClick={() => {
                   onReassign(withAssignmentNote({ assignedUserId: null }, note));
                   setOpen(false);
                   setNote('');
                 }}
-                className={cn(
-                  'flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-gray-900 hover:bg-iwana-surface-soft md:min-h-9 dark:text-white dark:hover:bg-dark-surface-3',
-                  interactiveFocusClassName,
-                )}
+                className="w-full justify-start"
               >
                 <AssigneeMark label={ASSURANCE_UNASSIGNED_LABEL} />
                 <span aria-hidden="true" className="min-w-0 truncate">
                   {ASSURANCE_UNASSIGNED_LABEL}
                 </span>
-              </button>
+              </Button>
             </li>
           ) : null}
           {choices.map((option) => (
             <li key={option.value}>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-label={`Asignar a ${option.label}`}
                 onClick={() => {
                   onReassign(withAssignmentNote({ assignedUserId: option.value }, note));
                   setOpen(false);
                   setNote('');
                 }}
-                className={cn(
-                  'flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-gray-900 hover:bg-iwana-surface-soft md:min-h-9 dark:text-white dark:hover:bg-dark-surface-3',
-                  interactiveFocusClassName,
-                )}
+                className="w-full justify-start"
               >
                 <AssigneeMark label={option.label} />
                 <span aria-hidden="true" className="min-w-0 truncate">
                   {option.label}
                 </span>
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

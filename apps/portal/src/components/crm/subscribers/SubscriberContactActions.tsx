@@ -44,14 +44,14 @@ export function SubscriberContactActions({
       {callPhone || whatsappPhone ? (
         <div className="flex flex-wrap gap-2">
           {callPhone ? (
-            <Button asChild variant="secondary" className="min-h-11">
+            <Button asChild variant="secondary">
               <a href={`tel:${callPhone}`} aria-label={`Llamar a ${name}`}>
                 Llamar
               </a>
             </Button>
           ) : null}
           {whatsappPhone ? (
-            <Button asChild variant="secondary" className="min-h-11">
+            <Button asChild variant="secondary">
               <a
                 href={`https://wa.me/${whatsappPhone.slice(1)}`}
                 target="_blank"
@@ -65,7 +65,7 @@ export function SubscriberContactActions({
         </div>
       ) : null}
       {showInvalidPhoneNotice ? (
-        <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+        <p role="status" className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Teléfono sin formato válido
         </p>
       ) : null}

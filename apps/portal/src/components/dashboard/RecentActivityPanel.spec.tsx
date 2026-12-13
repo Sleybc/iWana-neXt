@@ -45,7 +45,8 @@ describe('RecentActivityPanel', () => {
   it('expone el estado de carga con un rol ARIA válido', () => {
     render(<RecentActivityPanel status="loading" />);
 
-    expect(screen.getByRole('status', { name: 'Cargando historial' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando actividad reciente…');
+    expect(screen.getByRole('heading', { name: 'Actividad reciente' })).toBeInTheDocument();
   });
 
   it('traduce action y entityType a vocabulario amigable', () => {
@@ -93,7 +94,7 @@ describe('RecentActivityPanel', () => {
       <RecentActivityPanel entries={[]} status="error" error="Fallo de red" onRetry={onRetry} />,
     );
 
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('No pudimos cargar la actividad');
     await user.click(screen.getByRole('button', { name: /Reintentar/i }));
     expect(onRetry).toHaveBeenCalledTimes(1);
 
@@ -105,10 +106,10 @@ describe('RecentActivityPanel', () => {
 
   it('muestra actualización y el mensaje de error predeterminado sin callback', () => {
     const { rerender } = render(<RecentActivityPanel entries={[]} status="updating" />);
-    expect(screen.getByText('Actualizando')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Actualizando actividad reciente…');
 
     rerender(<RecentActivityPanel status="error" />);
-    expect(screen.getByText('No pudimos cargar el historial')).toBeInTheDocument();
+    expect(screen.getByText('No pudimos cargar la actividad')).toBeInTheDocument();
     expect(screen.getByText(/Reintenta en unos minutos/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reintentar/i })).not.toBeInTheDocument();
   });
@@ -134,9 +135,40 @@ describe('RecentActivityPanel', () => {
     expect(screen.getAllByText('Ana Operaciones')).toHaveLength(3);
 
     const times = screen.getAllByRole('time');
-    expect(times.length).toBeGreaterThanOrEqual(3);
-    expect(times[0]).toHaveClass('font-mono');
-    expect(times[0]).toHaveClass('tabular-nums');
+    expect(times).toHaveLength(4);
+    expect(times[1]).toHaveAttribute('datetime', expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+  });
+
+  it('muestra cuatro filas como máximo', () => {
+    render(
+      <RecentActivityPanel
+        status="success"
+        entries={Array.from({ length: 6 }, (_, n) => entry({ id: `e${n}` }))}
+      />,
+    );
+
+    expect(screen.getByRole('list', { name: 'Cambios recientes' }).children).toHaveLength(4);
+  });
+
+  it('«Ver historial» es un enlace al historial, solo en la vista con destino', () => {
+    const { rerender } = render(
+      <RecentActivityPanel entries={[entry()]} status="success" dashboardPreview />,
+    );
+    expect(screen.getByRole('link', { name: 'Ver historial' })).toHaveAttribute(
+      'href',
+      '/dashboard/actividad',
+    );
+    expect(screen.queryByRole('button', { name: 'Ver historial' })).not.toBeInTheDocument();
+
+    rerender(<RecentActivityPanel entries={[entry()]} status="success" />);
+    expect(screen.queryByRole('link', { name: 'Ver historial' })).not.toBeInTheDocument();
+  });
+
+  it('cargando y en error no ofrece «Ver historial»', () => {
+    const { rerender } = render(<RecentActivityPanel status="loading" dashboardPreview />);
+    expect(screen.queryByRole('link', { name: 'Ver historial' })).not.toBeInTheDocument();
+    rerender(<RecentActivityPanel status="error" dashboardPreview />);
+    expect(screen.queryByRole('link', { name: 'Ver historial' })).not.toBeInTheDocument();
   });
 
   it('enlaza solo entityTypes con ruta de detalle existente (C-12)', () => {

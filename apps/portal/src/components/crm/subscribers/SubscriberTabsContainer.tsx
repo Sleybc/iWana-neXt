@@ -1,12 +1,7 @@
 'use client';
 
-import { ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { Button } from '@iwana/ui';
-import {
-  portalModuleTabTriggerClassName,
-  portalModuleTabsShellClassName,
-  portalModuleTabsTrackClassName,
-} from '@/components/shared/portal-ui';
+import { ReactNode, useEffect, useRef, useState } from 'react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@iwana/ui';
 
 export interface SubscriberTab {
   id: string;
@@ -29,13 +24,13 @@ export function SubscriberTabsContainer({
   activeTab: controlledActiveTab,
   onActiveTabChange,
 }: SubscriberTabsContainerProps) {
-  const instanceId = useId();
   const [uncontrolledActiveTab, setUncontrolledActiveTab] = useState(
     defaultTab ?? tabs[0]?.id ?? '',
   );
   const activeTab = controlledActiveTab ?? uncontrolledActiveTab;
   const currentTab = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
   const [visitedTabs, setVisitedTabs] = useState<string[]>([]);
+  const panelRefs = useRef(new Map<string, HTMLDivElement>());
 
   const currentTabId = currentTab?.id;
   const previousTabId = useRef(currentTabId);
@@ -43,13 +38,14 @@ export function SubscriberTabsContainer({
   useEffect(() => {
     // Una acción dentro del panel no debe dejar el foco en contenido que acaba de ocultarse.
     if (
+      currentTabId &&
       previousTabId.current !== currentTabId &&
       focusedPanelId.current === previousTabId.current
     ) {
-      document.getElementById(`${instanceId}-panel-${currentTabId}`)?.focus();
+      panelRefs.current.get(currentTabId)?.focus();
     }
     previousTabId.current = currentTabId;
-  }, [currentTabId, instanceId]);
+  }, [currentTabId]);
   // Conserva los paneles visitados y sus borradores también al navegar desde una acción del encabezado.
   useEffect(() => {
     if (currentTabId) {
@@ -65,90 +61,52 @@ export function SubscriberTabsContainer({
   }
 
   return (
-    <div
+    <Tabs
+      variant="underline"
+      value={currentTabId ?? ''}
+      onValueChange={selectTab}
       className="min-w-0 space-y-4"
       onFocusCapture={(event) => {
-        focusedPanelId.current = document
-          .getElementById(`${instanceId}-panel-${currentTabId}`)
-          ?.contains(event.target)
+        focusedPanelId.current = panelRefs.current
+          .get(currentTabId ?? '')
+          ?.contains(event.target as Node)
           ? currentTabId
           : undefined;
       }}
     >
-      <div className={portalModuleTabsShellClassName}>
-        <div
-          role="tablist"
-          aria-label="Secciones del suscriptor"
-          className={portalModuleTabsTrackClassName}
-        >
-          {tabs.map((tab, index) => {
-            const isActive = currentTab?.id === tab.id;
-            return (
-              <Button
-                key={tab.id}
-                id={`${instanceId}-tab-${tab.id}`}
-                type="button"
-                variant="ghost"
-                role="tab"
-                aria-selected={isActive}
-                aria-controls={`${instanceId}-panel-${tab.id}`}
-                tabIndex={isActive ? 0 : -1}
-                data-state={isActive ? 'active' : 'inactive'}
-                onClick={() => selectTab(tab.id)}
-                onKeyDown={(event) => {
-                  let nextIndex: number;
-                  switch (event.key) {
-                    case 'ArrowRight':
-                      nextIndex = (index + 1) % tabs.length;
-                      break;
-                    case 'ArrowLeft':
-                      nextIndex = (index - 1 + tabs.length) % tabs.length;
-                      break;
-                    case 'Home':
-                      nextIndex = 0;
-                      break;
-                    case 'End':
-                      nextIndex = tabs.length - 1;
-                      break;
-                    default:
-                      return;
-                  }
-                  event.preventDefault();
-                  const nextTab = tabs[nextIndex];
-                  if (!nextTab) return;
-                  selectTab(nextTab.id);
-                  document.getElementById(`${instanceId}-tab-${nextTab.id}`)?.focus();
-                }}
-                className={portalModuleTabTriggerClassName}
-              >
-                {tab.label}
-                {tab.pending ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="ml-1.5 inline-block h-2 w-2 rounded-full bg-warning-600 dark:bg-warning-400"
-                    />
-                    <span className="sr-only"> (cambios sin guardar)</span>
-                  </>
-                ) : null}
-              </Button>
-            );
-          })}
-        </div>
-      </div>
-      {tabs.map((tab) => (
-        <div
-          key={tab.id}
-          id={`${instanceId}-panel-${tab.id}`}
-          role="tabpanel"
-          aria-labelledby={`${instanceId}-tab-${tab.id}`}
-          hidden={currentTab?.id !== tab.id}
-          tabIndex={0}
-          className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary"
-        >
-          {currentTab?.id === tab.id || visitedTabs.includes(tab.id) ? tab.content : null}
-        </div>
-      ))}
-    </div>
+      <TabsList aria-label="Secciones del suscriptor">
+        {tabs.map((tab) => (
+          <TabsTrigger key={tab.id} value={tab.id}>
+            {tab.label}
+            {tab.pending ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="ml-1.5 inline-block size-2 rounded-full bg-warning-600 dark:bg-warning-400"
+                />
+                <span className="sr-only"> (cambios sin guardar)</span>
+              </>
+            ) : null}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {tabs.map((tab) =>
+        currentTab?.id === tab.id || visitedTabs.includes(tab.id) ? (
+          <TabsContent
+            key={tab.id}
+            value={tab.id}
+            forceMount
+            tabIndex={-1}
+            className="mt-0"
+            ref={(node) => {
+              if (node) panelRefs.current.set(tab.id, node);
+              else panelRefs.current.delete(tab.id);
+            }}
+          >
+            {tab.content}
+          </TabsContent>
+        ) : null,
+      )}
+    </Tabs>
   );
 }

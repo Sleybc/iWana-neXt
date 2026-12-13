@@ -523,7 +523,7 @@ describe('AssuranceClient', () => {
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     expect(screen.getAllByText(/Mostrando 1\u201320 de 21 tickets/i).length).toBeGreaterThan(0);
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     rerender(<AssuranceClient />);
 
     await waitFor(() => {

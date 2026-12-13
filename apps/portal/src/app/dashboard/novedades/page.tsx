@@ -1,6 +1,7 @@
 import { RELEASE_NOTES } from '@iwana/shared';
+import { Badge, Card, CardContent, CardHeader, CardTitle } from '@iwana/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { formatDateOnlyEsCo } from '@/lib/format-date';
+import { formatDateOnlyLongEsCo } from '@/lib/format-date';
 
 export const metadata = {
   title: 'Novedades | Portal Empresarial',
@@ -10,27 +11,41 @@ export const metadata = {
 /** Ruta abierta a cualquier usuario autenticado: sin permiso, como el perfil. */
 export default function NovedadesPage() {
   return (
-    <div className="space-y-6">
+    <div className="flex max-w-3xl flex-col gap-4">
       <PageHeader title="Novedades" subtitle="Lo que cambió en cada versión de iWana neXt." />
-      <ul className="space-y-4">
-        {RELEASE_NOTES.map((release) => (
-          <li
-            key={release.version}
-            className="rounded-2xl border border-gray-200 bg-white px-6 py-5 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2"
-          >
-            <h2 className="flex flex-wrap items-baseline gap-x-3 text-base font-semibold text-iwana-primary dark:text-white">
-              Versión {release.version}
-              <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
-                {formatDateOnlyEsCo(release.date)}
-              </span>
-            </h2>
-            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-gray-700 dark:text-gray-300">
-              {release.highlights.map((highlight) => (
-                <li key={highlight}>{highlight}</li>
-              ))}
-            </ul>
-          </li>
-        ))}
+      <ul
+        aria-label="Versiones publicadas, de la más reciente a la más antigua"
+        className="flex flex-col gap-4"
+      >
+        {RELEASE_NOTES.map((release) => {
+          const titleId = `novedad-${release.version}`;
+          return (
+            <li key={release.version}>
+              <Card role="article" aria-labelledby={titleId}>
+                <CardHeader className="items-center">
+                  <CardTitle as="h2" id={titleId}>
+                    <Badge variant="primary" size="md">
+                      Versión {release.version}
+                    </Badge>
+                  </CardTitle>
+                  <time
+                    dateTime={release.date}
+                    className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                  >
+                    {formatDateOnlyLongEsCo(release.date)}
+                  </time>
+                </CardHeader>
+                <CardContent>
+                  <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    {release.highlights.map((highlight) => (
+                      <li key={highlight}>{highlight}</li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

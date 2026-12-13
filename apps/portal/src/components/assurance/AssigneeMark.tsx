@@ -19,7 +19,7 @@ export interface AssigneeMarkProps {
   showName?: boolean | undefined;
 }
 
-const sizeClassName = {
+const sizeClasses = {
   xs: 'h-5 w-5 text-[10px]',
   sm: 'h-7 w-7 text-xs',
 } as const;
@@ -56,7 +56,7 @@ export function AssigneeMark({
         aria-hidden="true"
         className={cn(
           'inline-flex shrink-0 items-center justify-center rounded-full font-semibold leading-none',
-          sizeClassName[size],
+          sizeClasses[size],
           unassigned
             ? 'border border-dashed border-gray-400 dark:border-gray-500'
             : unavailable

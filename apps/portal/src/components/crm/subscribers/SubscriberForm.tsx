@@ -3,7 +3,18 @@
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Button, Card, CardContent, CardHeader, CardTitle, FormStatus, Select } from '@iwana/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  FormPageSection,
+  FormStatus,
+  SegmentedControl,
+  Select,
+} from '@iwana/ui';
 import {
   AccessPermissionKey,
   ConsentChannel,
@@ -425,34 +436,24 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
   };
 
   return (
-    <Card className="rounded-2xl border border-white/70 bg-white/95 shadow-sm dark:border-dark-border dark:bg-dark-surface-2/95">
+    <Card>
       <CardHeader>
         <CardTitle>{editing ? 'Editar suscriptor' : 'Crear suscriptor'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
-          <div className="grid gap-3 md:grid-cols-2">
-            {PERSON_TYPE_OPTIONS.map((option) => (
-              <label
-                key={option.value}
-                className={`cursor-pointer rounded-[20px] border px-4 py-3 transition-colors ${
-                  personType === option.value
-                    ? 'border-iwana-secondary bg-iwana-secondary/10'
-                    : 'border-gray-200 bg-white dark:border-dark-border dark:bg-dark-surface-3'
-                }`}
-              >
-                <input
-                  type="radio"
-                  value={option.value}
-                  className="sr-only"
-                  {...register('personType')}
-                />
-                <span className="block text-sm font-semibold text-gray-900 dark:text-white">
-                  {option.label}
-                </span>
-              </label>
-            ))}
-          </div>
+          <Controller
+            name="personType"
+            control={control}
+            render={({ field: personTypeField }) => (
+              <SegmentedControl
+                aria-label="Tipo de persona"
+                options={PERSON_TYPE_OPTIONS}
+                value={personTypeField.value}
+                onValueChange={(value) => personTypeField.onChange(value)}
+              />
+            )}
+          />
 
           {personType === PersonType.JURIDICA ? (
             <JuridicaPersonFields
@@ -476,7 +477,7 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
           <section aria-labelledby="subscriber-fiscal-data-title" className="space-y-3">
             <h3
               id="subscriber-fiscal-data-title"
-              className="text-base font-semibold text-gray-900 dark:text-white"
+              className="text-base font-semibold text-iwana-primary dark:text-white/90"
             >
               Datos fiscales
             </h3>
@@ -527,45 +528,45 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
           </section>
 
           {!editing ? (
-            <fieldset className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-              <legend className="px-1 text-base font-semibold text-gray-900 dark:text-white">
-                Autorizaciones para el tratamiento de datos
-              </legend>
-              {authorizationTextLoading ? (
-                <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
-                  Cargando el texto vigente…
-                </p>
-              ) : authorizationText ? (
-                <>
-                  <div className="rounded-xl bg-iwana-surface-soft p-3 dark:bg-dark-surface-3">
-                    <p className="text-sm font-semibold">
-                      Texto vigente · versión {authorizationText.version}
-                    </p>
-                    <LegalTextContent
-                      content={authorizationText.content}
-                      format={authorizationText.format}
+            <FormPageSection title="Autorizaciones para el tratamiento de datos">
+              <div className="space-y-3 md:col-span-2">
+                {authorizationTextLoading ? (
+                  <p
+                    role="status"
+                    className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                  >
+                    Cargando el texto vigente…
+                  </p>
+                ) : authorizationText ? (
+                  <>
+                    <Card variant="soft" density="compact">
+                      <CardContent>
+                        <p className="text-sm font-semibold">
+                          Texto vigente · versión {authorizationText.version}
+                        </p>
+                        <LegalTextContent
+                          content={authorizationText.content}
+                          format={authorizationText.format}
+                        />
+                        <LegalTextReferences />
+                      </CardContent>
+                    </Card>
+                    <Select
+                      id="subscriber-authorization-channel"
+                      label="Medio por el que la persona otorgó la autorización"
+                      value={authorizationChannel}
+                      options={CONSENT_CHANNEL_OPTIONS}
+                      placeholder="Selecciona un medio"
+                      onChange={(event) => {
+                        setAuthorizationChannel(event.target.value as ConsentChannel | '');
+                        setAuthorizationChannelError(null);
+                      }}
+                      {...(authorizationChannelError ? { error: authorizationChannelError } : {})}
+                      required
+                      aria-required="true"
                     />
-                    <LegalTextReferences />
-                  </div>
-                  <Select
-                    id="subscriber-authorization-channel"
-                    label="Medio por el que la persona otorgó la autorización"
-                    value={authorizationChannel}
-                    options={CONSENT_CHANNEL_OPTIONS}
-                    placeholder="Selecciona un medio"
-                    onChange={(event) => {
-                      setAuthorizationChannel(event.target.value as ConsentChannel | '');
-                      setAuthorizationChannelError(null);
-                    }}
-                    {...(authorizationChannelError ? { error: authorizationChannelError } : {})}
-                    required
-                    aria-required="true"
-                  />
-                  {purposes.enabled.includes('TRATAMIENTO_CONTRACTUAL') ? (
-                    <label className="flex min-h-11 items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm dark:border-dark-border">
-                      <input
-                        className="mt-1 h-4 w-4"
-                        type="checkbox"
+                    {purposes.enabled.includes('TRATAMIENTO_CONTRACTUAL') ? (
+                      <Checkbox
                         checked={authorizationChoices.TRATAMIENTO_CONTRACTUAL}
                         onChange={(event) =>
                           setAuthorizationChoices((current) => ({
@@ -573,18 +574,11 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
                             TRATAMIENTO_CONTRACTUAL: event.target.checked,
                           }))
                         }
+                        label="Autorizo el uso de mis datos para prestar, facturar y dar soporte al servicio. Es necesaria para crear el suscriptor."
                       />
-                      <span>
-                        Autorizo el uso de mis datos para prestar, facturar y dar soporte al
-                        servicio. Es necesaria para crear el suscriptor.
-                      </span>
-                    </label>
-                  ) : null}
-                  {purposes.enabled.includes('CONTACTO_COMERCIAL') ? (
-                    <label className="flex min-h-11 items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm dark:border-dark-border">
-                      <input
-                        className="mt-1 h-4 w-4"
-                        type="checkbox"
+                    ) : null}
+                    {purposes.enabled.includes('CONTACTO_COMERCIAL') ? (
+                      <Checkbox
                         checked={authorizationChoices.CONTACTO_COMERCIAL}
                         onChange={(event) =>
                           setAuthorizationChoices((current) => ({
@@ -592,15 +586,11 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
                             CONTACTO_COMERCIAL: event.target.checked,
                           }))
                         }
+                        label="Autorizo recibir ofertas y novedades (opcional)."
                       />
-                      <span>Autorizo recibir ofertas y novedades (opcional).</span>
-                    </label>
-                  ) : null}
-                  {purposes.enabled.includes('DATOS_BIOMETRICOS') ? (
-                    <label className="flex min-h-11 items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm dark:border-dark-border">
-                      <input
-                        className="mt-1 h-4 w-4"
-                        type="checkbox"
+                    ) : null}
+                    {purposes.enabled.includes('DATOS_BIOMETRICOS') ? (
+                      <Checkbox
                         checked={authorizationChoices.DATOS_BIOMETRICOS}
                         onChange={(event) =>
                           setAuthorizationChoices((current) => ({
@@ -608,48 +598,54 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
                             DATOS_BIOMETRICOS: event.target.checked,
                           }))
                         }
+                        label="Autorizo el uso de datos biométricos (opcional, cuando aplique)."
                       />
-                      <span>Autorizo el uso de datos biométricos (opcional, cuando aplique).</span>
-                    </label>
-                  ) : null}
-                  {purposes.failed ? (
-                    <p>
-                      No fue posible cargar las finalidades.{' '}
-                      <button type="button" onClick={purposes.retry}>
-                        Reintentar
-                      </button>
-                    </p>
-                  ) : null}
-                </>
-              ) : textError ? (
-                <p>
-                  No fue posible cargar el texto vigente.{' '}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthorizationTextLoading(true);
-                      setTextError(false);
-                      setTextRetry((value) => value + 1);
-                    }}
-                  >
-                    Reintentar
-                  </button>
-                </p>
-              ) : (
-                <div className="space-y-2 text-sm">
-                  <p>
-                    No hay un texto de autorización vigente. La captura está bloqueada hasta
-                    publicar uno.
+                    ) : null}
+                    {purposes.failed ? (
+                      <p className="text-sm">
+                        No fue posible cargar las finalidades.{' '}
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="sm"
+                          inline
+                          onClick={purposes.retry}
+                        >
+                          Reintentar
+                        </Button>
+                      </p>
+                    ) : null}
+                  </>
+                ) : textError ? (
+                  <p className="text-sm">
+                    No fue posible cargar el texto vigente.{' '}
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      inline
+                      onClick={() => {
+                        setAuthorizationTextLoading(true);
+                        setTextError(false);
+                        setTextRetry((value) => value + 1);
+                      }}
+                    >
+                      Reintentar
+                    </Button>
                   </p>
-                  <Link
-                    className="font-medium text-iwana-primary underline"
-                    href="/dashboard/privacy?view=legal"
-                  >
-                    Administrar textos legales
-                  </Link>
-                </div>
-              )}
-            </fieldset>
+                ) : (
+                  <div className="space-y-2 text-sm">
+                    <p>
+                      No hay un texto de autorización vigente. La captura está bloqueada hasta
+                      publicar uno.
+                    </p>
+                    <Button asChild variant="link" size="sm" inline>
+                      <Link href="/dashboard/privacy?view=legal">Administrar textos legales</Link>
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </FormPageSection>
           ) : null}
 
           <FormStatus status={submitError ? 'error' : 'idle'} message={submitError ?? undefined} />

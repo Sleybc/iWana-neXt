@@ -29,6 +29,8 @@ export interface ListToolbarSearch {
   label: string;
   /** Lo que busca: «Nombre, documento, teléfono o correo». */
   placeholder?: string;
+  /** Tope de caracteres del buscador, visible para quien teclea (v2.35, E7). Se pasa a `Input`. */
+  maxLength?: number;
   /** Para devolverle el foco tras «Limpiar filtros». */
   inputRef?: React.Ref<HTMLInputElement>;
 }
@@ -112,6 +114,7 @@ function SearchField({ search }: { search: ListToolbarSearch }) {
       size="md"
       aria-label={search.label}
       {...(search.placeholder ? { placeholder: search.placeholder } : {})}
+      {...(search.maxLength !== undefined ? { maxLength: search.maxLength } : {})}
       autoComplete="off"
       startIcon={<Search className="size-4" />}
       containerClassName="relative min-w-0 flex-1 basis-64"

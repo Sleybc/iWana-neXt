@@ -23,8 +23,8 @@ export function VatTreatmentBanner({
   const inline = variant === 'inline';
   const groupClass = inline ? 'flex min-w-0 flex-wrap items-baseline gap-x-1' : 'min-w-0';
   const dtClass = inline
-    ? "text-gray-500 after:content-[':'] dark:text-gray-400"
-    : 'text-xs font-medium text-gray-500 dark:text-gray-400';
+    ? "text-iwana-neutral-700 after:content-[':'] dark:text-iwana-neutral-400"
+    : 'text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400';
   const ddSpacing = inline ? '' : 'mt-0.5 ';
   return (
     <dl
@@ -39,8 +39,8 @@ export function VatTreatmentBanner({
         <dd
           className={
             vatResponsibility
-              ? `${ddSpacing}font-semibold text-gray-900 dark:text-white`
-              : `${ddSpacing}italic text-gray-500 dark:text-gray-400`
+              ? `${ddSpacing}font-semibold text-iwana-primary dark:text-white/90`
+              : `${ddSpacing}italic text-iwana-neutral-700 dark:text-iwana-neutral-400`
           }
         >
           {formatVatResponsibility(vatResponsibility)}
@@ -49,11 +49,11 @@ export function VatTreatmentBanner({
       <div className={groupClass}>
         <dt className={dtClass}>Responsabilidades del RUT</dt>
         {rutResponsibilities.length > 0 ? (
-          <dd className={`${ddSpacing}text-gray-900 dark:text-white`}>
+          <dd className={`${ddSpacing}text-iwana-primary dark:text-white/90`}>
             {rutResponsibilities.map((code) => RUT_RESPONSIBILITY_LABELS[code]).join(' · ')}
           </dd>
         ) : (
-          <dd className={`${ddSpacing}italic text-gray-500 dark:text-gray-400`}>
+          <dd className={`${ddSpacing}italic text-iwana-neutral-700 dark:text-iwana-neutral-400`}>
             {isRutResponsibilitiesRequired({ personType, vatResponsibility })
               ? 'Responsabilidades del RUT pendientes de completar'
               : 'Sin RUT declarado'}

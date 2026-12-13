@@ -181,6 +181,62 @@ describe('Sidebar', () => {
     expect(helpDeskLink).toHaveAttribute('href', '/dashboard/assurance');
   });
 
+  describe('destino de Mesa de ayuda según permiso', () => {
+    const TECHNICIAN_PERMISSIONS = [AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED];
+    const MANAGER_PERMISSIONS = [
+      AccessPermissionKey.ASSURANCE_TICKETS_READ,
+      AccessPermissionKey.ASSURANCE_DASHBOARD_READ,
+    ];
+    const counter = { '/dashboard/assurance': { count: 3, description: '3 casos' } };
+
+    it('con assurance.dashboard.read el enlace va al tablero', () => {
+      mockPermissionsReady(MANAGER_PERMISSIONS);
+      renderSidebar();
+      expect(screen.getByRole('link', { name: 'Mesa de ayuda' })).toHaveAttribute(
+        'href',
+        '/dashboard/assurance/tablero',
+      );
+    });
+
+    it('sin él (solo tickets.read_assigned) el enlace va a la bandeja', () => {
+      useAuthMock.mockReturnValue({ user: { role: UserRole.TECHNICIAN } });
+      mockPermissionsReady(TECHNICIAN_PERMISSIONS);
+      renderSidebar();
+      expect(screen.getByRole('link', { name: 'Mesa de ayuda' })).toHaveAttribute(
+        'href',
+        '/dashboard/assurance',
+      );
+    });
+
+    it.each([
+      ['con tablero', MANAGER_PERMISSIONS],
+      ['con bandeja', TECHNICIAN_PERMISSIONS],
+    ])('el contador se conserva %s', (_caso, permissions) => {
+      mockPermissionsReady(permissions);
+      useNavCountersMock.mockReturnValue(counter);
+      renderSidebar();
+      expect(
+        screen.getByRole('link', { name: /^Mesa de ayuda\s*,\s*3 casos$/ }),
+      ).toBeInTheDocument();
+    });
+
+    it.each([
+      ['/dashboard/assurance', MANAGER_PERMISSIONS],
+      ['/dashboard/assurance/tablero', MANAGER_PERMISSIONS],
+      ['/dashboard/assurance/tickets/t-1', MANAGER_PERMISSIONS],
+      ['/dashboard/assurance', TECHNICIAN_PERMISSIONS],
+      ['/dashboard/assurance/tickets/t-1', TECHNICIAN_PERMISSIONS],
+    ])('%s deja activo el ítem (%#)', (pathname, permissions) => {
+      usePathnameMock.mockReturnValue(pathname);
+      mockPermissionsReady(permissions);
+      renderSidebar();
+      expect(screen.getByRole('link', { name: 'Mesa de ayuda' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    });
+  });
+
   it('muestra el acceso a Operaciones en el menu principal', () => {
     renderSidebar();
 
@@ -483,7 +539,7 @@ describe('Sidebar', () => {
         screen.getByRole('navigation', { name: 'Menú principal' }).querySelectorAll('button'),
       ).map((heading) => heading.textContent);
 
-    it('CA-1: ADMIN ve Inicio y los cinco grupos en orden, con los href de siempre', () => {
+    it('CA-1: ADMIN ve Inicio y los cinco grupos en orden, con los href de siempre (Mesa de ayuda va al tablero)', () => {
       useAuthMock.mockReturnValue({ user: { role: UserRole.ADMIN } });
       mockPermissionsReady(ALL_PERMISSIONS);
 
@@ -505,7 +561,7 @@ describe('Sidebar', () => {
         '/dashboard',
         '/dashboard/crm/expedientes',
         '/dashboard/crm/subscribers',
-        '/dashboard/assurance',
+        '/dashboard/assurance/tablero',
         '/dashboard/scheduling',
         '/dashboard/operations',
         '/dashboard/inventory',

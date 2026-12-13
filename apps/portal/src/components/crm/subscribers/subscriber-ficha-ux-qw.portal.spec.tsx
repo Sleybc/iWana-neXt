@@ -186,6 +186,8 @@ describe('Ficha de suscriptor — quick wins F2', () => {
     first.focus();
     await user.keyboard('{ArrowRight}');
     expect(second).toHaveFocus();
+    // Tabs activa de forma manual (contrato DS §3.9): las flechas solo mueven el foco; Enter activa.
+    await user.keyboard('{Enter}');
     expect(second).toHaveAttribute('tabindex', '0');
     expect(first).toHaveAttribute('tabindex', '-1');
     const panel = screen.getByRole('tabpanel');
@@ -200,9 +202,9 @@ describe('Ficha de suscriptor — quick wins F2', () => {
     expect(screen.getByLabelText('Borrador')).toHaveValue('Edición pendiente');
     expect(await axe(container)).toHaveNoViolations();
   });
-  it('usa Link para volver y deja tipo y segmento como texto secundario', async () => {
+  it('usa la miga para volver y deja tipo y segmento como texto secundario', async () => {
     render(<SubscriberDetailClient mode="detail" />);
-    expect(await screen.findByRole('link', { name: 'Volver a suscriptores' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Suscriptores' })).toHaveAttribute(
       'href',
       '/dashboard/crm/subscribers',
     );

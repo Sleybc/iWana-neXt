@@ -367,7 +367,8 @@ describe('SubscribersListClient ADR-065', () => {
     render(<SubscribersListClient />);
 
     const table = screen.getByRole('table', { name: 'Listado de suscriptores' });
-    expect(table.parentElement).toHaveAttribute('aria-busy', 'true');
+    // `Table` marca ocupado el cuerpo (`tbody`), no el contenedor.
+    expect(table.querySelector('tbody')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('difiere el skeleton de filas hasta 300 ms y lo retira al cargar los datos', async () => {
@@ -593,7 +594,7 @@ describe('SubscribersListClient ADR-065', () => {
     expect(screen.getAllByText(/Mostrando 1\u201320 de 40 suscriptores/).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Página siguiente' }));
     expect(pushMock).toHaveBeenCalled();
     const pushed = String(pushMock.mock.calls[0]?.[0]);
     expect(pushed).toContain('page=2');
@@ -890,7 +891,7 @@ describe('SubscribersListClient ADR-065', () => {
     await waitFor(() => {
       expect(screen.getAllByText('1\u20131 de 1 suscriptor').length).toBeGreaterThan(0);
     });
-    expect(screen.queryByRole('button', { name: 'Siguiente' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Página siguiente' })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: /Paginación/ })).not.toBeInTheDocument();
   });
 
@@ -1004,6 +1005,17 @@ describe('Búsqueda unificada de suscriptores', () => {
     expect(searchMock).not.toHaveBeenCalled();
   });
 
+  it('recorta al tope de 500 caracteres el término que se envía', async () => {
+    render(<SubscribersListClient />);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar suscriptor' }), {
+      target: { value: 'a'.repeat(520) },
+    });
+
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith({ search: 'a'.repeat(500), page: 1, limit: 20 }),
+    );
+  });
+
   it('descarta el modo y la búsqueda de enlaces antiguos y conserva los demás filtros', async () => {
     searchParamsMock = new URLSearchParams('mode=document&search=DOC-SYNTHETIC&status=ACTIVE');
     render(<SubscribersListClient />);
@@ -1056,13 +1068,14 @@ describe('Búsqueda unificada de suscriptores', () => {
     try {
       render(<SubscribersListClient />);
       const field = screen.getByRole('searchbox');
+      // La pausa es la de `ListToolbar` (200 ms), no 350 ms.
       fireEvent.change(field, { target: { value: 'DOC-FIRST' } });
       await act(async () => {
-        jest.advanceTimersByTime(300);
+        jest.advanceTimersByTime(150);
       });
       fireEvent.change(field, { target: { value: 'DOC-FINAL' } });
       await act(async () => {
-        jest.advanceTimersByTime(349);
+        jest.advanceTimersByTime(199);
       });
       expect(listMock).toHaveBeenCalledTimes(1);
       await act(async () => {
@@ -1102,7 +1115,7 @@ describe('Búsqueda unificada de suscriptores', () => {
     );
     const { rerender } = render(<SubscribersListClient />);
     await user.type(screen.getByRole('searchbox'), '0000051001');
-    await user.click(await screen.findByRole('button', { name: 'Siguiente' }));
+    await user.click(await screen.findByRole('button', { name: 'Página siguiente' }));
     rerender(<SubscribersListClient />);
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith({ search: '0000051001', page: 2, limit: 20 }),

@@ -1,6 +1,5 @@
 import Link from 'next/link';
-import { Button } from '@iwana/ui';
-import { PortalAlert } from '@/components/shared/portal-ui';
+import { Alert, AlertDescription, AlertTitle, Button } from '@iwana/ui';
 import {
   type ExpedienteConversionFailure,
   type ExpedienteStatus,
@@ -48,22 +47,8 @@ export function ExpedienteConversionBanner({
     const canShowRetry = canRetryConversion && Boolean(onRetryConversion);
 
     return (
-      <PortalAlert
+      <Alert
         variant="error"
-        title="Hay una conversión pendiente"
-        description={
-          <>
-            <p>{getExpedienteConversionFailureMessage(conversionFailure)}</p>
-            {!canShowRetry ? (
-              <p className="mt-2">Pide a un administrador que reintente la conversión.</p>
-            ) : null}
-            {retryError ? (
-              <p role="status" className="mt-2">
-                {retryError}
-              </p>
-            ) : null}
-          </>
-        }
         action={
           canShowRetry ? (
             <Button
@@ -78,7 +63,16 @@ export function ExpedienteConversionBanner({
             </Button>
           ) : undefined
         }
-      />
+      >
+        <AlertTitle>Hay una conversión pendiente</AlertTitle>
+        <AlertDescription>
+          {getExpedienteConversionFailureMessage(conversionFailure)}
+        </AlertDescription>
+        {!canShowRetry ? (
+          <AlertDescription>Pide a un administrador que reintente la conversión.</AlertDescription>
+        ) : null}
+        {retryError ? <AlertDescription role="status">{retryError}</AlertDescription> : null}
+      </Alert>
     );
   }
 
@@ -87,20 +81,21 @@ export function ExpedienteConversionBanner({
   }
 
   return (
-    <div className="rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-sm text-sky-900 dark:border-sky-900/40 dark:bg-sky-900/20 dark:text-sky-200">
-      <p className="font-semibold">Esta oportunidad ya fue convertida a suscriptor.</p>
-      <p className="mt-1 text-sky-700 dark:text-sky-300">
-        La operación posterior se gestiona desde Suscriptores.
-      </p>
-      {subscriberSummary ? (
-        <div className="mt-3">
-          <Button asChild size="sm" variant="ghost">
+    <Alert
+      variant="primary"
+      live="off"
+      action={
+        subscriberSummary ? (
+          <Button asChild size="sm" variant="secondary">
             <Link href={`/dashboard/crm/subscribers/${subscriberSummary.id}`}>
               Ir al suscriptor
             </Link>
           </Button>
-        </div>
-      ) : null}
-    </div>
+        ) : undefined
+      }
+    >
+      <AlertTitle>Esta oportunidad ya fue convertida a suscriptor.</AlertTitle>
+      <AlertDescription>La operación posterior se gestiona desde Suscriptores.</AlertDescription>
+    </Alert>
   );
 }

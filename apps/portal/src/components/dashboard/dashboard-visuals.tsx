@@ -28,38 +28,6 @@ export const formatDashboardMoneyCompact = (value: number) => compactMoneyFormat
 /** Tramo de una proporción del inicio: el de `StackedBar` (contrato DS v1.1 §5.5), sin clase libre. */
 export type DashboardSegment = StackedBarSegment;
 
-export function DashboardStackLegend({
-  segments,
-  formatValue = formatDashboardNumber,
-}: {
-  segments: readonly DashboardSegment[];
-  formatValue?: (value: number) => string;
-}) {
-  const visible = segments.filter((segment) => segment.value > 0);
-  if (visible.length === 0) return null;
-  return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-      {visible.map((segment) => (
-        <div key={segment.key} className="flex items-center gap-2">
-          <span
-            className={cn(
-              'h-2 w-2 shrink-0 rounded-sm',
-              toneFillVariants({ tone: segment.tone, emphasis: segment.emphasis }),
-            )}
-            aria-hidden={true}
-          />
-          <dt className="min-w-0 flex-1 truncate text-gray-600 dark:text-gray-400">
-            {segment.label}
-          </dt>
-          <dd className="font-mono tabular-nums text-gray-900 dark:text-white">
-            {formatValue(segment.value)}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export interface DashboardBarRow {
   key: string;
   label: string;
@@ -79,9 +47,11 @@ export function DashboardBars({ rows }: { rows: readonly DashboardBarRow[] }) {
           key={row.key}
           className="grid grid-cols-[minmax(0,8rem)_1fr_2.5rem] items-center gap-3"
         >
-          <dt className="truncate text-gray-600 dark:text-gray-400">{row.label}</dt>
+          <dt className="truncate text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            {row.label}
+          </dt>
           <span
-            className="h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-surface-4"
+            className="h-2 overflow-hidden rounded-full bg-iwana-neutral-100 dark:bg-dark-surface-4"
             aria-hidden={true}
           >
             <span
@@ -95,7 +65,7 @@ export function DashboardBars({ rows }: { rows: readonly DashboardBarRow[] }) {
               style={{ width: `${(row.value / max) * 100}%` }}
             />
           </span>
-          <dd className="text-right font-mono tabular-nums text-gray-900 dark:text-white">
+          <dd className="text-right font-mono tabular-nums text-iwana-primary dark:text-white/90">
             {formatDashboardNumber(row.value)}
           </dd>
         </div>

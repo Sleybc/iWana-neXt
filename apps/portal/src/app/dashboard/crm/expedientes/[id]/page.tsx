@@ -4,7 +4,25 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Badge, Button, FormStatus, Input, ProgressMeter, Select } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  DescriptionItem,
+  DescriptionList,
+  FormStatus,
+  Input,
+  KeyFactsPanel,
+  KeyFactsSection,
+  ProgressMeter,
+  Select,
+  SkeletonBlock,
+  cn,
+  toneTextVariants,
+} from '@iwana/ui';
 import { AccessPermissionKey, formatFullName } from '@iwana/shared';
 const ExpedienteSections = dynamic(
   () =>
@@ -14,7 +32,11 @@ const ExpedienteSections = dynamic(
   {
     ssr: false,
     loading: () => (
-      <p role="status" aria-live="polite" className="text-sm text-gray-500">
+      <p
+        role="status"
+        aria-live="polite"
+        className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+      >
         Cargando la gestión…
       </p>
     ),
@@ -26,7 +48,11 @@ const SeguimientoTab = dynamic(
   {
     ssr: false,
     loading: () => (
-      <p role="status" aria-live="polite" className="text-sm text-gray-500">
+      <p
+        role="status"
+        aria-live="polite"
+        className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+      >
         Cargando el seguimiento…
       </p>
     ),
@@ -35,8 +61,6 @@ const SeguimientoTab = dynamic(
 import {
   ArrowLeft,
   CalendarCheck2,
-  ChevronDown,
-  ChevronRight,
   FileText,
   LayoutDashboard,
   Phone,
@@ -92,13 +116,6 @@ import {
   invalidateExpedienteTimelineCache,
   resolveExpedienteCacheScope,
 } from '@/components/crm/expedientes/expediente-detail-cache';
-import {
-  PortalAlert,
-  PortalFieldList,
-  PortalFieldRow,
-  PortalPanel,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 import type { SectionId, DraftValues } from '@/components/crm/expedientes/sections/types';
 import { getPortalUserRoleLabel } from '@/lib/user-labels';
 
@@ -1049,9 +1066,9 @@ export default function ExpedienteDetailPage() {
   if (loading) {
     return (
       <div className="space-y-4" aria-busy="true">
-        <PortalSkeletonBlock className="h-24 rounded-2xl" />
-        <PortalSkeletonBlock className="h-40 rounded-2xl" />
-        <PortalSkeletonBlock className="h-96 rounded-2xl" />
+        <SkeletonBlock className="h-24 rounded-2xl" />
+        <SkeletonBlock className="h-40 rounded-2xl" />
+        <SkeletonBlock className="h-96 rounded-2xl" />
       </div>
     );
   }
@@ -1059,17 +1076,18 @@ export default function ExpedienteDetailPage() {
   if (error || !expediente) {
     return (
       <div className="space-y-4">
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar la oportunidad"
-          description={error || 'Oportunidad no encontrada.'}
           action={
             <Button type="button" variant="secondary" size="sm" onClick={() => router.back()}>
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <ArrowLeft aria-hidden="true" />
               Volver
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar la oportunidad</AlertTitle>
+          <AlertDescription>{error || 'Oportunidad no encontrada.'}</AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -1077,34 +1095,33 @@ export default function ExpedienteDetailPage() {
   const tabVistaGeneral = (
     <div className="space-y-6">
       {actionMessage && (
-        <PortalAlert
+        <Alert
           variant={actionMessageTone}
-          title={
-            actionMessageTone === 'error'
+          action={
+            contactActionAvailable && subscriberSummary?.id ? (
+              <Button asChild variant="secondary" size="sm">
+                <Link href={`/dashboard/crm/subscribers/${subscriberSummary.id}`}>
+                  Abrir ficha del suscriptor
+                </Link>
+              </Button>
+            ) : undefined
+          }
+        >
+          <AlertTitle>
+            {actionMessageTone === 'error'
               ? 'No fue posible completar la acción'
               : actionMessageTone === 'success'
                 ? 'Acción completada'
-                : 'Información de la oportunidad'
-          }
-          description={actionMessage}
-          action={
-            contactActionAvailable && subscriberSummary?.id ? (
-              <Link
-                href={`/dashboard/crm/subscribers/${subscriberSummary.id}`}
-                className="inline-flex min-h-11 items-center font-medium text-iwana-secondary-700 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary focus-visible:ring-offset-2 dark:text-iwana-secondary-300"
-              >
-                Abrir ficha del suscriptor
-              </Link>
-            ) : undefined
-          }
-        />
+                : 'Información de la oportunidad'}
+          </AlertTitle>
+          <AlertDescription>{actionMessage}</AlertDescription>
+        </Alert>
       )}
       {coordinationError && (
-        <PortalAlert
-          variant="error"
-          title="No fue posible coordinar la visita"
-          description={coordinationError}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible coordinar la visita</AlertTitle>
+          <AlertDescription>{coordinationError}</AlertDescription>
+        </Alert>
       )}
       <FormStatus
         status={expediente.dataConsentRevoked ? 'error' : 'idle'}
@@ -1115,295 +1132,224 @@ export default function ExpedienteDetailPage() {
         }
       />
       {/*
-        Vista general como tablero (2026-11-14): a la izquierda lo que hay que hacer (siguiente paso,
-        avance por sección, cambio de estado); a la derecha lo que hay que saber (datos del caso y
-        autorizaciones). El texto legal completo vive en el registro de la autorización, no aquí.
+        Vista general: lo que hay que hacer (siguiente paso, avance por sección, cambio de estado)
+        y las autorizaciones. Lo que hay que saber del caso vive en el panel de datos clave de la
+        ficha. El texto legal completo vive en el registro de la autorización, no aquí.
       */}
-      <div className="grid items-start gap-6 xl:grid-cols-3">
-        <div className="min-w-0 space-y-6 xl:col-span-2">
-          <PortalPanel
-            as="section"
-            labelled
-            id="programacion"
-            eyebrow="Acción recomendada ahora"
-            title={
-              canCoordinateInstallationVisit || hasActiveInstallationFieldWork
-                ? hasActiveInstallationFieldWork
-                  ? 'Revisa el trabajo de instalación activo.'
-                  : 'Coordina la visita de instalación para continuar.'
-                : pipelineRecommendation?.suggestedStatus
-                  ? `Avanzar a ${getStatusMeta(pipelineRecommendation.suggestedStatus).label}`
-                  : 'Revisa el estado comercial para continuar la oportunidad.'
-            }
-            description={
-              canCoordinateInstallationVisit && !hasActiveInstallationFieldWork
-                ? 'Crea la solicitud de visita y elige si deseas agendar de una vez o dejarla en pendientes.'
-                : (pipelineRecommendation?.recommendationReason ??
-                  'Prioriza la siguiente acción operativa antes de continuar con ajustes secundarios.')
-            }
-            actions={
-              canTransition && pipelineRecommendation?.suggestedStatus ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11"
-                  onClick={() =>
-                    handleTransition(pipelineRecommendation.suggestedStatus as ExpedienteStatus)
-                  }
-                  disabled={
-                    pipelineRecommendation.suggestedStatus === 'LISTO_PARA_INSTALACION' &&
-                    installationReadiness?.canTransition === false
-                  }
-                >
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  Aplicar sugerencia
-                </Button>
-              ) : undefined
-            }
-            contentClassName="space-y-4"
-          >
-            {installationReadiness ? (
-              <PortalAlert
-                variant={
-                  installationReadiness.status === 'NOT_READY'
-                    ? 'warning'
-                    : installationReadiness.status === 'READY_WITH_PENDING'
-                      ? 'info'
-                      : 'success'
-                }
-                title={installationReadiness.title}
-                description={installationReadiness.message}
-              />
-            ) : null}
-            {pipelineRecommendation?.blockingRequirements.length ? (
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-red-700 dark:text-red-300">
-                  Bloqueantes para avanzar: {pipelineRecommendation.blockingRequirements.length}
-                </p>
-                <ul className="space-y-0.5">
-                  {pipelineRecommendation.blockingRequirements.map((requirement) => (
-                    <li
-                      key={`${requirement.sectionKey}-${requirement.fieldKey}`}
-                      className="text-sm text-red-700 dark:text-red-300"
-                    >
-                      • {requirement.sectionLabel}: {requirement.fieldLabel}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {missingRequirements.length > 0 ? (
-              <div className="space-y-2">
-                <p className="portal-eyebrow-muted">Pendientes principales</p>
-                <div className="flex flex-wrap gap-2">
-                  {missingRequirements.slice(0, 6).map((requirement) => (
-                    <span
-                      key={`${requirement.sectionKey}-${requirement.fieldKey}`}
-                      className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-600 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-300"
-                    >
-                      {requirement.sectionLabel}: {requirement.fieldLabel}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            {pipelineRecommendation?.informationalRequirements.length ? (
-              <p className="text-sm text-amber-700 dark:text-amber-300">
-                Recomendado para cerrar mejor:{' '}
-                {pipelineRecommendation.informationalRequirements.length} pendiente(s):{' '}
-                {pipelineRecommendation.informationalRequirements
-                  .map((requirement) => `${requirement.sectionLabel}: ${requirement.fieldLabel}`)
-                  .join(' · ')}
-                .
+      <Panel
+        id="programacion"
+        title="Acción recomendada ahora"
+        description={
+          canCoordinateInstallationVisit || hasActiveInstallationFieldWork
+            ? hasActiveInstallationFieldWork
+              ? 'Revisa el trabajo de instalación activo.'
+              : 'Coordina la visita de instalación para continuar.'
+            : pipelineRecommendation?.suggestedStatus
+              ? `Avanzar a ${getStatusMeta(pipelineRecommendation.suggestedStatus).label}`
+              : 'Revisa el estado comercial para continuar la oportunidad.'
+        }
+        actions={
+          canTransition && pipelineRecommendation?.suggestedStatus ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                handleTransition(pipelineRecommendation.suggestedStatus as ExpedienteStatus)
+              }
+              disabled={
+                pipelineRecommendation.suggestedStatus === 'LISTO_PARA_INSTALACION' &&
+                installationReadiness?.canTransition === false
+              }
+            >
+              <Sparkles aria-hidden="true" />
+              Aplicar sugerencia
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {canCoordinateInstallationVisit && !hasActiveInstallationFieldWork
+              ? 'Crea la solicitud de visita y elige si deseas agendar de una vez o dejarla en pendientes.'
+              : (pipelineRecommendation?.recommendationReason ??
+                'Prioriza la siguiente acción operativa antes de continuar con ajustes secundarios.')}
+          </p>
+          {installationReadiness ? (
+            <Alert
+              variant={
+                installationReadiness.status === 'NOT_READY'
+                  ? 'warning'
+                  : installationReadiness.status === 'READY_WITH_PENDING'
+                    ? 'info'
+                    : 'success'
+              }
+            >
+              <AlertTitle>{installationReadiness.title}</AlertTitle>
+              <AlertDescription>{installationReadiness.message}</AlertDescription>
+            </Alert>
+          ) : null}
+          {pipelineRecommendation?.blockingRequirements.length ? (
+            <div className="space-y-1">
+              <p className={cn('text-sm font-semibold', toneTextVariants({ tone: 'error' }))}>
+                Bloqueantes para avanzar: {pipelineRecommendation.blockingRequirements.length}
               </p>
-            ) : null}
-            {(canCoordinateInstallationVisit || hasActiveInstallationFieldWork) &&
-            detailExpediente ? (
-              <ExpedienteSchedulingActions
-                expedienteId={detailExpediente.id}
-                tenantScope={tenantScope}
-                customerLabel={detailExpediente.fullName}
-                municipality={detailExpediente.municipality}
-                address={detailExpediente.address}
-                sector={detailExpediente.neighborhood ?? null}
-                latitude={detailExpediente.latitude ?? null}
-                longitude={detailExpediente.longitude ?? null}
-              />
-            ) : null}
-          </PortalPanel>
-
-          <PortalPanel
-            as="section"
-            labelled
-            eyebrow="Avance"
-            title="Resumen de la oportunidad"
-            description={`${completedSections}/${sectionCompleteness.length || 7} secciones completas`}
-          >
-            <ProgressMeter
-              value={overallProgress}
-              dimensions={sectionCompleteness.map((section) => ({
-                label: section.label,
-                value: section.percentage,
-              }))}
-            />
-          </PortalPanel>
-
-          <PortalPanel
-            as="section"
-            labelled
-            eyebrow="Estado comercial"
-            title="Acciones de estado"
-            description="Cambia el estado comercial de forma controlada y registra un motivo cuando aplique."
-          >
-            <div className="grid gap-4 md:grid-cols-2 md:items-end">
-              {canTransition ? (
-                <>
-                  <Select
-                    id="transition-target"
-                    label="Nuevo estado"
-                    value={transitionTarget}
-                    onChange={(event) =>
-                      setTransitionTarget(event.target.value as ExpedienteStatus)
-                    }
+              <ul className="space-y-0.5">
+                {pipelineRecommendation.blockingRequirements.map((requirement) => (
+                  <li
+                    key={`${requirement.sectionKey}-${requirement.fieldKey}`}
+                    className={cn('text-sm', toneTextVariants({ tone: 'error' }))}
                   >
-                    {PIPELINE_STATUS_OPTIONS.filter(
-                      (option) => option.value !== expediente.status,
-                    ).map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </Select>
-                  <Input
-                    id="transition-reason"
-                    label="Motivo (opcional)"
-                    value={transitionReason}
-                    onChange={(event) => setTransitionReason(event.target.value)}
-                    placeholder="Registra contexto de la transición"
-                  />
-                </>
-              ) : (
-                <p className="text-sm text-gray-600 dark:text-gray-300 md:col-span-2">
-                  Tu perfil no permite cambiar el estado comercial de la oportunidad.
-                </p>
-              )}
-              {/* Las acciones van en su propia fila: en la columna del tablero no caben junto a los campos. */}
-              <div className="flex flex-wrap justify-end gap-2 md:col-span-2">
-                {canTransition ? (
-                  <Button
-                    type="button"
-                    onClick={() => handleTransition()}
-                    disabled={
-                      transitionTarget === 'LISTO_PARA_INSTALACION' &&
-                      installationReadiness?.canTransition === false
-                    }
+                    • {requirement.sectionLabel}: {requirement.fieldLabel}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {missingRequirements.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Pendientes principales
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {missingRequirements.slice(0, 6).map((requirement) => (
+                  <Badge
+                    key={`${requirement.sectionKey}-${requirement.fieldKey}`}
+                    variant="neutral"
                   >
-                    Aplicar transición
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => void handleCoordinateInstallation()}
-                  disabled={
-                    isCoordinatingInstallation ||
-                    isInstallationFieldWorkLoading ||
-                    isPreparingInstallation ||
-                    (!hasActiveInstallationFieldWork && !canCoordinateInstallationVisit) ||
-                    (hasActiveInstallationFieldWork && !installationFieldWork.href)
-                  }
-                  loading={
-                    isCoordinatingInstallation ||
-                    isInstallationFieldWorkLoading ||
-                    isPreparingInstallation
-                  }
-                >
-                  <CalendarCheck2 className="h-4 w-4" aria-hidden="true" />
-                  {getInstallationFieldWorkCtaLabel(installationFieldWork.kind)}
-                </Button>
+                    {requirement.sectionLabel}: {requirement.fieldLabel}
+                  </Badge>
+                ))}
               </div>
             </div>
-            {transitionTarget === 'LISTO_PARA_INSTALACION' && installationReadiness && (
-              <div className="mt-4 rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                  {installationReadiness.title}
-                </p>
-                <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                  {installationReadiness.message}
-                </p>
-              </div>
-            )}
-
-            {canTransition && expediente.status === 'DESCARTADO' && (
-              <div className="mt-4 flex justify-start">
-                <Button type="button" variant="ghost" onClick={handleReactivate}>
-                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  Reactivar oportunidad
-                </Button>
-              </div>
-            )}
-          </PortalPanel>
+          ) : null}
+          {pipelineRecommendation?.informationalRequirements.length ? (
+            <p className={cn('text-sm', toneTextVariants({ tone: 'warning' }))}>
+              Recomendado para cerrar mejor:{' '}
+              {pipelineRecommendation.informationalRequirements.length} pendiente(s):{' '}
+              {pipelineRecommendation.informationalRequirements
+                .map((requirement) => `${requirement.sectionLabel}: ${requirement.fieldLabel}`)
+                .join(' · ')}
+              .
+            </p>
+          ) : null}
+          {(canCoordinateInstallationVisit || hasActiveInstallationFieldWork) &&
+          detailExpediente ? (
+            <ExpedienteSchedulingActions
+              expedienteId={detailExpediente.id}
+              tenantScope={tenantScope}
+              customerLabel={detailExpediente.fullName}
+              municipality={detailExpediente.municipality}
+              address={detailExpediente.address}
+              sector={detailExpediente.neighborhood ?? null}
+              latitude={detailExpediente.latitude ?? null}
+              longitude={detailExpediente.longitude ?? null}
+            />
+          ) : null}
         </div>
+      </Panel>
 
-        <div className="min-w-0 space-y-6">
-          <PortalPanel as="section" labelled eyebrow="Caso" title="Datos del caso">
-            <PortalFieldList>
-              <PortalFieldRow label="Estado actual">
-                <Badge variant={getStatusMeta(expediente.status).variant}>
-                  {getStatusMeta(expediente.status).label}
-                </Badge>
-              </PortalFieldRow>
-              <PortalFieldRow label="Fuente">
-                <span className="block text-right">
-                  {currentAttribution?.actorName?.trim()
-                    ? currentAttribution.actorName
-                    : formatAcquisitionChannel(expediente.acquisitionChannel)}
-                  {currentAttribution?.actorRole ? (
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
-                      {getPortalUserRoleLabel(currentAttribution.actorRole)}
-                    </span>
-                  ) : null}
-                  {currentAttribution?.acquisitionChannel ? (
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
-                      {formatAcquisitionChannel(currentAttribution.acquisitionChannel)}
-                    </span>
-                  ) : null}
-                </span>
-              </PortalFieldRow>
-              <PortalFieldRow label="Asesor responsable">
-                <span className="block text-right">
-                  {responsibility?.currentResponsibleUserId
-                    ? (responsibility.currentResponsible?.name ?? 'Usuario asignado')
-                    : 'Sin asesor asignado'}
-                  {responsibility?.currentResponsible?.role ? (
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
-                      {getPortalUserRoleLabel(responsibility.currentResponsible.role)}
-                    </span>
-                  ) : null}
-                </span>
-              </PortalFieldRow>
-              <PortalFieldRow label="Ubicación">
-                <span className="block text-right">
-                  {bootstrapExpediente?.hasLocation
-                    ? 'Ubicación registrada'
-                    : 'Sin ubicación registrada'}
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    La dirección exacta se consulta en Gestión.
-                  </span>
-                </span>
-              </PortalFieldRow>
-            </PortalFieldList>
-          </PortalPanel>
+      <Panel
+        title="Resumen de la oportunidad"
+        description={`${completedSections}/${sectionCompleteness.length || 7} secciones completas`}
+      >
+        <ProgressMeter
+          value={overallProgress}
+          dimensions={sectionCompleteness.map((section) => ({
+            label: section.label,
+            value: section.percentage,
+          }))}
+        />
+      </Panel>
 
-          <ConsentsPanel
-            expedienteId={expediente.id}
-            subscriberId={subscriberSummary?.id ?? null}
-            canReadSubscriberAuthorizations={
-              canReadPrivacy && hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
-            }
-          />
+      <Panel
+        title="Acciones de estado"
+        description="Cambia el estado comercial de forma controlada y registra un motivo cuando aplique."
+      >
+        <div className="grid gap-4 md:grid-cols-2 md:items-end">
+          {canTransition ? (
+            <>
+              <Select
+                id="transition-target"
+                label="Nuevo estado"
+                value={transitionTarget}
+                options={PIPELINE_STATUS_OPTIONS.filter(
+                  (option) => option.value !== expediente.status,
+                ).map(({ value, label }) => ({ value, label }))}
+                onChange={(event) => setTransitionTarget(event.target.value as ExpedienteStatus)}
+              />
+              <Input
+                id="transition-reason"
+                label="Motivo (opcional)"
+                value={transitionReason}
+                onChange={(event) => setTransitionReason(event.target.value)}
+                placeholder="Registra contexto de la transición"
+              />
+            </>
+          ) : (
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400 md:col-span-2">
+              Tu perfil no permite cambiar el estado comercial de la oportunidad.
+            </p>
+          )}
+          {/* Las acciones van en su propia fila: junto a los campos no caben. */}
+          <div className="flex flex-wrap justify-end gap-2 md:col-span-2">
+            {canTransition ? (
+              <Button
+                type="button"
+                onClick={() => handleTransition()}
+                disabled={
+                  transitionTarget === 'LISTO_PARA_INSTALACION' &&
+                  installationReadiness?.canTransition === false
+                }
+              >
+                Aplicar transición
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void handleCoordinateInstallation()}
+              disabled={
+                isCoordinatingInstallation ||
+                isInstallationFieldWorkLoading ||
+                isPreparingInstallation ||
+                (!hasActiveInstallationFieldWork && !canCoordinateInstallationVisit) ||
+                (hasActiveInstallationFieldWork && !installationFieldWork.href)
+              }
+              loading={
+                isCoordinatingInstallation ||
+                isInstallationFieldWorkLoading ||
+                isPreparingInstallation
+              }
+            >
+              <CalendarCheck2 aria-hidden="true" />
+              {getInstallationFieldWorkCtaLabel(installationFieldWork.kind)}
+            </Button>
+          </div>
         </div>
-      </div>
+        {transitionTarget === 'LISTO_PARA_INSTALACION' && installationReadiness && (
+          <Alert variant="neutral" live="off" className="mt-4">
+            <AlertTitle>{installationReadiness.title}</AlertTitle>
+            <AlertDescription>{installationReadiness.message}</AlertDescription>
+          </Alert>
+        )}
+
+        {canTransition && expediente.status === 'DESCARTADO' && (
+          <div className="mt-4 flex justify-start">
+            <Button type="button" variant="ghost" onClick={handleReactivate}>
+              <RefreshCw aria-hidden="true" />
+              Reactivar oportunidad
+            </Button>
+          </div>
+        )}
+      </Panel>
+
+      <ConsentsPanel
+        expedienteId={expediente.id}
+        subscriberId={subscriberSummary?.id ?? null}
+        canReadSubscriberAuthorizations={
+          canReadPrivacy && hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
+        }
+      />
     </div>
   );
 
@@ -1411,9 +1357,9 @@ export default function ExpedienteDetailPage() {
     if (tabStatus[tabId] === 'loading') {
       return (
         <div className="space-y-3" aria-busy="true" role="status" aria-live="polite">
-          <PortalSkeletonBlock className="h-10 rounded-xl" />
-          <PortalSkeletonBlock className="h-48 rounded-2xl" />
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <SkeletonBlock className="h-10 rounded-xl" />
+          <SkeletonBlock className="h-48 rounded-2xl" />
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Cargando información operativa…
           </p>
         </div>
@@ -1422,10 +1368,8 @@ export default function ExpedienteDetailPage() {
 
     if (tabStatus[tabId] === 'error') {
       return (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar esta sección"
-          description={tabErrors[tabId] ?? 'Intenta de nuevo para continuar.'}
           action={
             <Button
               type="button"
@@ -1436,7 +1380,12 @@ export default function ExpedienteDetailPage() {
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar esta sección</AlertTitle>
+          <AlertDescription>
+            {tabErrors[tabId] ?? 'Intenta de nuevo para continuar.'}
+          </AlertDescription>
+        </Alert>
       );
     }
 
@@ -1515,11 +1464,13 @@ export default function ExpedienteDetailPage() {
         )}
       />
       {isPrivacyRestricted ? (
-        <PortalAlert
-          variant="warning"
-          title="Datos bloqueados"
-          description="La información personal está bloqueada y no se puede consultar ni editar desde esta oportunidad."
-        />
+        <Alert variant="warning">
+          <AlertTitle>Datos bloqueados</AlertTitle>
+          <AlertDescription>
+            La información personal está bloqueada y no se puede consultar ni editar desde esta
+            oportunidad.
+          </AlertDescription>
+        </Alert>
       ) : (
         <>
           <ExpedienteConversionBanner
@@ -1531,32 +1482,90 @@ export default function ExpedienteDetailPage() {
             retryError={conversionRetryError}
             onRetryConversion={() => void handleRetryConversion()}
           />
-          <ExpedienteTabsContainer
-            key={id}
-            defaultTab="vista-general"
-            onTabChange={handleTabChange}
-            loadingTabId={loadingTabId}
-            tabs={[
-              {
-                id: 'vista-general',
-                label: 'Vista general',
-                icon: <LayoutDashboard className="h-4 w-4" aria-hidden="true" />,
-                content: tabVistaGeneral,
-              },
-              {
-                id: 'gestion',
-                label: 'Gestión',
-                icon: <FileText className="h-4 w-4" aria-hidden="true" />,
-                content: renderLazyTab('gestion', tabSecciones),
-              },
-              {
-                id: 'seguimiento',
-                label: 'Seguimiento',
-                icon: <Phone className="h-4 w-4" aria-hidden="true" />,
-                content: renderLazyTab('seguimiento', tabSeguimiento),
-              },
-            ]}
-          />
+          <KeyFactsPanel
+            title="Datos del caso"
+            facts={
+              <KeyFactsSection title="Resumen">
+                <DescriptionList columns={1}>
+                  <DescriptionItem label="Estado actual">
+                    <Badge variant={getStatusMeta(expediente.status).variant}>
+                      {getStatusMeta(expediente.status).label}
+                    </Badge>
+                  </DescriptionItem>
+                  <DescriptionItem
+                    label="Fuente"
+                    secondary={
+                      currentAttribution?.actorRole || currentAttribution?.acquisitionChannel ? (
+                        <>
+                          {currentAttribution.actorRole ? (
+                            <span className="block">
+                              {getPortalUserRoleLabel(currentAttribution.actorRole)}
+                            </span>
+                          ) : null}
+                          {currentAttribution.acquisitionChannel ? (
+                            <span className="block">
+                              {formatAcquisitionChannel(currentAttribution.acquisitionChannel)}
+                            </span>
+                          ) : null}
+                        </>
+                      ) : undefined
+                    }
+                  >
+                    {currentAttribution?.actorName?.trim()
+                      ? currentAttribution.actorName
+                      : formatAcquisitionChannel(expediente.acquisitionChannel)}
+                  </DescriptionItem>
+                  <DescriptionItem
+                    label="Asesor responsable"
+                    secondary={
+                      responsibility?.currentResponsible?.role
+                        ? getPortalUserRoleLabel(responsibility.currentResponsible.role)
+                        : undefined
+                    }
+                  >
+                    {responsibility?.currentResponsibleUserId
+                      ? (responsibility.currentResponsible?.name ?? 'Usuario asignado')
+                      : 'Sin asesor asignado'}
+                  </DescriptionItem>
+                  <DescriptionItem
+                    label="Ubicación"
+                    secondary="La dirección exacta se consulta en Gestión."
+                  >
+                    {bootstrapExpediente?.hasLocation
+                      ? 'Ubicación registrada'
+                      : 'Sin ubicación registrada'}
+                  </DescriptionItem>
+                </DescriptionList>
+              </KeyFactsSection>
+            }
+          >
+            <ExpedienteTabsContainer
+              key={id}
+              defaultTab="vista-general"
+              onTabChange={handleTabChange}
+              loadingTabId={loadingTabId}
+              tabs={[
+                {
+                  id: 'vista-general',
+                  label: 'Vista general',
+                  icon: <LayoutDashboard aria-hidden="true" />,
+                  content: tabVistaGeneral,
+                },
+                {
+                  id: 'gestion',
+                  label: 'Gestión',
+                  icon: <FileText aria-hidden="true" />,
+                  content: renderLazyTab('gestion', tabSecciones),
+                },
+                {
+                  id: 'seguimiento',
+                  label: 'Seguimiento',
+                  icon: <Phone aria-hidden="true" />,
+                  content: renderLazyTab('seguimiento', tabSeguimiento),
+                },
+              ]}
+            />
+          </KeyFactsPanel>
         </>
       )}
     </div>

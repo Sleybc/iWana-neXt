@@ -1,14 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Button, cn } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, FilterChip, SkeletonBlock } from '@iwana/ui';
 import type { SubscriberQueueCounts } from '@iwana/shared';
-import {
-  PortalAlert,
-  PortalSkeletonBlock,
-  portalFilterChipClassName,
-  portalFilterChipCountClassName,
-} from '@/components/shared/portal-ui';
 
 export const SUBSCRIBER_QUEUE_OPTIONS = [
   { value: 'active', label: 'Activos', countKey: 'active' },
@@ -46,11 +40,10 @@ export function SubscriberQueueChips({
   onRetry,
 }: SubscriberQueueChipsProps) {
   const railRef = useRef<HTMLDivElement | null>(null);
-  const selectedChipRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const rail = railRef.current;
-    const activeChip = selectedChipRef.current;
+    const activeChip = rail?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!rail || !activeChip) return;
 
     const railRect = rail.getBoundingClientRect();
@@ -73,29 +66,20 @@ export function SubscriberQueueChips({
         const pressed = selected === queue.value;
 
         return (
-          <button
+          <FilterChip
             key={queue.value}
-            ref={pressed ? selectedChipRef : undefined}
-            type="button"
+            pressed={pressed}
             {...(count === undefined
               ? { 'aria-label': queue.label }
               : {
+                  count,
                   'aria-label': `${queue.label}, ${count} ${count === 1 ? 'suscriptor' : 'suscriptores'}`,
                 })}
-            aria-pressed={pressed}
             onClick={() => onSelect(queue.value)}
-            className={cn(portalFilterChipClassName(pressed), 'min-h-11 shrink-0 md:min-h-8')}
+            className="shrink-0"
           >
-            <span>{queue.label}</span>
-            {count !== undefined ? (
-              <span
-                className={cn(portalFilterChipCountClassName, 'tabular-nums')}
-                aria-hidden="true"
-              >
-                {count}
-              </span>
-            ) : null}
-          </button>
+            {queue.label}
+          </FilterChip>
         );
       })}
     </div>
@@ -104,27 +88,22 @@ export function SubscriberQueueChips({
   return (
     <div className="space-y-3">
       {error ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos cargar los conteos de las colas"
-          description="Intenta de nuevo en unos minutos."
           action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onRetry}
-              className="min-h-11 md:min-h-8"
-            >
+            <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
               Reintentar conteos
             </Button>
           }
-        />
+        >
+          <AlertTitle>No pudimos cargar los conteos de las colas</AlertTitle>
+          <AlertDescription>Intenta de nuevo en unos minutos.</AlertDescription>
+        </Alert>
       ) : null}
 
       {loading || (!counts && !error) ? (
         <div aria-busy="true" className="space-y-2">
-          <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+          <p role="status" className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Cargando conteos de las colas…
           </p>
           <div
@@ -134,7 +113,7 @@ export function SubscriberQueueChips({
           >
             <div className="flex w-max flex-nowrap gap-2 md:w-auto md:flex-wrap" aria-hidden="true">
               {SUBSCRIBER_QUEUE_OPTIONS.map((queue) => (
-                <PortalSkeletonBlock
+                <SkeletonBlock
                   key={queue.value}
                   className="h-11 w-36 shrink-0 rounded-full md:h-8"
                 />

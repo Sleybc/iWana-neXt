@@ -1,9 +1,21 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, ChevronUp, FileText, Plus, Wifi } from 'lucide-react';
-import { Button } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  EmptyState,
+  FieldList,
+  FieldRow,
+  FilterChip,
+} from '@iwana/ui';
 import { AccessPermissionKey } from '@iwana/shared';
 import type { LifecycleAction } from '@iwana/shared';
 import type { Contract, ContractStatus, Subscriber360Response } from '@/lib/api-client';
@@ -19,20 +31,18 @@ import { ActivateServiceDialog } from './ActivateServiceDialog';
 import { useBillingCycles } from './use-billing-cycles';
 import { contractDetailHref, newContractHref, useOptionalRouter } from './use-subscriber-360';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalFilterChip,
-  PortalPanel,
-  interactiveFocusClassName,
-  portalWellClassName,
-} from '@/components/shared/portal-ui';
 
 // ── Tipos y constantes ────────────────────────────────────────────────────────
 
-type FilterChip = 'todos' | 'activos' | 'borradores' | 'suspendidos' | 'terminados' | 'archivados';
+type ServiceFilter =
+  | 'todos'
+  | 'activos'
+  | 'borradores'
+  | 'suspendidos'
+  | 'terminados'
+  | 'archivados';
 
-const CHIP_LABELS: Record<FilterChip, string> = {
+const CHIP_LABELS: Record<ServiceFilter, string> = {
   todos: 'Todos',
   activos: 'Activos',
   borradores: 'Borradores',
@@ -41,7 +51,7 @@ const CHIP_LABELS: Record<FilterChip, string> = {
   archivados: 'Archivados',
 };
 
-const CHIP_STATUSES: Record<FilterChip, ContractStatus[] | null> = {
+const CHIP_STATUSES: Record<ServiceFilter, ContractStatus[] | null> = {
   todos: null, // null = todos excepto ARCHIVED (default)
   activos: ['ACTIVE'],
   borradores: ['DRAFT'],
@@ -53,11 +63,11 @@ const CHIP_STATUSES: Record<FilterChip, ContractStatus[] | null> = {
 /** Parámetro de URL del filtro: recargar o compartir el enlace conserva el estado elegido. */
 const FILTER_PARAM = 'estado';
 
-function isFilterChip(value: string | null): value is FilterChip {
+function isFilterChip(value: string | null): value is ServiceFilter {
   return value !== null && Object.prototype.hasOwnProperty.call(CHIP_LABELS, value);
 }
 
-function readFilterFromUrl(): FilterChip {
+function readFilterFromUrl(): ServiceFilter {
   if (typeof window === 'undefined') return 'todos';
   const value = new URLSearchParams(window.location.search).get(FILTER_PARAM);
   return isFilterChip(value) ? value : 'todos';
@@ -81,10 +91,10 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
   const canReadPrivacy = hasPermission(AccessPermissionKey.PRIVACY_READ);
   const privacyRestricted = subscriber.privacyRestricted;
 
-  const [activeChip, setActiveChipState] = useState<FilterChip>(readFilterFromUrl);
+  const [activeChip, setActiveChipState] = useState<ServiceFilter>(readFilterFromUrl);
   // replaceState mantiene el historial limpio; Next.js lo sincroniza con useSearchParams, así
   // que cambiar de pestaña en la ficha conserva el filtro.
-  const setActiveChip = (chip: FilterChip) => {
+  const setActiveChip = (chip: ServiceFilter) => {
     setActiveChipState(chip);
     const url = new URL(window.location.href);
     if (chip === 'todos') url.searchParams.delete(FILTER_PARAM);
@@ -283,7 +293,7 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
 
   // ── Conteos por estado: solo se ofrecen los chips con servicios ──────────
   const chipCounts = Object.fromEntries(
-    (Object.keys(CHIP_LABELS) as FilterChip[]).map((chip) => {
+    (Object.keys(CHIP_LABELS) as ServiceFilter[]).map((chip) => {
       const allowed = CHIP_STATUSES[chip];
       return [
         chip,
@@ -292,15 +302,15 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
         ).length,
       ];
     }),
-  ) as Record<FilterChip, number>;
-  const stateChips = (Object.keys(CHIP_LABELS) as FilterChip[]).filter(
+  ) as Record<ServiceFilter, number>;
+  const stateChips = (Object.keys(CHIP_LABELS) as ServiceFilter[]).filter(
     (chip) => chip !== 'todos' && chipCounts[chip] > 0,
   );
   // Con un solo estado el filtro no aporta nada: la fila se oculta.
   const showChips = stateChips.length > 1;
 
   const addServiceButton = (variant: 'primary' | 'secondary') => (
-    <Button asChild variant={variant} className="min-h-11 gap-1.5">
+    <Button asChild variant={variant}>
       <Link href={newContractHref(subscriber.id)}>
         <Plus className="h-4 w-4" aria-hidden />
         Agregar servicio
@@ -311,9 +321,7 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-4">
-      <PortalPanel
-        as="section"
-        labelled
+      <Panel
         title="Servicios contratados"
         description="Estado, plan y precio de cada servicio del suscriptor."
         actions={
@@ -321,215 +329,199 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
             ? addServiceButton('secondary')
             : undefined
         }
-        contentClassName="space-y-4"
       >
-        {/* Hay servicios, pero ninguno vigente (el vacío ya lo dice cuando no hay ninguno). */}
-        {contracts.length > 0 && subscriber.hasLiveContracts === false && (
-          <PortalAlert
-            variant="info"
-            live="off"
-            title="Sin servicios vigentes"
-            description="Ningún servicio está activo ni suspendido."
-          />
-        )}
-        {transitionError && (
-          <PortalAlert
-            variant="error"
-            live="assertive"
-            title={transitionError.title}
-            description={transitionError.description}
-            action={
-              transitionError.action ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="min-h-11"
-                  onClick={() => setTransitionError(null)}
-                >
-                  Cerrar
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
-        {billingCycles.error ? (
-          <PortalAlert
-            variant="error"
-            title="No pudimos cargar los ciclos de facturación"
-            action={
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-11"
-                onClick={billingCycles.retry}
-              >
-                Reintentar
-              </Button>
-            }
-          />
-        ) : null}
-
-        {/* Sin servicios: oportunidad con plan → crear con ese plan; si no, primer servicio. */}
-        {contracts.length === 0 && privacyRestricted && (
-          <PortalEmptyState
-            embedded
-            icon={Wifi}
-            title="Los servicios de este suscriptor no se pueden consultar"
-            description="Sus datos están bloqueados por una solicitud de privacidad."
-          />
-        )}
-        {canConvertFromExpediente && !privacyRestricted && (
-          <PortalEmptyState
-            embedded
-            icon={FileText}
-            title="Hay un plan de interés listo para contratar"
-            description={`${resolvePlanName(expedienteSummary?.interestedPlanId ?? null)} quedó registrado en la oportunidad. Crea el servicio con ese plan.`}
-            action={
-              canManageContracts ? (
-                <Button
-                  type="button"
-                  className="min-h-11"
-                  onClick={() => setShowConvertDialog(true)}
-                >
-                  Crear servicio con este plan
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
-        {contracts.length === 0 && !canConvertFromExpediente && !privacyRestricted && (
-          <PortalEmptyState
-            embedded
-            icon={Wifi}
-            title="Este suscriptor aún no tiene servicios"
-            description="Agrega el primer servicio para empezar a prestarle internet y facturarle."
-            action={canManageContracts ? addServiceButton('primary') : undefined}
-          />
-        )}
-
-        {/* Interés de la oportunidad (solo lectura), solo antes del primer servicio. */}
-        {expedienteSummary && !privacyRestricted && contracts.length === 0 && (
-          <div className={portalWellClassName}>
-            <button
-              type="button"
-              aria-expanded={showExpedientePanel}
-              onClick={() => setShowExpedientePanel((prev) => !prev)}
-              className={`flex min-h-11 w-full items-center gap-3 text-left ${interactiveFocusClassName}`}
-            >
-              <FileText className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden />
-              <span className="flex-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                Interés comercial de la oportunidad
-              </span>
-              {showExpedientePanel ? (
-                <ChevronUp className="h-4 w-4 text-gray-400" aria-hidden />
-              ) : (
-                <ChevronDown className="h-4 w-4 text-gray-400" aria-hidden />
-              )}
-            </button>
-
-            {showExpedientePanel && (
-              <dl className="mt-3 grid grid-cols-1 gap-3 border-t border-gray-200 pt-3 sm:grid-cols-2 dark:border-dark-border">
-                <ExpedienteField
-                  label="Plan de interés"
-                  value={resolvePlanName(expedienteSummary.interestedPlanId)}
-                />
-                {(expedienteSummary.additionalProductIds?.length ?? 0) > 0 && (
-                  <ExpedienteField
-                    label="Productos adicionales"
-                    value={resolveProductNames(expedienteSummary.additionalProductIds ?? [])}
-                  />
-                )}
-                {(expedienteSummary.additionalServiceIds?.length ?? 0) > 0 && (
-                  <ExpedienteField
-                    label="Servicios adicionales"
-                    value={resolveServiceNames(expedienteSummary.additionalServiceIds ?? [])}
-                  />
-                )}
-                {!fieldAccess.personal ? (
-                  <div className="sm:col-span-2">
-                    <ExpedienteField label="Notas comerciales" value={<RestrictedByRole />} />
-                  </div>
-                ) : expedienteSummary.commercialNotes ? (
-                  <div className="sm:col-span-2">
-                    <ExpedienteField
-                      label="Notas comerciales"
-                      value={expedienteSummary.commercialNotes}
-                    />
-                  </div>
-                ) : null}
-              </dl>
-            )}
-          </div>
-        )}
-
-        {/* Lista de servicios */}
-        {contracts.length > 0 && (
-          <>
-            {showChips && (
-              <div
-                role="group"
-                aria-label="Filtrar servicios por estado"
-                className="flex flex-wrap gap-2"
-              >
-                {(['todos', ...stateChips] as FilterChip[]).map((chip) => (
-                  <PortalFilterChip
-                    key={chip}
-                    active={activeChip === chip}
-                    onClick={() => setActiveChip(chip)}
-                    count={chipCounts[chip]}
-                    className="min-h-11"
-                  >
-                    {CHIP_LABELS[chip]}
-                  </PortalFilterChip>
-                ))}
-              </div>
-            )}
-
-            {filteredContracts.length === 0 ? (
-              <PortalEmptyState
-                embedded
-                title="No hay servicios en este estado"
-                description={
-                  activeChip === 'todos'
-                    ? 'Todos los servicios de este suscriptor están archivados.'
-                    : 'Cambia el filtro para ver los demás servicios.'
-                }
-                action={
+        <div className="space-y-4">
+          {/* Hay servicios, pero ninguno vigente (el vacío ya lo dice cuando no hay ninguno). */}
+          {contracts.length > 0 && subscriber.hasLiveContracts === false && (
+            <Alert variant="neutral" live="off">
+              <AlertTitle>Sin servicios vigentes</AlertTitle>
+              <AlertDescription>Ningún servicio está activo ni suspendido.</AlertDescription>
+            </Alert>
+          )}
+          {transitionError && (
+            <Alert
+              variant="error"
+              live="assertive"
+              action={
+                transitionError.action ? (
                   <Button
                     type="button"
                     variant="secondary"
-                    className="min-h-11"
-                    onClick={() => setActiveChip(activeChip === 'todos' ? 'archivados' : 'todos')}
+                    size="sm"
+                    onClick={() => setTransitionError(null)}
                   >
-                    {activeChip === 'todos' ? 'Ver archivados' : 'Ver todos'}
+                    Cerrar
                   </Button>
-                }
-              />
-            ) : (
-              // Dos columnas desde xl: con el sidebar, en lg cada tarjeta quedaría muy angosta.
-              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                {filteredContracts.map((contract) => (
-                  <ContractCard
-                    key={contract.id}
-                    contract={contract}
-                    billingCycles={billingCycles.cycles}
-                    billingCyclesLoading={billingCycles.loading}
-                    onTransition={handleTransition}
-                    onRemove={handleRemove}
-                    onViewDetail={(contract) =>
-                      router?.push(contractDetailHref(subscriber.id, contract.id))
-                    }
-                    privacyRestricted={privacyRestricted}
-                    anonymizedRequestId={subscriber.anonymizedRequestId}
-                    canReadPrivacy={canReadPrivacy}
-                  />
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </PortalPanel>
+                ) : undefined
+              }
+            >
+              <AlertTitle>{transitionError.title}</AlertTitle>
+              <AlertDescription>{transitionError.description}</AlertDescription>
+            </Alert>
+          )}
+          {billingCycles.error ? (
+            <Alert
+              variant="error"
+              action={
+                <Button type="button" variant="secondary" onClick={billingCycles.retry}>
+                  Reintentar
+                </Button>
+              }
+            >
+              <AlertTitle>No pudimos cargar los ciclos de facturación</AlertTitle>
+            </Alert>
+          ) : null}
+
+          {/* Sin servicios: oportunidad con plan → crear con ese plan; si no, primer servicio. */}
+          {contracts.length === 0 && privacyRestricted && (
+            <EmptyState
+              variant="embedded"
+              icon={<Wifi />}
+              title="Los servicios de este suscriptor no se pueden consultar"
+              message="Sus datos están bloqueados por una solicitud de privacidad."
+            />
+          )}
+          {canConvertFromExpediente && !privacyRestricted && (
+            <EmptyState
+              variant="embedded"
+              icon={<FileText />}
+              title="Hay un plan de interés listo para contratar"
+              message={`${resolvePlanName(expedienteSummary?.interestedPlanId ?? null)} quedó registrado en la oportunidad. Crea el servicio con ese plan.`}
+              action={
+                canManageContracts ? (
+                  <Button type="button" onClick={() => setShowConvertDialog(true)}>
+                    Crear servicio con este plan
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
+          {contracts.length === 0 && !canConvertFromExpediente && !privacyRestricted && (
+            <EmptyState
+              variant="embedded"
+              icon={<Wifi />}
+              title="Este suscriptor aún no tiene servicios"
+              message="Agrega el primer servicio para empezar a prestarle internet y facturarle."
+              action={canManageContracts ? addServiceButton('primary') : undefined}
+            />
+          )}
+
+          {/* Interés de la oportunidad (solo lectura), solo antes del primer servicio. */}
+          {expedienteSummary && !privacyRestricted && contracts.length === 0 && (
+            <Card variant="soft" density="compact">
+              <CardContent>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-expanded={showExpedientePanel}
+                  onClick={() => setShowExpedientePanel((prev) => !prev)}
+                  className="w-full justify-start"
+                >
+                  <FileText className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="flex-1 text-left">Interés comercial de la oportunidad</span>
+                  {showExpedientePanel ? (
+                    <ChevronUp className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" aria-hidden />
+                  )}
+                </Button>
+
+                {showExpedientePanel && (
+                  <FieldList columns={2}>
+                    <FieldRow label="Plan de interés">
+                      {resolvePlanName(expedienteSummary.interestedPlanId)}
+                    </FieldRow>
+                    {(expedienteSummary.additionalProductIds?.length ?? 0) > 0 && (
+                      <FieldRow label="Productos adicionales">
+                        {resolveProductNames(expedienteSummary.additionalProductIds ?? [])}
+                      </FieldRow>
+                    )}
+                    {(expedienteSummary.additionalServiceIds?.length ?? 0) > 0 && (
+                      <FieldRow label="Servicios adicionales">
+                        {resolveServiceNames(expedienteSummary.additionalServiceIds ?? [])}
+                      </FieldRow>
+                    )}
+                    {!fieldAccess.personal ? (
+                      <FieldRow label="Notas comerciales">
+                        <RestrictedByRole />
+                      </FieldRow>
+                    ) : expedienteSummary.commercialNotes ? (
+                      <FieldRow label="Notas comerciales">
+                        {expedienteSummary.commercialNotes}
+                      </FieldRow>
+                    ) : null}
+                  </FieldList>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Lista de servicios */}
+          {contracts.length > 0 && (
+            <>
+              {showChips && (
+                <div
+                  role="group"
+                  aria-label="Filtrar servicios por estado"
+                  className="flex flex-wrap gap-2"
+                >
+                  {(['todos', ...stateChips] as ServiceFilter[]).map((chip) => (
+                    <FilterChip
+                      key={chip}
+                      pressed={activeChip === chip}
+                      onClick={() => setActiveChip(chip)}
+                      count={chipCounts[chip]}
+                    >
+                      {CHIP_LABELS[chip]}
+                    </FilterChip>
+                  ))}
+                </div>
+              )}
+
+              {filteredContracts.length === 0 ? (
+                <EmptyState
+                  variant="embedded"
+                  title="No hay servicios en este estado"
+                  message={
+                    activeChip === 'todos'
+                      ? 'Todos los servicios de este suscriptor están archivados.'
+                      : 'Cambia el filtro para ver los demás servicios.'
+                  }
+                  action={
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setActiveChip(activeChip === 'todos' ? 'archivados' : 'todos')}
+                    >
+                      {activeChip === 'todos' ? 'Ver archivados' : 'Ver todos'}
+                    </Button>
+                  }
+                />
+              ) : (
+                // Dos columnas desde xl: con el sidebar, en lg cada tarjeta quedaría muy angosta.
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  {filteredContracts.map((contract) => (
+                    <ContractCard
+                      key={contract.id}
+                      contract={contract}
+                      billingCycles={billingCycles.cycles}
+                      billingCyclesLoading={billingCycles.loading}
+                      onTransition={handleTransition}
+                      onRemove={handleRemove}
+                      onViewDetail={(contract) =>
+                        router?.push(contractDetailHref(subscriber.id, contract.id))
+                      }
+                      privacyRestricted={privacyRestricted}
+                      anonymizedRequestId={subscriber.anonymizedRequestId}
+                      canReadPrivacy={canReadPrivacy}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </Panel>
 
       {activatingContract ? (
         <ActivateServiceDialog
@@ -557,19 +549,6 @@ export function ServiciosTab({ subscriber360, onReload, onOpenLifecycle }: Servi
           }}
         />
       )}
-    </div>
-  );
-}
-
-// ── Subcomponente campo expediente ────────────────────────────────────────────
-
-function ExpedienteField({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-400">
-        {label}
-      </dt>
-      <dd className="mt-0.5 text-sm text-gray-700 dark:text-gray-300">{value}</dd>
     </div>
   );
 }

@@ -1,24 +1,22 @@
 'use client';
 
 import {
-  Badge,
+  ContractStatusBadge,
   Button,
-  cn,
+  Card,
+  CardContent,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  SkeletonBlock,
 } from '@iwana/ui';
 import { useState } from 'react';
 import { CalendarDays, ChevronRight, MapPin, MoreVertical, PlayCircle, Trash2 } from 'lucide-react';
 import type { BillingCycleOption, Contract } from '@/lib/api-client';
 import { useSubscriberFieldAccess } from './subscriber-field-access';
 import { CONTRACT_ACTIONS_BY_STATUS, type TransitionAction } from './contract-actions';
-import {
-  CONTRACT_STATUS_META,
-  formatContractAlias,
-  formatRestrictableLocation,
-} from './subscriber-ui';
+import { formatContractAlias, formatRestrictableLocation } from './subscriber-ui';
 import { useSubscriberActionAccess } from './subscriber-field-access';
 import { PrivacyAnonymizedBadge } from '@/components/privacy/PrivacyAnonymizedBadge';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
@@ -26,11 +24,6 @@ import { formatLifecycleDate, lifecycleReasonLabel } from './subscriber-lifecycl
 import { CUTOFF_LABEL, findBillingCycle, formatBillingDate } from './billing-cycle-ui';
 import { useContractPlan } from './use-contract-plan';
 import { BillingCycleMissingNotice } from './contract-auto-creation-ui';
-import {
-  PortalSkeletonBlock,
-  portalInlineTextLinkClassName,
-  portalWellClassName,
-} from '@/components/shared/portal-ui';
 
 // ── Colores y labels por estado ───────────────────────────────────────────────
 
@@ -65,7 +58,6 @@ export function ContractCard({
   const [busy, setBusy] = useState(false);
   const { address: addressAllowed } = useSubscriberFieldAccess();
 
-  const statusMeta = CONTRACT_STATUS_META[contract.status];
   // «Activar» vive como botón visible en el pie del borrador; el menú no lo repite.
   const access = useSubscriberActionAccess();
   const canRunAction = (action: TransitionAction) =>
@@ -132,197 +124,200 @@ export function ContractCard({
   const nextCutoff = findBillingCycle(billingCycles, contract.billingCycleDay);
 
   return (
-    <div
+    // Pozo dentro del panel «Servicios contratados»: sin sombra (nunca card sobre card).
+    <Card
+      variant="soft"
+      density="compact"
       id={`subscriber-contract-${contract.id}`}
       tabIndex={-1}
-      className={cn(
-        // Pozo dentro del panel «Servicios contratados»: sin sombra (nunca card sobre card).
-        portalWellClassName,
-        'relative flex h-full flex-col p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary',
-        isArchived && 'opacity-70',
-      )}
+      className="relative flex h-full flex-col"
     >
-      {/* Cabecera */}
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          {/* Alias */}
-          <p className="truncate font-semibold text-gray-900 dark:text-white">
-            {privacyDisplayValue(
-              privacyRestricted || contract.titularAnonymizedAt
-                ? null
-                : formatContractAlias(contract.alias) || null,
-              {
-                privacyRestricted,
-                anonymizedAt: contract.titularAnonymizedAt,
-              },
-            )}
-          </p>
-          <PrivacyAnonymizedBadge
-            anonymizedAt={contract.titularAnonymizedAt}
-            anonymizedRequestId={anonymizedRequestId}
-            canReadPrivacy={canReadPrivacy}
-          />
-          {/* Plan */}
-          <p className="mt-0.5 truncate text-sm text-gray-500 dark:text-gray-400">{plan.name}</p>
-          {/* Mientras se resuelve el plan, skeleton con la forma del dato (no texto de espera). */}
-          <div className="mt-1 text-xs text-gray-600 dark:text-gray-300">
-            {plan.downloadSpeedMbps !== undefined || plan.uploadSpeedMbps !== undefined ? (
-              <>
-                {plan.downloadSpeedMbps !== undefined && `↓ ${plan.downloadSpeedMbps} Mbps`}
-                {plan.downloadSpeedMbps !== undefined &&
-                  plan.uploadSpeedMbps !== undefined &&
-                  ' · '}
-                {plan.uploadSpeedMbps !== undefined && `↑ ${plan.uploadSpeedMbps} Mbps`}
-              </>
-            ) : plan.loading ? (
-              <>
-                <PortalSkeletonBlock className="h-4 w-32 rounded-md" />
-                <span className="sr-only">Cargando velocidad</span>
-              </>
-            ) : (
-              'Velocidad no disponible'
-            )}
+      <CardContent className="flex flex-1 flex-col">
+        {/* Cabecera */}
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            {/* Alias */}
+            <p className="truncate font-semibold text-iwana-primary dark:text-white/90">
+              {privacyDisplayValue(
+                privacyRestricted || contract.titularAnonymizedAt
+                  ? null
+                  : formatContractAlias(contract.alias) || null,
+                {
+                  privacyRestricted,
+                  anonymizedAt: contract.titularAnonymizedAt,
+                },
+              )}
+            </p>
+            <PrivacyAnonymizedBadge
+              anonymizedAt={contract.titularAnonymizedAt}
+              anonymizedRequestId={anonymizedRequestId}
+              canReadPrivacy={canReadPrivacy}
+            />
+            {/* Plan */}
+            <p className="mt-0.5 truncate text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {plan.name}
+            </p>
+            {/* Mientras se resuelve el plan, skeleton con la forma del dato (no texto de espera). */}
+            <div className="mt-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              {plan.downloadSpeedMbps !== undefined || plan.uploadSpeedMbps !== undefined ? (
+                <>
+                  {plan.downloadSpeedMbps !== undefined && `↓ ${plan.downloadSpeedMbps} Mbps`}
+                  {plan.downloadSpeedMbps !== undefined &&
+                    plan.uploadSpeedMbps !== undefined &&
+                    ' · '}
+                  {plan.uploadSpeedMbps !== undefined && `↑ ${plan.uploadSpeedMbps} Mbps`}
+                </>
+              ) : plan.loading ? (
+                <>
+                  <SkeletonBlock className="h-4 w-32 rounded-md" />
+                  <span className="sr-only">Cargando velocidad</span>
+                </>
+              ) : (
+                'Velocidad no disponible'
+              )}
+            </div>
+            <div className="mt-1 text-sm font-semibold tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              {plan.price !== undefined ? (
+                `${new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(plan.price)}/mes`
+              ) : plan.loading ? (
+                <>
+                  <SkeletonBlock className="h-5 w-24 rounded-md" />
+                  <span className="sr-only">Cargando precio</span>
+                </>
+              ) : (
+                'Precio no disponible'
+              )}
+            </div>
+            {plan.priceFromCatalog ? (
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Precio actual del plan
+              </p>
+            ) : null}
           </div>
-          <div className="mt-1 text-sm font-semibold tabular-nums text-gray-700 dark:text-gray-200">
-            {plan.price !== undefined ? (
-              `${new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(plan.price)}/mes`
-            ) : plan.loading ? (
-              <>
-                <PortalSkeletonBlock className="h-5 w-24 rounded-md" />
-                <span className="sr-only">Cargando precio</span>
-              </>
-            ) : (
-              'Precio no disponible'
-            )}
-          </div>
-          {plan.priceFromCatalog ? (
-            <p className="text-xs text-gray-500 dark:text-gray-400">Precio actual del plan</p>
-          ) : null}
+
+          {/* Badge estado */}
+          <ContractStatusBadge status={contract.status} />
+
+          {/* Menú de acciones */}
+          {!privacyRestricted && !isArchived && (actions.length > 0 || canRemoveDraft) && (
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={busy}
+                  aria-label={actionsLabel}
+                >
+                  <MoreVertical className="h-4 w-4" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={8}>
+                {actions.map((action) => (
+                  <DropdownMenuItem
+                    key={action.action}
+                    {...(action.tone ? { variant: action.tone } : {})}
+                    className="gap-2"
+                    onClick={() => void handleAction(action.action)}
+                  >
+                    {action.icon}
+                    {action.label}
+                  </DropdownMenuItem>
+                ))}
+                {canRemoveDraft && (
+                  <DropdownMenuItem
+                    variant="danger"
+                    className="gap-2"
+                    onClick={() => void handleRemove()}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                    Eliminar borrador
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
 
-        {/* Badge estado */}
-        <Badge variant={statusMeta.variant} className="shrink-0">
-          {statusMeta.label}
-        </Badge>
-
-        {/* Menú de acciones */}
-        {!privacyRestricted && !isArchived && (actions.length > 0 || canRemoveDraft) && (
-          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={busy}
-                className="min-h-11 min-w-11"
-                aria-label={actionsLabel}
-              >
-                <MoreVertical className="h-4 w-4" aria-hidden />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={8}>
-              {actions.map((action) => (
-                <DropdownMenuItem
-                  key={action.action}
-                  {...(action.tone ? { variant: action.tone } : {})}
-                  className="min-h-11 gap-2"
-                  onClick={() => void handleAction(action.action)}
-                >
-                  {action.icon}
-                  {action.label}
-                </DropdownMenuItem>
-              ))}
-              {canRemoveDraft && (
-                <DropdownMenuItem
-                  variant="danger"
-                  className="min-h-11 gap-2"
-                  onClick={() => void handleRemove()}
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                  Eliminar borrador
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
-
-      {/* Detalles */}
-      {privacyRestricted ? (
-        <p role="status" className="mt-3 text-sm text-amber-700 dark:text-amber-300">
-          Datos bloqueados
-        </p>
-      ) : (
-        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {contract.status === 'SUSPENDED' && (
-            <div className="text-xs text-gray-600 dark:text-gray-300 sm:col-span-2">
-              <p>Suspendido el {formatLifecycleDate(contract.statusChangedAt)}</p>
-              <p>Motivo: {lifecycleReasonLabel(contract.statusReasonCode)}</p>
-            </div>
-          )}
-          {locationLine && (
-            <DetailLine icon={<MapPin className="h-3.5 w-3.5" />} text={locationLine} />
-          )}
-          {contract.status === 'ACTIVE' &&
-            (contract.billingCycleDay == null ? (
-              <p className="text-xs text-gray-500 dark:text-gray-400 sm:col-span-2">
-                Sin ciclo de facturación
-              </p>
-            ) : (
-              <>
-                <DetailLine
-                  icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />}
-                  text={`Ciclo: día ${contract.billingCycleDay}`}
-                />
-                {billingCyclesLoading ? (
-                  <div role="status">
-                    <PortalSkeletonBlock className="h-4 w-40 rounded-md" />
-                    <span className="sr-only">Cargando la fecha de corte</span>
-                  </div>
-                ) : (
+        {/* Detalles */}
+        {privacyRestricted ? (
+          <p role="status" className="mt-3 text-sm text-warning-700 dark:text-warning-400">
+            Datos bloqueados
+          </p>
+        ) : (
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {contract.status === 'SUSPENDED' && (
+              <div className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300 sm:col-span-2">
+                <p>Suspendido el {formatLifecycleDate(contract.statusChangedAt)}</p>
+                <p>Motivo: {lifecycleReasonLabel(contract.statusReasonCode)}</p>
+              </div>
+            )}
+            {locationLine && (
+              <DetailLine icon={<MapPin className="h-3.5 w-3.5" />} text={locationLine} />
+            )}
+            {contract.status === 'ACTIVE' &&
+              (contract.billingCycleDay == null ? (
+                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 sm:col-span-2">
+                  Sin ciclo de facturación
+                </p>
+              ) : (
+                <>
                   <DetailLine
                     icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />}
-                    wide
-                    text={`${CUTOFF_LABEL}: ${nextCutoff ? formatBillingDate(nextCutoff.nextCutoffDate) : 'no disponible'}`}
+                    text={`Ciclo: día ${contract.billingCycleDay}`}
                   />
-                )}
-              </>
-            ))}
-          {contract.status === 'DRAFT' && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 sm:col-span-2">
-              Pendiente de activar
-            </p>
-          )}
-          {contract.billingCycleMissing && <BillingCycleMissingNotice className="sm:col-span-2" />}
-        </div>
-      )}
+                  {billingCyclesLoading ? (
+                    <div role="status">
+                      <SkeletonBlock className="h-4 w-40 rounded-md" />
+                      <span className="sr-only">Cargando la fecha de corte</span>
+                    </div>
+                  ) : (
+                    <DetailLine
+                      icon={<CalendarDays className="h-3.5 w-3.5" aria-hidden />}
+                      wide
+                      text={`${CUTOFF_LABEL}: ${nextCutoff ? formatBillingDate(nextCutoff.nextCutoffDate) : 'no disponible'}`}
+                    />
+                  )}
+                </>
+              ))}
+            {contract.status === 'DRAFT' && (
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 sm:col-span-2">
+                Pendiente de activar
+              </p>
+            )}
+            {contract.billingCycleMissing && (
+              <BillingCycleMissingNotice className="sm:col-span-2" />
+            )}
+          </div>
+        )}
 
-      {/* Acciones rápidas, al pie de la tarjeta */}
-      <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-3">
-        {contract.status === 'DRAFT' && !privacyRestricted && access.manageContracts ? (
+        {/* Acciones rápidas, al pie de la tarjeta */}
+        <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-3">
+          {contract.status === 'DRAFT' && !privacyRestricted && access.manageContracts ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => void handleAction('activate')}
+            >
+              <PlayCircle className="h-4 w-4" aria-hidden />
+              Activar
+            </Button>
+          ) : null}
           <Button
             type="button"
-            variant="secondary"
+            variant="link"
             size="sm"
-            className="min-h-11 gap-1.5"
-            disabled={busy}
-            onClick={() => void handleAction('activate')}
+            onClick={() => onViewDetail(contract)}
+            aria-label={`Ver detalle de ${serviceName}`}
           >
-            <PlayCircle className="h-4 w-4" aria-hidden />
-            Activar
+            Ver detalle
+            <ChevronRight className="h-4 w-4" aria-hidden />
           </Button>
-        ) : null}
-        <button
-          type="button"
-          onClick={() => onViewDetail(contract)}
-          aria-label={`Ver detalle de ${serviceName}`}
-          className={cn(portalInlineTextLinkClassName, 'gap-1')}
-        >
-          Ver detalle
-          <ChevronRight className="h-4 w-4" aria-hidden />
-        </button>
-      </div>
-    </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -340,9 +335,9 @@ function DetailLine({
 }) {
   return (
     <div
-      className={`flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400${wide ? ' sm:col-span-2' : ''}`}
+      className={`flex items-center gap-1.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400${wide ? ' sm:col-span-2' : ''}`}
     >
-      <span className="shrink-0 text-gray-400 dark:text-gray-400">{icon}</span>
+      <span className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">{icon}</span>
       <span className={wide ? 'break-words' : 'truncate'}>{text}</span>
     </div>
   );

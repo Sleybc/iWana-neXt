@@ -1,32 +1,39 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Badge, Button, cn } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  ContractStatusBadge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  FieldList,
+  FieldRow,
+  SkeletonBlock,
+  ServiceSummaryRow,
+} from '@iwana/ui';
 import { ChevronRight, FileText, Plus, Wifi } from 'lucide-react';
 import { AccessPermissionKey, type BillingAccountStatement } from '@iwana/shared';
 import type { Contract, ContractStatus, Subscriber360Response } from '@/lib/api-client';
 import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { formatBillingMoney, PAYMENT_METHODS } from '@/components/billing/billing-copy';
+import { PAYMENT_METHODS } from '@/components/billing/billing-copy';
 import { formatBillingDate } from './billing-cycle-ui';
 import {
   formatExpedienteStatus,
   getStatusBadgeVariant,
 } from '@/components/crm/expedientes/expediente-ui';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalFieldList,
-  PortalFieldRow,
-  PortalPanel,
-  portalInlineTextLinkClassName,
-  portalPanelDenseActionClassName,
-} from '@/components/shared/portal-ui';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import {
-  CONTRACT_STATUS_META,
   formatContractAlias,
   formatSubscriberDate,
   formatSubscriberLocation,
@@ -45,7 +52,7 @@ import { useContractPlan } from './use-contract-plan';
 
 const LocationPreviewMap = dynamic(() => import('./LocationPreviewMap'), {
   ssr: false,
-  loading: () => <div className="h-full w-full animate-pulse bg-gray-100 dark:bg-dark-surface-3" />,
+  loading: () => <SkeletonBlock className="h-full w-full" />,
 });
 
 type OverviewTabId = 'servicios' | 'datos' | 'cumplimiento' | 'facturacion' | 'soporte';
@@ -62,7 +69,7 @@ interface SubscriberOverviewTabProps {
   equipmentCard?: ReactNode;
 }
 
-const emptyValueClassName = 'text-gray-500 dark:text-gray-400';
+const EMPTY_VALUE_TONE = 'text-iwana-neutral-700 dark:text-iwana-neutral-400';
 
 // Orden de lectura del resumen: lo vigente primero.
 const SUMMARY_STATUSES: ContractStatus[] = ['ACTIVE', 'SUSPENDED', 'DRAFT', 'TERMINATED'];
@@ -106,57 +113,33 @@ function pluralize(count: number, singular: string, plural: string): string {
 function GoToTab({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <div className="flex justify-end">
-      <button
-        type="button"
-        onClick={onClick}
-        className={cn(portalInlineTextLinkClassName, 'gap-1')}
-      >
+      <Button type="button" variant="link" size="sm" onClick={onClick}>
         {label}
         <ChevronRight className="h-4 w-4" aria-hidden />
-      </button>
+      </Button>
     </div>
   );
 }
 
-const STATUS_DOT_CLASS: Record<ContractStatus, string> = {
-  ACTIVE: 'bg-success-500',
-  SUSPENDED: 'bg-amber-500',
-  DRAFT: 'bg-gray-400',
-  TERMINATED: 'bg-error-500',
-  ARCHIVED: 'bg-gray-400',
-};
-
 function ServiceRow({ contract, anonymized }: { contract: Contract; anonymized: boolean }) {
-  const meta = CONTRACT_STATUS_META[contract.status];
   const plan = useContractPlan(contract);
   const name = anonymized
     ? 'Servicio'
     : formatContractAlias(contract.alias) || 'Servicio sin nombre';
-  const planLine = [
-    plan.name,
-    ...(plan.price !== undefined ? [`${formatBillingMoney(plan.price)}/mes`] : []),
-  ].join(' · ');
   return (
-    <li className="flex items-start justify-between gap-3 py-2">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-gray-900 dark:text-white">{name}</p>
-        <p className="truncate text-sm text-gray-600 dark:text-gray-300">{planLine}</p>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          {contract.status === 'ACTIVE' && contract.billingCycleDay != null
-            ? `Ciclo día ${contract.billingCycleDay}`
-            : contract.status === 'DRAFT'
-              ? 'Pendiente de activar'
-              : `Desde ${formatSubscriberDate(contract.statusChangedAt ?? contract.createdAt)}`}
-        </p>
-      </div>
-      <span className="flex shrink-0 items-center gap-1.5 text-sm text-gray-700 dark:text-gray-200">
-        <span
-          aria-hidden="true"
-          className={cn('h-2 w-2 rounded-full', STATUS_DOT_CLASS[contract.status])}
-        />
-        {meta.label}
-      </span>
-    </li>
+    <ServiceSummaryRow
+      alias={name}
+      plan={plan.name}
+      monthlyPrice={plan.price}
+      status={<ContractStatusBadge status={contract.status} />}
+      detail={
+        contract.status === 'ACTIVE' && contract.billingCycleDay != null
+          ? `Ciclo día ${contract.billingCycleDay}`
+          : contract.status === 'DRAFT'
+            ? 'Pendiente de activar'
+            : `Desde ${formatSubscriberDate(contract.statusChangedAt ?? contract.createdAt)}`
+      }
+    />
   );
 }
 
@@ -223,39 +206,35 @@ export function SubscriberOverviewTab({
   );
   const overdueRequests = openRequests.filter((request) => request.isOverdue).length;
 
+  const originTitleId = useId();
+  const privacyTitleId = useId();
+
   const servicesPanel = (
-    <PortalPanel
-      as="section"
-      labelled
-      density="dense"
+    <Panel
       title="Servicios"
       actions={
         personalVisible ? (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             aria-label="Agregar servicio"
-            className={cn(portalPanelDenseActionClassName, 'gap-1')}
             onClick={() => onNavigate('servicios')}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Agregar
-          </button>
+          </Button>
         ) : undefined
       }
     >
       {serviceRows.length === 0 ? (
-        <PortalEmptyState
-          embedded
-          icon={Wifi}
+        <EmptyState
+          variant="block"
+          icon={<Wifi />}
           title="Aún no tiene servicios"
-          description="Los servicios contratados aparecerán aquí con su estado y su ciclo."
+          message="Los servicios contratados aparecerán aquí con su estado y su ciclo."
           action={
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              onClick={() => onNavigate('servicios')}
-            >
+            <Button type="button" variant="secondary" onClick={() => onNavigate('servicios')}>
               Ir a Servicios
             </Button>
           }
@@ -263,13 +242,13 @@ export function SubscriberOverviewTab({
       ) : (
         <div className="space-y-2">
           {statusCounts.length > 0 ? (
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {statusCounts
                 .map(({ status, count }) => pluralize(count, ...STATUS_COUNT_LABELS[status]))
                 .join(' · ')}
             </p>
           ) : null}
-          <ul className="divide-y divide-gray-100 dark:divide-dark-border">
+          <ul className="divide-y divide-line-subtle">
             {serviceRows.map((contract) => (
               <ServiceRow
                 key={contract.id}
@@ -279,19 +258,19 @@ export function SubscriberOverviewTab({
             ))}
           </ul>
           {hiddenServices > 0 ? (
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Y {pluralize(hiddenServices, 'servicio más', 'servicios más')}.
             </p>
           ) : null}
           {mapCoordinates ? (
             <figure aria-label="Mapa del punto de servicio" className="space-y-1">
-              <div className="h-44 overflow-hidden rounded-lg border border-gray-200 dark:border-dark-border">
+              <div className="h-44 overflow-hidden rounded-lg border border-line-subtle">
                 <LocationPreviewMap
                   latitude={mapCoordinates.latitude}
                   longitude={mapCoordinates.longitude}
                 />
               </div>
-              <figcaption className="text-xs text-gray-500 dark:text-gray-400">
+              <figcaption className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 © Colaboradores de OpenStreetMap
               </figcaption>
             </figure>
@@ -299,126 +278,130 @@ export function SubscriberOverviewTab({
           <GoToTab label="Ver servicios" onClick={() => onNavigate('servicios')} />
         </div>
       )}
-    </PortalPanel>
+    </Panel>
   );
 
   const cycleLabel = activeBillingCycleLabel(contracts);
   const paymentLabel = statement ? lastPaymentLabel(statement) : null;
   // Lo que rige la facturación hoy: ciclo de los servicios, nombre del cliente y último pago.
   const billingPanel = (
-    <PortalPanel as="section" labelled density="dense" title="Facturación">
-      <PortalFieldList>
-        <PortalFieldRow label="Ciclo de facturación">
-          {cycleLabel ?? <span className={emptyValueClassName}>Sin servicio activo</span>}
-        </PortalFieldRow>
-        <PortalFieldRow label="Nombre fiscal">
+    <Panel title="Facturación">
+      <FieldList>
+        <FieldRow label="Ciclo de facturación">
+          {cycleLabel ?? <span className={EMPTY_VALUE_TONE}>Sin servicio activo</span>}
+        </FieldRow>
+        <FieldRow label="Nombre fiscal">
           {anonymizedAt
             ? privacyDisplayValue(null, { anonymizedAt })
             : formatSubscriberName(subscriber)}
-        </PortalFieldRow>
+        </FieldRow>
         {statement ? (
-          <PortalFieldRow label="Último pago">
-            {paymentLabel ?? <span className={emptyValueClassName}>Sin pagos registrados</span>}
-          </PortalFieldRow>
+          <FieldRow label="Último pago">
+            {paymentLabel ?? <span className={EMPTY_VALUE_TONE}>Sin pagos registrados</span>}
+          </FieldRow>
         ) : null}
-      </PortalFieldList>
-    </PortalPanel>
+      </FieldList>
+    </Panel>
   );
   const originPanel = (
-    <PortalPanel
-      as="section"
-      labelled
-      density="dense"
-      title="Oportunidad de origen"
-      titleAddon={
-        expedienteSummary ? (
-          <Badge variant={getStatusBadgeVariant(expedienteSummary.status)}>
-            {formatExpedienteStatus(expedienteSummary.status)}
-          </Badge>
-        ) : undefined
-      }
-    >
-      {expedienteSummary ? (
-        <div className="space-y-2">
-          <PortalFieldList>
-            <PortalFieldRow label="Creada">
-              {expedienteSummary.createdAt ? (
-                formatSubscriberDate(expedienteSummary.createdAt)
-              ) : (
-                <span className={emptyValueClassName}>Sin fecha</span>
-              )}
-            </PortalFieldRow>
-            <PortalFieldRow label="Último cambio de estado">
-              {expedienteSummary.statusChangedAt ? (
-                formatSubscriberDate(expedienteSummary.statusChangedAt)
-              ) : (
-                <span className={emptyValueClassName}>Sin cambios</span>
-              )}
-            </PortalFieldRow>
-          </PortalFieldList>
-          <div className="flex justify-end">
-            <Link
-              href={`/dashboard/crm/expedientes/${expedienteSummary.id}`}
-              className={cn(portalInlineTextLinkClassName, 'gap-1')}
-            >
-              Abrir oportunidad de origen
-              <ChevronRight className="h-4 w-4" aria-hidden />
-            </Link>
-          </div>
+    <Card role="region" aria-labelledby={originTitleId} density="compact">
+      <CardHeader className="flex-wrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <CardTitle as="h2" id={originTitleId}>
+            Oportunidad de origen
+          </CardTitle>
+          {expedienteSummary ? (
+            <Badge variant={getStatusBadgeVariant(expedienteSummary.status)}>
+              {formatExpedienteStatus(expedienteSummary.status)}
+            </Badge>
+          ) : null}
         </div>
-      ) : (
-        <PortalEmptyState
-          embedded
-          icon={FileText}
-          title="Sin oportunidad vinculada"
-          description="Este suscriptor se registró sin pasar por una oportunidad comercial."
-        />
-      )}
-    </PortalPanel>
+      </CardHeader>
+      <CardContent>
+        {expedienteSummary ? (
+          <div className="space-y-2">
+            <FieldList>
+              <FieldRow label="Creada">
+                {expedienteSummary.createdAt ? (
+                  formatSubscriberDate(expedienteSummary.createdAt)
+                ) : (
+                  <span className={EMPTY_VALUE_TONE}>Sin fecha</span>
+                )}
+              </FieldRow>
+              <FieldRow label="Último cambio de estado">
+                {expedienteSummary.statusChangedAt ? (
+                  formatSubscriberDate(expedienteSummary.statusChangedAt)
+                ) : (
+                  <span className={EMPTY_VALUE_TONE}>Sin cambios</span>
+                )}
+              </FieldRow>
+            </FieldList>
+            <div className="flex justify-end">
+              <Button asChild variant="link" size="sm">
+                <Link href={`/dashboard/crm/expedientes/${expedienteSummary.id}`}>
+                  Abrir oportunidad de origen
+                  <ChevronRight className="h-4 w-4" aria-hidden />
+                </Link>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <EmptyState
+            variant="block"
+            icon={<FileText />}
+            title="Sin oportunidad vinculada"
+            message="Este suscriptor se registró sin pasar por una oportunidad comercial."
+          />
+        )}
+      </CardContent>
+    </Card>
   );
 
   const privacyPanel = subscriber360.privacyDetailsRestricted ? (
-    <PortalPanel as="section" labelled density="dense" title="Privacidad">
-      <PortalAlert
-        variant="warning"
-        title="No tienes acceso al detalle de privacidad"
-        description="Tu perfil no permite consultar autorizaciones y solicitudes vinculadas."
-      />
-    </PortalPanel>
+    <Panel title="Privacidad">
+      <Alert variant="warning">
+        <AlertTitle>No tienes acceso al detalle de privacidad</AlertTitle>
+        <AlertDescription>
+          Tu perfil no permite consultar autorizaciones y solicitudes vinculadas.
+        </AlertDescription>
+      </Alert>
+    </Panel>
   ) : canReadPrivacy ? (
-    <PortalPanel
-      as="section"
-      labelled
-      density="dense"
-      title="Privacidad"
-      titleAddon={
-        overdueRequests > 0 ? (
-          <Badge variant="error">{pluralize(overdueRequests, 'vencida', 'vencidas')}</Badge>
-        ) : undefined
-      }
-    >
-      <div className="space-y-2">
-        <PortalFieldList>
-          <PortalFieldRow label="Tratamiento de datos">
-            {treatmentAuthorization?.granted ? (
-              `Autorizado el ${formatSubscriberDate(treatmentAuthorization.capturedAt)}`
-            ) : treatmentAuthorization ? (
-              `Revocado el ${formatSubscriberDate(treatmentAuthorization.capturedAt)}`
-            ) : (
-              <span className={emptyValueClassName}>Sin autorización registrada</span>
-            )}
-          </PortalFieldRow>
-          <PortalFieldRow label="Solicitudes abiertas">
-            {openRequests.length > 0 ? (
-              pluralize(openRequests.length, 'solicitud', 'solicitudes')
-            ) : (
-              <span className={emptyValueClassName}>Ninguna</span>
-            )}
-          </PortalFieldRow>
-        </PortalFieldList>
-        <GoToTab label="Ver cumplimiento" onClick={() => onNavigate('cumplimiento')} />
-      </div>
-    </PortalPanel>
+    <Card role="region" aria-labelledby={privacyTitleId} density="compact">
+      <CardHeader className="flex-wrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <CardTitle as="h2" id={privacyTitleId}>
+            Privacidad
+          </CardTitle>
+          {overdueRequests > 0 ? (
+            <Badge variant="error">{pluralize(overdueRequests, 'vencida', 'vencidas')}</Badge>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-2">
+          <FieldList>
+            <FieldRow label="Tratamiento de datos">
+              {treatmentAuthorization?.granted ? (
+                `Autorizado el ${formatSubscriberDate(treatmentAuthorization.capturedAt)}`
+              ) : treatmentAuthorization ? (
+                `Revocado el ${formatSubscriberDate(treatmentAuthorization.capturedAt)}`
+              ) : (
+                <span className={EMPTY_VALUE_TONE}>Sin autorización registrada</span>
+              )}
+            </FieldRow>
+            <FieldRow label="Solicitudes abiertas">
+              {openRequests.length > 0 ? (
+                pluralize(openRequests.length, 'solicitud', 'solicitudes')
+              ) : (
+                <span className={EMPTY_VALUE_TONE}>Ninguna</span>
+              )}
+            </FieldRow>
+          </FieldList>
+          <GoToTab label="Ver cumplimiento" onClick={() => onNavigate('cumplimiento')} />
+        </div>
+      </CardContent>
+    </Card>
   ) : null;
 
   // Dos columnas (spec §3 A). En móvil se apilan en el mismo orden: izquierda y luego derecha.

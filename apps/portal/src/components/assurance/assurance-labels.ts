@@ -1,4 +1,4 @@
-import type { BadgeProps } from '@iwana/ui';
+import type { BadgeProps, StackedBarSeries } from '@iwana/ui';
 import {
   AccessPermissionKey,
   formatFullName,
@@ -89,6 +89,22 @@ export const ASSURANCE_TICKET_PRIORITY_LABELS: Record<TicketPriority, string> = 
   [TicketPriority.HIGH]: 'Alta',
   [TicketPriority.URGENT]: 'Urgente',
   [TicketPriority.CRITICAL]: 'Crítica',
+};
+
+/**
+ * Color de serie de cada prioridad en una franja (contrato DS §3.33, v2.35 E6): la prioridad es una
+ * categoría ordenada, no un estado, así que va sin rojo ni ámbar; la gravedad la dicen el texto y el
+ * orden. Los pares del mismo color (crítica/urgente, alta/normal) se separan por la forma (`gap-0.5`
+ * de `StackedBar`) y por la leyenda con su valor, no por el color. Guarda de ceros (§3.36): toda
+ * prioridad en 0 va como `spacer` (riel de 4 px oculto), así `chart-1` nunca queda junto a `chart-4`
+ * ni dos tramos del mismo color se funden, y la leyenda lista siempre las cinco.
+ */
+export const ASSURANCE_TICKET_PRIORITY_SERIES: Record<TicketPriority, StackedBarSeries> = {
+  [TicketPriority.CRITICAL]: 'chart-1',
+  [TicketPriority.URGENT]: 'chart-1',
+  [TicketPriority.HIGH]: 'chart-3',
+  [TicketPriority.NORMAL]: 'chart-3',
+  [TicketPriority.LOW]: 'chart-4',
 };
 
 export const ASSURANCE_TICKET_PRIORITY_VARIANTS: Record<TicketPriority, AssuranceBadgeVariant> = {

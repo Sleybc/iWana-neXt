@@ -874,3 +874,60 @@ test('Soporte CA-11: Anterior/Siguiente recorre la lista de la cola sin cerrar e
   await expect(dialog).toBeVisible();
   expect(await headers.allInnerTexts()).toEqual(columnsBefore);
 });
+
+test('R3: a 390 px la tabla de casos conserva los roles table, row, columnheader y cell', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await setupAssuranceMocks(page);
+  await seedPortalSession(page);
+  await page.goto('/dashboard/assurance', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Mesa de ayuda' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Nuevo ticket' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Crear ticket' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Suscriptor' }).fill('Ada');
+  await page.getByRole('option', { name: 'Ada Sintética — Bogotá' }).click();
+  await page.getByLabel('Asunto', { exact: true }).fill('Caso para la tabla móvil');
+  await page.getByRole('button', { name: 'Crear ticket' }).click();
+  await expect(page.getByText(/El ticket TK-20260509-00\d fue creado\./)).toBeVisible();
+
+  await page
+    .getByRole('group', { name: 'Colas de trabajo' })
+    .getByRole('button', { name: /^Todos/ })
+    .click();
+  await expect(page).toHaveURL(/[?&]queue=all/);
+
+  // Bajo `md` la tabla se pinta con `display: block` (CA-8). Chromium y Safari pueden perder la
+  // semántica de tabla con ese display: los roles deben estar declarados en los elementos.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const table = page.getByRole('table', { name: 'Bandeja' });
+  await expect(table).toBeAttached();
+  await expect(table.getByRole('columnheader').first()).toBeAttached();
+  await expect(table.getByRole('row').filter({ hasText: /TK-20260509-00\d/ })).toHaveCount(1);
+  await expect(table.getByRole('cell').first()).toBeAttached();
+
+  // `getByRole` lee los roles implícitos del DOM; lo que se pierde con `display: block` es la
+  // semántica del árbol de accesibilidad del navegador, así que se consulta ese árbol (CDP).
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  const tableNode = nodes.find(
+    (node) => node.role?.value === 'table' && node.name?.value === 'Bandeja',
+  );
+  expect(
+    tableNode,
+    'la tabla «Bandeja» sigue como `table` en el árbol de accesibilidad',
+  ).toBeDefined();
+  const roles = new Set<string>();
+  const visit = (id: string) => {
+    const node = byId.get(id);
+    if (!node) return;
+    roles.add(String(node.role?.value));
+    node.childIds?.forEach(visit);
+  };
+  tableNode?.childIds?.forEach(visit);
+  for (const role of ['row', 'columnheader', 'cell']) {
+    expect(roles.has(role), `la tabla de casos conserva el rol ${role} a 390 px`).toBe(true);
+  }
+});

@@ -2,11 +2,23 @@
 
 import { useState } from 'react';
 import { AccessPermissionKey } from '@iwana/shared';
-import { Button, SectionAccordion } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  DescriptionItem,
+  DescriptionList,
+  SectionAccordion,
+  SectionHeader,
+} from '@iwana/ui';
 import { FolderOpen } from 'lucide-react';
 import type { CompletenessResult, ExpedienteRecord } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import {
   SECTIONS,
@@ -73,14 +85,7 @@ export function ExpedienteSections({
   const [leftAccordionOpenIds, setLeftAccordionOpenIds] = useState<Set<string>>(new Set());
 
   if (expediente.privacyRestricted !== false) {
-    return (
-      <div
-        role="status"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-200"
-      >
-        Datos bloqueados
-      </div>
-    );
+    return <Alert variant="warning">Datos bloqueados</Alert>;
   }
 
   if (expediente.anonymizedAt) {
@@ -98,27 +103,17 @@ export function ExpedienteSections({
     ];
 
     return (
-      <section
-        aria-labelledby="expediente-anonymized-data-title"
-        className="rounded-2xl border border-gray-100 bg-white p-5 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2"
-      >
-        <h2
-          id="expediente-anonymized-data-title"
-          className="text-lg font-semibold text-gray-900 dark:text-white"
-        >
-          Datos de la oportunidad
-        </h2>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-2">
-          {fields.map((label) => (
-            <div key={label}>
-              <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</dt>
-              <dd className="mt-1 text-sm text-gray-800 dark:text-gray-200">
+      <Panel title="Datos de la oportunidad">
+        <div className="@container">
+          <DescriptionList>
+            {fields.map((label) => (
+              <DescriptionItem key={label} label={label}>
                 {privacyDisplayValue(null, { anonymizedAt: expediente.anonymizedAt })}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+              </DescriptionItem>
+            ))}
+          </DescriptionList>
+        </div>
+      </Panel>
     );
   }
 
@@ -166,15 +161,8 @@ export function ExpedienteSections({
     return 'En progreso';
   };
 
-  const getSectionPriorityClassName = (priority: string): string => {
-    if (priority === 'Pendiente') {
-      return 'border-gray-200 bg-gray-50 text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-300';
-    }
-    if (priority === 'En progreso') {
-      return 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-300';
-    }
-    return 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300';
-  };
+  const getSectionPriorityVariant = (priority: string) =>
+    priority === 'Pendiente' ? 'neutral' : priority === 'En progreso' ? 'warning' : 'success';
 
   const renderSectionContent = (sectionId: SectionId) => {
     switch (sectionId) {
@@ -252,7 +240,7 @@ export function ExpedienteSections({
       id: section.id,
       label: section.label,
       description: `${section.description} · Prioridad: ${getSectionPriorityLabel(completionPct)}`,
-      icon: <Icon className="h-5 w-5" />,
+      icon: <Icon className="size-5" />,
       progress: completionPct,
       children: (
         <>
@@ -305,32 +293,25 @@ export function ExpedienteSections({
     const showSaveButton = true;
 
     return (
-      <div
-        key={sectionId}
-        className="rounded-2xl border border-gray-200 bg-white shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2"
-      >
-        <div className="flex items-center gap-3 border-b border-gray-200 px-5 py-4 dark:border-dark-border">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-iwana-secondary/10 text-iwana-secondary-700 dark:bg-iwana-secondary/20 dark:text-iwana-secondary-300">
-            <Icon className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-base font-bold text-gray-900 dark:text-white">{section.label}</p>
-            <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-              {section.description}
-            </p>
-          </div>
+      <Card key={sectionId}>
+        <CardHeader className="items-center">
+          <SectionHeader
+            className="min-w-0 flex-1"
+            icon={Icon}
+            title={section.label}
+            description={section.description}
+            headingLevel={3}
+            size="sm"
+            tone="secondary"
+          />
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold tabular-nums text-iwana-secondary-700 dark:text-iwana-secondary-400">
               {completionPct}%
             </span>
-            <span
-              className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${getSectionPriorityClassName(priorityLabel)}`}
-            >
-              {priorityLabel}
-            </span>
+            <Badge variant={getSectionPriorityVariant(priorityLabel)}>{priorityLabel}</Badge>
           </div>
-        </div>
-        <div className="px-5 py-5">
+        </CardHeader>
+        <CardContent>
           {sectionContent}
           {showSaveButton && (
             <div className="mt-4 flex flex-wrap justify-end gap-2">
@@ -343,41 +324,46 @@ export function ExpedienteSections({
               />
             </div>
           )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     );
   };
 
   return (
     <div className="space-y-6">
       {actionMessage ? (
-        <PortalAlert
+        <Alert
           variant={actionMessageTone}
-          title={actionMessage}
           live={actionMessageTone === 'error' ? 'assertive' : 'polite'}
-        />
+        >
+          <AlertTitle>{actionMessage}</AlertTitle>
+        </Alert>
       ) : null}
 
       {/* Cabecera de progreso */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-6 py-5 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2">
-        <div>
-          <h2 className="text-lg font-bold text-iwana-primary dark:text-white">
-            Secciones de la oportunidad
-          </h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Completa cada bloque según avance el caso, incluyendo soportes documentales.
-          </p>
-        </div>
-        <div className="text-right">
-          <span className="portal-eyebrow-muted">Progreso</span>
-          <p className="text-lg font-bold text-iwana-secondary-700 dark:text-iwana-secondary">
-            {completedSections} de {totalSections} completadas
-          </p>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Núcleo: {completedCoreSections} de {SECTIONS.length} + documental
-          </p>
-        </div>
-      </div>
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-iwana-primary dark:text-white/90">
+              Secciones de la oportunidad
+            </h2>
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              Completa cada bloque según avance el caso, incluyendo soportes documentales.
+            </p>
+          </div>
+          <div className="text-right">
+            <span className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              Progreso
+            </span>
+            <p className="text-lg font-semibold text-iwana-secondary-700 dark:text-iwana-secondary">
+              {completedSections} de {totalSections} completadas
+            </p>
+            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              Núcleo: {completedCoreSections} de {SECTIONS.length} + documental
+            </p>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Grid 2 columnas */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -424,20 +410,13 @@ function SectionSaveActions({
   return (
     <>
       {dirty && onDiscard ? (
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-11"
-          disabled={saving}
-          onClick={onDiscard}
-        >
+        <Button type="button" variant="ghost" disabled={saving} onClick={onDiscard}>
           Descartar
         </Button>
       ) : null}
       <Button
         type="button"
         variant="primary"
-        className="min-h-11"
         loading={saving}
         disabled={dirty === false || saving}
         onClick={onSave}

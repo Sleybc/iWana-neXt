@@ -7,6 +7,8 @@ import { ModalLayer } from './ModalLayer';
 import { overlayEdgeClassName } from './ModalLayer';
 import { cn } from '../lib/utils';
 import { useLayerStack } from '../lib/layer-stack';
+import { TouchedFieldsContext, useTouchedFields } from '../lib/touched-fields';
+import { useShellContentInert } from './ShellLayout';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
 
 interface DialogContextValue {
@@ -156,8 +158,8 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
     ref,
   ) => {
     const { open, setOpen } = useDialogContext('DialogContent');
+    const { touchedRef, touchedProps, markTouched } = useTouchedFields(open);
     const contentRef = React.useRef<HTMLDivElement | null>(null);
-    const touchedRef = React.useRef(false);
     const [mounted, setMounted] = React.useState(false);
     const [titleId, setTitleId] = React.useState<string | undefined>(undefined);
     const [descriptionId, setDescriptionId] = React.useState<string | undefined>(undefined);
@@ -165,6 +167,8 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
 
     const structured = size !== undefined;
     const isAlertDialog = props.role === 'alertdialog';
+    // §3.16: el contenido del shell queda inert bajo la capa (antes del registro, para que el foco vuelva).
+    useShellContentInert(open);
     const layer = useLayerStack(
       open,
       () => {
@@ -209,8 +213,6 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       if (!open || !mounted) {
         return;
       }
-
-      touchedRef.current = false;
 
       // Estructurado (§3.16): el foco inicial es el primer campo editable; en una lectura sin
       // campos, el primer enfocable (el × de la cabecera).
@@ -345,9 +347,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
             tabIndex={-1}
             {...(structured && busy ? { 'aria-busy': true } : {})}
             // «Campo tocado» (§3.16, requisito 5): el velo deja de cerrar tras editar un campo.
-            onInputCapture={() => {
-              touchedRef.current = true;
-            }}
+            {...touchedProps}
             className={cn(
               // Sin z: el contenido es descendiente de la capa `--z-modal` y
               // pinta sobre el velo por orden de documento. Un z propio aquí
@@ -377,7 +377,9 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
                 className="mx-auto mt-2 -mb-1 h-1 w-10 shrink-0 rounded-full bg-iwana-neutral-300 sm:hidden dark:bg-iwana-neutral-600"
               />
             ) : null}
-            {children}
+            <TouchedFieldsContext.Provider value={markTouched}>
+              {children}
+            </TouchedFieldsContext.Provider>
           </div>
         </DialogContentContext.Provider>
       </ModalLayer>
@@ -390,16 +392,24 @@ DialogContent.displayName = 'DialogContent';
 export interface DialogHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
   /** Oculta el × (§3.16). Solo en estructurado; el modo heredado nunca lo pinta. */
   hideClose?: boolean;
+  /**
+   * Nombre accesible del × si el título es muy largo o no es texto (§3.16, v2.35 E1). Sin él, el
+   * nombre es «Cerrar {título}».
+   */
+  closeLabel?: string;
 }
 
 export function DialogHeader({
   className,
   children,
   hideClose = false,
+  closeLabel,
   ...props
 }: DialogHeaderProps) {
   const context = React.useContext(DialogContentContext);
   const structured = context?.structured ?? false;
+  const closeId = React.useId();
+  const titleId = context?.titleId;
 
   if (!structured) {
     return (
@@ -424,7 +434,10 @@ export function DialogHeader({
           variant="ghost"
           size="icon-sm"
           className="-mr-2 -mt-1 shrink-0"
-          aria-label="Cerrar"
+          id={closeId}
+          aria-label={closeLabel ?? 'Cerrar'}
+          // «Cerrar {título}» (2.5.3): la × se referencia a sí misma, que aporta su `aria-label`.
+          {...(!closeLabel && titleId ? { 'aria-labelledby': `${closeId} ${titleId}` } : {})}
           disabled={context?.busy ?? false}
           onClick={context?.close}
         >

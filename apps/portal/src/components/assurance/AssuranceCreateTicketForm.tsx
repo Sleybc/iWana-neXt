@@ -4,7 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Button, FormStatus, Input, SectionAccordion, Select } from '@iwana/ui';
+import {
+  Button,
+  FormStatus,
+  Input,
+  SectionAccordion,
+  Select,
+  Textarea,
+  cn,
+  toneTextVariants,
+} from '@iwana/ui';
 import {
   TicketFieldDecision,
   TicketPriority,
@@ -32,14 +41,11 @@ import {
   ASSURANCE_TICKET_TYPE_OPTIONS,
   getAssuranceUserDisplayName,
 } from './assurance-labels';
-import { assuranceTextareaClassName } from './assurance-ui';
 import {
   PQR_RECEIVED_AT_REASON_MIN_LENGTH,
   bogotaDateTimeInputToIso,
   toBogotaDateTimeInputValue,
 } from './assurance-ticket-model';
-
-const fieldLabelClassName = 'text-sm font-medium text-gray-700 dark:text-gray-300';
 
 const assuranceTicketFormSchema = z
   .object({
@@ -302,28 +308,15 @@ export function AssuranceCreateTicketForm({
         {...register('pqrReceivedAt')}
       />
       {receivedAtChanged ? (
-        <div>
-          <label htmlFor="assurance-ticket-pqr-received-at-reason" className={fieldLabelClassName}>
-            Justificación del cambio de fecha
-          </label>
-          <textarea
-            id="assurance-ticket-pqr-received-at-reason"
-            className={assuranceTextareaClassName}
-            maxLength={500}
-            placeholder="Ej. Llegó por la oficina el viernes y se registra hoy."
-            aria-describedby="assurance-ticket-pqr-received-at-reason-hint"
-            {...register('pqrReceivedAtReason')}
-          />
-          <p
-            id="assurance-ticket-pqr-received-at-reason-hint"
-            className="mt-1 text-xs text-gray-600 dark:text-gray-300"
-          >
-            Queda en el historial del caso. No escribas datos personales del titular.
-          </p>
-          {errors.pqrReceivedAtReason?.message && (
-            <p className="mt-1 text-xs text-red-500">{errors.pqrReceivedAtReason.message}</p>
-          )}
-        </div>
+        <Textarea
+          id="assurance-ticket-pqr-received-at-reason"
+          label="Justificación del cambio de fecha"
+          maxLength={500}
+          placeholder="Ej. Llegó por la oficina el viernes y se registra hoy."
+          helperText="Queda en el historial del caso. No escribas datos personales del titular."
+          error={errors.pqrReceivedAtReason?.message}
+          {...register('pqrReceivedAtReason')}
+        />
       ) : null}
     </div>
   ) : null;
@@ -393,23 +386,13 @@ export function AssuranceCreateTicketForm({
     ) : null;
 
   const descriptionField = (
-    <div>
-      <label
-        htmlFor="assurance-ticket-description"
-        className="text-sm font-medium text-gray-700 dark:text-gray-300"
-      >
-        Descripción
-      </label>
-      <textarea
-        id="assurance-ticket-description"
-        className={assuranceTextareaClassName}
-        placeholder="Describe el contexto operativo, pruebas realizadas o impacto conocido."
-        {...register('description')}
-      />
-      {errors.description?.message && (
-        <p className="mt-1 text-xs text-red-500">{errors.description.message}</p>
-      )}
-    </div>
+    <Textarea
+      id="assurance-ticket-description"
+      label="Descripción"
+      placeholder="Describe el contexto operativo, pruebas realizadas o impacto conocido."
+      error={errors.description?.message}
+      {...register('description')}
+    />
   );
 
   const assigneeField = (
@@ -626,7 +609,7 @@ export function AssuranceCreateTicketForm({
                   Busca y selecciona el suscriptor al que quedará vinculado este ticket
                 </p>
                 {errors.requesterRefId?.message && (
-                  <p className="text-xs text-red-600 dark:text-red-400" role="alert">
+                  <p className={cn('text-xs', toneTextVariants({ tone: 'error' }))} role="alert">
                     {errors.requesterRefId.message}
                   </p>
                 )}

@@ -1,7 +1,7 @@
 'use client';
 
 import { CalendarClock, ClipboardList, MessageSquare, Paperclip } from 'lucide-react';
-import { cn, interactiveFocusClassName } from '@iwana/ui';
+import { cn, ListRow, toneTextVariants } from '@iwana/ui';
 import type { AssuranceTicket } from '@/lib/api-client';
 import {
   formatAssuranceDate,
@@ -151,89 +151,90 @@ export function TicketListItem({
       .join('. ');
     const descriptionId = `ticket-row-${ticket.id}-detalle`;
     return (
-      <li className="flex items-center gap-1">
-        <button
-          type="button"
+      <li
+        className={cn(
+          'flex items-center gap-1 rounded-xl',
+          highlighted && 'bg-iwana-surface-soft dark:bg-dark-surface-3',
+        )}
+      >
+        <ListRow
+          selected={selected}
           aria-label={accessibleName}
           aria-describedby={descriptionId}
-          aria-current={selected ? 'true' : undefined}
           onClick={(event) => onOpen(event.currentTarget)}
-          className={cn(
-            'block min-h-11 min-w-0 flex-1 rounded-xl border-l-2 border-transparent px-3 py-2 text-left transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
-            interactiveFocusClassName,
-            (highlighted || selected) && 'bg-iwana-surface-soft dark:bg-dark-surface-3',
-            selected && 'border-iwana-primary dark:border-iwana-primary-500',
-          )}
         >
           {/* Alto ≈ 74 px: 16 de relleno + 20 + 2 + 20 + 16. Con la separación entre filas caben
               5 completas a 1440×900 (CA-17); más aire deja la quinta en el borde. */}
-          <span className="flex items-baseline gap-x-2 leading-5">
-            <span className="shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-gray-300">
-              {ticket.ticketNumber}
-            </span>
-            {ticket.pqrCun ? (
-              <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
-                {`CUN ${ticket.pqrCun}`}
+          {/* Un solo hijo: `ListRow` separa sus hijos con `gap-1`; el ritmo de las líneas es el de abajo. */}
+          <span className="block">
+            <span className="flex items-baseline gap-x-2 leading-5">
+              <span className="shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-gray-300">
+                {ticket.ticketNumber}
               </span>
-            ) : null}
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-white">
-              {ticket.subject}
+              {ticket.pqrCun ? (
+                <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
+                  {`CUN ${ticket.pqrCun}`}
+                </span>
+              ) : null}
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-white">
+                {ticket.subject}
+              </span>
+              {deadlineLabel ? (
+                <span
+                  className={cn(
+                    'max-w-[45%] shrink-0 truncate text-xs',
+                    overdue
+                      ? cn('font-semibold', toneTextVariants({ tone: 'error' }))
+                      : atRisk
+                        ? toneTextVariants({ tone: 'warning' })
+                        : 'text-gray-600 dark:text-gray-300',
+                  )}
+                >
+                  {deadlineLabel}
+                </span>
+              ) : null}
             </span>
-            {deadlineLabel ? (
-              <span
-                className={cn(
-                  'max-w-[45%] shrink-0 truncate text-xs',
-                  overdue
-                    ? 'font-semibold text-error-700 dark:text-error-400'
-                    : atRisk
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : 'text-gray-600 dark:text-gray-300',
-                )}
-              >
-                {deadlineLabel}
+            <span className="mt-0.5 flex h-5 min-w-0 items-center gap-x-2 overflow-hidden text-xs text-gray-600 dark:text-gray-300">
+              <TicketStatusBadge status={ticket.status} />
+              <TicketPriorityBadge priority={ticket.priority} />
+              {fieldWork ? (
+                <span data-testid="ticket-field-work" className="inline-flex shrink-0 items-center">
+                  <FieldWorkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              ) : null}
+              {/* La descripción accesible ya dice «Responsable X»: el círculo no repite el prefijo. */}
+              <AssigneeMark label={assigneeLabel} size="xs" />
+              <span className="min-w-0 flex-1" aria-hidden="true" />
+              {attachmentsLabel ? (
+                <span
+                  data-testid="ticket-attachment-clip"
+                  title={attachmentsLabel}
+                  className="inline-flex shrink-0 items-center gap-1"
+                >
+                  <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span aria-hidden="true">{attachmentCount}</span>
+                  <span className="sr-only">Con {attachmentsLabel}</span>
+                </span>
+              ) : null}
+              {commentsLabel ? (
+                <span
+                  data-testid="ticket-comment-count"
+                  className="inline-flex shrink-0 items-center gap-1"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span aria-hidden="true">{commentCount}</span>
+                  <span className="sr-only">Con {commentsLabel}</span>
+                </span>
+              ) : null}
+              <span className="shrink-0">{formatAssuranceDate(ticket.createdAt)}</span>
+            </span>
+            {story ? (
+              <span className="line-clamp-1 text-xs leading-4 text-gray-600 dark:text-gray-300">
+                {story}
               </span>
             ) : null}
           </span>
-          <span className="mt-0.5 flex h-5 min-w-0 items-center gap-x-2 overflow-hidden text-xs text-gray-600 dark:text-gray-300">
-            <TicketStatusBadge status={ticket.status} />
-            <TicketPriorityBadge priority={ticket.priority} />
-            {fieldWork ? (
-              <span data-testid="ticket-field-work" className="inline-flex shrink-0 items-center">
-                <FieldWorkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-            ) : null}
-            {/* La descripción accesible ya dice «Responsable X»: el círculo no repite el prefijo. */}
-            <AssigneeMark label={assigneeLabel} size="xs" />
-            <span className="min-w-0 flex-1" aria-hidden="true" />
-            {attachmentsLabel ? (
-              <span
-                data-testid="ticket-attachment-clip"
-                title={attachmentsLabel}
-                className="inline-flex shrink-0 items-center gap-1"
-              >
-                <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                <span aria-hidden="true">{attachmentCount}</span>
-                <span className="sr-only">Con {attachmentsLabel}</span>
-              </span>
-            ) : null}
-            {commentsLabel ? (
-              <span
-                data-testid="ticket-comment-count"
-                className="inline-flex shrink-0 items-center gap-1"
-              >
-                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                <span aria-hidden="true">{commentCount}</span>
-                <span className="sr-only">Con {commentsLabel}</span>
-              </span>
-            ) : null}
-            <span className="shrink-0">{formatAssuranceDate(ticket.createdAt)}</span>
-          </span>
-          {story ? (
-            <span className="line-clamp-1 text-xs leading-4 text-gray-600 dark:text-gray-300">
-              {story}
-            </span>
-          ) : null}
-        </button>
+        </ListRow>
         <span id={descriptionId} className="sr-only">
           {denseDescription}
         </span>
@@ -243,99 +244,99 @@ export function TicketListItem({
   }
 
   return (
-    <li className="flex items-center gap-1">
-      <button
-        type="button"
+    <li
+      className={cn(
+        'flex items-center gap-1 rounded-xl',
+        highlighted && 'bg-iwana-surface-soft dark:bg-dark-surface-3',
+      )}
+    >
+      <ListRow
+        selected={selected}
         aria-label={accessibleName}
-        aria-current={selected ? 'true' : undefined}
         onClick={(event) => onOpen(event.currentTarget)}
-        className={cn(
-          'block min-h-11 min-w-0 flex-1 rounded-xl border-l-2 border-transparent px-3 py-2 text-left transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
-          interactiveFocusClassName,
-          (highlighted || selected) && 'bg-iwana-surface-soft dark:bg-dark-surface-3',
-          selected && 'border-iwana-primary dark:border-iwana-primary-500',
-        )}
       >
-        <span className="flex flex-wrap items-baseline gap-x-2 @lg:flex-nowrap">
-          <span className="order-1 shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-gray-300">
-            {ticket.ticketNumber}
-          </span>
-          {ticket.pqrCun ? (
-            <span className="order-1 shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
-              {`CUN ${ticket.pqrCun}`}
+        <span className="block">
+          <span className="flex flex-wrap items-baseline gap-x-2 @lg:flex-nowrap">
+            <span className="order-1 shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-gray-300">
+              {ticket.ticketNumber}
             </span>
-          ) : null}
-          <span className="order-3 block min-w-0 basis-full truncate text-sm font-medium text-gray-900 dark:text-white @lg:order-2 @lg:flex-1 @lg:basis-auto">
-            {ticket.subject}
+            {ticket.pqrCun ? (
+              <span className="order-1 shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
+                {`CUN ${ticket.pqrCun}`}
+              </span>
+            ) : null}
+            <span className="order-3 block min-w-0 basis-full truncate text-sm font-medium text-gray-900 dark:text-white @lg:order-2 @lg:flex-1 @lg:basis-auto">
+              {ticket.subject}
+            </span>
+            {deadlineLabel ? (
+              <span
+                className={cn(
+                  'order-2 ml-auto shrink-0 text-xs @lg:order-3',
+                  overdue
+                    ? cn('font-semibold', toneTextVariants({ tone: 'error' }))
+                    : atRisk
+                      ? toneTextVariants({ tone: 'warning' })
+                      : 'text-gray-600 dark:text-gray-300',
+                )}
+              >
+                {deadlineLabel}
+              </span>
+            ) : null}
           </span>
-          {deadlineLabel ? (
-            <span
-              className={cn(
-                'order-2 ml-auto shrink-0 text-xs @lg:order-3',
-                overdue
-                  ? 'font-semibold text-error-700 dark:text-error-400'
-                  : atRisk
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-gray-600 dark:text-gray-300',
-              )}
-            >
-              {deadlineLabel}
+          {/* Estrecho: dos líneas fijas sin envolver (≤ 96 px, spec §4/§9). Desde `@lg` los dos
+              grupos se disuelven (`contents`) y todo queda en una sola línea. */}
+          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600 dark:text-gray-300 @lg:flex-nowrap">
+            <span className="flex min-w-0 basis-full items-center gap-x-2 @lg:contents">
+              <TicketStatusBadge status={ticket.status} />
+              <TicketPriorityBadge priority={ticket.priority} />
+              {ticket.type ? (
+                <span className="sr-only @xs:not-sr-only @xs:shrink-0">
+                  {getAssuranceTicketTypeLabel(ticket.type)}
+                </span>
+              ) : null}
+              <span aria-hidden="true">·</span>
+              <AssigneeMark label={assigneeLabel} size="xs" srPrefix="Responsable:" />
+              {attachmentsLabel ? (
+                <span
+                  data-testid="ticket-attachment-clip"
+                  title={attachmentsLabel}
+                  className="inline-flex shrink-0 items-center gap-1"
+                >
+                  <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span aria-hidden="true">{attachmentCount}</span>
+                  <span className="sr-only">Con {attachmentsLabel}</span>
+                </span>
+              ) : null}
+              {commentsLabel ? (
+                <span
+                  data-testid="ticket-comment-count"
+                  className="inline-flex shrink-0 items-center gap-1"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span aria-hidden="true">{commentCount}</span>
+                  <span className="sr-only">Con {commentsLabel}</span>
+                </span>
+              ) : null}
+            </span>
+            <span className="flex min-w-0 basis-full items-center gap-x-2 @lg:contents">
+              {fieldWork ? (
+                <span className="inline-flex min-w-0 items-center gap-1 @lg:shrink-0">
+                  <FieldWorkIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{fieldWork.label}</span>
+                </span>
+              ) : null}
+              <span className="ml-auto shrink-0">
+                Abierto {formatAssuranceDate(ticket.createdAt)}
+              </span>
+            </span>
+          </span>
+          {story ? (
+            <span className="mt-1 line-clamp-1 text-xs text-gray-600 dark:text-gray-300">
+              {story}
             </span>
           ) : null}
         </span>
-        {/* Estrecho: dos líneas fijas sin envolver (≤ 96 px, spec §4/§9). Desde `@lg` los dos
-            grupos se disuelven (`contents`) y todo queda en una sola línea. */}
-        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600 dark:text-gray-300 @lg:flex-nowrap">
-          <span className="flex min-w-0 basis-full items-center gap-x-2 @lg:contents">
-            <TicketStatusBadge status={ticket.status} />
-            <TicketPriorityBadge priority={ticket.priority} />
-            {ticket.type ? (
-              <span className="sr-only @xs:not-sr-only @xs:shrink-0">
-                {getAssuranceTicketTypeLabel(ticket.type)}
-              </span>
-            ) : null}
-            <span aria-hidden="true">·</span>
-            <AssigneeMark label={assigneeLabel} size="xs" srPrefix="Responsable:" />
-            {attachmentsLabel ? (
-              <span
-                data-testid="ticket-attachment-clip"
-                title={attachmentsLabel}
-                className="inline-flex shrink-0 items-center gap-1"
-              >
-                <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                <span aria-hidden="true">{attachmentCount}</span>
-                <span className="sr-only">Con {attachmentsLabel}</span>
-              </span>
-            ) : null}
-            {commentsLabel ? (
-              <span
-                data-testid="ticket-comment-count"
-                className="inline-flex shrink-0 items-center gap-1"
-              >
-                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                <span aria-hidden="true">{commentCount}</span>
-                <span className="sr-only">Con {commentsLabel}</span>
-              </span>
-            ) : null}
-          </span>
-          <span className="flex min-w-0 basis-full items-center gap-x-2 @lg:contents">
-            {fieldWork ? (
-              <span className="inline-flex min-w-0 items-center gap-1 @lg:shrink-0">
-                <FieldWorkIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{fieldWork.label}</span>
-              </span>
-            ) : null}
-            <span className="ml-auto shrink-0">
-              Abierto {formatAssuranceDate(ticket.createdAt)}
-            </span>
-          </span>
-        </span>
-        {story ? (
-          <span className="mt-1 line-clamp-1 text-xs text-gray-600 dark:text-gray-300">
-            {story}
-          </span>
-        ) : null}
-      </button>
+      </ListRow>
       {details}
     </li>
   );

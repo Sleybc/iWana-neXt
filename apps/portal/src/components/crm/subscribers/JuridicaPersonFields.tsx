@@ -1,6 +1,5 @@
 'use client';
 
-import { useId } from 'react';
 import { Input, Select } from '@iwana/ui';
 import type { FieldErrors, UseFormRegister } from 'react-hook-form';
 import type { SubscriberFormValues } from './SubscriberForm';
@@ -22,7 +21,6 @@ export function JuridicaPersonFields({
   digitValue,
   onNitChange,
 }: JuridicaPersonFieldsProps) {
-  const nitErrorId = useId();
   // Validación en vivo con la misma regla que la API, solo cuando ya hay algo que validar.
   const liveDigitError =
     nitValue.trim() && digitValue.trim()
@@ -33,102 +31,75 @@ export function JuridicaPersonFields({
   return (
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <Input
-            label="NIT"
-            className="h-11"
-            inputMode="numeric"
-            aria-invalid={errors.nit ? true : undefined}
-            aria-describedby={errors.nit ? nitErrorId : undefined}
-            {...register('nit', { onChange: (event) => onNitChange(event.target.value) })}
-          />
-          {errors.nit && (
-            <p id={nitErrorId} role="alert" className="mt-1 text-xs text-rose-600">
-              {errors.nit.message}
-            </p>
-          )}
-        </div>
-        <div>
-          <Input
-            label="Dígito de verificación"
-            className="h-11"
-            inputMode="numeric"
-            maxLength={1}
-            required
-            aria-required="true"
-            aria-invalid={digitError ? true : undefined}
-            {...register('nitVerificationDigit')}
-          />
-          {digitError && (
-            <p role="alert" className="mt-1 text-xs text-rose-600">
-              {digitError}
-            </p>
-          )}
-        </div>
-        <div>
-          <Input label="Razón social" className="h-11" {...register('businessName')} />
-          {errors.businessName && (
-            <p className="mt-1 text-xs text-rose-600">{errors.businessName.message}</p>
-          )}
-        </div>
-        <div>
-          <Input label="Nombre comercial" className="h-11" {...register('commercialName')} />
-          {errors.commercialName && (
-            <p className="mt-1 text-xs text-rose-600">{errors.commercialName.message}</p>
-          )}
-        </div>
+        <Input
+          label="NIT"
+          inputMode="numeric"
+          {...(errors.nit?.message ? { error: errors.nit.message } : {})}
+          {...register('nit', { onChange: (event) => onNitChange(event.target.value) })}
+        />
+        <Input
+          label="Dígito de verificación"
+          inputMode="numeric"
+          maxLength={1}
+          required
+          aria-required="true"
+          {...(digitError ? { error: digitError } : {})}
+          {...register('nitVerificationDigit')}
+        />
+        <Input
+          label="Razón social"
+          {...(errors.businessName?.message ? { error: errors.businessName.message } : {})}
+          errorOrigin="submit"
+          {...register('businessName')}
+        />
+        <Input
+          label="Nombre comercial"
+          {...(errors.commercialName?.message ? { error: errors.commercialName.message } : {})}
+          errorOrigin="submit"
+          {...register('commercialName')}
+        />
       </div>
 
       <fieldset className="space-y-3">
-        <legend className="text-sm font-semibold text-gray-900 dark:text-white">
+        <legend className="text-sm font-semibold text-iwana-primary dark:text-white/90">
           Representante legal
         </legend>
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="md:col-span-3">
-            <Input
-              label="Nombre completo del representante legal"
-              className="h-11"
-              required
-              aria-required="true"
-              {...register('legalRepresentativeFullName')}
-            />
-            {errors.legalRepresentativeFullName && (
-              <p className="mt-1 text-xs text-rose-600">
-                {errors.legalRepresentativeFullName.message}
-              </p>
-            )}
-          </div>
-          <div>
-            <Select
-              label="Tipo de documento del representante"
-              className="h-11"
-              options={[...DOCUMENT_TYPE_OPTIONS]}
-              required
-              aria-required="true"
-              {...register('legalRepresentativeDocumentType')}
-            >
-              <option value="">Selecciona</option>
-            </Select>
-            {errors.legalRepresentativeDocumentType && (
-              <p className="mt-1 text-xs text-rose-600">
-                {errors.legalRepresentativeDocumentType.message}
-              </p>
-            )}
-          </div>
-          <div className="md:col-span-2">
-            <Input
-              label="Número de documento del representante"
-              className="h-11"
-              required
-              aria-required="true"
-              {...register('legalRepresentativeDocumentNumber')}
-            />
-            {errors.legalRepresentativeDocumentNumber && (
-              <p className="mt-1 text-xs text-rose-600">
-                {errors.legalRepresentativeDocumentNumber.message}
-              </p>
-            )}
-          </div>
+          <Input
+            containerClassName="md:col-span-3"
+            label="Nombre completo del representante legal"
+            required
+            aria-required="true"
+            {...(errors.legalRepresentativeFullName?.message
+              ? { error: errors.legalRepresentativeFullName.message }
+              : {})}
+            errorOrigin="submit"
+            {...register('legalRepresentativeFullName')}
+          />
+          <Select
+            label="Tipo de documento del representante"
+            options={[...DOCUMENT_TYPE_OPTIONS]}
+            required
+            aria-required="true"
+            {...(errors.legalRepresentativeDocumentType?.message
+              ? { error: errors.legalRepresentativeDocumentType.message }
+              : {})}
+            errorOrigin="submit"
+            {...register('legalRepresentativeDocumentType')}
+          >
+            <option value="">Selecciona</option>
+          </Select>
+          <Input
+            containerClassName="md:col-span-2"
+            label="Número de documento del representante"
+            required
+            aria-required="true"
+            {...(errors.legalRepresentativeDocumentNumber?.message
+              ? { error: errors.legalRepresentativeDocumentNumber.message }
+              : {})}
+            errorOrigin="submit"
+            {...register('legalRepresentativeDocumentNumber')}
+          />
         </div>
       </fieldset>
     </div>

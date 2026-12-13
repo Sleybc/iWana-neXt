@@ -403,6 +403,20 @@ const NO_RESOLVED_PERMISSIONS = new Set<string>();
 
 describe('ExpedienteDetailPage', () => {
   beforeEach(() => {
+    // KeyFactsPanel decide su ubicación en el DOM con matchMedia (breakpoint lg).
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        dispatchEvent: jest.fn(),
+      }),
+    });
     jest.clearAllMocks();
     currentExpedienteId = 'exp-1';
     currentUserRole = 'SALES';

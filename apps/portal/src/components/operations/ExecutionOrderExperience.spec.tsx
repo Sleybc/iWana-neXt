@@ -51,7 +51,7 @@ describe('componentes de ejecución', () => {
       frames.forEach((frame) => frame(0));
     });
 
-    expect(screen.getByRole('button', { name: 'Cerrar' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Cerrar Detalle operativo' })).toHaveFocus();
     rafSpy.mockRestore();
   });
 
@@ -91,7 +91,10 @@ describe('componentes de ejecución', () => {
 
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Procesando…');
-    expect(screen.getByRole('button', { name: 'Cerrar' })).toHaveClass('min-h-11', 'min-w-11');
+    expect(screen.getByRole('button', { name: 'Cerrar Detalle operativo' })).toHaveClass(
+      'min-h-11',
+      'min-w-11',
+    );
   });
 
   it('OperationalSidePeek renderiza variante wide con max-w más amplio', () => {

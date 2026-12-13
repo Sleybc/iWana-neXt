@@ -4,27 +4,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '@/lib/api-client';
 import { SubscriberTagChips } from './SubscriberTagChips';
-import { subscriberTagErrorMessage, subscriberTagTextColor } from './subscriber-tag-ui';
+import { subscriberTagErrorMessage } from './subscriber-tag-ui';
 
 function chip(n: number, color = '#2563EB') {
   return { id: `00000000-0000-4000-8000-00000000000${n}`, name: `Etiqueta ${n}`, color };
 }
-
-describe('subscriberTagTextColor', () => {
-  it.each([
-    ['#FFFF00', '#000000'],
-    ['#FFFFFF', '#000000'],
-    ['#000000', '#FFFFFF'],
-    ['#1E3A8A', '#FFFFFF'],
-    ['#22C55E', '#000000'],
-  ])('sobre %s elige %s', (background, expected) => {
-    expect(subscriberTagTextColor(background)).toBe(expected);
-  });
-
-  it('con un color inválido usa texto negro', () => {
-    expect(subscriberTagTextColor('azul')).toBe('#000000');
-  });
-});
 
 describe('SubscriberTagChips', () => {
   it('sin etiquetas no pinta nada', () => {
@@ -39,8 +23,10 @@ describe('SubscriberTagChips', () => {
     const list = screen.getByRole('list', { name: 'Etiquetas' });
     const dark = within(list).getByText('Etiqueta 1').parentElement as HTMLElement;
     const light = within(list).getByText('Etiqueta 2').parentElement as HTMLElement;
-    expect(dark).toHaveStyle({ backgroundColor: '#000000', color: '#FFFFFF' });
-    expect(light).toHaveStyle({ backgroundColor: '#FFFF00', color: '#000000' });
+    expect(dark).toHaveStyle({ backgroundColor: '#000000' });
+    expect(dark).toHaveClass('text-white');
+    expect(light).toHaveStyle({ backgroundColor: '#FFFF00' });
+    expect(light).toHaveClass('text-black');
     expect(screen.queryByText(/^\+/)).not.toBeInTheDocument();
   });
 

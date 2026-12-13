@@ -319,7 +319,7 @@ const EVIDENCE_DIR = evidenceDir('informes/evidence/adr065-ola4-subscribers');
  * No extraer a helper compartido hasta Ola 5 (cosecha).
  */
 function visiblePagerCount(page: Page, text: string) {
-  return page.locator('p:not([aria-live])').filter({ hasText: text });
+  return page.locator('p:not(.sr-only)').filter({ hasText: text });
 }
 
 /** Nombre del suscriptor dentro de la tabla visible, sin coincidir con la tarjeta responsive oculta. */

@@ -1,5 +1,6 @@
 'use client';
 
+import { Alert, AlertDescription, AlertTitle, SkeletonBlock } from '@iwana/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey, PersonType } from '@iwana/shared';
@@ -7,7 +8,6 @@ import type { LifecycleAction, TransitionStatusPayload } from '@iwana/shared';
 import type { CreateSubscriberPayload, UpdateSubscriberPayload } from '@iwana/shared';
 import { ApiError, Subscriber360Response, subscribersApi } from '@/lib/api-client';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { SubscriberBillingTab } from '@/components/billing/SubscriberBillingTab';
 import {
@@ -425,11 +425,13 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
               onChanged={() => void loadSubscriber(true)}
             />
           ) : (
-            <PortalAlert
-              variant="warning"
-              title="No tienes acceso a datos de privacidad"
-              description="Solicita el permiso de lectura para consultar autorizaciones y solicitudes vinculadas."
-            />
+            <Alert variant="warning">
+              <AlertTitle>No tienes acceso a datos de privacidad</AlertTitle>
+              <AlertDescription>
+                Solicita el permiso de lectura para consultar autorizaciones y solicitudes
+                vinculadas.
+              </AlertDescription>
+            </Alert>
           ),
       },
     ];
@@ -481,11 +483,12 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
           onCancelSubscriber={() => undefined}
           onAddContact={() => selectSubscriberTab('datos')}
         />
-        <PortalAlert
-          variant="warning"
-          title="Datos bloqueados"
-          description="La información personal está bloqueada y no se puede editar desde este perfil."
-        />
+        <Alert variant="warning">
+          <AlertTitle>Datos bloqueados</AlertTitle>
+          <AlertDescription>
+            La información personal está bloqueada y no se puede editar desde este perfil.
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -494,26 +497,25 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
     <div className="space-y-6 pb-6">
       {loading && showLoadingSkeleton && (
         <div className="space-y-4" aria-busy="true">
-          <PortalSkeletonBlock className="h-24 rounded-2xl" />
+          <SkeletonBlock className="h-24 rounded-2xl" />
           <section className="space-y-3" aria-label="Servicios">
-            <p className="text-sm text-gray-600 dark:text-gray-300" role="status">
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400" role="status">
               Cargando servicios…
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
-              <PortalSkeletonBlock className="h-28 rounded-xl" />
-              <PortalSkeletonBlock className="h-28 rounded-xl" />
+              <SkeletonBlock className="h-28 rounded-xl" />
+              <SkeletonBlock className="h-28 rounded-xl" />
             </div>
           </section>
-          <PortalSkeletonBlock className="h-64 rounded-2xl" />
+          <SkeletonBlock className="h-64 rounded-2xl" />
         </div>
       )}
 
       {error && (
-        <PortalAlert
-          variant="error"
-          title="No fue posible cargar el suscriptor"
-          description={error}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible cargar el suscriptor</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       {!loading && subscriber && (
@@ -641,11 +643,10 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
             />
           )}
           {lifecycleSuccess && (
-            <PortalAlert
-              variant="success"
-              title={lifecycleSuccess.title}
-              description={lifecycleSuccess.description}
-            />
+            <Alert variant="success">
+              <AlertTitle>{lifecycleSuccess.title}</AlertTitle>
+              <AlertDescription>{lifecycleSuccess.description}</AlertDescription>
+            </Alert>
           )}
         </>
       )}

@@ -88,17 +88,20 @@ function renderHeader(overrides: Partial<SubscriberRecord> = {}, onComplete = je
 }
 
 describe('SubscriberHeader compacto', () => {
-  it('pone volver, título, estado, tipo de persona y acciones en la misma fila', () => {
+  it('pone migas, título, estado, tipo de persona y acciones en la cabecera', () => {
     renderHeader();
-    const heading = screen.getByRole('heading', { level: 2, name: 'Titular Sintético' });
-    const row = heading.parentElement!.parentElement as HTMLElement;
-    expect(within(row).getByRole('link', { name: 'Volver a suscriptores' })).toHaveAttribute(
+    // EntityHeader: el nombre es el h1 de la ficha y «Suscriptores» es la miga que vuelve al listado.
+    expect(
+      screen.getByRole('heading', { level: 1, name: /Titular Sintético/ }),
+    ).toBeInTheDocument();
+    const header = screen.getByRole('banner');
+    expect(within(header).getByRole('link', { name: 'Suscriptores' })).toHaveAttribute(
       'href',
       '/dashboard/crm/subscribers',
     );
-    expect(within(row).getByText('Natural · Residencial', { exact: false })).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Registrar' })).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Más acciones' })).toBeInTheDocument();
+    expect(within(header).getByText('Natural · Residencial', { exact: false })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: 'Registrar' })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: 'Más acciones' })).toBeInTheDocument();
   });
 
   it('resume los datos fiscales en una línea sin perder los términos', () => {
@@ -138,15 +141,35 @@ describe('SubscriberHeader compacto', () => {
     expect(suspend).toHaveAccessibleDescription('No hay servicios activos para suspender.');
   });
 
-  it('los controles del encabezado declaran objetivo táctil de 44 px en móvil', () => {
+  it('los controles del encabezado usan el tamaño táctil del Button (44 px en puntero grueso)', () => {
     renderHeader({ contactPending: true, status: SubscriberStatus.LEAD });
     for (const name of ['Registrar', 'Más acciones', 'Agregar contacto', 'Cambiar estado']) {
-      expect(screen.getByRole('button', { name })).toHaveClass('min-h-11');
+      expect(screen.getByRole('button', { name })).toHaveClass('pointer-coarse:h-11');
     }
-    expect(screen.getByRole('link', { name: 'Volver a suscriptores' })).toHaveClass('min-h-11');
     expect(screen.getByRole('button', { name: 'Completar datos fiscales' })).toHaveClass(
-      'min-h-11',
+      'pointer-coarse:h-11',
     );
     expect(screen.getByText('Ver qué falta (2)', { exact: false }).className).toContain('min-h-11');
+  });
+
+  it('la miga «Suscriptores» declara objetivo táctil de 44 px', () => {
+    renderHeader();
+    expect(screen.getByRole('link', { name: 'Suscriptores' })).toHaveClass(
+      'pointer-coarse:min-h-11',
+    );
+  });
+
+  it('P1 móvil: las acciones envuelven y «Más acciones» no sale del ancho a 390 px', () => {
+    renderHeader({ status: SubscriberStatus.ACTIVE });
+    const more = screen.getByRole('button', { name: 'Más acciones' });
+    // jsdom no calcula el layout: se verifica la receta de EntityHeader (E3), que la cadena de
+    // contenedores hasta las acciones envuelva (`flex-wrap`) en lugar de empujar fuera del viewport.
+    let node: HTMLElement | null = more.parentElement;
+    let wraps = false;
+    while (node && !node.matches('header')) {
+      if (node.classList.contains('flex-wrap') && node.classList.contains('shrink-0')) wraps = true;
+      node = node.parentElement;
+    }
+    expect(wraps).toBe(true);
   });
 });

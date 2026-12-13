@@ -327,7 +327,8 @@ describe('SubscriberDocumentsPanel', () => {
       await rows();
       await user.click(screen.getByRole('button', { name: 'Subir' }));
       const dialog = await screen.findByRole('dialog');
-      await user.selectOptions(within(dialog).getByLabelText('Tipo de documento'), 'utility-bill');
+      await user.click(within(dialog).getByRole('combobox', { name: 'Tipo de documento' }));
+      await user.click(await screen.findByRole('option', { name: 'Recibo de servicio público' }));
       const file = new File(['%PDF'], 'recibo.pdf', { type: 'application/pdf' });
       await user.upload(within(dialog).getByLabelText('Archivo'), file);
       await user.click(within(dialog).getByRole('button', { name: 'Subir' }));

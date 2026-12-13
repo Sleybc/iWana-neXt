@@ -198,6 +198,10 @@ export function Timeline({
             size="sm"
             disabled={loadingMore}
             loading={loadingMore}
+            // v2.35 (E8): «Ver más {label}»; el texto visible «Ver más» queda contenido (2.5.3).
+            {...(label.trim()
+              ? { 'aria-label': `Ver más ${label.trim().toLocaleLowerCase('es')}` }
+              : {})}
             onClick={() => {
               loadMoreRequestedRef.current = true;
               onLoadMore();

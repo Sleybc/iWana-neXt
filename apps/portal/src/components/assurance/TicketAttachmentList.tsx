@@ -3,7 +3,7 @@
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Download, ExternalLink, FileImage, FileText, FileVideoCamera, Play } from 'lucide-react';
-import { Badge, Button, cn, type ButtonProps } from '@iwana/ui';
+import { Badge, Button, SkeletonBlock, cn, type ButtonProps } from '@iwana/ui';
 import type { TicketAttachmentStatus } from '@iwana/shared';
 import {
   assuranceApi,
@@ -11,7 +11,6 @@ import {
   type AssuranceTicketAttachmentDisposition,
   type AssuranceTicketAttachmentLink,
 } from '@/lib/api-client';
-import { PortalSkeletonBlock, interactiveFocusClassName } from '@/components/shared/portal-ui';
 import {
   TICKET_ATTACHMENT_STATUS_LABELS,
   formatTicketAttachmentSize,
@@ -43,7 +42,6 @@ const KIND_ICONS = {
   video: FileVideoCamera,
 } satisfies Record<TicketAttachmentKind, unknown>;
 
-const actionButtonClassName = 'min-h-11 gap-1.5';
 function AttachmentAction({
   compact,
   hint,
@@ -55,7 +53,7 @@ function AttachmentAction({
       {children}
     </PortalActionHintButton>
   ) : (
-    <Button size="sm" className={actionButtonClassName} {...props}>
+    <Button size="sm" className="gap-1.5" {...props}>
       {children}
       {hint}
     </Button>
@@ -142,36 +140,37 @@ function ImageThumbnail({
   if (state === 'loading') {
     return (
       <div role="status" aria-label={`Cargando vista previa de ${attachment.filename}`}>
-        <PortalSkeletonBlock className="mt-3 h-24 w-24 rounded-xl" />
+        <SkeletonBlock className="mt-3 h-24 w-24 rounded-xl" />
       </div>
     );
   }
   if (state === 'failed' || !link) return null;
 
   return (
-    <a
-      href={link.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={(event) => void openFullSize(event)}
-      className={cn('mt-3 inline-block rounded-xl', interactiveFocusClassName)}
-    >
-      {/* Enlace firmado externo y de corta vida: next/image exigiría declarar el host. */}
-      <img
-        src={link.url}
-        alt={`Vista previa de ${attachment.filename}`}
-        className="h-24 w-24 rounded-xl border border-gray-200 object-cover dark:border-dark-border"
-        onError={() => {
-          // El enlace pudo vencer antes de cargar: se pide uno nuevo una sola vez.
-          if (retriedRef.current) {
-            setState('failed');
-            return;
-          }
-          retriedRef.current = true;
-          void load();
-        }}
-      />
-    </a>
+    <Button asChild variant="bare" className="mt-3 inline-block">
+      <a
+        href={link.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => void openFullSize(event)}
+      >
+        {/* Enlace firmado externo y de corta vida: next/image exigiría declarar el host. */}
+        <img
+          src={link.url}
+          alt={`Vista previa de ${attachment.filename}`}
+          className="h-24 w-24 rounded-xl border border-gray-200 object-cover dark:border-dark-border"
+          onError={() => {
+            // El enlace pudo vencer antes de cargar: se pide uno nuevo una sola vez.
+            if (retriedRef.current) {
+              setState('failed');
+              return;
+            }
+            retriedRef.current = true;
+            void load();
+          }}
+        />
+      </a>
+    </Button>
   );
 }
 
