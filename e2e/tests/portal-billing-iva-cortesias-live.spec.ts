@@ -591,7 +591,7 @@ async function openCourtesyDialog(page: Page, number: string) {
   await page.goto(DOCUMENTS_URL);
   await page.getByRole('button', { name: `Otorgar cortesía en la factura ${number}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Otorgar cortesía' });
-  await expect(dialog.getByRole('group', { name: 'Tipo de cortesía' })).toBeVisible();
+  await expect(dialog.getByRole('radiogroup', { name: 'Tipo de cortesía' })).toBeVisible();
   await expect(dialog.getByLabel('Motivo')).toBeVisible();
   return dialog;
 }
