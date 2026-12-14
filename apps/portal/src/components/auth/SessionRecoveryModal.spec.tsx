@@ -17,6 +17,7 @@ let currentPathname = '/dashboard/inventory';
 const loginMock = jest.fn();
 const completeMfaLoginMock = jest.fn();
 const clearTerminalSessionErrorMock = jest.fn();
+const clearPendingTenantMfaLoginMock = jest.fn();
 const reloadPortalAtMock = jest.fn();
 const PREVIOUS_USER = { id: 'user-a', tenantId: 'tenant-a' };
 let currentUser: { id: string; tenantId: string | null } | null = PREVIOUS_USER;
@@ -46,6 +47,7 @@ jest.mock('./AuthProvider', () => ({
 jest.mock('@/lib/api-client', () => ({
   ...jest.requireActual<typeof import('@/lib/api-client')>('@/lib/api-client'),
   clearTerminalSessionError: () => clearTerminalSessionErrorMock(),
+  clearPendingTenantMfaLogin: () => clearPendingTenantMfaLoginMock(),
 }));
 
 jest.mock('@/lib/tenant-resolution', () => ({
@@ -178,7 +180,10 @@ describe('SessionRecoveryModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
 
     await waitFor(() => {
-      expect(loginMock).toHaveBeenCalledWith('admin@isp-demo.com', 'Admin123*', 'isp-demo');
+      // B-1: la pantalla anterior sigue bloqueada hasta comprobar quién inició sesión.
+      expect(loginMock).toHaveBeenCalledWith('admin@isp-demo.com', 'Admin123*', 'isp-demo', {
+        keepTerminalLock: true,
+      });
     });
 
     await waitFor(() => {
@@ -231,7 +236,7 @@ describe('SessionRecoveryModal', () => {
     fireEvent.change(screen.getByLabelText(CODE_LABEL), { target: { value: '123456' } });
 
     await waitFor(() => {
-      expect(completeMfaLoginMock).toHaveBeenCalledWith('123456');
+      expect(completeMfaLoginMock).toHaveBeenCalledWith('123456', { keepTerminalLock: true });
     });
 
     await waitFor(() => {
@@ -409,6 +414,8 @@ describe('SessionRecoveryModal', () => {
     fireEvent.change(first, { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
 
+    // SEC-3: el correo y la contraseña del paso de verificación no quedan esperando en memoria.
+    expect(clearPendingTenantMfaLoginMock).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Correo electrónico')).toHaveValue('admin@isp-demo.com');
     await act(
       async () => void fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' })),

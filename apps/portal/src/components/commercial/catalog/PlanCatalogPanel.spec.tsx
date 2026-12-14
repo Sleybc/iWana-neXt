@@ -163,8 +163,9 @@ describe('PlanCatalogPanel', () => {
   });
 
   it('no muestra FTTH en el selector de tecnología del nuevo plan', async () => {
+    window.localStorage.setItem('iwana.portal.tenant-slug', 'isp-demo');
     window.localStorage.setItem(
-      'iwana.portal.commercial.plan-technology-options',
+      'iwana.portal.commercial.plan-technology-options:isp-demo',
       JSON.stringify(['Fibra Optica', 'Radio Enlace', 'XGS-PON']),
     );
 

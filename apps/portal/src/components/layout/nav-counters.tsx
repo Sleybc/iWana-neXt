@@ -97,6 +97,14 @@ export function NavCountersProvider({ children }: { children: ReactNode }) {
   const { hasPermission } = usePermissions();
   const [sources, setSources] = useState<AttentionCountSources>({});
   const loadedAt = useRef<Partial<Record<CounterSource, number>>>({});
+  // Las cifras son de una persona en una empresa: con otra sesión no se muestran ni se reutilizan.
+  const identity = user ? `${user.tenantId ?? ''}:${user.id}` : '';
+  const [sourcesFor, setSourcesFor] = useState(identity);
+  if (sourcesFor !== identity) {
+    setSourcesFor(identity);
+    setSources({});
+  }
+  const loadedFor = useRef(identity);
 
   const role = user?.role ?? '';
   const userId = user?.id ?? '';
@@ -113,6 +121,10 @@ export function NavCountersProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const wanted = wantedKey.split(',').filter(isCounterSource);
     const slug = resolveTenantSlug().slug;
+    if (loadedFor.current !== identity) {
+      loadedFor.current = identity;
+      loadedAt.current = {};
+    }
     if (wanted.length === 0 || !slug) return;
     let cancelled = false;
 
@@ -157,7 +169,7 @@ export function NavCountersProvider({ children }: { children: ReactNode }) {
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [wantedKey, onHome, role, userId]);
+  }, [wantedKey, onHome, role, userId, identity]);
 
   const counts = attentionCounts(sources, '');
   const counters: Record<string, NavCounter> = {};

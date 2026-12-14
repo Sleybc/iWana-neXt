@@ -20,7 +20,12 @@ import {
   FormStatus,
   Input,
 } from '@iwana/ui';
-import { SESSION_EXPIRED_EVENT, ApiError, clearTerminalSessionError } from '@/lib/api-client';
+import {
+  SESSION_EXPIRED_EVENT,
+  ApiError,
+  clearPendingTenantMfaLogin,
+  clearTerminalSessionError,
+} from '@/lib/api-client';
 import { mfaLoginUnauthorizedMessage } from '@/lib/auth-error-codes';
 import { reloadPortalAt, resolveTenantSlug } from '@/lib/tenant-resolution';
 import { isPortalModalDrawerOpen } from '@/components/shared/portal-side-drawer-layers';
@@ -205,7 +210,9 @@ export function SessionRecoveryModal() {
     identityBeforeLoginRef.current = sessionIdentity(user);
     setIsSubmitting(true);
     try {
-      const result = await login(email, password, tenantResolution.slug);
+      const result = await login(email, password, tenantResolution.slug, {
+        keepTerminalLock: true,
+      });
 
       if (result === 'mfa_required') {
         setStep('mfa');
@@ -256,7 +263,7 @@ export function SessionRecoveryModal() {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      const result = await completeMfaLogin(codeToVerify);
+      const result = await completeMfaLogin(codeToVerify, { keepTerminalLock: true });
 
       if (result === 'password_reset_required') {
         setBlocked({
@@ -298,6 +305,8 @@ export function SessionRecoveryModal() {
   };
 
   const backToCredentials = () => {
+    // El correo y la contraseña del paso de verificación no esperan a otro ingreso en memoria.
+    clearPendingTenantMfaLogin();
     setBlocked(null);
     setStep('credentials');
     setTotpCode('');

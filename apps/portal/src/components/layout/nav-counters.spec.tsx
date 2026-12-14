@@ -181,6 +181,36 @@ describe('contadores del menú (spec 2026-11-30 §2)', () => {
     expect(listProvisioningInbox).toHaveBeenCalledWith({ queue: 'FAILED', limit: 1 }, 'demo-isp');
   });
 
+  it('SEC-2: con otra persona y el menú montado no muestra las cifras anteriores y las pide de nuevo', async () => {
+    signIn(UserRole.ADMIN);
+    const view = renderMenu();
+    await screen.findByRole('link', {
+      name: withCounter('Mesa de ayuda', '3 casos superaron su tiempo de atención'),
+    });
+
+    // Otra persona de otra empresa, dentro del minuto de revalidación.
+    useAuthMock.mockReturnValue({ user: { id: 'user-2', tenantId: 't-2', role: UserRole.ADMIN } });
+    getAssuranceSummary.mockResolvedValue({ breachedCount: 7, atRiskCount: 0 });
+    view.rerender(
+      <TooltipProvider>
+        <NavCountersProvider>
+          <Sidebar mobileOpen={false} setMobileOpen={jest.fn()} profile={null} />
+        </NavCountersProvider>
+      </TooltipProvider>,
+    );
+
+    expect(
+      screen.queryByRole('link', {
+        name: withCounter('Mesa de ayuda', '3 casos superaron su tiempo de atención'),
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole('link', {
+        name: withCounter('Mesa de ayuda', '7 casos superaron su tiempo de atención'),
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('tope «99+» en el badge sin recortar la cifra del nombre accesible', async () => {
     signIn(UserRole.ADMIN);
     getAssuranceSummary.mockResolvedValue({ breachedCount: 120, atRiskCount: 0 });

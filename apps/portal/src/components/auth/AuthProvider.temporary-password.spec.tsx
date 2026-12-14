@@ -19,6 +19,8 @@ jest.mock('@/lib/api-client', () => ({
   clearPendingTenantMfaLogin: () => clearPending(),
   getPendingTenantMfaLogin: () => getPending(),
   persistAccessToken: jest.fn(),
+  broadcastSessionIdentity: jest.fn(),
+  subscribeSessionIdentity: () => () => undefined,
   setPendingTenantMfaLogin: (...args: unknown[]) => setPending(...args),
 }));
 
@@ -76,6 +78,8 @@ describe('AuthProvider · contraseña temporal (ADR-117)', () => {
       'Temporal1!',
       'demo-isp',
       '123456',
+      // Sin `keepTerminalLock`: solo la recuperación en sitio lo pide.
+      undefined,
     );
     expect(second).toBe('password_reset_required');
     expect(me).not.toHaveBeenCalled();

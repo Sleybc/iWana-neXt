@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { InstallationRule, NetworkType, VatConcept } from '@iwana/shared';
 import { ApiError, type PlanCatalogItem } from '@/lib/api-client';
+import { resolveTenantSlug } from '@/lib/tenant-resolution';
 import type { PlanCatalogFilters } from '@/components/commercial/catalog/catalog-filter-params';
 import { catalogVatFormSchema, toCatalogVatFormValue } from './catalog-item-vat';
 
@@ -54,13 +55,37 @@ export const BLOCKED_TECHNOLOGIES = new Set(['FTTH']);
 export const TECHNOLOGY_SUGGESTIONS = ['GPON', 'XGS-PON', 'HFC', 'WiFi 6', 'WiFi 5'];
 export const TECHNOLOGY_OPTIONS_STORAGE_KEY = 'iwana.portal.commercial.plan-technology-options';
 
+/** Clave de la empresa actual: las etiquetas que escribe una empresa no se sugieren a otra. */
+function technologyOptionsStorageKey(): string | null {
+  const slug = resolveTenantSlug().slug;
+  return slug ? `${TECHNOLOGY_OPTIONS_STORAGE_KEY}:${slug}` : null;
+}
+
+/**
+ * La clave anterior, sin empresa, pasa una sola vez a la empresa que la lee primero y se borra: en
+ * un navegador de una sola empresa no se pierde nada y ninguna otra la vuelve a heredar.
+ */
+function migrateLegacyTechnologyOptions(key: string): void {
+  const legacy = window.localStorage.getItem(TECHNOLOGY_OPTIONS_STORAGE_KEY);
+  if (legacy === null) return;
+  if (window.localStorage.getItem(key) === null) {
+    window.localStorage.setItem(key, legacy);
+  }
+  window.localStorage.removeItem(TECHNOLOGY_OPTIONS_STORAGE_KEY);
+}
+
 /** Lee tecnologías del localStorage; retorna los defaults si no hay datos o están corruptos. */
 export function loadPersistedTechnologies(): string[] {
   if (typeof window === 'undefined') {
     return mergeTechnologyOptions([], TECHNOLOGY_SUGGESTIONS);
   }
   try {
-    const stored = window.localStorage.getItem(TECHNOLOGY_OPTIONS_STORAGE_KEY);
+    const key = technologyOptionsStorageKey();
+    if (!key) {
+      return mergeTechnologyOptions([], TECHNOLOGY_SUGGESTIONS);
+    }
+    migrateLegacyTechnologyOptions(key);
+    const stored = window.localStorage.getItem(key);
     if (stored) {
       const parsed: unknown = JSON.parse(stored);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -84,7 +109,9 @@ export function persistTechnologies(options: string[]): void {
     return;
   }
   try {
-    window.localStorage.setItem(TECHNOLOGY_OPTIONS_STORAGE_KEY, JSON.stringify(options));
+    const key = technologyOptionsStorageKey();
+    if (!key) return;
+    window.localStorage.setItem(key, JSON.stringify(options));
   } catch {
     // localStorage no disponible (incógnito bloqueado, cuota llena, etc.).
   }

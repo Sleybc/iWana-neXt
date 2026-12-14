@@ -17,13 +17,15 @@ import {
   authApi,
   userApi,
   ApiError,
+  broadcastSessionIdentity,
   clearPendingTenantMfaLogin,
   getPendingTenantMfaLogin,
   persistAccessToken,
   setPendingTenantMfaLogin,
+  subscribeSessionIdentity,
   type JwtProfile,
 } from '@/lib/api-client';
-import { resolveTenantSlug } from '@/lib/tenant-resolution';
+import { reloadPortalAt, resolveTenantSlug } from '@/lib/tenant-resolution';
 import { clearAuditFeedCache } from '@/lib/audit-feed-cache';
 import { clearDashboardSessionCache } from '@/lib/dashboard-session-cache';
 import { clearExpedienteDetailCache } from '@/components/crm/expedientes/expediente-detail-cache';
@@ -60,12 +62,25 @@ export type LoginResult =
   | 'password_reset_required'
   | 'mfa_setup_required';
 
+/**
+ * `keepTerminalLock`: la recuperación en sitio mantiene bloqueada la pantalla anterior hasta
+ * comprobar quién inició sesión (lo libera `clearTerminalSessionError`).
+ */
+interface LoginOptions {
+  keepTerminalLock?: boolean;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string, tenantSlug?: string) => Promise<LoginResult>;
-  completeMfaLogin: (code: string) => Promise<LoginResult>;
+  login: (
+    email: string,
+    password: string,
+    tenantSlug?: string,
+    options?: LoginOptions,
+  ) => Promise<LoginResult>;
+  completeMfaLogin: (code: string, options?: LoginOptions) => Promise<LoginResult>;
   logout: (tenantSlug?: string) => Promise<void>;
   refreshProfile: (tenantSlug?: string) => Promise<void>;
 }
@@ -80,6 +95,10 @@ function clearSessionScopedClientState(): void {
   writeActiveBulkJobId(null);
   // Correo y contraseña de un ingreso con verificación a medias: solo en memoria, pero no se heredan.
   clearPendingTenantMfaLogin();
+}
+
+function identityOf(user: Pick<AuthUser, 'id' | 'tenantId'>): string {
+  return `${user.tenantId ?? ''}:${user.id}`;
 }
 
 function toAuthUser(
@@ -103,10 +122,12 @@ function toAuthUser(
 }
 
 /** Carga el perfil del usuario y retorna nombre/apellido si están disponibles */
-async function fetchUserName(): Promise<{ firstName: string | null; lastName: string | null }> {
+async function fetchUserName(
+  options?: Parameters<typeof userApi.getMe>[1],
+): Promise<{ firstName: string | null; lastName: string | null }> {
   try {
     // /users/me se resuelve por el sub del JWT: no transporta identidad (P-01).
-    const profile = await userApi.getMe();
+    const profile = await userApi.getMe(undefined, options);
     return { firstName: profile.firstName, lastName: profile.lastName };
   } catch {
     return { firstName: null, lastName: null };
@@ -122,7 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Se vacía antes de publicar al usuario nuevo: nada de lo que se monte con él lee lo anterior.
   const adoptUser = useCallback((next: AuthUser) => {
-    const identity = `${next.tenantId ?? ''}:${next.id}`;
+    const identity = identityOf(next);
     if (lastIdentityRef.current !== null && lastIdentityRef.current !== identity) {
       clearSessionScopedClientState();
     }
@@ -214,7 +235,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [adoptUser, pathname]);
 
   const login = useCallback(
-    async (email: string, password: string, tenantSlug?: string): Promise<LoginResult> => {
+    async (
+      email: string,
+      password: string,
+      tenantSlug?: string,
+      options?: LoginOptions,
+    ): Promise<LoginResult> => {
       const tenantResolution = resolveTenantSlug(tenantSlug);
       const resolvedTenantSlug = tenantResolution.slug;
 
@@ -226,7 +252,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      const result = await authApi.tenantLogin(email, password, resolvedTenantSlug);
+      const result = await authApi.tenantLogin(
+        email,
+        password,
+        resolvedTenantSlug,
+        undefined,
+        options,
+      );
 
       // Contraseña temporal: token limitado en memoria, sin sesión (ADR-117).
       if (result.passwordResetRequired) {
@@ -259,7 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'mfa_required';
       }
 
-      const profile = await authApi.me(resolvedTenantSlug);
+      const profile = await authApi.me(resolvedTenantSlug, { identityProbe: true });
       clearPendingTenantMfaLogin();
 
       // Si el backend indica que se debe cambiar la contrasena, informar al formulario
@@ -269,11 +301,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'password_reset_required';
       }
 
-      const { firstName, lastName } = await fetchUserName().catch(() => ({
+      const { firstName, lastName } = await fetchUserName({ identityProbe: true }).catch(() => ({
         firstName: null as string | null,
         lastName: null as string | null,
       }));
-      adoptUser(toAuthUser(profile, firstName, lastName));
+      const next = toAuthUser(profile, firstName, lastName);
+      adoptUser(next);
+      broadcastSessionIdentity(identityOf(next));
 
       return 'authenticated';
     },
@@ -281,7 +315,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const completeMfaLogin = useCallback(
-    async (code: string): Promise<LoginResult> => {
+    async (code: string, options?: LoginOptions): Promise<LoginResult> => {
       const pendingLogin = getPendingTenantMfaLogin();
       if (!pendingLogin) {
         throw new ApiError(
@@ -296,6 +330,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pendingLogin.password,
         pendingLogin.tenantSlug,
         code,
+        options,
       );
 
       if (result.mfaRequired) {
@@ -312,7 +347,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'password_reset_required';
       }
 
-      const profile = await authApi.me(pendingLogin.tenantSlug);
+      const profile = await authApi.me(pendingLogin.tenantSlug, { identityProbe: true });
 
       if (profile.passwordResetRequired) {
         setUser(null);
@@ -320,8 +355,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'password_reset_required';
       }
 
-      const { firstName, lastName } = await fetchUserName();
-      adoptUser(toAuthUser(profile, firstName, lastName));
+      const { firstName, lastName } = await fetchUserName({ identityProbe: true });
+      const next = toAuthUser(profile, firstName, lastName);
+      adoptUser(next);
+      broadcastSessionIdentity(identityOf(next));
       clearPendingTenantMfaLogin();
       return 'authenticated';
     },
@@ -335,9 +372,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Lo guardado de la sesión no sobrevive a ella, aunque el cierre falle en el servidor.
       clearSessionScopedClientState();
       setBulkJobOwner(null);
+      broadcastSessionIdentity(null);
     }
     setUser(null);
   }, []);
+
+  // Otra pestaña inició sesión con otra persona o empresa, o la cerró: lo que hay en pantalla ya no
+  // corresponde a la cookie compartida, así que se carga el inicio desde cero.
+  useEffect(
+    () =>
+      subscribeSessionIdentity((identity) => {
+        const mine = lastIdentityRef.current;
+        // En /auth no hay datos que proteger, y recargar perdería el token limitado en memoria.
+        if (window.location.pathname.startsWith('/auth')) return;
+        if (mine !== null && identity !== mine) {
+          reloadPortalAt('/dashboard');
+        }
+      }),
+    [],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({

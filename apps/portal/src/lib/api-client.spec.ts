@@ -1084,6 +1084,137 @@ describe('api-client expiración terminal notificable', () => {
   });
 });
 
+describe('api-client recuperación en sitio con el bloqueo puesto (B-1)', () => {
+  beforeEach(() => {
+    jest.resetModules();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('el login con keepTerminalLock no libera la pantalla; solo salen las lecturas de identidad', async () => {
+    let profileAttempts = 0;
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/refresh')) {
+        return createJsonResponse(401, { message: 'Unauthorized' });
+      }
+      if (url.endsWith('/auth/login')) {
+        return createJsonResponse(200, {
+          data: { accessToken: makeAccessToken(Math.floor(Date.now() / 1000) + 15 * 60) },
+        });
+      }
+      if (url.endsWith('/auth/me')) {
+        return createJsonResponse(200, { data: { sub: 'u-b', tenantId: 't-b' } });
+      }
+      if (url.endsWith('/access-control/profiles')) {
+        profileAttempts += 1;
+        return profileAttempts === 1
+          ? createJsonResponse(401, { message: 'Unauthorized' })
+          : createJsonResponse(200, { data: [] });
+      }
+      throw new Error(`Unexpected fetch call: ${url}`);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { accessControlApi, authApi, clearTerminalSessionError, persistAccessToken } =
+      await import('./api-client');
+    persistAccessToken('expired-token');
+    await expect(accessControlApi.listProfiles('isp-demo')).rejects.toEqual(
+      expect.objectContaining({ code: 'SESSION_EXPIRED' }),
+    );
+
+    await authApi.tenantLogin('persona@example.com', 'Clave-123', 'isp-demo', undefined, {
+      keepTerminalLock: true,
+    });
+
+    // La pantalla anterior sigue sin poder pedir nada, sin red.
+    const callsBefore = fetchMock.mock.calls.length;
+    await expect(accessControlApi.listProfiles('isp-demo')).rejects.toEqual(
+      expect.objectContaining({ code: 'SESSION_EXPIRED' }),
+    );
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+
+    // La comprobación de quién entró sí sale.
+    await expect(authApi.me('isp-demo', { identityProbe: true })).resolves.toEqual(
+      expect.objectContaining({ sub: 'u-b' }),
+    );
+
+    // Hasta que la UI la libera.
+    clearTerminalSessionError();
+    await expect(accessControlApi.listProfiles('isp-demo')).resolves.toEqual([]);
+  });
+});
+
+describe('api-client cambio de sesión entre pestañas (I-1)', () => {
+  beforeEach(() => {
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'BroadcastChannel');
+    jest.restoreAllMocks();
+  });
+
+  it('anuncia la identidad a las otras pestañas y entrega la de ellas a quien escucha', async () => {
+    installBroadcastChannelMock();
+    const otherTab = new MockBroadcastChannel('iwana-portal-auth');
+    const { broadcastSessionIdentity, subscribeSessionIdentity } = await import('./api-client');
+    const listener = jest.fn();
+    const unsubscribe = subscribeSessionIdentity(listener);
+
+    broadcastSessionIdentity('t-b:u-b');
+    expect(otherTab.received).toEqual([{ type: 'identity-changed', identity: 't-b:u-b' }]);
+
+    otherTab.postMessage({ type: 'identity-changed', identity: null });
+    expect(listener).toHaveBeenCalledWith(null);
+
+    // Un mensaje con otra forma no se entrega.
+    otherTab.postMessage({ type: 'identity-changed', identity: 42 });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    otherTab.postMessage({ type: 'identity-changed', identity: 't-c:u-c' });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('una renovación de otra pestaña no libera la pantalla bloqueada (B-a)', async () => {
+    installBroadcastChannelMock();
+    const otherTab = new MockBroadcastChannel('iwana-portal-auth');
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/refresh') || url.endsWith('/access-control/profiles')) {
+        return createJsonResponse(401, { message: 'Unauthorized' });
+      }
+      throw new Error(`Unexpected fetch call: ${url}`);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { accessControlApi, persistAccessToken, subscribeSessionIdentity } =
+      await import('./api-client');
+    // Abre el canal de esta pestaña para que reciba la difusión.
+    subscribeSessionIdentity(() => undefined);
+    persistAccessToken('expired-token');
+    await expect(accessControlApi.listProfiles('isp-demo')).rejects.toEqual(
+      expect.objectContaining({ code: 'SESSION_EXPIRED' }),
+    );
+
+    otherTab.postMessage({
+      type: 'access-renewed',
+      accessToken: makeAccessToken(Math.floor(Date.now() / 1000) + 15 * 60),
+    });
+
+    const callsBefore = fetchMock.mock.calls.length;
+    await expect(accessControlApi.listProfiles('isp-demo')).rejects.toEqual(
+      expect.objectContaining({ code: 'SESSION_EXPIRED' }),
+    );
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+  });
+});
+
 describe('privacyApi response envelopes', () => {
   beforeEach(() => {
     jest.resetModules();

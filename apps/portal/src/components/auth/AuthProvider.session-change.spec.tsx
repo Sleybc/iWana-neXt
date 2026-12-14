@@ -20,6 +20,10 @@ const clearPendingTenantMfaLogin = jest.fn();
 const tenantLogin = jest.fn();
 const logoutApi = jest.fn();
 const auditList = jest.fn();
+const getMe = jest.fn();
+const broadcastSessionIdentity = jest.fn();
+const reloadPortalAt = jest.fn();
+let otherTabListener: ((identity: string | null) => void) | null = null;
 
 jest.mock('next/navigation', () => ({ usePathname: () => '/dashboard' }));
 
@@ -31,11 +35,23 @@ jest.mock('@/lib/api-client', () => ({
     logout: (...args: unknown[]) => logoutApi(...args),
   },
   auditApi: { list: (...args: unknown[]) => auditList(...args) },
-  userApi: { getMe: () => Promise.resolve({ firstName: null, lastName: null }) },
+  userApi: { getMe: (...args: unknown[]) => getMe(...args) },
   clearPendingTenantMfaLogin: () => clearPendingTenantMfaLogin(),
   getPendingTenantMfaLogin: jest.fn(),
   persistAccessToken: jest.fn(),
   setPendingTenantMfaLogin: jest.fn(),
+  broadcastSessionIdentity: (identity: string | null) => broadcastSessionIdentity(identity),
+  subscribeSessionIdentity: (listener: (identity: string | null) => void) => {
+    otherTabListener = listener;
+    return () => {
+      otherTabListener = null;
+    };
+  },
+}));
+
+jest.mock('@/lib/tenant-resolution', () => ({
+  ...jest.requireActual<typeof import('@/lib/tenant-resolution')>('@/lib/tenant-resolution'),
+  reloadPortalAt: (path: string) => reloadPortalAt(path),
 }));
 
 /** Identidades sintéticas, sin PII. */
@@ -99,6 +115,7 @@ describe('AuthProvider · lo guardado de una sesión no pasa a otra (INFO-5, M-1
     clearExpedienteDetailCache();
     window.sessionStorage.clear();
     me.mockResolvedValue(profile(PERSON_A));
+    getMe.mockResolvedValue({ firstName: null, lastName: null });
     auditList.mockResolvedValue([{ id: 'evento-de-a' }]);
   });
 
@@ -162,5 +179,87 @@ describe('AuthProvider · lo guardado de una sesión no pasa a otra (INFO-5, M-1
 
     // Descartado al adoptar la sesión, antes de que nadie abra la vista de usuarios.
     expect(window.sessionStorage.getItem('iwana.portal.users-bulk-job')).toBeNull();
+  });
+
+  describe('recuperación en sitio con el bloqueo puesto (B-1)', () => {
+    it('pasa keepTerminalLock al login y lee la identidad aunque la pantalla siga bloqueada', async () => {
+      await startSessionWithCachedData();
+      tenantLogin.mockResolvedValue({ accessToken: 'token-sintetico' });
+      me.mockResolvedValue(profile({ sub: 'u-b', tenantId: 't-b' }));
+
+      await act(async () => {
+        await auth!.login('persona@example.com', 'Clave-123', 'empresa', {
+          keepTerminalLock: true,
+        });
+      });
+
+      expect(tenantLogin).toHaveBeenLastCalledWith(
+        'persona@example.com',
+        'Clave-123',
+        'empresa',
+        undefined,
+        { keepTerminalLock: true },
+      );
+      expect(me).toHaveBeenLastCalledWith('empresa', { identityProbe: true });
+      expect(getMe).toHaveBeenLastCalledWith(undefined, { identityProbe: true });
+    });
+  });
+
+  describe('otras pestañas (I-1)', () => {
+    it('anuncia la identidad al iniciar sesión y null al cerrarla', async () => {
+      logoutApi.mockResolvedValue(undefined);
+      await startSessionWithCachedData();
+
+      await loginAs({ sub: 'u-b', tenantId: 't-b' });
+      expect(broadcastSessionIdentity).toHaveBeenLastCalledWith('t-b:u-b');
+
+      await act(async () => {
+        await auth!.logout();
+      });
+      expect(broadcastSessionIdentity).toHaveBeenLastCalledWith(null);
+    });
+
+    it.each([
+      ['otra persona u otra empresa', 't-b:u-b'],
+      ['el cierre de la sesión', null],
+    ])('con %s en otra pestaña carga el inicio desde cero', async (_, identity) => {
+      await startSessionWithCachedData();
+
+      act(() => otherTabListener?.(identity));
+
+      expect(reloadPortalAt).toHaveBeenCalledWith('/dashboard');
+    });
+
+    it('con la misma persona y empresa en otra pestaña no recarga', async () => {
+      await startSessionWithCachedData();
+
+      act(() => otherTabListener?.('t-a:u-a'));
+
+      expect(reloadPortalAt).not.toHaveBeenCalled();
+    });
+
+    it('en una ruta de autenticación no recarga (perdería el token limitado en memoria)', async () => {
+      await startSessionWithCachedData();
+      window.history.pushState({}, '', '/auth/mfa/setup');
+      try {
+        act(() => otherTabListener?.('t-b:u-b'));
+        expect(reloadPortalAt).not.toHaveBeenCalled();
+      } finally {
+        window.history.pushState({}, '', '/');
+      }
+    });
+
+    it('sin sesión propia todavía no recarga', () => {
+      me.mockReturnValue(new Promise(() => undefined));
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>,
+      );
+
+      act(() => otherTabListener?.('t-b:u-b'));
+
+      expect(reloadPortalAt).not.toHaveBeenCalled();
+    });
   });
 });

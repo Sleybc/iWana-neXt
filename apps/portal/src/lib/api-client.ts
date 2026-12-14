@@ -412,10 +412,12 @@ const CROSS_TAB_RENEWAL_WINDOW_MS = 5_000;
 /** Antelación de la renovación proactiva respecto a `exp` del access token. */
 const PROACTIVE_REFRESH_MARGIN_MS = 90_000;
 
-interface AuthBroadcastMessage {
-  type: 'access-renewed';
-  accessToken: string;
-}
+type AuthBroadcastMessage =
+  | { type: 'access-renewed'; accessToken: string }
+  /** Otra pestaña inició o cerró sesión: `identity` es `tenantId:userId`, o null al cerrar. */
+  | { type: 'identity-changed'; identity: string | null };
+
+const sessionIdentityListeners = new Set<(identity: string | null) => void>();
 
 let authBroadcastChannel: BroadcastChannel | null = null;
 /** Epoch ms de la última renovación conocida (propia o anunciada por otra pestaña). */
@@ -494,8 +496,10 @@ export function isStoredTokenValid(): boolean {
   return payload.exp > nowSec + 30;
 }
 
-export function persistAccessToken(token: string): void {
-  if (token) {
+export function persistAccessToken(token: string, options?: { keepTerminalLock?: boolean }): void {
+  // Con `keepTerminalLock` (recuperación en sitio) la pantalla anterior sigue sin poder pedir nada
+  // hasta que la UI compruebe quién inició sesión y llame a `clearTerminalSessionError`.
+  if (token && !options?.keepTerminalLock) {
     terminalSessionError = null;
   }
 
@@ -608,6 +612,8 @@ export function clearPendingTenantMfaLogin(): void {
 interface RequestOptions extends RequestInit {
   skipAuth?: boolean;
   skipRefreshRetry?: boolean;
+  /** Lectura de identidad justo tras el login: sale aunque la pantalla siga bloqueada. */
+  identityProbe?: boolean;
   returnFullResponse?: boolean;
   responseType?: 'blob';
 }
@@ -667,13 +673,21 @@ function getAuthBroadcastChannel(): BroadcastChannel | null {
 /** Adopta la renovación anunciada por otra pestaña (B1): token + ventana de reutilización. */
 function handleAuthBroadcastMessage(event: MessageEvent): void {
   const message = event.data as AuthBroadcastMessage | null;
+  if (message?.type === 'identity-changed') {
+    if (typeof message.identity === 'string' || message.identity === null) {
+      const { identity } = message;
+      sessionIdentityListeners.forEach((listener) => listener(identity));
+    }
+    return;
+  }
   if (!message || message.type !== 'access-renewed' || !message.accessToken) {
     return;
   }
 
   lastCrossTabRenewalAt = Date.now();
-  // persistAccessToken reprograma además la renovación proactiva local (B2).
-  persistAccessToken(message.accessToken);
+  // persistAccessToken reprograma además la renovación proactiva local (B2). Con la pantalla
+  // bloqueada (recuperación en sitio) la renovación ajena no la libera: puede ser de otra persona.
+  persistAccessToken(message.accessToken, { keepTerminalLock: terminalSessionError !== null });
 }
 
 /** Difunde la renovación al resto de pestañas. Best-effort: nunca lanza. */
@@ -689,6 +703,30 @@ function broadcastAccessRenewed(accessToken: string): void {
   } catch {
     // postMessage sobre un canal cerrado lanza; la difusión no es crítica.
   }
+}
+
+/** Avisa al resto de pestañas de la persona y empresa de la sesión (null al cerrarla). */
+export function broadcastSessionIdentity(identity: string | null): void {
+  const channel = getAuthBroadcastChannel();
+  if (!channel) {
+    return;
+  }
+
+  try {
+    const message: AuthBroadcastMessage = { type: 'identity-changed', identity };
+    channel.postMessage(message);
+  } catch {
+    // Best-effort, como la difusión de la renovación.
+  }
+}
+
+/** Escucha los cambios de sesión anunciados por otras pestañas. */
+export function subscribeSessionIdentity(listener: (identity: string | null) => void): () => void {
+  getAuthBroadcastChannel();
+  sessionIdentityListeners.add(listener);
+  return () => {
+    sessionIdentityListeners.delete(listener);
+  };
 }
 
 /**
@@ -890,7 +928,12 @@ async function request<T>(
 ): Promise<T> {
   const resolvedTenantSlug = getTenantSlug(tenantSlugOverride);
 
-  if (terminalSessionError && !options?.skipAuth && !options?.skipRefreshRetry) {
+  if (
+    terminalSessionError &&
+    !options?.skipAuth &&
+    !options?.skipRefreshRetry &&
+    !options?.identityProbe
+  ) {
     throw terminalSessionError;
   }
 
@@ -1293,7 +1336,13 @@ export const networkApi = {
 };
 
 export const authApi = {
-  tenantLogin: async (email: string, password: string, tenantSlug?: string, totpCode?: string) => {
+  tenantLogin: async (
+    email: string,
+    password: string,
+    tenantSlug?: string,
+    totpCode?: string,
+    options?: { keepTerminalLock?: boolean },
+  ) => {
     inMemoryPasswordChangeToken = null;
     const resolvedTenantSlug = getTenantSlug(tenantSlug);
     const response = await request<{
@@ -1323,7 +1372,7 @@ export const authApi = {
       persistMfaSetupToken(response.accessToken);
       persistAccessToken('');
     } else if (response.accessToken && !response.mfaRequired) {
-      persistAccessToken(response.accessToken);
+      persistAccessToken(response.accessToken, options);
     } else if (response.mfaRequired) {
       persistAccessToken('');
     }
@@ -1368,7 +1417,8 @@ export const authApi = {
       tenantSlug,
     ),
 
-  me: (tenantSlug?: string) => request<JwtProfile>('/auth/me', undefined, tenantSlug),
+  me: (tenantSlug?: string, options?: { identityProbe?: boolean }) =>
+    request<JwtProfile>('/auth/me', options, tenantSlug),
 
   /**
    * Cambia la contrasena del usuario autenticado.
@@ -6000,7 +6050,8 @@ export interface ChangeLoginEmailDto {
  */
 export const userApi = {
   /** Obtiene el perfil del usuario autenticado (JWT sub) — sin param userId */
-  getMe: (tenantSlug?: TenantSlug) => request<UserProfile>('/users/me', undefined, tenantSlug),
+  getMe: (tenantSlug?: TenantSlug, options?: { identityProbe?: boolean }) =>
+    request<UserProfile>('/users/me', options, tenantSlug),
 
   /** Actualiza los datos personales del usuario autenticado */
   updateMe: (dto: UpdateProfileDto, tenantSlug?: TenantSlug) =>

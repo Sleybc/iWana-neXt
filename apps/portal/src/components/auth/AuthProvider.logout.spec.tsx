@@ -21,6 +21,8 @@ jest.mock('@/lib/api-client', () => ({
   clearPendingTenantMfaLogin: jest.fn(),
   getPendingTenantMfaLogin: jest.fn(),
   persistAccessToken: jest.fn(),
+  broadcastSessionIdentity: jest.fn(),
+  subscribeSessionIdentity: () => () => undefined,
   setPendingTenantMfaLogin: jest.fn(),
 }));
 
