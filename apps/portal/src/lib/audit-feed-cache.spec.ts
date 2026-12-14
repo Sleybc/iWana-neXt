@@ -1,6 +1,6 @@
 import {
   AUDIT_FEED_LIMIT,
-  __resetAuditFeedCacheForTests,
+  clearAuditFeedCache,
   getAuditFeedSnapshot,
   loadAuditFeed,
   subscribeAuditFeed,
@@ -30,7 +30,7 @@ jest.mock('@/lib/api-client', () => {
 describe('audit-feed-cache', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    __resetAuditFeedCacheForTests();
+    clearAuditFeedCache();
     auditList.mockResolvedValue([{ id: 'a-1', action: 'UPDATE', entityType: 'User' }]);
   });
 
@@ -77,6 +77,27 @@ describe('audit-feed-cache', () => {
     await expect(loadAuditFeed({ force: true })).rejects.toBeInstanceOf(Error);
     expect(getAuditFeedSnapshot()?.error).toBe('Sin permisos para ver el historial de cambios.');
     expect(seen.some((message) => message?.includes('historial'))).toBe(true);
+    unsubscribe();
+  });
+
+  it('al vaciarse avisa a quien la muestra y descarta la lectura en curso de la sesión anterior', async () => {
+    let resolveList: (value: unknown[]) => void = () => undefined;
+    auditList.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+    const listener = jest.fn();
+    const unsubscribe = subscribeAuditFeed(listener);
+    const pending = loadAuditFeed();
+
+    clearAuditFeedCache();
+    expect(listener).toHaveBeenLastCalledWith(null);
+    resolveList([{ id: 'evento-anterior' }]);
+    await pending;
+
+    expect(getAuditFeedSnapshot()).toBeNull();
     unsubscribe();
   });
 });

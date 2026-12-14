@@ -24,7 +24,6 @@ import { SESSION_EXPIRED_EVENT, ApiError, clearTerminalSessionError } from '@/li
 import { mfaLoginUnauthorizedMessage } from '@/lib/auth-error-codes';
 import { reloadPortalAt, resolveTenantSlug } from '@/lib/tenant-resolution';
 import { isPortalModalDrawerOpen } from '@/components/shared/portal-side-drawer-layers';
-import { writeActiveBulkJobId } from '@/components/users/bulk-import-job-storage';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -180,7 +179,6 @@ export function SessionRecoveryModal() {
     if (sessionIdentity(user) !== identityBeforeLoginRef.current) {
       // Otra persona u otra empresa: el modal sigue encima, sin acciones, mientras carga el inicio.
       setIsSubmitting(true);
-      writeActiveBulkJobId(null);
       reloadPortalAt('/dashboard');
       return;
     }

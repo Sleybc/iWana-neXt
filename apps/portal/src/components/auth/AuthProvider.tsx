@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -23,7 +24,14 @@ import {
   type JwtProfile,
 } from '@/lib/api-client';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
+import { clearAuditFeedCache } from '@/lib/audit-feed-cache';
 import { clearDashboardSessionCache } from '@/lib/dashboard-session-cache';
+import { clearExpedienteDetailCache } from '@/components/crm/expedientes/expediente-detail-cache';
+import {
+  readActiveBulkJobId,
+  setBulkJobOwner,
+  writeActiveBulkJobId,
+} from '@/components/users/bulk-import-job-storage';
 
 interface AuthUser {
   id: string;
@@ -64,6 +72,16 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+/** Lo que el cliente guarda de una persona o empresa: no sobrevive a un cambio de sesión. */
+function clearSessionScopedClientState(): void {
+  clearDashboardSessionCache();
+  clearAuditFeedCache();
+  clearExpedienteDetailCache();
+  writeActiveBulkJobId(null);
+  // Correo y contraseña de un ingreso con verificación a medias: solo en memoria, pero no se heredan.
+  clearPendingTenantMfaLogin();
+}
+
 function toAuthUser(
   profile: JwtProfile,
   firstName: string | null = null,
@@ -99,26 +117,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '';
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // Persona y empresa de la última sesión adoptada; sobrevive a los `null` de las rutas /auth.
+  const lastIdentityRef = useRef<string | null>(null);
+
+  // Se vacía antes de publicar al usuario nuevo: nada de lo que se monte con él lee lo anterior.
+  const adoptUser = useCallback((next: AuthUser) => {
+    const identity = `${next.tenantId ?? ''}:${next.id}`;
+    if (lastIdentityRef.current !== null && lastIdentityRef.current !== identity) {
+      clearSessionScopedClientState();
+    }
+    lastIdentityRef.current = identity;
+    setBulkJobOwner(identity);
+    // Tras una recarga el ref arranca vacío: el job de otra persona se descarta ya, no al leerlo.
+    readActiveBulkJobId();
+    setUser(next);
+  }, []);
 
   // No reiniciar isLoading en cada cambio de ruta cuando ya hay sesión:
   // el layout del dashboard muestra «Validando sesión...» si authLoading||!user,
   // y un reset síncrono dejaba la UI colgada aunque /auth/me ya hubiera resuelto.
 
-  const refreshProfile = useCallback(async (tenantSlug?: string) => {
-    try {
-      const profile = await authApi.me(tenantSlug);
+  const refreshProfile = useCallback(
+    async (tenantSlug?: string) => {
+      try {
+        const profile = await authApi.me(tenantSlug);
 
-      if (profile.passwordResetRequired) {
+        if (profile.passwordResetRequired) {
+          setUser(null);
+          return;
+        }
+
+        const { firstName, lastName } = await fetchUserName();
+        adoptUser(toAuthUser(profile, firstName, lastName));
+      } catch {
         setUser(null);
-        return;
       }
-
-      const { firstName, lastName } = await fetchUserName();
-      setUser(toAuthUser(profile, firstName, lastName));
-    } catch {
-      setUser(null);
-    }
-  }, []);
+    },
+    [adoptUser],
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -142,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           } else {
             // No bloquear el bootstrap por /users/:id (mocks E2E incompletos
             // o latencia): la sesión queda usable y el nombre se completa async.
-            setUser(toAuthUser(profile));
+            adoptUser(toAuthUser(profile));
             void fetchUserName().then(({ firstName, lastName }) => {
               if (!mounted || (!firstName && !lastName)) {
                 return;
@@ -175,7 +211,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, [pathname]);
+  }, [adoptUser, pathname]);
 
   const login = useCallback(
     async (email: string, password: string, tenantSlug?: string): Promise<LoginResult> => {
@@ -237,64 +273,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         firstName: null as string | null,
         lastName: null as string | null,
       }));
-      setUser(toAuthUser(profile, firstName, lastName));
+      adoptUser(toAuthUser(profile, firstName, lastName));
 
       return 'authenticated';
     },
-    [],
+    [adoptUser],
   );
 
-  const completeMfaLogin = useCallback(async (code: string): Promise<LoginResult> => {
-    const pendingLogin = getPendingTenantMfaLogin();
-    if (!pendingLogin) {
-      throw new ApiError(
-        400,
-        'MFA_CONTEXT_MISSING',
-        'La sesión de verificación en dos pasos expiró. Inicia sesión nuevamente.',
+  const completeMfaLogin = useCallback(
+    async (code: string): Promise<LoginResult> => {
+      const pendingLogin = getPendingTenantMfaLogin();
+      if (!pendingLogin) {
+        throw new ApiError(
+          400,
+          'MFA_CONTEXT_MISSING',
+          'La sesión de verificación en dos pasos expiró. Inicia sesión nuevamente.',
+        );
+      }
+
+      const result = await authApi.tenantLogin(
+        pendingLogin.email,
+        pendingLogin.password,
+        pendingLogin.tenantSlug,
+        code,
       );
-    }
 
-    const result = await authApi.tenantLogin(
-      pendingLogin.email,
-      pendingLogin.password,
-      pendingLogin.tenantSlug,
-      code,
-    );
+      if (result.mfaRequired) {
+        throw new ApiError(
+          401,
+          'MFA_CODE_INVALID',
+          'Código incorrecto o ya usado. Espera el siguiente código.',
+        );
+      }
 
-    if (result.mfaRequired) {
-      throw new ApiError(
-        401,
-        'MFA_CODE_INVALID',
-        'Código incorrecto o ya usado. Espera el siguiente código.',
-      );
-    }
+      if (result.passwordResetRequired) {
+        setUser(null);
+        clearPendingTenantMfaLogin();
+        return 'password_reset_required';
+      }
 
-    if (result.passwordResetRequired) {
-      setUser(null);
+      const profile = await authApi.me(pendingLogin.tenantSlug);
+
+      if (profile.passwordResetRequired) {
+        setUser(null);
+        clearPendingTenantMfaLogin();
+        return 'password_reset_required';
+      }
+
+      const { firstName, lastName } = await fetchUserName();
+      adoptUser(toAuthUser(profile, firstName, lastName));
       clearPendingTenantMfaLogin();
-      return 'password_reset_required';
-    }
-
-    const profile = await authApi.me(pendingLogin.tenantSlug);
-
-    if (profile.passwordResetRequired) {
-      setUser(null);
-      clearPendingTenantMfaLogin();
-      return 'password_reset_required';
-    }
-
-    const { firstName, lastName } = await fetchUserName();
-    setUser(toAuthUser(profile, firstName, lastName));
-    clearPendingTenantMfaLogin();
-    return 'authenticated';
-  }, []);
+      return 'authenticated';
+    },
+    [adoptUser],
+  );
 
   const logout = useCallback(async (tenantSlug?: string) => {
     try {
       await authApi.logout(tenantSlug);
     } finally {
-      // Las cifras del inicio no sobreviven a la sesión, aunque el cierre falle en el servidor.
-      clearDashboardSessionCache();
+      // Lo guardado de la sesión no sobrevive a ella, aunque el cierre falle en el servidor.
+      clearSessionScopedClientState();
+      setBulkJobOwner(null);
     }
     setUser(null);
   }, []);

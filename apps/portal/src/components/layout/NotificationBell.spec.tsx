@@ -189,6 +189,21 @@ describe('NotificationBell (ActivityBell del portal, §3.26)', () => {
     expect(screen.queryByRole('button', { name: /^Actividad reciente/ })).not.toBeInTheDocument();
   });
 
+  it('con otra persona u otra empresa y la campana montada vuelve a pedir el historial', async () => {
+    const view = render(<NotificationBell />);
+    await waitFor(() => expect(auditList).toHaveBeenCalledTimes(1));
+
+    // El AuthProvider vacía el feed al cambiar de sesión; la campana sigue montada.
+    act(() => __resetAuditFeedCacheForTests());
+    useAuthMock.mockReturnValue({
+      user: { id: 'u-9', role: 'ADMIN', tenantId: 't-9', displayName: 'Admin' },
+      isLoading: false,
+    });
+    view.rerender(<NotificationBell />);
+
+    await waitFor(() => expect(auditList).toHaveBeenCalledTimes(2));
+  });
+
   it('sin `user` no pide ni dibuja la campana, aunque tenga la clave', async () => {
     useAuthMock.mockReturnValue({ user: null, isLoading: false });
 

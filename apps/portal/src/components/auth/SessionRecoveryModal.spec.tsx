@@ -93,7 +93,6 @@ describe('SessionRecoveryModal', () => {
     currentPathname = '/dashboard/inventory';
     currentUser = PREVIOUS_USER;
     window.localStorage.clear();
-    window.sessionStorage.clear();
   });
 
   describe('identidad de la sesión recuperada', () => {
@@ -109,7 +108,6 @@ describe('SessionRecoveryModal', () => {
       ['otra empresa', { id: 'user-b', tenantId: 'tenant-b' }],
       ['otra persona de la misma empresa', { id: 'user-b', tenantId: 'tenant-a' }],
     ])('con %s carga el inicio desde cero y no libera la pantalla anterior', async (_, next) => {
-      window.sessionStorage.setItem('iwana.portal.users-bulk-job', 'job-empresa-anterior');
       loginAs(next);
       render(<SessionRecoveryModal />);
       await submitCredentials();
@@ -121,11 +119,9 @@ describe('SessionRecoveryModal', () => {
       expect(
         screen.getByRole('button', { name: 'Ir al inicio de sesión completo' }),
       ).toBeDisabled();
-      expect(window.sessionStorage.getItem('iwana.portal.users-bulk-job')).toBeNull();
     });
 
     it('con la misma persona y empresa cierra en sitio, sin recargar', async () => {
-      window.sessionStorage.setItem('iwana.portal.users-bulk-job', 'job-en-curso');
       loginAs({ ...PREVIOUS_USER });
       render(<SessionRecoveryModal />);
       await submitCredentials();
@@ -133,7 +129,6 @@ describe('SessionRecoveryModal', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(clearTerminalSessionErrorMock).toHaveBeenCalledTimes(1);
       expect(reloadPortalAtMock).not.toHaveBeenCalled();
-      expect(window.sessionStorage.getItem('iwana.portal.users-bulk-job')).toBe('job-en-curso');
     });
 
     it('tras la verificación en dos pasos compara con la sesión anterior al login', async () => {

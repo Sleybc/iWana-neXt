@@ -68,7 +68,8 @@ export function NotificationBell({
       unsubscribe();
       window.clearInterval(intervalId);
     };
-  }, [canRead]);
+    // Otra persona o empresa con la campana montada: el feed se vació y se vuelve a pedir.
+  }, [canRead, user?.id, user?.tenantId]);
 
   if (!canRead || snapshot?.error === AUDIT_FEED_FORBIDDEN_MESSAGE) {
     return null;

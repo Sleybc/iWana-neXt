@@ -14,6 +14,8 @@ export interface AuditFeedSnapshot {
 
 let inFlight: Promise<AuditLogEntry[]> | null = null;
 let snapshot: AuditFeedSnapshot | null = null;
+// Sube al vaciar: una lectura de la sesión anterior que llegue tarde no se guarda.
+let generation = 0;
 const listeners = new Set<(next: AuditFeedSnapshot | null) => void>();
 
 function notify(): void {
@@ -55,12 +57,16 @@ export async function loadAuditFeed(options?: {
     return snapshot.entries;
   }
 
+  const requestGeneration = generation;
   const request = (async () => {
     try {
       const entries = await auditApi.list(
         { limit: AUDIT_FEED_LIMIT, excludeAccessEvents: true },
         options?.slug,
       );
+      if (requestGeneration !== generation) {
+        return entries;
+      }
       snapshot = {
         entries,
         error: null,
@@ -69,6 +75,9 @@ export async function loadAuditFeed(options?: {
       notify();
       return entries;
     } catch (error) {
+      if (requestGeneration !== generation) {
+        throw error;
+      }
       snapshot = {
         entries: snapshot?.entries ?? [],
         error: mapAuditFeedError(error),
@@ -89,8 +98,13 @@ export async function loadAuditFeed(options?: {
   return sharedRequest;
 }
 
-/** Limpieza de módulo para pruebas. */
-export function __resetAuditFeedCacheForTests(): void {
+/** Vacía la lectura guardada y avisa a quien la muestra. Se llama al cambiar de sesión. */
+export function clearAuditFeedCache(): void {
+  generation += 1;
   inFlight = null;
   snapshot = null;
+  notify();
 }
+
+/** Limpieza de módulo para pruebas. */
+export const __resetAuditFeedCacheForTests = clearAuditFeedCache;
