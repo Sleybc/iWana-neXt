@@ -19,7 +19,8 @@
  *
  * (c) Expiración en una ruta protegida distinta del inicio: con el refresh rechazado, un 401 real
  *     abre el modal dentro del `ShellLayout`; el modal sigue montado, el shell queda inerte (medido
- *     en Chromium) y el re-login vuelve a la misma ruta sin recargar.
+ *     en Chromium) y el re-login vuelve a la misma ruta sin recargar. Si el re-login es de otra
+ *     empresa, la pantalla anterior se descarta: carga completa del inicio.
  *
  * Ambiente aislado: la config de la suite levanta su propio Next en
  * 127.0.0.1:3002 y TODO el API se simula con page.route — este spec no toca el
@@ -33,6 +34,9 @@ import { expect, test, type Page } from '@playwright/test';
 const TENANT_SLUG = 'tenant-inventory-demo';
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const USER_EMAIL = 'admin@inventory.local';
+/** Otra empresa del mismo navegador (INFO-5): identificadores sintéticos, sin PII. */
+const OTHER_TENANT_SLUG = 'tenant-otra-demo';
+const OTHER_USER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 /** TTL largo de sesión (segundos): equivale al default 15m del API. */
 const LONG_TTL_SECONDS = 900;
 /** TTL corto del escenario (a): menor que el margen proactivo (90s) a propósito. */
@@ -51,6 +55,8 @@ interface SessionRecoveryMockState {
   supplierCreateFailuresLeft: number;
   supplierCreateCount: number;
   suppliers: Array<Record<string, unknown>>;
+  /** Empresa del último login: `/auth/me` responde con la persona de esa empresa. */
+  activeTenantSlug: string;
 }
 
 function nowIso(offsetMinutes = 0): string {
@@ -192,6 +198,7 @@ async function setupSessionRecoveryMocks(
 
     if (pathname.endsWith('/auth/login') && method === 'POST') {
       state.loginCount += 1;
+      state.activeTenantSlug = request.headers()['x-tenant-slug'] ?? TENANT_SLUG;
       // Re-autenticación exitosa ⇒ hay sesión nueva: se recupera el refresh y
       // los guardados vuelven a funcionar (así lo modela el API real).
       state.refreshBlocked = false;
@@ -233,11 +240,15 @@ async function setupSessionRecoveryMocks(
         contentType: 'application/json',
         body: JSON.stringify({
           data: {
-            sub: USER_ID,
+            ...(state.activeTenantSlug === OTHER_TENANT_SLUG
+              ? { sub: OTHER_USER_ID, tenantId: 'tenant-otra-001', schemaName: 'tenant_otra_001' }
+              : {
+                  sub: USER_ID,
+                  tenantId: 'tenant-inventory-001',
+                  schemaName: 'tenant_inventory_001',
+                }),
             email: 'hash-admin',
             role: 'ADMIN',
-            tenantId: 'tenant-inventory-001',
-            schemaName: 'tenant_inventory_001',
             jti: 'jti-session-e2e',
             type: 'tenant',
           },
@@ -530,6 +541,7 @@ function createSessionRecoveryMockState(): SessionRecoveryMockState {
     supplierCreateFailuresLeft: 0,
     supplierCreateCount: 0,
     suppliers: [],
+    activeTenantSlug: TENANT_SLUG,
   };
   seedSupplierDemo(state);
   return state;
@@ -773,5 +785,40 @@ test.describe('Portal — expiración en una ruta protegida (modal dentro del sh
     await expect(main.getByRole('heading', { level: 1 }).first()).toBeVisible();
     expect(state.loginCount).toBe(2);
     expect(pageErrors).toEqual([]);
+  });
+});
+
+test.describe('Portal — recuperación con otra empresa (INFO-5)', () => {
+  test('descarta la pantalla de la empresa anterior y carga el inicio desde cero', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+
+    const state = createSessionRecoveryMockState();
+    await setupSessionRecoveryMocks(page, state);
+
+    await loginViaUi(page);
+    await page.goto('/dashboard/inventory?tab=suppliers');
+    const main = page.locator('main');
+    await expect(main.getByText('Proveedor Demo').filter({ visible: true })).toBeVisible();
+    await markNoReloadProbe(page);
+
+    state.refreshBlocked = true;
+    state.sessionExpired = true;
+    await main.getByRole('button', { name: 'Actualizar' }).click();
+    const recovery = page.getByRole('dialog', { name: 'Vuelve a iniciar sesión' });
+    await expect(recovery).toBeVisible();
+
+    await recovery.getByLabel('Empresa').fill(OTHER_TENANT_SLUG);
+    await recovery.getByLabel('Correo electrónico').fill(USER_EMAIL);
+    await recovery.getByPlaceholder('••••••••').fill('Password123!');
+    await recovery.getByRole('button', { name: 'Iniciar sesión' }).click();
+
+    // Carga completa: el estado en memoria de la empresa anterior ya no existe.
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect.poll(() => readNoReloadProbe(page)).toBeUndefined();
+    await expect(recovery).toHaveCount(0);
+    await expect(page.locator('main').getByText('Proveedor Demo')).toHaveCount(0);
+    expect(state.loginCount).toBe(2);
   });
 });

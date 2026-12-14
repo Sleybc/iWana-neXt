@@ -70,6 +70,14 @@ export function clearTenantSlugFromStorage(): void {
   announceTenantScopeChanged();
 }
 
+/**
+ * Carga completa de una ruta del portal: descarta el estado en memoria del cliente (React, caché del
+ * router y cachés de módulo). Se usa cuando la sesión puede pasar a otra persona o a otra empresa.
+ */
+export function reloadPortalAt(path: '/dashboard' | '/auth/login'): void {
+  window.location.replace(path);
+}
+
 export function resolveTenantSlug(inputSlug?: string | null): ResolvedTenantSlug {
   const envSlug = normalizeTenantSlug(process.env.NEXT_PUBLIC_TENANT_SLUG);
   if (envSlug) {

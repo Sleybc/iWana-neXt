@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Building2, Mail, TriangleAlert } from 'lucide-react';
 import {
@@ -22,8 +22,9 @@ import {
 } from '@iwana/ui';
 import { SESSION_EXPIRED_EVENT, ApiError, clearTerminalSessionError } from '@/lib/api-client';
 import { mfaLoginUnauthorizedMessage } from '@/lib/auth-error-codes';
-import { resolveTenantSlug } from '@/lib/tenant-resolution';
+import { reloadPortalAt, resolveTenantSlug } from '@/lib/tenant-resolution';
 import { isPortalModalDrawerOpen } from '@/components/shared/portal-side-drawer-layers';
+import { writeActiveBulkJobId } from '@/components/users/bulk-import-job-storage';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -48,6 +49,11 @@ export function openSessionRecovery(): void {
 }
 
 type RecoveryStep = 'credentials' | 'mfa';
+
+/** Persona y empresa de una sesión: si cambian al recuperar, nada de lo cargado le pertenece. */
+function sessionIdentity(user: { id: string; tenantId: string | null } | null): string | null {
+  return user ? `${user.tenantId ?? ''}:${user.id}` : null;
+}
 
 /**
  * Degradación de caminos NO reutilizables dentro del modal (configuración
@@ -80,12 +86,13 @@ const CREDENTIAL_ERROR_MESSAGES: Record<number, string> = {
  * (`login` + `completeMfaLogin`), de modo que el usuario no pierde lo que tiene
  * en pantalla (p. ej. el formulario «Nuevo proveedor»). Al éxito libera el
  * estado terminal del cliente (`clearTerminalSessionError`) y cierra SIN
- * redirigir ni recargar.
+ * redirigir ni recargar. Si la sesión recuperada es de otra persona u otra
+ * empresa, lo que hay en pantalla no le pertenece: carga el inicio desde cero.
  */
 export function SessionRecoveryModal() {
   const router = useRouter();
   const pathname = usePathname() ?? '';
-  const { login, completeMfaLogin } = useAuth();
+  const { user, login, completeMfaLogin } = useAuth();
 
   const [requestedOpen, setRequestedOpen] = useState(false);
   const [step, setStep] = useState<RecoveryStep>('credentials');
@@ -98,6 +105,9 @@ export function SessionRecoveryModal() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const formId = useId();
+  // Identidad de la sesión que expiró, tomada al enviar las credenciales (antes del login).
+  const identityBeforeLoginRef = useRef<string | null>(null);
+  const [recovered, setRecovered] = useState(false);
 
   // En rutas de autenticación el modal no aporta nada (ya hay un login en
   // pantalla): el evento se ignora y el modal permanece cerrado.
@@ -159,13 +169,30 @@ export function SessionRecoveryModal() {
     };
   }, [open]);
 
-  const finishRecovery = useCallback(() => {
+  // `login` ya fijó el usuario nuevo antes de resolver, así que el render que trae `recovered`
+  // trae también ese usuario.
+  useEffect(() => {
+    if (!recovered) {
+      return;
+    }
+    setRecovered(false);
+
+    if (sessionIdentity(user) !== identityBeforeLoginRef.current) {
+      // Otra persona u otra empresa: el modal sigue encima, sin acciones, mientras carga el inicio.
+      setIsSubmitting(true);
+      writeActiveBulkJobId(null);
+      reloadPortalAt('/dashboard');
+      return;
+    }
+
     // Contrato congelado con el cliente (frente B): libera el estado terminal
     // para que las peticiones vuelvan a salir. Sin redirección ni recarga: el
     // usuario continúa exactamente donde estaba.
     clearTerminalSessionError();
     setRequestedOpen(false);
-  }, []);
+  }, [recovered, user]);
+
+  const finishRecovery = useCallback(() => setRecovered(true), []);
 
   const handleCredentialsSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -177,6 +204,7 @@ export function SessionRecoveryModal() {
       return;
     }
 
+    identityBeforeLoginRef.current = sessionIdentity(user);
     setIsSubmitting(true);
     try {
       const result = await login(email, password, tenantResolution.slug);
@@ -415,7 +443,13 @@ export function SessionRecoveryModal() {
               <Button type="submit" form={formId} loading={isSubmitting}>
                 Iniciar sesión
               </Button>
-              <Button type="button" variant="link" onClick={() => router.push('/auth/login')}>
+              {/* Carga completa: quien entre después no hereda nada de esta pantalla. */}
+              <Button
+                type="button"
+                variant="link"
+                disabled={isSubmitting}
+                onClick={() => reloadPortalAt('/auth/login')}
+              >
                 Ir al inicio de sesión completo
               </Button>
             </DialogFooter>

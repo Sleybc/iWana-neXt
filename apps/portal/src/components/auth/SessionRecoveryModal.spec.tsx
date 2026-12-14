@@ -17,6 +17,9 @@ let currentPathname = '/dashboard/inventory';
 const loginMock = jest.fn();
 const completeMfaLoginMock = jest.fn();
 const clearTerminalSessionErrorMock = jest.fn();
+const reloadPortalAtMock = jest.fn();
+const PREVIOUS_USER = { id: 'user-a', tenantId: 'tenant-a' };
+let currentUser: { id: string; tenantId: string | null } | null = PREVIOUS_USER;
 
 jest.mock('next/navigation', () => ({
   useRouter: (() => {
@@ -31,6 +34,9 @@ jest.mock('./AuthProvider', () => ({
     let ctx: Record<string, unknown> | undefined;
     return () =>
       (ctx ??= {
+        get user() {
+          return currentUser;
+        },
         login: loginMock,
         completeMfaLogin: completeMfaLoginMock,
       });
@@ -40,6 +46,11 @@ jest.mock('./AuthProvider', () => ({
 jest.mock('@/lib/api-client', () => ({
   ...jest.requireActual<typeof import('@/lib/api-client')>('@/lib/api-client'),
   clearTerminalSessionError: () => clearTerminalSessionErrorMock(),
+}));
+
+jest.mock('@/lib/tenant-resolution', () => ({
+  ...jest.requireActual<typeof import('@/lib/tenant-resolution')>('@/lib/tenant-resolution'),
+  reloadPortalAt: (path: string) => reloadPortalAtMock(path),
 }));
 
 function fillCredentialsForm() {
@@ -80,7 +91,74 @@ describe('SessionRecoveryModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     currentPathname = '/dashboard/inventory';
+    currentUser = PREVIOUS_USER;
     window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  describe('identidad de la sesión recuperada', () => {
+    /** `login` fija el usuario nuevo antes de resolver, como el AuthProvider real. */
+    function loginAs(next: typeof currentUser) {
+      loginMock.mockImplementation(async () => {
+        currentUser = next;
+        return 'authenticated';
+      });
+    }
+
+    it.each([
+      ['otra empresa', { id: 'user-b', tenantId: 'tenant-b' }],
+      ['otra persona de la misma empresa', { id: 'user-b', tenantId: 'tenant-a' }],
+    ])('con %s carga el inicio desde cero y no libera la pantalla anterior', async (_, next) => {
+      window.sessionStorage.setItem('iwana.portal.users-bulk-job', 'job-empresa-anterior');
+      loginAs(next);
+      render(<SessionRecoveryModal />);
+      await submitCredentials();
+
+      await waitFor(() => expect(reloadPortalAtMock).toHaveBeenCalledWith('/dashboard'));
+      // El modal sigue encima de los datos anteriores hasta que cargue el inicio.
+      expect(screen.getByRole('dialog', { name: 'Vuelve a iniciar sesión' })).toBeInTheDocument();
+      expect(clearTerminalSessionErrorMock).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole('button', { name: 'Ir al inicio de sesión completo' }),
+      ).toBeDisabled();
+      expect(window.sessionStorage.getItem('iwana.portal.users-bulk-job')).toBeNull();
+    });
+
+    it('con la misma persona y empresa cierra en sitio, sin recargar', async () => {
+      window.sessionStorage.setItem('iwana.portal.users-bulk-job', 'job-en-curso');
+      loginAs({ ...PREVIOUS_USER });
+      render(<SessionRecoveryModal />);
+      await submitCredentials();
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(clearTerminalSessionErrorMock).toHaveBeenCalledTimes(1);
+      expect(reloadPortalAtMock).not.toHaveBeenCalled();
+      expect(window.sessionStorage.getItem('iwana.portal.users-bulk-job')).toBe('job-en-curso');
+    });
+
+    it('tras la verificación en dos pasos compara con la sesión anterior al login', async () => {
+      loginMock.mockResolvedValue('mfa_required');
+      completeMfaLoginMock.mockImplementation(async () => {
+        currentUser = { id: 'user-b', tenantId: 'tenant-b' };
+        return 'authenticated';
+      });
+      render(<SessionRecoveryModal />);
+      await submitCredentials();
+      await screen.findByLabelText(CODE_LABEL);
+      await typeTotp();
+
+      await waitFor(() => expect(reloadPortalAtMock).toHaveBeenCalledWith('/dashboard'));
+      expect(clearTerminalSessionErrorMock).not.toHaveBeenCalled();
+    });
+
+    it('sin sesión anterior conocida no reutiliza la pantalla', async () => {
+      currentUser = null;
+      loginAs({ ...PREVIOUS_USER });
+      render(<SessionRecoveryModal />);
+      await submitCredentials();
+
+      await waitFor(() => expect(reloadPortalAtMock).toHaveBeenCalledWith('/dashboard'));
+    });
   });
 
   it('abre con el evento de sesión expirada, completa el login en sitio y cierra sin redirigir', async () => {
@@ -365,7 +443,9 @@ describe('SessionRecoveryModal', () => {
     openRecoveryModal();
     fireEvent.click(await screen.findByRole('button', { name: 'Ir al inicio de sesión completo' }));
 
-    expect(pushMock).toHaveBeenCalledWith('/auth/login');
+    // Carga completa: quien entre después no hereda el estado de esta pantalla.
+    expect(reloadPortalAtMock).toHaveBeenCalledWith('/auth/login');
+    expect(pushMock).not.toHaveBeenCalled();
   });
 
   it('retiene el foco con Tab y lo devuelve a quien lo tenía al cerrar', async () => {
