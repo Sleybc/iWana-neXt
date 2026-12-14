@@ -31,6 +31,19 @@ interface CoverageMapProps {
   onMapClick: (latlng: { lat: number; lng: number }) => void;
 }
 
+// Leaflet inserta un string como HTML: los nombres vienen del tenant y van como texto.
+function buildPopupContent(title: string, detail: string): HTMLDivElement {
+  const root = document.createElement('div');
+  root.className = 'space-y-1 text-xs';
+  const heading = document.createElement('p');
+  heading.className = 'font-semibold';
+  heading.textContent = title;
+  const body = document.createElement('p');
+  body.textContent = detail;
+  root.append(heading, body);
+  return root;
+}
+
 type LeafletContainerElement = HTMLDivElement & {
   _leaflet_id?: number;
   __iwanaLeafletMap?: L.Map;
@@ -160,9 +173,7 @@ export default function CoverageMap({
         fillOpacity: zone.isActive ? 0.14 : 0.08,
       });
 
-      circle.bindPopup(
-        `<div class="space-y-1 text-xs"><p class="font-semibold">${zone.name}</p><p>Radio: ${zone.radiusKm.toFixed(2)} km</p></div>`,
-      );
+      circle.bindPopup(buildPopupContent(zone.name, `Radio: ${zone.radiusKm.toFixed(2)} km`));
       circle.addTo(overlayLayer);
     }
 
@@ -171,9 +182,7 @@ export default function CoverageMap({
         icon: node.isActive ? ACTIVE_ICON : INACTIVE_ICON,
       });
 
-      marker.bindPopup(
-        `<div class="space-y-1 text-xs"><p class="font-semibold">${node.name}</p><p>${node.isActive ? 'Activo' : 'Inactivo'}</p></div>`,
-      );
+      marker.bindPopup(buildPopupContent(node.name, node.isActive ? 'Activo' : 'Inactivo'));
       marker.on('click', () => onNodeClick(node));
       marker.addTo(overlayLayer);
     }
