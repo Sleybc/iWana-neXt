@@ -856,14 +856,14 @@ describeWithDb('MOD13 interfaces ↔ IPAM — carreras PostgreSQL reales', () =>
     let reservation: Promise<string> | undefined;
     try {
       if (patchFirst) {
-        patch = patchNetworkInterface(networkId, nextInterfaceId);
+        patch = anchored(patchNetworkInterface(networkId, nextInterfaceId));
         await waitForAdvisoryWait(dataSource!, `ipv4:${networkId}`);
         reservation = reserve(networkId, provisioningId, host);
         await waitForAdvisoryWait(dataSource!, `ipv4:${networkId}`, 2);
       } else {
         reservation = reserve(networkId, provisioningId, host);
         await waitForAdvisoryWait(dataSource!, `ipv4:${networkId}`);
-        patch = patchNetworkInterface(networkId, nextInterfaceId);
+        patch = anchored(patchNetworkInterface(networkId, nextInterfaceId));
         await waitForAdvisoryWait(dataSource!, `ipv4:${networkId}`, 2);
       }
 
@@ -1008,10 +1008,10 @@ describeWithDb('MOD13 interfaces ↔ IPAM — carreras PostgreSQL reales', () =>
       if (reservationFirst) {
         reservation = reserve(networkId, provisioningId, targetHost);
         await waitForAdvisoryWait(dataSource!, `ipv4:${networkId}`);
-        patch = patchAssignableTo(networkId, patchedAssignableTo);
+        patch = anchored(patchAssignableTo(networkId, patchedAssignableTo));
         await waitForAdvisoryWait(dataSource!, `ipv4:${networkId}`, 2);
       } else {
-        patch = patchAssignableTo(networkId, patchedAssignableTo);
+        patch = anchored(patchAssignableTo(networkId, patchedAssignableTo));
         await waitForAdvisoryWait(dataSource!, `ipv4:${networkId}`);
         reservation = reserve(networkId, provisioningId, targetHost);
         await waitForAdvisoryWait(dataSource!, `ipv4:${networkId}`, 2);
@@ -1067,15 +1067,19 @@ describeWithDb('MOD13 interfaces ↔ IPAM — carreras PostgreSQL reales', () =>
           service.reserve(reserveBody(networkId, executionOrderId, requestedIp), syntheticActor()),
         );
         await waitForAdvisoryWait(dataSource!, externalLockName);
-        patch = patchAssignableTo(
-          networkId,
-          `${cidr.split('.')[0]}.${cidr.split('.')[1]}.${cidr.split('.')[2]}.20`,
+        patch = anchored(
+          patchAssignableTo(
+            networkId,
+            `${cidr.split('.')[0]}.${cidr.split('.')[1]}.${cidr.split('.')[2]}.20`,
+          ),
         );
         await waitForAdvisoryWait(dataSource!, poolLock);
       } else {
-        patch = patchAssignableTo(
-          networkId,
-          `${cidr.split('.')[0]}.${cidr.split('.')[1]}.${cidr.split('.')[2]}.20`,
+        patch = anchored(
+          patchAssignableTo(
+            networkId,
+            `${cidr.split('.')[0]}.${cidr.split('.')[1]}.${cidr.split('.')[2]}.20`,
+          ),
         );
         await waitForAdvisoryWait(dataSource!, externalLockName);
         reservation = run(() =>
