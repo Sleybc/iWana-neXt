@@ -474,11 +474,7 @@ describeWithDb('MOD13 interfaces ↔ IPAM — carreras PostgreSQL reales', () =>
     return rows[0]?.total ?? 0;
   }
 
-  async function reserve(
-    networkId: string,
-    provisioningId: string,
-    host?: string,
-  ): Promise<string> {
+  function reserve(networkId: string, provisioningId: string, host?: string): Promise<string> {
     return run(() =>
       runInTenantSchema(dataSource!, SCHEMA, (runner) =>
         ipamService.reserveIp(runner.manager, {
@@ -490,14 +486,14 @@ describeWithDb('MOD13 interfaces ↔ IPAM — carreras PostgreSQL reales', () =>
     );
   }
 
-  async function createAddress(host: string): Promise<{ id: string; host: string }> {
+  function createAddress(host: string): Promise<{ id: string; host: string }> {
     const body: CreateRouterInterfaceIpv4AddressBody = { addressWithPrefix: `${host}/24` };
     return run(() =>
       interfaceService.createInterfaceIpv4Address(routerId, interfaceId, body, actorId),
     );
   }
 
-  async function correctAddress(addressId: string, newHost: string): Promise<unknown> {
+  function correctAddress(addressId: string, newHost: string): Promise<unknown> {
     return run(() =>
       interfaceService.correctInterfaceIpv4Address(
         routerId,
