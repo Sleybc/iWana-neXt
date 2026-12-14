@@ -355,7 +355,10 @@ describe('UsersBulkController HTTP', () => {
           expect(JSON.stringify(body)).not.toContain('temporaryPassword');
         });
 
-      expect(usersServiceMock.getBulkJobStatus).toHaveBeenCalledWith(JOB_ID, 'usr-admin');
+      expect(usersServiceMock.getBulkJobStatus).toHaveBeenCalledWith(JOB_ID, 'usr-admin', {
+        actorType: 'tenant',
+        ipAddress: '::ffff:127.0.0.1',
+      });
     });
 
     it('un job de otro tenant se resuelve como 404', async () => {

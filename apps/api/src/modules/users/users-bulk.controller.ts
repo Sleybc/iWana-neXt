@@ -172,8 +172,12 @@ export class UsersBulkController {
   async getBulkJobStatus(
     @Param('jobId') jobId: string,
     @CurrentUser() actor: JwtPayload,
+    @Req() req: Request,
   ): Promise<UsersBulkJobStatusResponse> {
-    return this.usersService.getBulkJobStatus(jobId, actor.sub);
+    return this.usersService.getBulkJobStatus(jobId, actor.sub, {
+      actorType: actor.type,
+      ipAddress: req.ip ?? req.socket?.remoteAddress ?? 'unknown',
+    });
   }
 
   @Post('bulk/jobs/:jobId/result')

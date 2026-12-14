@@ -116,6 +116,18 @@ const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
 
 /** TTL del resultado one-time de bulk (credenciales temporales). */
 const BULK_RESULT_TTL_SECONDS = 24 * 60 * 60;
+type BulkJobRequester = { actorType?: UserWriteActorType; ipAddress?: string };
+
+/**
+ * `entity_id` (100 caracteres, «CODIGO» en D-BT-10) del lote. El jobId llega a 176 y en estado
+ * y reclamo viene de la ruta sin validar: lo largo o fuera de `[A-Za-z0-9_-]` va por su huella.
+ */
+function bulkJobAuditEntityId(jobId: string): string {
+  return jobId.length <= 100 && /^[A-Za-z0-9_-]+$/.test(jobId)
+    ? jobId
+    : `sha256:${crypto.createHash('sha256').update(jobId).digest('hex')}`;
+}
+
 const IDEMPOTENCY_KEY_REUSED_MESSAGE =
   'La Idempotency-Key ya se uso con un payload distinto. Use una clave nueva.';
 
@@ -1179,9 +1191,10 @@ export class UsersService {
   async getBulkJobStatus(
     jobId: string,
     requesterUserId: string,
+    requester: BulkJobRequester = {},
   ): Promise<UsersBulkJobStatusResponse> {
     const { tenantId } = TenantContext.getOrThrow();
-    const job = await this.findOwnBulkJob(jobId, tenantId, requesterUserId);
+    const job = await this.findOwnBulkJob(jobId, tenantId, requesterUserId, requester, 'STATUS');
 
     const state = await job.getState();
     const store = await this.readBulkResultStore(tenantId, jobId);
@@ -1219,10 +1232,10 @@ export class UsersService {
   async claimBulkJobResult(
     jobId: string,
     requesterUserId: string,
-    requester: { actorType?: UserWriteActorType; ipAddress?: string } = {},
+    requester: BulkJobRequester = {},
   ): Promise<UsersBulkJobResultResponse> {
     const { tenantId } = TenantContext.getOrThrow();
-    const job = await this.findOwnBulkJob(jobId, tenantId, requesterUserId);
+    const job = await this.findOwnBulkJob(jobId, tenantId, requesterUserId, requester, 'CLAIM');
 
     const state = await job.getState();
     if (state !== 'completed') {
@@ -1246,11 +1259,7 @@ export class UsersService {
       {
         action: AuditAction.RECORD_ACCESS,
         entityType: 'UserBulkImportCredentials',
-        // `entity_id` admite 100 caracteres y el jobId llega a 176 (clave de hasta 128).
-        entityId:
-          jobId.length <= 100
-            ? jobId
-            : `sha256:${crypto.createHash('sha256').update(jobId).digest('hex')}`,
+        entityId: bulkJobAuditEntityId(jobId),
         userId: requesterUserId,
         tenantId,
         ipAddress: requester.ipAddress ?? null,
@@ -1294,7 +1303,13 @@ export class UsersService {
    * Job del lote solo si es de este tenant y lo lanzó quien consulta. Lo ajeno responde
    * igual que lo inexistente (sin oráculo); un job sin `actorUserId` tampoco se entrega.
    */
-  private async findOwnBulkJob(jobId: string, tenantId: string, requesterUserId: string) {
+  private async findOwnBulkJob(
+    jobId: string,
+    tenantId: string,
+    requesterUserId: string,
+    requester: BulkJobRequester,
+    operation: 'STATUS' | 'CLAIM',
+  ) {
     const job = await this.usersBulkCreateQueue.getJob(jobId);
     const payload = job?.data.payload;
     if (
@@ -1303,6 +1318,20 @@ export class UsersService {
       payload.tenantId !== tenantId ||
       payload.actorUserId !== requesterUserId
     ) {
+      // Patrón SR-03: el rechazo se audita y responde lo mismo que lo inexistente. Un solo
+      // `outcome` para ajeno e inexistente: quien lee la auditoría tampoco distingue cuál fue.
+      await this.auditUserWrite(
+        {
+          action: AuditAction.RECORD_ACCESS,
+          entityType: 'UserBulkImportCredentials',
+          entityId: bulkJobAuditEntityId(jobId),
+          userId: requesterUserId,
+          tenantId,
+          ipAddress: requester.ipAddress ?? null,
+          newValue: { operation, outcome: 'DENIED' },
+        },
+        requester.actorType,
+      );
       throw new NotFoundException('Importación no encontrada.');
     }
     return job;

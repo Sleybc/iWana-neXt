@@ -604,6 +604,32 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
   describe('getBulkJobStatus()', () => {
     const JOB_ID = 'users-bulk-job-estado';
 
+    it('invariante: consultar el estado de un lote ajeno, de otra empresa o inexistente se audita igual', async () => {
+      queue.seed(JOB_ID, buildPayload(TENANT_A, ['a@empresa-demo.test']), 'completed');
+      queue.seed(`${JOB_ID}-b`, buildPayload(TENANT_B, ['b@empresa-demo.test']), 'completed');
+
+      for (const [jobId, userId] of [
+        [JOB_ID, OTRO_ADMIN_ID],
+        [`${JOB_ID}-b`, ACTOR_ID],
+        ['no-existe', ACTOR_ID],
+      ] as const) {
+        await expect(
+          TenantContext.run(TENANT_A, () => service.getBulkJobStatus(jobId, userId)),
+        ).rejects.toThrow('Importación no encontrada.');
+      }
+      await TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID, ACTOR_ID));
+
+      const registros = auditLog.mock.calls.map(([entry]) => entry as Record<string, unknown>);
+      expect(
+        registros.map((entry) => [entry['entityId'], entry['userId'], entry['newValue']]),
+      ).toEqual([
+        [JOB_ID, OTRO_ADMIN_ID, { operation: 'STATUS', outcome: 'DENIED' }],
+        [`${JOB_ID}-b`, ACTOR_ID, { operation: 'STATUS', outcome: 'DENIED' }],
+        ['no-existe', ACTOR_ID, { operation: 'STATUS', outcome: 'DENIED' }],
+      ]);
+      expect(registros.every((entry) => entry['tenantId'] === TENANT_A.tenantId)).toBe(true);
+    });
+
     it('invariante: un jobId inexistente es 404, no un estado vacio', async () => {
       await expect(
         TenantContext.run(TENANT_A, () => service.getBulkJobStatus('no-existe', ACTOR_ID)),
@@ -830,13 +856,58 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         expect(reclamos()[0]?.['entityId']).toMatch(/^sha256:[0-9a-f]{64}$/);
       });
 
-      it('un reclamo rechazado no se audita (el módulo no registra denegaciones)', async () => {
+      it('invariante: un reclamo ajeno se audita como denegado, sin decir si el lote existe', async () => {
         await prepararLoteCompletado(['a@empresa-demo.test']);
         await expect(
-          TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, OTRO_ADMIN_ID)),
+          TenantContext.run(TENANT_A, () =>
+            service.claimBulkJobResult(JOB_ID, OTRO_ADMIN_ID, { ipAddress: '10.0.0.7' }),
+          ),
+        ).rejects.toThrow('Importación no encontrada.');
+        await expect(
+          TenantContext.run(TENANT_A, () =>
+            service.claimBulkJobResult(`${JOB_ID}-no-existe`, OTRO_ADMIN_ID),
+          ),
+        ).rejects.toThrow('Importación no encontrada.');
+
+        expect(reclamos()).toEqual([
+          {
+            action: AuditAction.RECORD_ACCESS,
+            entityType: 'UserBulkImportCredentials',
+            entityId: JOB_ID,
+            userId: OTRO_ADMIN_ID,
+            tenantId: TENANT_A.tenantId,
+            ipAddress: '10.0.0.7',
+            newValue: { operation: 'CLAIM', outcome: 'DENIED' },
+          },
+          expect.objectContaining({
+            entityId: `${JOB_ID}-no-existe`,
+            newValue: { operation: 'CLAIM', outcome: 'DENIED' },
+          }),
+        ]);
+        expect(JSON.stringify(reclamos())).not.toContain('@');
+      });
+
+      it('un jobId de ruta con caracteres fuera del juego se registra por su huella', async () => {
+        await expect(
+          TenantContext.run(TENANT_A, () =>
+            service.claimBulkJobResult('persona@correo.test', OTRO_ADMIN_ID),
+          ),
         ).rejects.toThrow(NotFoundException);
 
-        expect(reclamos()).toEqual([]);
+        expect(reclamos()[0]?.['entityId']).toMatch(/^sha256:[0-9a-f]{64}$/);
+        expect(JSON.stringify(reclamos())).not.toContain('@');
+      });
+
+      it('la plataforma denegada queda también en la auditoría de plataforma', async () => {
+        await expect(
+          TenantContext.run(TENANT_A, () =>
+            service.claimBulkJobResult(JOB_ID, OTRO_ADMIN_ID, { actorType: 'platform' }),
+          ),
+        ).rejects.toThrow(NotFoundException);
+
+        expect(platformAuditLog).toHaveBeenCalledWith(
+          expect.objectContaining({ newValue: { operation: 'CLAIM', outcome: 'DENIED' } }),
+        );
       });
     });
 

@@ -237,7 +237,7 @@ describeWithDb(
           [{ email: 'importado@b.test', role: UserRole.TECHNICIAN }],
           { sub: dueñoId, role: UserRole.ADMIN, type: 'tenant' },
           '10.0.0.1',
-          'lote-dueño',
+          'lote-dueno',
         ),
       );
       await procesar(jobId);
@@ -263,19 +263,33 @@ describeWithDb(
       expect(resultado.summary).toEqual({ total: 1, succeeded: 1, failed: 0 });
       expect(Boolean(resultado.succeeded[0]?.temporaryPassword)).toBe(true);
 
-      // El reclamo queda en la auditoría del tenant, solo con conteos; los intentos ajenos no.
+      // El reclamo queda en la auditoría del tenant solo con conteos; los tres intentos ajenos
+      // (estado, reclamo y lote inexistente) como denegados, sin distinguir cuál existía.
       const auditados = (await sql(
         `SELECT user_id, tenant_id, entity_id, new_value FROM audit_logs
-          WHERE action = 'RECORD_ACCESS' AND entity_type = 'UserBulkImportCredentials'`,
+          WHERE action = 'RECORD_ACCESS' AND entity_type = 'UserBulkImportCredentials'
+          ORDER BY created_at, id`,
       )) as Array<Record<string, unknown>>;
-      expect(auditados).toEqual([
-        {
-          user_id: dueñoId,
-          tenant_id: tenantId,
-          entity_id: jobId,
-          new_value: { credentialsDelivered: 1, alreadyClaimed: false, succeeded: 1, failed: 0 },
-        },
-      ]);
+      const denegado = (operation: string, entityId: string) => ({
+        user_id: otroAdminId,
+        tenant_id: tenantId,
+        entity_id: entityId,
+        new_value: { operation, outcome: 'DENIED' },
+      });
+      expect(auditados).toEqual(
+        expect.arrayContaining([
+          denegado('STATUS', jobId),
+          denegado('CLAIM', jobId),
+          denegado('CLAIM', `${jobId}-inexistente`),
+          {
+            user_id: dueñoId,
+            tenant_id: tenantId,
+            entity_id: jobId,
+            new_value: { credentialsDelivered: 1, alreadyClaimed: false, succeeded: 1, failed: 0 },
+          },
+        ]),
+      );
+      expect(auditados).toHaveLength(4);
       const registro = JSON.stringify(auditados);
       expect(registro).not.toContain(resultado.succeeded[0]!.temporaryPassword!);
       expect(registro).not.toContain('importado@b.test');
