@@ -5492,6 +5492,25 @@ for (const { pointer, label, use } of [
 }
 
 /**
+ * Espera a que no quede ninguna transición ni animación en marcha en `target` ni en sus ancestros
+ * (`transition-colors` de 150 ms del enlace al cambiar de tema). `getAnimations()` fuerza el recálculo de
+ * estilos, así que ve la transición aunque aún no se haya pintado un fotograma: medir antes lee un color a medias.
+ */
+async function expectNoRunningAnimations(target: import('@playwright/test').Locator) {
+  await expect
+    .poll(() =>
+      target.evaluate((element) => {
+        let running = 0;
+        for (let node: Element | null = element; node; node = node.parentElement) {
+          running += node.getAnimations().length;
+        }
+        return running;
+      }),
+    )
+    .toBe(0);
+}
+
+/**
  * Contraste del enlace «PR-…» sobre la fila seleccionada (contrato DS v2.38 d.1): `link` dentro de
  * `TableRow selected` usa `iwana-secondary-800` en claro y `iwana-secondary-400` en oscuro. Se mide en el
  * navegador con `getComputedStyle` (texto) y el fondo efectivo de la fila a 1280 px.
@@ -5526,16 +5545,7 @@ test.describe('Portal Inventario / contraste del enlace en la fila seleccionada 
       const row = page.locator('main tr[aria-selected="true"]');
       await expect(row, 'una fila seleccionada').toHaveCount(1);
       const link = row.getByRole('button', { name: /^PR-\d+$/u });
-      // `transition-colors` (150 ms): se espera a que dos lecturas seguidas coincidan.
-      let previous = '';
-      await expect
-        .poll(async () => {
-          const now = JSON.stringify(await measureContrast(link, row));
-          const stable = now === previous;
-          previous = now;
-          return stable;
-        })
-        .toBe(true);
+      await expectNoRunningAnimations(link);
       const measured = await measureContrast(link, row);
       console.log(`[contraste-d1] ${theme} 1280 px · ${JSON.stringify(measured)}`);
       // El contrato da las razones redondeadas a dos decimales (6,29 es 6,2891 sin redondear).
@@ -5578,16 +5588,7 @@ test.describe('Portal Inventario / contraste del enlace en la tarjeta selecciona
       const card = page.locator('main article[data-selected="true"]');
       await expect(card, 'una tarjeta seleccionada').toHaveCount(1);
       const link = card.getByRole('button', { name: /^PR-\d+$/u });
-      // `transition-colors` (150 ms): se espera a que dos lecturas seguidas coincidan.
-      let previous = '';
-      await expect
-        .poll(async () => {
-          const now = JSON.stringify(await measureContrast(link, card));
-          const stable = now === previous;
-          previous = now;
-          return stable;
-        })
-        .toBe(true);
+      await expectNoRunningAnimations(link);
       const measured = await measureContrast(link, card);
       console.log(`[contraste-d1-tarjeta] ${theme} 390 px · ${JSON.stringify(measured)}`);
       expect(Math.round(measured.ratio * 100) / 100).toBeGreaterThanOrEqual(min);
