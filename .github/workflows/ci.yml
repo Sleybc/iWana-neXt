@@ -842,6 +842,9 @@ jobs:
 
       - name: Install PostgreSQL client
         run: |
+          # La imagen del runner trae el repo apt de Microsoft; si su InRelease deja de
+          # firmarse (403), `apt-get update` sale con 100. Solo hace falta el archivo de Ubuntu.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client
 
