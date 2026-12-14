@@ -30,6 +30,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { TenantContext, User } from '@iwana/db';
 import {
+  AuditAction,
   DocumentType,
   USERS_BULK_CREATE_JOB,
   USERS_BULK_CREATE_QUEUE,
@@ -186,6 +187,8 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
   let service: UsersService;
   let redis: FakeRedis;
   let queue: FakeQueue;
+  let auditLog: jest.Mock;
+  let platformAuditLog: jest.Mock;
 
   /** SQL emitido por el QueryRunner falso: incluye el SET LOCAL search_path. */
   let emittedSql: string[];
@@ -203,6 +206,8 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
   beforeEach(async () => {
     redis = new FakeRedis();
     queue = new FakeQueue();
+    auditLog = jest.fn().mockResolvedValue(undefined);
+    platformAuditLog = jest.fn().mockResolvedValue(undefined);
     emittedSql = [];
     savedUsers = [];
     existingEmails = new Set<string>();
@@ -259,11 +264,8 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       providers: [
         UsersService,
         { provide: DataSource, useValue: dataSourceMock },
-        { provide: AuditService, useValue: { log: jest.fn().mockResolvedValue(undefined) } },
-        {
-          provide: PlatformAuditService,
-          useValue: { log: jest.fn().mockResolvedValue(undefined) },
-        },
+        { provide: AuditService, useValue: { log: auditLog } },
+        { provide: PlatformAuditService, useValue: { log: platformAuditLog } },
         {
           provide: TenantService,
           useValue: {
@@ -761,6 +763,81 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       await expect(
         TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    describe('auditoría del reclamo', () => {
+      const reclamos = () =>
+        auditLog.mock.calls
+          .map(([entry]) => entry as Record<string, unknown>)
+          .filter((entry) => entry['entityType'] === 'UserBulkImportCredentials');
+
+      it('el reclamo queda auditado con quién, empresa, lote y cuántas credenciales, sin secretos ni correos', async () => {
+        await prepararLoteCompletado(['a@empresa-demo.test', 'b@empresa-demo.test']);
+
+        const resultado = await TenantContext.run(TENANT_A, () =>
+          service.claimBulkJobResult(JOB_ID, ACTOR_ID, { ipAddress: '10.0.0.9' }),
+        );
+
+        expect(reclamos()).toEqual([
+          {
+            action: AuditAction.RECORD_ACCESS,
+            entityType: 'UserBulkImportCredentials',
+            entityId: JOB_ID,
+            userId: ACTOR_ID,
+            tenantId: TENANT_A.tenantId,
+            ipAddress: '10.0.0.9',
+            newValue: { credentialsDelivered: 2, alreadyClaimed: false, succeeded: 2, failed: 0 },
+          },
+        ]);
+        const registro = JSON.stringify(reclamos());
+        for (const fila of resultado.succeeded) {
+          expect(registro).not.toContain(fila.temporaryPassword!);
+        }
+        expect(registro).not.toContain('@');
+        expect(platformAuditLog).not.toHaveBeenCalled();
+      });
+
+      it('un reclamo repetido también se audita, sin credenciales entregadas', async () => {
+        await prepararLoteCompletado(['a@empresa-demo.test']);
+        await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID));
+        await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID));
+
+        expect(reclamos().map((entry) => entry['newValue'])).toEqual([
+          { credentialsDelivered: 1, alreadyClaimed: false, succeeded: 1, failed: 0 },
+          { credentialsDelivered: 0, alreadyClaimed: true, succeeded: 1, failed: 0 },
+        ]);
+      });
+
+      it('la plataforma que reclama queda también en la auditoría de plataforma (ADR-120 D-7.5)', async () => {
+        await prepararLoteCompletado(['a@empresa-demo.test']);
+        await TenantContext.run(TENANT_A, () =>
+          service.claimBulkJobResult(JOB_ID, ACTOR_ID, { actorType: 'platform' }),
+        );
+
+        expect(platformAuditLog).toHaveBeenCalledWith(
+          expect.objectContaining({ entityType: 'UserBulkImportCredentials', userId: ACTOR_ID }),
+        );
+      });
+
+      it('un jobId más largo que entity_id se registra por su huella', async () => {
+        const largo = `users-bulk-${TENANT_A.tenantId}-${'k'.repeat(80)}`;
+        const payload = buildPayload(TENANT_A, ['a@empresa-demo.test']);
+        queue.seed(largo, payload, 'completed');
+        await service.executeBulkCreateJob(payload, largo);
+
+        await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(largo, ACTOR_ID));
+
+        expect(reclamos()[0]?.['entityId']).toMatch(/^sha256:[0-9a-f]{64}$/);
+      });
+
+      it('un reclamo rechazado no se audita (el módulo no registra denegaciones)', async () => {
+        await prepararLoteCompletado(['a@empresa-demo.test']);
+        await expect(
+          TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, OTRO_ADMIN_ID)),
+        ).rejects.toThrow(NotFoundException);
+
+        expect(reclamos()).toEqual([]);
+      });
     });
 
     it('un job completado sin resultado almacenado es 404', async () => {

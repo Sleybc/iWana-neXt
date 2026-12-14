@@ -377,7 +377,10 @@ describe('UsersBulkController HTTP', () => {
         });
 
       // El dueño del lote sale del token, nunca del cliente.
-      expect(usersServiceMock.claimBulkJobResult).toHaveBeenCalledWith(JOB_ID, 'usr-admin');
+      expect(usersServiceMock.claimBulkJobResult).toHaveBeenCalledWith(JOB_ID, 'usr-admin', {
+        actorType: 'tenant',
+        ipAddress: '::ffff:127.0.0.1',
+      });
     });
 
     it('INVARIANTE: el segundo reclamo sigue siendo 200 pero sin contrasenas', async () => {

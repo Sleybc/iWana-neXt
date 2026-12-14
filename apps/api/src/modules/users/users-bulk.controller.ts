@@ -164,6 +164,7 @@ export class UsersBulkController {
   @Roles(UserRole.ADMIN, PlatformRole.SYSTEM_ADMIN)
   @Permissions(AccessPermissionKey.USERS_MANAGE)
   @HttpCode(HttpStatus.OK)
+  // La respuesta trae contraseñas y correos: el servicio audita el reclamo solo con conteos.
   @SkipAudit()
   @ApiOperation({
     summary: 'Reclamar resultado one-time (credenciales temporales)',
@@ -181,7 +182,11 @@ export class UsersBulkController {
   async claimBulkJobResult(
     @Param('jobId') jobId: string,
     @CurrentUser() actor: JwtPayload,
+    @Req() req: Request,
   ): Promise<UsersBulkJobResultResponse> {
-    return this.usersService.claimBulkJobResult(jobId, actor.sub);
+    return this.usersService.claimBulkJobResult(jobId, actor.sub, {
+      actorType: actor.type,
+      ipAddress: req.ip ?? req.socket?.remoteAddress ?? 'unknown',
+    });
   }
 }

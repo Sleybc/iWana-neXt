@@ -262,6 +262,23 @@ describeWithDb(
       const resultado = await comoTenant(() => usersService.claimBulkJobResult(jobId, dueñoId));
       expect(resultado.summary).toEqual({ total: 1, succeeded: 1, failed: 0 });
       expect(Boolean(resultado.succeeded[0]?.temporaryPassword)).toBe(true);
+
+      // El reclamo queda en la auditoría del tenant, solo con conteos; los intentos ajenos no.
+      const auditados = (await sql(
+        `SELECT user_id, tenant_id, entity_id, new_value FROM audit_logs
+          WHERE action = 'RECORD_ACCESS' AND entity_type = 'UserBulkImportCredentials'`,
+      )) as Array<Record<string, unknown>>;
+      expect(auditados).toEqual([
+        {
+          user_id: dueñoId,
+          tenant_id: tenantId,
+          entity_id: jobId,
+          new_value: { credentialsDelivered: 1, alreadyClaimed: false, succeeded: 1, failed: 0 },
+        },
+      ]);
+      const registro = JSON.stringify(auditados);
+      expect(registro).not.toContain(resultado.succeeded[0]!.temporaryPassword!);
+      expect(registro).not.toContain('importado@b.test');
     });
   },
 );

@@ -1219,6 +1219,7 @@ export class UsersService {
   async claimBulkJobResult(
     jobId: string,
     requesterUserId: string,
+    requester: { actorType?: UserWriteActorType; ipAddress?: string } = {},
   ): Promise<UsersBulkJobResultResponse> {
     const { tenantId } = TenantContext.getOrThrow();
     const job = await this.findOwnBulkJob(jobId, tenantId, requesterUserId);
@@ -1237,6 +1238,33 @@ export class UsersService {
     // read-modify-write anterior dejaba pasar dos peticiones concurrentes —
     // ambas leian `credentialsClaimed: false` y ambas devolvian los secretos.
     const revelar = await this.tryMarkBulkCredentialsClaimed(tenantId, jobId);
+
+    // El handler lleva @SkipAudit porque su respuesta trae contraseñas y correos: aquí se
+    // registra el reclamo solo con conteos. Mejor esfuerzo, como el interceptor: tras el
+    // `SET NX` un fallo de auditoría no puede hacer perder las credenciales.
+    await this.auditUserWrite(
+      {
+        action: AuditAction.RECORD_ACCESS,
+        entityType: 'UserBulkImportCredentials',
+        // `entity_id` admite 100 caracteres y la Idempotency-Key del lote no tiene tope.
+        entityId:
+          jobId.length <= 100
+            ? jobId
+            : `sha256:${crypto.createHash('sha256').update(jobId).digest('hex')}`,
+        userId: requesterUserId,
+        tenantId,
+        ipAddress: requester.ipAddress ?? null,
+        newValue: {
+          credentialsDelivered: revelar
+            ? store.succeeded.filter((fila) => Boolean(fila.temporaryPassword)).length
+            : 0,
+          alreadyClaimed: !revelar,
+          succeeded: store.summary.succeeded,
+          failed: store.summary.failed,
+        },
+      },
+      requester.actorType,
+    );
 
     if (!revelar) {
       return {
