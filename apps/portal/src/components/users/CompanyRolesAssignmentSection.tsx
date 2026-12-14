@@ -8,10 +8,10 @@ import {
 } from '@iwana/shared';
 import type { AccessPermissionsCatalog, AccessProfileView } from '@/lib/api-client';
 import { getAccessProfileDisplayName } from '@/lib/system-vocabulary';
-import { interactiveFocusClassName, PortalAlert } from '@/components/shared/portal-ui';
 import { ACCESS_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
-import { SectionAccordion, cn } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, SectionAccordion } from '@iwana/ui';
 import { buildCompanyRolePreview } from './company-role-preview';
+import { OptionCheckboxCard } from './OptionCheckboxCard';
 import { findStandardTemplate } from './standard-template';
 
 interface CompanyRolesAssignmentSectionProps {
@@ -83,71 +83,51 @@ function ProfilesContent({
     <div className="space-y-3">
       {assignableProfiles.length > 0 ? (
         <div className="grid gap-2">
-          {assignableProfiles.map((profile) => {
-            const profileName = getAccessProfileDisplayName(profile);
-
-            return (
-              <label
-                key={profile.id}
-                className="flex items-start gap-3 rounded-xl border border-gray-200 bg-iwana-surface-soft/60 px-3 py-2.5 text-sm text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedProfileIds.includes(profile.id)}
-                  onChange={() => onToggleProfile(profile.id)}
-                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-iwana-primary"
-                  aria-label={profileName}
-                />
-                <span className="min-w-0">
-                  <span className="block font-medium text-gray-900 dark:text-white">
-                    {profileName}
-                  </span>
-                  {profile.description ? (
-                    <span className="mt-0.5 block text-xs leading-5 text-gray-500 dark:text-gray-400">
-                      {profile.description}
-                    </span>
-                  ) : null}
-                </span>
-              </label>
-            );
-          })}
+          {assignableProfiles.map((profile) => (
+            <OptionCheckboxCard
+              key={profile.id}
+              label={getAccessProfileDisplayName(profile)}
+              description={profile.description}
+              checked={selectedProfileIds.includes(profile.id)}
+              onChange={() => onToggleProfile(profile.id)}
+            />
+          ))}
         </div>
       ) : (
-        <PortalAlert
-          variant="info"
-          title="Sin perfiles de acceso activos"
-          description="No hay perfiles de acceso activos para asignar a esta persona."
-        />
+        <Alert variant="primary">
+          <AlertTitle>Sin perfiles de acceso activos</AlertTitle>
+          <AlertDescription>
+            No hay perfiles de acceso activos para asignar a esta persona.
+          </AlertDescription>
+        </Alert>
       )}
 
       {unmarkedTemplateName ? (
-        <PortalAlert
-          variant="warning"
-          live="polite"
-          title="Sin el acceso estándar"
-          description={`«${unmarkedTemplateName}» no está marcado. Al guardar, esta persona quedará sin el acceso estándar de su tipo y solo tendrá los accesos de los perfiles que dejes marcados.`}
-        />
+        <Alert variant="warning" live="polite">
+          <AlertTitle>Sin el acceso estándar</AlertTitle>
+          <AlertDescription>
+            {`«${unmarkedTemplateName}» no está marcado. Al guardar, esta persona quedará sin el acceso estándar de su tipo y solo tendrá los accesos de los perfiles que dejes marcados.`}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {showSuggestedHelp ? (
-        <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
+        <p className="text-xs leading-5 text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {ACCESS_SETTINGS_COPY.usersSuggestedHelpPrefix}
-          <Link
-            href={ACCESS_SETTINGS_COPY.accessSettingsPath}
-            className={cn(
-              'font-medium text-iwana-primary underline underline-offset-2 dark:text-iwana-primary-300',
-              interactiveFocusClassName,
-            )}
-          >
-            {ACCESS_SETTINGS_COPY.usersSuggestedHelpLinkLabel}
-          </Link>
+          <Button asChild variant="link" inline>
+            <Link href={ACCESS_SETTINGS_COPY.accessSettingsPath}>
+              {ACCESS_SETTINGS_COPY.usersSuggestedHelpLinkLabel}
+            </Link>
+          </Button>
           {ACCESS_SETTINGS_COPY.usersSuggestedHelpSuffix}
         </p>
       ) : null}
 
       {assignableProfiles.length > 0 ? (
-        <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
-          <span className="font-medium text-gray-700 dark:text-gray-300">Accesos finales: </span>
+        <p className="text-xs leading-5 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          <span className="font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            Accesos finales:{' '}
+          </span>
           {previewDescription}
         </p>
       ) : null}
@@ -166,11 +146,12 @@ export function CompanyRolesAssignmentSection({
 }: CompanyRolesAssignmentSectionProps) {
   if (!baseRole) {
     return (
-      <PortalAlert
-        variant="info"
-        title="Selecciona una categoría base"
-        description="Primero elige la categoría base para ver los perfiles de acceso que puedes asignar."
-      />
+      <Alert variant="primary">
+        <AlertTitle>Selecciona una categoría base</AlertTitle>
+        <AlertDescription>
+          Primero elige la categoría base para ver los perfiles de acceso que puedes asignar.
+        </AlertDescription>
+      </Alert>
     );
   }
 
@@ -209,7 +190,9 @@ export function CompanyRolesAssignmentSection({
   if (layout === 'flat') {
     return (
       <div className="space-y-2">
-        <p className="text-sm font-medium text-gray-800 dark:text-gray-100">Perfiles de acceso</p>
+        <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+          Perfiles de acceso
+        </p>
         {content}
       </div>
     );

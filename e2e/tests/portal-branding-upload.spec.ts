@@ -375,11 +375,11 @@ test.describe('Portal branding upload', () => {
     await restoreButton.focus();
     await page.keyboard.press('Enter');
 
-    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Restaurar marca base' })).toBeVisible();
 
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('alertdialog')).toBeHidden();
   });
 
   test('mantiene acciones de marca visibles en viewport móvil con tema oscuro', async ({

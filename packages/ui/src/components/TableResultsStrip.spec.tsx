@@ -145,3 +145,21 @@ describe('TableResultsStrip (§3.15 «Franja»)', () => {
     expect(container.querySelector('[aria-live="polite"]')).toBeNull();
   });
 });
+
+describe('TableResultsStrip size="lg" (v2.39, G)', () => {
+  const filters: TableActiveFilter[] = [
+    { key: 'a', label: 'Estado: Activas', onRemove: jest.fn() },
+  ];
+
+  it('lg: el chip removible mide h-11 y su «×» size-11', () => {
+    act(() => root.render(<TableResultsStrip size="lg" activeFilters={filters} />));
+    const chip = removeButtons()[0]!.parentElement!;
+    expect(chip.className).toMatch(/(?<![:-])h-11\b/);
+    expect(removeButtons()[0]!.className).toMatch(/(?<![:-])size-11\b/);
+  });
+
+  it('sin size conserva md: h-8 con 44 táctil', () => {
+    act(() => root.render(<TableResultsStrip activeFilters={filters} />));
+    expect(removeButtons()[0]!.parentElement!.className).toContain('h-8 pointer-coarse:h-11');
+  });
+});

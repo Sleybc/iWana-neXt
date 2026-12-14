@@ -1,14 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from '@iwana/ui';
+import { Alert, AlertTitle, Button, Panel, SkeletonBlock } from '@iwana/ui';
 import { Download } from 'lucide-react';
 import type {
   MigrationSourceConnection,
   MigrationUispUser,
   MigrationUispUsersListMeta,
 } from '@iwana/shared';
-import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { migrationApi } from '@/lib/api-client';
 import { formatMigrationDate, migrationErrorMessage } from './migration-labels';
 import {
@@ -55,6 +54,8 @@ export function MigrationUispUsersSection({
   const [fetching, setFetching] = useState(false);
   const [outcome, setOutcome] = useState<FetchOutcome | null>(null);
   const baseline = useRef<FetchBaseline | null>(null);
+  /** Ancla del foco al cerrar un diálogo cuya fila de origen ya se resolvió. */
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   const loadConnection = useCallback(async () => {
     if (!canManageConnection) return null;
@@ -163,8 +164,8 @@ export function MigrationUispUsersSection({
   if (initialLoading && !loadError) {
     return (
       <div className="space-y-6" aria-busy="true">
-        <PortalSkeletonBlock className="h-40" />
-        <PortalSkeletonBlock className="h-56" />
+        <SkeletonBlock className="h-40" />
+        <SkeletonBlock className="h-56" />
       </div>
     );
   }
@@ -186,15 +187,15 @@ export function MigrationUispUsersSection({
       ) : null}
 
       {canManageUsers ? (
-        <PortalPanel
+        <Panel
           id={UISP_USERS_SECTION_ID}
+          titleRef={titleRef}
           title="Usuarios de UISP"
           description={
             meta?.lastFetchedAt
               ? `Trae a tu personal de UISP para que los tickets, comentarios y pagos importados queden a nombre de quien los atendió. Última lectura: ${formatMigrationDate(meta.lastFetchedAt)}`
               : 'Trae a tu personal de UISP para que los tickets, comentarios y pagos importados queden a nombre de quien los atendió.'
           }
-          labelled
           actions={
             <div className="flex flex-wrap gap-2">
               <MigrationUispUserNamesImport
@@ -205,8 +206,8 @@ export function MigrationUispUsersSection({
                 }}
               />
               <Button
+                size="lg"
                 type="button"
-                className="min-h-11"
                 disabled={(canManageConnection && !connection) || fetching}
                 loading={fetching}
                 onClick={() => void startFetch()}
@@ -221,14 +222,14 @@ export function MigrationUispUsersSection({
             <p
               role="status"
               aria-live="polite"
-              className="text-sm text-gray-700 dark:text-gray-200"
+              className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
             >
               {fetching
                 ? 'Trayendo usuarios… Puede tardar unos minutos porque también se revisan los tickets, pagos y tareas de UISP. La lista se actualiza sola.'
                 : ''}
             </p>
             {outcome ? (
-              <PortalAlert
+              <Alert
                 variant={
                   outcome.kind === 'success'
                     ? 'success'
@@ -237,22 +238,27 @@ export function MigrationUispUsersSection({
                       : 'error'
                 }
                 live={outcome.kind === 'error' ? 'assertive' : 'polite'}
-                title={outcome.message}
-                action={
-                  outcome.kind === 'timeout' ? (
-                    <Button type="button" variant="secondary" onClick={() => void load()}>
-                      Actualizar lista
-                    </Button>
-                  ) : undefined
-                }
-              />
+                {...(outcome.kind === 'timeout'
+                  ? {
+                      action: (
+                        <Button type="button" variant="secondary" onClick={() => void load()}>
+                          Actualizar lista
+                        </Button>
+                      ),
+                    }
+                  : {})}
+              >
+                <AlertTitle>{outcome.message}</AlertTitle>
+              </Alert>
             ) : null}
             {loadError ? (
-              <PortalAlert variant="error" title={loadError} action={retry} />
+              <Alert variant="error" action={retry}>
+                <AlertTitle>{loadError}</AlertTitle>
+              </Alert>
             ) : users === null ? (
               <div aria-busy="true" className="space-y-2">
-                <PortalSkeletonBlock className="h-14" />
-                <PortalSkeletonBlock className="h-14" />
+                <SkeletonBlock className="h-14" />
+                <SkeletonBlock className="h-14" />
               </div>
             ) : (
               <MigrationUispUsersReview
@@ -260,12 +266,15 @@ export function MigrationUispUsersSection({
                 hasConnection={!canManageConnection || Boolean(connection)}
                 onChanged={() => load()}
                 onReopened={() => void startFetch()}
+                returnFocusFallbackRef={titleRef}
               />
             )}
           </div>
-        </PortalPanel>
+        </Panel>
       ) : loadError ? (
-        <PortalAlert variant="error" title={loadError} action={retry} />
+        <Alert variant="error" action={retry}>
+          <AlertTitle>{loadError}</AlertTitle>
+        </Alert>
       ) : null}
     </>
   );

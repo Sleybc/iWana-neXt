@@ -25,7 +25,7 @@ const recover = tenantApi.recoverAdmin as jest.Mock;
 const issued = {
   outcome: 'REACTIVATED',
   message: 'Credenciales temporales regeneradas.',
-  adminEmail: 'admin@demo.co',
+  adminEmail: 'admin@example.com',
   temporaryPassword: 'Temporal-Prueba-1',
   expiresAt: '2026-11-25T10:00:00.000Z',
 };
@@ -71,7 +71,9 @@ describe('TenantAdminAccess', () => {
     openDialog();
     fillAndSubmit();
     expect(await screen.findByText('Temporal-Prueba-1')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Cerrar Acceso del administrador inicial' }),
+    );
     expect(screen.queryByText('Temporal-Prueba-1')).not.toBeInTheDocument();
 
     openDialog();

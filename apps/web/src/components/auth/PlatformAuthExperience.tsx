@@ -27,27 +27,16 @@ interface PlatformAuthExperienceProps {
   form: ReactNode;
 }
 
-const variantStyles: Record<
-  PlatformAuthVisualVariant,
-  {
-    shell: string;
-    aside: string;
-    heading: string;
-  }
-> = {
+const variantStyles: Record<PlatformAuthVisualVariant, { aside: string; heading: string }> = {
   premium: {
-    shell:
-      'w-full max-w-[1160px] overflow-hidden rounded-[32px] border border-white/15 bg-iwana-primary-950/72 shadow-[0_28px_120px_rgba(0,0,0,0.62)] backdrop-blur-xl',
     aside:
       'hidden border-r border-white/10 p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-12',
     heading: 'text-5xl',
   },
   sobria: {
-    shell:
-      'w-full max-w-[1120px] overflow-hidden rounded-[26px] border border-white/12 bg-iwana-primary-950/80 shadow-[0_16px_70px_rgba(0,0,0,0.5)] backdrop-blur-md',
     aside:
-      'hidden border-r border-white/8 p-8 text-white lg:flex lg:flex-col lg:justify-between xl:p-10',
-    heading: 'text-[2.65rem]',
+      'hidden border-r border-white/10 p-8 text-white lg:flex lg:flex-col lg:justify-between xl:p-10',
+    heading: 'text-4xl',
   },
 };
 
@@ -85,7 +74,6 @@ export function PlatformAuthExperience({
       backgroundUrl={backgroundUrl}
       {...(shellTestId !== undefined ? { shellTestId } : {})}
       shellDataVariant={variant}
-      shellClassName={currentVariant.shell}
       panelClassName={panelClassName}
       aside={
         <aside className={currentVariant.aside}>
@@ -104,7 +92,7 @@ export function PlatformAuthExperience({
               <br />
               <span className="text-iwana-secondary-300">{asideAccent}</span>
             </h1>
-            <p className="mt-6 max-w-md text-base leading-relaxed text-slate-300">
+            <p className="mt-6 max-w-md text-base leading-relaxed text-iwana-neutral-300">
               {asideDescription}
             </p>
 
@@ -112,7 +100,7 @@ export function PlatformAuthExperience({
               {highlights.map((highlight) => (
                 <span
                   key={highlight}
-                  className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-200"
+                  className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-iwana-neutral-200"
                 >
                   {highlight}
                 </span>
@@ -120,7 +108,7 @@ export function PlatformAuthExperience({
             </div>
           </div>
 
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-iwana-neutral-300">
             © 2026 {branding.productName}. Todos los derechos reservados.
           </p>
         </aside>

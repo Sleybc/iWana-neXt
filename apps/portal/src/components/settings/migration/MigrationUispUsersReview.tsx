@@ -1,15 +1,34 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  cn,
+  Card,
+  CardContent,
+  Checkbox,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  ConfirmDialog,
+  EmptyState,
+  FilterChip,
+  FormField,
+  Input,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@iwana/ui';
 import { Users } from 'lucide-react';
 import {
@@ -23,22 +42,6 @@ import {
   type MigrationUispUserStatus,
   type UserRole,
 } from '@iwana/shared';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalFilterChip,
-  portalCheckboxClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalFieldClassName,
-  portalFilterChipGroupClassName,
-  portalSelectTriggerClassName,
-  portalWellClassName,
-} from '@/components/shared/portal-ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { accessControlApi, ApiError, migrationApi, type AccessProfileView } from '@/lib/api-client';
 import { getAccessProfileDisplayName } from '@/lib/system-vocabulary';
@@ -58,9 +61,6 @@ type Dialogs = 'create' | 'discard' | null;
 type ProfilesStatus = 'idle' | 'loading' | 'ready' | 'error';
 type Busy = 'create' | 'link' | 'discard' | 'reopen' | 'invite' | null;
 
-/** Zona táctil de 44 px alrededor de la casilla (WCAG 2.5.8). */
-const checkboxHitAreaClassName = 'inline-flex min-h-11 min-w-11 items-center justify-center';
-
 function countCopy(count: number, one: string, many: string): string {
   return count === 1 ? `1 ${one}` : `${count} ${many}`;
 }
@@ -72,6 +72,8 @@ interface MigrationUispUsersReviewProps {
   onChanged: () => Promise<void> | void;
   /** Tras recuperar descartados: vuelve a traer de UISP sus nombres y correos. */
   onReopened: () => void;
+  /** Destino del foco al cerrar un diálogo cuyo botón de origen ya no existe (la fila se resolvió). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null>;
 }
 
 export function MigrationUispUsersReview({
@@ -79,10 +81,9 @@ export function MigrationUispUsersReview({
   hasConnection,
   onChanged,
   onReopened,
+  returnFocusFallbackRef,
 }: MigrationUispUsersReviewProps) {
-  const baseId = useId();
-  const roleId = `${baseId}-rol`;
-  const operationalId = `${baseId}-programacion`;
+  const fallbackProps = returnFocusFallbackRef ? { returnFocusFallbackRef } : {};
   const [filter, setFilter] = useState<Filter>('PENDIENTE');
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [role, setRole] = useState<MigrationImportableUserRole | ''>('');
@@ -328,11 +329,11 @@ export function MigrationUispUsersReview({
 
   if (users.length === 0) {
     return (
-      <PortalEmptyState
-        embedded
-        icon={Users}
+      <EmptyState
+        variant="embedded"
+        icon={<Users />}
         title="Aún no has traído usuarios de UISP"
-        description={
+        message={
           hasConnection
             ? 'Usa «Traer usuarios de UISP» para ver aquí a tu personal y decidir qué hacer con cada uno.'
             : 'Primero registra la conexión con UISP y luego trae a tu personal.'
@@ -346,217 +347,209 @@ export function MigrationUispUsersReview({
 
   return (
     <div className="space-y-4">
-      <PortalAlert
-        variant="info"
-        title="Nadie entra a iWana sin tu invitación"
-        description="Los usuarios activos en UISP se crean sin acceso hasta que les envíes la invitación. Los inactivos se crean sin acceso, no aparecen en Programación y no se pueden invitar; si vuelven a trabajar, reactívalos desde Usuarios."
-      />
-      <p className="text-sm text-gray-700 dark:text-gray-200">
+      <Alert variant="primary">
+        <AlertTitle>Nadie entra a iWana sin tu invitación</AlertTitle>
+        <AlertDescription>
+          Los usuarios activos en UISP se crean sin acceso hasta que les envíes la invitación. Los
+          inactivos se crean sin acceso, no aparecen en Programación y no se pueden invitar; si
+          vuelven a trabajar, reactívalos desde Usuarios.
+        </AlertDescription>
+      </Alert>
+      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
         Si la persona ya tiene usuario en iWana, usa «Enlazar con…» en vez de Crear para no
         duplicarla.
       </p>
 
-      <div role="group" aria-label="Filtrar por estado" className={portalFilterChipGroupClassName}>
+      <div role="group" aria-label="Filtrar por estado" className="flex flex-wrap gap-2">
         {filters.map((value) => (
-          <PortalFilterChip
+          <FilterChip
             key={value}
-            active={filter === value}
+            pressed={filter === value}
             count={counts[value]}
             onClick={() => setFilter(value)}
           >
             {value === 'TODOS' ? 'Todos' : UISP_USER_STATUS_PRESENTATION[value].filterLabel}
-          </PortalFilterChip>
+          </FilterChip>
         ))}
       </div>
 
-      <div
+      <Card
+        variant="soft"
+        density="compact"
         role="toolbar"
         aria-label="Acciones con los usuarios seleccionados"
-        className={`${portalWellClassName} flex flex-wrap items-end gap-3`}
       >
-        <p className="w-full text-sm font-medium text-gray-900 dark:text-white" aria-live="polite">
-          {selectedRows.length === 0
-            ? 'Selecciona usuarios para crear, enlazar, descartar, recuperar o invitar.'
-            : `${countCopy(selectedRows.length, 'usuario seleccionado', 'usuarios seleccionados')}.`}
-        </p>
-        <div className="space-y-1">
-          <label htmlFor={roleId} className="text-sm font-medium text-gray-900 dark:text-white">
-            Rol para crear
-          </label>
-          <select
-            id={roleId}
-            value={role}
-            disabled={busy !== null}
-            className={`${portalSelectTriggerClassName} min-h-11 sm:w-56`}
-            onChange={(event) => {
-              const value = event.target.value as UserRole | '';
-              setRole(value && isMigrationImportableUserRole(value) ? value : '');
-              setProfileIds([]);
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <p
+            className="w-full text-sm font-medium text-iwana-primary dark:text-white/90"
+            aria-live="polite"
+          >
+            {selectedRows.length === 0
+              ? 'Selecciona usuarios para crear, enlazar, descartar, recuperar o invitar.'
+              : `${countCopy(selectedRows.length, 'usuario seleccionado', 'usuarios seleccionados')}.`}
+          </p>
+          <div className="sm:w-56">
+            <Select
+              label="Rol para crear"
+              value={role}
+              disabled={busy !== null}
+              onChange={(event) => {
+                const value = event.target.value as UserRole | '';
+                setRole(value && isMigrationImportableUserRole(value) ? value : '');
+                setProfileIds([]);
+              }}
+              options={[
+                { value: '', label: 'Elige un rol' },
+                ...UISP_IMPORTABLE_ROLE_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                })),
+              ]}
+            />
+          </div>
+          <Button
+            size="lg"
+            type="button"
+            disabled={busy !== null || pendingRows.length === 0 || !role}
+            loading={busy === 'create'}
+            onClick={openCreate}
+          >
+            Crear{pendingRows.length > 0 ? ` (${pendingRows.length})` : ''}
+          </Button>
+          <Button
+            size="lg"
+            type="button"
+            variant="secondary"
+            disabled={busy !== null || linkableRows.length === 0}
+            loading={busy === 'link'}
+            onClick={link}
+          >
+            Enlazar{linkableRows.length > 0 ? ` (${linkableRows.length})` : ''}
+          </Button>
+          <Button
+            size="lg"
+            type="button"
+            variant="softDestructive"
+            disabled={busy !== null || pendingRows.length === 0}
+            loading={busy === 'discard'}
+            onClick={() => {
+              if (!tooMany(pendingRows.length)) setDialog('discard');
             }}
           >
-            <option value="">Elige un rol</option>
-            {UISP_IMPORTABLE_ROLE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <Button
-          type="button"
-          className="min-h-11"
-          disabled={busy !== null || pendingRows.length === 0 || !role}
-          loading={busy === 'create'}
-          onClick={openCreate}
-        >
-          Crear{pendingRows.length > 0 ? ` (${pendingRows.length})` : ''}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          className="min-h-11"
-          disabled={busy !== null || linkableRows.length === 0}
-          loading={busy === 'link'}
-          onClick={link}
-        >
-          Enlazar{linkableRows.length > 0 ? ` (${linkableRows.length})` : ''}
-        </Button>
-        <Button
-          type="button"
-          variant="softDestructive"
-          className="min-h-11"
-          disabled={busy !== null || pendingRows.length === 0}
-          loading={busy === 'discard'}
-          onClick={() => {
-            if (!tooMany(pendingRows.length)) setDialog('discard');
-          }}
-        >
-          Descartar{pendingRows.length > 0 ? ` (${pendingRows.length})` : ''}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          className="min-h-11"
-          disabled={busy !== null || discardedRows.length === 0}
-          loading={busy === 'reopen'}
-          onClick={reopen}
-        >
-          Recuperar{discardedRows.length > 0 ? ` (${discardedRows.length})` : ''}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          className="min-h-11"
-          disabled={busy !== null || invitableRows.length === 0}
-          loading={busy === 'invite'}
-          onClick={invite}
-        >
-          Enviar invitación{invitableRows.length > 0 ? ` (${invitableRows.length})` : ''}
-        </Button>
-        {pendingRows.length > 0 && !role ? (
-          <p className="w-full text-sm text-gray-600 dark:text-gray-300">
-            Para crear, elige primero el rol. Enlazar en lote solo aplica a quien tiene el mismo
-            correo en iWana.
-          </p>
-        ) : null}
-      </div>
+            Descartar{pendingRows.length > 0 ? ` (${pendingRows.length})` : ''}
+          </Button>
+          <Button
+            size="lg"
+            type="button"
+            variant="secondary"
+            disabled={busy !== null || discardedRows.length === 0}
+            loading={busy === 'reopen'}
+            onClick={reopen}
+          >
+            Recuperar{discardedRows.length > 0 ? ` (${discardedRows.length})` : ''}
+          </Button>
+          <Button
+            size="lg"
+            type="button"
+            variant="secondary"
+            disabled={busy !== null || invitableRows.length === 0}
+            loading={busy === 'invite'}
+            onClick={invite}
+          >
+            Enviar invitación{invitableRows.length > 0 ? ` (${invitableRows.length})` : ''}
+          </Button>
+          {pendingRows.length > 0 && !role ? (
+            <p className="w-full text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              Para crear, elige primero el rol. Enlazar en lote solo aplica a quien tiene el mismo
+              correo en iWana.
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
 
-      {notice ? <PortalAlert variant="success" title={notice} /> : null}
-      {warning ? <PortalAlert variant="warning" title={warning} /> : null}
-      {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
+      {notice ? (
+        <Alert variant="success">
+          <AlertTitle>{notice}</AlertTitle>
+        </Alert>
+      ) : null}
+      {warning ? (
+        <Alert variant="warning">
+          <AlertTitle>{warning}</AlertTitle>
+        </Alert>
+      ) : null}
+      {error ? (
+        <Alert variant="error" live="assertive">
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      ) : null}
 
       {visible.length === 0 ? (
-        <PortalEmptyState
-          embedded
-          icon={Users}
+        <EmptyState
+          variant="embedded"
+          icon={<Users />}
           title={
             filter === 'TODOS'
               ? 'No hay usuarios de UISP'
               : `No hay usuarios en «${UISP_USER_STATUS_PRESENTATION[filter].filterLabel}»`
           }
-          description="Cambia el filtro para ver los demás."
+          message="Cambia el filtro para ver los demás."
         />
       ) : (
-        <div className={portalDataTableShellClassName}>
-          <table className="w-full min-w-[64rem]" aria-busy={busy !== null}>
-            <caption className="sr-only">Usuarios de UISP para revisar</caption>
-            <thead>
-              <tr className={portalDataTableHeadRowClassName}>
-                <PortalDataTableHead className="w-12">
-                  <label className={checkboxHitAreaClassName}>
-                    <input
-                      type="checkbox"
-                      className={portalCheckboxClassName}
-                      aria-label="Seleccionar todos los usuarios visibles"
-                      checked={allVisibleSelected}
-                      onChange={toggleAll}
-                    />
-                  </label>
-                </PortalDataTableHead>
-                <PortalDataTableHead>Nombre</PortalDataTableHead>
-                <PortalDataTableHead>Correo</PortalDataTableHead>
-                <PortalDataTableHead>En UISP</PortalDataTableHead>
-                <PortalDataTableHead>Coincidencia en iWana</PortalDataTableHead>
-                <PortalDataTableHead className="text-right">Lotes</PortalDataTableHead>
-                <PortalDataTableHead>Rol</PortalDataTableHead>
-                <PortalDataTableHead>Estado</PortalDataTableHead>
-                <PortalDataTableHead>
+        <Card padding="none" className="overflow-hidden">
+          <Table caption="Usuarios de UISP para revisar" wide busy={busy !== null}>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-12">
+                  <Checkbox
+                    aria-label="Seleccionar todos los usuarios visibles"
+                    checked={allVisibleSelected}
+                    onChange={toggleAll}
+                  />
+                </TableHead>
+                <TableHead>Nombre</TableHead>
+                <TableHead>Correo</TableHead>
+                <TableHead>En UISP</TableHead>
+                <TableHead>Coincidencia en iWana</TableHead>
+                <TableHead align="right">Lotes</TableHead>
+                <TableHead>Rol</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead>
                   <span className="sr-only">Acciones</span>
-                </PortalDataTableHead>
-              </tr>
-            </thead>
-            <tbody className={portalDataTableBodyClassName}>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {visible.map((user) => {
                 const name = uispUserDisplayName(user);
                 const status = UISP_USER_STATUS_PRESENTATION[user.status];
                 return (
-                  <tr
-                    key={user.id}
-                    className={cn(
-                      user.isActiveInUisp === false && portalDataTableInactiveRowClassName,
-                    )}
-                  >
-                    <td className={portalDataTableCellClassName}>
-                      <label className={checkboxHitAreaClassName}>
-                        <input
-                          type="checkbox"
-                          className={portalCheckboxClassName}
-                          aria-label={`Seleccionar a ${name}`}
-                          checked={selected.has(user.id)}
-                          onChange={() => toggle(user.id)}
-                        />
-                      </label>
-                    </td>
-                    <th
-                      scope="row"
-                      className={`${portalDataTableCellClassName} text-left font-medium text-gray-900 dark:text-white`}
-                    >
-                      {name}
-                    </th>
-                    <td className={`${portalDataTableCellClassName} break-all`}>
-                      {user.email ?? 'Sin correo'}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
-                      {uispActivityLabel(user.isActiveInUisp)}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
+                  <TableRow key={user.id} inactive={user.isActiveInUisp === false}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Seleccionar a ${name}`}
+                        checked={selected.has(user.id)}
+                        onChange={() => toggle(user.id)}
+                      />
+                    </TableCell>
+                    <TableCell rowHeader>{name}</TableCell>
+                    <TableCell className="break-all">{user.email ?? 'Sin correo'}</TableCell>
+                    <TableCell>{uispActivityLabel(user.isActiveInUisp)}</TableCell>
+                    <TableCell>
                       {user.matchedUserId ? 'Mismo correo' : 'Sin coincidencia'}
-                    </td>
-                    <td className={`${portalDataTableCellClassName} text-right tabular-nums`}>
-                      {user.referencedInBatches}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
+                    </TableCell>
+                    <TableCell numeric>{user.referencedInBatches}</TableCell>
+                    <TableCell>
                       {user.proposedRole ? getPortalUserRoleLabel(user.proposedRole) : '—'}
-                    </td>
-                    <td className={portalDataTableCellClassName}>
+                    </TableCell>
+                    <TableCell>
                       <Badge variant={status.variant}>{status.label}</Badge>
-                    </td>
-                    <td className={`${portalDataTableCellClassName} text-right`}>
+                    </TableCell>
+                    <TableCell className="text-right">
                       {user.status === 'PENDIENTE' ? (
                         <Button
+                          size="lg"
                           type="button"
                           variant="secondary"
-                          className="min-h-11 whitespace-nowrap"
                           disabled={busy !== null}
                           onClick={() => setLinkRow(user)}
                         >
@@ -564,17 +557,17 @@ export function MigrationUispUsersReview({
                           <span className="sr-only"> (usuario de UISP n.º {user.uispUserId})</span>
                         </Button>
                       ) : null}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </Card>
       )}
 
       <Dialog open={dialog === 'create'} onOpenChange={(open) => !open && setDialog(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent size="md" {...fallbackProps}>
           <DialogHeader>
             <DialogTitle>
               Crear {countCopy(pendingRows.length, 'usuario', 'usuarios')} como {roleLabel}
@@ -585,122 +578,98 @@ export function MigrationUispUsersReview({
               quedan inactivos y fuera de Programación.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <DialogBody className="space-y-4">
             {unnamedRows.length > 0 ? (
               <fieldset className="space-y-3">
-                <legend className="text-sm font-medium text-gray-900 dark:text-white">
+                <legend className="text-sm font-medium text-iwana-primary dark:text-white/90">
                   UISP no trajo el nombre de estos usuarios. Escríbelo, o revisa el que importaste,
                   para crearlos.
                 </legend>
                 {unnamedRows.map((user) => {
-                  const inputId = `${baseId}-nombre-${user.id}`;
-                  const errorId = `${inputId}-error`;
+                  const nameError = nameErrors[user.id];
                   return (
-                    <div key={user.id} className="space-y-1">
-                      <label htmlFor={inputId} className="text-sm text-gray-700 dark:text-gray-200">
-                        Nombre para el usuario de UISP n.º {user.uispUserId}
-                      </label>
-                      <input
-                        id={inputId}
+                    <FormField
+                      key={user.id}
+                      label={`Nombre para el usuario de UISP n.º ${user.uispUserId}`}
+                      errorOrigin="submit"
+                      {...(nameError ? { error: nameError } : {})}
+                    >
+                      <Input
                         type="text"
                         autoComplete="off"
                         maxLength={120}
                         value={nameFor(user)}
-                        aria-invalid={nameErrors[user.id] ? true : undefined}
-                        aria-describedby={nameErrors[user.id] ? errorId : undefined}
-                        className={`${portalFieldClassName} min-h-11`}
                         onChange={(event) =>
                           setNames((current) => ({ ...current, [user.id]: event.target.value }))
                         }
                       />
-                      {nameErrors[user.id] ? (
-                        <p id={errorId} className="text-sm text-red-700 dark:text-red-300">
-                          {nameErrors[user.id]}
-                        </p>
-                      ) : null}
-                    </div>
+                    </FormField>
                   );
                 })}
               </fieldset>
             ) : null}
             {canAssignCompanyRoles ? (
               <fieldset className="space-y-2">
-                <legend className="text-sm font-medium text-gray-900 dark:text-white">
+                <legend className="text-sm font-medium text-iwana-primary dark:text-white/90">
                   Roles de empresa (opcional)
                 </legend>
                 {profilesStatus === 'loading' || profilesStatus === 'idle' ? (
-                  <p className="text-sm text-gray-600 dark:text-gray-300" role="status">
+                  <p
+                    className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                    role="status"
+                  >
                     Cargando roles de empresa…
                   </p>
                 ) : profilesStatus === 'error' ? (
-                  <div className="space-y-2">
-                    <p className="text-sm text-red-700 dark:text-red-300" role="alert">
-                      No pudimos cargar los roles de empresa. Puedes crear los usuarios sin ellos o
-                      intentarlo de nuevo.
-                    </p>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="min-h-11"
-                      onClick={() => void loadProfiles()}
-                    >
-                      Reintentar
-                    </Button>
-                  </div>
+                  <Alert
+                    variant="error"
+                    density="compact"
+                    action={
+                      <Button
+                        size="lg"
+                        type="button"
+                        variant="secondary"
+                        onClick={() => void loadProfiles()}
+                      >
+                        Reintentar
+                      </Button>
+                    }
+                  >
+                    No pudimos cargar los roles de empresa. Puedes crear los usuarios sin ellos o
+                    intentarlo de nuevo.
+                  </Alert>
                 ) : assignableProfiles.length === 0 ? (
-                  <p className="text-sm text-gray-600 dark:text-gray-300">
+                  <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                     No hay roles de empresa activos para asignar
                   </p>
                 ) : (
-                  assignableProfiles.map((profile) => {
-                    const profileName = getAccessProfileDisplayName(profile);
-                    return (
-                      <label
-                        key={profile.id}
-                        className="flex min-h-11 items-start gap-3 text-sm text-gray-700 dark:text-gray-200"
-                      >
-                        <input
-                          type="checkbox"
-                          className={`${portalCheckboxClassName} mt-1`}
-                          checked={profileIds.includes(profile.id)}
-                          onChange={() => toggleProfile(profile.id)}
-                        />
-                        <span>{profileName}</span>
-                      </label>
-                    );
-                  })
+                  assignableProfiles.map((profile) => (
+                    <Checkbox
+                      key={profile.id}
+                      label={getAccessProfileDisplayName(profile)}
+                      checked={profileIds.includes(profile.id)}
+                      onChange={() => toggleProfile(profile.id)}
+                    />
+                  ))
                 )}
               </fieldset>
             ) : null}
             {activeRows.length > 0 ? (
-              <div className="flex items-start gap-3">
-                <input
-                  id={operationalId}
-                  type="checkbox"
-                  checked={operational}
-                  className={`${portalCheckboxClassName} mt-1`}
-                  onChange={(event) => setOperational(event.target.checked)}
-                />
-                <label htmlFor={operationalId} className="text-sm text-gray-700 dark:text-gray-200">
-                  Mostrar en Programación a los activos en UISP (
-                  {countCopy(activeRows.length, 'usuario', 'usuarios')})
-                </label>
-              </div>
+              <Checkbox
+                label={`Mostrar en Programación a los activos en UISP (${countCopy(activeRows.length, 'usuario', 'usuarios')})`}
+                checked={operational}
+                onChange={(event) => setOperational(event.target.checked)}
+              />
             ) : null}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-11"
-                onClick={() => setDialog(null)}
-              >
-                Cancelar
-              </Button>
-              <Button type="button" className="min-h-11" onClick={confirmCreate}>
-                Crear
-              </Button>
-            </div>
-          </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button size="lg" type="button" variant="secondary" onClick={() => setDialog(null)}>
+              Cancelar
+            </Button>
+            <Button size="lg" type="button" onClick={confirmCreate}>
+              Crear
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -708,40 +677,19 @@ export function MigrationUispUsersReview({
         row={linkRow}
         onClose={() => setLinkRow(null)}
         onLinked={linkedManually}
+        {...fallbackProps}
       />
 
-      <Dialog open={dialog === 'discard'} onOpenChange={(open) => !open && setDialog(null)}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              Descartar {countCopy(pendingRows.length, 'usuario', 'usuarios')} de UISP
-            </DialogTitle>
-            <DialogDescription>
-              No se crea ningún usuario. Los tickets, comentarios y pagos de estas personas quedan a
-              nombre de quien importó, y sus datos se borran de esta lista. Puedes recuperarlos
-              después desde «Descartados».
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              onClick={() => setDialog(null)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className="min-h-11"
-              onClick={confirmDiscard}
-            >
-              Descartar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={dialog === 'discard'}
+        onOpenChange={(open) => !open && setDialog(null)}
+        title={`Descartar ${countCopy(pendingRows.length, 'usuario', 'usuarios')} de UISP`}
+        description="No se crea ningún usuario. Los tickets, comentarios y pagos de estas personas quedan a nombre de quien importó, y sus datos se borran de esta lista. Puedes recuperarlos después desde «Descartados»."
+        confirmLabel="Descartar"
+        tone="destructive"
+        onConfirm={confirmDiscard}
+        {...fallbackProps}
+      />
     </div>
   );
 }

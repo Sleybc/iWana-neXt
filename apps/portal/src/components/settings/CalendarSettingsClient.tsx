@@ -1,9 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCcw } from 'lucide-react';
+import { CircleAlert, Info, RefreshCcw, TriangleAlert } from 'lucide-react';
 import { AccessPermissionKey } from '@iwana/shared';
-import { Button } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  FormSectionTitle,
+  Panel,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -12,12 +20,6 @@ import {
   type OrganizationBusinessHoursExceptionSnapshot,
   type OrganizationCompanyBusinessHoursDay,
 } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalPanel,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-} from '@/components/shared/portal-ui';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 import { CalendarOrganizationHoursPanel } from './CalendarOrganizationHoursPanel';
 import { CalendarSiteHoursPanel, type CalendarSiteOption } from './CalendarSiteHoursPanel';
@@ -185,9 +187,9 @@ export function CalendarSettingsClient() {
           title={CALENDAR_SETTINGS_COPY.pageTitle}
           subtitle={CALENDAR_SETTINGS_COPY.loadingSubtitle}
         />
-        <PortalSkeletonBlock className="h-36" />
-        <PortalSkeletonBlock className="h-80" />
-        <PortalSkeletonBlock className="h-48" />
+        <SkeletonBlock className="h-36" />
+        <SkeletonBlock className="h-80" />
+        <SkeletonBlock className="h-48" />
       </div>
     );
   }
@@ -199,11 +201,12 @@ export function CalendarSettingsClient() {
           title={CALENDAR_SETTINGS_COPY.pageTitle}
           subtitle={CALENDAR_SETTINGS_COPY.sessionUnavailableSubtitle}
         />
-        <PortalAlert
-          variant="error"
-          title={CALENDAR_SETTINGS_COPY.sessionUnavailableTitle}
-          description={CALENDAR_SETTINGS_COPY.sessionUnavailableDescription}
-        />
+        <Alert variant="error" live="polite" icon={<CircleAlert />}>
+          <AlertTitle as="p">{CALENDAR_SETTINGS_COPY.sessionUnavailableTitle}</AlertTitle>
+          <AlertDescription>
+            {CALENDAR_SETTINGS_COPY.sessionUnavailableDescription}
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -215,11 +218,10 @@ export function CalendarSettingsClient() {
           title={CALENDAR_SETTINGS_COPY.pageTitle}
           subtitle={CALENDAR_SETTINGS_COPY.restrictedSubtitle}
         />
-        <PortalAlert
-          variant="info"
-          title={CALENDAR_SETTINGS_COPY.restrictedTitle}
-          description={CALENDAR_SETTINGS_COPY.restrictedDescription}
-        />
+        <Alert variant="primary" icon={<Info />}>
+          <AlertTitle as="p">{CALENDAR_SETTINGS_COPY.restrictedTitle}</AlertTitle>
+          <AlertDescription>{CALENDAR_SETTINGS_COPY.restrictedDescription}</AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -238,25 +240,22 @@ export function CalendarSettingsClient() {
     className?: string | undefined;
   }) {
     return (
-      <PortalPanel className={className} eyebrow={eyebrow} title={title} description={description}>
-        <PortalAlert
+      <Panel {...(className ? { className } : {})} title={title} description={description}>
+        <FormSectionTitle className="mb-3">{eyebrow}</FormSectionTitle>
+        <Alert
           variant="warning"
-          title={CALENDAR_SETTINGS_COPY.calendarBlockUnavailableTitle}
-          description={unavailableDescription}
+          icon={<TriangleAlert />}
           action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className={interactiveFocusClassName}
-              onClick={handleRefresh}
-            >
-              <RefreshCcw className="h-4 w-4" aria-hidden={true} />
+            <Button type="button" variant="secondary" size="sm" onClick={handleRefresh}>
+              <RefreshCcw aria-hidden={true} />
               {CALENDAR_SETTINGS_COPY.calendarRetryAction}
             </Button>
           }
-        />
-      </PortalPanel>
+        >
+          <AlertTitle>{CALENDAR_SETTINGS_COPY.calendarBlockUnavailableTitle}</AlertTitle>
+          <AlertDescription>{unavailableDescription}</AlertDescription>
+        </Alert>
+      </Panel>
     );
   }
 
@@ -267,27 +266,27 @@ export function CalendarSettingsClient() {
         subtitle={CALENDAR_SETTINGS_COPY.pageSubtitle}
       />
 
-      {refreshNotice ? <PortalAlert variant="warning" title={refreshNotice} /> : null}
+      {refreshNotice ? (
+        <Alert variant="warning" icon={<TriangleAlert />}>
+          <AlertTitle as="p">{refreshNotice}</AlertTitle>
+        </Alert>
+      ) : null}
 
       {error ? (
-        <PortalAlert
+        <Alert
           variant="error"
           live="assertive"
-          title={CALENDAR_SETTINGS_COPY.calendarLoadFailedTitle}
-          description={error}
+          icon={<CircleAlert />}
           action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={handleRefresh}
-              className={interactiveFocusClassName}
-            >
-              <RefreshCcw className="h-4 w-4" aria-hidden={true} />
+            <Button type="button" variant="secondary" size="sm" onClick={handleRefresh}>
+              <RefreshCcw aria-hidden={true} />
               {CALENDAR_SETTINGS_COPY.calendarRetryAction}
             </Button>
           }
-        />
+        >
+          <AlertTitle as="p">{CALENDAR_SETTINGS_COPY.calendarLoadFailedTitle}</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       <section
@@ -322,7 +321,9 @@ export function CalendarSettingsClient() {
               />
             )}
             {resourceErrors.companyHours && loadedResources.companyHours ? (
-              <PortalAlert variant="warning" title={resourceErrors.companyHours} />
+              <Alert variant="warning" icon={<TriangleAlert />}>
+                <AlertTitle>{resourceErrors.companyHours}</AlertTitle>
+              </Alert>
             ) : null}
           </div>
 
@@ -349,7 +350,9 @@ export function CalendarSettingsClient() {
               />
             )}
             {resourceErrors.exceptions && loadedResources.exceptions ? (
-              <PortalAlert variant="warning" title={resourceErrors.exceptions} />
+              <Alert variant="warning" icon={<TriangleAlert />}>
+                <AlertTitle>{resourceErrors.exceptions}</AlertTitle>
+              </Alert>
             ) : null}
           </div>
         </div>
@@ -380,7 +383,9 @@ export function CalendarSettingsClient() {
               />
             )}
             {resourceErrors.sites && loadedResources.sites ? (
-              <PortalAlert variant="warning" title={resourceErrors.sites} />
+              <Alert variant="warning" icon={<TriangleAlert />}>
+                <AlertTitle>{resourceErrors.sites}</AlertTitle>
+              </Alert>
             ) : null}
           </div>
 

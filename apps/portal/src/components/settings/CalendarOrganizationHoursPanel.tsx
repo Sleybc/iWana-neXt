@@ -1,11 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Save } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Info, Save } from 'lucide-react';
 import { BusinessHoursWeekday } from '@iwana/shared';
-import { Button } from '@iwana/ui';
+import { Alert, AlertTitle, Button, Card, FormSectionTitle, Panel } from '@iwana/ui';
 import { organizationApi, type OrganizationCompanyBusinessHoursDay } from '@/lib/api-client';
-import { PortalAlert, PortalPanel, portalWellClassName } from '@/components/shared/portal-ui';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 import {
   BusinessHoursWeekEditor,
@@ -115,43 +114,52 @@ export function CalendarOrganizationHoursPanel({
   }
 
   return (
-    <PortalPanel
-      className={className}
-      eyebrow={CALENDAR_SETTINGS_COPY.organizationEyebrow}
+    <Panel
+      {...(className ? { className } : {})}
       title={CALENDAR_SETTINGS_COPY.organizationTitle}
       description={CALENDAR_SETTINGS_COPY.organizationDescription}
       actions={
         canEdit ? (
           <Button type="button" onClick={() => void handleSave()} disabled={isSaving}>
-            <Save className="mr-2 h-4 w-4" aria-hidden={true} />
+            <Save aria-hidden={true} />
             {CALENDAR_SETTINGS_COPY.organizationSaveAction}
           </Button>
         ) : undefined
       }
-      contentClassName="space-y-4"
     >
-      {feedback ? <PortalAlert variant="success" title={feedback} /> : null}
-      {error ? <PortalAlert variant="error" title={error} /> : null}
-      {!canEdit ? (
-        <PortalAlert variant="info" title={CALENDAR_SETTINGS_COPY.calendarReadOnlyHint} />
-      ) : null}
+      <div className="space-y-4">
+        <FormSectionTitle>{CALENDAR_SETTINGS_COPY.organizationEyebrow}</FormSectionTitle>
+        {feedback ? (
+          <Alert variant="success" icon={<CheckCircle2 />}>
+            <AlertTitle>{feedback}</AlertTitle>
+          </Alert>
+        ) : null}
+        {error ? (
+          <Alert variant="error" live="polite" icon={<CircleAlert />}>
+            <AlertTitle>{error}</AlertTitle>
+          </Alert>
+        ) : null}
+        {!canEdit ? (
+          <Alert variant="primary" icon={<Info />}>
+            <AlertTitle>{CALENDAR_SETTINGS_COPY.calendarReadOnlyHint}</AlertTitle>
+          </Alert>
+        ) : null}
 
-      <div className={portalWellClassName}>
-        <p className="portal-eyebrow text-iwana-secondary-700 dark:text-iwana-secondary-400">
-          {CALENDAR_SETTINGS_COPY.organizationStatusTitle}
-        </p>
-        <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-          {CALENDAR_SETTINGS_COPY.organizationStatusDescription}
-        </p>
+        <Card variant="soft" density="compact">
+          <FormSectionTitle>{CALENDAR_SETTINGS_COPY.organizationStatusTitle}</FormSectionTitle>
+          <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            {CALENDAR_SETTINGS_COPY.organizationStatusDescription}
+          </p>
+        </Card>
+
+        <BusinessHoursWeekEditor
+          days={draft}
+          canEdit={canEdit && !isSaving}
+          validationErrors={validationErrors}
+          idPrefix="organization"
+          onChange={handleDraftChange}
+        />
       </div>
-
-      <BusinessHoursWeekEditor
-        days={draft}
-        canEdit={canEdit && !isSaving}
-        validationErrors={validationErrors}
-        idPrefix="organization"
-        onChange={handleDraftChange}
-      />
-    </PortalPanel>
+    </Panel>
   );
 }

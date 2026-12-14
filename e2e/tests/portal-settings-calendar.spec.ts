@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectDataListSingleCopy } from './helpers/datalist-r3';
 import { seedPortalSession } from './helpers/portal-session';
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
@@ -904,12 +905,38 @@ test.describe('portal-settings-calendar', () => {
     await page.goto('/dashboard/settings/calendar');
 
     // Esperar a que cargue la tabla de eventualidades
-    await expect(page.getByTestId('eventualities-table')).toBeVisible({ timeout: 10_000 });
+    await expect(
+      page.getByRole('table', { name: 'Cambios puntuales de disponibilidad' }),
+    ).toBeVisible({ timeout: 10_000 });
 
     // La eventualidad de fixture debe aparecer
-    const eventualitiesTable = page.getByTestId('eventualities-table');
+    const eventualitiesTable = page.getByRole('table', {
+      name: 'Cambios puntuales de disponibilidad',
+    });
     await expect(eventualitiesTable.getByText('Disponibilidad extra')).toBeVisible();
     await expect(eventualitiesTable.getByText('Carlos Técnico')).toBeVisible();
+  });
+
+  test('R3 · cierres por fecha y cambios puntuales: una sola copia expuesta (tabla a 1280 px, lista a 390 px)', async ({
+    page,
+  }) => {
+    await setAdminSession(page);
+    await setupCalendarMocks(page);
+    await page.goto('/dashboard/settings/calendar');
+    await expect(
+      page.getByRole('table', { name: 'Cambios puntuales de disponibilidad' }),
+    ).toBeVisible({ timeout: 10_000 });
+
+    await expectDataListSingleCopy(page, {
+      table: 'Cierres por fecha y aperturas especiales · tabla',
+      list: 'Cierres por fecha y aperturas especiales · lista',
+      sample: 'Día de Fundación',
+    });
+    await expectDataListSingleCopy(page, {
+      table: 'Cambios puntuales de disponibilidad',
+      list: 'Cambios puntuales de disponibilidad · lista',
+      sample: 'Carlos Técnico',
+    });
   });
 
   test('ADMIN puede registrar una nueva eventualidad operativa', async ({ page }) => {

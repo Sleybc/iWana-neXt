@@ -88,6 +88,16 @@ describe('ConfirmDialog (§3.16)', () => {
     expect(el?.querySelector('[aria-label="Cerrar"]')).toBeNull();
   });
 
+  it('«Cancelar» y la acción miden 44 px con cualquier puntero (v2.39, B)', () => {
+    for (const tone of [undefined, 'destructive', 'softDestructive'] as const) {
+      render(tone ? { tone } : {});
+      for (const name of ['Cancelar', 'Suspender']) {
+        expect(button(name).className).toMatch(/(?<![:-])h-11\b/);
+        expect(button(name).className).not.toMatch(/(?<![:-])h-10\b/);
+      }
+    }
+  });
+
   it('el foco inicial va a «Cancelar» y la acción va a su derecha', () => {
     render();
     expect(document.activeElement).toBe(button('Cancelar'));
@@ -169,5 +179,117 @@ describe('ConfirmDialog (§3.16)', () => {
       type(input, 'Zona Nort');
       expect(status.textContent).toBe('');
     });
+  });
+  describe('ConfirmDialog con motivo (v2.39 C)', () => {
+    const reason = { helperText: 'Queda en el historial del router.' };
+    const field = () => dialog()?.querySelector('textarea') as HTMLTextAreaElement;
+    const write = (value: string) =>
+      act(() => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+        setter?.call(field(), value);
+        field().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+    it('R1: el foco inicial va al campo, con etiqueta, ayuda, tope de 500 y contador visible', () => {
+      render({ reason, confirmLabel: 'Desactivar' });
+      expect(document.activeElement).toBe(field());
+      expect(field().maxLength).toBe(500);
+      expect(dialog()?.textContent).toContain('Motivo');
+      expect(dialog()?.textContent).toContain('Queda en el historial del router.');
+      expect(dialog()?.textContent).toContain('0/500 caracteres');
+      write('Cambio de equipo');
+      expect(dialog()?.textContent).toContain('16/500 caracteres');
+    });
+
+    it('un motivo de menos de 10 caracteres no confirma, marca el error en el campo y no apaga el botón', () => {
+      const onConfirm = jest.fn();
+      render({ reason, onConfirm, confirmLabel: 'Desactivar' });
+      write('corto');
+      act(() => button('Desactivar').click());
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(field().getAttribute('aria-invalid')).toBe('true');
+      expect(dialog()?.textContent).toContain('Escribe al menos 10 caracteres.');
+      expect(button('Desactivar').disabled).toBe(false);
+      expect(document.activeElement).toBe(field());
+      write('motivo suficiente');
+      expect(dialog()?.textContent).not.toContain('Escribe al menos 10 caracteres.');
+    });
+
+    it('con 10 caracteres confirma y entrega el motivo recortado', () => {
+      const onConfirm = jest.fn();
+      render({ reason, onConfirm, confirmLabel: 'Desactivar' });
+      write('  1234567890  ');
+      act(() => button('Desactivar').click());
+      expect(onConfirm).toHaveBeenCalledWith('1234567890');
+    });
+
+    it('R2: el velo no cierra con el motivo tocado; Escape sí', () => {
+      render({ reason });
+      write('algo escrito');
+      act(
+        () =>
+          void document
+            .querySelector('[data-portal-veil]')
+            ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })),
+      );
+      expect(dialog()).not.toBeNull();
+      escape();
+      expect(dialog()).toBeNull();
+    });
+
+    it('R3: con loading el segundo envío se ignora, el botón queda aria-busy y el cuerpo inert', () => {
+      const onConfirm = jest.fn();
+      render({ reason, onConfirm, loading: true, confirmLabel: 'Desactivar' });
+      expect(button('Desactivar').getAttribute('aria-busy')).toBe('true');
+      act(() => button('Desactivar').click());
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(field().closest('[inert]')).not.toBeNull();
+    });
+
+    it('note va dentro de la descripción accesible', () => {
+      render({ reason, note: 'Solo cambia el registro del sistema.' });
+      const el = dialog();
+      expect(
+        document.getElementById(el?.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toContain('Solo cambia el registro del sistema.');
+    });
+
+    it('al cerrar y reabrir el motivo se limpia', () => {
+      const dialogProps = {
+        onOpenChange: () => undefined,
+        title: '¿Suspender a Suscriptor 1042?',
+        description: 'El servicio se corta hasta que lo reactives.',
+        confirmLabel: 'Suspender',
+        onConfirm: jest.fn(),
+        reason,
+      };
+      // Mismo árbol y misma clave: el estado interno sobrevive al cierre, como en producción.
+      const show = (open: boolean) => {
+        act(() =>
+          root.render(
+            <ConfirmDialog {...dialogProps} open={open} onOpenChange={() => undefined} />,
+          ),
+        );
+        runFrames();
+      };
+      show(true);
+      write('motivo escrito aquí');
+      expect(dialog()?.textContent).toContain('19/500 caracteres');
+      act(() => button('Cancelar').click());
+      show(false);
+      expect(dialog()).toBeNull();
+      show(true);
+      expect(dialog()).not.toBeNull();
+      expect(field().value).toBe('');
+      expect(dialog()?.textContent).toContain('0/500 caracteres');
+    });
+  });
+
+  it('aditivo: sin reason ni note no pinta campo y onConfirm recibe una cadena vacía', () => {
+    const onConfirm = jest.fn();
+    render({ onConfirm });
+    expect(dialog()?.querySelector('textarea')).toBeNull();
+    act(() => button('Suspender').click());
+    expect(onConfirm).toHaveBeenCalledWith('');
   });
 });

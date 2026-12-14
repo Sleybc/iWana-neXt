@@ -76,13 +76,46 @@ describe('Button size="lg" (v2.38, §2.5 y §3.1)', () => {
     );
   });
 
-  it('no se aplica a bare', () => {
+  it('en bare solo suma la caja de toque: min-h-11 min-w-11, sin h-11 ni px-4', () => {
     const html = renderToStaticMarkup(
       <Button variant="bare" size="lg">
         Fila
       </Button>,
     );
+    expect(html).toMatch(/\bmin-h-11\b/);
+    expect(html).toMatch(/\bmin-w-11\b/);
     expect(html).not.toMatch(/(?<![:-])h-11/);
+    expect(html).not.toMatch(/\bpx-4\b/);
+  });
+});
+
+describe('Button variant="link" size="lg" (v2.39, A)', () => {
+  it('suelto: min-h-11 min-w-11 con cualquier puntero, sin h-11 ni px-4', () => {
+    const html = renderToStaticMarkup(
+      <Button variant="link" size="lg">
+        Abrir
+      </Button>,
+    );
+    expect(html).toMatch(/\bmin-h-11\b/);
+    expect(html).toMatch(/\bmin-w-11\b/);
+    expect(html).toMatch(/\bh-auto\b/);
+    expect(html).not.toMatch(/(?<![:-])h-11/);
+    expect(html).not.toMatch(/\bpx-4\b/);
+  });
+
+  it('sin size no cambia: solo 44 con puntero grueso', () => {
+    const html = renderToStaticMarkup(<Button variant="link">Abrir</Button>);
+    expect(html).not.toMatch(/(?<![:-])min-h-11/);
+    expect(html).toContain('pointer-coarse:min-h-11');
+  });
+
+  it('inline no recibe la caja de toque', () => {
+    const html = renderToStaticMarkup(
+      <Button variant="link" size="lg" inline>
+        Abrir
+      </Button>,
+    );
+    expect(html).not.toMatch(/(?<![:-])min-h-11/);
   });
 });
 

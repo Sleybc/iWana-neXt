@@ -4,7 +4,7 @@ import { MfaVerifyForm } from '@/components/auth/MfaVerifyForm';
 import { PlatformAuthExperience } from '@/components/auth/PlatformAuthExperience';
 
 export const metadata: Metadata = {
-  title: 'Verificación MFA — iWana neXt Admin',
+  title: 'Verificación en dos pasos — iWana neXt Admin',
 };
 
 export default function MfaVerifyPage() {
@@ -13,7 +13,7 @@ export default function MfaVerifyPage() {
       ariaLabel="Verificación en dos pasos"
       shellTestId="platform-mfa-verify-shell"
       asideAccent="Verificación en dos pasos"
-      asideDescription="Tu cuenta está protegida con autenticación de dos factores."
+      asideDescription="Tu cuenta está protegida con verificación en dos pasos."
       panelClassName="max-w-[480px]"
       intro={
         <div className="text-center">
@@ -36,7 +36,7 @@ export default function MfaVerifyPage() {
           <h2 className="text-2xl font-bold text-iwana-primary dark:text-white">
             Verificación en dos pasos
           </h2>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Ingresa el código de 6 dígitos de tu app autenticadora
           </p>
         </div>

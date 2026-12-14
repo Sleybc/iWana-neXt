@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CheckCircle2, CircleAlert, ImageIcon, Trash2, UploadCloud } from 'lucide-react';
-import { Button, Card, CardContent, CardHeader, CardTitle, Input } from '@iwana/ui';
+import { CheckCircle2, CircleAlert, Trash2, UploadCloud } from 'lucide-react';
+import { Alert, Button, Card, CardContent, Checkbox, Input, Panel } from '@iwana/ui';
 import {
   tenantApi,
   type BrandingThemeVariant,
@@ -212,7 +212,7 @@ function ImagePreview({
 
   if (!url.trim()) {
     return (
-      <div className="mt-2 rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-6 text-center text-xs text-gray-500 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-400">
+      <div className="mt-2 rounded-2xl border border-dashed border-line bg-iwana-neutral-50 px-4 py-6 text-center text-xs text-iwana-neutral-700 dark:bg-dark-surface-3 dark:text-iwana-neutral-400">
         Sin preview configurado todavía.
       </div>
     );
@@ -222,12 +222,12 @@ function ImagePreview({
     <div className="mt-2 space-y-2">
       <div
         className={[
-          'overflow-hidden rounded-2xl border border-gray-200 bg-white p-2 dark:border-dark-border dark:bg-dark-surface-3',
+          'overflow-hidden rounded-2xl border border-line bg-white p-2 dark:bg-dark-surface-3',
           wide ? 'aspect-[16/6]' : 'aspect-square max-w-[140px]',
         ].join(' ')}
       >
         {error ? (
-          <div className="flex h-full items-center justify-center px-4 text-center text-xs text-red-600 dark:text-red-400">
+          <div className="flex h-full items-center justify-center px-4 text-center text-xs text-error-700 dark:text-error-400">
             No se pudo cargar la imagen.
           </div>
         ) : (
@@ -239,7 +239,9 @@ function ImagePreview({
           />
         )}
       </div>
-      <p className="text-xs text-gray-500 dark:text-gray-400">Vista previa actual del slot.</p>
+      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        Vista previa actual del slot.
+      </p>
     </div>
   );
 }
@@ -387,60 +389,45 @@ export function TenantBrandingForm({ tenantId, tenant, onUpdated }: TenantBrandi
   };
 
   return (
-    <Card className="rounded-[28px] border border-white/70 shadow-iwana-card dark:border-dark-border dark:bg-dark-surface-2/95">
-      <CardHeader>
-        <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-iwana-primary/8 text-iwana-primary dark:bg-iwana-primary-400/20 dark:text-iwana-primary-300">
-            <ImageIcon className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-              Administración de marca
-            </p>
-            <CardTitle className="mt-1">Branding empresarial</CardTitle>
-          </div>
-        </div>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Gestiona la identidad pública de la empresa desde plataforma. Cada slot admite URL HTTPS o
-          asset subido y asignado directamente.
-        </p>
-      </CardHeader>
+    <Panel
+      title="Branding empresarial"
+      headingLevel={3}
+      description="Gestiona la identidad pública de la empresa desde plataforma. Cada slot admite URL HTTPS o asset subido y asignado directamente."
+    >
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-8">
+        {BRANDING_GROUPS.map((group) => (
+          <section key={group.usage} className="space-y-4">
+            <div>
+              <h4 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                {group.title}
+              </h4>
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {group.description}
+              </p>
+              <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {group.guidance}
+              </p>
+            </div>
 
-      <CardContent className="space-y-6">
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-8">
-          {BRANDING_GROUPS.map((group) => (
-            <section key={group.usage} className="space-y-4">
-              <div>
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-                  {group.title}
-                </h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400">{group.description}</p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{group.guidance}</p>
-              </div>
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              {group.variants.map((variant) => {
+                const slotKey = `${group.usage}-${variant.themeVariant}`;
+                const fieldError = errors[variant.urlField];
+                const previewUrl =
+                  watchedValues[variant.urlField]?.trim() || tenant[variant.resolvedUrlField] || '';
+                const hasConfiguredValue = Boolean(
+                  tenant[variant.assetField] || tenant[variant.resolvedUrlField],
+                );
 
-              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                {group.variants.map((variant) => {
-                  const slotKey = `${group.usage}-${variant.themeVariant}`;
-                  const fieldError = errors[variant.urlField];
-                  const previewUrl =
-                    watchedValues[variant.urlField]?.trim() ||
-                    tenant[variant.resolvedUrlField] ||
-                    '';
-                  const hasConfiguredValue = Boolean(
-                    tenant[variant.assetField] || tenant[variant.resolvedUrlField],
-                  );
-
-                  return (
-                    <div
-                      key={slotKey}
-                      className="rounded-[24px] border border-gray-100 bg-white p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-3"
-                    >
+                return (
+                  <Card key={slotKey} variant="outline" density="compact">
+                    <CardContent>
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                          <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                             {variant.label}
                           </p>
-                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                             Fuente actual: {resolveSourceLabel(tenant, variant)}
                           </p>
                         </div>
@@ -452,7 +439,7 @@ export function TenantBrandingForm({ tenantId, tenant, onUpdated }: TenantBrandi
                             onClick={() => void handleClearSlot(variant)}
                             disabled={clearingSlot === `${variant.urlField}-clear` || isSubmitting}
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Trash2 aria-hidden="true" />
                             Eliminar imagen
                           </Button>
                         )}
@@ -472,30 +459,33 @@ export function TenantBrandingForm({ tenantId, tenant, onUpdated }: TenantBrandi
                         />
 
                         <div>
-                          <label
-                            htmlFor={`${slotKey}-file`}
-                            className="mb-1 block text-sm font-medium text-gray-900 dark:text-white"
-                          >
+                          <p className="mb-1 text-sm font-medium text-iwana-primary dark:text-white/90">
                             Subir activo
-                          </label>
-                          <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                          </p>
+                          <p className="mb-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                             Reglas: {BRANDING_SLOT_RULES[group.usage].helpText}
                           </p>
-                          <div className="flex items-center gap-3">
-                            <label
-                              htmlFor={`${slotKey}-file`}
-                              className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50 dark:border-dark-border dark:text-gray-200 dark:hover:bg-dark-surface-4"
+                          <div className="flex flex-wrap items-center gap-3">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              loading={uploadingSlot === slotKey}
+                              disabled={isSubmitting}
+                              onClick={() => document.getElementById(`${slotKey}-file`)?.click()}
                             >
-                              <UploadCloud className="h-4 w-4" aria-hidden="true" />
+                              <UploadCloud aria-hidden="true" />
                               {uploadingSlot === slotKey ? 'Subiendo...' : 'Seleccionar archivo'}
-                            </label>
-                            <span className="text-xs text-gray-500 dark:text-gray-400">
+                            </Button>
+                            <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                               La subida asigna el slot inmediatamente.
                             </span>
                           </div>
                           <input
                             id={`${slotKey}-file`}
                             type="file"
+                            tabIndex={-1}
+                            aria-label={`Subir activo: ${group.title}, ${variant.label.toLowerCase()}`}
                             accept={BRANDING_SLOT_RULES[group.usage].allowedMimes.join(',')}
                             disabled={isSubmitting || uploadingSlot === slotKey}
                             className="sr-only"
@@ -513,57 +503,53 @@ export function TenantBrandingForm({ tenantId, tenant, onUpdated }: TenantBrandi
                           {...(group.widePreview ? { wide: true } : {})}
                         />
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-
-          <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 dark:border-dark-border dark:bg-dark-surface-3">
-            <label className="flex cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-iwana-primary accent-iwana-primary"
-                {...register('showTenantName')}
-              />
-              <div>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  Mostrar nombre comercial junto al sello
-                </p>
-                <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  Controla si el portal autenticado y el acceso público deben renderizar el nombre
-                  de la empresa junto a la marca compacta.
-                </p>
-              </div>
-            </label>
-          </div>
-
-          {serverError && (
-            <div className="flex items-start gap-3 rounded-[24px] border border-red-200/80 bg-[linear-gradient(135deg,rgba(254,242,242,0.98),rgba(254,226,226,0.82))] px-4 py-3 text-sm text-red-700 shadow-iwana-soft dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
-              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <p>{serverError}</p>
+                    </CardContent>
+                  </Card>
+                );
+              })}
             </div>
-          )}
+          </section>
+        ))}
 
-          {success && !serverError && (
-            <div className="flex items-start gap-3 rounded-[24px] border border-emerald-200/80 bg-[linear-gradient(135deg,rgba(236,253,245,0.98),rgba(209,250,229,0.82))] px-4 py-3 text-sm text-emerald-700 shadow-iwana-soft dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-400">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <p>{success}</p>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Los uploads asignan el slot al instante. Las URLs externas se aplican al guardar el
-              formulario.
+        <Card variant="soft" density="compact">
+          <CardContent>
+            <Checkbox
+              label="Mostrar nombre comercial junto al sello"
+              aria-describedby="tenant-branding-show-name-description"
+              {...register('showTenantName')}
+            />
+            <p
+              id="tenant-branding-show-name-description"
+              className="mt-0.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+            >
+              Controla si el portal autenticado y el acceso público deben renderizar el nombre de la
+              empresa junto a la marca compacta.
             </p>
-            <Button type="submit" loading={isSubmitting} disabled={isSubmitting || !isDirty}>
-              Guardar branding
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+          </CardContent>
+        </Card>
+
+        {serverError && (
+          <Alert variant="error" icon={<CircleAlert />}>
+            {serverError}
+          </Alert>
+        )}
+
+        {success && !serverError && (
+          <Alert variant="success" icon={<CheckCircle2 />}>
+            {success}
+          </Alert>
+        )}
+
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Los uploads asignan el slot al instante. Las URLs externas se aplican al guardar el
+            formulario.
+          </p>
+          <Button type="submit" loading={isSubmitting} disabled={isSubmitting || !isDirty}>
+            Guardar branding
+          </Button>
+        </div>
+      </form>
+    </Panel>
   );
 }

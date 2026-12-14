@@ -6,11 +6,10 @@ import type { TenantUsageItem } from '@iwana/shared';
 import {
   Badge,
   Button,
-  Card,
   cn,
   EmptyState,
   ErrorState,
-  interactiveFocusClassName,
+  Panel,
   SkeletonBlock,
   StackedBar,
 } from '@iwana/ui';
@@ -56,34 +55,27 @@ export function TenantUsageArea({
   let body;
   if (isLoading) {
     body = (
-      <div className="mt-3 space-y-2" aria-hidden="true">
+      <div className="space-y-2" aria-hidden="true">
         {Array.from({ length: 4 }).map((_, index) => (
           <SkeletonBlock key={`usage-skeleton-${index}`} className="h-4 w-full rounded" />
         ))}
       </div>
     );
   } else if (error || !items) {
-    body = (
-      <ErrorState
-        className="mt-3"
-        message={COPY.usageError}
-        onRetry={onRetry}
-        retryLabel={COPY.retry}
-      />
-    );
+    body = <ErrorState message={COPY.usageError} onRetry={onRetry} retryLabel={COPY.retry} />;
   } else if (rows.length === 0) {
-    body = <EmptyState className="mt-3" message={COPY.usageEmpty} />;
+    body = <EmptyState message={COPY.usageEmpty} />;
   } else {
     body = (
       <>
-        <ul id={listId} className="mt-3 space-y-2 text-sm">
+        <ul id={listId} className="space-y-2 text-sm">
           {visibleRows.map((item) => (
             <UsageRow key={item.tenantId} item={item} stale={isUsageStale(item.measuredAt, now)} />
           ))}
         </ul>
         {hidden > 0 ? (
           // F4-D5: se expande en el sitio, como Colas de trabajo; no se persiste en la URL.
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {expanded ? <span /> : <span>{COPY.usageMore(hidden)}</span>}
             <Button
               variant="ghost"
@@ -101,40 +93,30 @@ export function TenantUsageArea({
   }
 
   return (
-    <Card
-      role="region"
-      className={cn('flex h-full flex-col p-4', className)}
-      aria-labelledby="uso-por-empresa"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <h2
-          id="uso-por-empresa"
-          className="text-base font-semibold text-iwana-primary dark:text-white"
-        >
-          {COPY.usageTitle}
-        </h2>
-        {!isLoading && !error && state !== 'clear' ? (
+    <Panel
+      title={COPY.usageTitle}
+      className={className}
+      density="compact"
+      actions={
+        !isLoading && !error && state !== 'clear' ? (
           <Badge variant={state === 'reached' ? 'error' : 'warning'}>
             {state === 'reached' ? COPY.usageQuotaReached : COPY.usageNearQuota}
           </Badge>
-        ) : null}
-      </div>
+        ) : null
+      }
+      footer={
+        !isLoading && !error && items ? (
+          <div className="flex w-full items-center justify-between gap-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            <span>{COPY.usageFooter}</span>
+            <Button size="lg" asChild variant="link">
+              <Link href="/tenants?status=ACTIVE">{COPY.usageLink}</Link>
+            </Button>
+          </div>
+        ) : null
+      }
+    >
       {body}
-      {!isLoading && !error && items ? (
-        <div className="mt-auto flex items-center justify-between gap-3 pt-3 text-xs text-gray-600 dark:text-gray-300">
-          <span>{COPY.usageFooter}</span>
-          <Link
-            href="/tenants?status=ACTIVE"
-            className={cn(
-              'inline-flex min-h-11 items-center text-sm font-medium text-iwana-primary dark:text-white',
-              interactiveFocusClassName,
-            )}
-          >
-            {COPY.usageLink}
-          </Link>
-        </div>
-      ) : null}
-    </Card>
+    </Panel>
   );
 }
 
@@ -187,7 +169,7 @@ function UsageRow({ item, stale }: { item: TenantUsageItem; stale: boolean }) {
 
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="w-28 min-w-0 truncate text-gray-900 dark:text-white" title={item.name}>
+      <span className="w-28 min-w-0 truncate text-iwana-primary dark:text-white" title={item.name}>
         {item.name}
       </span>
       {visual ?? <span className="min-w-0 flex-1" />}
@@ -195,8 +177,8 @@ function UsageRow({ item, stale }: { item: TenantUsageItem; stale: boolean }) {
         className={cn(
           'font-mono tabular-nums',
           active === null
-            ? 'text-gray-600 dark:text-gray-300'
-            : 'font-semibold text-gray-900 dark:text-white',
+            ? 'text-iwana-neutral-700 dark:text-iwana-neutral-400'
+            : 'font-semibold text-iwana-primary dark:text-white',
         )}
       >
         {figure}

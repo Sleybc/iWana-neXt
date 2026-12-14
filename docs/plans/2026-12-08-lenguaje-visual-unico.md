@@ -53,6 +53,44 @@ Cada ola cierra en G6 con commit local; el push sale por tren (ADR-107). Ninguna
 - Primitives de la tabla consolidada de 5a: `Radio`/`RadioGroup`, divulgación (`<details>`), `Combobox`, subnav de módulo agrupado, `Stepper`, «Cargar más» por cursor, `Panel` con eyebrow, `Alert` con título y descripción (`BillingNotice`), barra de selección con acciones de formulario, `ProgressMeter` con tonos, `DataList` de render único con slot de edición, fila sin variante de selección y acciones de fila de §3.23 (menú «⋯» y PDF con zoom).
 - Los importes de Facturación con centavos no se tocan; dependen de D-BIL-8.
 
+**Agregado a la ola 6 (dueño, 2026-12-13, B9 de 5b: «A la ola 6»):**
+
+- Arquitectura de información del centro de Ajustes según §3.18: raíl, índice, «‹ Ajustes», guardia de salida, editor de permisos y comparador. Necesita una spec de `prod-ux` y va junto con la guardia de salida y `FormPage`.
+- Retiro del `MutationObserver` de `SessionRecoveryModal` (`// atajo` de B11). Hoy reafirma `overflow-hidden` cuando un `PortalSidePeek` lo retira. Se retira en la ola 6, junto con el listener de `layout-client.tsx` y los helpers del evento, cuando `portal-ui.tsx` deje de emitir `PORTAL_MODAL_DRAWER_STATE_EVENT`. La E2E de expiración de `portal-session-recovery.spec.ts` cubre el comportamiento que debe conservarse.
+
+**Agregado a la ola 6 (dueño, 2026-12-13, B7b de 5b):** flujos del contrato que 5b dejó sin implementar. Cada uno lleva su fuente y su dependencia.
+
+- **Usuarios y permisos, §3.25**
+  - Indicadores y listado: `MetricCard` por estado, chips con conteo, «Categoría base», «Último acceso», chip «Tú» y menú «⋯» por fila.
+  - Alta con contraseña temporal (`SecretOnceNotice`) y ficha por secciones.
+  - Acciones sensibles con confirmación según el riesgo.
+- **Ajustes, §3.18:** confirmar el cambio de perfil con un borrador sin guardar, y «Último cambio» en los perfiles de acceso. Va con el editor de permisos del hub.
+- **Mi perfil y privacidad, §3.27**
+  - `EntityHeader` y `EditableCard` por bloque.
+  - Cambiar contraseña con `SignOutNotice`, y cambiar correo.
+  - Activar y desactivar la verificación en dos pasos con `MfaEnrollmentSteps`.
+  - Lista de solicitudes con `DeadlineIndicator` y el estado «Vencido». Los plazos los revisa `regulatory-reviewer`.
+  - Textos legales sin cambio de redacción.
+- **Incidentes e inventario de bases, §3.30**
+  - Peek de incidente y «Marcar como reportado» en `Dialog md`.
+  - «Registrar incidente» como `FormPage`.
+  - Inventario de bases con `DescriptionList`.
+- **Importación de usuarios, §3.35:** asistente de 4 pasos y estado «Listo con errores». Falta confirmar el `sessionStorage` de `bulk-import-job-storage.ts` contra `c3-no-token-storage`.
+- **Consola web y acceso, §3.31 y §3.37**
+  - Alta de empresa como `FormPage` y ficha con `EntityHeader`.
+  - Directorio con contadores en los chips, «Exportar» y «Más acciones».
+  - Credenciales de una vez con `SecretOnceNotice`.
+  - Acceso sin redirecciones automáticas y con un solo `h1`.
+- **44 px de v2.39 fuera de la regla «Solo lo que exige un CA»** (B7c aplicó los sitios con CA):
+  - `apps/portal/src/components/crm/subscribers/SubscribersListClient.tsx` y `SubscriberDocumentsPanel.tsx`: encabezados de orden por CA-ORD-08. Son de la sesión de CRM.
+  - `apps/web/src/components/audit/AuditLogsTable.tsx:290`, `apps/web/src/components/shared/PlatformTenantPicker.tsx:25` y `apps/portal/src/components/privacy/PrivacyAnonymizedBadge.tsx:34`: fuente genérica, sin CA numerado.
+  - El resto de controles que medían 44 en HEAD y no tienen CA: lista por archivo en las tablas de B9 (retorno 44), B13 y B7b del informe de la fase.
+- **Orden propuesto**
+  - Perfil y ajustes, con el hub.
+  - Incidentes, con `FormPage`.
+  - Usuarios y consola web, con las primitives de la tabla de 5a.
+  - Privacidad, solo con `regulatory-reviewer`.
+
 Las olas 3 a 5 se cortan por módulo para que dos encargos nunca toquen el mismo archivo; si una ola se divide en paralelo, cada tramo declara sus carpetas.
 
 ## Bloques de la ola 0

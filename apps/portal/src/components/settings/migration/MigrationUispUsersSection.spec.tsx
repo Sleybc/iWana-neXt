@@ -21,7 +21,16 @@ import {
   type AccessProfileView,
   type InternalUser,
 } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
+import { chooseSelectOption } from '@/test-utils/select-option';
+import { UISP_IMPORTABLE_ROLE_OPTIONS } from './migration-uisp-users-labels';
 import { MigrationUispUsersSection } from './MigrationUispUsersSection';
+
+/** El `Select` del DS es un combobox propio: se abre y se pulsa la opción por su texto visible. */
+async function chooseRole(role: string) {
+  const label = UISP_IMPORTABLE_ROLE_OPTIONS.find((option) => option.value === role)?.label;
+  await chooseSelectOption('Rol para crear', label ?? role);
+}
 
 /** Sin valor devuelve el contexto sin proveedor (el comportamiento que el resto asume). */
 const mockUsePermissions = jest.fn();
@@ -134,6 +143,7 @@ describe('Conexión con UISP', () => {
     expect(screen.getByRole('button', { name: /Traer usuarios de UISP/ })).toBeDisabled();
 
     await user.type(screen.getByLabelText('Dirección de UISP'), 'http://uisp.ejemplo.test');
+    expect(screen.getByRole('button', { name: 'Probar y guardar' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Probar y guardar' }));
     expect(
       screen.getByText('Escribe la dirección completa de UISP, que empiece por https://.'),
@@ -181,6 +191,7 @@ describe('Conexión con UISP', () => {
     expect(container.innerHTML).not.toContain(APP_KEY);
 
     // Reemplazar la clave abre el formulario con el campo vacío.
+    expect(screen.getByRole('button', { name: 'Reemplazar clave' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Reemplazar clave' }));
     expect(screen.getByLabelText('Nueva clave de aplicación')).toHaveValue('');
     expect(screen.getByLabelText('Dirección de UISP')).toHaveValue('https://uisp.ejemplo.test');
@@ -216,6 +227,7 @@ describe('Conexión con UISP', () => {
     expect(await screen.findAllByText('Conexión correcta')).not.toHaveLength(0);
     expect(screen.getByText(/Conexión correcta · /)).toBeInTheDocument();
 
+    expect(screen.getByRole('button', { name: 'Probar conexión' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Probar conexión' }));
     expect(await screen.findByText(/UISP rechazó la clave de aplicación/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Probar conexión' }));
@@ -228,12 +240,12 @@ describe('Conexión con UISP', () => {
     const user = userEvent.setup();
     render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByRole('button', { name: 'Retirar' }));
-    let dialog = await screen.findByRole('dialog', { name: 'Retirar la conexión con UISP' });
+    let dialog = await screen.findByRole('alertdialog', { name: 'Retirar la conexión con UISP' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     expect(removeSpy).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Retirar' }));
-    dialog = await screen.findByRole('dialog', { name: 'Retirar la conexión con UISP' });
+    dialog = await screen.findByRole('alertdialog', { name: 'Retirar la conexión con UISP' });
     await user.click(within(dialog).getByRole('button', { name: 'Retirar' }));
     await waitFor(() => expect(removeSpy).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/Conexión retirada/)).toBeInTheDocument();
@@ -441,12 +453,13 @@ describe('Lista de revisión', () => {
     expect(screen.getByText('3 usuarios seleccionados.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crear (3)' })).toBeDisabled();
 
-    await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
-    const roleOptions = within(screen.getByLabelText('Rol para crear'))
-      .getAllByRole('option')
-      .map((option) => option.textContent);
+    await chooseRole(UserRole.TECHNICIAN);
+    await user.click(screen.getByRole('combobox', { name: 'Rol para crear' }));
+    const roleOptions = (await screen.findAllByRole('option')).map((option) => option.textContent);
     expect(roleOptions).not.toContain('Suscriptor');
     expect(roleOptions).not.toContain('Aliado');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Crear (3)' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Crear (3)' }));
 
     const dialog = await screen.findByRole('dialog', {
@@ -454,6 +467,8 @@ describe('Lista de revisión', () => {
     });
     const operational = within(dialog).getByLabelText(/Mostrar en Programación/);
     expect(operational).toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Crear' })).toHaveClass('h-11');
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toHaveClass('h-11');
     await user.click(within(dialog).getByRole('button', { name: 'Crear' }));
     expect(within(dialog).getByText('Escribe un nombre para este usuario.')).toBeInTheDocument();
     expect(resolveSpy).not.toHaveBeenCalled();
@@ -502,7 +517,7 @@ describe('Lista de revisión', () => {
       role = UserRole.TECHNICIAN,
     ) {
       await user.click(await screen.findByLabelText('Seleccionar a Persona 1'));
-      await user.selectOptions(screen.getByLabelText('Rol para crear'), role);
+      await chooseRole(role);
       await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
       return screen.findByRole('dialog');
     }
@@ -563,8 +578,8 @@ describe('Lista de revisión', () => {
       let dialog = await openCreate(user);
       await user.click(await within(dialog).findByLabelText('Supervisor de zona'));
       await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
-      await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.ADMIN);
-      await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
+      await chooseRole(UserRole.ADMIN);
+      await chooseRole(UserRole.TECHNICIAN);
       await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
       dialog = await screen.findByRole('dialog');
       expect(await within(dialog).findByLabelText('Supervisor de zona')).not.toBeChecked();
@@ -682,6 +697,7 @@ describe('Lista de revisión', () => {
     render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 1'));
     await user.click(screen.getByLabelText('Seleccionar a Persona 2'));
+    expect(screen.getByRole('button', { name: 'Enlazar (1)' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Enlazar (1)' }));
     await waitFor(() =>
       expect(resolveSpy).toHaveBeenCalledWith({
@@ -728,13 +744,14 @@ describe('Lista de revisión', () => {
     const user = userEvent.setup();
     render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 2'));
+    expect(screen.getByRole('button', { name: 'Descartar (1)' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Descartar (1)' }));
-    let dialog = await screen.findByRole('dialog', { name: 'Descartar 1 usuario de UISP' });
+    let dialog = await screen.findByRole('alertdialog', { name: 'Descartar 1 usuario de UISP' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     expect(resolveSpy).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Descartar (1)' }));
-    dialog = await screen.findByRole('dialog', { name: 'Descartar 1 usuario de UISP' });
+    dialog = await screen.findByRole('alertdialog', { name: 'Descartar 1 usuario de UISP' });
     await user.click(within(dialog).getByRole('button', { name: 'Descartar' }));
     await waitFor(() =>
       expect(resolveSpy).toHaveBeenCalledWith({
@@ -759,6 +776,7 @@ describe('Lista de revisión', () => {
 
     await user.click(screen.getByRole('button', { name: /Descartados/ }));
     await user.click(screen.getByLabelText('Seleccionar todos los usuarios visibles'));
+    expect(screen.getByRole('button', { name: 'Recuperar (1)' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Recuperar (1)' }));
 
     await waitFor(() => expect(reopenSpy).toHaveBeenCalledWith([discarded.id]));
@@ -791,7 +809,7 @@ describe('Lista de revisión', () => {
     const user = userEvent.setup();
     render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar a Persona 2'));
-    await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.SUPPORT);
+    await chooseRole(UserRole.SUPPORT);
     await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
     const dialog = await screen.findByRole('dialog', { name: /Crear 1 usuario como/ });
     // Un inactivo nunca va a Programación: no se ofrece la casilla.
@@ -819,6 +837,7 @@ describe('Lista de revisión', () => {
     expect(screen.getByRole('button', { name: 'Enviar invitación' })).toBeDisabled();
     await user.click(screen.getByLabelText('Seleccionar todos los usuarios visibles'));
     expect(screen.getByRole('button', { name: 'Crear' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Enviar invitación (2)' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Enviar invitación (2)' }));
     await waitFor(() => expect(inviteSpy).toHaveBeenCalledWith([rows[3]!.id, extra.id]));
     expect(
@@ -971,6 +990,38 @@ describe('Enlazar con… un usuario de iWana existente', () => {
     expect(within(dialog).getByText(/usa Crear/)).toBeInTheDocument();
   });
 
+  it('sin cambios el velo cierra el diálogo (§3.16, req. 5)', async () => {
+    const user = userEvent.setup();
+    const dialog = await openLinkDialog(user);
+    await within(dialog).findByRole('list', { name: 'Usuarios de iWana encontrados' });
+    pressVeil();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('con una búsqueda escrita el velo no cierra el diálogo (§3.16, req. 5)', async () => {
+    const user = userEvent.setup();
+    const dialog = await openLinkDialog(user);
+    await user.type(
+      within(dialog).getByLabelText('Buscar usuario de iWana por nombre o correo'),
+      'ana',
+    );
+    pressVeil();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('al enlazar, el foco vuelve al título de la sección porque la fila ya no existe', async () => {
+    jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
+    listSpy.mockResolvedValueOnce(list([pending, created])).mockResolvedValue(list([created]));
+    const user = userEvent.setup();
+    const dialog = await openLinkDialog(user);
+    await user.click(await within(dialog).findByRole('button', { name: /Ana Gómez/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Enlazar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Usuarios de UISP' })).toHaveFocus(),
+    );
+  });
+
   it('confirma y envía el usuario elegido con ENLAZAR', async () => {
     const resolveSpy = jest.spyOn(migrationApi, 'resolveUispUsers').mockResolvedValue(resolved());
     const user = userEvent.setup();
@@ -980,6 +1031,7 @@ describe('Enlazar con… un usuario de iWana existente', () => {
     expect(dialog).toHaveTextContent(
       'El usuario de UISP n.º 2156 se enlazará con Ana Gómez. Sus tickets y pagos quedarán a su nombre.',
     );
+    expect(within(dialog).getByRole('button', { name: 'Enlazar' })).toHaveClass('h-11');
     const confirm = within(dialog).getByRole('button', { name: 'Enlazar' });
     await waitFor(() => expect(confirm).toHaveFocus());
     expect(resolveSpy).not.toHaveBeenCalled();
@@ -1015,6 +1067,7 @@ describe('Enlazar con… un usuario de iWana existente', () => {
       ),
     ).toBeInTheDocument();
     expect(within(dialog).queryByText(/USUARIO_NO_VALIDO|MIGRATION_/)).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Elegir otro' })).toHaveClass('h-11');
     await user.click(within(dialog).getByRole('button', { name: 'Elegir otro' }));
     expect(await within(dialog).findByRole('button', { name: /Ana Gómez/ })).toBeInTheDocument();
   });
@@ -1121,7 +1174,7 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
     const user = userEvent.setup();
     render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
-    await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
+    await chooseRole(UserRole.TECHNICIAN);
     await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
     const dialog = await screen.findByRole('dialog');
     const input = within(dialog).getByLabelText('Nombre para el usuario de UISP n.º 3301');
@@ -1135,6 +1188,24 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
     );
   });
 
+  it('en Crear, el velo cierra sin cambios y no cierra con un nombre escrito (§3.16, req. 5)', async () => {
+    listSpy.mockResolvedValue(list([named]));
+    const user = userEvent.setup();
+    render(<MigrationUispUsersSection canManageUsers canManageConnection />);
+    await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
+    await chooseRole(UserRole.TECHNICIAN);
+    await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
+    await screen.findByRole('dialog');
+    pressVeil();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Nombre para el usuario/), ' Gómez');
+    pressVeil();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('un nombre reimportado gana sobre el prellenado que no se editó', async () => {
     listSpy.mockResolvedValue(list([named]));
     jest.spyOn(migrationApi, 'importUispUserNames').mockResolvedValue({
@@ -1146,7 +1217,7 @@ describe('Importar nombres del personal eliminado (spec v1.6 §2.2.1)', () => {
     const user = userEvent.setup();
     render(<MigrationUispUsersSection canManageUsers canManageConnection />);
     await user.click(await screen.findByLabelText('Seleccionar todos los usuarios visibles'));
-    await user.selectOptions(screen.getByLabelText('Rol para crear'), UserRole.TECHNICIAN);
+    await chooseRole(UserRole.TECHNICIAN);
     await user.click(screen.getByRole('button', { name: 'Crear (1)' }));
     let dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText(/Nombre para el usuario/)).toHaveValue('Ana Prueba');

@@ -121,3 +121,17 @@ describe('EmptyState variant (§3.17)', () => {
     expect(first().querySelector('[aria-hidden="true"]')?.className).toContain('size-12');
   });
 });
+
+describe('AlertTitle as (v2.39, D)', () => {
+  it('por defecto es h3 y admite h2, h4 y p con el mismo peso y color', () => {
+    render(<AlertTitle>Aviso</AlertTitle>);
+    expect(container.querySelector('h3')?.className).toContain('text-sm font-semibold');
+    for (const tag of ['h2', 'h4', 'p'] as const) {
+      render(<AlertTitle as={tag}>Aviso</AlertTitle>);
+      const node = container.querySelector(tag);
+      expect(node?.textContent).toBe('Aviso');
+      expect(node?.className).toContain('text-sm font-semibold');
+      expect(container.querySelector('h3')).toBeNull();
+    }
+  });
+});

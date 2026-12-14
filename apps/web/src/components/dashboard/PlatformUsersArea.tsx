@@ -6,11 +6,10 @@ import {
 } from '@iwana/shared';
 import {
   Badge,
-  Card,
-  cn,
+  Button,
   EmptyState,
   ErrorState,
-  interactiveFocusClassName,
+  Panel,
   SkeletonBlock,
   StackedBar,
   type Tone,
@@ -44,37 +43,25 @@ export function PlatformUsersArea({ summary, isLoading, error, onRetry }: Platfo
   }));
 
   return (
-    <Card role="region" className="flex h-full flex-col p-4" aria-labelledby="usuarios-internos">
-      <div className="flex items-center justify-between gap-3">
-        <h2
-          id="usuarios-internos"
-          className="text-base font-semibold text-iwana-primary dark:text-white"
-        >
-          {COPY.usersTitle}
-        </h2>
-        {needsAttention ? <Badge variant="warning">{COPY.queueAttention}</Badge> : null}
-      </div>
-
+    <Panel
+      title={COPY.usersTitle}
+      density="compact"
+      actions={needsAttention ? <Badge variant="warning">{COPY.queueAttention}</Badge> : null}
+    >
       {isLoading ? (
-        <div className="mt-3 space-y-2" aria-hidden="true">
+        <div className="space-y-2" aria-hidden="true">
           <SkeletonBlock className="h-2 w-full rounded-full" />
           {Array.from({ length: 4 }).map((_, index) => (
             <SkeletonBlock key={`users-skeleton-${index}`} className="h-4 w-full rounded" />
           ))}
         </div>
       ) : error || !summary ? (
-        <ErrorState
-          className="mt-3"
-          message={COPY.usersError}
-          onRetry={onRetry}
-          retryLabel={COPY.retry}
-        />
+        <ErrorState message={COPY.usersError} onRetry={onRetry} retryLabel={COPY.retry} />
       ) : summary.total === 0 ? (
-        <EmptyState className="mt-3" message={COPY.usersEmpty} />
+        <EmptyState message={COPY.usersEmpty} />
       ) : (
         <>
           <StackedBar
-            className="mt-3"
             size="sm"
             ariaLabel={roles.map((role) => `${role.label}: ${role.value}`).join(', ')}
             segments={roles}
@@ -86,29 +73,23 @@ export function PlatformUsersArea({ summary, isLoading, error, onRetry }: Platfo
             <Row label={COPY.usersWithoutMfa} value={summary.withoutMfa} />
             <Row label={COPY.usersWithoutAccess} value={summary.withoutAccess30d} />
           </dl>
-          <div className="mt-auto flex items-center justify-between gap-3 pt-3 text-xs text-gray-600 dark:text-gray-300">
+          <div className="mt-3 flex items-center justify-between gap-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             <span>{COPY.usersTotal(summary.total)}</span>
-            <Link
-              href={PLATFORM_USERS_SEARCH_SECTION.route}
-              className={cn(
-                'inline-flex min-h-11 items-center text-sm font-medium text-iwana-primary dark:text-white',
-                interactiveFocusClassName,
-              )}
-            >
-              {COPY.usersFooter}
-            </Link>
+            <Button size="lg" asChild variant="link">
+              <Link href={PLATFORM_USERS_SEARCH_SECTION.route}>{COPY.usersFooter}</Link>
+            </Button>
           </div>
         </>
       )}
-    </Card>
+    </Panel>
   );
 }
 
 function Row({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex items-center gap-2">
-      <dt className="min-w-0 flex-1 text-gray-700 dark:text-gray-200">{label}</dt>
-      <dd className="font-mono font-semibold tabular-nums text-gray-900 dark:text-white">
+      <dt className="min-w-0 flex-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">{label}</dt>
+      <dd className="font-mono font-semibold tabular-nums text-iwana-primary dark:text-white">
         {value}
       </dd>
     </div>

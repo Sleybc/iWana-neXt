@@ -991,13 +991,11 @@ export async function loginAsPlatformAdmin(
   if (credentials && secret) {
     await page.waitForURL(/\/(dashboard|auth\/mfa\/verify)/);
     if (page.url().includes('/auth/mfa/verify')) {
-      const digits = page.getByLabel(/^Dígito \d de 6$/);
+      const field = page.getByLabel('Código de verificación', { exact: true });
       // Otro proceso pudo usar ese código: se intenta una vez más con el siguiente. Al sexto
       // dígito el formulario se envía solo.
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        for (const [index, digit] of [...(await nextTotpCode(secret))].entries()) {
-          await digits.nth(index).fill(digit);
-        }
+        await field.fill(await nextTotpCode(secret));
         const outcome = await Promise.race([
           page.waitForURL(/\/dashboard/).then(() => 'dentro'),
           page

@@ -1,15 +1,7 @@
 // apps/web/src/app/auth/change-password/page.tsx
 'use client';
 
-import {
-  ArrowRight,
-  CircleAlert,
-  Eye,
-  EyeOff,
-  KeyRound,
-  ShieldAlert,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowRight, CircleAlert, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -17,17 +9,16 @@ import { z } from 'zod';
 import { useRouter } from 'next/navigation';
 import { authApi, ApiError, persistAccessToken } from '@/lib/api-client';
 import { PlatformAuthExperience } from '@/components/auth/PlatformAuthExperience';
-import { Button, cn } from '@iwana/ui';
 import {
-  FORM_ALERT_ERROR_CLASS,
-  FORM_ALERT_WARNING_CLASS,
-  FORM_ERROR_CLASS,
-  FORM_ICON_LEADING_CLASS,
-  FORM_ICON_TRAILING_BUTTON_CLASS,
-  FORM_INPUT_WITH_BOTH_ICONS_CLASS,
-  FORM_LABEL_CLASS,
-  FORM_SECTION_CARD_CLASS,
-} from '@/lib/form-styles';
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardTitle,
+  Input,
+} from '@iwana/ui';
 
 /**
  * Esquema Zod para cambio de contraseña obligatorio.
@@ -52,8 +43,13 @@ const changePasswordSchema = z
 
 type ChangePasswordFormValues = z.infer<typeof changePasswordSchema>;
 
-const helperListItemClass =
-  'flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-xs text-gray-500 dark:bg-dark-surface-2 dark:text-gray-400';
+const passwordRequirements = [
+  'Mín. 10 caracteres',
+  'Mayúscula',
+  'Minúscula',
+  'Número',
+  'Carácter especial',
+] as const;
 
 /**
  * Página de cambio obligatorio de contraseña.
@@ -67,9 +63,6 @@ const helperListItemClass =
 export default function ChangePasswordPage() {
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const {
     register,
@@ -114,15 +107,14 @@ export default function ChangePasswordPage() {
       panelClassName="max-w-[520px]"
       intro={
         <>
-          <div className={`${FORM_ALERT_WARNING_CLASS} mb-4`}>
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <Alert variant="warning" icon={<ShieldAlert />} className="mb-4">
             <p className="font-medium">Acción requerida: cambia tu contraseña temporal</p>
-          </div>
+          </Alert>
 
           <h2 className="mb-2 text-3xl font-bold text-iwana-primary dark:text-white">
             Nueva contraseña
           </h2>
-          <p className="text-base text-gray-500 dark:text-gray-400">
+          <p className="text-base text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Establece una contraseña segura para tu cuenta
           </p>
         </>
@@ -134,125 +126,54 @@ export default function ChangePasswordPage() {
           noValidate
           aria-label="Formulario de cambio de contraseña"
         >
-          {/* Contraseña actual (temporal) */}
-          <label className="flex flex-col gap-2">
-            <span className={FORM_LABEL_CLASS}>Contraseña temporal actual</span>
-            <div className="relative">
-              <KeyRound className={FORM_ICON_LEADING_CLASS} aria-hidden="true" />
-              <input
-                type={showCurrentPassword ? 'text' : 'password'}
-                placeholder="Contraseña temporal"
-                autoComplete="current-password"
-                className={cn(
-                  FORM_INPUT_WITH_BOTH_ICONS_CLASS,
-                  errors.currentPassword ? 'border-red-400 focus:ring-red-500/20' : '',
-                )}
-                {...register('currentPassword')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowCurrentPassword((prev) => !prev)}
-                className={FORM_ICON_TRAILING_BUTTON_CLASS}
-                aria-label={showCurrentPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              >
-                {showCurrentPassword ? (
-                  <EyeOff className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-5 w-5" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-            {errors.currentPassword && (
-              <span className={FORM_ERROR_CLASS}>{errors.currentPassword.message}</span>
-            )}
-          </label>
+          <Input
+            label="Contraseña temporal actual"
+            type="password"
+            placeholder="Contraseña temporal"
+            autoComplete="current-password"
+            startIcon={<KeyRound className="size-4" />}
+            error={errors.currentPassword?.message}
+            {...register('currentPassword')}
+          />
 
-          {/* Nueva contraseña */}
-          <label className="flex flex-col gap-2">
-            <span className={FORM_LABEL_CLASS}>Nueva contraseña</span>
-            <div className="relative">
-              <KeyRound className={FORM_ICON_LEADING_CLASS} aria-hidden="true" />
-              <input
-                type={showNewPassword ? 'text' : 'password'}
-                placeholder="Nueva contraseña (mín. 10 caracteres)"
-                autoComplete="new-password"
-                className={cn(
-                  FORM_INPUT_WITH_BOTH_ICONS_CLASS,
-                  errors.newPassword ? 'border-red-400 focus:ring-red-500/20' : '',
-                )}
-                {...register('newPassword')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowNewPassword((prev) => !prev)}
-                className={FORM_ICON_TRAILING_BUTTON_CLASS}
-                aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              >
-                {showNewPassword ? (
-                  <EyeOff className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-5 w-5" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-            {errors.newPassword && (
-              <span className={FORM_ERROR_CLASS}>{errors.newPassword.message}</span>
-            )}
+          <div className="flex flex-col gap-2">
+            <Input
+              label="Nueva contraseña"
+              type="password"
+              placeholder="Nueva contraseña (mín. 10 caracteres)"
+              autoComplete="new-password"
+              startIcon={<KeyRound className="size-4" />}
+              error={errors.newPassword?.message}
+              {...register('newPassword')}
+            />
             {/* Indicadores de política de contraseña */}
-            <ul className="mt-1 flex flex-wrap gap-2">
-              {['Mín. 10 caracteres', 'Mayúscula', 'Minúscula', 'Número', 'Carácter especial'].map(
-                (req) => (
-                  <li key={req} className={helperListItemClass}>
-                    <ShieldCheck
-                      className="h-3.5 w-3.5 text-iwana-secondary-700 dark:text-iwana-secondary-400"
-                      aria-hidden="true"
-                    />
+            <ul className="flex flex-wrap gap-2">
+              {passwordRequirements.map((req) => (
+                <li key={req}>
+                  <Badge variant="neutral" size="md">
+                    <ShieldCheck className="size-3.5" aria-hidden="true" />
                     <span>{req}</span>
-                  </li>
-                ),
-              )}
+                  </Badge>
+                </li>
+              ))}
             </ul>
-          </label>
+          </div>
 
-          {/* Confirmar nueva contraseña */}
-          <label className="flex flex-col gap-2">
-            <span className={FORM_LABEL_CLASS}>Confirmar nueva contraseña</span>
-            <div className="relative">
-              <KeyRound className={FORM_ICON_LEADING_CLASS} aria-hidden="true" />
-              <input
-                type={showConfirmPassword ? 'text' : 'password'}
-                placeholder="Repite la nueva contraseña"
-                autoComplete="new-password"
-                className={cn(
-                  FORM_INPUT_WITH_BOTH_ICONS_CLASS,
-                  errors.confirmPassword ? 'border-red-400 focus:ring-red-500/20' : '',
-                )}
-                {...register('confirmPassword')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowConfirmPassword((prev) => !prev)}
-                className={FORM_ICON_TRAILING_BUTTON_CLASS}
-                aria-label={showConfirmPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              >
-                {showConfirmPassword ? (
-                  <EyeOff className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-5 w-5" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-            {errors.confirmPassword && (
-              <span className={FORM_ERROR_CLASS}>{errors.confirmPassword.message}</span>
-            )}
-          </label>
+          <Input
+            label="Confirmar nueva contraseña"
+            type="password"
+            placeholder="Repite la nueva contraseña"
+            autoComplete="new-password"
+            startIcon={<KeyRound className="size-4" />}
+            error={errors.confirmPassword?.message}
+            {...register('confirmPassword')}
+          />
 
           {/* Error del servidor */}
           {serverError && (
-            <div role="alert" className={FORM_ALERT_ERROR_CLASS}>
-              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>{serverError}</span>
-            </div>
+            <Alert variant="error" icon={<CircleAlert />}>
+              <p>{serverError}</p>
+            </Alert>
           )}
 
           <Button type="submit" className="mt-2 w-full" loading={isSubmitting}>
@@ -261,24 +182,26 @@ export default function ChangePasswordPage() {
             ) : (
               <>
                 <span>Establecer nueva contraseña</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <ArrowRight aria-hidden="true" />
               </>
             )}
           </Button>
 
-          <div className={`${FORM_SECTION_CARD_CLASS} mt-2`}>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-gray-600 dark:text-gray-400">
-              <ShieldCheck
-                className="h-4 w-4 text-iwana-secondary-700 dark:text-iwana-secondary-400"
-                aria-hidden="true"
-              />
-              <span>Política NIST SP 800-63B</span>
-            </div>
-            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-              Cifrado en tránsito, sesión segura y control obligatorio de cambio de credencial en el
-              primer ingreso.
-            </p>
-          </div>
+          <Card variant="soft" density="compact" className="mt-2">
+            <CardContent>
+              <CardTitle as="h3" className="flex items-center gap-2">
+                <ShieldCheck
+                  className="size-4 text-iwana-secondary-700 dark:text-iwana-secondary-400"
+                  aria-hidden="true"
+                />
+                <span>Política NIST SP 800-63B</span>
+              </CardTitle>
+              <CardDescription>
+                Cifrado en tránsito, sesión segura y control obligatorio de cambio de credencial en
+                el primer ingreso.
+              </CardDescription>
+            </CardContent>
+          </Card>
         </form>
       }
     />

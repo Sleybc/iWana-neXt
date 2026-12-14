@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { MapPinned } from 'lucide-react';
 import {
   Button,
+  Checkbox,
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -49,6 +51,7 @@ export function CoverageNodeDialog({
   onOpenChange,
   onSubmit,
 }: CoverageNodeDialogProps) {
+  const formId = useId();
   const {
     register,
     handleSubmit,
@@ -89,82 +92,74 @@ export function CoverageNodeDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        data-testid="node-dialog"
-        aria-labelledby="node-dialog-title"
-        aria-describedby="node-dialog-description"
-      >
+      <DialogContent size="md" data-testid="node-dialog" busy={isSubmitting}>
         <DialogHeader>
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-iwana-primary/8 text-iwana-primary dark:bg-iwana-primary-400/20 dark:text-iwana-primary-300">
-              <MapPinned className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                Nodo comercial
-              </p>
-              <DialogTitle id="node-dialog-title">
-                {node ? 'Editar nodo' : 'Nuevo nodo'}
-              </DialogTitle>
-            </div>
-          </div>
-          <DialogDescription id="node-dialog-description">
+          <DialogTitle>{node ? 'Editar nodo' : 'Nuevo nodo'}</DialogTitle>
+          <DialogDescription>
             Define nombre, coordenadas y estado del nodo comercial.
           </DialogDescription>
         </DialogHeader>
 
-        <form
-          noValidate
-          className="space-y-4"
-          onSubmit={handleSubmit(async (values) => {
-            await onSubmit(values);
-          })}
-        >
-          <Input
-            id="node-name"
-            label="Nombre"
-            disabled={!canEdit || isSubmitting}
-            error={errors.name?.message}
-            {...register('name')}
-          />
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <DialogBody>
+          <form
+            id={formId}
+            noValidate
+            className="space-y-4"
+            onSubmit={handleSubmit(async (values) => {
+              await onSubmit(values);
+            })}
+          >
             <Input
-              id="node-latitude"
-              type="number"
-              step="0.000001"
-              label="Latitud"
+              id="node-name"
+              label="Nombre"
               disabled={!canEdit || isSubmitting}
-              error={errors.latitude?.message}
-              {...register('latitude', { valueAsNumber: true })}
+              error={errors.name?.message}
+              {...register('name')}
             />
-            <Input
-              id="node-longitude"
-              type="number"
-              step="0.000001"
-              label="Longitud"
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <Input
+                id="node-latitude"
+                type="number"
+                step="0.000001"
+                label="Latitud"
+                disabled={!canEdit || isSubmitting}
+                error={errors.latitude?.message}
+                {...register('latitude', { valueAsNumber: true })}
+              />
+              <Input
+                id="node-longitude"
+                type="number"
+                step="0.000001"
+                label="Longitud"
+                disabled={!canEdit || isSubmitting}
+                error={errors.longitude?.message}
+                {...register('longitude', { valueAsNumber: true })}
+              />
+            </div>
+
+            <Checkbox
+              label="Nodo activo"
               disabled={!canEdit || isSubmitting}
-              error={errors.longitude?.message}
-              {...register('longitude', { valueAsNumber: true })}
+              {...register('isActive')}
             />
-          </div>
-
-          <label className="inline-flex items-center gap-2 rounded-2xl border border-gray-200 bg-iwana-surface-soft px-3 py-2 text-sm font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200">
-            <input type="checkbox" disabled={!canEdit || isSubmitting} {...register('isActive')} />
-            Nodo activo
-          </label>
-
-          <div className="flex justify-end gap-2">
-            <DialogClose asChild>
-              <Button type="button" variant="ghost" disabled={isSubmitting}>
-                Cancelar
-              </Button>
-            </DialogClose>
-            <Button type="submit" loading={isSubmitting} disabled={!canEdit || isSubmitting}>
-              {node ? 'Guardar cambios' : 'Crear nodo'}
+          </form>
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" disabled={isSubmitting}>
+              Cancelar
             </Button>
-          </div>
-        </form>
+          </DialogClose>
+          <Button
+            type="submit"
+            form={formId}
+            loading={isSubmitting}
+            disabled={!canEdit || isSubmitting}
+          >
+            {node ? 'Guardar cambios' : 'Crear nodo'}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type {
   CatalogMetaDto,
   ExecutionOrderDetail,
@@ -504,10 +504,10 @@ async function openRouterDetail(page: Page, theme: 'light' | 'dark') {
   await expect(
     dialog.getByRole('status').filter({ hasText: 'Registro de direcciones no disponible' }),
   ).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Añadir interfaz', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Agregar interfaz', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Ver direcciones (1)' }).click();
   await expect(dialog.getByText(localAddress.addressWithPrefix)).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Añadir dirección', exact: true })).toHaveCount(
+  await expect(dialog.getByRole('button', { name: 'Agregar dirección', exact: true })).toHaveCount(
     0,
   );
   await expect(dialog.getByRole('button', { name: 'Corregir dirección', exact: true })).toHaveCount(
@@ -554,7 +554,7 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
           expect(state.unhandledMod13Requests).toEqual([]);
           expect(pageErrors).toEqual([]);
           await expect(
-            dialog.getByRole('button', { name: 'Añadir interfaz', exact: true }),
+            dialog.getByRole('button', { name: 'Agregar interfaz', exact: true }),
           ).toBeEnabled();
         });
       }
@@ -575,7 +575,8 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
     const dialog = page.getByRole('dialog', { name: router.name });
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAccessibleName(router.name);
-    await expect(page.getByRole('heading', { name: 'Información del router' })).toBeFocused();
+    // CA-DT-01: el h3 oculto se retiró; el foco inicial es el título del router.
+    await expect(dialog.getByRole('heading', { name: router.name, level: 2 })).toBeFocused();
 
     // v2.35 E1: la × del panel se llama «Cerrar {router}».
     const closeButton = dialog.getByRole('button', { name: `Cerrar ${router.name}`, exact: true });
@@ -597,9 +598,13 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
     const lastFocusable = focusableControls.last();
     await lastFocusable.focus();
     await expect(lastFocusable).toBeFocused();
-    const addInterface = dialog.getByRole('button', { name: 'Añadir interfaz', exact: true });
+    const addInterface = dialog.getByRole('button', { name: 'Agregar interfaz', exact: true });
+    // CA-DT-16: 44 px con `Button size="lg"` (v2.38), sin `min-h-11` local.
     const addInterfaceBox = await addInterface.boundingBox();
     expect(addInterfaceBox?.height).toBeGreaterThanOrEqual(44);
+    expect(await addInterface.evaluate((element) => element.classList.contains('min-h-11'))).toBe(
+      false,
+    );
 
     await page.keyboard.press('Tab');
     await expect(closeButton).toBeFocused();
@@ -621,7 +626,7 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
     expect(axe.violations, JSON.stringify(axe.violations, null, 2)).toEqual([]);
   });
 
-  test('ola 4 · capas de Red: el detalle y el drawer del catálogo inertan el shell y devuelven el foco', async ({
+  test('ola 4 · capas de Red: el detalle y el diálogo «Nuevo router» inertan el shell y devuelven el foco', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -642,15 +647,14 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
     await expectShellInert(page, false);
     await expect(openButton).toBeFocused();
 
-    // Drawer del catálogo (`NetworkCatalogDrawerFrame`, antes emisor del evento del portal).
-    const registerButton = page
-      .getByRole('button', { name: 'Registrar router', exact: true })
-      .first();
+    // «Nuevo router» (flujo 1): `Dialog md` sobre la lista, ya no un panel lateral.
+    const registerButton = page.getByRole('button', { name: 'Nuevo router', exact: true }).first();
     await registerButton.focus();
     await page.keyboard.press('Enter');
-    const drawer = page.getByRole('dialog', { name: 'Registrar router' });
+    const drawer = page.getByRole('dialog', { name: 'Nuevo router' });
     await expect(drawer).toBeVisible();
     await expectShellInert(page, true);
+    await expect(drawer.getByRole('textbox', { name: 'Nombre del router' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
     await expectShellInert(page, false);
@@ -709,6 +713,243 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
     expect(headerBox && headerBox.x + headerBox.width <= scroller.right + 1).toBe(true);
   });
 
+  // Ola 5b · B5b: lo que B12 solo cubrió en jsdom, en Chromium real (1280 px, puntero fino).
+  test.describe('ola 5 · B5b · capas del router en el navegador (CA-RT-04, CA-DT-08)', () => {
+    test.use({ viewport: { width: 1280, height: 900 } });
+
+    const bodyScrollLocked = (page: Page) =>
+      page.evaluate(
+        () =>
+          document.body.classList.contains('overflow-hidden') &&
+          getComputedStyle(document.body).overflow === 'hidden',
+      );
+
+    test('CA-RT-04: «Cancelar», × y Escape devuelven el foco al disparador de «Nuevo router»', async ({
+      page,
+    }) => {
+      await installMocks(page);
+      await page.goto('/dashboard/network/routers');
+      const opener = page.getByRole('button', { name: 'Nuevo router', exact: true }).first();
+      await expect(opener).toBeVisible();
+
+      for (const close of ['Cancelar', 'Cerrar Nuevo router', 'Escape'] as const) {
+        await opener.focus();
+        await page.keyboard.press('Enter');
+        const dialog = page.getByRole('dialog', { name: 'Nuevo router' });
+        await expect(dialog).toBeVisible();
+        if (close === 'Escape') await page.keyboard.press('Escape');
+        else await dialog.getByRole('button', { name: close, exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(opener, `el foco vuelve al disparador tras cerrar con ${close}`).toBeFocused();
+      }
+    });
+
+    test('CA-RT-04: «Editar router» devuelve el foco a su botón de la fila y, desde el detalle, a «Editar router» del pie', async ({
+      page,
+    }) => {
+      await installMocks(page);
+      await page.goto('/dashboard/network/routers');
+
+      const rowEdit = page.getByRole('button', {
+        name: `Editar router ${router.name}`,
+        exact: true,
+      });
+      await expect(rowEdit).toBeVisible();
+      await rowEdit.focus();
+      await page.keyboard.press('Enter');
+      const edit = page.getByRole('dialog', { name: 'Editar router' });
+      await expect(edit).toBeVisible();
+      await edit.getByRole('button', { name: 'Cancelar', exact: true }).click();
+      await expect(edit).toHaveCount(0);
+      await expect(rowEdit, 'el foco vuelve al botón de la fila').toBeFocused();
+
+      const open = page.getByRole('button', { name: `Ver router ${router.name}`, exact: true });
+      await open.focus();
+      await page.keyboard.press('Enter');
+      const peek = page.getByRole('dialog', { name: router.name });
+      await expect(peek).toBeVisible();
+      const footerEdit = peek.getByRole('button', { name: 'Editar router', exact: true });
+      await footerEdit.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog', { name: 'Editar router' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Editar router' })).toHaveCount(0);
+      await expect(footerEdit, 'el foco vuelve al botón del pie del detalle').toBeFocused();
+    });
+
+    test('CA-RT-04: si el router ya no está en la lista, el foco va al h1 «Routers» y nunca a body', async ({
+      page,
+    }) => {
+      await installMocks(page);
+      let listWithoutRouter = false;
+      // Se registra después de `installMocks`: corre primero y cede el resto con `fallback()`.
+      await page.route(
+        (url) => url.pathname === '/api/v1/network/routers',
+        (route) =>
+          listWithoutRouter && route.request().method() === 'GET'
+            ? fulfillJson(route, pageOf([]))
+            : route.fallback(),
+      );
+      await page.route(
+        (url) => url.pathname === `/api/v1/network/routers/${ROUTER_ID}`,
+        (route) =>
+          route.request().method() === 'PATCH'
+            ? fulfillJson(route, { ...router, notes: 'Nota de prueba', version: 2 })
+            : route.fallback(),
+      );
+      await page.goto('/dashboard/network/routers');
+
+      const rowEdit = page.getByRole('button', {
+        name: `Editar router ${router.name}`,
+        exact: true,
+      });
+      await rowEdit.focus();
+      await page.keyboard.press('Enter');
+      const edit = page.getByRole('dialog', { name: 'Editar router' });
+      await expect(edit).toBeVisible();
+      await edit.getByRole('textbox', { name: 'Notas' }).fill('Nota de prueba');
+      listWithoutRouter = true;
+      await edit.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
+
+      await expect(edit).toHaveCount(0);
+      // El disparador ya no existe: la lista recargada no trae el router.
+      await expect(rowEdit).toHaveCount(0);
+      const heading = page.getByRole('heading', { name: 'Routers', level: 1 });
+      await expect(heading).toBeFocused();
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+    });
+
+    test('CA-DT-08: con el detalle y un diálogo apilados el scroll sigue bloqueado, el shell inerte y Escape cierra solo la capa superior', async ({
+      page,
+    }) => {
+      await installMocks(page);
+      await page.goto('/dashboard/network/routers');
+      expect(await bodyScrollLocked(page), 'sin capas, el scroll está libre').toBe(false);
+      await expectShellInert(page, false);
+
+      const open = page.getByRole('button', { name: `Ver router ${router.name}`, exact: true });
+      await open.focus();
+      await page.keyboard.press('Enter');
+      const peek = page.getByRole('dialog', { name: router.name });
+      await expect(peek).toBeVisible();
+      expect(await bodyScrollLocked(page), 'con el detalle abierto el scroll está bloqueado').toBe(
+        true,
+      );
+      await expectShellInert(page, true);
+
+      const footerEdit = peek.getByRole('button', { name: 'Editar router', exact: true });
+      await footerEdit.focus();
+      await page.keyboard.press('Enter');
+      const edit = page.getByRole('dialog', { name: 'Editar router' });
+      await expect(edit).toBeVisible();
+      await expect(peek, 'el detalle sigue abierto debajo del diálogo').toBeVisible();
+      expect(await bodyScrollLocked(page), 'con dos capas el scroll sigue bloqueado').toBe(true);
+      await expectShellInert(page, true);
+
+      // Escape cierra solo la capa superior.
+      await page.keyboard.press('Escape');
+      await expect(edit).toHaveCount(0);
+      await expect(peek).toBeVisible();
+      expect(
+        await bodyScrollLocked(page),
+        'al cerrar la superior el detalle mantiene el bloqueo',
+      ).toBe(true);
+      await expectShellInert(page, true);
+      await expect(footerEdit).toBeFocused();
+
+      // La segunda cierra el detalle y libera el scroll y el shell.
+      await page.keyboard.press('Escape');
+      await expect(peek).toHaveCount(0);
+      expect(await bodyScrollLocked(page), 'sin capas, el scroll vuelve a estar libre').toBe(false);
+      await expectShellInert(page, false);
+      await expect(open).toBeFocused();
+    });
+  });
+
+  test.describe('ola 5 · B12 · 390 px con puntero grueso (R10)', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    // Cada control visible del diálogo mide 44 px o más (los de texto y los de elección).
+    const smallControls = (dialog: Locator) =>
+      dialog.evaluate((root) => {
+        const selector =
+          'button, input:not([type="checkbox"]):not([aria-hidden="true"]), select, textarea, [role="combobox"], label:has(input[type="checkbox"])';
+        return Array.from(root.querySelectorAll<HTMLElement>(selector))
+          .filter((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          })
+          .map((element) => ({
+            name: element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 40),
+            height: element.getBoundingClientRect().height,
+          }))
+          .filter((control) => control.height < 43.5);
+      });
+
+    test('CA-RT-14: «Nuevo router» es una hoja desde abajo con pie fijo, controles de 44 px y sin desplazamiento horizontal', async ({
+      page,
+    }) => {
+      await installMocks(page);
+      await page.goto('/dashboard/network/routers');
+      await page.getByRole('button', { name: 'Nuevo router', exact: true }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Nuevo router' });
+      await expect(dialog).toBeVisible();
+
+      const box = await dialog.boundingBox();
+      expect(box?.x).toBe(0);
+      expect(box?.width).toBe(390);
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThanOrEqual(843);
+      expect(box?.height).toBeLessThanOrEqual(844 * 0.9 + 1);
+      // Con tres botones, «Guardar y agregar red» ocupa su propia fila y el pie no sale de la hoja.
+      const primary = dialog.getByRole('button', { name: 'Guardar y agregar red', exact: true });
+      const primaryBox = await primary.boundingBox();
+      expect(primaryBox?.width).toBeGreaterThan(300);
+      expect((primaryBox?.y ?? 0) + (primaryBox?.height ?? 0)).toBeLessThanOrEqual(844);
+      expect(await smallControls(dialog)).toEqual([]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    });
+
+    test('CA-DT-16: el detalle es pantalla completa con pie fijo, «Agregar interfaz» mide 44 px y los diálogos md son hoja', async ({
+      page,
+    }) => {
+      await installMocks(page);
+      await page.goto(`/dashboard/network/routers?routerId=${ROUTER_ID}`);
+      const peek = page.getByRole('dialog', { name: router.name });
+      await expect(peek).toBeVisible();
+      await expect(peek.getByRole('heading', { name: 'Interfaces' })).toBeVisible();
+
+      const peekBox = await peek.boundingBox();
+      expect(peekBox?.x).toBe(0);
+      expect(peekBox?.width).toBe(390);
+      expect(peekBox?.height).toBeGreaterThanOrEqual(843);
+      const close = peek.getByRole('button', { name: 'Cerrar', exact: true });
+      const closeBox = await close.boundingBox();
+      expect((closeBox?.y ?? 0) + (closeBox?.height ?? 0)).toBeLessThanOrEqual(844);
+
+      const addInterface = peek.getByRole('button', { name: 'Agregar interfaz', exact: true });
+      await addInterface.scrollIntoViewIfNeeded();
+      expect((await addInterface.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      for (const name of ['Editar router', 'Desactivar router']) {
+        const footerBox = await peek.getByRole('button', { name, exact: true }).boundingBox();
+        expect(footerBox?.height, name).toBeGreaterThanOrEqual(44);
+      }
+
+      await peek.getByRole('button', { name: 'Editar router', exact: true }).click();
+      const edit = page.getByRole('dialog', { name: 'Editar router' });
+      await expect(edit).toBeVisible();
+      const editBox = await edit.boundingBox();
+      expect(editBox?.width).toBe(390);
+      expect((editBox?.y ?? 0) + (editBox?.height ?? 0)).toBeGreaterThanOrEqual(843);
+      expect(await smallControls(edit)).toEqual([]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+    });
+  });
+
   for (const theme of ['light', 'dark'] as const) {
     test(`PENDING ${theme}: el formulario de interfaz anuncia validación y pasa axe`, async ({
       page,
@@ -717,24 +958,35 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
       const state = await installMocks(page);
       const dialog = await openRouterDetail(page, theme);
 
-      await dialog.getByRole('button', { name: 'Añadir interfaz', exact: true }).click();
-      const nameField = dialog.getByRole('textbox', { name: 'Nombre de la interfaz' });
-      const kindField = dialog.getByLabel('Clase de interfaz');
-      await dialog.getByRole('button', { name: 'Guardar interfaz', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Agregar interfaz', exact: true }).click();
+      // D4: el formulario ya no vive en el peek, sino en un diálogo apilado encima.
+      const form = page.getByRole('dialog', { name: 'Agregar interfaz' });
+      await expect(form).toBeVisible();
+      const nameField = form.getByRole('textbox', { name: 'Nombre de la interfaz' });
+      const kindField = form.getByLabel('Clase de interfaz');
+      await form.getByRole('button', { name: 'Guardar interfaz', exact: true }).click();
 
       await expect(nameField).toHaveAttribute('aria-invalid', 'true');
-      await expect(nameField).toHaveAttribute(
-        'aria-describedby',
-        'router-interface-create-name-error',
-      );
+      // Los ids llevan un sufijo generado: se resuelve el id al mensaje de error de ese mismo campo.
+      const nameErrorId = await nameField.getAttribute('aria-describedby');
+      expect(nameErrorId).toMatch(/-name-error$/);
+      const nameError = form.locator(`[id="${nameErrorId}"]`);
+      await expect(nameError).toBeVisible();
+      // El campo anuncia exactamente el mensaje al que apunta su id, y ese mensaje no está vacío.
+      const nameMessage = ((await nameError.textContent()) ?? '').trim();
+      expect(nameMessage.length).toBeGreaterThan(0);
+      await expect(nameField).toHaveAccessibleDescription(nameMessage);
+      await expect(nameError).toHaveText('El nombre es obligatorio.');
       await expect(kindField).toHaveAttribute('aria-invalid', 'true');
-      await expect(kindField).toHaveAttribute(
-        'aria-describedby',
-        'router-interface-create-kind-error',
+      const kindErrorId = await kindField.getAttribute('aria-describedby');
+      expect(kindErrorId).toMatch(/-kind-error$/);
+      await expect(form.locator(`[id="${kindErrorId}"]`)).toHaveText(
+        'Selecciona una clase de interfaz.',
       );
+      await expect(kindField).toHaveAccessibleDescription('Selecciona una clase de interfaz.');
       // Los campos del DS anuncian su propio error: el nombre vacío también es un alert, así que se filtra el de la clase.
       await expect(
-        dialog.getByRole('alert').filter({ hasText: 'Selecciona una clase de interfaz.' }),
+        form.getByRole('alert').filter({ hasText: 'Selecciona una clase de interfaz.' }),
       ).toHaveText('Selecciona una clase de interfaz.');
       expect(state.interfaceAddressMutationRequests).toBe(0);
       expect(state.unhandledMod13Requests).toEqual([]);
@@ -857,14 +1109,14 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
     await expect(dialog.getByText(localAddress.addressWithPrefix)).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Ver direcciones (1)' }).click();
     await expect(dialog.getByText(localAddress.addressWithPrefix)).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Añadir dirección', exact: true })).toHaveCount(
-      0,
-    );
+    await expect(
+      dialog.getByRole('button', { name: 'Agregar dirección', exact: true }),
+    ).toHaveCount(0);
     await expect(
       dialog.getByRole('button', { name: 'Corregir dirección', exact: true }),
     ).toHaveCount(0);
     await expect(
-      dialog.getByRole('button', { name: 'Añadir interfaz', exact: true }),
+      dialog.getByRole('button', { name: 'Agregar interfaz', exact: true }),
     ).toBeEnabled();
   });
 });

@@ -1,19 +1,23 @@
 'use client';
 
-import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  CircleAlert,
-  Lock,
-  Mail,
-  Shield,
-} from 'lucide-react';
+import { CheckCircle2, CircleAlert, Lock, Mail, Shield } from 'lucide-react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useId, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Avatar, Button, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  Avatar,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Select,
+  SkeletonBlock,
+} from '@iwana/ui';
 import {
   ApiError,
   type ChangePlatformUserLoginEmailPayload,
@@ -23,13 +27,6 @@ import {
 } from '@/lib/api-client';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PlatformProfileMfa } from './PlatformProfileMfa';
-import {
-  FORM_ALERT_ERROR_CLASS,
-  FORM_ALERT_SUCCESS_CLASS,
-  FORM_HELP_CLASS,
-  FORM_MICROCOPY_CLASS,
-  FORM_SECTION_CARD_CLASS,
-} from '@/lib/form-styles';
 
 export const profileSchema = z.object({
   firstName: z.string().max(100).optional().or(z.literal('')),
@@ -84,9 +81,6 @@ const LANGUAGE_OPTIONS = [
   { value: 'es-CO', label: 'es-CO' },
   { value: 'en-US', label: 'en-US' },
 ];
-
-const profilePanelClass =
-  'min-w-0 rounded-2xl border border-gray-200 bg-white shadow-iwana-card dark:border-dark-border dark:bg-dark-surface-2 dark:shadow-none';
 
 export function ProfileForm() {
   const { user, refreshProfile, logout } = useAuth();
@@ -259,137 +253,148 @@ export function ProfileForm() {
 
   if (isLoading) {
     return (
-      <div className={FORM_SECTION_CARD_CLASS}>
-        <p className="text-sm text-gray-500 dark:text-gray-300">Cargando perfil...</p>
-      </div>
+      <Card variant="soft" density="compact" aria-busy="true">
+        <CardContent>
+          <div role="status" className="space-y-3">
+            <span className="sr-only">Cargando perfil...</span>
+            <SkeletonBlock className="h-5 w-40" />
+            <SkeletonBlock className="h-10 w-full" />
+          </div>
+        </CardContent>
+      </Card>
     );
   }
 
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-      <section aria-labelledby="profile-details-heading" className={profilePanelClass}>
-        <header className="border-b border-gray-200 p-4 sm:px-6 dark:border-dark-border">
-          <h2
-            id="profile-details-heading"
-            className="text-lg font-semibold text-iwana-primary dark:text-white"
-          >
+      <Card role="region" aria-labelledby="profile-details-heading" className="min-w-0">
+        <CardHeader>
+          <CardTitle as="h2" id="profile-details-heading">
             Datos de perfil
-          </h2>
-        </header>
+          </CardTitle>
+        </CardHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 p-4 sm:p-6">
-          <div className="flex items-center gap-3 rounded-xl bg-iwana-surface-soft p-3 dark:bg-dark-surface-3">
-            <div className="shrink-0">
-              <Avatar size="md" name={displayName} labelledById={nameId} />
-            </div>
-            <div className="min-w-0">
-              <p id={nameId} className="font-semibold break-words text-gray-900 dark:text-white">
-                {displayName}
-              </p>
-              {user?.subtitle && <p className={FORM_HELP_CLASS}>{user.subtitle}</p>}
-            </div>
-          </div>
-          {serverError && (
-            <div role="alert" className={FORM_ALERT_ERROR_CLASS}>
-              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <p>{serverError}</p>
-            </div>
-          )}
-          {successMessage && (
-            <div role="status" className={FORM_ALERT_SUCCESS_CLASS}>
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <p>{successMessage}</p>
-            </div>
-          )}
+        <CardContent>
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+            <Card variant="soft" density="compact">
+              <CardContent className="flex items-center gap-3">
+                <div className="shrink-0">
+                  <Avatar size="md" name={displayName} labelledById={nameId} />
+                </div>
+                <div className="min-w-0">
+                  <p
+                    id={nameId}
+                    className="font-semibold break-words text-iwana-primary dark:text-white"
+                  >
+                    {displayName}
+                  </p>
+                  {user?.subtitle && (
+                    <CardDescription className="mt-0">{user.subtitle}</CardDescription>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+            {serverError && (
+              <Alert variant="error" icon={<CircleAlert />}>
+                <p>{serverError}</p>
+              </Alert>
+            )}
+            {successMessage && (
+              <Alert variant="success" icon={<CheckCircle2 />}>
+                <p>{successMessage}</p>
+              </Alert>
+            )}
 
-          <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Input
+                  id="profile-first-name"
+                  label="Nombres"
+                  maxLength={100}
+                  error={errors.firstName?.message}
+                  {...register('firstName')}
+                />
+
+                <Input
+                  id="profile-last-name"
+                  label="Apellidos"
+                  maxLength={100}
+                  error={errors.lastName?.message}
+                  {...register('lastName')}
+                />
+              </div>
+
               <Input
-                id="profile-first-name"
-                label="Nombres"
-                maxLength={100}
-                error={errors.firstName?.message}
-                {...register('firstName')}
+                id="profile-phone"
+                type="tel"
+                label="Teléfono"
+                autoComplete="tel"
+                error={errors.phone?.message}
+                {...register('phone')}
               />
 
-              <Input
-                id="profile-last-name"
-                label="Apellidos"
-                maxLength={100}
-                error={errors.lastName?.message}
-                {...register('lastName')}
-              />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Controller
+                  control={control}
+                  name="timezone"
+                  render={({ field, fieldState }) => (
+                    <Select
+                      id="profile-timezone"
+                      label="Zona horaria"
+                      options={TIMEZONE_OPTIONS}
+                      value={field.value ?? ''}
+                      name={field.name}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      {...(fieldState.error ? { error: fieldState.error.message } : {})}
+                    />
+                  )}
+                />
+
+                <Controller
+                  control={control}
+                  name="language"
+                  render={({ field, fieldState }) => (
+                    <Select
+                      id="profile-language"
+                      label="Idioma"
+                      options={LANGUAGE_OPTIONS}
+                      value={field.value ?? ''}
+                      name={field.name}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      {...(fieldState.error ? { error: fieldState.error.message } : {})}
+                    />
+                  )}
+                />
+              </div>
             </div>
 
-            <Input
-              id="profile-phone"
-              type="tel"
-              label="Teléfono"
-              autoComplete="tel"
-              error={errors.phone?.message}
-              {...register('phone')}
+            <div className="flex justify-end border-t border-line-subtle pt-4">
+              <Button type="submit" size="lg" loading={isSaving} className="w-full sm:w-auto">
+                Guardar cambios
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card role="region" aria-labelledby="profile-security-heading" className="min-w-0">
+        <CardHeader className="items-center">
+          <div className="flex items-center gap-2">
+            <Shield
+              aria-hidden="true"
+              className="size-5 shrink-0 text-iwana-primary dark:text-white"
             />
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Controller
-                control={control}
-                name="timezone"
-                render={({ field, fieldState }) => (
-                  <Select
-                    id="profile-timezone"
-                    label="Zona horaria"
-                    options={TIMEZONE_OPTIONS}
-                    value={field.value ?? ''}
-                    name={field.name}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
-                    {...(fieldState.error ? { error: fieldState.error.message } : {})}
-                  />
-                )}
-              />
-
-              <Controller
-                control={control}
-                name="language"
-                render={({ field, fieldState }) => (
-                  <Select
-                    id="profile-language"
-                    label="Idioma"
-                    options={LANGUAGE_OPTIONS}
-                    value={field.value ?? ''}
-                    name={field.name}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
-                    {...(fieldState.error ? { error: fieldState.error.message } : {})}
-                  />
-                )}
-              />
-            </div>
+            <CardTitle as="h2" id="profile-security-heading" tabIndex={-1} className="scroll-mt-24">
+              Seguridad de la cuenta
+            </CardTitle>
           </div>
+        </CardHeader>
 
-          <div className="flex justify-end border-t border-gray-200 pt-4 dark:border-dark-border">
-            <Button type="submit" loading={isSaving} className="min-h-11 w-full sm:w-auto">
-              Guardar cambios
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section aria-labelledby="profile-security-heading" className={profilePanelClass}>
-        <header className="flex items-center gap-2 border-b border-gray-200 p-4 text-iwana-primary sm:px-6 dark:border-dark-border dark:text-white">
-          <Shield aria-hidden="true" className="size-5 shrink-0" />
-          <h2
-            id="profile-security-heading"
-            tabIndex={-1}
-            className="scroll-mt-24 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-4"
-          >
-            Seguridad de la cuenta
-          </h2>
-        </header>
-
-        <div className="divide-y divide-gray-200 px-4 sm:px-6 dark:divide-dark-border">
+        <div className="divide-y divide-line-subtle px-5">
           {mfaEnabled !== null && (
             <div className="py-4">
               <PlatformProfileMfa enabled={mfaEnabled} onEnabled={() => setMfaEnabled(true)} />
@@ -398,15 +403,15 @@ export function ProfileForm() {
           <div className="py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
-                  <Mail className="h-4 w-4 shrink-0" aria-hidden="true" /> Correo de acceso
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-iwana-primary dark:text-white">
+                  <Mail className="size-4 shrink-0" aria-hidden="true" /> Correo de acceso
                 </h3>
-                <p className={`mt-1 break-all ${FORM_HELP_CLASS}`}>{currentEmail}</p>
+                <CardDescription className="break-all">{currentEmail}</CardDescription>
               </div>
               <Button
                 type="button"
-                variant="outline"
-                className="min-h-11"
+                variant="secondary"
+                size="lg"
                 aria-expanded={isEmailSectionExpanded}
                 aria-controls={isEmailSectionExpanded ? 'profile-email-form' : undefined}
                 onClick={() => {
@@ -423,10 +428,9 @@ export function ProfileForm() {
 
             <div role="status">
               {emailSuccessMessage && (
-                <div className={`mt-4 ${FORM_ALERT_SUCCESS_CLASS}`}>
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <Alert variant="success" live="off" icon={<CheckCircle2 />} className="mt-4">
                   <p>{emailSuccessMessage}</p>
-                </div>
+                </Alert>
               )}
             </div>
 
@@ -434,7 +438,7 @@ export function ProfileForm() {
               <form
                 id="profile-email-form"
                 onSubmit={handleSubmitEmail(onSubmitLoginEmail)}
-                className="mt-4 space-y-4 border-t border-gray-100 pt-4 dark:border-dark-border"
+                className="mt-4 space-y-4 border-t border-line-subtle pt-4"
               >
                 <div className="max-w-2xl space-y-4">
                   <Input
@@ -454,10 +458,9 @@ export function ProfileForm() {
                   />
 
                   {emailError && (
-                    <div role="alert" className={FORM_ALERT_ERROR_CLASS}>
-                      <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                    <Alert variant="error" icon={<CircleAlert />}>
                       <p>{emailError}</p>
-                    </div>
+                    </Alert>
                   )}
                 </div>
 
@@ -473,11 +476,7 @@ export function ProfileForm() {
                   >
                     Cancelar
                   </Button>
-                  <Button
-                    type="submit"
-                    loading={isSavingEmail}
-                    className="h-auto min-h-11 max-w-full whitespace-normal"
-                  >
+                  <Button type="submit" size="lg" loading={isSavingEmail}>
                     Actualizar correo de acceso
                   </Button>
                 </div>
@@ -488,17 +487,15 @@ export function ProfileForm() {
           <div className="py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
-                  <Lock className="h-4 w-4 shrink-0" aria-hidden="true" /> Contraseña
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-iwana-primary dark:text-white">
+                  <Lock className="size-4 shrink-0" aria-hidden="true" /> Contraseña
                 </h3>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  Confirma el cambio con tu contraseña actual.
-                </p>
+                <CardDescription>Confirma el cambio con tu contraseña actual.</CardDescription>
               </div>
               <Button
                 type="button"
-                variant="outline"
-                className="min-h-11"
+                variant="secondary"
+                size="lg"
                 aria-expanded={isPasswordSectionExpanded}
                 aria-controls={isPasswordSectionExpanded ? 'profile-password-form' : undefined}
                 onClick={() => {
@@ -515,10 +512,9 @@ export function ProfileForm() {
 
             <div role="status">
               {passwordSuccessMessage && (
-                <div className={`mt-4 ${FORM_ALERT_SUCCESS_CLASS}`}>
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <Alert variant="success" live="off" icon={<CheckCircle2 />} className="mt-4">
                   <p>{passwordSuccessMessage}</p>
-                </div>
+                </Alert>
               )}
             </div>
 
@@ -526,7 +522,7 @@ export function ProfileForm() {
               <form
                 id="profile-password-form"
                 onSubmit={handleSubmitPassword(onSubmitPassword)}
-                className="mt-4 space-y-4 border-t border-gray-100 pt-4 dark:border-dark-border"
+                className="mt-4 space-y-4 border-t border-line-subtle pt-4"
               >
                 <div className="max-w-2xl space-y-4">
                   <Input
@@ -553,15 +549,14 @@ export function ProfileForm() {
                     {...registerPassword('confirmPassword')}
                   />
 
-                  <p className={FORM_MICROCOPY_CLASS}>
+                  <CardDescription className="mt-0">
                     Al cambiar tu contraseña, tendrás que iniciar sesión de nuevo.
-                  </p>
+                  </CardDescription>
 
                   {passwordError && (
-                    <div role="alert" className={FORM_ALERT_ERROR_CLASS}>
-                      <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                    <Alert variant="error" icon={<CircleAlert />}>
                       <p>{passwordError}</p>
-                    </div>
+                    </Alert>
                   )}
                 </div>
 
@@ -577,7 +572,7 @@ export function ProfileForm() {
                   >
                     Cancelar
                   </Button>
-                  <Button type="submit" loading={isSavingPassword} className="min-h-11">
+                  <Button type="submit" size="lg" loading={isSavingPassword}>
                     Cambiar contraseña
                   </Button>
                 </div>
@@ -585,7 +580,7 @@ export function ProfileForm() {
             )}
           </div>
         </div>
-      </section>
+      </Card>
     </div>
   );
 }

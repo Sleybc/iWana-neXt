@@ -34,7 +34,11 @@ import {
   getControlMethodLabel,
   getNetworkApiErrorMessage,
 } from '@/components/network/network-catalog-labels';
-import { NetworkRouterDrawer } from '@/components/network/NetworkRouterDrawer';
+import { NetworkRouterFormDialog } from '@/components/network/NetworkRouterFormDialog';
+import {
+  NetworkRouterStatusConfirmDialog,
+  type RouterStatusTarget,
+} from '@/components/network/NetworkRouterStatusConfirmDialog';
 import { NetworkRouterDetailSidePeek } from '@/components/network/NetworkRouterDetailSidePeek';
 import { Ipv4NetworkDrawer } from '@/components/network/Ipv4NetworkDrawer';
 import { useNetworkCatalogQuery } from '@/components/network/use-network-catalog-query';
@@ -52,13 +56,6 @@ const ROUTER_STATUS_OPTIONS = [
   { value: 'INACTIVE', label: 'Inactivos' },
 ] as const;
 
-function describeStatusError(error: unknown): string {
-  return getNetworkApiErrorMessage(
-    error,
-    'No pudimos actualizar el estado del router. Intenta nuevamente.',
-  );
-}
-
 export function NetworkRouterCatalogClient() {
   const appRouter = useRouter();
   const pathname = usePathname();
@@ -72,8 +69,7 @@ export function NetworkRouterCatalogClient() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [mutationError, setMutationError] = useState<string | null>(null);
-  const [pendingRouterId, setPendingRouterId] = useState<string | null>(null);
+  const [statusTarget, setStatusTarget] = useState<RouterStatusTarget | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRouter, setEditingRouter] = useState<RouterDto | null>(null);
   const [networkDrawerOpen, setNetworkDrawerOpen] = useState(false);
@@ -119,7 +115,9 @@ export function NetworkRouterCatalogClient() {
       if (error instanceof ApiError && error.status === 403) {
         setAccessDenied(true);
       } else {
-        setLoadError(getNetworkApiErrorMessage(error, 'No pudimos cargar los routers. Reintenta.'));
+        setLoadError(
+          getNetworkApiErrorMessage(error, 'No pudimos cargar los routers. Vuelve a cargar.'),
+        );
       }
     } finally {
       if (requestId === loadRequestId.current) setIsLoading(false);
@@ -162,14 +160,12 @@ export function NetworkRouterCatalogClient() {
     setEditingRouter(null);
     setDrawerOpen(true);
     setSuccessMessage(null);
-    setMutationError(null);
   };
 
   const openEdit = (router: RouterDto) => {
     setEditingRouter(router);
     setDrawerOpen(true);
     setSuccessMessage(null);
-    setMutationError(null);
   };
 
   const openDetail = (routerId: string) => {
@@ -188,22 +184,15 @@ export function NetworkRouterCatalogClient() {
     appRouter.replace(withSearchParams(pathname, params), { scroll: false });
   };
 
-  const toggleStatus = async (router: RouterDto) => {
-    setPendingRouterId(router.id);
-    setMutationError(null);
+  // D1-3: activar o desactivar pide confirmación, con el mismo diálogo que el detalle.
+  const requestStatusChange = (router: RouterDto) => {
     setSuccessMessage(null);
-    try {
-      const nextStatus = router.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-      await networkApi.setRouterStatus(router.id, router.version, nextStatus);
-      setSuccessMessage(
-        `Router ${router.name} ${nextStatus === 'ACTIVE' ? 'activado' : 'desactivado'}.`,
-      );
-      await loadRouters();
-    } catch (error) {
-      setMutationError(describeStatusError(error));
-    } finally {
-      setPendingRouterId(null);
-    }
+    setStatusTarget({
+      id: router.id,
+      name: router.name,
+      status: router.status,
+      version: router.version,
+    });
   };
 
   if (accessDenied) {
@@ -241,8 +230,7 @@ export function NetworkRouterCatalogClient() {
           <PortalActionHintButton
             type="button"
             variant="ghost"
-            disabled={pendingRouterId === router.id}
-            onClick={() => void toggleStatus(router)}
+            onClick={() => requestStatusChange(router)}
             aria-label={`${router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'} router ${router.name}`}
             hint={router.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
           >
@@ -269,18 +257,15 @@ export function NetworkRouterCatalogClient() {
         </p>
       </header>
 
-      {successMessage ? (
-        <Alert variant="success">
-          <AlertTitle>Cambios guardados</AlertTitle>
-          <AlertDescription>{successMessage}</AlertDescription>
-        </Alert>
-      ) : null}
-      {mutationError ? (
-        <Alert variant="error">
-          <AlertTitle>No se actualizó el router</AlertTitle>
-          <AlertDescription>{mutationError}</AlertDescription>
-        </Alert>
-      ) : null}
+      {/* R6: región `status` siempre presente; el aviso entra sin `role` propio. */}
+      <div role="status">
+        {successMessage ? (
+          <Alert variant="success" live="off">
+            <AlertTitle>Cambios guardados</AlertTitle>
+            <AlertDescription>{successMessage}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
 
       <Panel
         title="Routers registrados"
@@ -291,7 +276,7 @@ export function NetworkRouterCatalogClient() {
           canManage ? (
             <Button type="button" variant="primary" onClick={openCreate}>
               <Plus aria-hidden="true" />
-              Registrar router
+              Nuevo router
             </Button>
           ) : undefined
         }
@@ -324,7 +309,7 @@ export function NetworkRouterCatalogClient() {
               variant="error"
               action={
                 <Button type="button" variant="secondary" onClick={() => void loadRouters()}>
-                  Reintentar
+                  Volver a cargar
                 </Button>
               }
             >
@@ -347,7 +332,7 @@ export function NetworkRouterCatalogClient() {
               hasFilters
                 ? 'Ajusta la búsqueda o limpia los filtros para ver otros routers.'
                 : canManage
-                  ? 'Registra un router para asociar sus redes IPv4.'
+                  ? 'Agrega un router para asociar sus redes IPv4.'
                   : 'La lista aparecerá cuando se configure el catálogo.'
             }
             action={
@@ -357,7 +342,7 @@ export function NetworkRouterCatalogClient() {
                 </Button>
               ) : canManage ? (
                 <Button type="button" variant="primary" onClick={openCreate}>
-                  Registrar router
+                  Nuevo router
                 </Button>
               ) : undefined
             }
@@ -373,7 +358,7 @@ export function NetworkRouterCatalogClient() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Router</TableHead>
-                  <TableHead>Dirección de administración</TableHead>
+                  <TableHead>Dirección de gestión</TableHead>
                   <TableHead>Interfaces</TableHead>
                   <TableHead>Métodos admitidos</TableHead>
                   <TableHead>Sede</TableHead>
@@ -493,19 +478,32 @@ export function NetworkRouterCatalogClient() {
         ) : null}
       </Panel>
 
-      <NetworkRouterDrawer
+      <NetworkRouterFormDialog
         open={drawerOpen}
         router={editingRouter}
         canManage={canManage}
+        returnFocusFallbackRef={listHeadingRef}
         onClose={() => setDrawerOpen(false)}
+        onStale={() => void loadRouters()}
         onRouterCreated={(createdRouter) => {
           setNetworkRouterContext(createdRouter);
           setNetworkDrawerOpen(true);
           setSuccessMessage('Router guardado. Completa su red IPv4.');
         }}
-        onSaved={async () => {
+        onSaved={async (saved) => {
           await loadRouters();
-          setSuccessMessage('Router guardado.');
+          setSuccessMessage(`Router ${saved.name} guardado.`);
+        }}
+      />
+      <NetworkRouterStatusConfirmDialog
+        router={statusTarget}
+        returnFocusFallbackRef={listHeadingRef}
+        onClose={() => setStatusTarget(null)}
+        onChanged={async (target, nextStatus) => {
+          await loadRouters();
+          setSuccessMessage(
+            `Router ${target.name} ${nextStatus === 'ACTIVE' ? 'activado' : 'desactivado'}.`,
+          );
         }}
       />
       <Ipv4NetworkDrawer
@@ -527,6 +525,7 @@ export function NetworkRouterCatalogClient() {
         routerId={selectedRouterId}
         canManage={canManage}
         returnFocusFallbackRef={listHeadingRef}
+        onRouterChanged={() => void loadRouters()}
         onOpenChange={(open) => {
           if (!open) closeDetail();
         }}

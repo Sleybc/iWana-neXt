@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@iwana/ui';
+import { Panel } from '@iwana/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { tenantApi } from '@/lib/api-client';
 import { TenantAdminAccess } from './TenantAdminAccess';
@@ -44,18 +44,19 @@ export function TenantSettingsPageClient({ tenantId }: TenantSettingsPageClientP
         }
       />
 
-      <Card className="overflow-hidden border border-gray-100/90 dark:border-dark-border">
-        <CardHeader className="px-5 pb-4 pt-5">
-          <CardTitle>Parámetros base</CardTitle>
-        </CardHeader>
-        <CardContent className="px-5 pb-5 pt-0">
-          <Suspense fallback={<p className="text-sm text-gray-500">Cargando configuración...</p>}>
-            <div className="max-w-[1180px]">
-              <TenantSettingsForm tenantId={tenantId} />
-            </div>
-          </Suspense>
-        </CardContent>
-      </Card>
+      <Panel title="Parámetros base">
+        <Suspense
+          fallback={
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              Cargando configuración...
+            </p>
+          }
+        >
+          <div className="max-w-[1180px]">
+            <TenantSettingsForm tenantId={tenantId} />
+          </div>
+        </Suspense>
+      </Panel>
 
       {tenantStatus && (
         <TenantAdminAccess

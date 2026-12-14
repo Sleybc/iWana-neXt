@@ -53,6 +53,16 @@ async function openUserMenu(user: ReturnType<typeof userEvent.setup>) {
   return trigger;
 }
 
+describe('44 px del menú de usuario (contrato §3.10, v2.37)', () => {
+  it('los ítems miden 44 px con cualquier puntero (`DropdownMenuContent size="lg"`)', async () => {
+    const user = userEvent.setup();
+    render(<DropdownUser />, { wrapper: TooltipProvider });
+    await openUserMenu(user);
+    expect(screen.getByRole('menu')).toHaveAttribute('data-size', 'lg');
+    expect(screen.getByRole('menuitem', { name: /Editar perfil/i })).not.toHaveClass('py-2');
+  });
+});
+
 describe('Avatar del trigger (contrato Avatar v1.0)', () => {
   it('muestra las iniciales canónicas del displayName ("Operador Prueba" → "OP")', () => {
     render(<DropdownUser />, { wrapper: TooltipProvider });

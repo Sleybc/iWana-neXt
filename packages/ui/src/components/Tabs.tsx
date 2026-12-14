@@ -7,12 +7,14 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../lib/utils';
 
 export type TabsVariant = 'default' | 'underline';
+export type TabsSize = 'md' | 'lg';
 
 interface TabsContextValue {
   value: string;
   setValue: (next: string) => void;
   baseId: string;
   variant: TabsVariant;
+  size: TabsSize;
 }
 
 const TabsContext = React.createContext<TabsContextValue | null>(null);
@@ -32,6 +34,8 @@ export interface TabsProps extends React.HTMLAttributes<HTMLDivElement> {
    * `SegmentedControl` de la ola 1 las reemplaza.
    */
   variant?: TabsVariant;
+  /** `lg` (v2.39): los triggers miden 44 px con cualquier puntero, solo si un CA lo exige. */
+  size?: TabsSize;
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
@@ -39,6 +43,7 @@ export interface TabsProps extends React.HTMLAttributes<HTMLDivElement> {
 
 function Tabs({
   variant = 'default',
+  size = 'md',
   value,
   defaultValue,
   onValueChange,
@@ -62,8 +67,8 @@ function Tabs({
   );
 
   const contextValue = React.useMemo(
-    () => ({ value: resolvedValue ?? '', setValue, baseId: generatedId, variant }),
-    [generatedId, resolvedValue, setValue, variant],
+    () => ({ value: resolvedValue ?? '', setValue, baseId: generatedId, variant, size }),
+    [generatedId, resolvedValue, setValue, variant, size],
   );
 
   return (
@@ -165,10 +170,16 @@ const tabsTriggerVariants = cva(
           '[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-iwana-neutral-600 data-[state=active]:[&_svg]:text-iwana-secondary-700 dark:data-[state=active]:[&_svg]:text-iwana-secondary-400',
         ),
       },
+      // `lg` (v2.39): 44 px con cualquier puntero; va después de `layout` para sustituir el alto de `layout` (`h-10` o el del `py-2`).
+      size: {
+        md: '',
+        lg: 'h-11',
+      },
     },
     defaultVariants: {
       variant: 'default',
       layout: 'pill',
+      size: 'md',
     },
   },
 );
@@ -221,6 +232,7 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
       setValue,
       baseId,
       variant: tabsVariant,
+      size,
     } = useTabsContext('TabsTrigger');
     const underline = tabsVariant === 'underline';
     const selected = activeValue === value;
@@ -241,6 +253,7 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
           tabsTriggerVariants({
             variant: underline ? null : variant,
             layout: underline ? 'underline' : 'pill',
+            size,
           }),
           className,
         )}

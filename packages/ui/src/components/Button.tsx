@@ -15,7 +15,8 @@ import { interactiveFocusClassName } from '../focus';
  * Tamaños: sm 32 px, md 40 px (defecto), icon, icon-sm; 44 px con puntero grueso (`pointer-coarse`);
  * icon-lg (v2.37): 44×44 con cualquier puntero, para el disparador que debe medir 44 siempre;
  * lg (v2.38): `h-11 px-4`, 44 px con cualquier puntero, para el botón de texto cuyo CA exige 44 px
- * (no es el `lg` de 48 px retirado en la ola 0).
+ * (no es el `lg` de 48 px retirado en la ola 0); v2.39 (A): `link` suelto y `bare` admiten `lg`
+ * (`min-h-11 min-w-11`) y no se combina con `inline`.
  * Sin sombra en ninguna variante. Foco único `--color-focus` con desfase (§2.4).
  * ADR-026: shadcn/ui + CVA.
  */
@@ -48,7 +49,7 @@ const buttonVariants = cva(
         // el par oscuro es obligatorio, o la clase clara pisaría el color oscuro.
         link: 'rounded-sm text-iwana-secondary-700 underline-offset-4 hover:underline group-aria-selected/row:text-iwana-secondary-800 group-data-[selected=true]/row:text-iwana-secondary-800 dark:text-iwana-secondary-400 dark:group-aria-selected/row:text-iwana-secondary-400 dark:group-data-[selected=true]/row:text-iwana-secondary-400',
         // v2.35 (E4a): sin fondo, borde, relleno, alto ni hover; el contenido pone la presentación.
-        // Es la base de `ListRow`; `size` no se aplica.
+        // Es la base de `ListRow`; `size` no se aplica salvo `lg` (v2.39, A: `min-h-11 min-w-11`).
         bare: 'h-auto justify-start p-0 text-left font-normal whitespace-normal text-inherit pointer-coarse:min-h-11',
       },
       size: {
@@ -67,6 +68,18 @@ const buttonVariants = cva(
         variant: 'link',
         inline: false,
         className: 'h-auto p-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+      },
+      // v2.39 (A): `lg` suelto = caja de toque de 44 px; el texto no cambia de tamaño.
+      {
+        variant: 'link',
+        inline: false,
+        size: 'lg',
+        className: 'min-h-11 min-w-11',
+      },
+      {
+        variant: 'bare',
+        size: 'lg',
+        className: 'h-auto p-0 min-h-11 min-w-11',
       },
       {
         variant: 'link',
@@ -117,8 +130,12 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <Comp
         className={cn(
-          // `bare` no tiene tamaño: `null` anula el defecto `md`.
-          buttonVariants({ variant, size: variant === 'bare' ? null : size, inline }),
+          // `bare` no tiene tamaño (`null` anula el defecto `md`) salvo `lg` (v2.39, A).
+          buttonVariants({
+            variant,
+            size: variant === 'bare' && size !== 'lg' ? null : size,
+            inline,
+          }),
           className,
         )}
         ref={ref}

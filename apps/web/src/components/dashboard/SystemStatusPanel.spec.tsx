@@ -1,10 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { SYSTEM_STATUS_LABELS, SystemStatusPanel, type StatusIndicator } from './SystemStatusPanel';
 
-// Contrato DS 2026-11-21 §4: título, eyebrow, vacío y rótulos llegan por prop.
+// Contrato DS 2026-11-21 §4: título, vacío y rótulos llegan por prop.
 const BASE = {
   title: 'Salud de plataforma',
-  eyebrow: 'Monitoreo',
   emptyMessage: 'Sin lectura directa todavía.',
   statusLabels: SYSTEM_STATUS_LABELS,
 };
@@ -60,10 +59,10 @@ describe('SystemStatusPanel', () => {
     expect(screen.queryByText('Degradado')).not.toBeInTheDocument();
   });
 
-  it('muestra el título y el eyebrow que recibe', () => {
-    render(<SystemStatusPanel {...BASE} indicators={[]} title="Servicios" eyebrow="Red" />);
+  it('muestra el título que recibe y lo usa como nombre de la región', () => {
+    render(<SystemStatusPanel {...BASE} indicators={[]} title="Servicios" />);
     expect(screen.getByRole('heading', { name: 'Servicios' })).toBeInTheDocument();
-    expect(screen.getByText('Red')).toHaveClass('portal-eyebrow');
+    expect(screen.getByRole('region', { name: 'Servicios' })).toBeInTheDocument();
   });
 
   it('sin indicadores ni error muestra el vacío del catálogo', () => {

@@ -20,10 +20,14 @@ export const fieldReadOnlyClassName =
 export const fieldErrorClassName =
   'border-error-600 hover:border-error-600 focus-visible:border-error-600 focus-visible:ring-error-600 dark:border-error-400 dark:hover:border-error-400 dark:focus-visible:ring-error-400';
 
-export type FieldSize = 'sm' | 'md';
+export type FieldSize = 'sm' | 'md' | 'lg';
 
-/** Alto y texto del campo por `size` (§2.5): 40 px por defecto, 32 px en tablas y filtros, 44 px táctil. */
+/**
+ * Alto y texto del campo por `size` (§2.5): 40 px por defecto, 32 px en tablas y filtros, 44 px
+ * táctil; `lg` (v2.39) = 44 px con cualquier puntero, solo donde un CA lo exige.
+ */
 export const fieldSizeClassName: Record<FieldSize, string> = {
   md: 'h-10 pointer-coarse:h-11 pointer-coarse:text-base',
   sm: 'h-8 pointer-coarse:h-11 pointer-coarse:text-base',
+  lg: 'h-11 pointer-coarse:text-base',
 };

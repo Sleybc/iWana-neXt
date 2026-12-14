@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PlatformRole } from '@iwana/shared';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Dialog,
   DialogContent,
@@ -128,12 +130,12 @@ export function PlatformUserCreateDialog({
               />
             </fieldset>
             {error && (
-              <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-                {error}
-              </p>
+              <Alert variant="error">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+              <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
                 {COPY.cancel}
               </Button>
               <Button type="submit" disabled={saving}>

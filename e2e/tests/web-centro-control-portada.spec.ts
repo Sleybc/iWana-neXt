@@ -770,8 +770,27 @@ test.describe('Centro de control — pulso de plataforma (datos completos)', () 
     // Contenido de la pantalla; el lima del menú activo vive en el shell (`nav`).
     const offenders = await page.getByRole('main').evaluate((main) => {
       const found: string[] = [];
+      const linkTokens = new Set([
+        'text-iwana-secondary-700',
+        'dark:text-iwana-secondary-400',
+        'group-aria-selected/row:text-iwana-secondary-800',
+        'group-data-[selected=true]/row:text-iwana-secondary-800',
+        'dark:group-aria-selected/row:text-iwana-secondary-400',
+        'dark:group-data-[selected=true]/row:text-iwana-secondary-400',
+      ]);
       for (const el of Array.from(main.querySelectorAll<HTMLElement>('*'))) {
-        const cls = typeof el.className === 'string' ? el.className : '';
+        // Contrato §3.1: solo el texto de la variante `link` de `Button` (un `a` o `button`) es lima permitido:
+        // 700 en claro y 400 en oscuro y, dentro de una fila seleccionada (v2.38, d.1), el par 800/400 con su
+        // modificador `group-aria-selected/row` o `group-data-[selected=true]/row`. Cualquier otro tono o
+        // elemento sigue contando, igual que fondos, bordes, anillos y degradados.
+        const rawCls = typeof el.className === 'string' ? el.className : '';
+        const isLink = el.tagName === 'A' || el.tagName === 'BUTTON';
+        const cls = isLink
+          ? rawCls
+              .split(/\s+/)
+              .filter((token) => !linkTokens.has(token))
+              .join(' ')
+          : rawCls;
         const allowed =
           el.tagName === 'PROGRESS' || /^\+\d+ este mes$/.test(el.textContent?.trim() ?? '');
         if (/iwana-secondary|(^|\s|-)lime(\s|-|$)/.test(cls) && !allowed) found.push(cls);

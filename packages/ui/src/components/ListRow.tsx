@@ -17,13 +17,16 @@ export interface ListRowProps extends Omit<
 > {
   /** Fila actual: pone `aria-current="true"` y la receta de seleccionada. */
   selected?: boolean;
+  /** `lg` (v2.39): `min-h-11` con cualquier puntero, solo si un CA exige 44; opt-in por sitio. */
+  size?: 'lg';
 }
 
 const ListRow = React.forwardRef<HTMLButtonElement, ListRowProps>(
-  ({ selected = false, asChild = false, className, type, ...props }, ref) => (
+  ({ selected = false, asChild = false, className, type, size, ...props }, ref) => (
     <Button
       ref={ref}
       variant="bare"
+      size={size}
       asChild={asChild}
       {...(asChild ? {} : { type: type ?? 'button' })}
       aria-current={selected ? 'true' : undefined}

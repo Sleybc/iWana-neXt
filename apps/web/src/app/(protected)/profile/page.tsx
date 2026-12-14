@@ -10,7 +10,7 @@ export default function ProfilePage() {
         title={PLATFORM_UI_COPY.navigation.profile}
         subtitle={PLATFORM_UI_COPY.profileNavigation.subtitle}
         actions={
-          <Button asChild variant="outline" className="min-h-11 lg:hidden">
+          <Button asChild variant="secondary" size="lg" className="lg:hidden">
             <a href="#profile-security-heading">{PLATFORM_UI_COPY.profileNavigation.jump}</a>
           </Button>
         }

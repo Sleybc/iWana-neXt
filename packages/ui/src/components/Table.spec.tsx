@@ -483,3 +483,39 @@ describe('Estados del listado (§3.15)', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('TableSortableHead size="lg" (v2.39, A)', () => {
+  const renderHead = (size?: 'md' | 'lg') =>
+    act(() =>
+      root.render(
+        <Table caption="Empresas">
+          <TableHeader>
+            <TableRow>
+              <TableSortableHead
+                field="name"
+                activeSort={null}
+                onSortChange={() => undefined}
+                {...(size ? { size } : {})}
+              >
+                Nombre
+              </TableSortableHead>
+            </TableRow>
+          </TableHeader>
+        </Table>,
+      ),
+    );
+
+  it('lg: el botón mide h-11 min-w-11 con cualquier puntero', () => {
+    renderHead('lg');
+    const cls = q<HTMLButtonElement>('th button').className;
+    expect(cls).toMatch(/(?<![:-])h-11\b/);
+    expect(cls).toMatch(/(?<![:-])min-w-11\b/);
+  });
+
+  it('sin size conserva 44 solo con puntero grueso', () => {
+    renderHead();
+    const cls = q<HTMLButtonElement>('th button').className;
+    expect(cls).toContain('pointer-coarse:h-11 pointer-coarse:min-w-11');
+    expect(cls).not.toMatch(/(?<![:-])h-11\b/);
+  });
+});

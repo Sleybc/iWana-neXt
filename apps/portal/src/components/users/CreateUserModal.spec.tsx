@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   AccessPermissionAvailability,
@@ -6,6 +7,7 @@ import {
   UserRole,
 } from '@iwana/shared';
 import type { AccessProfileView } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { CreateUserModal } from './CreateUserModal';
 
 const compatibilityMatrix: Record<UserRole, AccessPermissionKey[]> = {
@@ -135,14 +137,14 @@ describe('CreateUserModal', () => {
     );
 
     await screen.findByText('Clave temporal');
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar Usuario creado' }));
 
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText(/¿ya guardaste la contraseña temporal\?/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Seguir aquí' }));
     expect(screen.queryByText(/¿ya guardaste la contraseña temporal\?/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar Usuario creado' }));
     fireEvent.click(screen.getByRole('button', { name: 'Ya la guardé' }));
     expect(onDismissSuccess).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -178,7 +180,7 @@ describe('CreateUserModal', () => {
       expect(screen.getByText('Copiado')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar Usuario creado' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -427,6 +429,97 @@ describe('CreateUserModal', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: 'Crear usuario' }));
       await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.anything(), []));
+    });
+  });
+
+  describe('capa del diálogo (§3.16)', () => {
+    const baseProps = {
+      isOpen: true,
+      onSubmit: jest.fn().mockResolvedValue(undefined),
+      isSubmitting: false,
+      error: null,
+      accessCatalog: null,
+      availableProfiles: [] as AccessProfileView[],
+    };
+
+    it('sin campos tocados el velo cierra el diálogo', async () => {
+      const onClose = jest.fn();
+      render(<CreateUserModal {...baseProps} onClose={onClose} />);
+      await screen.findByRole('dialog', { name: 'Crear usuario interno' });
+
+      pressVeil();
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('con un campo tocado el velo no cierra el diálogo', async () => {
+      const onClose = jest.fn();
+      render(<CreateUserModal {...baseProps} onClose={onClose} />);
+      await screen.findByRole('dialog', { name: 'Crear usuario interno' });
+
+      fireEvent.change(screen.getByLabelText(/correo electrónico/i), {
+        target: { value: 'nuevo@empresa.com' },
+      });
+      pressVeil();
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog', { name: 'Crear usuario interno' })).toBeInTheDocument();
+    });
+
+    it('con un campo tocado vía Select del DS el velo tampoco cierra', async () => {
+      const onClose = jest.fn();
+      render(<CreateUserModal {...baseProps} onClose={onClose} />);
+      await screen.findByRole('dialog', { name: 'Crear usuario interno' });
+
+      fireEvent.click(screen.getByRole('combobox', { name: 'Categoría base' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Técnico de campo' }));
+      pressVeil();
+
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('el reveal de la contraseña es un alertdialog y el velo no lo cierra', async () => {
+      const onClose = jest.fn();
+      render(
+        <CreateUserModal
+          {...baseProps}
+          onClose={onClose}
+          tempPassword="temporal-123"
+          tempPasswordEmail="nuevo@empresa.com"
+        />,
+      );
+
+      await screen.findByRole('alertdialog', { name: 'Usuario creado' });
+      pressVeil();
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.queryByText(/¿ya guardaste la contraseña temporal\?/i)).not.toBeInTheDocument();
+    });
+
+    it('al cerrar devuelve el foco al ancla de respaldo cuando no hubo un control de origen', async () => {
+      function Harness() {
+        const [open, setOpen] = useState(true);
+        const anchorRef = useRef<HTMLHeadingElement | null>(null);
+        return (
+          <>
+            <h1 ref={anchorRef} tabIndex={-1}>
+              Usuarios
+            </h1>
+            <CreateUserModal
+              {...baseProps}
+              isOpen={open}
+              onClose={() => setOpen(false)}
+              returnFocusFallbackRef={anchorRef}
+            />
+          </>
+        );
+      }
+      render(<Harness />);
+      await screen.findByRole('dialog', { name: 'Crear usuario interno' });
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Usuarios' })).toHaveFocus());
     });
   });
 });

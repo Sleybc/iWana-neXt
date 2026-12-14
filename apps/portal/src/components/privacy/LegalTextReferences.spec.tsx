@@ -107,4 +107,16 @@ describe('LegalTextReferences', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Aviso de privacidad' })).not.toBeInTheDocument();
   });
+
+  it('CA-UX-PRIV-42: los enlaces a los textos legales miden 44 px (Button link lg)', async () => {
+    getCurrentLegalText
+      .mockResolvedValueOnce(makeLegalText('POLITICA_TRATAMIENTO'))
+      .mockResolvedValueOnce(makeLegalText('AVISO_PRIVACIDAD'));
+
+    render(<LegalTextReferences />);
+
+    const politica = await screen.findByRole('button', { name: 'Política de tratamiento' });
+    const aviso = screen.getByRole('button', { name: 'Aviso de privacidad' });
+    [politica, aviso].forEach((link) => expect(link).toHaveClass('min-h-11', 'min-w-11'));
+  });
 });

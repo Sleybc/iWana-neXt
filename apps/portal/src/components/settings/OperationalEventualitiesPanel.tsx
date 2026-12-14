@@ -1,20 +1,35 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { cn } from '@iwana/ui';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
+  Card,
+  CardContent,
+  Checkbox,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
   DatePicker,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  EmptyState,
+  FormField,
   Input,
   Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableRow,
   type SelectOption,
 } from '@iwana/ui';
+import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react';
 import type { ListMeta } from '@iwana/shared';
 import {
   wfmApi,
@@ -29,23 +44,7 @@ import {
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalPanel,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalDataTableHead,
-  portalCheckboxClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  interactiveFocusClassName,
-  portalSelectTriggerClassName,
-  portalWellClassName,
-} from '@/components/shared/portal-ui';
+import { SettingsSectionPanel } from './SettingsSectionPanel';
 import {
   CALENDAR_SETTINGS_COPY,
   OPERATIONAL_EVENTUALITY_STATUS_LABELS,
@@ -150,43 +149,43 @@ interface Props {
   canEdit: boolean;
   /** Listado (`wfm.dispatch.read`); sin él no se consulta. */
   canRead: boolean;
-  className?: string | undefined;
 }
 
-export function OperationalEventualitiesPanel({ canEdit, canRead, className }: Props) {
+export function OperationalEventualitiesPanel({ canEdit, canRead }: Props) {
   if (!canRead) {
     return (
-      <PortalPanel
-        className={className}
+      <SettingsSectionPanel
+        headingLevel={2}
         title={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
         description={CALENDAR_SETTINGS_COPY.eventualitiesDescription}
       >
-        <PortalAlert
-          variant="info"
-          title="Tu acceso actual no incluye consultar las eventualidades operativas."
-        />
-      </PortalPanel>
+        <Alert variant="neutral" icon={<Info />}>
+          <AlertTitle>
+            Tu acceso actual no incluye consultar las eventualidades operativas.
+          </AlertTitle>
+        </Alert>
+      </SettingsSectionPanel>
     );
   }
 
   return (
     <Suspense
       fallback={
-        <PortalPanel
-          className={className}
+        <SettingsSectionPanel
+          headingLevel={2}
           title={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
           description={CALENDAR_SETTINGS_COPY.eventualitiesDescription}
         >
-          <PortalSkeletonBlock className="h-48" />
-        </PortalPanel>
+          <SkeletonBlock className="h-48" />
+        </SettingsSectionPanel>
       }
     >
-      <OperationalEventualitiesPanelInner canEdit={canEdit} className={className} />
+      <OperationalEventualitiesPanelInner canEdit={canEdit} />
     </Suspense>
   );
 }
 
-function OperationalEventualitiesPanelInner({ canEdit, className }: Omit<Props, 'canRead'>) {
+function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>) {
   const [items, setItems] = useState<OperationalEventuality[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_LIST_META);
   const [users, setUsers] = useState<InternalUser[]>([]);
@@ -204,6 +203,7 @@ function OperationalEventualitiesPanelInner({ canEdit, className }: Omit<Props, 
   >({});
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
   const [eventualityToDelete, setEventualityToDelete] = useState<string | null>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
   const hasLoadedOnceRef = useRef(false);
   const loadRequestIdRef = useRef(0);
   const usersRequestIdRef = useRef(0);
@@ -434,6 +434,8 @@ function OperationalEventualitiesPanelInner({ canEdit, className }: Omit<Props, 
       await wfmApi.operationalEventualities.delete(id);
       setFeedback(CALENDAR_SETTINGS_COPY.eventualitiesDeleted);
       await loadPage({ soft: true });
+      // La fila eliminada ya no existe: el foco no se pierde en `body`.
+      anchorRef.current?.focus();
     } catch {
       setError(CALENDAR_SETTINGS_COPY.eventualitiesDeleteError);
     } finally {
@@ -495,607 +497,420 @@ function OperationalEventualitiesPanelInner({ canEdit, className }: Omit<Props, 
     updateDraft(key, mergeLocalDateTimeValue(nextDatePart, nextTimePart));
   }
 
+  function renderRowActions(item: OperationalEventuality, variant: 'row' | 'mobile') {
+    const testIdSuffix = variant === 'mobile' ? `mobile-${item.id}` : item.id;
+    if (item.status === 'pending') {
+      return (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            onClick={() => void handleUpdateStatus(item.id, 'confirmed')}
+            disabled={pendingActionId === item.id}
+            data-testid={`confirm-eventuality-${testIdSuffix}`}
+          >
+            {CALENDAR_SETTINGS_COPY.eventualitiesConfirmAction}
+          </Button>
+          <Button
+            type="button"
+            variant="softDestructive"
+            size="lg"
+            onClick={() => void handleUpdateStatus(item.id, 'cancelled')}
+            disabled={pendingActionId === item.id}
+            data-testid={`cancel-eventuality-${testIdSuffix}`}
+          >
+            {CALENDAR_SETTINGS_COPY.eventualitiesCancelAction}
+          </Button>
+        </>
+      );
+    }
+    return (
+      <Button
+        type="button"
+        variant="softDestructive"
+        size="lg"
+        onClick={() => handleDelete(item.id)}
+        disabled={pendingActionId === item.id}
+        data-testid={`delete-eventuality-${testIdSuffix}`}
+      >
+        {CALENDAR_SETTINGS_COPY.eventualitiesDeleteAction}
+      </Button>
+    );
+  }
+
+  function renderDateTimeField(
+    field: 'startsAt' | 'endsAt',
+    ids: { date: string },
+    labels: { label: string; timeTestId: string },
+  ) {
+    const fieldError = validationErrors[field];
+    return (
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem] sm:items-end">
+        <DatePicker
+          id={ids.date}
+          label={labels.label}
+          {...(fieldError ? { error: fieldError, errorOrigin: 'submit' as const } : {})}
+          placeholder="dd/mm/aaaa"
+          value={toDateFromLocalDateValue(getLocalDatePart(draft[field]))}
+          onChange={(date) => updateDraftDateTimeField(field, 'date', date)}
+          className="w-full"
+        />
+        <TimeFieldSelect
+          id={`${ids.date}-time`}
+          value={getLocalTimePart(draft[field])}
+          disabled={false}
+          ariaLabel={`${labels.label} · hora`}
+          ariaInvalid={Boolean(fieldError)}
+          ariaDescribedBy={fieldError ? `${ids.date}-error` : undefined}
+          onChange={(nextValue) => updateDraftDateTimeField(field, 'time', nextValue)}
+          dataTestId={labels.timeTestId}
+        />
+      </div>
+    );
+  }
+
   return (
     <>
-      <PortalPanel
-        className={className}
+      <SettingsSectionPanel
+        headingLevel={2}
         eyebrow={CALENDAR_SETTINGS_COPY.eventualitiesEyebrow}
         title={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
         description={CALENDAR_SETTINGS_COPY.eventualitiesDescription}
-        contentClassName="space-y-4"
       >
-        {feedback ? <PortalAlert variant="success" title={feedback} /> : null}
-        {error ? (
-          <PortalAlert
-            variant="error"
-            live="assertive"
-            title={error}
-            action={
-              loadFailed ? (
+        <div ref={anchorRef} tabIndex={-1} className="space-y-4 outline-none">
+          {feedback ? (
+            <Alert variant="success" icon={<CheckCircle2 />}>
+              <AlertTitle>{feedback}</AlertTitle>
+            </Alert>
+          ) : null}
+          {error ? (
+            <Alert
+              variant="error"
+              live="assertive"
+              icon={<CircleAlert />}
+              action={
+                loadFailed ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    onClick={() => void loadPage({ soft: true, withUsers: false })}
+                  >
+                    {CALENDAR_SETTINGS_COPY.calendarRetryAction}
+                  </Button>
+                ) : undefined
+              }
+            >
+              <AlertTitle>{error}</AlertTitle>
+            </Alert>
+          ) : null}
+          {usersUnavailable ? (
+            <Alert
+              variant="warning"
+              icon={<TriangleAlert />}
+              action={
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
-                  className={cn('min-h-11', interactiveFocusClassName)}
-                  onClick={() => void loadPage({ soft: true, withUsers: false })}
+                  size="lg"
+                  onClick={() => void loadUsers()}
                 >
-                  {CALENDAR_SETTINGS_COPY.calendarRetryAction}
+                  {CALENDAR_SETTINGS_COPY.eventualitiesDirectoryRetryAction}
                 </Button>
-              ) : undefined
-            }
-          />
-        ) : null}
-        {usersUnavailable ? (
-          <PortalAlert
-            variant="warning"
-            title={CALENDAR_SETTINGS_COPY.eventualitiesUsersUnavailableTitle}
-            description={CALENDAR_SETTINGS_COPY.eventualitiesUsersUnavailableDescription}
-            action={
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className={cn('min-h-11', interactiveFocusClassName)}
-                onClick={() => void loadUsers()}
-              >
-                {CALENDAR_SETTINGS_COPY.eventualitiesDirectoryRetryAction}
-              </Button>
-            }
-          />
-        ) : null}
-        {!isLoading && !loadFailed && !randomAccess ? (
-          <PortalAlert
-            variant="warning"
-            title={CALENDAR_SETTINGS_COPY.eventualitiesCursorUnavailable}
-          />
-        ) : null}
-
-        {isLoading ? (
-          <PortalSkeletonBlock className="h-48" />
-        ) : loadFailed ? null : items.length === 0 ? (
-          <PortalEmptyState
-            title={CALENDAR_SETTINGS_COPY.eventualitiesEmptyTitle}
-            description={CALENDAR_SETTINGS_COPY.eventualitiesEmptyDescription}
-          />
-        ) : (
-          <div className="space-y-3">
-            <div data-testid="eventualities-desktop-table" className="hidden md:block">
-              <div
-                role="region"
-                aria-label={`${CALENDAR_SETTINGS_COPY.eventualitiesTitle} · tabla`}
-                className="min-w-0"
-              >
-                <div className={portalDataTableShellClassName}>
-                  <table
-                    className="min-w-full"
-                    aria-label={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
-                    data-testid="eventualities-table"
-                  >
-                    <thead className={portalDataTableHeadRowClassName}>
-                      <tr>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.eventualitiesTableUserColumn}
-                        </PortalDataTableHead>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.eventualitiesTableTypeColumn}
-                        </PortalDataTableHead>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.eventualitiesTableStartsAtColumn}
-                        </PortalDataTableHead>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.eventualitiesTableEndsAtColumn}
-                        </PortalDataTableHead>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.eventualitiesTableStatusColumn}
-                        </PortalDataTableHead>
-                        {canEdit && (
-                          <PortalDataTableHead>
-                            {CALENDAR_SETTINGS_COPY.eventualitiesTableActionsColumn}
-                          </PortalDataTableHead>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className={portalDataTableBodyClassName}>
-                      {items.map((item) => (
-                        <tr key={item.id}>
-                          <td className={portalDataTableCellClassName}>
-                            {getUserName(item.userId)}
-                          </td>
-                          <td className={portalDataTableCellClassName}>
-                            {OPERATIONAL_EVENTUALITY_TYPE_LABELS[item.type] ?? item.type}
-                          </td>
-                          <td
-                            className={`whitespace-nowrap ${portalDataTableCellClassName} font-mono tabular-nums`}
-                          >
-                            {formatDateLocal(item.startsAt)}
-                          </td>
-                          <td
-                            className={`whitespace-nowrap ${portalDataTableCellClassName} font-mono tabular-nums`}
-                          >
-                            {formatDateLocal(item.endsAt)}
-                          </td>
-                          <td className={portalDataTableCellClassName}>
-                            <Badge variant={STATUS_BADGE_VARIANTS[item.status]}>
-                              {OPERATIONAL_EVENTUALITY_STATUS_LABELS[item.status] ?? item.status}
-                            </Badge>
-                          </td>
-                          {canEdit && (
-                            <td className={portalDataTableCellClassName}>
-                              <div className="flex items-center gap-2">
-                                {item.status === 'pending' && (
-                                  <>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      className={cn('min-h-11', interactiveFocusClassName)}
-                                      onClick={() => void handleUpdateStatus(item.id, 'confirmed')}
-                                      disabled={pendingActionId === item.id}
-                                      data-testid={`confirm-eventuality-${item.id}`}
-                                    >
-                                      {CALENDAR_SETTINGS_COPY.eventualitiesConfirmAction}
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      className={cn(
-                                        'min-h-11',
-                                        interactiveFocusClassName,
-                                        'hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300',
-                                      )}
-                                      onClick={() => void handleUpdateStatus(item.id, 'cancelled')}
-                                      disabled={pendingActionId === item.id}
-                                      data-testid={`cancel-eventuality-${item.id}`}
-                                    >
-                                      {CALENDAR_SETTINGS_COPY.eventualitiesCancelAction}
-                                    </Button>
-                                  </>
-                                )}
-                                {item.status !== 'pending' && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className={cn(
-                                      'min-h-11',
-                                      interactiveFocusClassName,
-                                      'hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300',
-                                    )}
-                                    onClick={() => handleDelete(item.id)}
-                                    disabled={pendingActionId === item.id}
-                                    data-testid={`delete-eventuality-${item.id}`}
-                                  >
-                                    {CALENDAR_SETTINGS_COPY.eventualitiesDeleteAction}
-                                  </Button>
-                                )}
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-            <div
-              className="md:hidden"
-              role="region"
-              aria-label={`${CALENDAR_SETTINGS_COPY.eventualitiesTitle} · lista`}
+              }
             >
-              <ul
-                data-testid="eventualities-mobile-list"
-                className="space-y-3"
-                aria-label={`${CALENDAR_SETTINGS_COPY.eventualitiesTitle} · lista`}
+              <AlertTitle>{CALENDAR_SETTINGS_COPY.eventualitiesUsersUnavailableTitle}</AlertTitle>
+              <AlertDescription>
+                {CALENDAR_SETTINGS_COPY.eventualitiesUsersUnavailableDescription}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {!isLoading && !loadFailed && !randomAccess ? (
+            <Alert variant="warning" icon={<TriangleAlert />}>
+              <AlertTitle>{CALENDAR_SETTINGS_COPY.eventualitiesCursorUnavailable}</AlertTitle>
+            </Alert>
+          ) : null}
+
+          {isLoading ? (
+            <SkeletonBlock className="h-48" />
+          ) : loadFailed ? null : items.length === 0 ? (
+            <EmptyState
+              variant="block"
+              title={CALENDAR_SETTINGS_COPY.eventualitiesEmptyTitle}
+              message={CALENDAR_SETTINGS_COPY.eventualitiesEmptyDescription}
+            />
+          ) : (
+            <div className="space-y-3">
+              <Table
+                caption={CALENDAR_SETTINGS_COPY.eventualitiesTitle}
+                className="max-md:hidden"
+                busy={isRefreshing}
+                busyLabel="Actualizando cambios puntuales…"
               >
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{CALENDAR_SETTINGS_COPY.eventualitiesTableUserColumn}</TableHead>
+                    <TableHead>{CALENDAR_SETTINGS_COPY.eventualitiesTableTypeColumn}</TableHead>
+                    <TableHead>{CALENDAR_SETTINGS_COPY.eventualitiesTableStartsAtColumn}</TableHead>
+                    <TableHead>{CALENDAR_SETTINGS_COPY.eventualitiesTableEndsAtColumn}</TableHead>
+                    <TableHead>{CALENDAR_SETTINGS_COPY.eventualitiesTableStatusColumn}</TableHead>
+                    {canEdit && (
+                      <TableHead>
+                        {CALENDAR_SETTINGS_COPY.eventualitiesTableActionsColumn}
+                      </TableHead>
+                    )}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((item) => (
+                    <TableRow key={item.id}>
+                      <TableCell>{getUserName(item.userId)}</TableCell>
+                      <TableCell>
+                        {OPERATIONAL_EVENTUALITY_TYPE_LABELS[item.type] ?? item.type}
+                      </TableCell>
+                      <TableCell mono className="whitespace-nowrap">
+                        {formatDateLocal(item.startsAt)}
+                      </TableCell>
+                      <TableCell mono className="whitespace-nowrap">
+                        {formatDateLocal(item.endsAt)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={STATUS_BADGE_VARIANTS[item.status]}>
+                          {OPERATIONAL_EVENTUALITY_STATUS_LABELS[item.status] ?? item.status}
+                        </Badge>
+                      </TableCell>
+                      {canEdit && (
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            {renderRowActions(item, 'row')}
+                          </div>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <DataList label={`${CALENDAR_SETTINGS_COPY.eventualitiesTitle} · lista`}>
                 {items.map((item) => (
-                  <li
+                  <DataListItem
                     key={item.id}
-                    data-testid={`eventuality-mobile-card-${item.id}`}
-                    className={cn(portalWellClassName, 'space-y-3 p-4')}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-medium text-gray-900 dark:text-gray-400">
-                          {getUserName(item.userId)}
-                        </p>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          {OPERATIONAL_EVENTUALITY_TYPE_LABELS[item.type] ?? item.type}
-                        </p>
-                      </div>
-                      <Badge variant={STATUS_BADGE_VARIANTS[item.status]}>
-                        {OPERATIONAL_EVENTUALITY_STATUS_LABELS[item.status] ?? item.status}
-                      </Badge>
-                    </div>
-                    <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                      <div>
-                        <dt className="text-gray-500 dark:text-gray-400">
-                          {CALENDAR_SETTINGS_COPY.eventualitiesMobileScheduleLabel}
-                        </dt>
-                        <dd className="font-mono tabular-nums text-gray-900 dark:text-gray-400">
-                          {formatDateLocal(item.startsAt)} — {formatDateLocal(item.endsAt)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-gray-500 dark:text-gray-400">
-                          {CALENDAR_SETTINGS_COPY.eventualitiesMobileScopeLabel}
-                        </dt>
-                        <dd className="text-gray-900 dark:text-gray-400">
-                          {item.organizationSiteId
-                            ? CALENDAR_SETTINGS_COPY.eventualitiesMobileScopeSite
-                            : CALENDAR_SETTINGS_COPY.eventualitiesMobileScopeOrganization}
-                        </dd>
-                      </div>
-                    </dl>
-                    {canEdit ? (
-                      <div className="flex flex-wrap gap-2">
-                        {item.status === 'pending' ? (
-                          <>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className={cn('min-h-11', interactiveFocusClassName)}
-                              onClick={() => void handleUpdateStatus(item.id, 'confirmed')}
-                              disabled={pendingActionId === item.id}
-                              data-testid={`confirm-eventuality-mobile-${item.id}`}
-                            >
-                              {CALENDAR_SETTINGS_COPY.eventualitiesConfirmAction}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className={cn(
-                                'min-h-11',
-                                interactiveFocusClassName,
-                                'hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300',
-                              )}
-                              onClick={() => void handleUpdateStatus(item.id, 'cancelled')}
-                              disabled={pendingActionId === item.id}
-                              data-testid={`cancel-eventuality-mobile-${item.id}`}
-                            >
-                              {CALENDAR_SETTINGS_COPY.eventualitiesCancelAction}
-                            </Button>
-                          </>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className={cn(
-                              'min-h-11',
-                              interactiveFocusClassName,
-                              'hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300',
-                            )}
-                            onClick={() => handleDelete(item.id)}
-                            disabled={pendingActionId === item.id}
-                            data-testid={`delete-eventuality-mobile-${item.id}`}
-                          >
-                            {CALENDAR_SETTINGS_COPY.eventualitiesDeleteAction}
-                          </Button>
-                        )}
-                      </div>
-                    ) : null}
-                  </li>
+                    title={getUserName(item.userId)}
+                    subtitle={OPERATIONAL_EVENTUALITY_TYPE_LABELS[item.type] ?? item.type}
+                    meta={
+                      <>
+                        <Badge variant={STATUS_BADGE_VARIANTS[item.status]}>
+                          {OPERATIONAL_EVENTUALITY_STATUS_LABELS[item.status] ?? item.status}
+                        </Badge>
+                        {canEdit ? renderRowActions(item, 'mobile') : null}
+                      </>
+                    }
+                    fields={[
+                      {
+                        label: CALENDAR_SETTINGS_COPY.eventualitiesMobileScheduleLabel,
+                        value: `${formatDateLocal(item.startsAt)} — ${formatDateLocal(item.endsAt)}`,
+                        numeric: true,
+                      },
+                      {
+                        label: CALENDAR_SETTINGS_COPY.eventualitiesMobileScopeLabel,
+                        value: item.organizationSiteId
+                          ? CALENDAR_SETTINGS_COPY.eventualitiesMobileScopeSite
+                          : CALENDAR_SETTINGS_COPY.eventualitiesMobileScopeOrganization,
+                      },
+                    ]}
+                  />
                 ))}
-              </ul>
+              </DataList>
+              {showPager ? (
+                <TablePager
+                  page={effectivePage}
+                  pageCount={Math.max(1, pageCount)}
+                  onPageChange={setPage}
+                  from={from}
+                  to={to}
+                  total={meta.total}
+                  resource={EVENTUALITIES_RESOURCE}
+                  loading={isRefreshing}
+                  pageSizeControl={
+                    showPageSize ? (
+                      <TablePageSizeSelect
+                        value={pageSize}
+                        onChange={setPageSize}
+                        disabled={isRefreshing}
+                      />
+                    ) : undefined
+                  }
+                />
+              ) : null}
             </div>
-            {showPager ? (
-              <PortalTablePager
-                page={effectivePage}
-                pageCount={Math.max(1, pageCount)}
-                onPageChange={setPage}
-                from={from}
-                to={to}
-                total={meta.total}
-                resource={EVENTUALITIES_RESOURCE}
-                loading={isRefreshing}
-                pageSizeControl={
-                  showPageSize ? (
-                    <PortalPageSizeSelect
-                      value={pageSize}
-                      onChange={setPageSize}
-                      disabled={isRefreshing}
-                    />
-                  ) : undefined
-                }
-              />
-            ) : null}
-          </div>
-        )}
+          )}
 
-        {canOpenCreateForm && (
-          <div className="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-border/70">
-            <div
-              className={cn(
-                portalWellClassName,
-                'p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
-              )}
-            >
-              <div className="min-w-0">
-                <p id={eventualityFormHeadingId} className="portal-eyebrow">
-                  {CALENDAR_SETTINGS_COPY.eventualitiesFormTitle}
-                </p>
-                <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                  {CALENDAR_SETTINGS_COPY.eventualitiesFormDescription}
-                </p>
-              </div>
-              {!showForm ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className={cn('min-h-11', interactiveFocusClassName)}
-                  aria-expanded={false}
-                  aria-controls={eventualityFormRegionId}
-                  onClick={() => setShowForm(true)}
-                  data-testid="add-eventuality-btn"
-                >
-                  {CALENDAR_SETTINGS_COPY.eventualitiesShowFormAction}
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={cn('min-h-11', interactiveFocusClassName)}
-                  aria-expanded={true}
-                  aria-controls={eventualityFormRegionId}
-                  onClick={handleCloseForm}
-                >
-                  {CALENDAR_SETTINGS_COPY.eventualitiesHideFormAction}
-                </Button>
-              )}
-            </div>
-
-            {showForm ? (
-              <form
-                id={eventualityFormRegionId}
-                aria-labelledby={eventualityFormHeadingId}
-                data-testid="eventuality-form"
-                className={cn(portalWellClassName, 'p-4')}
-                onSubmit={(event) => void handleCreate(event)}
-              >
-                <div className="space-y-4">
-                  <p className="text-xs text-gray-600 dark:text-gray-400">
-                    {CALENDAR_SETTINGS_COPY.eventualitiesOperationalScopeHint}
-                  </p>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor={eventualityUserId}
-                        className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-                      >
-                        {CALENDAR_SETTINGS_COPY.eventualitiesUserLabel}
-                      </label>
-                      <Select
-                        id={eventualityUserId}
-                        className={cn(portalSelectTriggerClassName, 'h-11')}
-                        value={draft.userId}
-                        onChange={(e) => updateDraft('userId', e.target.value)}
-                        options={userOptions}
-                        error={validationErrors.userId ?? ''}
-                        aria-describedby={
-                          validationErrors.userId ? `${eventualityUserId}-error` : undefined
-                        }
-                        data-testid="eventuality-user-select"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor={eventualityTypeId}
-                        className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-                      >
-                        {CALENDAR_SETTINGS_COPY.eventualitiesTypeLabel}
-                      </label>
-                      <Select
-                        id={eventualityTypeId}
-                        className={cn(portalSelectTriggerClassName, 'h-11')}
-                        value={draft.type}
-                        onChange={(e) =>
-                          updateDraft('type', e.target.value as OperationalEventualityType | '')
-                        }
-                        options={eventualityTypeOptions}
-                        error={validationErrors.type ?? ''}
-                        aria-describedby={
-                          validationErrors.type ? `${eventualityTypeId}-error` : undefined
-                        }
-                        data-testid="eventuality-type-select"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor={eventualityStartsAtId}
-                        className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-                      >
-                        {CALENDAR_SETTINGS_COPY.eventualitiesStartsAtLabel}
-                      </label>
-                      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem]">
-                        <DatePicker
-                          id={eventualityStartsAtId}
-                          error={validationErrors.startsAt}
-                          placeholder="dd/mm/aaaa"
-                          value={toDateFromLocalDateValue(getLocalDatePart(draft.startsAt))}
-                          onChange={(date) => updateDraftDateTimeField('startsAt', 'date', date)}
-                          className="w-full"
-                        />
-                        <TimeFieldSelect
-                          id={`${eventualityStartsAtId}-time`}
-                          value={getLocalTimePart(draft.startsAt)}
-                          disabled={false}
-                          ariaLabel={`${CALENDAR_SETTINGS_COPY.eventualitiesStartsAtLabel} · hora`}
-                          ariaInvalid={Boolean(validationErrors.startsAt)}
-                          ariaDescribedBy={
-                            validationErrors.startsAt
-                              ? eventualityFormRegionId + '-starts-error'
-                              : undefined
-                          }
-                          onChange={(nextValue) =>
-                            updateDraftDateTimeField('startsAt', 'time', nextValue)
-                          }
-                          dataTestId="eventuality-starts-at-time"
-                        />
-                      </div>
-                      {validationErrors.startsAt ? (
-                        <p
-                          id={`${eventualityFormRegionId}-starts-error`}
-                          role="alert"
-                          className="text-xs text-red-700 dark:text-red-300 sm:col-span-2"
-                        >
-                          {validationErrors.startsAt}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div>
-                      <label
-                        htmlFor={eventualityEndsAtId}
-                        className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-                      >
-                        {CALENDAR_SETTINGS_COPY.eventualitiesEndsAtLabel}
-                      </label>
-                      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem]">
-                        <DatePicker
-                          id={eventualityEndsAtId}
-                          error={validationErrors.endsAt}
-                          placeholder="dd/mm/aaaa"
-                          value={toDateFromLocalDateValue(getLocalDatePart(draft.endsAt))}
-                          onChange={(date) => updateDraftDateTimeField('endsAt', 'date', date)}
-                          className="w-full"
-                        />
-                        <TimeFieldSelect
-                          id={`${eventualityEndsAtId}-time`}
-                          value={getLocalTimePart(draft.endsAt)}
-                          disabled={false}
-                          ariaLabel={`${CALENDAR_SETTINGS_COPY.eventualitiesEndsAtLabel} · hora`}
-                          ariaInvalid={Boolean(validationErrors.endsAt)}
-                          ariaDescribedBy={
-                            validationErrors.endsAt
-                              ? eventualityFormRegionId + '-ends-error'
-                              : undefined
-                          }
-                          onChange={(nextValue) =>
-                            updateDraftDateTimeField('endsAt', 'time', nextValue)
-                          }
-                          dataTestId="eventuality-ends-at-time"
-                        />
-                      </div>
-                      {validationErrors.endsAt ? (
-                        <p
-                          id={`${eventualityFormRegionId}-ends-error`}
-                          role="alert"
-                          className="text-xs text-red-700 dark:text-red-300 sm:col-span-2"
-                        >
-                          {validationErrors.endsAt}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div>
-                      <Input
-                        id={eventualityReasonId}
-                        type="text"
-                        label={CALENDAR_SETTINGS_COPY.eventualitiesReasonLabel}
-                        className="h-11"
-                        maxLength={320}
-                        value={draft.reason}
-                        onChange={(e) => updateDraft('reason', e.target.value)}
-                        placeholder={CALENDAR_SETTINGS_COPY.eventualitiesReasonPlaceholder}
-                        data-testid="eventuality-reason"
-                      />
-                    </div>
-                    <div>
-                      <Input
-                        id={eventualityOriginId}
-                        type="text"
-                        label={CALENDAR_SETTINGS_COPY.eventualitiesOriginLabel}
-                        className="h-11"
-                        maxLength={80}
-                        value={draft.origin}
-                        onChange={(e) => updateDraft('origin', e.target.value)}
-                        placeholder={CALENDAR_SETTINGS_COPY.eventualitiesOriginPlaceholder}
-                        data-testid="eventuality-origin"
-                      />
-                    </div>
+          {canOpenCreateForm && (
+            <div className="space-y-3 border-t border-line-subtle pt-4">
+              <Card variant="soft" density="compact">
+                <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p id={eventualityFormHeadingId} className="portal-eyebrow">
+                      {CALENDAR_SETTINGS_COPY.eventualitiesFormTitle}
+                    </p>
+                    <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                      {CALENDAR_SETTINGS_COPY.eventualitiesFormDescription}
+                    </p>
                   </div>
-                  <div className="mt-3 flex items-center gap-2">
-                    <input
-                      id="requires-hr-review"
-                      type="checkbox"
-                      className={portalCheckboxClassName}
-                      checked={draft.requiresHrReview}
-                      onChange={(e) => updateDraft('requiresHrReview', e.target.checked)}
-                      data-testid="eventuality-requires-hr"
-                    />
-                    <label
-                      htmlFor="requires-hr-review"
-                      className="text-sm text-gray-700 dark:text-gray-300"
-                    >
-                      {CALENDAR_SETTINGS_COPY.eventualitiesRequiresReviewLabel}
-                    </label>
-                  </div>
-                  <div className="flex justify-end">
+                  {!showForm ? (
                     <Button
-                      size="sm"
-                      type="submit"
-                      className={cn('min-h-11', interactiveFocusClassName)}
-                      disabled={isSaving}
-                      data-testid="save-eventuality-btn"
+                      size="lg"
+                      variant="secondary"
+                      aria-expanded={false}
+                      aria-controls={eventualityFormRegionId}
+                      onClick={() => setShowForm(true)}
+                      data-testid="add-eventuality-btn"
                     >
-                      {isSaving
-                        ? CALENDAR_SETTINGS_COPY.eventualitiesSavingAction
-                        : CALENDAR_SETTINGS_COPY.eventualitiesSaveAction}
+                      {CALENDAR_SETTINGS_COPY.eventualitiesShowFormAction}
                     </Button>
-                  </div>
-                </div>
-              </form>
-            ) : null}
-          </div>
-        )}
-      </PortalPanel>
+                  ) : (
+                    <Button
+                      size="lg"
+                      variant="ghost"
+                      aria-expanded={true}
+                      aria-controls={eventualityFormRegionId}
+                      onClick={handleCloseForm}
+                    >
+                      {CALENDAR_SETTINGS_COPY.eventualitiesHideFormAction}
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
 
-      <Dialog
+              {showForm ? (
+                <form
+                  id={eventualityFormRegionId}
+                  aria-labelledby={eventualityFormHeadingId}
+                  data-testid="eventuality-form"
+                  onSubmit={(event) => void handleCreate(event)}
+                >
+                  <Card variant="soft" density="compact">
+                    <CardContent className="space-y-4">
+                      <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {CALENDAR_SETTINGS_COPY.eventualitiesOperationalScopeHint}
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <FormField
+                          label={CALENDAR_SETTINGS_COPY.eventualitiesUserLabel}
+                          errorOrigin="submit"
+                          {...(validationErrors.userId ? { error: validationErrors.userId } : {})}
+                        >
+                          <Select
+                            id={eventualityUserId}
+                            value={draft.userId}
+                            onChange={(e) => updateDraft('userId', e.target.value)}
+                            options={userOptions}
+                            data-testid="eventuality-user-select"
+                          />
+                        </FormField>
+                        <FormField
+                          label={CALENDAR_SETTINGS_COPY.eventualitiesTypeLabel}
+                          errorOrigin="submit"
+                          {...(validationErrors.type ? { error: validationErrors.type } : {})}
+                        >
+                          <Select
+                            id={eventualityTypeId}
+                            value={draft.type}
+                            onChange={(e) =>
+                              updateDraft('type', e.target.value as OperationalEventualityType | '')
+                            }
+                            options={eventualityTypeOptions}
+                            data-testid="eventuality-type-select"
+                          />
+                        </FormField>
+                        {renderDateTimeField(
+                          'startsAt',
+                          { date: eventualityStartsAtId },
+                          {
+                            label: CALENDAR_SETTINGS_COPY.eventualitiesStartsAtLabel,
+                            timeTestId: 'eventuality-starts-at-time',
+                          },
+                        )}
+                        {renderDateTimeField(
+                          'endsAt',
+                          { date: eventualityEndsAtId },
+                          {
+                            label: CALENDAR_SETTINGS_COPY.eventualitiesEndsAtLabel,
+                            timeTestId: 'eventuality-ends-at-time',
+                          },
+                        )}
+                        <FormField label={CALENDAR_SETTINGS_COPY.eventualitiesReasonLabel}>
+                          <Input
+                            id={eventualityReasonId}
+                            type="text"
+                            maxLength={320}
+                            value={draft.reason}
+                            onChange={(e) => updateDraft('reason', e.target.value)}
+                            placeholder={CALENDAR_SETTINGS_COPY.eventualitiesReasonPlaceholder}
+                            data-testid="eventuality-reason"
+                          />
+                        </FormField>
+                        <FormField label={CALENDAR_SETTINGS_COPY.eventualitiesOriginLabel}>
+                          <Input
+                            id={eventualityOriginId}
+                            type="text"
+                            maxLength={80}
+                            value={draft.origin}
+                            onChange={(e) => updateDraft('origin', e.target.value)}
+                            placeholder={CALENDAR_SETTINGS_COPY.eventualitiesOriginPlaceholder}
+                            data-testid="eventuality-origin"
+                          />
+                        </FormField>
+                      </div>
+                      <Checkbox
+                        id="requires-hr-review"
+                        label={CALENDAR_SETTINGS_COPY.eventualitiesRequiresReviewLabel}
+                        checked={draft.requiresHrReview}
+                        onChange={(e) => updateDraft('requiresHrReview', e.target.checked)}
+                        data-testid="eventuality-requires-hr"
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          size="lg"
+                          type="submit"
+                          disabled={isSaving}
+                          data-testid="save-eventuality-btn"
+                        >
+                          {isSaving
+                            ? CALENDAR_SETTINGS_COPY.eventualitiesSavingAction
+                            : CALENDAR_SETTINGS_COPY.eventualitiesSaveAction}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </form>
+              ) : null}
+            </div>
+          )}
+        </div>
+      </SettingsSectionPanel>
+
+      <ConfirmDialog
         open={eventualityToDelete !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             setEventualityToDelete(null);
           }
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <p className="portal-eyebrow">Confirmación</p>
-            <DialogTitle className="mt-1">
-              {CALENDAR_SETTINGS_COPY.eventualitiesDeleteConfirm}
-            </DialogTitle>
-            <DialogDescription>
-              {CALENDAR_SETTINGS_COPY.eventualitiesDeleteDialogDescription}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className={cn('min-h-11', interactiveFocusClassName)}
-              onClick={() => setEventualityToDelete(null)}
-            >
-              {CALENDAR_SETTINGS_COPY.cancelAction}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className={cn('min-h-11', interactiveFocusClassName)}
-              onClick={() => {
-                const id = eventualityToDelete;
-                setEventualityToDelete(null);
-                if (id) {
-                  void handleDeleteConfirmed(id);
-                }
-              }}
-            >
-              {CALENDAR_SETTINGS_COPY.eventualitiesDeleteAction}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        title={CALENDAR_SETTINGS_COPY.eventualitiesDeleteConfirm}
+        description={CALENDAR_SETTINGS_COPY.eventualitiesDeleteDialogDescription}
+        confirmLabel={CALENDAR_SETTINGS_COPY.eventualitiesDeleteAction}
+        cancelLabel={CALENDAR_SETTINGS_COPY.cancelAction}
+        tone="destructive"
+        returnFocusFallbackRef={anchorRef}
+        onConfirm={() => {
+          const id = eventualityToDelete;
+          setEventualityToDelete(null);
+          if (id) {
+            void handleDeleteConfirmed(id);
+          }
+        }}
+      />
     </>
   );
 }

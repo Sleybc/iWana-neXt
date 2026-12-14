@@ -1,40 +1,32 @@
 'use client';
 
-import {
-  BadgePlus,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  CircleAlert,
-  KeyRound,
-} from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { CheckCircle2, CircleAlert, KeyRound } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardTitle,
+  Checkbox,
   Dialog,
-  DialogClose,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  Input,
   Select,
 } from '@iwana/ui';
 import { ApiError, usersApi, type CreateUserPayload, type UserListItem } from '@/lib/api-client';
 import { WEB_USER_ROLE_ASSIGNABLE_OPTIONS } from '@/lib/user-labels';
-import {
-  FORM_ALERT_ERROR_CLASS,
-  FORM_ALERT_SUCCESS_CLASS,
-  FORM_ALERT_WARNING_CLASS,
-  FORM_ERROR_CLASS,
-  FORM_HELP_CLASS,
-  FORM_INPUT_CLASS,
-  FORM_LABEL_CLASS,
-  FORM_MICROCOPY_CLASS,
-  FORM_SECTION_CARD_CLASS,
-} from '@/lib/form-styles';
 
 const createUserSchema = z.object({
   // Credenciales
@@ -53,9 +45,6 @@ const createUserSchema = z.object({
 });
 
 type CreateUserFormValues = z.infer<typeof createUserSchema>;
-
-const accordionTriggerClass =
-  'flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-white/70 dark:hover:bg-dark-surface-2/80';
 
 export function UserCreateModal({
   tenantSlug,
@@ -80,6 +69,7 @@ export function UserCreateModal({
     temporaryPassword: string;
   } | null>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const formId = useId();
 
   const {
     register,
@@ -169,321 +159,242 @@ export function UserCreateModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && handleRequestClose()}>
-      <DialogContent className="max-w-2xl p-5 sm:p-6">
-        <DialogHeader className="mb-0 flex flex-row items-start justify-between gap-4 space-y-0 border-b border-gray-100 pb-4 dark:border-dark-border">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-              <BadgePlus className="h-4 w-4" aria-hidden="true" />
-              <span>Operación de plataforma</span>
-            </div>
-            <DialogTitle className="mt-2 text-xl font-semibold text-iwana-primary dark:text-white">
-              Crear usuario
-            </DialogTitle>
-            <DialogDescription className="mt-1">
-              Registra un nuevo operador de plataforma y define si usará contraseña temporal o una
-              credencial asignada manualmente.
-            </DialogDescription>
-          </div>
-          <DialogClose asChild>
-            <Button type="button" variant="secondary">
-              Cerrar
-            </Button>
-          </DialogClose>
+      <DialogContent size="md" busy={isSubmitting}>
+        <DialogHeader>
+          <DialogTitle>Crear usuario</DialogTitle>
+          <DialogDescription>
+            Registra un nuevo operador de plataforma y define si usará contraseña temporal o una
+            credencial asignada manualmente.
+          </DialogDescription>
         </DialogHeader>
 
-        {/* ── Pantalla de éxito con contraseña temporal ─────────────── */}
-        {createdResult ? (
-          <div className="mt-5 space-y-4">
-            <div className={FORM_ALERT_SUCCESS_CLASS}>
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <div>
-                <p className="font-semibold">Usuario creado exitosamente</p>
-                <p className="mt-1">
+        <DialogBody>
+          {/* ── Pantalla de éxito con contraseña temporal ─────────────── */}
+          {createdResult ? (
+            <div className="space-y-4">
+              <Alert variant="success" icon={<CheckCircle2 />}>
+                <AlertTitle>Usuario creado exitosamente</AlertTitle>
+                <AlertDescription>
                   <strong>Correo electrónico:</strong> {createdResult.email}
-                </p>
-              </div>
-            </div>
+                </AlertDescription>
+              </Alert>
 
-            <div className={FORM_ALERT_WARNING_CLASS}>
-              <KeyRound className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <div className="w-full">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-[0.22em]">
-                  Contraseña temporal — copia esta clave antes de cerrar
-                </p>
+              <Alert variant="warning" icon={<KeyRound />}>
+                <AlertTitle>Contraseña temporal: copia esta clave antes de cerrar</AlertTitle>
                 {/* select-all permite seleccionar y copiar con un solo clic */}
-                <p
-                  className="select-all rounded-2xl border border-amber-300/80 bg-white/90 px-4 py-3 font-mono text-lg font-bold tracking-[0.25em] text-amber-900 dark:border-amber-700 dark:bg-dark-surface-3 dark:text-amber-200"
-                  aria-label="Contraseña temporal"
-                >
-                  {createdResult.temporaryPassword}
-                </p>
-                <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+                <Card variant="soft" density="compact" className="mt-2">
+                  <CardContent>
+                    <p
+                      className="select-all font-mono text-lg font-bold text-iwana-primary dark:text-white"
+                      aria-label="Contraseña temporal"
+                    >
+                      {createdResult.temporaryPassword}
+                    </p>
+                  </CardContent>
+                </Card>
+                <AlertDescription>
                   El usuario deberá cambiar esta contraseña en su primer ingreso al portal.
-                </p>
-              </div>
+                </AlertDescription>
+              </Alert>
             </div>
+          ) : (
+            /* ── Formulario de creación ────────────────────────────────── */
+            <div className="space-y-4">
+              {error && (
+                <Alert variant="error" icon={<CircleAlert />}>
+                  <p>{error}</p>
+                </Alert>
+              )}
 
+              <form id={formId} className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
+                {/* ── Credenciales ────────────────────────────────────────── */}
+                <Card variant="soft" density="compact">
+                  <CardContent className="space-y-4">
+                    <div>
+                      <CardTitle as="h3">Credenciales</CardTitle>
+                      <CardDescription>
+                        Define acceso, rol operativo y si el usuario deberá completar la
+                        verificación en dos pasos en su primer ingreso.
+                      </CardDescription>
+                    </div>
+
+                    <Input
+                      id="uc-email"
+                      label="Correo electrónico"
+                      requiredIndicator
+                      type="email"
+                      placeholder="persona@example.com"
+                      autoComplete="off"
+                      error={errors.email?.message}
+                      {...register('email')}
+                    />
+
+                    <Controller
+                      control={control}
+                      name="role"
+                      render={({ field, fieldState }) => (
+                        <Select
+                          id="uc-role"
+                          label="Rol"
+                          options={WEB_USER_ROLE_ASSIGNABLE_OPTIONS}
+                          value={field.value}
+                          name={field.name}
+                          onChange={field.onChange}
+                          onBlur={field.onBlur}
+                          ref={field.ref}
+                          {...(fieldState.error ? { error: fieldState.error.message } : {})}
+                        />
+                      )}
+                    />
+
+                    <Input
+                      id="uc-password"
+                      label="Contraseña"
+                      type="password"
+                      placeholder="Mín. 10 caracteres"
+                      autoComplete="new-password"
+                      helperText="Dejar vacío para generar una temporal."
+                      error={errors.password?.message}
+                      {...register('password')}
+                    />
+
+                    <div>
+                      <Checkbox
+                        label="Requerir verificación en dos pasos"
+                        {...register('mfaRequired')}
+                      />
+                      <CardDescription className="mt-0">
+                        Si se activa, el usuario será redirigido a la configuración de la
+                        verificación en dos pasos en su primer ingreso.
+                      </CardDescription>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* ── Perfil (colapsable) ─────────────────────────────────── */}
+                <Card variant="soft" density="compact">
+                  <CardContent>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <CardTitle as="h3">Datos de perfil</CardTitle>
+                        <CardDescription>
+                          Información complementaria para identificar al usuario en la operación
+                          interna.
+                        </CardDescription>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setShowProfile((v) => !v)}
+                        aria-expanded={showProfile}
+                        aria-controls={`${formId}-perfil`}
+                      >
+                        {showProfile ? 'Ocultar datos de perfil' : 'Mostrar datos de perfil'}
+                      </Button>
+                    </div>
+
+                    {showProfile && (
+                      <div id={`${formId}-perfil`} className="mt-4 space-y-4">
+                        <div className="grid grid-cols-2 gap-3">
+                          <Input
+                            id="uc-firstname"
+                            label="Nombres"
+                            placeholder="Carlos"
+                            error={errors.firstName?.message}
+                            {...register('firstName')}
+                          />
+                          <Input
+                            id="uc-lastname"
+                            label="Apellidos"
+                            placeholder="García"
+                            error={errors.lastName?.message}
+                            {...register('lastName')}
+                          />
+                        </div>
+
+                        <Input
+                          id="uc-jobtitle"
+                          label="Cargo"
+                          placeholder="Técnico de soporte"
+                          error={errors.jobTitle?.message}
+                          {...register('jobTitle')}
+                        />
+
+                        <Input
+                          id="uc-phone"
+                          label="Teléfono (E.164)"
+                          type="tel"
+                          placeholder="+573001234567"
+                          error={errors.phone?.message}
+                          {...register('phone')}
+                        />
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <Controller
+                            control={control}
+                            name="documentType"
+                            render={({ field, fieldState }) => (
+                              <Select
+                                id="uc-doctype"
+                                label="Tipo de documento"
+                                options={[
+                                  { value: '', label: 'Sin definir' },
+                                  { value: 'CC', label: 'Cédula de Ciudadanía (CC)' },
+                                  { value: 'CE', label: 'Cédula de Extranjería (CE)' },
+                                  { value: 'PASAPORTE', label: 'Pasaporte' },
+                                  { value: 'NIT_PERSONA', label: 'NIT Persona Natural' },
+                                ]}
+                                value={field.value ?? ''}
+                                name={field.name}
+                                onChange={field.onChange}
+                                onBlur={field.onBlur}
+                                ref={field.ref}
+                                {...(fieldState.error ? { error: fieldState.error.message } : {})}
+                              />
+                            )}
+                          />
+                          <Input
+                            id="uc-docnum"
+                            label="Número de documento"
+                            error={errors.documentNumber?.message}
+                            {...register('documentNumber')}
+                          />
+                        </div>
+
+                        <Input
+                          id="uc-avatar"
+                          label="URL de avatar"
+                          type="url"
+                          placeholder="https://..."
+                          error={errors.avatarUrl?.message}
+                          {...register('avatarUrl')}
+                        />
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </form>
+            </div>
+          )}
+        </DialogBody>
+
+        <DialogFooter>
+          {createdResult ? (
             <Button type="button" onClick={handleConfirmTempPassword}>
               Entendido, cerrar
             </Button>
-          </div>
-        ) : (
-          /* ── Formulario de creación ────────────────────────────────── */
-          <>
-            {error && (
-              <div role="alert" className={`${FORM_ALERT_ERROR_CLASS} mt-4`}>
-                <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                <p>{error}</p>
-              </div>
-            )}
-
-            <form className="mt-5 space-y-4" onSubmit={handleSubmit(onSubmit)}>
-              {/* ── Credenciales ────────────────────────────────────────── */}
-              <div className={FORM_SECTION_CARD_CLASS}>
-                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                  Credenciales
-                </p>
-                <p className={`mt-1 ${FORM_HELP_CLASS}`}>
-                  Define acceso, rol operativo y si el usuario deberá completar MFA en su primer
-                  ingreso.
-                </p>
-
-                <div className="mt-4">
-                  <label htmlFor="uc-email" className={`block ${FORM_LABEL_CLASS}`}>
-                    Correo electrónico <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="uc-email"
-                    type="email"
-                    className={FORM_INPUT_CLASS}
-                    placeholder="usuario@ejemplo.com"
-                    autoComplete="off"
-                    {...register('email')}
-                  />
-                  {errors.email && <p className={FORM_ERROR_CLASS}>{errors.email.message}</p>}
-                </div>
-
-                <div className="mt-4">
-                  <label htmlFor="uc-role" className={`block ${FORM_LABEL_CLASS}`}>
-                    Rol <span className="text-red-500">*</span>
-                  </label>
-                  <Controller
-                    control={control}
-                    name="role"
-                    render={({ field, fieldState }) => (
-                      <Select
-                        id="uc-role"
-                        options={WEB_USER_ROLE_ASSIGNABLE_OPTIONS}
-                        value={field.value}
-                        name={field.name}
-                        onChange={field.onChange}
-                        onBlur={field.onBlur}
-                        ref={field.ref}
-                        {...(fieldState.error ? { error: fieldState.error.message } : {})}
-                      />
-                    )}
-                  />
-                </div>
-
-                <div className="mt-4">
-                  <label htmlFor="uc-password" className={`block ${FORM_LABEL_CLASS}`}>
-                    Contraseña{' '}
-                    <span className={FORM_MICROCOPY_CLASS}>
-                      (dejar vacío para generar una temporal)
-                    </span>
-                  </label>
-                  <input
-                    id="uc-password"
-                    type="password"
-                    className={FORM_INPUT_CLASS}
-                    placeholder="Mín. 10 caracteres"
-                    autoComplete="new-password"
-                    {...register('password')}
-                  />
-                  {errors.password && <p className={FORM_ERROR_CLASS}>{errors.password.message}</p>}
-                </div>
-
-                <div className="mt-4 rounded-2xl border border-gray-200 bg-white/80 p-3 dark:border-dark-border dark:bg-dark-surface-2/80">
-                  <label className="flex items-center gap-3 text-sm font-medium text-gray-700 dark:text-gray-300">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary/30 dark:border-dark-border dark:bg-dark-surface-3"
-                      {...register('mfaRequired')}
-                    />
-                    Requerir verificación en dos pasos (MFA)
-                  </label>
-                  <p className={`mt-2 ${FORM_MICROCOPY_CLASS}`}>
-                    Si se activa, el usuario será redirigido a la configuración de MFA en su primer
-                    ingreso.
-                  </p>
-                </div>
-              </div>
-
-              {/* ── Perfil (colapsable) ─────────────────────────────────── */}
-              <div className={FORM_SECTION_CARD_CLASS}>
-                <button
-                  type="button"
-                  className={accordionTriggerClass}
-                  onClick={() => setShowProfile((v) => !v)}
-                  aria-expanded={showProfile}
-                >
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                      Datos de perfil
-                    </p>
-                    <p className={`mt-1 ${FORM_MICROCOPY_CLASS}`}>
-                      Información complementaria para identificar al usuario en la operación
-                      interna.
-                    </p>
-                  </div>
-                  {showProfile ? (
-                    <ChevronUp
-                      className="h-4 w-4 text-gray-500 dark:text-gray-400"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <ChevronDown
-                      className="h-4 w-4 text-gray-500 dark:text-gray-400"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-
-                {showProfile && (
-                  <div className="space-y-4 border-t border-gray-100 px-4 pb-4 pt-4 dark:border-dark-border">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label htmlFor="uc-firstname" className={`block ${FORM_LABEL_CLASS}`}>
-                          Nombres
-                        </label>
-                        <input
-                          id="uc-firstname"
-                          className={FORM_INPUT_CLASS}
-                          placeholder="Carlos"
-                          {...register('firstName')}
-                        />
-                        {errors.firstName && (
-                          <p className={FORM_ERROR_CLASS}>{errors.firstName.message}</p>
-                        )}
-                      </div>
-                      <div>
-                        <label htmlFor="uc-lastname" className={`block ${FORM_LABEL_CLASS}`}>
-                          Apellidos
-                        </label>
-                        <input
-                          id="uc-lastname"
-                          className={FORM_INPUT_CLASS}
-                          placeholder="García"
-                          {...register('lastName')}
-                        />
-                        {errors.lastName && (
-                          <p className={FORM_ERROR_CLASS}>{errors.lastName.message}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="uc-jobtitle" className={`block ${FORM_LABEL_CLASS}`}>
-                        Cargo
-                      </label>
-                      <input
-                        id="uc-jobtitle"
-                        className={FORM_INPUT_CLASS}
-                        placeholder="Técnico de soporte"
-                        {...register('jobTitle')}
-                      />
-                      {errors.jobTitle && (
-                        <p className={FORM_ERROR_CLASS}>{errors.jobTitle.message}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label htmlFor="uc-phone" className={`block ${FORM_LABEL_CLASS}`}>
-                        Teléfono (E.164)
-                      </label>
-                      <input
-                        id="uc-phone"
-                        type="tel"
-                        className={FORM_INPUT_CLASS}
-                        placeholder="+573001234567"
-                        {...register('phone')}
-                      />
-                      {errors.phone && <p className={FORM_ERROR_CLASS}>{errors.phone.message}</p>}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label htmlFor="uc-doctype" className={`block ${FORM_LABEL_CLASS}`}>
-                          Tipo de documento
-                        </label>
-                        <Controller
-                          control={control}
-                          name="documentType"
-                          render={({ field, fieldState }) => (
-                            <Select
-                              id="uc-doctype"
-                              options={[
-                                { value: '', label: 'Sin definir' },
-                                { value: 'CC', label: 'Cédula de Ciudadanía (CC)' },
-                                { value: 'CE', label: 'Cédula de Extranjería (CE)' },
-                                { value: 'PASAPORTE', label: 'Pasaporte' },
-                                { value: 'NIT_PERSONA', label: 'NIT Persona Natural' },
-                              ]}
-                              value={field.value ?? ''}
-                              name={field.name}
-                              onChange={field.onChange}
-                              onBlur={field.onBlur}
-                              ref={field.ref}
-                              {...(fieldState.error ? { error: fieldState.error.message } : {})}
-                            />
-                          )}
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="uc-docnum" className={`block ${FORM_LABEL_CLASS}`}>
-                          Número de documento
-                        </label>
-                        <input
-                          id="uc-docnum"
-                          className={FORM_INPUT_CLASS}
-                          {...register('documentNumber')}
-                        />
-                        {errors.documentNumber && (
-                          <p className={FORM_ERROR_CLASS}>{errors.documentNumber.message}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="uc-avatar" className={`block ${FORM_LABEL_CLASS}`}>
-                        URL de avatar
-                      </label>
-                      <input
-                        id="uc-avatar"
-                        type="url"
-                        className={FORM_INPUT_CLASS}
-                        placeholder="https://..."
-                        {...register('avatarUrl')}
-                      />
-                      {errors.avatarUrl && (
-                        <p className={FORM_ERROR_CLASS}>{errors.avatarUrl.message}</p>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-3 border-t border-gray-100 pt-4 dark:border-dark-border">
-                <Button type="submit" loading={isSubmitting}>
-                  Crear usuario
-                </Button>
-                <Button type="button" variant="secondary" onClick={onClose}>
-                  Cerrar
-                </Button>
-              </div>
-            </form>
-          </>
-        )}
+          ) : (
+            <>
+              <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
+                Cancelar
+              </Button>
+              <Button type="submit" form={formId} loading={isSubmitting}>
+                Crear usuario
+              </Button>
+            </>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -38,3 +38,17 @@ describe('Select', () => {
     expect(html).not.toContain('aria-required');
   });
 });
+
+describe('Select size="lg" (v2.39, A)', () => {
+  it('mide h-11 con cualquier puntero y md no cambia', () => {
+    const lg = combobox(
+      renderToStaticMarkup(<Select label="Motivo" options={options} size="lg" defaultValue="" />),
+    );
+    expect(lg).toMatch(/(?<![:-])h-11\b/);
+    expect(lg).not.toMatch(/(?<![:-])h-10\b/);
+    const md = combobox(
+      renderToStaticMarkup(<Select label="Motivo" options={options} defaultValue="" />),
+    );
+    expect(md).toContain('h-10 pointer-coarse:h-11');
+  });
+});

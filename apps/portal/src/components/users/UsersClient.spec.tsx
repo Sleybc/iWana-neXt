@@ -266,7 +266,6 @@ describe('UsersClient Ola B1', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Usuarios internos' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Directorio')).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 2, name: 'Listado de usuarios' }),
     ).toBeInTheDocument();
@@ -419,7 +418,7 @@ describe('UsersClient Ola B1', () => {
 
     await waitFor(() => {
       // PortalTablePager con 2 páginas: botón Siguiente visible y habilitado
-      expect(screen.getByRole('button', { name: 'Siguiente' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Página siguiente' })).toBeInTheDocument();
     });
 
     // Cargar más no aparece porque el pager está activo
@@ -447,7 +446,7 @@ describe('UsersClient Ola B1', () => {
     );
     const { rerender } = render(<UsersClient />);
 
-    const next = await screen.findByRole('button', { name: 'Siguiente' });
+    const next = await screen.findByRole('button', { name: 'Página siguiente' });
     expect(listMock).toHaveBeenLastCalledWith({ limit: 20, page: 1, status: UserStatus.ACTIVE });
     fireEvent.click(next);
     expect(mockPush).toHaveBeenCalledWith('/dashboard/users?status=ACTIVE&page=2', {
@@ -523,7 +522,7 @@ describe('UsersClient Ola B1', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Cargar más' })).toBeInTheDocument();
     });
-    expect(screen.queryByText('1 de 5 usuarios')).not.toBeInTheDocument();
+    expect(screen.getByText('1 de 5 usuarios')).toBeVisible();
     expect(screen.queryByRole('navigation', { name: /Paginación/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));

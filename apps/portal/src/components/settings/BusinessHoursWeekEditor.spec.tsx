@@ -143,17 +143,16 @@ describe('BusinessHoursWeekEditor', () => {
       expect(opensTrigger).not.toHaveTextContent('Selecciona una hora');
     });
 
-    it('usa placeholder compacto y grilla sin min-w de 640px en desktop', () => {
+    it('usa una tabla con título accesible y placeholder compacto en desktop', () => {
       renderEditor();
 
       const layout = screen.getByTestId('bh-layout-desktop');
-      const grid = layout.firstElementChild;
       const saturdayOpens = screen.getByTestId('bh-opens-saturday');
 
-      expect(grid?.className).toContain('min-w-0');
-      expect(grid?.className).toContain('grid-cols-[auto_auto_minmax(0,1fr)_minmax(0,1fr)]');
-      expect(grid?.className).not.toContain('min-w-[640px]');
-      expect(screen.getByText('Abierto')).toHaveClass('whitespace-nowrap');
+      expect(
+        within(layout).getByRole('table', { name: 'Horario semanal de apertura' }),
+      ).toBeInTheDocument();
+      expect(within(layout).getByRole('columnheader', { name: 'Abierto' })).toBeInTheDocument();
       expect(saturdayOpens).toHaveTextContent('--:--');
       expect(saturdayOpens).not.toHaveTextContent('Selecciona una hora');
     });
@@ -181,7 +180,8 @@ describe('BusinessHoursWeekEditor', () => {
     it('expone nombres accesibles por día para checkbox y triggers de hora', () => {
       renderEditor({ isMobile: true });
 
-      expect(screen.getByRole('checkbox', { name: 'Lunes, abierto' })).toBeInTheDocument();
+      // 2.5.3: el nombre accesible contiene el texto visible de la casilla («Sí»).
+      expect(screen.getByRole('checkbox', { name: 'Lunes, abierto: Sí' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Lunes, desde' })).toHaveTextContent('07:00');
       expect(screen.getByRole('button', { name: 'Lunes, hasta' })).toHaveTextContent('17:00');
     });

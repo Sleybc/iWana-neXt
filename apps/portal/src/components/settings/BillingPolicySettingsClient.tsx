@@ -8,17 +8,23 @@ import {
   type BillingPolicyPreview,
   type BillingPolicyPreviewRequest,
 } from '@iwana/shared';
-import { Button } from '@iwana/ui';
-import { PageHeader } from '@/components/layout/PageHeader';
 import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-  portalCheckboxClassName,
-  portalFieldClassName,
-  portalWellClassName,
-} from '@/components/shared/portal-ui';
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  Checkbox,
+  EmptyState,
+  FormField,
+  Input,
+  Panel,
+  Select,
+  SkeletonBlock,
+} from '@iwana/ui';
+import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { ApiError, billingApi } from '@/lib/api-client';
 import { AccessPermissionKey } from '@iwana/shared';
@@ -84,42 +90,6 @@ function isPolicyConflict(error: unknown): boolean {
   );
 }
 
-function Field({
-  id,
-  label,
-  description,
-  children,
-}: {
-  id: string;
-  label: string;
-  description?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="min-w-0">
-      <label
-        htmlFor={id}
-        className="mb-1.5 block text-sm font-medium text-gray-800 dark:text-gray-100"
-      >
-        {label}
-      </label>
-      {children}
-      {description ? (
-        <p
-          id={`${id}-description`}
-          className="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400"
-        >
-          {description}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function SectionTitle({ children }: { children: ReactNode }) {
-  return <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{children}</h3>;
-}
-
 function CheckboxField({
   id,
   checked,
@@ -136,32 +106,26 @@ function CheckboxField({
   description?: string;
 }) {
   return (
-    <div className={portalWellClassName}>
-      <div className="flex items-start gap-3">
-        <input
+    <Card variant="soft" density="compact">
+      <CardContent>
+        <Checkbox
           id={id}
-          type="checkbox"
+          label={label}
           checked={checked}
           disabled={disabled}
-          aria-describedby={description ? `${id}-description` : undefined}
+          {...(description ? { 'aria-describedby': `${id}-description` } : {})}
           onChange={(event) => onChange(event.target.checked)}
-          className={portalCheckboxClassName}
         />
-        <div className="min-w-0">
-          <label htmlFor={id} className="text-sm font-medium text-gray-800 dark:text-gray-100">
-            {label}
-          </label>
-          {description ? (
-            <p
-              id={`${id}-description`}
-              className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400"
-            >
-              {description}
-            </p>
-          ) : null}
-        </div>
-      </div>
-    </div>
+        {description ? (
+          <p
+            id={`${id}-description`}
+            className="mt-1 text-xs leading-5 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+          >
+            {description}
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -184,30 +148,28 @@ function NumberField({
   disabled: boolean;
   onChange: (value: number | '') => void;
   unit?: string;
-  description?: ReactNode;
+  description?: string;
 }) {
   return (
-    <Field id={id} label={label} description={description}>
-      <div className="flex items-center gap-2">
-        <input
-          id={id}
-          type="number"
-          min={minimum}
-          max={maximum}
-          step={1}
-          value={value}
-          disabled={disabled}
-          aria-describedby={description ? `${id}-description` : undefined}
-          onChange={(event) =>
-            onChange(event.target.value === '' ? '' : Number(event.target.value))
-          }
-          className={portalFieldClassName}
-        />
-        {unit ? (
-          <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">{unit}</span>
-        ) : null}
-      </div>
-    </Field>
+    <FormField label={label} {...(description ? { hint: description } : {})}>
+      <Input
+        id={id}
+        type="number"
+        min={minimum}
+        max={maximum}
+        step={1}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value === '' ? '' : Number(event.target.value))}
+        {...(unit ? { endAdornment: <UnitText>{unit}</UnitText> } : {})}
+      />
+    </FormField>
+  );
+}
+
+function UnitText({ children }: { children: ReactNode }) {
+  return (
+    <span className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">{children}</span>
   );
 }
 
@@ -226,21 +188,19 @@ function SelectField({
   disabled: boolean;
   onChange: (value: string) => void;
   children: ReactNode;
-  description?: ReactNode;
+  description?: string | undefined;
 }) {
   return (
-    <Field id={id} label={label} description={description}>
-      <select
+    <FormField label={label} {...(description ? { hint: description } : {})}>
+      <Select
         id={id}
         value={value}
         disabled={disabled}
-        aria-describedby={description ? `${id}-description` : undefined}
         onChange={(event) => onChange(event.target.value)}
-        className={portalFieldClassName}
       >
         {children}
-      </select>
-    </Field>
+      </Select>
+    </FormField>
   );
 }
 
@@ -458,67 +418,74 @@ export function BillingPolicySettingsClient() {
           aria-busy="true"
         >
           <div className="space-y-4">
-            <PortalSkeletonBlock className="h-64" />
-            <PortalSkeletonBlock className="h-72" />
+            <SkeletonBlock className="h-64" />
+            <SkeletonBlock className="h-72" />
           </div>
-          <PortalSkeletonBlock className="h-96" />
+          <SkeletonBlock className="h-96" />
         </div>
       ) : loadError ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos cargar la política de facturación"
-          description="Intenta nuevamente en unos segundos."
+          icon={<CircleAlert />}
           action={
             <Button type="button" variant="secondary" size="sm" onClick={() => void loadPolicy()}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No pudimos cargar la política de facturación</AlertTitle>
+          <AlertDescription>Intenta nuevamente en unos segundos.</AlertDescription>
+        </Alert>
       ) : emptyPolicy || !draft ? (
-        <PortalPanel title="Política de facturación" labelled>
-          <PortalEmptyState
-            embedded
+        <Panel title="Política de facturación">
+          <EmptyState
+            variant="block"
             title="No hay una política disponible"
-            description="La empresa todavía no tiene una política de facturación para consultar."
+            message="La empresa todavía no tiene una política de facturación para consultar."
           />
-        </PortalPanel>
+        </Panel>
       ) : (
         <>
-          {conflictMessage ? <PortalAlert variant="warning" title={conflictMessage} /> : null}
+          {conflictMessage ? (
+            <Alert variant="warning" icon={<TriangleAlert />}>
+              <AlertTitle>{conflictMessage}</AlertTitle>
+            </Alert>
+          ) : null}
           {saveError ? (
-            <PortalAlert
-              variant="error"
-              title="No pudimos guardar los cambios"
-              description="Revisa la conexión e intenta nuevamente."
-            />
+            <Alert variant="error" icon={<CircleAlert />}>
+              <AlertTitle>No pudimos guardar los cambios</AlertTitle>
+              <AlertDescription>Revisa la conexión e intenta nuevamente.</AlertDescription>
+            </Alert>
           ) : null}
           {saveSuccess ? (
-            <PortalAlert
-              variant="success"
-              title="Cambios guardados"
-              description="La política de facturación se actualizó."
-            />
+            <Alert variant="success" icon={<CheckCircle2 />}>
+              <AlertTitle>Cambios guardados</AlertTitle>
+              <AlertDescription>La política de facturación se actualizó.</AlertDescription>
+            </Alert>
           ) : null}
           {canEdit ? null : (
-            <PortalAlert
-              variant="info"
-              title="Acceso de solo lectura"
-              description="Puedes consultar la política, pero no tienes permiso para modificarla."
-            />
+            <Alert variant="neutral" icon={<Info />}>
+              <AlertTitle>Acceso de solo lectura</AlertTitle>
+              <AlertDescription>
+                Puedes consultar la política, pero no tienes permiso para modificarla.
+              </AlertDescription>
+            </Alert>
           )}
           {!expectedUpdatedAt ? (
-            <PortalAlert
-              variant="warning"
-              title="No se puede guardar la política"
-              description="La respuesta no incluyó una versión vigente para proteger cambios simultáneos."
-            />
+            <Alert variant="warning" icon={<TriangleAlert />}>
+              <AlertTitle>No se puede guardar la política</AlertTitle>
+              <AlertDescription>
+                La respuesta no incluyó una versión vigente para proteger cambios simultáneos.
+              </AlertDescription>
+            </Alert>
           ) : null}
           {!incompatible && updatePayload && !updatePayload.success && changed ? (
-            <PortalAlert
-              variant="warning"
-              title="Hay campos por corregir"
-              description="Revisa los valores permitidos antes de guardar los cambios."
-            />
+            <Alert variant="warning" icon={<TriangleAlert />}>
+              <AlertTitle>Hay campos por corregir</AlertTitle>
+              <AlertDescription>
+                Revisa los valores permitidos antes de guardar los cambios.
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(19rem,0.85fr)]">
@@ -527,7 +494,7 @@ export function BillingPolicySettingsClient() {
                 disabled={!canEdit || isSaving}
                 className="m-0 min-w-0 space-y-4 border-0 p-0"
               >
-                <PortalPanel title="Periodo y momento de cobro" labelled>
+                <Panel title="Periodo y momento de cobro">
                   <div className="grid gap-4 md:grid-cols-2">
                     <SelectField
                       id="billing-period-timing"
@@ -583,9 +550,9 @@ export function BillingPolicySettingsClient() {
                       <option value="JUNTO_AL_SIGUIENTE">Unir al siguiente periodo</option>
                     </SelectField>
                   </div>
-                </PortalPanel>
+                </Panel>
 
-                <PortalPanel title="Vencimiento y corte" labelled>
+                <Panel title="Vencimiento y corte">
                   <div className="grid gap-4 md:grid-cols-2">
                     <SelectField
                       id="billing-cutoff-mode"
@@ -630,33 +597,30 @@ export function BillingPolicySettingsClient() {
                       disabled={controlDisabled()}
                       onChange={(value) => updateNumber('graceDays', value)}
                     />
-                    <Field id="billing-minimum-unpaid" label="Monto mínimo impago para corte">
-                      <div className="flex items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          className="text-sm text-gray-500 dark:text-gray-400"
-                        >
-                          $
-                        </span>
-                        <input
-                          id="billing-minimum-unpaid"
-                          type="number"
-                          min="0"
-                          max="999999999999.99"
-                          step="0.01"
-                          inputMode="decimal"
-                          value={draft.minimumUnpaidForCutoff}
-                          disabled={controlDisabled()}
-                          onChange={(event) =>
-                            updateDraft('minimumUnpaidForCutoff', event.target.value)
-                          }
-                          className={portalFieldClassName}
-                        />
-                        <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">
-                          COP
-                        </span>
-                      </div>
-                    </Field>
+                    <FormField label="Monto mínimo impago para corte">
+                      <Input
+                        id="billing-minimum-unpaid"
+                        type="number"
+                        min="0"
+                        max="999999999999.99"
+                        step="0.01"
+                        inputMode="decimal"
+                        value={draft.minimumUnpaidForCutoff}
+                        disabled={controlDisabled()}
+                        onChange={(event) =>
+                          updateDraft('minimumUnpaidForCutoff', event.target.value)
+                        }
+                        startIcon={
+                          <span
+                            aria-hidden="true"
+                            className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                          >
+                            $
+                          </span>
+                        }
+                        endAdornment={<UnitText>COP</UnitText>}
+                      />
+                    </FormField>
                     <div className="md:col-span-2">
                       <CheckboxField
                         id="billing-cutoff-enabled"
@@ -668,9 +632,9 @@ export function BillingPolicySettingsClient() {
                       />
                     </div>
                   </div>
-                </PortalPanel>
+                </Panel>
 
-                <PortalPanel title="Automatización y emisión" labelled>
+                <Panel title="Automatización y emisión">
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="md:col-span-2">
                       <CheckboxField
@@ -720,53 +684,45 @@ export function BillingPolicySettingsClient() {
                         description="Aplica el saldo a favor del cliente a las nuevas facturas al emitirlas."
                       />
                     </div>
-                    <Field
-                      id="billing-document-prefix"
-                      label="Prefijo de las facturas"
-                      description="De 1 a 10 caracteres."
-                    >
-                      <input
+                    <FormField label="Prefijo de las facturas" hint="De 1 a 10 caracteres.">
+                      <Input
                         id="billing-document-prefix"
                         type="text"
                         minLength={1}
                         maxLength={10}
-                        aria-describedby="billing-document-prefix-description"
                         value={draft.documentPrefix}
                         disabled={controlDisabled()}
                         onChange={(event) => updateDraft('documentPrefix', event.target.value)}
-                        className={portalFieldClassName}
                       />
-                    </Field>
+                    </FormField>
                   </div>
-                </PortalPanel>
+                </Panel>
               </fieldset>
             </form>
 
             <aside className="min-w-0 xl:sticky xl:top-4">
-              <PortalPanel
+              <Panel
                 title="Vista previa de fechas"
-                labelled
                 description="Fechas calculadas según la zona horaria configurada para esta empresa."
               >
                 {incompatible ? (
-                  <PortalEmptyState
-                    embedded
+                  <EmptyState
+                    variant="block"
                     title="Ajusta el modo de corte"
-                    description="La vista previa estará disponible cuando selecciones un modo de corte compatible."
+                    message="La vista previa estará disponible cuando selecciones un modo de corte compatible."
                   />
                 ) : previewLoading ? (
                   <div className="space-y-3" aria-busy="true" aria-label="Calculando vista previa">
                     <p role="status" aria-live="polite" className="sr-only">
                       Calculando vista previa
                     </p>
-                    <PortalSkeletonBlock className="h-28" />
-                    <PortalSkeletonBlock className="h-28" />
+                    <SkeletonBlock className="h-28" />
+                    <SkeletonBlock className="h-28" />
                   </div>
                 ) : previewError ? (
-                  <PortalAlert
+                  <Alert
                     variant="error"
-                    title="No pudimos calcular la vista previa"
-                    description="Intenta nuevamente."
+                    icon={<CircleAlert />}
                     action={
                       <Button
                         type="button"
@@ -777,7 +733,10 @@ export function BillingPolicySettingsClient() {
                         Reintentar
                       </Button>
                     }
-                  />
+                  >
+                    <AlertTitle>No pudimos calcular la vista previa</AlertTitle>
+                    <AlertDescription>Intenta nuevamente.</AlertDescription>
+                  </Alert>
                 ) : preview?.cycles.length ? (
                   <div className="space-y-3">
                     <p role="status" aria-live="polite" className="sr-only">
@@ -785,63 +744,71 @@ export function BillingPolicySettingsClient() {
                       {preview.cycles.length === 1 ? 'ciclo' : 'ciclos'}.
                     </p>
                     {preview.cycles.map((cycle) => (
-                      <section
+                      <Card
                         key={`${cycle.cycleDay}-${cycle.cutoffDay}`}
-                        className={portalWellClassName}
+                        variant="soft"
+                        density="compact"
+                        role="region"
                         aria-label={`Ciclo día ${cycle.cycleDay}`}
                       >
-                        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-                          Ciclo día {cycle.cycleDay} · corte día {cycle.cutoffDay}
-                        </h3>
-                        <ol className="mt-3 space-y-3">
-                          {cycle.items.map((item, index) => (
-                            <li
-                              key={`${item.periodStart}-${item.periodEnd}-${index}`}
-                              className="border-t border-gray-200 pt-3 first:border-0 first:pt-0 dark:border-dark-border"
-                            >
-                              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                                Periodo {index + 1}
-                              </p>
-                              <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
-                                <dt className="text-gray-600 dark:text-gray-300">Cobertura</dt>
-                                <dd className="text-right font-medium text-gray-900 dark:text-white">
-                                  {item.periodStart} a {item.periodEnd}
-                                </dd>
-                                <dt className="text-gray-600 dark:text-gray-300">Generación</dt>
-                                <dd className="text-right font-medium text-gray-900 dark:text-white">
-                                  {item.generationDate}
-                                </dd>
-                                <dt className="text-gray-600 dark:text-gray-300">Vencimiento</dt>
-                                <dd className="text-right font-medium text-gray-900 dark:text-white">
-                                  {item.dueDate}
-                                </dd>
-                                <dt className="text-gray-600 dark:text-gray-300">
-                                  Corte programado
-                                </dt>
-                                <dd className="text-right font-medium text-gray-900 dark:text-white">
-                                  {item.cutoffDate ?? 'No programado'}
-                                </dd>
-                              </dl>
-                            </li>
-                          ))}
-                        </ol>
-                      </section>
+                        <CardContent>
+                          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                            Ciclo día {cycle.cycleDay} · corte día {cycle.cutoffDay}
+                          </h3>
+                          <ol className="mt-3 space-y-3">
+                            {cycle.items.map((item, index) => (
+                              <li
+                                key={`${item.periodStart}-${item.periodEnd}-${index}`}
+                                className="border-t border-line pt-3 first:border-0 first:pt-0"
+                              >
+                                <p className="portal-eyebrow-muted">Periodo {index + 1}</p>
+                                <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
+                                  <dt className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                    Cobertura
+                                  </dt>
+                                  <dd className="text-right font-medium text-iwana-primary dark:text-white/90">
+                                    {item.periodStart} a {item.periodEnd}
+                                  </dd>
+                                  <dt className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                    Generación
+                                  </dt>
+                                  <dd className="text-right font-medium text-iwana-primary dark:text-white/90">
+                                    {item.generationDate}
+                                  </dd>
+                                  <dt className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                    Vencimiento
+                                  </dt>
+                                  <dd className="text-right font-medium text-iwana-primary dark:text-white/90">
+                                    {item.dueDate}
+                                  </dd>
+                                  <dt className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                    Corte programado
+                                  </dt>
+                                  <dd className="text-right font-medium text-iwana-primary dark:text-white/90">
+                                    {item.cutoffDate ?? 'No programado'}
+                                  </dd>
+                                </dl>
+                              </li>
+                            ))}
+                          </ol>
+                        </CardContent>
+                      </Card>
                     ))}
                   </div>
                 ) : preview ? (
-                  <PortalEmptyState
-                    embedded
+                  <EmptyState
+                    variant="block"
                     title="No hay ciclos activos para previsualizar"
-                    description="Cuando la empresa tenga ciclos de facturación activos, sus próximas fechas aparecerán aquí."
+                    message="Cuando la empresa tenga ciclos de facturación activos, sus próximas fechas aparecerán aquí."
                   />
                 ) : (
-                  <PortalEmptyState
-                    embedded
+                  <EmptyState
+                    variant="block"
                     title="Vista previa no disponible"
-                    description="La vista previa se calculará con los valores actuales de la política."
+                    message="La vista previa se calculará con los valores actuales de la política."
                   />
                 )}
-              </PortalPanel>
+              </Panel>
             </aside>
           </div>
         </>

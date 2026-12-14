@@ -1,7 +1,7 @@
 'use client';
 
 import { Clock3, Wrench } from 'lucide-react';
-import { Badge, cn } from '@iwana/ui';
+import { Badge, Card, CardContent } from '@iwana/ui';
 import { SettingsSectionStatus } from '@iwana/shared';
 import { SETTINGS_HUB_COPY } from './mod00-settings-labels';
 
@@ -43,27 +43,22 @@ export function SettingsUnavailableState({
   const Icon = config.icon;
 
   return (
-    <div
-      className={cn(
-        'rounded-2xl border border-dashed border-gray-200 bg-iwana-surface-soft/80 p-4 dark:border-dark-border dark:bg-dark-surface-3/80',
-        className,
-      )}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="space-y-2">
-          <Badge variant={config.variant} className="gap-2">
-            <Icon className="h-3.5 w-3.5" aria-hidden={true} />
-            {config.label}
-          </Badge>
-          <div>
-            <p className="text-base font-semibold text-gray-900 dark:text-white">{title}</p>
-            <p className="mt-1 text-sm leading-6 text-gray-500 dark:text-gray-400">{description}</p>
-          </div>
+    <Card variant="soft" density="compact" {...(className ? { className } : {})}>
+      <CardContent className="space-y-3">
+        <Badge variant={config.variant} className="gap-2">
+          <Icon className="h-3.5 w-3.5" aria-hidden={true} />
+          {config.label}
+        </Badge>
+        <div>
+          <p className="text-base font-semibold text-iwana-primary dark:text-white/90">{title}</p>
+          <p className="mt-1 text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {description}
+          </p>
         </div>
-      </div>
-      <p className="mt-3 text-sm leading-6 text-gray-600 dark:text-gray-300">
-        {SETTINGS_HUB_COPY.unavailableDescription}
-      </p>
-    </div>
+        <p className="text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          {SETTINGS_HUB_COPY.unavailableDescription}
+        </p>
+      </CardContent>
+    </Card>
   );
 }

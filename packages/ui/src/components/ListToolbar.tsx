@@ -103,6 +103,11 @@ export interface ListToolbarProps {
    * deshabilitan: el primero perdería el foco al teclear y los conteos se conservan (§3.15).
    */
   busy?: boolean;
+  /**
+   * `lg` (v2.39, G): el buscador y los chips de estado miden 44 px con cualquier puntero. «Más
+   * filtros», orden y densidad no cambian. Solo donde un CA exige 44 (directorio de web).
+   */
+  size?: 'md' | 'lg';
   className?: string;
 }
 
@@ -111,7 +116,7 @@ const DENSITY_OPTIONS = [
   { value: 'compact', label: 'Compacta' },
 ] as const;
 
-function SearchField({ search }: { search: ListToolbarSearch }) {
+function SearchField({ search, size }: { search: ListToolbarSearch; size: 'md' | 'lg' }) {
   const { value, onSearchChange } = search;
   const [draft, setDraft] = React.useState(value);
   const timer = React.useRef<number | undefined>(undefined);
@@ -144,7 +149,7 @@ function SearchField({ search }: { search: ListToolbarSearch }) {
     <Input
       ref={search.inputRef}
       type="search"
-      size="md"
+      size={size}
       aria-label={search.label}
       {...(search.placeholder ? { placeholder: search.placeholder } : {})}
       {...(search.maxLength !== undefined ? { maxLength: search.maxLength } : {})}
@@ -251,12 +256,13 @@ function ListToolbar({
   sort,
   density,
   busy = false,
+  size = 'md',
   className,
 }: ListToolbarProps) {
   return (
     <div className={cn('flex flex-col gap-3 px-4 py-4 md:px-5', className)}>
       <div className="flex flex-wrap items-center gap-2">
-        {search ? <SearchField search={search} /> : null}
+        {search ? <SearchField search={search} size={size} /> : null}
         {moreFilters ? (
           <Button
             ref={moreFilters.buttonRef}
@@ -317,6 +323,7 @@ function ListToolbar({
             return (
               <FilterChip
                 key={option.value}
+                size={size}
                 pressed={pressed}
                 {...(option.count !== undefined ? { count: option.count } : {})}
                 {...(option.ariaLabel ? { 'aria-label': option.ariaLabel } : {})}

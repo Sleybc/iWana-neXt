@@ -5,6 +5,7 @@ import {
   Blocks,
   Building2,
   CalendarDays,
+  Clock3,
   CreditCard,
   Lock,
   Package,
@@ -15,16 +16,11 @@ import {
   Waypoints,
   Briefcase,
 } from 'lucide-react';
-import { Badge, cn } from '@iwana/ui';
+import { Badge, Card, CardContent, EmptyState, ListRow, SectionHeader } from '@iwana/ui';
 import { AccessPermissionKey, SettingsSectionKey, SettingsSectionStatus } from '@iwana/shared';
-import {
-  PortalEmptyState,
-  PortalPanel,
-  PortalSectionHeader,
-  interactiveFocusClassName,
-} from '@/components/shared/portal-ui';
 import { type SettingsSection } from '@/lib/api-client';
 import { SETTINGS_HUB_COPY, SETTINGS_HUB_SECTION_COPY } from './mod00-settings-labels';
+import { SettingsSectionPanel } from './SettingsSectionPanel';
 import { SettingsUnavailableState } from './SettingsUnavailableState';
 import { hasAllSettingsSectionPermissions } from './settings-priority';
 
@@ -38,7 +34,6 @@ interface SettingsSectionPresentation {
   title: string;
   description: string;
   actionLabel: string;
-  emphasis: 'primary' | 'secondary';
 }
 
 const iconMap: Partial<Record<SettingsSectionKey, typeof Building2>> = {
@@ -74,7 +69,6 @@ function resolveSectionPresentation(section: SettingsSection): SettingsSectionPr
     title: override?.title ?? section.label,
     description: override?.description ?? section.description,
     actionLabel: override?.actionLabel ?? SETTINGS_HUB_COPY.openSectionAction,
-    emphasis: override?.emphasis ?? 'secondary',
   };
 }
 
@@ -105,14 +99,15 @@ export function SettingsSectionGrid({ sections, effectivePermissions }: Settings
   );
 
   return (
-    <PortalPanel
+    <SettingsSectionPanel
       eyebrow={SETTINGS_HUB_COPY.panelEyebrow}
       title={SETTINGS_HUB_COPY.panelTitle}
       description={SETTINGS_HUB_COPY.panelDescription}
+      headingLevel={2}
     >
       <div className="grid gap-4 md:grid-cols-2 xl:items-start">
         {mainSections.map((presentation) => {
-          const { section, title, description, actionLabel, emphasis } = presentation;
+          const { section, title, description, actionLabel } = presentation;
           const Icon = iconMap[section.key] ?? Blocks;
           const isOperable = hasAllSettingsSectionPermissions(section, effectivePermissions);
           const route = section.route;
@@ -123,79 +118,73 @@ export function SettingsSectionGrid({ sections, effectivePermissions }: Settings
 
           if (!isOperable) {
             return (
-              <div
-                key={section.key}
-                className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/80 p-5 dark:border-amber-900/60 dark:bg-amber-950/20"
-              >
-                <div className="flex items-start justify-between gap-4">
+              <Card key={section.key} variant="soft">
+                <CardContent className="flex items-start justify-between gap-4">
                   <div className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="warning">Acceso restringido</Badge>
-                    </div>
+                    <Badge variant="warning">Acceso restringido</Badge>
                     <div>
-                      <p className="text-base font-semibold text-gray-900 dark:text-white">
+                      <p className="text-base font-semibold text-iwana-primary dark:text-white/90">
                         {title}
                       </p>
-                      <p className="mt-1 text-sm leading-6 text-gray-600 dark:text-gray-300">
+                      <p className="mt-1 text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         {description}
                       </p>
                     </div>
-                    <p className="text-sm leading-6 text-amber-900 dark:text-amber-200">
+                    <p className="text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {SETTINGS_HUB_COPY.restrictedMessage}
                     </p>
                   </div>
-                  <div className="rounded-2xl bg-white/80 p-3 text-amber-700 dark:bg-dark-surface-3 dark:text-amber-300">
-                    <Lock className="h-5 w-5" aria-hidden={true} />
-                  </div>
-                </div>
-              </div>
+                  <Lock
+                    className="size-5 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                    aria-hidden={true}
+                  />
+                </CardContent>
+              </Card>
             );
           }
 
           return (
-            <Link
-              key={section.key}
-              href={route}
-              className={cn(
-                interactiveFocusClassName,
-                'group rounded-2xl border bg-white p-5 transition hover:border-iwana-primary/35 hover:bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-2 dark:hover:border-iwana-primary/30 dark:hover:bg-dark-surface-3',
-                emphasis === 'primary' ? 'border-iwana-primary/15' : 'border-gray-200',
-              )}
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={statusVariantMap[section.status]}>
-                      {statusLabelMap[section.status]}
-                    </Badge>
-                  </div>
-                  <div>
-                    <p className="text-base font-semibold text-gray-900 transition group-hover:text-iwana-primary dark:text-white dark:group-hover:text-iwana-primary-300">
-                      {title}
-                    </p>
-                    <p className="mt-1 text-sm leading-6 text-gray-500 dark:text-gray-400">
-                      {description}
-                    </p>
-                  </div>
-                  <p className="text-sm font-medium text-iwana-primary dark:text-iwana-primary-300">
-                    {actionLabel}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-iwana-surface-soft p-3 text-iwana-primary dark:bg-dark-surface-3 dark:text-iwana-primary-300">
-                  <Icon className="h-5 w-5" aria-hidden={true} />
-                </div>
-              </div>
-            </Link>
+            <Card key={section.key}>
+              <ListRow asChild={true}>
+                <Link href={route}>
+                  <span className="flex items-start justify-between gap-4">
+                    <span className="space-y-3">
+                      <Badge variant={statusVariantMap[section.status]}>
+                        {statusLabelMap[section.status]}
+                      </Badge>
+                      <span className="block">
+                        <span className="block text-base font-semibold text-iwana-primary dark:text-white/90">
+                          {title}
+                        </span>
+                        <span className="mt-1 block text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {description}
+                        </span>
+                      </span>
+                      <span className="block text-sm font-medium text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                        {actionLabel}
+                      </span>
+                    </span>
+                    <Icon
+                      className="size-5 shrink-0 text-iwana-primary dark:text-iwana-primary-300"
+                      aria-hidden={true}
+                    />
+                  </span>
+                </Link>
+              </ListRow>
+            </Card>
           );
         })}
       </div>
 
       {futureSections.length > 0 ? (
-        <div className="mt-6 space-y-3 border-t border-gray-100 pt-6 dark:border-dark-border">
-          <PortalSectionHeader
+        <div className="mt-6 space-y-3">
+          <SectionHeader
+            icon={Clock3}
             eyebrow={SETTINGS_HUB_COPY.futureEyebrow}
             title={SETTINGS_HUB_COPY.futureTitle}
             description={SETTINGS_HUB_COPY.futureDescription}
+            headingLevel={3}
+            size="sm"
           />
           <div className="grid gap-3 md:grid-cols-2">
             {futureSections.map(({ section, title, description }) => (
@@ -215,13 +204,13 @@ export function SettingsSectionGrid({ sections, effectivePermissions }: Settings
       ) : null}
 
       {sections.length === 0 ? (
-        <PortalEmptyState
-          embedded={true}
+        <EmptyState
+          variant="embedded"
           title={SETTINGS_HUB_COPY.emptyTitle}
-          description={SETTINGS_HUB_COPY.emptyDescription}
-          icon={Blocks}
+          message={SETTINGS_HUB_COPY.emptyDescription}
+          icon={<Blocks />}
         />
       ) : null}
-    </PortalPanel>
+    </SettingsSectionPanel>
   );
 }

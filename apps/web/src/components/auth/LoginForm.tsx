@@ -6,9 +6,6 @@ import {
   ArrowRight,
   CheckCircle2,
   CircleAlert,
-  Eye,
-  EyeOff,
-  LoaderCircle,
   LockKeyhole,
   Mail,
   ShieldCheck,
@@ -24,15 +21,20 @@ import {
   type CreateBootstrapPasswordFormValues,
   type LoginFormValues,
 } from '@iwana/shared';
-import { AUTH_FORM_INPUT_ERROR_CLASS, AUTH_FORM_INPUT_FOCUS_CLASS, Button, cn } from '@iwana/ui';
-import { ApiError, persistAccessToken, platformUsersApi } from '@/lib/api-client';
 import {
-  FORM_ALERT_ERROR_CLASS,
-  FORM_ALERT_INFO_CLASS,
-  FORM_MICROCOPY_CLASS,
-  FORM_SECTION_CARD_CLASS,
-  FORM_ERROR_CLASS,
-} from '@/lib/form-styles';
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardTitle,
+  Input,
+  SkeletonBlock,
+} from '@iwana/ui';
+import { ApiError, persistAccessToken, platformUsersApi } from '@/lib/api-client';
 import { useAuth } from './AuthProvider';
 
 type BootstrapStep = 'loading' | 'bootstrap_email' | 'bootstrap_password' | 'login';
@@ -54,45 +56,12 @@ const passwordRequirements = [
   'Especial',
 ] as const;
 
-const authClassNames = {
-  label: 'text-sm font-bold text-iwana-primary dark:text-white',
-  fieldBase:
-    'h-14 w-full rounded-2xl border bg-iwana-surface-soft pl-12 text-base text-slate-900 placeholder:text-slate-400 transition-all focus:border-transparent focus:outline-none focus:ring-2 dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white dark:placeholder:text-gray-400',
-  fieldDefault: AUTH_FORM_INPUT_FOCUS_CLASS,
-  fieldError: AUTH_FORM_INPUT_ERROR_CLASS,
-  fieldLeadingIcon:
-    'absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400 dark:text-gray-400',
-  fieldTrailingButton:
-    // Área de clic de 24 px (WCAG 2.5.8) con el ícono de 20 px en la misma posición.
-    'absolute right-3.5 top-1/2 inline-flex min-h-6 min-w-6 -translate-y-1/2 items-center justify-center text-slate-400 transition-colors hover:text-slate-600 dark:text-gray-400 dark:hover:text-gray-300',
-  infoCard:
-    'rounded-2xl border border-iwana-primary-100 bg-[linear-gradient(135deg,var(--color-iwana-surface-soft),rgba(255,255,255,0.96))] p-4 shadow-[var(--shadow-iwana-soft)] dark:border-dark-border dark:bg-dark-surface-3 dark:shadow-none',
-  helperCard:
-    'mt-6 rounded-2xl border border-gray-100 bg-gray-50/80 p-4 dark:border-dark-border dark:bg-dark-surface-3/70',
-  helperChip:
-    'flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-xs text-gray-500 dark:bg-dark-surface-2 dark:text-gray-400',
-  primaryButton:
-    'mt-4 flex !h-14 w-full items-center justify-center gap-2 rounded-2xl !bg-iwana-secondary px-5 text-lg font-bold !text-iwana-primary shadow-[var(--shadow-iwana-soft)] transition-colors hover:!bg-iwana-secondary-600 disabled:cursor-not-allowed disabled:opacity-70',
-  secureFooter:
-    'mt-8 flex flex-col items-center gap-2 border-t border-iwana-primary-100 pt-6 text-center dark:border-dark-border',
-} as const;
-
-function getInputClassName(hasError: boolean, trailingAction = false) {
-  return cn(
-    authClassNames.fieldBase,
-    trailingAction ? 'pr-12' : 'pr-4',
-    hasError ? authClassNames.fieldError : authClassNames.fieldDefault,
-  );
-}
-
 export function LoginForm() {
   const router = useRouter();
   const { login } = useAuth();
   const [step, setStep] = useState<BootstrapStep>('loading');
   const [bootstrapEmail, setBootstrapEmail] = useState(defaultBootstrapEmail);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   useEffect(() => {
     const checkBootstrapStatus = async () => {
@@ -187,15 +156,10 @@ export function LoginForm() {
 
   if (step === 'loading') {
     return (
-      <div className="space-y-4">
-        <div className="flex items-center justify-center py-6">
-          <LoaderCircle className="h-8 w-8 animate-spin text-iwana-secondary-700 dark:text-iwana-secondary-400" />
-        </div>
-        <div className="space-y-3 animate-pulse">
-          <div className="h-5 w-40 rounded-full bg-gray-100 dark:bg-dark-surface-3" />
-          <div className="h-14 rounded-2xl bg-gray-100 dark:bg-dark-surface-3" />
-          <div className="h-14 rounded-2xl bg-gray-100 dark:bg-dark-surface-3" />
-        </div>
+      <div className="space-y-4" role="status" aria-label="Preparando el acceso">
+        <SkeletonBlock className="h-5 w-40" />
+        <SkeletonBlock className="h-10 w-full" />
+        <SkeletonBlock className="h-10 w-full" />
       </div>
     );
   }
@@ -208,44 +172,35 @@ export function LoginForm() {
         noValidate
         aria-label="Formulario de correo inicial"
       >
-        <div className={FORM_ALERT_INFO_CLASS}>
-          <Mail className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="font-semibold">Configuración inicial</p>
-            <p>
-              Aún no existe ningún usuario en la plataforma. Ingresa el correo del administrador
-              inicial para crear tu cuenta.
-            </p>
-          </div>
-        </div>
+        <Alert variant="primary" icon={<Mail />}>
+          <AlertTitle>Configuración inicial</AlertTitle>
+          <AlertDescription>
+            Aún no existe ningún usuario en la plataforma. Ingresa el correo del administrador
+            inicial para crear tu cuenta.
+          </AlertDescription>
+        </Alert>
 
-        <label className="flex flex-col gap-2">
-          <span className={authClassNames.label}>Correo del administrador</span>
-          <div className="relative">
-            <Mail className={authClassNames.fieldLeadingIcon} aria-hidden="true" />
-            <input
-              type="email"
-              autoComplete="email"
-              className={getInputClassName(Boolean(emailForm.formState.errors.email))}
-              placeholder="admin@iwana.co"
-              {...emailForm.register('email')}
-            />
-          </div>
-          {emailForm.formState.errors.email && (
-            <span className={FORM_ERROR_CLASS}>{emailForm.formState.errors.email.message}</span>
-          )}
-        </label>
+        <Input
+          label="Correo del administrador"
+          type="email"
+          autoComplete="email"
+          placeholder="persona@example.com"
+          startIcon={<Mail className="size-4" />}
+          error={emailForm.formState.errors.email?.message}
+          {...emailForm.register('email')}
+        />
 
         {serverError && (
-          <div role="alert" className={FORM_ALERT_ERROR_CLASS}>
-            <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>{serverError}</span>
-          </div>
+          <Alert variant="error" icon={<CircleAlert />}>
+            <p>{serverError}</p>
+          </Alert>
         )}
 
         <Button
           type="submit"
-          className={authClassNames.primaryButton}
+          variant="lime"
+          size="lg"
+          className="w-full"
           loading={emailForm.formState.isSubmitting}
         >
           {emailForm.formState.isSubmitting ? (
@@ -253,7 +208,7 @@ export function LoginForm() {
           ) : (
             <>
               <span>Continuar</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <ArrowRight aria-hidden="true" />
             </>
           )}
         </Button>
@@ -269,126 +224,86 @@ export function LoginForm() {
         noValidate
         aria-label="Formulario de creación de contraseña"
       >
-        <div className={FORM_ALERT_INFO_CLASS}>
-          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="font-semibold">Crear contraseña de administrador</p>
-            <p>
-              La contraseña debe tener al menos 10 caracteres e incluir mayúsculas, minúsculas,
-              números y caracteres especiales.
+        <Alert variant="primary" icon={<ShieldCheck />}>
+          <AlertTitle>Crear contraseña de administrador</AlertTitle>
+          <AlertDescription>
+            La contraseña debe tener al menos 10 caracteres e incluir mayúsculas, minúsculas,
+            números y caracteres especiales.
+          </AlertDescription>
+        </Alert>
+
+        <Card variant="soft" density="compact">
+          <CardContent>
+            <CardDescription className="mt-0">Usuario principal de plataforma</CardDescription>
+            <p className="mt-1 text-sm font-semibold text-iwana-primary dark:text-white">
+              {bootstrapEmail}
             </p>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
 
-        <div className={FORM_SECTION_CARD_CLASS}>
-          <p className={FORM_MICROCOPY_CLASS}>Usuario principal de plataforma</p>
-          <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
-            {bootstrapEmail}
-          </p>
-        </div>
+        <Input
+          label="Nueva contraseña"
+          type="password"
+          placeholder="••••••••••"
+          autoComplete="new-password"
+          startIcon={<LockKeyhole className="size-4" />}
+          error={passwordForm.formState.errors.password?.message}
+          {...passwordForm.register('password')}
+        />
 
-        <label className="flex flex-col gap-2">
-          <span className={authClassNames.label}>Nueva contraseña</span>
-          <div className="relative">
-            <LockKeyhole className={authClassNames.fieldLeadingIcon} aria-hidden="true" />
-            <input
-              type={showPassword ? 'text' : 'password'}
-              placeholder="••••••••••"
-              autoComplete="new-password"
-              className={getInputClassName(Boolean(passwordForm.formState.errors.password), true)}
-              {...passwordForm.register('password')}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((p) => !p)}
-              className={authClassNames.fieldTrailingButton}
-              aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-            >
-              {showPassword ? (
-                <EyeOff className="h-5 w-5" aria-hidden="true" />
-              ) : (
-                <Eye className="h-5 w-5" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-          {passwordForm.formState.errors.password && (
-            <span className={FORM_ERROR_CLASS}>
-              {passwordForm.formState.errors.password.message}
-            </span>
-          )}
-        </label>
-
-        <label className="flex flex-col gap-2">
-          <span className={authClassNames.label}>Confirmar contraseña</span>
-          <div className="relative">
-            <LockKeyhole className={authClassNames.fieldLeadingIcon} aria-hidden="true" />
-            <input
-              type={showConfirmPassword ? 'text' : 'password'}
-              placeholder="••••••••••"
-              autoComplete="new-password"
-              className={getInputClassName(
-                Boolean(passwordForm.formState.errors.confirmPassword),
-                true,
-              )}
-              {...passwordForm.register('confirmPassword')}
-            />
-            <button
-              type="button"
-              onClick={() => setShowConfirmPassword((p) => !p)}
-              className={authClassNames.fieldTrailingButton}
-              aria-label={showConfirmPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-            >
-              {showConfirmPassword ? (
-                <EyeOff className="h-5 w-5" aria-hidden="true" />
-              ) : (
-                <Eye className="h-5 w-5" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-          {passwordForm.formState.errors.confirmPassword && (
-            <span className={FORM_ERROR_CLASS}>
-              {passwordForm.formState.errors.confirmPassword.message}
-            </span>
-          )}
-        </label>
+        <Input
+          label="Confirmar contraseña"
+          type="password"
+          placeholder="••••••••••"
+          autoComplete="new-password"
+          startIcon={<LockKeyhole className="size-4" />}
+          error={passwordForm.formState.errors.confirmPassword?.message}
+          {...passwordForm.register('confirmPassword')}
+        />
 
         {serverError && (
-          <div role="alert" className={FORM_ALERT_ERROR_CLASS}>
-            <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>{serverError}</span>
-          </div>
+          <Alert variant="error" icon={<CircleAlert />}>
+            <p>{serverError}</p>
+          </Alert>
         )}
 
         <div className="mt-2 flex gap-3">
-          <Button type="button" variant="secondary" onClick={handleBackToEmail} className="flex-1">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            onClick={handleBackToEmail}
+            className="flex-1"
+          >
+            <ArrowLeft aria-hidden="true" />
             Atrás
           </Button>
           <Button
             type="submit"
-            className="flex-[2] rounded-2xl"
+            variant="lime"
+            size="lg"
+            className="flex-[2]"
             loading={passwordForm.formState.isSubmitting}
           >
             {passwordForm.formState.isSubmitting ? 'Creando cuenta' : 'Crear cuenta'}
           </Button>
         </div>
 
-        <div className={authClassNames.helperCard}>
-          <p className="portal-eyebrow text-iwana-secondary-700 dark:text-iwana-secondary-400">
-            Requisitos mínimos
-          </p>
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {passwordRequirements.map((requirement) => (
-              <li key={requirement} className={authClassNames.helperChip}>
-                <CheckCircle2
-                  className="h-3.5 w-3.5 text-iwana-secondary-700 dark:text-iwana-secondary-400"
-                  aria-hidden="true"
-                />
-                <span>{requirement}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Card variant="soft" density="compact">
+          <CardContent>
+            <CardTitle as="h3">Requisitos mínimos</CardTitle>
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {passwordRequirements.map((requirement) => (
+                <li key={requirement}>
+                  <Badge variant="neutral" size="md">
+                    <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                    <span>{requirement}</span>
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
       </form>
     );
   }
@@ -401,80 +316,52 @@ export function LoginForm() {
       noValidate
       aria-label="Formulario de inicio de sesión"
     >
-      <div className={authClassNames.infoCard}>
-        <p className="portal-eyebrow text-iwana-secondary-700 dark:text-iwana-secondary-400">
-          Acceso administrativo
-        </p>
-        <p className="mt-1 text-sm text-slate-600 dark:text-gray-400">
-          Usa tu cuenta de plataforma para revisar empresas, usuarios internos y actividad operativa
-          con trazabilidad centralizada.
-        </p>
+      <Card variant="soft" density="compact">
+        <CardContent>
+          <CardTitle as="h3">Acceso administrativo</CardTitle>
+          <CardDescription>
+            Usa tu cuenta de plataforma para revisar empresas, usuarios internos y actividad
+            operativa con trazabilidad centralizada.
+          </CardDescription>
+        </CardContent>
+      </Card>
+
+      <Input
+        label="Correo electrónico"
+        type="email"
+        placeholder="persona@example.com"
+        autoComplete="email"
+        startIcon={<UserRound className="size-4" />}
+        error={loginForm.formState.errors.email?.message}
+        {...loginForm.register('email')}
+      />
+
+      <div className="flex flex-col gap-2">
+        <Input
+          label="Contraseña"
+          type="password"
+          placeholder="••••••••"
+          autoComplete="current-password"
+          startIcon={<LockKeyhole className="size-4" />}
+          error={loginForm.formState.errors.password?.message}
+          {...loginForm.register('password')}
+        />
+        <Button asChild variant="link" inline className="self-end">
+          <a href="/auth/forgot-password">¿Necesitas ayuda con tu acceso?</a>
+        </Button>
       </div>
 
-      <label className="flex flex-col gap-2">
-        <span className={authClassNames.label}>Correo electrónico</span>
-        <div className="relative">
-          <UserRound className={authClassNames.fieldLeadingIcon} aria-hidden="true" />
-          <input
-            type="email"
-            placeholder="usuario@iwananetwork.com"
-            autoComplete="email"
-            className={getInputClassName(Boolean(loginForm.formState.errors.email))}
-            {...loginForm.register('email')}
-          />
-        </div>
-        {loginForm.formState.errors.email && (
-          <span className={FORM_ERROR_CLASS}>{loginForm.formState.errors.email.message}</span>
-        )}
-      </label>
-
-      <label className="flex flex-col gap-2">
-        <div className="flex justify-between items-center">
-          <span className={authClassNames.label}>Contraseña</span>
-          <a
-            className="text-sm font-medium text-slate-500 transition-colors hover:text-iwana-secondary-700 dark:text-gray-400 dark:hover:text-iwana-secondary-400"
-            href="/auth/forgot-password"
-          >
-            ¿Necesitas ayuda con tu acceso?
-          </a>
-        </div>
-        <div className="relative">
-          <LockKeyhole className={authClassNames.fieldLeadingIcon} aria-hidden="true" />
-          <input
-            type={showPassword ? 'text' : 'password'}
-            placeholder="••••••••"
-            autoComplete="current-password"
-            className={getInputClassName(Boolean(loginForm.formState.errors.password), true)}
-            {...loginForm.register('password')}
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((p) => !p)}
-            className={authClassNames.fieldTrailingButton}
-            aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-          >
-            {showPassword ? (
-              <EyeOff className="h-5 w-5" aria-hidden="true" />
-            ) : (
-              <Eye className="h-5 w-5" aria-hidden="true" />
-            )}
-          </button>
-        </div>
-        {loginForm.formState.errors.password && (
-          <span className={FORM_ERROR_CLASS}>{loginForm.formState.errors.password.message}</span>
-        )}
-      </label>
-
       {serverError && (
-        <div role="alert" className={FORM_ALERT_ERROR_CLASS}>
-          <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>{serverError}</span>
-        </div>
+        <Alert variant="error" icon={<CircleAlert />}>
+          <p>{serverError}</p>
+        </Alert>
       )}
 
       <Button
         type="submit"
-        className={authClassNames.primaryButton}
+        variant="lime"
+        size="lg"
+        className="mt-2 w-full"
         loading={loginForm.formState.isSubmitting}
       >
         {loginForm.formState.isSubmitting ? (
@@ -482,20 +369,20 @@ export function LoginForm() {
         ) : (
           <>
             <span>Ingresar</span>
-            <ArrowRight className="h-5 w-5" aria-hidden="true" />
+            <ArrowRight aria-hidden="true" />
           </>
         )}
       </Button>
 
-      <div className={authClassNames.secureFooter}>
-        <div className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-gray-400">
+      <div className="mt-2 flex flex-col items-center gap-2 border-t border-line-subtle pt-6 text-center">
+        <div className="flex items-center gap-1 text-xs font-semibold text-iwana-neutral-800 dark:text-iwana-neutral-300">
           <ShieldCheck
-            className="h-4 w-4 text-iwana-secondary-700 dark:text-iwana-secondary-400"
+            className="size-4 text-iwana-secondary-700 dark:text-iwana-secondary-400"
             aria-hidden="true"
           />
           <span>Sesión protegida</span>
         </div>
-        <p className="text-xs text-slate-600 dark:text-gray-400">
+        <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
           El acceso se valida con controles de seguridad, verificación adicional cuando aplica y
           registro centralizado de actividad.
         </p>

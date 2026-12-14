@@ -437,9 +437,9 @@ test.describe('Portal tributario — simulador', () => {
   test('catálogo de impuestos muestra presets SYSTEM', async ({ page }) => {
     await openRulesTab(page);
 
-    await expect(page.getByRole('button', { name: 'Impuestos', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
+    await expect(page.getByRole('tab', { name: 'Impuestos', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
     );
     // DataList del DS (§3.15): tabla y tarjetas conviven en el DOM; se cuenta la copia visible.
     await expect(page.getByText('IVA general').filter({ visible: true })).toBeVisible();
@@ -450,8 +450,8 @@ test.describe('Portal tributario — simulador', () => {
     await openRulesTab(page, 'tax-rules-app');
 
     await expect(
-      page.getByRole('button', { name: 'Aplicación de impuestos', exact: true }),
-    ).toHaveAttribute('aria-current', 'page');
+      page.getByRole('tab', { name: 'Aplicación de impuestos', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
     await expect(
       page.getByText('IVA · 19,00% · Estratos 1–6 · Residencial').filter({ visible: true }),
     ).toBeVisible();

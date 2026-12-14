@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiError, tenantApi, usersApi } from '@/lib/api-client';
 import { AdminContainmentDialog } from './AdminContainmentDialog';
 
@@ -33,9 +33,9 @@ const admin = (id: string, email: string, extra: Record<string, unknown> = {}) =
   ...extra,
 });
 const admins = [
-  admin('u-principal', 'principal@demo.co', { isPrincipalAdmin: true }),
-  admin('u-2', 'segundo@demo.co'),
-  admin('u-3', 'inactivo@demo.co', { status: 'INACTIVE' }),
+  admin('u-principal', 'principal@example.com', { isPrincipalAdmin: true }),
+  admin('u-2', 'segundo@example.com'),
+  admin('u-3', 'inactivo@example.com', { status: 'INACTIVE' }),
 ];
 
 const onClose = jest.fn();
@@ -59,8 +59,8 @@ const fillCommon = (totp = '123456') => {
   });
 };
 const selectAndFill = async (action: 'Suspender' | 'Degradar') => {
-  await screen.findByRole('radio', { name: /segundo@demo.co/ });
-  pick(/segundo@demo.co/);
+  await screen.findByRole('radio', { name: /segundo@example.com/ });
+  pick(/segundo@example.com/);
   pick(new RegExp(action));
   fillCommon();
 };
@@ -87,19 +87,37 @@ describe('AdminContainmentDialog', () => {
 
   it('lista solo los ADMIN de la empresa y no deja elegir al principal ni a un inactivo', async () => {
     view();
-    await screen.findByRole('radio', { name: /segundo@demo.co/ });
+    await screen.findByRole('radio', { name: /segundo@example.com/ });
     expect(list).toHaveBeenCalledWith('demo', { role: 'ADMIN', limit: 20 });
-    expect(screen.getByRole('radio', { name: /principal@demo.co/ })).toBeDisabled();
-    expect(screen.getByRole('radio', { name: /inactivo@demo.co/ })).toBeDisabled();
-    expect(screen.getByRole('radio', { name: /segundo@demo.co/ })).toBeEnabled();
+    expect(screen.getByRole('radio', { name: /principal@example.com/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /inactivo@example.com/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /segundo@example.com/ })).toBeEnabled();
+  });
+
+  it('el velo cierra sin campos tocados y no cierra con un campo tocado', async () => {
+    const pressVeil = () => {
+      const veil = document.querySelector<HTMLElement>('[data-portal-veil]');
+      if (!veil) throw new Error('No hay velo de capa montado.');
+      act(() => {
+        veil.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      });
+    };
+    view();
+    await screen.findByRole('radio', { name: /segundo@example.com/ });
+    pressVeil();
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText('Motivo de la acción'), { target: { value: REASON } });
+    pressVeil();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('no avanza sin objetivo, acción, motivo y código', async () => {
     view();
-    await screen.findByRole('radio', { name: /segundo@demo.co/ });
+    await screen.findByRole('radio', { name: /segundo@example.com/ });
     fillCommon();
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeDisabled();
-    pick(/segundo@demo.co/);
+    pick(/segundo@example.com/);
     pick(/Suspender/);
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeEnabled();
   });
@@ -107,7 +125,7 @@ describe('AdminContainmentDialog', () => {
   it('SUSPEND: pide confirmación explícita y envía el cuerpo correcto sin categoría', async () => {
     contain.mockResolvedValue({
       outcome: 'SUSPENDED',
-      adminEmail: 'segundo@demo.co',
+      adminEmail: 'segundo@example.com',
       message: 'ok',
     });
     view();
@@ -126,7 +144,11 @@ describe('AdminContainmentDialog', () => {
   });
 
   it('DEMOTE exige la categoría y envía targetCategory', async () => {
-    contain.mockResolvedValue({ outcome: 'DEMOTED', adminEmail: 'segundo@demo.co', message: 'ok' });
+    contain.mockResolvedValue({
+      outcome: 'DEMOTED',
+      adminEmail: 'segundo@example.com',
+      message: 'ok',
+    });
     view();
     await selectAndFill('Degradar');
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeDisabled();
@@ -228,13 +250,13 @@ describe('AdminContainmentDialog', () => {
   });
   describe('paginación de administradores (F-16)', () => {
     const firstPage = {
-      data: [admin('u-principal', 'principal@demo.co', { isPrincipalAdmin: true })],
+      data: [admin('u-principal', 'principal@example.com', { isPrincipalAdmin: true })],
       meta: { nextCursor: 'cursor-2', total: 3 },
     };
 
     it('sin página siguiente no ofrece cargar más', async () => {
       view();
-      await screen.findByRole('radio', { name: /segundo@demo.co/ });
+      await screen.findByRole('radio', { name: /segundo@example.com/ });
       expect(screen.queryByRole('button', { name: 'Cargar más administradores' })).toBeNull();
     });
 
@@ -243,34 +265,37 @@ describe('AdminContainmentDialog', () => {
         .mockReset()
         .mockResolvedValueOnce(firstPage)
         .mockResolvedValueOnce({
-          data: [admin('u-principal', 'principal@demo.co'), admin('u-2', 'segundo@demo.co')],
+          data: [
+            admin('u-principal', 'principal@example.com'),
+            admin('u-2', 'segundo@example.com'),
+          ],
           meta: { nextCursor: null, total: 2 },
         });
       view();
-      await screen.findByRole('radio', { name: /principal@demo.co/ });
+      await screen.findByRole('radio', { name: /principal@example.com/ });
       expect(screen.getByText('Se muestran 1 de 3 administradores.')).toBeVisible();
 
       fireEvent.click(screen.getByRole('button', { name: 'Cargar más administradores' }));
 
-      expect(await screen.findByRole('radio', { name: /segundo@demo.co/ })).toBeEnabled();
+      expect(await screen.findByRole('radio', { name: /segundo@example.com/ })).toBeEnabled();
       expect(list).toHaveBeenLastCalledWith('demo', {
         role: 'ADMIN',
         limit: 20,
         cursor: 'cursor-2',
       });
-      expect(screen.getAllByRole('radio', { name: /principal@demo.co/ })).toHaveLength(1);
+      expect(screen.getAllByRole('radio', { name: /principal@example.com/ })).toHaveLength(1);
       expect(screen.queryByRole('button', { name: 'Cargar más administradores' })).toBeNull();
     });
 
     it('si falla la página siguiente avisa, conserva la lista y deja reintentar', async () => {
       list.mockReset().mockResolvedValueOnce(firstPage).mockRejectedValueOnce(new Error('red'));
       view();
-      await screen.findByRole('radio', { name: /principal@demo.co/ });
+      await screen.findByRole('radio', { name: /principal@example.com/ });
 
       fireEvent.click(screen.getByRole('button', { name: 'Cargar más administradores' }));
 
       expect(await screen.findByText(/No fue posible cargar más administradores/)).toBeVisible();
-      expect(screen.getByRole('radio', { name: /principal@demo.co/ })).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: /principal@example.com/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Cargar más administradores' })).toBeEnabled();
     });
   });

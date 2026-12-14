@@ -1,18 +1,30 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import {
+  Alert,
+  AlertTitle,
   Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardTitle,
+  Checkbox,
+  DescriptionItem,
+  DescriptionList,
   Dialog,
-  DialogClose,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  Input,
   Select,
+  SkeletonBlock,
 } from '@iwana/ui';
 import { formatFullName } from '@iwana/shared';
 import {
@@ -32,28 +44,8 @@ import {
   WEB_USER_STATUS_OPTIONS,
   WEB_USER_STATUSES,
 } from '@/lib/user-labels';
-import {
-  BadgePlus,
-  CheckCircle2,
-  CircleAlert,
-  Clock3,
-  KeyRound,
-  ShieldCheck,
-  Trash2,
-} from 'lucide-react';
+import { CheckCircle2, CircleAlert, KeyRound, ShieldCheck, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
-import {
-  FORM_ALERT_ERROR_CLASS,
-  FORM_ALERT_SUCCESS_CLASS,
-  FORM_ALERT_WARNING_CLASS,
-  FORM_ERROR_CLASS,
-  FORM_HELP_CLASS,
-  FORM_INPUT_CLASS,
-  FORM_LABEL_CLASS,
-  FORM_MICROCOPY_CLASS,
-  FORM_SECTION_CARD_CLASS,
-} from '@/lib/form-styles';
-
 /** Alineado a USER_PHONE_E164_PATTERN del backend. */
 const USER_PHONE_E164_PATTERN = /^\+\d{7,15}$/;
 
@@ -148,6 +140,7 @@ export function UserManagementModal({
   const [generatedTemporaryPassword, setGeneratedTemporaryPassword] =
     useState<ResetUserPasswordResponse | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
+  const formId = useId();
 
   const {
     register,
@@ -379,451 +372,379 @@ export function UserManagementModal({
     <>
       <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
         <DialogContent
-          className="max-w-3xl p-5 sm:p-6"
-          aria-labelledby="user-management-modal-title"
+          size="lg"
+          busy={isSaving || isDeleting || isSavingLoginEmail || isResettingPassword}
         >
-          <DialogHeader className="mb-0 flex flex-row items-start justify-between gap-4 space-y-0 border-b border-gray-100 pb-4 dark:border-dark-border">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                <BadgePlus className="h-4 w-4" aria-hidden="true" />
-                <span>Gestión operativa</span>
-              </div>
-              <DialogTitle
-                id="user-management-modal-title"
-                className="mt-2 text-xl font-semibold text-iwana-primary dark:text-white"
-              >
-                {fullName ?? 'Gestión de usuario'}
-              </DialogTitle>
-              <DialogDescription className={`mt-1 ${FORM_MICROCOPY_CLASS}`}>
-                Rol actual: {getWebUserRoleLabel(currentRole)} · Estado:{' '}
-                {getWebUserStatusLabel(currentStatus)}
-              </DialogDescription>
-            </div>
-            <DialogClose asChild>
-              <Button type="button" variant="secondary">
-                Cerrar
-              </Button>
-            </DialogClose>
+          <DialogHeader>
+            <DialogTitle>{fullName ?? 'Gestión de usuario'}</DialogTitle>
+            <DialogDescription>
+              Rol actual: {getWebUserRoleLabel(currentRole)} · Estado:{' '}
+              {getWebUserStatusLabel(currentStatus)}
+            </DialogDescription>
           </DialogHeader>
 
-          {error && (
-            <div role="alert" className={`${FORM_ALERT_ERROR_CLASS} mt-4`}>
-              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <p>{error}</p>
-            </div>
-          )}
-          {success && (
-            <div className={`${FORM_ALERT_SUCCESS_CLASS} mt-4`}>
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <p>{success}</p>
-            </div>
-          )}
+          <DialogBody className="space-y-4">
+            {error && (
+              <Alert variant="error" icon={<CircleAlert />}>
+                <p>{error}</p>
+              </Alert>
+            )}
+            {success && (
+              <Alert variant="success" icon={<CheckCircle2 />}>
+                <p>{success}</p>
+              </Alert>
+            )}
 
-          {isLoading || !detail ? (
-            <div className={`${FORM_SECTION_CARD_CLASS} mt-4`}>
-              <p className="text-sm text-gray-500">Cargando detalle...</p>
-            </div>
-          ) : (
-            <form className="mt-4 space-y-4" onSubmit={handleSave}>
-              {isAdminTarget && (
-                <div role="status" className={FORM_ALERT_WARNING_CLASS}>
-                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                  <p>
-                    {isPrincipalAdmin
-                      ? 'Esta cuenta es el administrador principal de la empresa. '
-                      : 'Esta cuenta es administradora de la empresa. '}
-                    La plataforma no modifica sus datos. La gestión de administradores se hace con
-                    la recuperación de acceso de la empresa, desde su ficha.
-                  </p>
-                </div>
-              )}
-              <fieldset disabled={isAdminTarget} className="m-0 min-w-0 space-y-4 border-0 p-0">
-                {/* Info de seguridad */}
-                <div className="grid gap-3 md:grid-cols-2">
-                  <div className={FORM_SECTION_CARD_CLASS}>
-                    <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                      <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                      <span>Seguridad y acceso</span>
-                    </div>
-                    <p>
-                      <strong>Empresa:</strong>{' '}
-                      <span>{tenantName?.trim() || 'Empresa sin nombre'}</span>
-                    </p>
-                    <p>
-                      <strong>MFA:</strong> {detail.mfaEnabled ? 'Activo' : 'Inactivo'}
-                    </p>
-                    <p>
-                      <strong>Correo verificado:</strong> {detail.emailVerified ? 'Sí' : 'No'}
-                    </p>
-                    <p>
-                      <strong>Restablecimiento de clave:</strong>{' '}
-                      {detail.passwordResetRequired ? 'Pendiente' : 'No'}
-                    </p>
-                  </div>
-                  <div className={FORM_SECTION_CARD_CLASS}>
-                    <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                      <Clock3 className="h-4 w-4" aria-hidden="true" />
-                      <span>Trazabilidad</span>
-                    </div>
-                    <p>
-                      <strong>Creado:</strong> {new Date(detail.createdAt).toLocaleString('es-CO')}
-                    </p>
-                    <p>
-                      <strong>Actualizado:</strong>{' '}
-                      {new Date(detail.updatedAt).toLocaleString('es-CO')}
-                    </p>
-                    <p>
-                      <strong>Último acceso:</strong>{' '}
-                      {detail.lastLoginAt
-                        ? new Date(detail.lastLoginAt).toLocaleString('es-CO')
-                        : 'Nunca'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Rol y Estado */}
-                <div className={`${FORM_SECTION_CARD_CLASS} space-y-3`}>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div>
-                      <label htmlFor="um-role" className={`block ${FORM_LABEL_CLASS}`}>
-                        Rol
-                      </label>
-                      <Controller
-                        control={control}
-                        name="role"
-                        render={({ field, fieldState }) => (
-                          <Select
-                            id="um-role"
-                            options={
-                              isAdminTarget
-                                ? WEB_USER_ROLE_OPTIONS
-                                : WEB_USER_ROLE_ASSIGNABLE_OPTIONS
-                            }
-                            value={field.value}
-                            name={field.name}
-                            onChange={field.onChange}
-                            onBlur={field.onBlur}
-                            ref={field.ref}
-                            disabled={lockGovernance}
-                            {...(fieldState.error ? { error: fieldState.error.message } : {})}
-                          />
-                        )}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="um-status" className={`block ${FORM_LABEL_CLASS}`}>
-                        Estado
-                      </label>
-                      <Controller
-                        control={control}
-                        name="status"
-                        render={({ field, fieldState }) => (
-                          <Select
-                            id="um-status"
-                            options={WEB_USER_STATUS_OPTIONS}
-                            value={field.value}
-                            name={field.name}
-                            onChange={field.onChange}
-                            onBlur={field.onBlur}
-                            ref={field.ref}
-                            disabled={lockGovernance}
-                            {...(fieldState.error ? { error: fieldState.error.message } : {})}
-                          />
-                        )}
-                      />
-                    </div>
-                  </div>
-                  {isPrincipalAdmin && (
-                    <p className={FORM_MICROCOPY_CLASS}>
-                      Rol y estado no se pueden cambiar mientras esta cuenta sea el administrador
-                      principal de la empresa.
-                    </p>
-                  )}
-                  {isAdminTarget && !isPrincipalAdmin && (
-                    <p className={FORM_MICROCOPY_CLASS}>
-                      La plataforma no cambia el rol ni el estado de un administrador de la empresa.
-                    </p>
-                  )}
-                </div>
-
-                {/* Seguridad */}
-                {!isAdminTarget && (
-                  <div className={FORM_SECTION_CARD_CLASS}>
-                    <p className="text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                      Seguridad
-                    </p>
-                    <label className="mt-3 flex items-center gap-3 text-sm font-medium text-gray-700 dark:text-gray-300">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary/30 dark:border-dark-border dark:bg-dark-surface-3"
-                        {...register('mfaRequired')}
-                      />
-                      Requerir verificación en dos pasos (MFA)
-                    </label>
-                    {detail?.mfaEnabled && (
-                      <p className={`mt-2 ${FORM_MICROCOPY_CLASS}`}>
-                        MFA actualmente configurado. Desactivar este toggle no elimina el MFA ya
-                        configurado.
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* Perfil personal */}
-                <div className={`${FORM_SECTION_CARD_CLASS} space-y-3`}>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                      Datos de perfil
-                    </p>
-                    <p className={`mt-1 ${FORM_HELP_CLASS}`}>
-                      Edita la información visible y operativa del usuario.
-                    </p>
-                  </div>
-
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div>
-                      <label htmlFor="um-firstname" className={`block ${FORM_LABEL_CLASS}`}>
-                        Nombres
-                      </label>
-                      <input
-                        id="um-firstname"
-                        className={FORM_INPUT_CLASS}
-                        placeholder="Carlos"
-                        {...register('firstName')}
-                      />
-                      {errors.firstName && (
-                        <p className={FORM_ERROR_CLASS}>{errors.firstName.message}</p>
-                      )}
-                    </div>
-                    <div>
-                      <label htmlFor="um-lastname" className={`block ${FORM_LABEL_CLASS}`}>
-                        Apellidos
-                      </label>
-                      <input
-                        id="um-lastname"
-                        className={FORM_INPUT_CLASS}
-                        placeholder="García"
-                        {...register('lastName')}
-                      />
-                      {errors.lastName && (
-                        <p className={FORM_ERROR_CLASS}>{errors.lastName.message}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="um-jobtitle" className={`block ${FORM_LABEL_CLASS}`}>
-                      Cargo
-                    </label>
-                    <input
-                      id="um-jobtitle"
-                      className={FORM_INPUT_CLASS}
-                      placeholder="Técnico de soporte"
-                      {...register('jobTitle')}
-                    />
-                    {errors.jobTitle && (
-                      <p className={FORM_ERROR_CLASS}>{errors.jobTitle.message}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="um-phone" className={`block ${FORM_LABEL_CLASS}`}>
-                      Teléfono (E.164)
-                    </label>
-                    <input
-                      id="um-phone"
-                      type="tel"
-                      className={FORM_INPUT_CLASS}
-                      placeholder="+573001234567"
-                      {...register('phone')}
-                    />
-                    <p className={`mt-1 ${FORM_HELP_CLASS}`}>
-                      Formato internacional con código de país. Si omites el +, se asume Colombia
-                      (+57).
-                    </p>
-                    {errors.phone && <p className={FORM_ERROR_CLASS}>{errors.phone.message}</p>}
-                  </div>
-
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div>
-                      <label htmlFor="um-doctype" className={`block ${FORM_LABEL_CLASS}`}>
-                        Tipo de documento
-                      </label>
-                      <Controller
-                        control={control}
-                        name="documentType"
-                        render={({ field, fieldState }) => (
-                          <Select
-                            id="um-doctype"
-                            options={DOCUMENT_TYPE_OPTIONS}
-                            value={field.value ?? ''}
-                            name={field.name}
-                            onChange={field.onChange}
-                            onBlur={field.onBlur}
-                            ref={field.ref}
-                            {...(fieldState.error ? { error: fieldState.error.message } : {})}
-                          />
-                        )}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="um-docnum" className={`block ${FORM_LABEL_CLASS}`}>
-                        N.° de documento <span className={FORM_MICROCOPY_CLASS}>(se cifra)</span>
-                      </label>
-                      <input
-                        id="um-docnum"
-                        className={FORM_INPUT_CLASS}
-                        placeholder="Dejar vacío para no modificar"
-                        {...register('documentNumber')}
-                      />
-                      {errors.documentNumber && (
-                        <p className={FORM_ERROR_CLASS}>{errors.documentNumber.message}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="um-avatar" className={`block ${FORM_LABEL_CLASS}`}>
-                      URL de avatar
-                    </label>
-                    <input
-                      id="um-avatar"
-                      type="url"
-                      className={FORM_INPUT_CLASS}
-                      placeholder="https://..."
-                      {...register('avatarUrl')}
-                    />
-                    {errors.avatarUrl && (
-                      <p className={FORM_ERROR_CLASS}>{errors.avatarUrl.message}</p>
-                    )}
-                  </div>
-                </div>
-
+            {isLoading || !detail ? (
+              <div role="status" aria-label="Cargando detalle" className="space-y-3">
+                <SkeletonBlock className="h-5 w-48" />
+                <SkeletonBlock className="h-10 w-full" />
+                <SkeletonBlock className="h-10 w-full" />
+              </div>
+            ) : (
+              <form id={formId} className="space-y-4" onSubmit={handleSave}>
                 {isAdminTarget && (
-                  <div className={`${FORM_SECTION_CARD_CLASS} space-y-1`}>
-                    <p className="text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                      Credenciales de acceso
+                  <Alert variant="warning" icon={<ShieldCheck />} role="status">
+                    <p>
+                      {isPrincipalAdmin
+                        ? 'Esta cuenta es el administrador principal de la empresa. '
+                        : 'Esta cuenta es administradora de la empresa. '}
+                      La plataforma no modifica sus datos. La gestión de administradores se hace con
+                      la recuperación de acceso de la empresa, desde su ficha.
                     </p>
-                    <p className={FORM_HELP_CLASS}>
-                      La plataforma no cambia el correo ni la contraseña de un administrador de la
-                      empresa. Si la empresa perdió el acceso, usa la recuperación del administrador
-                      desde la ficha de la empresa.
-                    </p>
-                  </div>
+                  </Alert>
                 )}
-                {!isAdminTarget && (
-                  <>
-                    {/* Credenciales de acceso */}
-                    <div className={`${FORM_SECTION_CARD_CLASS} space-y-3`}>
+                <fieldset disabled={isAdminTarget} className="m-0 min-w-0 space-y-4 border-0 p-0">
+                  {/* Info de seguridad */}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <Card variant="soft" density="compact">
+                      <CardContent>
+                        <CardTitle as="h3" className="mb-3">
+                          Seguridad y acceso
+                        </CardTitle>
+                        <DescriptionList columns={1}>
+                          <DescriptionItem label="Empresa">
+                            {tenantName?.trim() || 'Empresa sin nombre'}
+                          </DescriptionItem>
+                          <DescriptionItem label="Verificación en dos pasos">
+                            {detail.mfaEnabled ? 'Activa' : 'Inactiva'}
+                          </DescriptionItem>
+                          <DescriptionItem label="Correo verificado">
+                            {detail.emailVerified ? 'Sí' : 'No'}
+                          </DescriptionItem>
+                          <DescriptionItem label="Restablecimiento de clave">
+                            {detail.passwordResetRequired ? 'Pendiente' : 'No'}
+                          </DescriptionItem>
+                        </DescriptionList>
+                      </CardContent>
+                    </Card>
+                    <Card variant="soft" density="compact">
+                      <CardContent>
+                        <CardTitle as="h3" className="mb-3">
+                          Trazabilidad
+                        </CardTitle>
+                        <DescriptionList columns={1}>
+                          <DescriptionItem label="Creado">
+                            {new Date(detail.createdAt).toLocaleString('es-CO')}
+                          </DescriptionItem>
+                          <DescriptionItem label="Actualizado">
+                            {new Date(detail.updatedAt).toLocaleString('es-CO')}
+                          </DescriptionItem>
+                          <DescriptionItem label="Último acceso">
+                            {detail.lastLoginAt
+                              ? new Date(detail.lastLoginAt).toLocaleString('es-CO')
+                              : 'Nunca'}
+                          </DescriptionItem>
+                        </DescriptionList>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {/* Rol y Estado */}
+                  <Card variant="soft" density="compact">
+                    <CardContent className="space-y-3">
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <Controller
+                          control={control}
+                          name="role"
+                          render={({ field, fieldState }) => (
+                            <Select
+                              id="um-role"
+                              label="Rol"
+                              options={
+                                isAdminTarget
+                                  ? WEB_USER_ROLE_OPTIONS
+                                  : WEB_USER_ROLE_ASSIGNABLE_OPTIONS
+                              }
+                              value={field.value}
+                              name={field.name}
+                              onChange={field.onChange}
+                              onBlur={field.onBlur}
+                              ref={field.ref}
+                              disabled={lockGovernance}
+                              {...(fieldState.error ? { error: fieldState.error.message } : {})}
+                            />
+                          )}
+                        />
+                        <Controller
+                          control={control}
+                          name="status"
+                          render={({ field, fieldState }) => (
+                            <Select
+                              id="um-status"
+                              label="Estado"
+                              options={WEB_USER_STATUS_OPTIONS}
+                              value={field.value}
+                              name={field.name}
+                              onChange={field.onChange}
+                              onBlur={field.onBlur}
+                              ref={field.ref}
+                              disabled={lockGovernance}
+                              {...(fieldState.error ? { error: fieldState.error.message } : {})}
+                            />
+                          )}
+                        />
+                      </div>
+                      {isPrincipalAdmin && (
+                        <CardDescription>
+                          Rol y estado no se pueden cambiar mientras esta cuenta sea el
+                          administrador principal de la empresa.
+                        </CardDescription>
+                      )}
+                      {isAdminTarget && !isPrincipalAdmin && (
+                        <CardDescription>
+                          La plataforma no cambia el rol ni el estado de un administrador de la
+                          empresa.
+                        </CardDescription>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {/* Seguridad */}
+                  {!isAdminTarget && (
+                    <Card variant="soft" density="compact">
+                      <CardContent>
+                        <CardTitle as="h3" className="mb-3">
+                          Seguridad
+                        </CardTitle>
+                        <Checkbox
+                          label="Requerir verificación en dos pasos"
+                          {...register('mfaRequired')}
+                        />
+                        {detail?.mfaEnabled && (
+                          <CardDescription>
+                            La verificación en dos pasos ya está configurada. Desactivar esta opción
+                            no la elimina.
+                          </CardDescription>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* Perfil personal */}
+                  <Card variant="soft" density="compact">
+                    <CardContent className="space-y-3">
                       <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                          Credenciales de acceso
-                        </p>
-                        <p className={`mt-1 ${FORM_HELP_CLASS}`}>
-                          Gestiona el correo de ingreso y genera una contraseña temporal cuando sea
-                          necesario.
-                        </p>
+                        <CardTitle as="h3">Datos de perfil</CardTitle>
+                        <CardDescription>
+                          Edita la información visible y operativa del usuario.
+                        </CardDescription>
                       </div>
 
-                      <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <Input
+                          id="um-firstname"
+                          label="Nombres"
+                          placeholder="Carlos"
+                          error={errors.firstName?.message}
+                          {...register('firstName')}
+                        />
+                        <Input
+                          id="um-lastname"
+                          label="Apellidos"
+                          placeholder="García"
+                          error={errors.lastName?.message}
+                          {...register('lastName')}
+                        />
+                      </div>
+
+                      <Input
+                        id="um-jobtitle"
+                        label="Cargo"
+                        placeholder="Técnico de soporte"
+                        error={errors.jobTitle?.message}
+                        {...register('jobTitle')}
+                      />
+
+                      <Input
+                        id="um-phone"
+                        label="Teléfono (E.164)"
+                        type="tel"
+                        placeholder="+573001234567"
+                        helperText="Formato internacional con código de país. Si omites el +, se asume Colombia (+57)."
+                        error={errors.phone?.message}
+                        {...register('phone')}
+                      />
+
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <Controller
+                          control={control}
+                          name="documentType"
+                          render={({ field, fieldState }) => (
+                            <Select
+                              id="um-doctype"
+                              label="Tipo de documento"
+                              options={DOCUMENT_TYPE_OPTIONS}
+                              value={field.value ?? ''}
+                              name={field.name}
+                              onChange={field.onChange}
+                              onBlur={field.onBlur}
+                              ref={field.ref}
+                              {...(fieldState.error ? { error: fieldState.error.message } : {})}
+                            />
+                          )}
+                        />
+                        <Input
+                          id="um-docnum"
+                          label="N.° de documento (se cifra)"
+                          placeholder="Dejar vacío para no modificar"
+                          error={errors.documentNumber?.message}
+                          {...register('documentNumber')}
+                        />
+                      </div>
+
+                      <Input
+                        id="um-avatar"
+                        label="URL de avatar"
+                        type="url"
+                        placeholder="https://..."
+                        error={errors.avatarUrl?.message}
+                        {...register('avatarUrl')}
+                      />
+                    </CardContent>
+                  </Card>
+
+                  {isAdminTarget && (
+                    <Card variant="soft" density="compact">
+                      <CardContent>
+                        <CardTitle as="h3">Credenciales de acceso</CardTitle>
+                        <CardDescription>
+                          La plataforma no cambia el correo ni la contraseña de un administrador de
+                          la empresa. Si la empresa perdió el acceso, usa la recuperación del
+                          administrador desde la ficha de la empresa.
+                        </CardDescription>
+                      </CardContent>
+                    </Card>
+                  )}
+                  {!isAdminTarget && (
+                    <Card variant="soft" density="compact">
+                      <CardContent className="space-y-3">
                         <div>
-                          <label htmlFor="um-login-email" className={`block ${FORM_LABEL_CLASS}`}>
-                            Correo de acceso
-                          </label>
-                          <input
+                          <CardTitle as="h3">Credenciales de acceso</CardTitle>
+                          <CardDescription>
+                            Gestiona el correo de ingreso y genera una contraseña temporal cuando
+                            sea necesario.
+                          </CardDescription>
+                        </div>
+
+                        <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
+                          <Input
                             id="um-login-email"
+                            label="Correo de acceso"
                             type="email"
-                            className={FORM_INPUT_CLASS}
                             value={loginEmailDraft}
                             onChange={(event) => setLoginEmailDraft(event.target.value)}
                             placeholder="usuario@empresa.com"
                             autoComplete="off"
                             disabled={isPrincipalAdmin}
                           />
-                        </div>
 
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={handleSaveLoginEmail}
-                          loading={isSavingLoginEmail}
-                          disabled={isPrincipalAdmin}
-                        >
-                          Actualizar correo de acceso
-                        </Button>
-                      </div>
-                      {isPrincipalAdmin && (
-                        <p className={FORM_MICROCOPY_CLASS}>
-                          El correo de acceso del administrador principal no se puede cambiar desde
-                          aquí.
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-3">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => setPendingConfirm('resetPassword')}
-                          loading={isResettingPassword}
-                        >
-                          <KeyRound className="h-4 w-4" aria-hidden="true" />
-                          Generar contraseña temporal
-                        </Button>
-                        <p className={FORM_MICROCOPY_CLASS}>
-                          El usuario deberá cambiarla en su siguiente ingreso.
-                        </p>
-                      </div>
-
-                      {generatedTemporaryPassword && (
-                        <div className="rounded-2xl border border-amber-300/80 bg-amber-50/80 p-4 dark:border-amber-700/70 dark:bg-amber-950/20">
-                          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-800 dark:text-amber-200">
-                            Contraseña temporal generada
-                          </p>
-                          <p
-                            className="mt-2 select-all rounded-xl border border-amber-300/80 bg-white/90 px-4 py-3 font-mono text-base font-semibold tracking-[0.2em] text-amber-900 dark:border-amber-700 dark:bg-dark-surface-3 dark:text-amber-200"
-                            aria-label="Contraseña temporal generada"
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={handleSaveLoginEmail}
+                            loading={isSavingLoginEmail}
+                            disabled={isPrincipalAdmin}
                           >
-                            {generatedTemporaryPassword.temporaryPassword}
-                          </p>
+                            Actualizar correo de acceso
+                          </Button>
                         </div>
-                      )}
-                    </div>
-                  </>
-                )}
+                        {isPrincipalAdmin && (
+                          <CardDescription>
+                            El correo de acceso del administrador principal no se puede cambiar
+                            desde aquí.
+                          </CardDescription>
+                        )}
 
-                {/* Acciones */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-dark-border">
-                  {isAdminTarget ? (
-                    <p className={FORM_MICROCOPY_CLASS}>
-                      La plataforma no elimina administradores de la empresa.
-                    </p>
-                  ) : (
-                    <div className="space-y-1">
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        onClick={() => setPendingConfirm('delete')}
-                        loading={isDeleting}
-                        disabled={isPrincipalAdmin}
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        Eliminar usuario
-                      </Button>
-                      {isPrincipalAdmin && (
-                        <p className={FORM_MICROCOPY_CLASS}>
-                          No se puede eliminar al administrador principal de la empresa.
-                        </p>
-                      )}
-                    </div>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setPendingConfirm('resetPassword')}
+                            loading={isResettingPassword}
+                          >
+                            <KeyRound aria-hidden="true" />
+                            Generar contraseña temporal
+                          </Button>
+                          <CardDescription className="mt-0">
+                            El usuario deberá cambiarla en su siguiente ingreso.
+                          </CardDescription>
+                        </div>
+
+                        {generatedTemporaryPassword && (
+                          <Alert variant="warning">
+                            <AlertTitle>Contraseña temporal generada</AlertTitle>
+                            <Card variant="soft" density="compact" className="mt-2">
+                              <CardContent>
+                                <p
+                                  className="select-all font-mono text-base font-semibold text-iwana-primary dark:text-white"
+                                  aria-label="Contraseña temporal generada"
+                                >
+                                  {generatedTemporaryPassword.temporaryPassword}
+                                </p>
+                              </CardContent>
+                            </Card>
+                          </Alert>
+                        )}
+                      </CardContent>
+                    </Card>
                   )}
-                  {!isAdminTarget && (
-                    <Button type="submit" loading={isSaving}>
-                      Guardar cambios
+                </fieldset>
+              </form>
+            )}
+          </DialogBody>
+
+          {detail && !isLoading && (
+            <DialogFooter>
+              {isAdminTarget ? (
+                <CardDescription className="mr-auto mt-0">
+                  La plataforma no elimina administradores de la empresa.
+                </CardDescription>
+              ) : (
+                <>
+                  <div className="mr-auto flex flex-col gap-1">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      onClick={() => setPendingConfirm('delete')}
+                      loading={isDeleting}
+                      disabled={isPrincipalAdmin}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      Eliminar usuario
                     </Button>
-                  )}
-                </div>
-              </fieldset>
-            </form>
+                    {isPrincipalAdmin && (
+                      <CardDescription className="mt-0">
+                        No se puede eliminar al administrador principal de la empresa.
+                      </CardDescription>
+                    )}
+                  </div>
+                  <Button type="submit" form={formId} loading={isSaving}>
+                    Guardar cambios
+                  </Button>
+                </>
+              )}
+            </DialogFooter>
           )}
         </DialogContent>
       </Dialog>

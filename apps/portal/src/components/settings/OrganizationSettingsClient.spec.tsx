@@ -349,13 +349,9 @@ describe('OrganizationSettingsClient', () => {
       within(pageHeader as HTMLElement).queryByRole('button', { name: 'Crear sede' }),
     ).not.toBeInTheDocument();
 
-    const sitesPanel = screen
-      .getByRole('heading', { name: 'Sedes registradas' })
-      .closest('section');
-    expect(sitesPanel).not.toBeNull();
-    expect(
-      within(sitesPanel as HTMLElement).getByRole('button', { name: 'Crear sede' }),
-    ).toBeVisible();
+    // `Panel` es una región nombrada por su título (no un `<section>`).
+    const sitesPanel = screen.getByRole('region', { name: 'Sedes registradas' });
+    expect(within(sitesPanel).getByRole('button', { name: 'Crear sede' })).toBeVisible();
   });
 
   it('should render the compact site table in read-only mode without edit or delete actions', async () => {
@@ -1539,5 +1535,26 @@ describe('OrganizationSettingsClient', () => {
         'false',
       );
     });
+  });
+
+  it('CA-ORG-UX-09: las pestañas, los campos y los selectores del diálogo de sede miden 44 px (lg)', async () => {
+    render(<OrganizationSettingsClient />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Editar sede Sede centro/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+
+    const tabs = dialog.getAllByRole('tab');
+    expect(tabs).toHaveLength(2);
+    tabs.forEach((tab) => expect(tab).toHaveClass('h-11'));
+
+    const fields = Array.from(
+      dialog.getByRole('tabpanel', { hidden: true }).querySelectorAll<HTMLInputElement>('input'),
+    ).filter((input) => input.type !== 'hidden' && input.type !== 'checkbox');
+    expect(fields).toHaveLength(8);
+    fields.forEach((input) => expect(input).toHaveClass('h-11'));
+
+    const selects = dialog.getAllByRole('combobox');
+    expect(selects).toHaveLength(2);
+    selects.forEach((select) => expect(select).toHaveClass('h-11'));
   });
 });

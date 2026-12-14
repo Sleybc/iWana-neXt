@@ -2911,6 +2911,243 @@ Sin caché, en serie, sobre `HEAD` `73ceef43`:
 - **Prettier:**
   - Los 6 documentos autorizados pasan.
   - 5 archivos de código que 5a había dejado sin formato se formatearon. El cambio es solo de espacios, comprobado contra la copia previa.
-  - `core-components/SKILL.md` queda pendiente de autorización. Ya estaba sin formato en `HEAD`, y 5a suma 4 filas de tabla sin alinear.
+  - `core-components/SKILL.md` se formateó con autorización del dueño. Su diff frente a `HEAD` es solo la nota de 5a y el realineado de la fila de `DropdownMenu`.
 - **Procesos:** el agente no intentó detener ninguno.
 - **Rutas:** el commit 1 lleva 207 rutas de código y documentos. Incluye `ExecutionOrderDrawer.spec.tsx`, consecuencia del peek como `div role="dialog"`. El commit 2 lleva las 32 PNG.
+
+### Commit de 5a y rojo del reparto R4.1
+
+- **Commits:** `67778ae4` (código y documentos, 207 rutas) y `e2638683` (32 PNG), con el visto bueno del dueño. El orquestador publicó el tren `5d0ecdc6..e2638683`.
+- **Rojo de CI 49142599306, causado por 5a:** `portal-datalist-r3-ola5.spec.ts` no estaba asignada en `e2e/r41-shards.json`. Fallaron el gate estático (`scripts/e2e-r41-gate.test.mjs:440`) y las dos partes de R4.1.
+- **Corrección:** se asignó a la parte 1, la más corta (403 s frente a 436 s; la spec suma unos 20 s con red simulada). `node --test scripts/e2e-r41-gate.test.mjs` da 23/23. Era la única spec del portal sin asignar.
+- **Dónde quedó:** la corrección entró en `3e6f85a8`, el commit de la sesión de Visitas, porque las dos sesiones compartían el índice y esa sesión commiteó con el archivo ya preparado. El hunk es el reportado (+4 líneas). El orquestador eligió dejarlo así y lo publicó en `e2638683..3e6f85a8`.
+- **Lección:** antes de preparar, revisar `git diff --cached`. Commitear siempre con la ruta explícita, `git commit -- <rutas>`.
+
+### G6.5 de 5a (2026-12-13)
+
+Cerrado en verde sobre `a4dbd69a`: CI 49166656456 (12/12 jobs, incluidos E2E del portal y las dos partes de R4.1) y E2E Web Admin Smoke 49166656424.
+
+| Rojo de CI  | Causa                                                                                                                                      | Corrección                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| 49142599306 | `portal-datalist-r3-ola5.spec.ts` no estaba en el manifiesto R4.1                                                                          | `3e6f85a8` (entró en el commit de Visitas por compartir el índice) |
+| 49148037307 | La live de cortesías buscaba un `group` y 5a lo dejó como `radiogroup` (§3.9)                                                              | `0e8241bc`                                                         |
+| 49151916494 | React #418 por `SIDEBAR_NAV_BOOTSTRAP_SCRIPT`, definido en un módulo `'use client'` e inyectado en `<head>`; venía de `6dea2ede`, no de 5a | `a4dbd69a`, con un gate de arquitectura en el portal y la web      |
+
+En el #418, el diagnóstico de `sr-qa` lo reprodujo con un build de producción y retraso de chunks: 8/30 antes de 5a, de 6/30 a 18/60 en `HEAD` y 0/60 con la corrección. Con el gate nuevo, un layout de servidor solo usa un valor de un módulo cliente como etiqueta JSX. Lección: después de `git commit -- <rutas>` se vuelve a revisar `git diff --cached`, porque lint-staged puede dejar en el índice la copia previa al formateo.
+
+## Ola 5 — 5b: Configuración y acceso, Usuarios, perfil y privacidad, Auth y consola web
+
+### Línea base (B0b)
+
+`gate-verifier`, sobre `e2638683`. Detalle en las notas de la sesión (`ola5-b0b.md`).
+
+| Paquete         | Suites  | Tests (pasados / fallidos / total) | Omitidas |
+| --------------- | ------- | ---------------------------------- | -------- |
+| `@iwana/ui`     | 80/80   | 979 / 0 / 979                      | 0        |
+| `@iwana/portal` | 507/508 | 6282 / 1 / 6284                    | 1        |
+| `@iwana/web`    | 48/48   | 470 / 0 / 470                      | 0        |
+
+- **Rojo preexistente:** el U5 ajeno de `DashboardClient` (9 frente a 8).
+- **E2E del portal:** 20 specs no-live de las rutas de 5b, con 158 verdes. Configuración y acceso 110, Usuarios, perfil y privacidad 30, Auth 18. Cuatro `*-live` tocan 5b y no corrieron por falta de API: `portal-privacy-live`, `portal-privacy-fase-1b-live` y las dos `portal-importacion-uisp*-live`.
+- **E2E de la web:** 91 verdes, 5 rojos y 1 omitida (`web-tenant-create-happy-path`, que necesita API real).
+
+**Conteos por tramo** (`scanTree` del motor, que coincide con la suma de las bases en U1, U2, U4 y U5):
+
+| Tramo                                 | U1  | U2  | U3  | `gray` | `palette-state` | U5 `classname-imported` | U5 `portal-ui-import` |
+| ------------------------------------- | --- | --- | --- | ------ | --------------- | ----------------------- | --------------------- |
+| Portal: Configuración y acceso        | 45  | 1   | 118 | 515    | 105             | 59                      | 91                    |
+| Portal: Usuarios, perfil y privacidad | 66  | 0   | 18  | 268    | 94              | 16                      | 38                    |
+| Portal: Auth                          | 28  | 1   | 3   | 15     | 102             | 1                       | 0                     |
+| Web (`apps/web/src`)                  | 64  | 1   | 86  | 537    | 197             | 25                      | 0                     |
+
+- **Línea base corregida de U5 en la web:** 37, no los 34 del encargo. Son 12 `classname-declared` y 25 `classname-imported`, según `scanTree` y `apps/web/src/architecture/ui-reuse.baseline.json` sobre `e2638683`.
+- **Evento del portal:** emiten `SessionRecoveryModal` (5b) y `PortalSidePeek` en `portal-ui.tsx:1618`, que es ajeno. Escuchan `layout-client.tsx:230` y `use-portal-modal-drawer-broadcast.ts:52`. Los emisores de Inventario ya no emiten. Retirar el listener y los helpers queda para la ola 6.
+
+**Deuda hallada en B0b.** `e2e-triage` la revisó: no es regresión de 5a. 5a no cambió nada en `apps/web`, ni tampoco `GlobalSearch` ni `Input`.
+
+| Prueba                                                 | Clase                     | Causa                                                                                                                                              |
+| ------------------------------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web-consola-identidad-mi-cuenta.spec.ts:144` y `:179` | Preexistente (`6dea2ede`) | El mock del buscador devuelve un grupo `modules`, y desde la ola 2 `search-view.ts` solo lee `tenants` y `users`. Enter sin fila activa no navega. |
+| `web-users-tenant-history.spec.ts:99` y `:124`         | Preexistente              | `users/page.tsx:55-78` carga en `useEffect(..., [])` sin guarda. Con Strict Mode en `next dev` pide la lista dos veces.                            |
+| `web-shell-sidebar-touch-a11y.spec.ts:42`              | Intermitente              | Redondeo de subpíxel (43,99999). Pasa 3 de 3. 5a no tocó `icon` ni `icon-lg`.                                                                      |
+
+Se corrigen en B13, con `sr-qa` y solo en las pruebas. Para el buscador, el mock gana un grupo `tenants` con `exactMatch`. En tenant-history, el conteo de peticiones tolera Strict Mode, sin compilar `next start`. La medición del intermitente admite ±0,5 px.
+
+### Corrección del rojo de CI del tren 5a (cortesías)
+
+- **Rojo:** CI 49148037307 sobre `3e6f85a8`. `portal-billing-iva-cortesias-live.spec.ts:594`, llamado desde CA-3 `:732`, buscaba un `group` llamado «Tipo de cortesía».
+- **Causa:** 5a cambió el `fieldset` de `BillingCourtesyDialog` por `SegmentedControl`, que es un `radiogroup` (§3.9). El nombre y las opciones no cambian.
+- **Corrección:** `0e8241bc`, de una línea, con el visto bueno del dueño. El rol pasa a `radiogroup`.
+- **Otros `group` de las live de Facturación:** el resto siguen vigentes frente al markup de 5a.
+- **Rojo #418:** apareció en el intento 1 del job 151188291845, en `portal-network-interfaces-a11y:555`, y el intento 2 pasó.
+  - Se clasificó como intermitente de hidratación probable, sin confirmar. No es regresión de 5a: el servidor solo renderiza «Validando sesión…» (`AuthReadyGate.tsx:19-23`), así que nada de lo que tocó 5a llega al HTML del servidor.
+  - En 12 corridas previas de main no aparece.
+  - La hipótesis es una carrera del `Suspense` raíz (`app/layout.tsx:56`) bajo carga.
+  - Se vigila. Si reaparece en 2 corridas, se reproduce con un build de desarrollo, sin relajar `pageErrors`.
+
+### B9 — Configuración y acceso (`fe-platform`)
+
+- La arquitectura de información del centro de Ajustes según §3.18 pasa a la ola 6 por decisión del dueño (plan).
+- Los popups de `CoverageMap` interpolan nombres sin escapar, algo que ya ocurría antes de esta ola. Se revisa y corrige en una sesión aparte que abre el orquestador, fuera de 5b.
+
+### B10 — Usuarios, perfil y privacidad (`fe-platform`)
+
+- **Cambio visible que justifica el contrato:** la búsqueda de usuarios responde a los 200 ms en lugar de 500 ms. Se retiró el retardo propio de la pantalla y rige el de `ListToolbar` (§3.15).
+- **`DeleteUserDialog`:** se mantiene la regla de HEAD. La confirmación escrita ignora mayúsculas y minúsculas. Por eso se compone con `Dialog sm` y `alertdialog` (`// atajo`) en lugar de `ConfirmDialog`, que compara de forma exacta.
+
+### B11 — Auth del portal y consola web (`fe-platform`)
+
+- **CA-PP-07 acotado** (decisión del dueño: «Aceptar el ajuste»). `web-centro-control-portada` sigue prohibiendo el lima en fondos, bordes y degradados. Ya no lo prohíbe en el texto `text-iwana-secondary-N`, que usa la variante `link` de `Button` (§3.1). La spec cita §3.1.
+- **Cambios visibles que justifica el contrato:**
+  - el botón primario del login pasa de lima a `primary`;
+  - «MFA» pasa a «verificación en dos pasos».
+
+  Ambos se revisan con `system-vocabulary-review` en B6b.
+
+- **Cuenta atrás del código TOTP:** se retira en el portal y también en la web (decisión del dueño: «Quitarla también en web»), por §3.31.
+- **Revisión de `sec-eng`:** sin hallazgos críticos, altos ni medios.
+  - No cambian las llamadas a `/auth/*`, las cookies, el refresh, los destinos de MFA y contraseña ni las redirecciones.
+  - `c3-no-token-storage` pasa en las dos apps.
+  - Se corrigen en el retorno de B11: INFO-1 (un fixture con dominio real), INFO-2 (`one-time-code` en el MFA de la web) e INFO-4 (`surfaceName` vuelve a respetar la opción del tenant).
+- **Deuda preexistente fuera de la ola:**
+  - INFO-3: el aviso de cambio de contraseña del modal de recuperación nunca se ve, porque antes redirige al login.
+  - INFO-5: al recuperar la sesión con otra empresa, en pantalla siguen los datos de la anterior. El servidor no permite el acceso cruzado. El orquestador lo lleva al dueño como tarea aparte.
+  - Fixtures con el dominio real `@demo.co` fuera de B11 (`TenantBrandingForm.spec`, `TenantCreateSummary.spec`, `api-client.spec` y specs del portal): pasan a una limpieza posterior.
+- **Retorno de B11:**
+  - El modal de recuperación se queda dentro de `ShellLayout`. La E2E del camino real de expiración en `portal-session-recovery.spec.ts` lo demuestra:
+    - el modal sigue montado;
+    - el shell queda inerte;
+    - el foco queda atrapado;
+    - al reautenticar vuelve a la misma ruta, sin recargar.
+  - El retiro del `MutationObserver` queda en el plan de la ola 6.
+
+### B12 — Diferidos de Red, flujos 1 y 4 (`fe-platform`)
+
+- **Corrección de comportamiento:** en «Convertir referencia LAN», con la protección activa, un campo de dirección vacío hacía fallar el formulario en silencio. Ahora ese campo no se envía, como pide la spec, y una prueba unitaria lo reproduce.
+
+### B6b — Consentimiento en `CompliancePanel`
+
+- El payload de autorización es igual al de HEAD en los tres casos probados. Tres pruebas lo comprueban; una mutación demuestra que fallan ante el riesgo sospechado.
+- **Observación para producto o jurídico** (no es deuda de la ola): una finalidad marcada «necesaria para continuar» se puede desmarcar y entonces no se registra, sin bloqueo. HEAD se comporta igual.
+- `PrivacyRequestDetail` gana `aria-label="Tareas de la solicitud"` como región nombrada. No cambia texto visible.
+
+### B12 — Estado al cierre
+
+- Implementados los flujos 1 (routers en `Dialog md`) y 4 (detalle de solo lectura con edición apilada), con D1-1..D4-3. Los flujos 2, 3 y 5 siguen en la ola 6.
+- CA-DT-02 queda parcial: se mantienen el badge y la dirección actuales, sin E2E de «Copiar».
+- Retorno Zod: los mensajes por defecto de Zod en inglés de los diálogos del detalle se traducen por `issue.code` en el resolver («El nombre es obligatorio.»), sin tocar `packages/shared`.
+- B5b cubre en Chromium CA-RT-04 (foco de vuelta) y CA-DT-08 (dos capas apiladas).
+- El esqueleto de carga de sedes y nodos no lo exige ningún CA: queda como desviación menor.
+
+### B13 — Consola web (`sr-qa`)
+
+- Los 4 rojos de B0b y el intermitente se corrigen solo en las pruebas, con el criterio aprobado. La tolerancia del intermitente queda en 0,05 px (B6b).
+- `web-empresas-directorio:95` se refuerza: antes pasaba siempre, ahora afirma el chip activo.
+- Contraste en oscuro: 0 violaciones de axe en 20 corridas sobre las pantallas principales.
+
+### B5b, B6b y B7b
+
+- **B5b (`sr-qa`):** barrido E2E sin rojos. Se reescriben contra el markup de 5b `portal-privacy-live`, `portal-importacion-uisp-live` y `portal-importacion-uisp-usuarios-live`. Se confirman en el CI del tren. `portal-privacy-fase-1b-live` no necesita cambios.
+- **Retorno de 44 px de B9 y B10:** 38 botones de texto vuelven a 44 con `Button size="lg"`. Los campos, `Select`, pestañas y casillas pasan a `[BLOQUEO-DS]`.
+- **B6b:**
+  - `test-change-reviewer` clasifica la aserción invertida de «Cargar más» como exigida por ADR-065 §4, ADR-064 §3 y el contrato §4.1. Se conserva.
+  - Se restauran 7 aserciones que B12 y B13 habían debilitado. Ninguna falla contra el producto.
+  - `system-vocabulary-review`: la verificación en dos pasos tiene un solo nombre en las dos consolas, «Volver al inicio de sesión», `persona@example.com` y tildes.
+  - `regulatory-reviewer` confirma que ningún texto legal cambió más allá de los dos puntos y las mayúsculas.
+- **B7b (`ds-owner`):** tabla consolidada de 40 filas (A 8, B 20, C 11 y una limitación conocida). El borrador v2.39 lo aprueba el dueño con «Solo lo que exige un CA», «Sí, pie en 44 px», «Aprobar todo» y «Añadir `size` a ListToolbar». Las capturas están en `docs/informes/evidencias/transversal-lenguaje-visual-ola5b-b7b/` (32 PNG).
+
+### B7c — v2.39 aplicado (44 px solo donde un CA lo exige)
+
+- Primitives con `size="lg"`: `Input`, `Select`, `DatePicker`, `Tabs`, `Checkbox`, `CheckboxGroup`, `FilterChip`, `TableSortableHead`, `Button link`/`bare`, `ListRow`, `ListToolbar` y `TableResultsStrip`. También `AlertTitle as`, `OperationalSidePeek titleRef` y el pie de `ConfirmDialog` en `lg`, que no es aditivo y afecta a 27 usos en 25 archivos.
+- Sitios migrados:
+  - 82 en total. En el portal: privacidad 38, Acceso 12 y Organización 11. En la web: 17.
+  - Además, el directorio con `ListToolbar` y las 3 tablas de CA-ORD-08.
+- Atajos retirados: `min-h-11` en el historial web, `AlertTitle`→`<p>` (8 sitios), el foco por DOM del detalle de router e `inline` en «Activas: 2».
+- Pruebas permanentes:
+  - la aserción firme de 44 en las filas de Acceso (CA-ACC-UX-29);
+  - 4 E2E de 44 px en privacidad, con puntero fino y táctil (CA-UX-PRIV-42).
+- La entrada G de v2.39 (`ListToolbar size`) se implementa en dos piezas. `ListToolbar size` cubre el buscador y los chips de estado. `TableResultsStrip size` cubre los chips «Filtros activos», porque la franja es un componente aparte.
+
+### B8b — Gates de 5b (`gate-verifier`)
+
+Sin caché, en serie, sobre `HEAD` `a4dbd69a` con 5b sin commitear.
+
+| Gate                            | Resultado                                                                      | Línea base B0b   |
+| ------------------------------- | ------------------------------------------------------------------------------ | ---------------- |
+| Jest `@iwana/ui`                | 80/80 suites, 1014 tests, 0 omitidas                                           | 80/979           |
+| Jest `@iwana/portal`            | 513/514 suites; 6416 pasan, 1 falla y 1 omitida de 6418                        | 507/508; 6284    |
+| Jest `@iwana/web`               | 54/54 suites, 503 tests, 0 omitidas                                            | 48/470           |
+| Typecheck ui, portal y web      | 0 errores                                                                      | —                |
+| Lint ui, portal y web           | 0 errores (avisos preexistentes: web 7, portal 42)                             | —                |
+| Prettier                        | 286 archivos revisados; 3 de 5b formateados (solo espacios)                    | —                |
+| `ui-reuse`                      | Ninguna entrada sube; portal −255 y web −133; U3 de 5b 139 → 1 y web 86 → 4    | —                |
+| `r41-shards`                    | 23/23; 5b no agrega specs `portal-*`                                           | —                |
+| OpenAPI, migraciones, PII, deps | No aplican; los 3 archivos de `apps/api` son de CRM, ajenos y fuera del commit | —                |
+| E2E no-live del portal          | 248 pasan, 0 fallan, 9 omitidas (modo API real de la búsqueda global)          | 158 (B0b)        |
+| E2E no-live de la web           | 106 pasan, 0 fallan, 1 omitida (`web-tenant-create-happy-path`)                | 91 / 5 rojos / 1 |
+
+- **Único rojo de Jest:** `ui-reuse.arch.spec.ts:35` en el portal, por el U5 ajeno de `DashboardClient` (9 frente a 8).
+- **44 px en Chromium**, con puntero fino y táctil:
+  - Con puntero táctil, todo control medido llega a 44.
+  - Con ratón miden 44 los sitios con CA: chips, buscador y encabezados del directorio, los 7 enlaces de la portada, pestañas y `DatePicker` del historial, y filas y campos de Acceso.
+  - Los controles `md` miden 40 con ratón, como pide D3.
+  - Los pies de diálogo quedan en dos alturas: `ConfirmDialog` en 44 y `DialogFooter` en 40. Queda para `ds-owner` en la ola 6.
+- **Axe en oscuro y claro** sobre `OperatorContractProfileSection`: 0 violaciones en 8 combinaciones.
+- **Fila de `MigrationUispUsersReview`** con botones `lg`: 61 px, sin crecer frente a B7b (C-11, sin acción).
+
+### Cierre de 5b
+
+**Archivos ajenos fuera del commit:**
+
+- `apps/api/src/modules/crm/**` (3 archivos);
+- `apps/portal/src/components/dashboard/DashboardClient.tsx` y su spec;
+- `apps/portal/src/components/shared/portal-ui.tsx`;
+- `e2e/r41-shards.json`;
+- las áreas de la sesión de Visitas.
+
+**Evento del portal:** solo emite `PortalSidePeek`, en `portal-ui.tsx:1618`, que es ajeno. `SessionRecoveryModal` vive dentro de `ShellLayout` y reafirma el bloqueo con un `MutationObserver` (`// atajo`). El retiro del listener, los helpers y el observador está en el plan de la ola 6.
+
+**Procesos:**
+
+- Ningún agente de 5b detuvo procesos ajenos.
+- Los `next-server` 4167144 y 4167354 (usuario 1001) no se tocaron.
+- En B7b, el puerto 3002 estaba ocupado por un servidor de otra sesión (PID 2905729). No se tocó: el agente esperó a que quedara libre.
+
+**Deuda por severidad:**
+
+| Severidad | Deuda                                                                                                                                                                                | Destino                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| Media     | `[BLOQUEO-DS]` B y C de la tabla de B7b (atajos y piezas sin CA) y los 44 px sin CA de B9, B13 y B7b                                                                                 | Ola 6 (plan)           |
+| Media     | INFO-5: al recuperar la sesión con otra empresa, en pantalla siguen los datos de la anterior                                                                                         | Tarea aparte del dueño |
+| Baja      | Vocabulario de la API: «MFA ya está activo en esta cuenta.» (`auth.service.ts:1555`) y «Debe indicar una dirección IPv4…» (`packages/shared`, en «usted»)                            | Sesión de API aparte   |
+| Baja      | INFO-3: el aviso de cambio de contraseña del modal de recuperación nunca se ve                                                                                                       | Ola 6                  |
+| Baja      | Fixtures con `@demo.co` fuera de B11                                                                                                                                                 | Limpieza posterior     |
+| Baja      | Pulido de vocabulario P3 (ejemplos de «Empresa», «Lat/Lng centro», «...» frente a «…», «NIST SP 800-63B», «(E.164)», «Credenciales» frente a «Credenciales de acceso»)               | Ola 6                  |
+| Baja      | Pestañas de «Nueva empresa», «¿Necesitas ayuda con tu acceso?» y `summary` de la web, por debajo de 44 ya en HEAD. Sin fuente que lo exija; cumplen el mínimo de 24 px de WCAG 2.5.8 | Ola 6                  |
+| Baja      | `UsersTable` oculta la franja de conteo cuando todo está cargado (ADR-064 §3 pide «{total} usuarios»)                                                                                | Ola 6                  |
+| Nota      | Una finalidad marcada como «necesaria para continuar» se puede desmarcar y entonces no se registra, igual que en HEAD                                                                | Producto o jurídico    |
+
+**Commits de 5b:** se separan en código y documentos, y en PNG. El mensaje cita la G6.5 de 5a (CI 49166656456 y 49166656424) y la correspondencia de los rojos de CI con sus correcciones: R4.1 en `3e6f85a8`, cortesías en `0e8241bc` y #418 en `a4dbd69a`.
+
+**Notas de cobertura** (revisión de `test-change-reviewer` sobre las specs posteriores a B6b):
+
+- `ConfirmDialog.spec`: la prueba de limpiar el motivo al reabrir no reabría el diálogo. Se corrige antes del commit, con una mutación que lo comprueba, y el pie de 44 px pasa a probarse también en los tonos destructivos.
+- E2E de 44 px de privacidad:
+  - con puntero táctil, el tamaño `md` ya mide 44, así que solo la corrida con ratón distingue `lg`;
+  - miden la altura, no el ancho;
+  - cubren unos 8 de los 38 sitios, y el resto se prueba en jsdom.
+- Zod en Red:
+  - las dos pruebas de dirección fijan un texto que ya estaba en español;
+  - las ramas `too_big`, `invalid_value` y el mensaje genérico no tienen prueba.
+- Ninguna prueba permanente mide 44 px con `AuditLogsTable` y `DatePicker` reales a la vez.
+- La mutación del consentimiento solo cubrió el caso (a).
+- Los dos pies de diálogo (`ConfirmDialog` 44 y `DialogFooter` 40) son deuda de la ola 6.
+
+**Qué se omitió, qué no se verificó y qué riesgo queda:**
+
+- **No verificado:**
+  - las specs `*-live` reescritas, que se confirman en el CI del tren;
+  - 44 px a 390 px y en popovers abiertos;
+  - `tenant-history` con `E2E_WEB_PORT`;
+  - cobertura ≥80 % y `pnpm audit`, sin dependencias nuevas.
+- **Riesgo:** que una live falle en el CI por markup que solo se revisó leyéndolo.

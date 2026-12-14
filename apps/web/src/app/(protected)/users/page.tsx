@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button } from '@iwana/ui';
+import { Alert, Button } from '@iwana/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PlatformTenantPicker } from '@/components/shared/PlatformTenantPicker';
 import { UserCreateModal } from '@/components/users/UserCreateModal';
@@ -286,19 +286,23 @@ export default function UsersPage() {
 
       {/* Error visible — facilita el diagnóstico de problemas de API */}
       {loadError && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400"
+        <Alert
+          variant="error"
+          action={
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              onClick={() => setRefreshKey((k) => k + 1)}
+            >
+              Reintentar
+            </Button>
+          }
         >
-          <strong>Error al cargar usuarios:</strong> {loadError}
-          <button
-            type="button"
-            className="ml-3 inline-flex min-h-11 items-center underline hover:no-underline"
-            onClick={() => setRefreshKey((k) => k + 1)}
-          >
-            Reintentar
-          </button>
-        </div>
+          <p>
+            <strong>Error al cargar usuarios:</strong> {loadError}
+          </p>
+        </Alert>
       )}
 
       <UsersTable

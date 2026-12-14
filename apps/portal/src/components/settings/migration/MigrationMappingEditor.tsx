@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState, type ReactNode } from 'react';
-import { Button } from '@iwana/ui';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Alert, AlertDescription, AlertTitle, Button, Select } from '@iwana/ui';
 import {
   BILLING_PAYMENT_METHODS,
   migrationMappingTargetError,
@@ -10,7 +10,6 @@ import {
   type MigrationMappingKind,
   type MigrationPendingValue,
 } from '@iwana/shared';
-import { PortalAlert, portalFieldClassName } from '@/components/shared/portal-ui';
 import { PAYMENT_METHODS } from '@/components/billing/billing-copy';
 import { billingCyclesApi, commercialApi, migrationApi, subscriberTagsApi } from '@/lib/api-client';
 import {
@@ -70,7 +69,6 @@ interface MappingRowProps {
 }
 
 function MappingRow({ value, options, onSaved }: MappingRowProps) {
-  const id = useId();
   const actions = mappingActionsFor(value.kind);
   const [action, setAction] = useState<MigrationMappingAction>('EQUIVALE');
   const [target, setTarget] = useState('');
@@ -103,62 +101,46 @@ function MappingRow({ value, options, onSaved }: MappingRowProps) {
   return (
     <li className="space-y-2 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm font-medium text-gray-900 dark:text-white">
+        <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
           {MIGRATION_MAPPING_KIND_LABELS[value.kind]}: «{sourceLabel}»
         </p>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {value.occurrences === 1 ? '1 registro' : `${value.occurrences} registros`}
         </p>
       </div>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] sm:items-end">
         {actions.length > 1 ? (
-          <div className="space-y-1">
-            <label htmlFor={`${id}-accion`} className="text-sm text-gray-700 dark:text-gray-200">
-              Qué hacer
-            </label>
-            <select
-              id={`${id}-accion`}
-              className={portalFieldClassName}
-              value={action}
-              disabled={saving}
-              onChange={(event) => setAction(event.target.value as MigrationMappingAction)}
-            >
-              {actions.map((item) => (
-                <option key={item} value={item}>
-                  {MIGRATION_MAPPING_ACTION_LABELS[item]}
-                </option>
-              ))}
-            </select>
-          </div>
+          <Select
+            label="Qué hacer"
+            value={action}
+            disabled={saving}
+            onChange={(event) => setAction(event.target.value as MigrationMappingAction)}
+            options={actions.map((item) => ({
+              value: item,
+              label: MIGRATION_MAPPING_ACTION_LABELS[item],
+            }))}
+          />
         ) : null}
         {action === 'EQUIVALE' ? (
-          <div className="space-y-1">
-            <label htmlFor={`${id}-destino`} className="text-sm text-gray-700 dark:text-gray-200">
-              Equivale en iWana a
-            </label>
-            <select
-              id={`${id}-destino`}
-              className={portalFieldClassName}
-              value={target}
-              disabled={saving || options.length === 0}
-              onChange={(event) => setTarget(event.target.value)}
-            >
-              <option value="">
-                {options.length === 0 ? 'No hay opciones en el catálogo' : 'Elige una opción'}
-              </option>
-              {options.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <Select
+            label="Equivale en iWana a"
+            value={target}
+            disabled={saving || options.length === 0}
+            onChange={(event) => setTarget(event.target.value)}
+            options={[
+              {
+                value: '',
+                label: options.length === 0 ? 'No hay opciones en el catálogo' : 'Elige una opción',
+              },
+              ...options,
+            ]}
+          />
         ) : (
           <div className="hidden sm:block" />
         )}
         <Button
+          size="lg"
           type="button"
-          className="min-h-11"
           loading={saving}
           disabled={invalid}
           aria-label={`Guardar equivalencia de ${MIGRATION_MAPPING_KIND_LABELS[value.kind].toLowerCase()} «${sourceLabel}»`}
@@ -167,7 +149,11 @@ function MappingRow({ value, options, onSaved }: MappingRowProps) {
           Guardar
         </Button>
       </div>
-      {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
+      {error ? (
+        <Alert variant="error" live="assertive">
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      ) : null}
     </li>
   );
 }
@@ -208,7 +194,7 @@ export function MigrationMappingEditor({ pending, counts, onSaved }: MigrationMa
 
   if (pending.length === 0) {
     return (
-      <p className="text-sm text-gray-600 dark:text-gray-300">
+      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
         Todos los valores del lote tienen equivalencia.
       </p>
     );
@@ -218,24 +204,20 @@ export function MigrationMappingEditor({ pending, counts, onSaved }: MigrationMa
     catalogView = null;
   } else if (error) {
     catalogView = (
-      <PortalAlert
-        variant="error"
-        title="No pudimos cargar los catálogos de iWana"
-        description="Recarga la página para elegir las equivalencias."
-      />
+      <Alert variant="error">
+        <AlertTitle>No pudimos cargar los catálogos de iWana</AlertTitle>
+        <AlertDescription>Recarga la página para elegir las equivalencias.</AlertDescription>
+      </Alert>
     );
   } else if (!catalogs) {
     catalogView = (
-      <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+      <p role="status" className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
         Cargando catálogos…
       </p>
     );
   } else {
     catalogView = (
-      <ul
-        aria-label="Equivalencias pendientes"
-        className="divide-y divide-gray-100 dark:divide-dark-border"
-      >
+      <ul aria-label="Equivalencias pendientes" className="divide-y divide-line-subtle">
         {others.map((value) => (
           <MappingRow
             key={`${value.kind}:${value.externalValue}`}

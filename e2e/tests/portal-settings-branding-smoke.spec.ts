@@ -416,8 +416,8 @@ test.describe('Portal settings branding smoke (G6 a11y)', () => {
     // P2-IDENT-1: sin navy sólido (bg-iwana-primary) en los previews.
     const previewSection = page
       .getByRole('heading', { name: 'Vista previa de navegación y pestaña' })
-      .locator('xpath=ancestor::section[1]');
-    await expect(previewSection.locator('[class*="bg-iwana-primary"]')).toHaveCount(0);
+      .locator('xpath=ancestor::*[.//*[normalize-space()="Vista previa de pestaña"]][1]');
+    await expect(previewSection.locator('[class*="bg-iwana-primary"]:not(input)')).toHaveCount(0);
 
     // El pill de navegación usa la superficie vigente (blanco / dark-surface-2).
     const navCol = page

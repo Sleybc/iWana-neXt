@@ -2,18 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Save } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Info, Save } from 'lucide-react';
 import { BusinessHoursWeekday } from '@iwana/shared';
-import { cn } from '@iwana/ui';
 import {
+  Alert,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  Card,
+  CardTitle,
+  ConfirmDialog,
+  EmptyState,
+  FormSectionTitle,
+  Panel,
   Select,
+  SkeletonBlock,
   type SelectOption,
 } from '@iwana/ui';
 import {
@@ -22,13 +25,6 @@ import {
   type OrganizationHoursSiteDetail,
   type OrganizationSiteSummary,
 } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-  portalWellClassName,
-} from '@/components/shared/portal-ui';
 import {
   BusinessHoursWeekEditor,
   areBusinessHoursEqual,
@@ -39,8 +35,6 @@ import {
   type BusinessHourDay,
 } from './BusinessHoursWeekEditor';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
-
-const selectClassName = 'rounded-2xl shadow-sm dark:bg-dark-surface-2 md:min-w-[18rem]';
 
 /** Sede del selector: con `hours.manage` sola el API manda solo id, nombre y estado (F-23). */
 export type CalendarSiteOption = Pick<OrganizationSiteSummary, 'id' | 'name'> & {
@@ -80,6 +74,8 @@ export function CalendarSiteHoursPanel({
   const [validationErrors, setValidationErrors] = useState<BusinessHoursValidationErrors>({});
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [siteChangePendingId, setSiteChangePendingId] = useState<string | null>(null);
+  // Ancla del foco: «Volver al horario base» desaparece al aplicarse.
+  const panelTitleRef = useRef<HTMLHeadingElement>(null);
   const siteSelectorId = 'calendar-site-selector';
   const siteSelectorHintId = 'calendar-site-selector-hint';
   const siteSelectorStatusId = 'calendar-site-selector-status';
@@ -283,6 +279,7 @@ export function CalendarSiteHoursPanel({
       setValidationErrors({});
       onDirtyChange?.(false);
       setFeedback(CALENDAR_SETTINGS_COPY.siteClearSuccess);
+      requestAnimationFrame(() => panelTitleRef.current?.focus());
     } catch {
       if (!isActiveMutation(siteId, requestId)) {
         return;
@@ -302,15 +299,16 @@ export function CalendarSiteHoursPanel({
 
   if (sites.length === 0) {
     return (
-      <PortalPanel
-        className={className}
-        eyebrow={CALENDAR_SETTINGS_COPY.siteEyebrow}
+      <Panel
+        {...(className ? { className } : {})}
         title={CALENDAR_SETTINGS_COPY.sitePanelTitle}
         description={CALENDAR_SETTINGS_COPY.sitePanelDescription}
       >
-        <PortalEmptyState
+        <FormSectionTitle className="mb-3">{CALENDAR_SETTINGS_COPY.siteEyebrow}</FormSectionTitle>
+        <EmptyState
+          variant="block"
           title={CALENDAR_SETTINGS_COPY.siteEmptyTitle}
-          description={
+          message={
             canEdit
               ? CALENDAR_SETTINGS_COPY.siteEmptyDescription
               : CALENDAR_SETTINGS_COPY.siteEmptyReadOnlyDescription
@@ -325,118 +323,107 @@ export function CalendarSiteHoursPanel({
             ) : undefined
           }
         />
-      </PortalPanel>
+      </Panel>
     );
   }
 
   return (
     <>
-      <PortalPanel
-        className={className}
-        eyebrow={CALENDAR_SETTINGS_COPY.siteEyebrow}
+      <Panel
+        {...(className ? { className } : {})}
+        titleRef={panelTitleRef}
         title={CALENDAR_SETTINGS_COPY.sitePanelTitle}
         description={CALENDAR_SETTINGS_COPY.sitePanelDescription}
         actions={
           canEdit && siteDetail && siteDetail.id === selectedSiteId && !isLoadingDetail ? (
             <Button type="button" onClick={() => void handleSaveOverride()} disabled={isSaving}>
-              <Save className="mr-2 h-4 w-4" aria-hidden={true} />
+              <Save aria-hidden={true} />
               {CALENDAR_SETTINGS_COPY.siteSaveAction}
             </Button>
           ) : undefined
         }
-        contentClassName="space-y-4"
       >
-        <div
-          className={cn(
-            portalWellClassName,
-            'p-4 flex flex-col gap-3 md:flex-row md:items-end md:justify-between',
-          )}
-        >
-          <div className="min-w-0 md:max-w-xl">
-            <label
-              htmlFor={siteSelectorId}
-              className="portal-eyebrow text-iwana-secondary-700 dark:text-iwana-secondary-400"
-            >
-              {CALENDAR_SETTINGS_COPY.siteSelectorLabel}
-            </label>
-            <p id={siteSelectorHintId} className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-              {CALENDAR_SETTINGS_COPY.siteSelectorHint}
-            </p>
-          </div>
-
-          <div className="w-full md:max-w-sm">
-            <Select
-              id={siteSelectorId}
-              name={siteSelectorId}
-              aria-describedby={
-                isLoadingDetail
-                  ? `${siteSelectorHintId} ${siteSelectorStatusId}`
-                  : siteSelectorHintId
-              }
-              aria-label={CALENDAR_SETTINGS_COPY.siteSelectorLabel}
-              value={selectedSiteId}
-              onChange={(e) => handleSiteSelectionChange(e.target.value)}
-              disabled={isSaving}
-              options={siteOptions}
-              className={selectClassName}
-            />
-            {isLoadingDetail ? (
-              <p
-                id={siteSelectorStatusId}
-                role="status"
-                aria-live="polite"
-                className="mt-2 text-xs text-gray-500 dark:text-gray-400"
-              >
-                {CALENDAR_SETTINGS_COPY.siteLoadingStatus}
-              </p>
-            ) : null}
-          </div>
-        </div>
-
-        {feedback ? <PortalAlert variant="success" title={feedback} /> : null}
-        {error ? (
-          <PortalAlert
-            variant="error"
-            live="assertive"
-            title={error}
-            action={
-              !siteDetail && selectedSiteId ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={handleRetryDetail}
-                  disabled={isLoadingDetail}
+        <div className="space-y-4">
+          <FormSectionTitle>{CALENDAR_SETTINGS_COPY.siteEyebrow}</FormSectionTitle>
+          <Card variant="soft" density="compact">
+            <div className="w-full md:max-w-sm">
+              <Select
+                id={siteSelectorId}
+                name={siteSelectorId}
+                label={CALENDAR_SETTINGS_COPY.siteSelectorLabel}
+                helperText={CALENDAR_SETTINGS_COPY.siteSelectorHint}
+                {...(isLoadingDetail ? { 'aria-describedby': siteSelectorStatusId } : {})}
+                value={selectedSiteId}
+                onChange={(e) => handleSiteSelectionChange(e.target.value)}
+                disabled={isSaving}
+                options={siteOptions}
+              />
+              {isLoadingDetail ? (
+                <p
+                  id={siteSelectorStatusId}
+                  role="status"
+                  aria-live="polite"
+                  className="mt-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
                 >
-                  {CALENDAR_SETTINGS_COPY.siteDetailRetryAction}
-                </Button>
-              ) : undefined
-            }
-          />
-        ) : null}
+                  {CALENDAR_SETTINGS_COPY.siteLoadingStatus}
+                </p>
+              ) : null}
+            </div>
+          </Card>
 
-        {!canEdit ? (
-          <PortalAlert variant="info" title={CALENDAR_SETTINGS_COPY.calendarReadOnlyHint} />
-        ) : null}
+          {feedback ? (
+            <Alert variant="success" icon={<CheckCircle2 />}>
+              <AlertTitle>{feedback}</AlertTitle>
+            </Alert>
+          ) : null}
+          {error ? (
+            <Alert
+              variant="error"
+              live="assertive"
+              icon={<CircleAlert />}
+              action={
+                !siteDetail && selectedSiteId ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleRetryDetail}
+                    disabled={isLoadingDetail}
+                  >
+                    {CALENDAR_SETTINGS_COPY.siteDetailRetryAction}
+                  </Button>
+                ) : undefined
+              }
+            >
+              <AlertTitle>{error}</AlertTitle>
+            </Alert>
+          ) : null}
 
-        {isLoadingDetail ? (
-          <PortalSkeletonBlock className="h-48" />
-        ) : siteDetail && siteDetail.id === selectedSiteId ? (
-          <>
-            <div className="space-y-4">
-              <div
-                className={cn(
-                  portalWellClassName,
-                  'p-4 flex flex-col gap-3 md:flex-row md:items-start md:justify-between',
-                )}
+          {!canEdit ? (
+            <Alert variant="primary" icon={<Info />}>
+              <AlertTitle>{CALENDAR_SETTINGS_COPY.calendarReadOnlyHint}</AlertTitle>
+            </Alert>
+          ) : null}
+
+          {isLoadingDetail ? (
+            <SkeletonBlock className="h-48" />
+          ) : siteDetail && siteDetail.id === selectedSiteId ? (
+            <>
+              <Card
+                variant="soft"
+                density="compact"
+                className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between"
               >
                 <div className="min-w-0 space-y-3">
                   <div className="space-y-1">
-                    <p className="portal-eyebrow">{CALENDAR_SETTINGS_COPY.siteSelectedEyebrow}</p>
-                    <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                    <FormSectionTitle>
+                      {CALENDAR_SETTINGS_COPY.siteSelectedEyebrow}
+                    </FormSectionTitle>
+                    <CardTitle as="h3">
                       {siteDetail.code
                         ? CALENDAR_SETTINGS_COPY.siteSelectedTitle(siteDetail.name, siteDetail.code)
                         : siteDetail.name}
-                    </h3>
+                    </CardTitle>
                   </div>
 
                   <div className="space-y-2">
@@ -447,7 +434,7 @@ export function CalendarSiteHoursPanel({
                         ? CALENDAR_SETTINGS_COPY.siteOverrideAlertTitle
                         : CALENDAR_SETTINGS_COPY.siteBaseAlertTitle}
                     </Badge>
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {siteDetail.businessHoursMode === 'OVERRIDE'
                         ? CALENDAR_SETTINGS_COPY.siteOverrideAlertDescription
                         : CALENDAR_SETTINGS_COPY.siteBaseAlertDescription}
@@ -465,95 +452,49 @@ export function CalendarSiteHoursPanel({
                     {CALENDAR_SETTINGS_COPY.siteClearAction}
                   </Button>
                 ) : null}
-              </div>
-            </div>
+              </Card>
 
-            <BusinessHoursWeekEditor
-              days={draft}
-              canEdit={canEdit && !isSaving}
-              validationErrors={validationErrors}
-              idPrefix="site"
-              onChange={(nextDraft) => {
-                setDraft(nextDraft);
-                setValidationErrors({});
-                setError(null);
-              }}
-            />
-          </>
-        ) : null}
-      </PortalPanel>
+              <BusinessHoursWeekEditor
+                days={draft}
+                canEdit={canEdit && !isSaving}
+                validationErrors={validationErrors}
+                idPrefix="site"
+                onChange={(nextDraft) => {
+                  setDraft(nextDraft);
+                  setValidationErrors({});
+                  setError(null);
+                }}
+              />
+            </>
+          ) : null}
+        </div>
+      </Panel>
 
-      <Dialog
+      <ConfirmDialog
         open={siteChangePendingId !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setSiteChangePendingId(null);
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{CALENDAR_SETTINGS_COPY.siteChangeDialogTitle}</DialogTitle>
-            <DialogDescription>
-              {CALENDAR_SETTINGS_COPY.siteChangeDialogDescription}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              onClick={() => setSiteChangePendingId(null)}
-            >
-              {CALENDAR_SETTINGS_COPY.cancelAction}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className="min-h-11"
-              onClick={() => {
-                if (siteChangePendingId) applySiteSelection(siteChangePendingId);
-              }}
-            >
-              {CALENDAR_SETTINGS_COPY.siteChangeDialogConfirm}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={clearDialogOpen}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setClearDialogOpen(false);
-          }
+        title={CALENDAR_SETTINGS_COPY.siteChangeDialogTitle}
+        description={CALENDAR_SETTINGS_COPY.siteChangeDialogDescription}
+        confirmLabel={CALENDAR_SETTINGS_COPY.siteChangeDialogConfirm}
+        tone="destructive"
+        onConfirm={() => {
+          if (siteChangePendingId) applySiteSelection(siteChangePendingId);
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <p className="portal-eyebrow">Confirmación</p>
-            <DialogTitle className="mt-1">
-              {CALENDAR_SETTINGS_COPY.siteClearDialogTitle}
-            </DialogTitle>
-            <DialogDescription>
-              {CALENDAR_SETTINGS_COPY.siteClearDialogDescription}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setClearDialogOpen(false)}>
-              {CALENDAR_SETTINGS_COPY.cancelAction}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setClearDialogOpen(false);
-                void handleClearOverride();
-              }}
-            >
-              {CALENDAR_SETTINGS_COPY.siteClearAction}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      />
+
+      <ConfirmDialog
+        open={clearDialogOpen}
+        onOpenChange={setClearDialogOpen}
+        title={CALENDAR_SETTINGS_COPY.siteClearDialogTitle}
+        description={CALENDAR_SETTINGS_COPY.siteClearDialogDescription}
+        confirmLabel={CALENDAR_SETTINGS_COPY.siteClearAction}
+        onConfirm={() => {
+          setClearDialogOpen(false);
+          void handleClearOverride();
+        }}
+      />
     </>
   );
 }

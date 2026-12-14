@@ -21,7 +21,7 @@ describe('UsersTable', () => {
       />,
     );
 
-    const header = screen.getByRole('columnheader', { name: 'Último acceso' });
+    const header = screen.getByRole('columnheader', { name: /Último acceso/ });
     expect(header).toHaveAttribute('aria-sort', 'ascending');
     fireEvent.click(within(header).getByRole('button'));
     expect(onSortChange).toHaveBeenLastCalledWith({ by: 'lastLogin', dir: 'desc' });
@@ -30,10 +30,10 @@ describe('UsersTable', () => {
       ['Usuario', 'user'],
       ['Rol', 'role'],
       ['Estado', 'status'],
-      ['MFA', 'mfa'],
+      ['Verificación en dos pasos', 'mfa'],
       ['Restablecimiento', 'reset'],
     ] as const) {
-      fireEvent.click(screen.getByRole('button', { name: label }));
+      fireEvent.click(screen.getByRole('button', { name: `Ordenar por ${label}, ascendente` }));
       expect(onSortChange).toHaveBeenLastCalledWith({ by, dir: 'asc' });
     }
     expect(
@@ -62,5 +62,29 @@ describe('UsersTable', () => {
       screen.getByText('Revisa el criterio de búsqueda o crea un usuario interno para continuar.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Mostrando 0 de 0 usuarios de empresa')).toBeInTheDocument();
+  });
+
+  it('CA-ORD-08: los botones de orden miden 44 px (lg) con cualquier puntero', () => {
+    render(
+      <UsersTable
+        users={[]}
+        isLoading={false}
+        total={0}
+        hasNextPage={false}
+        hasPrevPage={false}
+        onNext={jest.fn()}
+        onPrev={jest.fn()}
+        onManage={jest.fn()}
+        sort={null}
+        onSortChange={jest.fn()}
+      />,
+    );
+
+    const buttons = screen
+      .getAllByRole('columnheader')
+      .filter((header) => header.hasAttribute('aria-sort'))
+      .map((header) => within(header).getByRole('button'));
+    expect(buttons.length).toBeGreaterThanOrEqual(6);
+    buttons.forEach((button) => expect(button).toHaveClass('h-11', 'min-w-11'));
   });
 });

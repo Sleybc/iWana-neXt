@@ -109,8 +109,11 @@ describe('BrandingForm', () => {
   it('mantiene el CTA de guardado en un tono AA al pasar el cursor en dark', () => {
     render(<BrandingForm profile={buildProfile()} canEdit onUpdated={jest.fn()} />);
 
+    // El tono AA del CTA en oscuro ya lo da la variante `primary` del DS (500 en reposo, 600 al
+    // pasar el cursor); el override local `dark:hover:bg-iwana-primary-500` se retiró (§4.3).
     expect(screen.getByRole('button', { name: 'Guardar marca' })).toHaveClass(
-      'dark:hover:bg-iwana-primary-500',
+      'dark:bg-iwana-primary-500',
+      'dark:hover:bg-iwana-primary-600',
     );
   });
 
@@ -364,7 +367,8 @@ describe('BrandingForm', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar marca base' }));
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // ConfirmDialog (§3.16): confirmación destructiva = `alertdialog`.
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(tenantSelfApiMock.updateBranding).not.toHaveBeenCalled();
 
     fireEvent.click(
@@ -538,7 +542,8 @@ describe('BrandingForm', () => {
     const deleteButton = screen.getAllByRole('button', {
       name: 'Eliminar imagen',
     })[0] as HTMLElement;
-    expect(deleteButton).toHaveClass('text-iwana-error-700');
+    // El color lo fija la variante `softDestructive` del DS, no una clase local (§4.3).
+    expect(deleteButton).toHaveClass('text-error-700');
     expect(deleteButton).not.toHaveClass('text-red-600');
 
     fireEvent.click(deleteButton);
@@ -562,7 +567,7 @@ describe('BrandingForm', () => {
       name: 'Eliminar imagen',
     })[0] as HTMLElement;
     expect(deleteButton).toBeDisabled();
-    expect(deleteButton).toHaveClass('disabled:text-iwana-error-700');
+    expect(deleteButton).toHaveClass('text-error-700', 'disabled:opacity-50');
     expect(deleteButton).not.toHaveClass('disabled:text-red-300');
 
     fireEvent.change(screen.getByLabelText('URL HTTPS para sello compacto · variante clara'), {
@@ -570,7 +575,7 @@ describe('BrandingForm', () => {
     });
 
     expect(deleteButton).toBeEnabled();
-    expect(deleteButton).toHaveClass('text-iwana-error-700');
+    expect(deleteButton).toHaveClass('text-error-700');
   });
 
   it('muestra el error del servidor cuando guardar la marca falla', async () => {

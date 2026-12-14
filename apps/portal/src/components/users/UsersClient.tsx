@@ -5,12 +5,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, Copy, ShieldAlert } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Panel,
+  SkeletonBlock,
 } from '@iwana/ui';
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { isUuid } from '@/components/assurance/assurance-ticket-links';
@@ -45,12 +50,6 @@ import { useTableQueryState } from '@/lib/use-table-query-state';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { AccessPermissionKey, isPlatformOnlyRole, UserRole } from '@iwana/shared';
-import {
-  PortalAlert,
-  PortalPanel,
-  PortalSkeletonBlock,
-  PortalSuccessAlert,
-} from '@/components/shared/portal-ui';
 
 const PARTIAL_CREATE_PROFILES_ERROR =
   'El usuario se creó, pero no se pudieron asignar los roles de empresa. Reintenta solo la asignación desde editar usuario; no vuelvas a crearlo.';
@@ -116,7 +115,6 @@ export function UsersClient() {
     useTableQueryState({ filterKeys: USERS_FILTER_KEYS });
   const [resolvedParams, setResolvedParams] = useState<ListUsersParams | null>(null);
   /** Texto inmediato del input; el filtro aplicado permanece en la dirección. */
-  const [searchDraft, setSearchDraft] = useState(filters.search ?? '');
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
@@ -164,7 +162,6 @@ export function UsersClient() {
   });
   const [selectedUserCompanyRoleIds, setSelectedUserCompanyRoleIds] = useState<string[]>([]);
 
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listRequestRef = useRef(0);
   /** Trigger de fila (edit/delete/reset) para restaurar foco al cerrar dialogs. */
   const actionTriggerRef = useRef<HTMLElement | null>(null);
@@ -190,10 +187,6 @@ export function UsersClient() {
   useEffect(() => {
     setActiveBulkJobId(readActiveBulkJobId());
   }, []);
-
-  useEffect(() => {
-    setSearchDraft(filters.search ?? '');
-  }, [filters.search]);
 
   // append=true cuando el usuario pulsa "Cargar más"; en ese caso se concatenan los
   // resultados al final de la lista en lugar de reemplazarla.
@@ -300,15 +293,6 @@ export function UsersClient() {
     };
   }, [canRead, canManage, canReadProfiles, canReadCatalog]);
 
-  /** FE-09: cancelar debounce pendiente al desmontar. */
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
-    };
-  }, []);
-
   const handleLoadMore = () => {
     if (meta?.nextCursor) {
       void loadUsers({ ...cursorParams, cursor: meta.nextCursor }, true);
@@ -327,12 +311,9 @@ export function UsersClient() {
    * Actualiza el valor del input de búsqueda y dispara una nueva carga con debounce de 300ms.
    * Preserva status y role (FE-01).
    */
+  // La pausa al teclear (200 ms) es la de `ListToolbar`: aquí no se suma otra.
   const handleSearchChange = (value: string) => {
-    setSearchDraft(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      setFilters({ search: value });
-    }, 300);
+    setFilters({ search: value });
   };
 
   const handleStatusChange = (value: string) => {
@@ -344,8 +325,6 @@ export function UsersClient() {
   };
 
   const handleClearFilters = () => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    setSearchDraft('');
     setFilters({ search: null, status: null, role: null });
   };
 
@@ -710,7 +689,7 @@ export function UsersClient() {
     return (
       <div className="space-y-6" aria-busy="true">
         <PageHeader title="Usuarios" subtitle="Verificando acceso" />
-        <PortalSkeletonBlock className="h-80" />
+        <SkeletonBlock className="h-80" />
       </div>
     );
   }
@@ -719,12 +698,12 @@ export function UsersClient() {
     return (
       <div className="space-y-6">
         <PageHeader title="Usuarios" subtitle="Acceso restringido" />
-        <PortalAlert
-          variant="warning"
-          title="Permisos insuficientes"
-          description="Tu usuario no tiene acceso al listado de usuarios internos."
-          icon={ShieldAlert}
-        />
+        <Alert variant="warning" icon={<ShieldAlert />}>
+          <AlertTitle>Permisos insuficientes</AlertTitle>
+          <AlertDescription>
+            Tu usuario no tiene acceso al listado de usuarios internos.
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -737,53 +716,54 @@ export function UsersClient() {
       />
 
       {activeBulkJobId && !isBulkImportOpen && (
-        <PortalAlert
-          variant="info"
-          title="Importación de usuarios en curso"
-          description="La importación sigue en segundo plano. Puedes ver el estado o el resultado cuando termine."
+        <Alert
+          variant="primary"
           action={
             <Button type="button" variant="outline" size="sm" onClick={openBulkImport}>
               Ver estado
             </Button>
           }
-        />
+        >
+          <AlertTitle>Importación de usuarios en curso</AlertTitle>
+          <AlertDescription>
+            La importación sigue en segundo plano. Puedes ver el estado o el resultado cuando
+            termine.
+          </AlertDescription>
+        </Alert>
       )}
 
       {actionSuccess && !actionError && !tempPassword && (
-        <PortalSuccessAlert message={actionSuccess} onDismiss={() => setActionSuccess(null)} />
+        <Alert variant="success" onClose={() => setActionSuccess(null)}>
+          <AlertTitle>Operación completada</AlertTitle>
+          <AlertDescription>{actionSuccess}</AlertDescription>
+        </Alert>
       )}
 
       {exportError && (
-        <PortalAlert
-          variant="error"
-          title="No se pudo exportar"
-          description={exportError}
-          icon={AlertTriangle}
-        />
+        <Alert variant="error" icon={<AlertTriangle />}>
+          <AlertTitle>No se pudo exportar</AlertTitle>
+          <AlertDescription>{exportError}</AlertDescription>
+        </Alert>
       )}
 
       {exportNotice && !exportError && exportNotice.truncated && (
-        <PortalAlert
-          variant="warning"
-          title="Exportación parcial"
-          description={exportNotice.message}
-          icon={AlertTriangle}
-        />
+        <Alert variant="warning" icon={<AlertTriangle />}>
+          <AlertTitle>Exportación parcial</AlertTitle>
+          <AlertDescription>{exportNotice.message}</AlertDescription>
+        </Alert>
       )}
 
       {exportNotice && !exportError && !exportNotice.truncated && (
-        <PortalSuccessAlert
-          message={exportNotice.message}
-          onDismiss={() => setExportNotice(null)}
-        />
+        <Alert variant="success" onClose={() => setExportNotice(null)}>
+          <AlertTitle>Operación completada</AlertTitle>
+          <AlertDescription>{exportNotice.message}</AlertDescription>
+        </Alert>
       )}
 
       {openLinkError && (
-        <PortalAlert
+        <Alert
           variant="warning"
-          title="No fue posible abrir el usuario"
-          description={openLinkError}
-          icon={AlertTriangle}
+          icon={<AlertTriangle />}
           action={
             <Button
               type="button"
@@ -794,23 +774,23 @@ export function UsersClient() {
               Cerrar aviso
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible abrir el usuario</AlertTitle>
+          <AlertDescription>{openLinkError}</AlertDescription>
+        </Alert>
       )}
 
       {catalogError && (
-        <PortalAlert
-          variant="warning"
-          title="Catálogo de perfiles"
-          description={catalogError}
-          icon={AlertTriangle}
-        />
+        <Alert variant="warning" icon={<AlertTriangle />}>
+          <AlertTitle>Catálogo de perfiles</AlertTitle>
+          <AlertDescription>{catalogError}</AlertDescription>
+        </Alert>
       )}
 
       {error && (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="Incidente en la carga"
-          description={error}
+          icon={<AlertTriangle />}
           action={
             <Button
               type="button"
@@ -821,15 +801,16 @@ export function UsersClient() {
               Reintentar
             </Button>
           }
-          icon={AlertTriangle}
-        />
+        >
+          <AlertTitle>Incidente en la carga</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
-      <PortalPanel
-        eyebrow="Directorio"
+      <Panel
+        padding="none"
         title="Listado de usuarios"
         description="Filtra y gestiona los accesos del equipo interno de la empresa."
-        contentClassName="space-y-4"
       >
         <UsersTable
           users={users}
@@ -848,7 +829,7 @@ export function UsersClient() {
           onPageSizeChange={isPageMode ? setPageSize : undefined}
           isPageMode={isPageMode}
           onSortChange={setSort}
-          searchValue={searchDraft}
+          searchValue={filters.search ?? ''}
           statusFilter={filters.status ?? ''}
           roleFilter={filters.role ?? ''}
           onSearchChange={handleSearchChange}
@@ -866,7 +847,7 @@ export function UsersClient() {
           canEdit={canEdit}
           canSeeSecurity={canSeeSecurity}
         />
-      </PortalPanel>
+      </Panel>
 
       <CreateUserModal
         isOpen={isCreateOpen}
@@ -911,16 +892,16 @@ export function UsersClient() {
               <DialogTitle id="reset-success-title">Contraseña temporal generada</DialogTitle>
               <DialogDescription>
                 Entrega esta contraseña a{' '}
-                <span className="font-medium text-gray-900 dark:text-white">{newUserEmail}</span>.
-                Deberá cambiarla en el próximo inicio de sesión.
+                <span className="font-medium text-iwana-primary dark:text-white">
+                  {newUserEmail}
+                </span>
+                . Deberá cambiarla en el próximo inicio de sesión.
               </DialogDescription>
             </DialogHeader>
 
             {tempConfirmClose && (
-              <PortalAlert
+              <Alert
                 variant="warning"
-                title="Contraseña temporal"
-                description="¿Ya guardaste la contraseña temporal? No podrás verla de nuevo."
                 className="mt-4"
                 action={
                   <div className="flex flex-wrap items-center justify-end gap-2">
@@ -937,18 +918,24 @@ export function UsersClient() {
                     </Button>
                   </div>
                 }
-              />
+              >
+                <AlertTitle>Contraseña temporal</AlertTitle>
+                <AlertDescription>
+                  ¿Ya guardaste la contraseña temporal? No podrás verla de nuevo.
+                </AlertDescription>
+              </Alert>
             )}
 
-            <PortalAlert
-              variant="warning"
-              title="Contraseña de un solo uso"
-              description="Esta contraseña solo se muestra una vez. El usuario deberá cambiarla en el próximo inicio de sesión."
-              className="mt-4"
-            />
+            <Alert variant="warning" className="mt-4">
+              <AlertTitle>Contraseña de un solo uso</AlertTitle>
+              <AlertDescription>
+                Esta contraseña solo se muestra una vez. El usuario deberá cambiarla en el próximo
+                inicio de sesión.
+              </AlertDescription>
+            </Alert>
 
-            <div className="mt-4 flex items-center gap-2 rounded-2xl border border-gray-200 bg-iwana-surface-soft px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-              <code className="flex-1 break-all font-mono text-sm text-gray-900 dark:text-white select-all">
+            <div className="mt-4 flex items-center gap-2 rounded-2xl border border-line bg-iwana-surface-soft px-4 py-3 dark:bg-dark-surface-3">
+              <code className="flex-1 break-all font-mono text-sm text-iwana-primary dark:text-white select-all">
                 {tempPassword}
               </code>
               <PortalActionHintButton
@@ -971,14 +958,14 @@ export function UsersClient() {
               </p>
             )}
             {copyFeedback === 'error' && (
-              <p className="mt-2 text-xs text-red-600 dark:text-red-400" role="alert">
+              <p className="mt-2 text-xs text-error-700 dark:text-error-400" role="alert">
                 No se pudo copiar. Selecciona el texto y cópialo manualmente.
               </p>
             )}
             <Button
               type="button"
               variant="primary"
-              className="mt-4 w-full rounded-2xl"
+              className="mt-4 w-full"
               onClick={requestDismissTempPassword}
             >
               Entendido

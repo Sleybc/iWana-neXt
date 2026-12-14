@@ -4,9 +4,8 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Button, Card, CardContent, CardHeader, FormStatus, Input } from '@iwana/ui';
+import { Button, FormSectionTitle, FormStatus, Input, Panel } from '@iwana/ui';
 import { tenantSelfApi, type TenantSelf } from '@/lib/api-client';
-import { PortalSectionHeader } from '@/components/shared/portal-ui';
 import { ORGANIZATION_SETTINGS_COPY } from './mod00-settings-labels';
 
 const profileSchema = z.object({
@@ -48,8 +47,6 @@ interface CompanyProfileFormProps {
   canEdit: boolean;
   onUpdated: (updated: TenantSelf) => void;
 }
-
-const SECTION_LABEL = 'portal-eyebrow';
 
 function nullable(value: string | undefined): string | null {
   const normalized = value?.trim();
@@ -119,165 +116,151 @@ export function CompanyProfileForm({ profile, canEdit, onUpdated }: CompanyProfi
   };
 
   return (
-    <Card className="min-w-0 w-full rounded-2xl border border-gray-200 shadow-iwana-card dark:border-dark-border dark:bg-dark-surface-2">
-      <CardHeader>
-        <PortalSectionHeader
-          className="min-w-0 gap-0"
-          title={ORGANIZATION_SETTINGS_COPY.companyProfileTitle}
-          description={ORGANIZATION_SETTINGS_COPY.companyProfileDescription}
+    <Panel
+      title={ORGANIZATION_SETTINGS_COPY.companyProfileTitle}
+      description={ORGANIZATION_SETTINGS_COPY.companyProfileDescription}
+      className="min-w-0 w-full"
+    >
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="min-w-0 space-y-6">
+        <div className="space-y-6">
+          <section className="min-w-0 space-y-4">
+            <FormSectionTitle>
+              {ORGANIZATION_SETTINGS_COPY.companyProfileContactSection}
+            </FormSectionTitle>
+            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
+              <div className="min-w-0 xl:col-span-6">
+                <Input
+                  id="contactEmail"
+                  label="Correo de contacto"
+                  autoComplete="email"
+                  disabled={!canEdit}
+                  error={errors.contactEmail?.message}
+                  {...register('contactEmail')}
+                />
+              </div>
+              <div className="min-w-0 xl:col-span-6">
+                <Input
+                  id="legalName"
+                  label="Razón social"
+                  disabled={!canEdit}
+                  error={errors.legalName?.message}
+                  {...register('legalName')}
+                />
+              </div>
+              <div className="min-w-0 xl:col-span-4">
+                <Input
+                  id="phone"
+                  label="Teléfono"
+                  disabled={!canEdit}
+                  placeholder="+573001234567"
+                  error={errors.phone?.message}
+                  {...register('phone')}
+                />
+              </div>
+              <div className="min-w-0 xl:col-span-8">
+                <Input
+                  id="website"
+                  label="Sitio web"
+                  disabled={!canEdit}
+                  placeholder="https://empresa.co"
+                  error={errors.website?.message}
+                  {...register('website')}
+                />
+              </div>
+            </div>
+          </section>
+
+          <section className="min-w-0 space-y-4">
+            <FormSectionTitle>
+              {ORGANIZATION_SETTINGS_COPY.companyProfileIdentitySection}
+            </FormSectionTitle>
+            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
+              <div className="min-w-0 xl:col-span-2">
+                <Input
+                  id="nit"
+                  label="NIT"
+                  disabled={!canEdit}
+                  error={errors.nit?.message}
+                  {...register('nit')}
+                />
+              </div>
+              <div className="min-w-0 xl:col-span-2">
+                <Input
+                  id="nitDv"
+                  label="Dígito de verificación (DV)"
+                  disabled={!canEdit}
+                  placeholder="7"
+                  error={errors.nitDv?.message}
+                  {...register('nitDv')}
+                />
+              </div>
+              <div className="min-w-0 xl:col-span-2">
+                <Input
+                  id="countryCode"
+                  label="País de registro"
+                  disabled={!canEdit}
+                  placeholder="CO"
+                  error={errors.countryCode?.message}
+                  {...register('countryCode')}
+                />
+              </div>
+              <div className="min-w-0 xl:col-span-3">
+                <Input
+                  id="city"
+                  label="Ciudad"
+                  disabled={!canEdit}
+                  error={errors.city?.message}
+                  {...register('city')}
+                />
+              </div>
+              <div className="min-w-0 xl:col-span-3">
+                <Input
+                  id="department"
+                  label="Departamento"
+                  disabled={!canEdit}
+                  error={errors.department?.message}
+                  {...register('department')}
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <FormStatus
+          status={serverError ? 'error' : success ? 'success' : 'idle'}
+          message={
+            serverError ? (
+              <>
+                <span>{ORGANIZATION_SETTINGS_COPY.companyProfileErrorTitle}.</span>{' '}
+                <span>{serverError}</span>
+              </>
+            ) : success ? (
+              <>
+                <span>{ORGANIZATION_SETTINGS_COPY.companyProfileSuccessTitle}.</span>{' '}
+                <span>{success}</span>
+              </>
+            ) : undefined
+          }
         />
-      </CardHeader>
-      <CardContent className="min-w-0 space-y-5">
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="min-w-0 space-y-6">
-          <div className="space-y-6">
-            <section className="min-w-0 space-y-4">
-              <p className={SECTION_LABEL}>
-                {ORGANIZATION_SETTINGS_COPY.companyProfileContactSection}
-              </p>
-              <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
-                <div className="min-w-0 xl:col-span-6">
-                  <Input
-                    id="contactEmail"
-                    label="Correo de contacto"
-                    autoComplete="email"
-                    disabled={!canEdit}
-                    error={errors.contactEmail?.message}
-                    className="h-11"
-                    {...register('contactEmail')}
-                  />
-                </div>
-                <div className="min-w-0 xl:col-span-6">
-                  <Input
-                    id="legalName"
-                    label="Razón social"
-                    disabled={!canEdit}
-                    error={errors.legalName?.message}
-                    className="h-11"
-                    {...register('legalName')}
-                  />
-                </div>
-                <div className="min-w-0 xl:col-span-4">
-                  <Input
-                    id="phone"
-                    label="Teléfono"
-                    disabled={!canEdit}
-                    placeholder="+573001234567"
-                    error={errors.phone?.message}
-                    className="h-11"
-                    {...register('phone')}
-                  />
-                </div>
-                <div className="min-w-0 xl:col-span-8">
-                  <Input
-                    id="website"
-                    label="Sitio web"
-                    disabled={!canEdit}
-                    placeholder="https://empresa.co"
-                    error={errors.website?.message}
-                    className="h-11"
-                    {...register('website')}
-                  />
-                </div>
-              </div>
-            </section>
 
-            <section className="min-w-0 space-y-4">
-              <p className={SECTION_LABEL}>
-                {ORGANIZATION_SETTINGS_COPY.companyProfileIdentitySection}
-              </p>
-              <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
-                <div className="min-w-0 xl:col-span-2">
-                  <Input
-                    id="nit"
-                    label="NIT"
-                    disabled={!canEdit}
-                    error={errors.nit?.message}
-                    className="h-11"
-                    {...register('nit')}
-                  />
-                </div>
-                <div className="min-w-0 xl:col-span-2">
-                  <Input
-                    id="nitDv"
-                    label="Dígito de verificación (DV)"
-                    disabled={!canEdit}
-                    placeholder="7"
-                    error={errors.nitDv?.message}
-                    className="h-11"
-                    {...register('nitDv')}
-                  />
-                </div>
-                <div className="min-w-0 xl:col-span-2">
-                  <Input
-                    id="countryCode"
-                    label="País de registro"
-                    disabled={!canEdit}
-                    placeholder="CO"
-                    error={errors.countryCode?.message}
-                    className="h-11"
-                    {...register('countryCode')}
-                  />
-                </div>
-                <div className="min-w-0 xl:col-span-3">
-                  <Input
-                    id="city"
-                    label="Ciudad"
-                    disabled={!canEdit}
-                    error={errors.city?.message}
-                    className="h-11"
-                    {...register('city')}
-                  />
-                </div>
-                <div className="min-w-0 xl:col-span-3">
-                  <Input
-                    id="department"
-                    label="Departamento"
-                    disabled={!canEdit}
-                    error={errors.department?.message}
-                    className="h-11"
-                    {...register('department')}
-                  />
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <FormStatus
-            status={serverError ? 'error' : success ? 'success' : 'idle'}
-            message={
-              serverError ? (
-                <>
-                  <span>{ORGANIZATION_SETTINGS_COPY.companyProfileErrorTitle}.</span>{' '}
-                  <span>{serverError}</span>
-                </>
-              ) : success ? (
-                <>
-                  <span>{ORGANIZATION_SETTINGS_COPY.companyProfileSuccessTitle}.</span>{' '}
-                  <span>{success}</span>
-                </>
-              ) : undefined
-            }
-          />
-
-          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="min-w-0 break-words text-xs text-gray-500 dark:text-gray-400">
-              {canEdit
-                ? ORGANIZATION_SETTINGS_COPY.companyProfileEditableHint
-                : ORGANIZATION_SETTINGS_COPY.companyProfileReadOnlyHint}
-            </p>
-            {canEdit && (
-              <Button
-                type="submit"
-                className="w-full shrink-0 sm:w-auto"
-                loading={isSubmitting}
-                disabled={isSubmitting || !isDirty}
-              >
-                {ORGANIZATION_SETTINGS_COPY.companyProfileSaveAction}
-              </Button>
-            )}
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {canEdit
+              ? ORGANIZATION_SETTINGS_COPY.companyProfileEditableHint
+              : ORGANIZATION_SETTINGS_COPY.companyProfileReadOnlyHint}
+          </p>
+          {canEdit && (
+            <Button
+              type="submit"
+              className="w-full shrink-0 sm:w-auto"
+              loading={isSubmitting}
+              disabled={isSubmitting || !isDirty}
+            >
+              {ORGANIZATION_SETTINGS_COPY.companyProfileSaveAction}
+            </Button>
+          )}
+        </div>
+      </form>
+    </Panel>
   );
 }

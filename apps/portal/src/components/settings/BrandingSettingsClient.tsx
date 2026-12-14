@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { AccessPermissionKey } from '@iwana/shared';
+import { Alert, AlertDescription, AlertTitle, SkeletonBlock } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ApiError, tenantSelfApi, type TenantSelf } from '@/lib/api-client';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { BrandingForm } from './BrandingForm';
 import { BRANDING_SETTINGS_COPY } from './mod00-settings-labels';
 
@@ -62,7 +62,7 @@ export function BrandingSettingsClient() {
           title={BRANDING_SETTINGS_COPY.pageTitle}
           subtitle={BRANDING_SETTINGS_COPY.loadingSubtitle}
         />
-        <PortalSkeletonBlock className="h-96" />
+        <SkeletonBlock className="h-96" />
       </div>
     );
   }
@@ -74,12 +74,10 @@ export function BrandingSettingsClient() {
           title={BRANDING_SETTINGS_COPY.pageTitle}
           subtitle={BRANDING_SETTINGS_COPY.errorSubtitle}
         />
-        <PortalAlert
-          variant="error"
-          title="Vista temporalmente no disponible"
-          description={error ?? 'No se pudo cargar la identidad visual.'}
-          icon={AlertTriangle}
-        />
+        <Alert variant="error" icon={<AlertTriangle />}>
+          <AlertTitle>Vista temporalmente no disponible</AlertTitle>
+          <AlertDescription>{error ?? 'No se pudo cargar la identidad visual.'}</AlertDescription>
+        </Alert>
       </div>
     );
   }

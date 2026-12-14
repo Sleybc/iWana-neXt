@@ -1,15 +1,37 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CircleDot } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  DescriptionItem,
+  DescriptionList,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  interactiveFocusClassName,
+  EmptyState,
+  FormField,
+  Input,
+  LifecycleTimeline,
+  LifecycleTimelineItem,
+  OperationalSidePeek,
+  Select,
+  SkeletonBlock,
+  Textarea,
+  type TextareaProps,
 } from '@iwana/ui';
 import type {
   DataSubjectRequestDetail,
@@ -19,12 +41,6 @@ import type {
   ResponseChannel,
 } from '@iwana/shared';
 import { ApiError, privacyApi } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 import { EvidenceUploadField } from './EvidenceUploadField';
 import {
   formatCivilDate,
@@ -44,9 +60,6 @@ import {
 
 type Action = 'require-info' | 'complete' | 'extend' | 'resolve' | 'reject' | 'transfer' | 'verify';
 
-const inputClass =
-  'portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white';
-const labelClass = 'block space-y-1 text-sm font-medium text-gray-800 dark:text-gray-100';
 const REQUEST_TASK_LABELS: Record<RequestTaskKind, string> = {
   SUSPENDER_COBRO_EXTERNO: 'Suspender el cobro en el sistema de facturación de la empresa',
   ENTREGAR_COPIA_DOCUMENTOS: 'Entregar copia de los documentos de aprobación',
@@ -61,6 +74,51 @@ const REQUEST_TASK_NOTE_HELP: Record<RequestTaskKind, string> = {
   COMUNICAR_PLAZO_DENUNCIA: 'Canal y fecha de la comunicación',
   CLASIFICAR_DESTINO_TRASLADO: 'Código institucional o decisión de la clasificación',
 };
+
+/** Área de texto con «Insertar plantilla» junto a la etiqueta (§3.2, adorno de etiqueta). */
+function TemplateTextarea({
+  label,
+  onInsertTemplate,
+  ...textareaProps
+}: Omit<TextareaProps, 'label'> & { label: string; onInsertTemplate: () => void }) {
+  return (
+    <FormField
+      label={label}
+      labelAdornment={
+        <Button type="button" variant="ghost" size="sm" onClick={onInsertTemplate}>
+          Insertar plantilla
+        </Button>
+      }
+    >
+      <Textarea {...textareaProps} />
+    </FormField>
+  );
+}
+
+function ChannelSelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: ResponseChannel;
+  onChange: (value: ResponseChannel) => void;
+}) {
+  return (
+    <Select
+      size="lg"
+      label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value as ResponseChannel)}
+    >
+      {RESPONSE_CHANNEL_OPTIONS.map((item) => (
+        <option key={item.value} value={item.value}>
+          {item.label}
+        </option>
+      ))}
+    </Select>
+  );
+}
 
 function isClosed(status: string): boolean {
   return ['DESISTIDA', 'RESUELTA', 'NO_PROCEDENTE', 'TRASLADADA'].includes(status);
@@ -138,6 +196,8 @@ export function PrivacyRequestDetail({
   >(null);
   const [taskNote, setTaskNote] = useState('');
   const [taskCompletionError, setTaskCompletionError] = useState<string | null>(null);
+  // Destino del foco si el disparador de un diálogo ya no existe (§3.16): el título de la identidad.
+  const returnFocusRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
     if (!requestId) return;
@@ -368,248 +428,274 @@ export function PrivacyRequestDetail({
     else setResponseText(template);
   };
 
+  const actionTitle =
+    action === 'verify'
+      ? 'Verificar identidad'
+      : action === 'require-info'
+        ? 'Pedir información'
+        : action === 'complete'
+          ? 'Registrar información recibida'
+          : action === 'extend'
+            ? 'Solicitar prórroga'
+            : action === 'resolve'
+              ? 'Responder y cerrar'
+              : action === 'reject'
+                ? 'Indicar que no procede'
+                : 'Trasladar solicitud';
+
   return (
-    <PortalSidePeek
+    <OperationalSidePeek
       open={open}
-      onClose={onClose}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
       title="Detalle de solicitud"
       description="Consulta su estado, fechas, actuaciones y tareas pendientes."
       eyebrow="Privacidad"
-      className="md:max-w-[48rem]"
+      size="wide"
     >
       {loading ? (
         <div className="space-y-3" aria-busy="true">
-          <PortalSkeletonBlock className="h-24" />
-          <PortalSkeletonBlock className="h-60" />
+          <SkeletonBlock className="h-24" />
+          <SkeletonBlock className="h-60" />
         </div>
       ) : null}
       {error && !current ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible cargar el detalle"
-          description={error}
           action={
             <Button variant="secondary" onClick={() => void load()}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible cargar el detalle</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
       {!loading && !error && !current ? (
-        <PortalEmptyState
-          title="Solicitud no disponible"
-          description="Actualiza la bandeja e inténtalo de nuevo."
-        />
+        <Card>
+          <EmptyState
+            variant="block"
+            title="Solicitud no disponible"
+            message="Actualiza la bandeja e inténtalo de nuevo."
+          />
+        </Card>
       ) : null}
       {current ? (
         <div className="space-y-5">
           {notice ? (
-            <PortalAlert variant="success" title="Cambio registrado" description={notice} />
+            <Alert variant="success">
+              <AlertTitle>Cambio registrado</AlertTitle>
+              <AlertDescription>{notice}</AlertDescription>
+            </Alert>
           ) : null}
           {error ? (
-            <PortalAlert variant="error" title="No se guardó el cambio" description={error} />
+            <Alert variant="error">
+              <AlertTitle>No se guardó el cambio</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
-          <section
-            className="grid gap-3 rounded-2xl border border-gray-200 p-4 sm:grid-cols-2 dark:border-dark-border"
-            aria-label="Resumen de la solicitud"
-          >
-            <p>
-              <span className="font-semibold">Tipo:</span>{' '}
-              {getLabel(PRIVACY_REQUEST_KINDS, current.kind)}
-            </p>
-            <p>
-              <span className="font-semibold">Derecho:</span>{' '}
-              {getLabel(PRIVACY_REQUEST_RIGHTS, current.right)}
-            </p>
-            {current.purpose ? (
-              <p>
-                <span className="font-semibold">Finalidad:</span> {getPurposeLabel(current.purpose)}
-              </p>
-            ) : null}
-            <p>
-              <span className="font-semibold">Estado:</span>{' '}
-              {getLabel(PRIVACY_REQUEST_STATUSES, current.status)}
-            </p>
-            <p>
-              <span className="font-semibold">Recibida:</span>{' '}
-              {formatLocalDateTime(current.receivedAt)}
-            </p>
-            <p>
-              <span className="font-semibold">Fecha límite:</span>{' '}
-              {formatCivilDate(current.extendedUntil ?? current.dueAt)}
-            </p>
-            <p>
-              <span className="font-semibold">Plazo de traslado:</span>{' '}
-              {formatCivilDate(current.transferDueAt)}
-              {current.transferredLate ? (
-                <Badge variant="warning" className="ml-2">
-                  Traslado extemporáneo
-                </Badge>
-              ) : null}
-            </p>
-            {current.impersonationComplaintDueAt ? (
-              <p className="sm:col-span-2">
-                <span className="font-semibold">Fecha estimada para presentar la denuncia:</span>{' '}
-                {formatCivilDate(current.impersonationComplaintDueAt)}
-              </p>
-            ) : null}
-            {current.responseText ? (
-              <p className="sm:col-span-2">
-                <span className="font-semibold">Respuesta registrada:</span> {current.responseText}
-              </p>
-            ) : null}
-          </section>
+          <Card role="region" aria-label="Resumen de la solicitud" className="@container">
+            <CardContent>
+              <DescriptionList>
+                <DescriptionItem label="Tipo">
+                  {getLabel(PRIVACY_REQUEST_KINDS, current.kind)}
+                </DescriptionItem>
+                <DescriptionItem label="Derecho">
+                  {getLabel(PRIVACY_REQUEST_RIGHTS, current.right)}
+                </DescriptionItem>
+                {current.purpose ? (
+                  <DescriptionItem label="Finalidad">
+                    {getPurposeLabel(current.purpose)}
+                  </DescriptionItem>
+                ) : null}
+                <DescriptionItem label="Estado">
+                  {getLabel(PRIVACY_REQUEST_STATUSES, current.status)}
+                </DescriptionItem>
+                <DescriptionItem label="Recibida">
+                  {formatLocalDateTime(current.receivedAt)}
+                </DescriptionItem>
+                <DescriptionItem label="Fecha límite">
+                  {formatCivilDate(current.extendedUntil ?? current.dueAt)}
+                </DescriptionItem>
+                <DescriptionItem label="Plazo de traslado">
+                  {formatCivilDate(current.transferDueAt)}
+                  {current.transferredLate ? (
+                    <Badge variant="warning" className="ml-2">
+                      Traslado extemporáneo
+                    </Badge>
+                  ) : null}
+                </DescriptionItem>
+                {current.impersonationComplaintDueAt ? (
+                  <DescriptionItem label="Fecha estimada para presentar la denuncia" wide>
+                    {formatCivilDate(current.impersonationComplaintDueAt)}
+                  </DescriptionItem>
+                ) : null}
+                {current.responseText ? (
+                  <DescriptionItem label="Respuesta registrada" wide>
+                    {current.responseText}
+                  </DescriptionItem>
+                ) : null}
+              </DescriptionList>
+            </CardContent>
+          </Card>
 
           {current.erasedAt ? (
-            <section
-              className="space-y-2 rounded-2xl border border-gray-200 bg-white p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2"
-              aria-labelledby="privacy-erasure-result-title"
-            >
-              <h3 id="privacy-erasure-result-title" className="font-semibold">
-                Supresión ejecutada
-              </h3>
-              <p className="text-sm">Fecha: {formatLocalDateTime(current.erasedAt)}</p>
-              {current.erasureCategories.length > 0 ? (
-                <ul className="list-inside list-disc text-sm">
-                  {current.erasureCategories.map((category) => (
-                    <li key={category}>
-                      {ERASURE_CATEGORY_OPTIONS.find((option) => option.value === category)
-                        ?.label ?? 'Información anonimizada'}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm">No había datos personales que anonimizar.</p>
-              )}
-            </section>
+            <Card role="region" aria-labelledby="privacy-erasure-result-title">
+              <CardHeader>
+                <CardTitle id="privacy-erasure-result-title">Supresión ejecutada</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <p className="text-sm">Fecha: {formatLocalDateTime(current.erasedAt)}</p>
+                {current.erasureCategories.length > 0 ? (
+                  <ul className="list-inside list-disc text-sm">
+                    {current.erasureCategories.map((category) => (
+                      <li key={category}>
+                        {ERASURE_CATEGORY_OPTIONS.find((option) => option.value === category)
+                          ?.label ?? 'Información anonimizada'}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm">No había datos personales que anonimizar.</p>
+                )}
+              </CardContent>
+            </Card>
           ) : null}
 
-          <section
-            className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border"
+          <Card
+            role="region"
             aria-labelledby="privacy-requester-detail-title"
+            className="@container"
           >
-            <h3 id="privacy-requester-detail-title" className="font-semibold">
-              Identidad de quien solicita
-            </h3>
-            <p className="text-sm">
-              Estado:{' '}
-              {current.identityStatus === 'VERIFICADA' ? 'Verificada' : 'Pendiente de verificación'}
-            </p>
-            {canManage && current.identityVerificationMethod ? (
-              <p className="text-sm">
-                Método: {getLabel(IDENTITY_METHOD_OPTIONS, current.identityVerificationMethod)}
-              </p>
-            ) : null}
-            {canManage && current.identityVerifiedAt ? (
-              <p className="text-sm">
-                Verificada el: {formatLocalDateTime(current.identityVerifiedAt)}
-              </p>
-            ) : null}
-            {canViewSensitive ? (
-              <>
-                {current.requester ? (
-                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                    <div>
-                      <dt className="font-medium">Nombre</dt>
-                      <dd>{current.requester.name}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium">Documento</dt>
-                      <dd>
-                        {DOCUMENT_TYPE_LABELS[current.requester.documentType]} ·{' '}
-                        {current.requester.document}
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="font-medium">Contacto</dt>
-                      <dd>{current.requester.contact}</dd>
-                    </div>
-                  </dl>
+            <CardHeader>
+              <CardTitle id="privacy-requester-detail-title" ref={returnFocusRef} tabIndex={-1}>
+                Identidad de quien solicita
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <DescriptionList>
+                <DescriptionItem label="Estado">
+                  {current.identityStatus === 'VERIFICADA'
+                    ? 'Verificada'
+                    : 'Pendiente de verificación'}
+                </DescriptionItem>
+                {canManage && current.identityVerificationMethod ? (
+                  <DescriptionItem label="Método">
+                    {getLabel(IDENTITY_METHOD_OPTIONS, current.identityVerificationMethod)}
+                  </DescriptionItem>
                 ) : null}
-                {current.hasRequesterEvidence ? (
+                {canManage && current.identityVerifiedAt ? (
+                  <DescriptionItem label="Verificada el">
+                    {formatLocalDateTime(current.identityVerifiedAt)}
+                  </DescriptionItem>
+                ) : null}
+                {canViewSensitive && current.requester ? (
+                  <>
+                    <DescriptionItem label="Nombre">{current.requester.name}</DescriptionItem>
+                    <DescriptionItem label="Documento">
+                      {DOCUMENT_TYPE_LABELS[current.requester.documentType]} ·{' '}
+                      {current.requester.document}
+                    </DescriptionItem>
+                    <DescriptionItem label="Contacto" wide>
+                      {current.requester.contact}
+                    </DescriptionItem>
+                  </>
+                ) : null}
+              </DescriptionList>
+              {canViewSensitive ? (
+                current.hasRequesterEvidence ? (
                   <Button variant="secondary" disabled={busy} onClick={() => void openEvidence()}>
                     Ver evidencia
                   </Button>
-                ) : null}
-              </>
-            ) : (
-              <>
-                {current.hasRequesterEvidence ? <p className="text-sm">Evidencia adjunta</p> : null}
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Tu usuario no puede ver los datos de quien solicita.
-                </p>
-              </>
-            )}
-          </section>
+                ) : null
+              ) : (
+                <>
+                  {current.hasRequesterEvidence ? (
+                    <p className="text-sm">Evidencia adjunta</p>
+                  ) : null}
+                  <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    Tu usuario no puede ver los datos de quien solicita.
+                  </p>
+                </>
+              )}
+            </CardContent>
+          </Card>
 
           {current.suspendedContractIds.length || (detail?.tasks.length ?? 0) > 0 ? (
-            <section className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-              {current.suspendedContractIds.length ? (
-                <p className="font-medium">
-                  {current.suspendedContractIds.length} contratos impugnados confirmados como
-                  suspendidos.
-                </p>
-              ) : null}
-              {(detail?.tasks ?? []).map((task) => (
-                <div
-                  key={task.id}
-                  className="rounded-xl bg-iwana-surface-soft p-3 text-sm dark:bg-dark-surface-3"
-                >
-                  <p className="font-medium">{REQUEST_TASK_LABELS[task.kind]}</p>
-                  <p>
-                    Vence: {formatCivilDate(task.dueAt)} ·{' '}
-                    {task.doneAt ? `Completada ${formatLocalDateTime(task.doneAt)}` : 'Pendiente'}
+            <Card role="region" aria-label="Tareas de la solicitud">
+              <CardContent className="space-y-3">
+                {current.suspendedContractIds.length ? (
+                  <p className="font-medium">
+                    {current.suspendedContractIds.length} contratos impugnados confirmados como
+                    suspendidos.
                   </p>
-                  {task.kind === 'COMUNICAR_PLAZO_DENUNCIA' &&
-                  task.doneAt &&
-                  task.doneAt.slice(0, 10) > task.dueAt ? (
-                    <Badge variant="warning" className="mt-2">
-                      Comunicación tardía
-                    </Badge>
-                  ) : null}
-                  {task.note ? <p>Nota: {task.note}</p> : null}
-                  {!task.doneAt && canManage ? (
-                    <Button
-                      className="mt-2"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        setTaskToComplete(task);
-                        setTaskNote('');
-                        setTaskCompletionError(null);
-                      }}
-                    >
-                      Marcar como completada
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
-            </section>
+                ) : null}
+                {(detail?.tasks ?? []).map((task) => (
+                  <Card key={task.id} variant="soft" density="compact">
+                    <CardContent className="space-y-1">
+                      <p className="text-sm font-medium">{REQUEST_TASK_LABELS[task.kind]}</p>
+                      <p className="text-sm">
+                        Vence: {formatCivilDate(task.dueAt)} ·{' '}
+                        {task.doneAt
+                          ? `Completada ${formatLocalDateTime(task.doneAt)}`
+                          : 'Pendiente'}
+                      </p>
+                      {task.kind === 'COMUNICAR_PLAZO_DENUNCIA' &&
+                      task.doneAt &&
+                      task.doneAt.slice(0, 10) > task.dueAt ? (
+                        <Badge variant="warning">Comunicación tardía</Badge>
+                      ) : null}
+                      {task.note ? <p className="text-sm">Nota: {task.note}</p> : null}
+                      {!task.doneAt && canManage ? (
+                        <Button
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => {
+                            setTaskToComplete(task);
+                            setTaskNote('');
+                            setTaskCompletionError(null);
+                          }}
+                        >
+                          Marcar como completada
+                        </Button>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+                ))}
+              </CardContent>
+            </Card>
           ) : null}
 
-          <section className="space-y-2" aria-label="Historial de actuaciones">
-            <h3 className="font-semibold">Historial</h3>
-            {detail?.events.length ? (
-              detail.events.map((event) => (
-                <div
-                  key={event.id}
-                  className="flex gap-3 border-l-2 border-iwana-secondary-700 py-1 pl-3 text-sm"
-                >
-                  <span>{getLabel(PRIVACY_REQUEST_STATUSES, event.toStatus)}</span>
-                  <time className="text-gray-600 dark:text-gray-300">
-                    {formatLocalDateTime(event.occurredAt)}
-                  </time>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-gray-600 dark:text-gray-300">
-                Aún no hay actuaciones para mostrar.
-              </p>
-            )}
-          </section>
+          <Card role="region" aria-labelledby="privacy-history-title">
+            <CardHeader>
+              <CardTitle id="privacy-history-title">Historial</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {detail?.events.length ? (
+                <LifecycleTimeline aria-label="Historial de actuaciones">
+                  {detail.events.map((event) => (
+                    <LifecycleTimelineItem key={event.id} icon={<CircleDot />}>
+                      <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                        {getLabel(PRIVACY_REQUEST_STATUSES, event.toStatus)}
+                      </p>
+                      <time className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {formatLocalDateTime(event.occurredAt)}
+                      </time>
+                    </LifecycleTimelineItem>
+                  ))}
+                </LifecycleTimeline>
+              ) : (
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Aún no hay actuaciones para mostrar.
+                </p>
+              )}
+            </CardContent>
+          </Card>
 
           {canManage && editable ? (
-            <div className="flex flex-wrap gap-2" aria-label="Acciones disponibles">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Acciones disponibles">
               {showVerify ? (
                 <Button variant="secondary" onClick={() => launch('verify')}>
                   Verificar identidad
@@ -651,38 +737,24 @@ export function PrivacyRequestDetail({
           ) : null}
 
           {canManage && editable && erasureBlocked ? (
-            <p id="privacy-erasure-blocked" className="text-sm text-gray-600 dark:text-gray-300">
+            <p
+              id="privacy-erasure-blocked"
+              className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+            >
               Para resolver una supresión tu usuario debe poder ver los datos de quien solicita.
               Pide ese acceso a un administrador.
             </p>
           ) : null}
 
           {action && !showErasureDialog ? (
-            <section
-              className="space-y-4 rounded-2xl border border-iwana-primary/20 bg-iwana-surface-soft p-4 dark:border-iwana-primary-300/30 dark:bg-dark-surface-3"
-              aria-label="Datos del cambio"
-            >
-              <h3 className="font-semibold">
-                {action === 'verify'
-                  ? 'Verificar identidad'
-                  : action === 'require-info'
-                    ? 'Pedir información'
-                    : action === 'complete'
-                      ? 'Registrar información recibida'
-                      : action === 'extend'
-                        ? 'Solicitar prórroga'
-                        : action === 'resolve'
-                          ? 'Responder y cerrar'
-                          : action === 'reject'
-                            ? 'Indicar que no procede'
-                            : 'Trasladar solicitud'}
-              </h3>
-              {action === 'verify' ? (
-                <>
-                  <label className={labelClass}>
-                    Método de verificación
-                    <select
-                      className={inputClass}
+            <Card variant="soft" role="region" aria-label="Datos del cambio">
+              <CardContent className="space-y-4">
+                <CardTitle>{actionTitle}</CardTitle>
+                {action === 'verify' ? (
+                  <>
+                    <Select
+                      size="lg"
+                      label="Método de verificación"
                       value={identityMethod}
                       onChange={(event) => setIdentityMethod(event.target.value)}
                     >
@@ -692,114 +764,73 @@ export function PrivacyRequestDetail({
                           {item.label}
                         </option>
                       ))}
-                    </select>
-                  </label>
-                  {identityMethod && identityMethod !== 'DOCUMENTO_PRESENCIAL' ? (
-                    <EvidenceUploadField onUploaded={setEvidenceMediaId} />
-                  ) : null}
-                </>
-              ) : null}
-              {action === 'require-info' ? (
-                <div className={labelClass}>
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="privacy-missing-items">Información necesaria</label>
-                    <Button type="button" variant="ghost" onClick={insertTemplate}>
-                      Insertar plantilla
-                    </Button>
-                  </div>
-                  <textarea
+                    </Select>
+                    {identityMethod && identityMethod !== 'DOCUMENTO_PRESENCIAL' ? (
+                      <EvidenceUploadField onUploaded={setEvidenceMediaId} />
+                    ) : null}
+                  </>
+                ) : null}
+                {action === 'require-info' ? (
+                  <TemplateTextarea
                     id="privacy-missing-items"
-                    className={inputClass}
+                    label="Información necesaria"
                     maxLength={1000}
                     value={missingItems}
                     onChange={(event) => setMissingItems(event.target.value)}
+                    onInsertTemplate={insertTemplate}
                   />
-                </div>
-              ) : null}
-              {action === 'extend' ? (
-                <div className={labelClass}>
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="privacy-extension-reason">Motivo de la prórroga</label>
-                    <Button type="button" variant="ghost" onClick={insertTemplate}>
-                      Insertar plantilla
-                    </Button>
-                  </div>
-                  <textarea
+                ) : null}
+                {action === 'extend' ? (
+                  <TemplateTextarea
                     id="privacy-extension-reason"
-                    className={inputClass}
+                    label="Motivo de la prórroga"
                     maxLength={1000}
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
+                    onInsertTemplate={insertTemplate}
                   />
-                </div>
-              ) : null}
-              {action === 'transfer' ? (
-                <>
-                  <label className={labelClass}>
-                    Entidad o persona destinataria
-                    <input
-                      className={inputClass}
+                ) : null}
+                {action === 'transfer' ? (
+                  <>
+                    <Input
+                      size="lg"
+                      label="Entidad o persona destinataria"
                       maxLength={200}
                       value={transferredTo}
                       onChange={(event) => setTransferredTo(event.target.value)}
                     />
-                  </label>
-                  <div className={labelClass}>
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="privacy-transfer-reason">Motivo</label>
-                      <Button type="button" variant="ghost" onClick={insertTemplate}>
-                        Insertar plantilla
-                      </Button>
-                    </div>
-                    <textarea
+                    <TemplateTextarea
                       id="privacy-transfer-reason"
-                      className={inputClass}
+                      label="Motivo"
                       maxLength={1000}
                       value={reason}
                       onChange={(event) => setReason(event.target.value)}
+                      onInsertTemplate={insertTemplate}
                     />
-                  </div>
-                </>
-              ) : null}
-              {action === 'resolve' || action === 'reject' ? (
-                <>
-                  <div className={labelClass}>
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="privacy-response-text">Respuesta</label>
-                      <Button type="button" variant="ghost" onClick={insertTemplate}>
-                        Insertar plantilla
-                      </Button>
-                    </div>
-                    <textarea
+                  </>
+                ) : null}
+                {action === 'resolve' || action === 'reject' ? (
+                  <>
+                    <TemplateTextarea
                       id="privacy-response-text"
-                      className={inputClass}
+                      label="Respuesta"
                       maxLength={4000}
                       value={responseText}
                       onChange={(event) => setResponseText(event.target.value)}
+                      onInsertTemplate={insertTemplate}
                     />
-                  </div>
-                  <label className={labelClass}>
-                    Canal de respuesta
-                    <select
-                      className={inputClass}
+                    <ChannelSelect
+                      label="Canal de respuesta"
                       value={channel}
-                      onChange={(event) => setChannel(event.target.value as ResponseChannel)}
-                    >
-                      {RESPONSE_CHANNEL_OPTIONS.map((item) => (
-                        <option key={item.value} value={item.value}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </>
-              ) : null}
-              {action === 'reject' ? (
-                <>
-                  <label className={labelClass}>
-                    Motivo por el que no procede
-                    <select
-                      className={inputClass}
+                      onChange={setChannel}
+                    />
+                  </>
+                ) : null}
+                {action === 'reject' ? (
+                  <>
+                    <Select
+                      size="lg"
+                      label="Motivo por el que no procede"
                       value={legalBasis}
                       onChange={(event) => setLegalBasis(event.target.value as RequestLegalBasis)}
                     >
@@ -808,315 +839,272 @@ export function PrivacyRequestDetail({
                           {item.label}
                         </option>
                       ))}
-                    </select>
-                  </label>
-                  {current.identityStatus === 'PENDIENTE' ? (
-                    <p className="text-sm">
-                      Con la identidad pendiente, solo se puede indicar que quien presenta la
-                      solicitud no está legitimado para este trámite.
-                    </p>
-                  ) : null}
-                  {legalBasis === 'OTRO' ? (
-                    <p className="text-sm">Explica la razón en el campo Respuesta.</p>
-                  ) : null}
-                </>
-              ) : null}
-              {action === 'resolve' && ['ACTUALIZAR', 'RECTIFICAR'].includes(current.right) ? (
-                <label className={labelClass}>
-                  Referencia del cambio realizado (opcional)
-                  <input
-                    className={inputClass}
+                    </Select>
+                    {current.identityStatus === 'PENDIENTE' ? (
+                      <p className="text-sm">
+                        Con la identidad pendiente, solo se puede indicar que quien presenta la
+                        solicitud no está legitimado para este trámite.
+                      </p>
+                    ) : null}
+                    {legalBasis === 'OTRO' ? (
+                      <p className="text-sm">Explica la razón en el campo Respuesta.</p>
+                    ) : null}
+                  </>
+                ) : null}
+                {action === 'resolve' && ['ACTUALIZAR', 'RECTIFICAR'].includes(current.right) ? (
+                  <Input
+                    size="lg"
+                    label="Referencia del cambio realizado (opcional)"
                     maxLength={200}
                     value={dataChangeReference}
                     onChange={(event) => setDataChangeReference(event.target.value)}
                   />
-                </label>
-              ) : null}
-              {action === 'require-info' || action === 'transfer' ? (
-                <label className={labelClass}>
-                  Canal
-                  <select
-                    className={inputClass}
-                    value={channel}
-                    onChange={(event) => setChannel(event.target.value as ResponseChannel)}
+                ) : null}
+                {action === 'require-info' || action === 'transfer' ? (
+                  <ChannelSelect label="Canal" value={channel} onChange={setChannel} />
+                ) : null}
+                {action === 'complete' && current.identityStatus !== 'VERIFICADA' ? (
+                  <Alert variant="warning">
+                    <AlertTitle>Falta verificar la identidad</AlertTitle>
+                    <AlertDescription>
+                      Registra la verificación antes de completar este requerimiento.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                <div className="flex justify-end gap-2">
+                  <Button variant="secondary" disabled={busy} onClick={() => setAction(null)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    onClick={() => void submitAction()}
+                    disabled={
+                      busy ||
+                      (action === 'verify' &&
+                        (!identityMethod ||
+                          (identityMethod !== 'DOCUMENTO_PRESENCIAL' && !evidenceMediaId))) ||
+                      (action === 'require-info' && !missingItems.trim()) ||
+                      (action === 'extend' && !reason.trim()) ||
+                      (action === 'transfer' && (!transferredTo.trim() || !reason.trim())) ||
+                      ((action === 'resolve' || action === 'reject') && !responseText.trim()) ||
+                      (action === 'reject' &&
+                        current.identityStatus === 'PENDIENTE' &&
+                        legalBasis !== 'SOLICITANTE_NO_LEGITIMADO')
+                    }
                   >
-                    {RESPONSE_CHANNEL_OPTIONS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-              {action === 'complete' && current.identityStatus !== 'VERIFICADA' ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Falta verificar la identidad"
-                  description="Registra la verificación antes de completar este requerimiento."
-                />
-              ) : null}
-              <div className="flex justify-end gap-2">
-                <Button variant="secondary" disabled={busy} onClick={() => setAction(null)}>
-                  Cancelar
-                </Button>
-                <Button
-                  onClick={() => void submitAction()}
-                  disabled={
-                    busy ||
-                    (action === 'verify' &&
-                      (!identityMethod ||
-                        (identityMethod !== 'DOCUMENTO_PRESENCIAL' && !evidenceMediaId))) ||
-                    (action === 'require-info' && !missingItems.trim()) ||
-                    (action === 'extend' && !reason.trim()) ||
-                    (action === 'transfer' && (!transferredTo.trim() || !reason.trim())) ||
-                    ((action === 'resolve' || action === 'reject') && !responseText.trim()) ||
-                    (action === 'reject' &&
-                      current.identityStatus === 'PENDIENTE' &&
-                      legalBasis !== 'SOLICITANTE_NO_LEGITIMADO')
-                  }
-                >
-                  {busy ? 'Guardando…' : 'Confirmar'}
-                </Button>
-              </div>
-            </section>
+                    {busy ? 'Guardando…' : 'Confirmar'}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           ) : null}
         </div>
       ) : null}
       <Dialog
         open={erasureDialogOpen}
-        onOpenChange={(open) => {
-          if (!open) closeErasureDialog();
+        onOpenChange={(next) => {
+          if (!next) closeErasureDialog();
           else setErasureDialogOpen(true);
         }}
       >
-        <DialogContent aria-labelledby="privacy-erasure-title" className="max-w-xl">
+        <DialogContent size="md" busy={busy} returnFocusFallbackRef={returnFocusRef}>
           <DialogHeader>
-            <DialogTitle id="privacy-erasure-title">Revisar supresión de datos</DialogTitle>
+            <DialogTitle>Revisar supresión de datos</DialogTitle>
             <DialogDescription>
               Confirma el alcance antes de anonimizar los datos personales de forma irreversible.
             </DialogDescription>
           </DialogHeader>
-
-          {erasureNotice ? (
-            <PortalAlert
-              variant="info"
-              title="Vista previa actualizada"
-              description={erasureNotice}
-            />
-          ) : null}
-          {erasureError ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible cargar la vista previa"
-              description={erasureError}
-              action={
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={erasureLoading}
-                  onClick={() => void loadErasurePreview()}
-                >
-                  Reintentar
-                </Button>
-              }
-            />
-          ) : null}
-          {erasureLoading ? (
-            <div className="space-y-3" aria-busy="true" aria-live="polite">
-              <p className="text-sm text-gray-600 dark:text-gray-300">Cargando la vista previa…</p>
-              <PortalSkeletonBlock className="h-28" />
-            </div>
-          ) : null}
-          {erasurePreview ? (
-            <div className="space-y-4">
-              <section aria-label="Resumen de datos que se anonimizarán">
-                <p className="font-medium">
-                  Expedientes encontrados:{' '}
-                  <span className="font-mono tabular-nums">
-                    {erasurePreview.candidateExpedienteIds.length}
-                  </span>
+          <DialogBody className="space-y-4">
+            {erasureNotice ? (
+              <Alert variant="primary">
+                <AlertTitle>Vista previa actualizada</AlertTitle>
+                <AlertDescription>{erasureNotice}</AlertDescription>
+              </Alert>
+            ) : null}
+            {erasureError ? (
+              <Alert
+                variant="error"
+                action={
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={erasureLoading}
+                    onClick={() => void loadErasurePreview()}
+                  >
+                    Reintentar
+                  </Button>
+                }
+              >
+                <AlertTitle>No fue posible cargar la vista previa</AlertTitle>
+                <AlertDescription>{erasureError}</AlertDescription>
+              </Alert>
+            ) : null}
+            {erasureLoading ? (
+              <div className="space-y-3" aria-busy="true" aria-live="polite">
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Cargando la vista previa…
                 </p>
-                <h3 className="mt-3 text-sm font-semibold">Conteo por categoría</h3>
-                <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl bg-iwana-surface-soft p-3 text-sm sm:grid-cols-2 dark:bg-dark-surface-3">
-                  {ERASURE_CATEGORY_OPTIONS.map((category) => (
-                    <div key={category.value} className="flex items-baseline justify-between gap-3">
-                      <dt>{category.label}</dt>
-                      <dd className="font-mono tabular-nums font-semibold">
-                        {erasurePreview.counts[category.value]}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
+                <SkeletonBlock className="h-28" />
+              </div>
+            ) : null}
+            {erasurePreview ? (
+              <>
+                <section aria-label="Resumen de datos que se anonimizarán" className="space-y-3">
+                  <p className="font-medium">
+                    Expedientes encontrados:{' '}
+                    <span className="tabular-nums">
+                      {erasurePreview.candidateExpedienteIds.length}
+                    </span>
+                  </p>
+                  <h3 className="text-sm font-semibold">Conteo por categoría</h3>
+                  <Card variant="soft" density="compact" className="@container">
+                    <CardContent>
+                      <DescriptionList>
+                        {ERASURE_CATEGORY_OPTIONS.map((category) => (
+                          <DescriptionItem key={category.value} label={category.label} numeric>
+                            {erasurePreview.counts[category.value]}
+                          </DescriptionItem>
+                        ))}
+                      </DescriptionList>
+                    </CardContent>
+                  </Card>
+                </section>
 
-              {!erasurePreview.eligible ? (
-                <PortalAlert
-                  variant="warning"
-                  title="La solicitud aún no se puede resolver"
-                  description={
-                    <ul className="list-inside list-disc">
+                {!erasurePreview.eligible ? (
+                  <Alert variant="warning">
+                    <AlertTitle>La solicitud aún no se puede resolver</AlertTitle>
+                    <ul className="mt-1 list-inside list-disc text-sm">
                       {erasurePreview.blockers.map((blocker) => (
                         <li key={blocker}>{ERASURE_BLOCKER_LABELS[blocker]}</li>
                       ))}
                     </ul>
-                  }
-                />
-              ) : (
-                <PortalAlert
-                  variant="info"
-                  title="Supresión disponible"
-                  description="Se anonimizarán los datos indicados arriba y no se podrán recuperar."
-                />
-              )}
+                  </Alert>
+                ) : (
+                  <Alert variant="primary">
+                    <AlertTitle>Supresión disponible</AlertTitle>
+                    <AlertDescription>
+                      Se anonimizarán los datos indicados arriba y no se podrán recuperar.
+                    </AlertDescription>
+                  </Alert>
+                )}
 
-              <label className="flex min-h-11 items-start gap-3 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  className={`mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 accent-iwana-primary ${interactiveFocusClassName}`}
+                <Checkbox
+                  size="lg"
                   checked={erasureConfirmed}
                   onChange={(event) => setErasureConfirmed(event.target.checked)}
                   aria-describedby="privacy-erasure-confirmation-help"
+                  label={
+                    <>
+                      Entiendo que los datos personales se anonimizarán de forma irreversible
+                      <span id="privacy-erasure-confirmation-help" className="sr-only">
+                        La casilla debe estar marcada y la vista previa debe estar habilitada para
+                        continuar.
+                      </span>
+                    </>
+                  }
                 />
-                <span>
-                  Entiendo que los datos personales se anonimizarán de forma irreversible
-                  <span id="privacy-erasure-confirmation-help" className="sr-only">
-                    La casilla debe estar marcada y la vista previa debe estar habilitada para
-                    continuar.
-                  </span>
-                </span>
-              </label>
 
-              <div className={labelClass}>
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="privacy-erasure-response">Respuesta</label>
-                  <Button type="button" variant="ghost" onClick={insertTemplate}>
-                    Insertar plantilla
-                  </Button>
-                </div>
-                <textarea
+                <TemplateTextarea
                   id="privacy-erasure-response"
-                  className={inputClass}
+                  label="Respuesta"
                   maxLength={4000}
                   value={responseText}
                   onChange={(event) => setResponseText(event.target.value)}
+                  onInsertTemplate={insertTemplate}
                 />
-              </div>
-              <label className={labelClass}>
-                Canal de respuesta
-                <select
-                  className={inputClass}
-                  value={channel}
-                  onChange={(event) => setChannel(event.target.value as ResponseChannel)}
-                >
-                  {RESPONSE_CHANNEL_OPTIONS.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={closeErasureDialog}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="button"
-                  disabled={
-                    busy ||
-                    erasureLoading ||
-                    !erasurePreview.eligible ||
-                    !erasureConfirmed ||
-                    !responseText.trim()
-                  }
-                  onClick={() => void submitAction()}
-                >
-                  {busy ? 'Anonimizando…' : 'Resolver y anonimizar'}
-                </Button>
-              </div>
-            </div>
+                <ChannelSelect label="Canal de respuesta" value={channel} onChange={setChannel} />
+              </>
+            ) : null}
+          </DialogBody>
+          {erasurePreview ? (
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={closeErasureDialog}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  busy ||
+                  erasureLoading ||
+                  !erasurePreview.eligible ||
+                  !erasureConfirmed ||
+                  !responseText.trim()
+                }
+                onClick={() => void submitAction()}
+              >
+                {busy ? 'Anonimizando…' : 'Resolver y anonimizar'}
+              </Button>
+            </DialogFooter>
           ) : null}
         </DialogContent>
       </Dialog>
       <Dialog
         open={taskToComplete !== null}
-        onOpenChange={(open) => {
-          if (!open) closeTaskCompletionDialog();
+        onOpenChange={(next) => {
+          if (!next) closeTaskCompletionDialog();
         }}
       >
-        <DialogContent aria-labelledby="privacy-task-completion-title" className="max-w-lg">
+        <DialogContent size="md" busy={busy} returnFocusFallbackRef={returnFocusRef}>
           <DialogHeader>
-            <DialogTitle id="privacy-task-completion-title">Completar tarea</DialogTitle>
+            <DialogTitle>Completar tarea</DialogTitle>
             <DialogDescription>
               Registra la información necesaria para dejar constancia de esta actuación.
             </DialogDescription>
           </DialogHeader>
-          {taskToComplete ? (
-            <div className="space-y-4">
-              <label className={labelClass} htmlFor="privacy-task-completion-note">
-                Nota de cierre
-                {taskToComplete.kind === 'FORMULAR_DENUNCIA_OPERADOR' ||
-                taskToComplete.kind === 'COMUNICAR_PLAZO_DENUNCIA' ? (
-                  <input
-                    id="privacy-task-completion-note"
-                    className={inputClass}
-                    type="text"
-                    maxLength={120}
-                    value={taskNote}
-                    aria-describedby="privacy-task-completion-help"
-                    onChange={(event) => setTaskNote(event.target.value)}
-                  />
-                ) : (
-                  <textarea
-                    id="privacy-task-completion-note"
-                    className={inputClass}
-                    maxLength={1000}
-                    rows={3}
-                    value={taskNote}
-                    aria-describedby="privacy-task-completion-help"
-                    onChange={(event) => setTaskNote(event.target.value)}
-                  />
-                )}
-              </label>
-              <p
-                id="privacy-task-completion-help"
-                className="text-sm text-gray-600 dark:text-gray-300"
-              >
-                {taskToComplete ? REQUEST_TASK_NOTE_HELP[taskToComplete.kind] : null}
-              </p>
-              {taskCompletionError ? (
-                <PortalAlert
-                  variant="error"
-                  title="No se guardó la tarea"
-                  description={taskCompletionError}
+          <DialogBody className="space-y-4">
+            {taskToComplete ? (
+              taskToComplete.kind === 'FORMULAR_DENUNCIA_OPERADOR' ||
+              taskToComplete.kind === 'COMUNICAR_PLAZO_DENUNCIA' ? (
+                <Input
+                  size="lg"
+                  label="Nota de cierre"
+                  type="text"
+                  maxLength={120}
+                  value={taskNote}
+                  helperText={REQUEST_TASK_NOTE_HELP[taskToComplete.kind]}
+                  onChange={(event) => setTaskNote(event.target.value)}
                 />
-              ) : null}
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={closeTaskCompletionDialog}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="button"
-                  disabled={busy || !taskNote.trim()}
-                  onClick={() => void completeTask()}
-                >
-                  {busy ? 'Guardando…' : 'Completar tarea'}
-                </Button>
-              </div>
-            </div>
-          ) : null}
+              ) : (
+                <Textarea
+                  label="Nota de cierre"
+                  maxLength={1000}
+                  rows={3}
+                  value={taskNote}
+                  helperText={REQUEST_TASK_NOTE_HELP[taskToComplete.kind]}
+                  onChange={(event) => setTaskNote(event.target.value)}
+                />
+              )
+            ) : null}
+            {taskCompletionError ? (
+              <Alert variant="error">
+                <AlertTitle>No se guardó la tarea</AlertTitle>
+                <AlertDescription>{taskCompletionError}</AlertDescription>
+              </Alert>
+            ) : null}
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={closeTaskCompletionDialog}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={busy || !taskNote.trim()}
+              onClick={() => void completeTask()}
+            >
+              {busy ? 'Guardando…' : 'Completar tarea'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
-    </PortalSidePeek>
+    </OperationalSidePeek>
   );
 }

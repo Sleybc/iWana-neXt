@@ -35,7 +35,7 @@ import {
 import { PlatformUsersArea } from '@/components/dashboard/PlatformUsersArea';
 import { TenantTrendPanel } from '@/components/dashboard/TenantTrendPanel';
 import { AvailabilityTracker } from '@/components/dashboard/AvailabilityTracker';
-import { WorkQueuesArea } from '@/components/dashboard/WorkQueuesArea';
+import { QUEUES_ANCHOR, WorkQueuesArea } from '@/components/dashboard/WorkQueuesArea';
 import { TenantUsageArea } from '@/components/dashboard/TenantUsageArea';
 import {
   TenantStatusDistribution,
@@ -62,7 +62,6 @@ import { summarizeTenantUsage } from '@/lib/tenant-usage';
 
 const COPY = PLATFORM_UI_COPY.dashboard;
 const HEALTH_ANCHOR = 'salud-de-plataforma';
-const QUEUES_ANCHOR = 'colas-de-trabajo';
 const ACTIVITY_VISIBLE = 5;
 const USAGE_NUMBER = new Intl.NumberFormat('es-CO');
 const AVAILABILITY_DELTA = {
@@ -585,7 +584,6 @@ export function DashboardClient() {
         }
       >
         <TenantStatusDistribution
-          density="compact"
           titleRef={companiesHeadingRef}
           segments={statusSegments}
           isLoading={summary.loading && !summary.data}
@@ -595,9 +593,7 @@ export function DashboardClient() {
         <SystemStatusPanel
           id={HEALTH_ANCHOR}
           density="compact"
-          className="h-full"
           title={COPY.healthTitle}
-          eyebrow={COPY.healthEyebrow}
           lastCheckedAt={health.data?.timestamp ?? null}
           isLoading={health.loading && !health.data}
           error={health.error ? COPY.healthError : null}
@@ -607,7 +603,9 @@ export function DashboardClient() {
           indicators={buildHealthIndicators(health.data)}
         >
           {history.error ? (
-            <p className="mt-3 text-xs text-gray-600 dark:text-gray-300">{COPY.trackerError}</p>
+            <p className="mt-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {COPY.trackerError}
+            </p>
           ) : availability ? (
             <AvailabilityTracker className="mt-3" size="md" days={availability.days} />
           ) : null}

@@ -77,11 +77,31 @@ async function trackTraffic(page: Page): Promise<Traffic> {
   return traffic;
 }
 
+/**
+ * Pedidos de la lista de empresas que hace el montaje de `/users`. `next dev` monta con Strict Mode (activo por
+ * defecto) y el efecto de carga corre dos veces: 2 pedidos en dev, 1 en un build de producción (`E2E_WEB_PORT`).
+ * Lo que el spec protege es que cambiar de empresa o recorrer el historial NO vuelva a pedirla, así que se
+ * toma el conteo del montaje ya asentado (con su tope) y se exige que no crezca; no se relaja la aserción.
+ */
+const MOUNT_TENANT_LIST_REQUESTS_MAX = process.env['E2E_WEB_PORT']?.trim() ? 1 : 2;
+
+async function settledMountRequests(page: Page, traffic: Traffic): Promise<number> {
+  await page.waitForLoadState('networkidle');
+  expect(traffic.tenantListRequests, 'el montaje pide la lista de empresas').toBeGreaterThanOrEqual(
+    1,
+  );
+  expect(
+    traffic.tenantListRequests,
+    'tope del montaje (2 con Strict Mode en dev, 1 con build de producción)',
+  ).toBeLessThanOrEqual(MOUNT_TENANT_LIST_REQUESTS_MAX);
+  return traffic.tenantListRequests;
+}
+
 /** Selector y filas de la lista corresponden a la empresa dada. */
 async function expectTenantShown(page: Page, slug: string) {
   const tenant = TENANTS.find((item) => item.slug === slug)!;
   await expect(page).toHaveURL(new RegExp(`/users\\?tenant=${slug}$`));
-  await expect(page.getByRole('button', { name: 'Seleccionar empresa' })).toHaveText(tenant.name);
+  await expect(page.getByRole('combobox', { name: 'Seleccionar empresa' })).toHaveText(tenant.name);
   const rows = page
     .getByRole('table', { name: 'Listado de usuarios de empresa' })
     .locator('tbody tr');
@@ -106,18 +126,22 @@ test('el selector cambia la empresa, actualiza la URL y la lista, y no recarga l
 
   await page.goto('/users');
   await expectTenantShown(page, 'alfa');
+  const mountRequests = await settledMountRequests(page, traffic);
 
   for (const slug of ['beta', 'gamma', 'alfa']) {
-    await page.getByRole('button', { name: 'Seleccionar empresa' }).click();
+    // `Select` del DS (B11): `combobox` con un `listbox` rotulado con su marcador y opciones `option`.
+    await page.getByRole('combobox', { name: 'Seleccionar empresa' }).click();
     await page
-      .getByRole('listbox', { name: 'Seleccionar empresa' })
-      .getByRole('button', { name: TENANTS.find((item) => item.slug === slug)!.name })
+      .getByRole('listbox', { name: 'Selecciona una empresa' })
+      .getByRole('option', { name: TENANTS.find((item) => item.slug === slug)!.name })
       .click();
     await expectTenantShown(page, slug);
   }
 
   await page.waitForLoadState('networkidle');
-  expect(traffic.tenantListRequests).toBe(1);
+  expect(traffic.tenantListRequests, 'cambiar de empresa no vuelve a pedir la lista').toBe(
+    mountRequests,
+  );
   expect(traffic.usersRequestedFor).toEqual(['alfa', 'beta', 'gamma', 'alfa']);
 });
 
@@ -132,6 +156,7 @@ test('«Atrás» y «Adelante» restauran la empresa en el selector y en la list
   // Entrada inicial: A, con la lista de empresas pedida por el montaje.
   await page.goto('/users?tenant=alfa');
   await expectTenantShown(page, 'alfa');
+  const mountRequests = await settledMountRequests(page, traffic);
 
   // Entradas nuevas del historial con otra empresa (pushState nativo, que Next sincroniza con
   // `useSearchParams`): lo mismo que haría un enlace interno a `/users?tenant=…`.
@@ -152,6 +177,6 @@ test('«Atrás» y «Adelante» restauran la empresa en el selector y en la list
 
   // Sin bucles: nada más se pide una vez asentada la página.
   await page.waitForLoadState('networkidle');
-  expect(traffic.tenantListRequests).toBe(1);
+  expect(traffic.tenantListRequests, 'el historial no vuelve a pedir la lista').toBe(mountRequests);
   expect(traffic.usersRequestedFor).toEqual(['alfa', 'beta', 'gamma', 'beta', 'alfa', 'beta']);
 });

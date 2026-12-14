@@ -480,7 +480,7 @@ test.describe('Portal settings organization UI', () => {
 
     const sitesPanel = page
       .getByRole('heading', { name: 'Sedes registradas' })
-      .locator('xpath=ancestor::section[1]');
+      .locator('xpath=ancestor::*[@role="region"][1]');
     await expect(sitesPanel.getByRole('button', { name: 'Crear sede' })).toBeVisible();
     await expect(
       page
@@ -635,7 +635,7 @@ test.describe('Portal settings organization UI', () => {
           name: 'Datos del operador para contratos',
         });
         await expect(operatorHeading).toBeVisible();
-        const operatorSection = page.locator('section').filter({ has: operatorHeading });
+        const operatorSection = page.locator('[role="region"]').filter({ has: operatorHeading });
         await expect(operatorSection.getByRole('textbox', { name: 'Razón social' })).toHaveValue(
           'Operador Sintético QA S.A.S.',
         );

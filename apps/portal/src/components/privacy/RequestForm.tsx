@@ -5,8 +5,16 @@ import { DocumentTypeParty } from '@iwana/shared';
 import { createDataSubjectRequestSchema } from '@iwana/shared';
 import type { Contract } from '@/lib/api-client';
 import { ApiError, privacyApi } from '@/lib/api-client';
-import { Button } from '@iwana/ui';
-import { PortalAlert, PortalSidePeek } from '@/components/shared/portal-ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Checkbox,
+  Input,
+  OperationalSidePeek,
+  Select,
+} from '@iwana/ui';
 import { EvidenceUploadField } from './EvidenceUploadField';
 import {
   DATA_PURPOSE_LABELS,
@@ -53,10 +61,6 @@ const DOCUMENT_OPTIONS: ReadonlyArray<{ value: DocumentTypeParty; label: string 
 const PURPOSES = Object.entries(DATA_PURPOSE_LABELS).filter(
   ([purpose]) => purpose !== 'REPORTE_CENTRALES_RIESGO',
 ) as Array<[keyof typeof DATA_PURPOSE_LABELS, string]>;
-
-const fieldClassName =
-  'portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white';
-const labelClassName = 'block space-y-1 text-sm font-medium text-gray-800 dark:text-gray-100';
 
 function getContractLabel(contract: Contract, index: number): string {
   const planName = contract.planSnapshotJson['name'];
@@ -224,13 +228,16 @@ export function RequestForm({
   };
 
   return (
-    <PortalSidePeek
+    <OperationalSidePeek
       open={open}
-      onClose={onClose}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
       title="Radicar solicitud"
       description="Registra lo recibido. La fecha límite comienza al radicar."
       eyebrow="Privacidad"
-      className="md:max-w-[44rem]"
+      size="wide"
+      busy={busy}
       footer={
         <div className="flex flex-wrap justify-end gap-3">
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
@@ -250,162 +257,119 @@ export function RequestForm({
         <section className="space-y-4" aria-labelledby="privacy-request-heading">
           <h3
             id="privacy-request-heading"
-            className="text-sm font-semibold text-iwana-primary dark:text-white"
+            className="text-sm font-semibold text-iwana-primary dark:text-white/90"
           >
             Solicitud
           </h3>
-          <label className={labelClassName}>
-            Tipo de solicitud
-            <select
-              className={fieldClassName}
-              value={kind}
-              onChange={(event) => setKind(event.target.value as typeof kind)}
-            >
-              {availableKinds.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClassName}>
-            Derecho de la persona
-            <select
-              className={fieldClassName}
-              value={right}
-              onChange={(event) => setRight(event.target.value as typeof right)}
-            >
-              {PRIVACY_REQUEST_RIGHTS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            size="lg"
+            label="Tipo de solicitud"
+            value={kind}
+            options={availableKinds.map((item) => ({ value: item.value, label: item.label }))}
+            onChange={(event) => setKind(event.target.value as typeof kind)}
+          />
+          <Select
+            size="lg"
+            label="Derecho de la persona"
+            value={right}
+            options={PRIVACY_REQUEST_RIGHTS.map((item) => ({
+              value: item.value,
+              label: item.label,
+            }))}
+            onChange={(event) => setRight(event.target.value as typeof right)}
+          />
           {right === 'REVOCAR' ? (
-            <label className={labelClassName}>
-              Finalidad que desea retirar
-              <select
-                className={fieldClassName}
-                value={purpose}
-                onChange={(event) => setPurpose(event.target.value as typeof purpose)}
-              >
-                {PURPOSES.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              size="lg"
+              label="Finalidad que desea retirar"
+              value={purpose}
+              options={PURPOSES.map(([value, label]) => ({ value, label }))}
+              onChange={(event) => setPurpose(event.target.value as typeof purpose)}
+            />
           ) : null}
         </section>
 
         <section className="space-y-4" aria-labelledby="privacy-requester-heading">
           <h3
             id="privacy-requester-heading"
-            className="text-sm font-semibold text-iwana-primary dark:text-white"
+            className="text-sm font-semibold text-iwana-primary dark:text-white/90"
           >
             Persona solicitante
           </h3>
           {partyId ? (
-            <label className="flex min-h-11 items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm dark:border-dark-border">
-              <input
-                className="mt-1 h-4 w-4"
-                type="checkbox"
-                checked={contextConfirmed}
-                onChange={(event) => setContextConfirmed(event.target.checked)}
-              />
-              <span>Confirmo que la solicitud corresponde a la persona de esta ficha.</span>
-            </label>
+            <Checkbox
+              size="lg"
+              label="Confirmo que la solicitud corresponde a la persona de esta ficha."
+              checked={contextConfirmed}
+              onChange={(event) => setContextConfirmed(event.target.checked)}
+            />
           ) : null}
-          <label className={labelClassName}>
-            Relación de quien presenta la solicitud
-            <select
-              className={fieldClassName}
-              value={requesterKind}
-              onChange={(event) => {
-                setRequesterKind(event.target.value as typeof requesterKind);
-                setMethod('');
-              }}
-            >
-              {REQUESTER_KIND_OPTIONS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClassName}>
-            Nombre completo
-            <input
-              className={fieldClassName}
-              autoComplete="name"
-              value={requesterName}
-              maxLength={220}
-              onChange={(event) => setRequesterName(event.target.value)}
-            />
-          </label>
+          <Select
+            size="lg"
+            label="Relación de quien presenta la solicitud"
+            value={requesterKind}
+            options={REQUESTER_KIND_OPTIONS.map((item) => ({
+              value: item.value,
+              label: item.label,
+            }))}
+            onChange={(event) => {
+              setRequesterKind(event.target.value as typeof requesterKind);
+              setMethod('');
+            }}
+          />
+          <Input
+            size="lg"
+            label="Nombre completo"
+            autoComplete="name"
+            value={requesterName}
+            maxLength={220}
+            onChange={(event) => setRequesterName(event.target.value)}
+          />
           <div className="grid gap-4 md:grid-cols-2">
-            <label className={labelClassName}>
-              Tipo de documento
-              <select
-                className={fieldClassName}
-                value={documentType}
-                onChange={(event) => setDocumentType(event.target.value as DocumentTypeParty)}
-              >
-                {DOCUMENT_OPTIONS.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={labelClassName}>
-              Número de documento
-              <input
-                className={fieldClassName}
-                autoComplete="off"
-                value={document}
-                maxLength={100}
-                onChange={(event) => setDocument(event.target.value)}
-              />
-            </label>
-          </div>
-          <label className={labelClassName}>
-            Correo o dirección para responder
-            <input
-              className={fieldClassName}
-              autoComplete="email"
-              value={contact}
-              maxLength={220}
-              onChange={(event) => setContact(event.target.value)}
+            <Select
+              size="lg"
+              label="Tipo de documento"
+              value={documentType}
+              options={DOCUMENT_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+              onChange={(event) => setDocumentType(event.target.value as DocumentTypeParty)}
             />
-          </label>
+            <Input
+              size="lg"
+              label="Número de documento"
+              autoComplete="off"
+              value={document}
+              maxLength={100}
+              onChange={(event) => setDocument(event.target.value)}
+            />
+          </div>
+          <Input
+            size="lg"
+            label="Correo o dirección para responder"
+            autoComplete="email"
+            value={contact}
+            maxLength={220}
+            onChange={(event) => setContact(event.target.value)}
+          />
         </section>
 
         <section className="space-y-4" aria-labelledby="privacy-verification-heading">
           <h3
             id="privacy-verification-heading"
-            className="text-sm font-semibold text-iwana-primary dark:text-white"
+            className="text-sm font-semibold text-iwana-primary dark:text-white/90"
           >
             Verificación de identidad
           </h3>
-          <label className={labelClassName}>
-            Método
-            <select
-              className={fieldClassName}
-              value={method}
-              onChange={(event) => setMethod(event.target.value)}
-            >
-              <option value="">Verificar después</option>
-              {availableMethods.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <Select
+            size="lg"
+            label="Método"
+            value={method}
+            options={[
+              { value: '', label: 'Verificar después' },
+              ...availableMethods.map((item) => ({ value: item.value, label: item.label })),
+            ]}
+            onChange={(event) => setMethod(event.target.value)}
+          />
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {kind === 'SUPLANTACION'
               ? 'El reporte de suplantación requiere verificar la identidad al radicar.'
               : 'La solicitud queda registrada y el plazo comienza aunque la verificación se haga después.'}
@@ -418,11 +382,11 @@ export function RequestForm({
             <div>
               <h3
                 id="privacy-disputed-contracts-heading"
-                className="text-sm font-semibold text-iwana-primary dark:text-white"
+                className="text-sm font-semibold text-iwana-primary dark:text-white/90"
               >
                 Contratos impugnados
               </h3>
-              <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+              <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Selecciona de 1 a 20 contratos de esta persona.
               </p>
             </div>
@@ -430,43 +394,47 @@ export function RequestForm({
               <ul className="space-y-2">
                 {contracts.map((contract, index) => (
                   <li key={contract.id}>
-                    <label className="flex min-h-11 items-center gap-3 rounded-xl border border-gray-200 px-3 py-2 text-sm dark:border-dark-border">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4"
-                        checked={selectedContracts.includes(contract.id)}
-                        disabled={
-                          !selectedContracts.includes(contract.id) && selectedContracts.length >= 20
-                        }
-                        onChange={() => toggleContract(contract.id)}
-                      />
-                      <span>{getContractLabel(contract, index)}</span>
-                    </label>
+                    <Checkbox
+                      size="lg"
+                      label={getContractLabel(contract, index)}
+                      checked={selectedContracts.includes(contract.id)}
+                      disabled={
+                        !selectedContracts.includes(contract.id) && selectedContracts.length >= 20
+                      }
+                      onChange={() => toggleContract(contract.id)}
+                    />
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 No hay contratos para elegir. La solicitud se registrará como reclamo.
               </p>
             )}
-            <p aria-live="polite" className="text-sm text-gray-600 dark:text-gray-300">
+            <p
+              aria-live="polite"
+              className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+            >
               Seleccionados: {selectedContracts.length} de 20
             </p>
           </section>
         ) : null}
 
         {contractDowngrade ? (
-          <PortalAlert
-            variant="info"
-            title="Se registrará como reclamo"
-            description="Sin contratos impugnados, el sistema tramita el caso como reclamo."
-          />
+          <Alert variant="primary">
+            <AlertTitle>Se registrará como reclamo</AlertTitle>
+            <AlertDescription>
+              Sin contratos impugnados, el sistema tramita el caso como reclamo.
+            </AlertDescription>
+          </Alert>
         ) : null}
         {error ? (
-          <PortalAlert variant="error" title="Revisa la solicitud" description={error} />
+          <Alert variant="error">
+            <AlertTitle>Revisa la solicitud</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : null}
       </form>
-    </PortalSidePeek>
+    </OperationalSidePeek>
   );
 }

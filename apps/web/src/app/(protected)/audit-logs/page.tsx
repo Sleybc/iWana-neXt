@@ -7,12 +7,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AlertDescription,
+  Button,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  cn,
-  interactiveFocusClassName,
 } from '@iwana/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PlatformTenantPicker } from '@/components/shared/PlatformTenantPicker';
@@ -490,16 +489,15 @@ export default function AuditLogsPage() {
       <Alert variant="neutral" className="mb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <AlertDescription>{formatSummaryFilterChip(summaryPreset)}</AlertDescription>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="lg"
+            className="shrink-0"
             onClick={clearSummaryPreset}
-            className={cn(
-              'min-h-11 shrink-0 font-medium text-iwana-primary-700 hover:underline dark:text-iwana-primary-400',
-              interactiveFocusClassName,
-            )}
           >
             {PLATFORM_UI_COPY.audit.summaryFilterClear}
-          </button>
+          </Button>
         </div>
       </Alert>
     ) : null;
@@ -508,20 +506,11 @@ export default function AuditLogsPage() {
     <div className="space-y-5">
       <PageHeader title={PLATFORM_UI_COPY.audit.title} subtitle={PLATFORM_UI_COPY.audit.subtitle} />
 
-      <Tabs value={scope} onValueChange={handleScopeChange}>
-        <div className="overflow-x-auto">
-          <TabsList
-            aria-label={PLATFORM_UI_COPY.audit.scopeLabel}
-            className="inline-flex min-w-full sm:min-w-0"
-          >
-            <TabsTrigger value="platform" className="min-h-11 flex-1 sm:flex-none">
-              {PLATFORM_UI_COPY.audit.platformSectionTitle}
-            </TabsTrigger>
-            <TabsTrigger value="tenant" className="min-h-11 flex-1 sm:flex-none">
-              {PLATFORM_UI_COPY.audit.tenantSectionTitle}
-            </TabsTrigger>
-          </TabsList>
-        </div>
+      <Tabs size="lg" variant="underline" value={scope} onValueChange={handleScopeChange}>
+        <TabsList aria-label={PLATFORM_UI_COPY.audit.scopeLabel}>
+          <TabsTrigger value="platform">{PLATFORM_UI_COPY.audit.platformSectionTitle}</TabsTrigger>
+          <TabsTrigger value="tenant">{PLATFORM_UI_COPY.audit.tenantSectionTitle}</TabsTrigger>
+        </TabsList>
 
         <TabsContent value="platform">
           <section aria-labelledby="platform-audit-heading">

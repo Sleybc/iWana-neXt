@@ -1,20 +1,8 @@
-import type React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DataSubjectRequestDetail, ErasurePreview } from '@iwana/shared';
 import { ApiError, privacyApi } from '@/lib/api-client';
 import { PrivacyRequestDetail } from './PrivacyRequestDetail';
-
-jest.mock('@/components/shared/portal-ui', () => {
-  const actual = jest.requireActual<typeof import('@/components/shared/portal-ui')>(
-    '@/components/shared/portal-ui',
-  );
-  return {
-    ...actual,
-    PortalSidePeek: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
-      open ? <div>{children}</div> : null,
-  };
-});
 
 const requestId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const candidateId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -195,6 +183,41 @@ describe('PrivacyRequestDetail · tareas de suplantación', () => {
   });
 });
 
+describe('PrivacyRequestDetail · historial', () => {
+  it('lista las actuaciones en el orden que entrega la API (ascendente), con el rótulo original', async () => {
+    getRequestMock.mockResolvedValueOnce({
+      ...requestDetail,
+      events: [
+        {
+          id: '60000000-0000-4000-8000-000000000001',
+          fromStatus: null,
+          toStatus: 'RADICADA',
+          reason: 'RADICACION',
+          occurredAt: '2026-10-14T17:00:00.000Z',
+        },
+        {
+          id: '60000000-0000-4000-8000-000000000002',
+          fromStatus: 'RADICADA',
+          toStatus: 'EN_TRAMITE',
+          reason: 'INICIO_TRAMITE',
+          occurredAt: '2026-10-15T17:00:00.000Z',
+        },
+      ],
+    } as never);
+    renderDetail();
+
+    const timeline = await screen.findByRole('list', { name: 'Historial de actuaciones' });
+    const items = within(timeline).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Recibida');
+    expect(items[1]).toHaveTextContent('En trámite');
+    // Registro regulatorio: ningún evento lleva la marca «actual» (pastilla rellena `bg-iwana-primary`).
+    for (const item of items) {
+      expect(item.querySelector('span[aria-hidden="true"]')).not.toHaveClass('bg-iwana-primary');
+    }
+  });
+});
+
 describe('PrivacyRequestDetail · supresión', () => {
   it('muestra el conteo por categoría y habilita la confirmación solo al aceptar la irreversibilidad', async () => {
     const user = userEvent.setup();
@@ -319,7 +342,7 @@ describe('PrivacyRequestDetail · supresión', () => {
     });
     renderDetail();
 
-    expect(await screen.findByText('Plazo de traslado:')).toBeInTheDocument();
+    expect(await screen.findByText('Plazo de traslado')).toBeInTheDocument();
     expect(screen.getByText('Traslado extemporáneo')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Supresión ejecutada' })).toBeInTheDocument();
     expect(screen.getByText('Identificación')).toBeInTheDocument();
@@ -386,5 +409,195 @@ describe('PrivacyRequestDetail · supresión', () => {
       expect(screen.queryByRole('button', { name: 'Resolver' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Responder y cerrar' })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('PrivacyRequestDetail · capas (§3.16)', () => {
+  const taskId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const pendingTask = {
+    id: taskId,
+    kind: 'FORMULAR_DENUNCIA_OPERADOR' as const,
+    dueAt: '2026-10-15',
+    doneAt: null,
+    doneBy: null,
+    note: null,
+  };
+  const withTask = {
+    ...requestDetail,
+    request: { ...requestDetail.request, right: 'CONOCER' as const },
+    tasks: [pendingTask],
+  };
+
+  // El velo de la capa más alta es el último montado (el peek va primero y el diálogo después).
+  const pressTopVeil = () => {
+    const veils = document.querySelectorAll<HTMLElement>('[data-portal-veil]');
+    act(() => {
+      veils[veils.length - 1]?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+  };
+
+  it('el panel se cierra con la × «Cerrar Detalle de solicitud»', async () => {
+    const onClose = jest.fn();
+    const user = userEvent.setup();
+    render(
+      <PrivacyRequestDetail
+        requestId={requestId}
+        open
+        onClose={onClose}
+        canManage
+        canViewSensitive
+        onChanged={jest.fn()}
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Cerrar Detalle de solicitud' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('en «Completar tarea» el velo cierra sin cambios y no cierra con la nota tocada', async () => {
+    getRequestMock.mockResolvedValue(withTask);
+    const user = userEvent.setup();
+    renderDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'Marcar como completada' }));
+    await screen.findByRole('dialog', { name: 'Completar tarea' });
+    pressTopVeil();
+    expect(screen.queryByRole('dialog', { name: 'Completar tarea' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Marcar como completada' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Nota de cierre' }), 'Radicado 1');
+    pressTopVeil();
+    expect(screen.getByRole('dialog', { name: 'Completar tarea' })).toBeInTheDocument();
+  });
+
+  it('al cancelar «Completar tarea» el foco vuelve al botón que la abrió', async () => {
+    getRequestMock.mockResolvedValue(withTask);
+    const user = userEvent.setup();
+    renderDetail();
+
+    const opener = await screen.findByRole('button', { name: 'Marcar como completada' });
+    await user.click(opener);
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Marcar como completada' })).toHaveFocus(),
+    );
+  });
+
+  it('si la tarea ya no tiene botón tras completarla, el foco va al título de la identidad', async () => {
+    getRequestMock.mockResolvedValueOnce(withTask).mockResolvedValue({
+      ...withTask,
+      tasks: [{ ...pendingTask, doneAt: '2026-10-16T15:00:00.000Z' }],
+    });
+    const user = userEvent.setup();
+    renderDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'Marcar como completada' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Nota de cierre' }), 'Radicado 1');
+    await user.click(screen.getByRole('button', { name: 'Completar tarea' }));
+
+    await waitFor(() => expect(completeTaskMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Identidad de quien solicita' })).toHaveFocus(),
+    );
+  });
+
+  it('en la supresión el velo no cierra el diálogo con la casilla marcada', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+    await user.click(
+      await screen.findByRole('checkbox', { name: /entiendo que los datos personales/i }),
+    );
+    pressTopVeil();
+    expect(screen.getByRole('dialog', { name: 'Revisar supresión de datos' })).toBeInTheDocument();
+  });
+});
+
+describe('PrivacyRequestDetail · CA-UX-PRIV-42, campos y casillas de 44 px (lg)', () => {
+  const pendingDetail: DataSubjectRequestDetail = {
+    ...requestDetail,
+    request: {
+      ...requestDetail.request,
+      right: 'ACTUALIZAR',
+      status: 'RADICADA',
+      identityStatus: 'PENDIENTE',
+    },
+  };
+
+  it('los formularios de acción miden h-11 en selectores y campos', async () => {
+    const user = userEvent.setup();
+    getRequestMock.mockResolvedValue(pendingDetail);
+    renderDetail();
+
+    // Verificación: método.
+    await user.click(await screen.findByRole('button', { name: 'Verificar identidad' }));
+    expect(await screen.findByRole('combobox', { name: 'Método de verificación' })).toHaveClass(
+      'h-11',
+    );
+
+    // Traslado: destinatario.
+    await user.click(screen.getByRole('button', { name: 'Trasladar' }));
+    expect(
+      await screen.findByRole('textbox', { name: /Entidad o persona destinataria/ }),
+    ).toHaveClass('h-11');
+
+    // Rechazo: motivo.
+    await user.click(screen.getByRole('button', { name: 'Indicar que no procede' }));
+    expect(
+      await screen.findByRole('combobox', { name: /Motivo por el que no procede/ }),
+    ).toHaveClass('h-11');
+  });
+
+  it('responder: el canal de respuesta y el dato corregido miden h-11', async () => {
+    const user = userEvent.setup();
+    getRequestMock.mockResolvedValue({
+      ...pendingDetail,
+      request: { ...pendingDetail.request, status: 'EN_TRAMITE', identityStatus: 'VERIFICADA' },
+    });
+    renderDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'Responder y cerrar' }));
+    const region = await screen.findByRole('region', { name: 'Datos del cambio' });
+    const channel = within(region).getAllByRole('combobox');
+    expect(channel.length).toBeGreaterThanOrEqual(1);
+    channel.forEach((select) => expect(select).toHaveClass('h-11'));
+    const fields = within(region)
+      .getAllByRole('textbox')
+      .filter((el) => el.tagName === 'INPUT');
+    expect(fields.length).toBeGreaterThanOrEqual(1);
+    fields.forEach((input) => expect(input).toHaveClass('h-11'));
+  });
+
+  it('la casilla de supresión tiene zona size-11 con la casilla visible de 20 px', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Resolver' }));
+    const box = await screen.findByRole('checkbox', {
+      name: /entiendo que los datos personales se anonimizarán de forma irreversible/i,
+    });
+    expect(box.parentElement).toHaveClass('size-11');
+    expect(box).toHaveClass('size-5');
+  });
+
+  it('«Nota de cierre» de la tarea mide h-11', async () => {
+    const user = userEvent.setup();
+    getRequestMock.mockResolvedValue({
+      ...requestDetail,
+      request: { ...requestDetail.request, right: 'CONOCER', status: 'EN_TRAMITE' },
+      tasks: [
+        {
+          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          kind: 'FORMULAR_DENUNCIA_OPERADOR',
+          dueAt: '2026-10-15',
+          doneAt: null,
+          doneBy: null,
+          note: null,
+        },
+      ],
+    });
+    renderDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'Marcar como completada' }));
+    expect(await screen.findByRole('textbox', { name: 'Nota de cierre' })).toHaveClass('h-11');
   });
 });

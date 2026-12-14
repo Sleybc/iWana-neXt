@@ -324,6 +324,7 @@ export function PlanCatalogTable({
     if (canSort && field && sortableFieldSet.has(field) && onSortChange) {
       return (
         <TableSortableHead
+          size="lg"
           key={column}
           field={field}
           activeSort={activeSort}

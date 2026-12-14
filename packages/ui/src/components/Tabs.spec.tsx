@@ -265,3 +265,32 @@ describe('Tabs underline: reserva del semibold (v2.36, §3.8)', () => {
     expect(reserve()).toHaveLength(0);
   });
 });
+
+describe('Tabs size="lg" (v2.39, A, §3.8)', () => {
+  const sample = (variant: 'default' | 'underline', size?: 'md' | 'lg') => (
+    <Tabs variant={variant} defaultValue="a" {...(size ? { size } : {})}>
+      <TabsList>
+        <TabsTrigger value="a">Uno</TabsTrigger>
+        <TabsTrigger value="b">Dos</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  );
+
+  it.each(['default', 'underline'] as const)('%s: todos los triggers miden h-11', (variant) => {
+    mount(sample(variant, 'lg'));
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    expect(tabs).toHaveLength(2);
+    tabs.forEach((item) => {
+      expect(item.className).toMatch(/(?<![:-])h-11\b/);
+      expect(item.className).not.toMatch(/(?<![:-])h-10\b/);
+    });
+  });
+
+  it('sin size conserva el contrato de D3', () => {
+    const first = () => container.querySelector<HTMLButtonElement>('[role="tab"]')!;
+    mount(sample('underline'));
+    expect(first().className).toMatch(/(?<![:-])h-10\b.*pointer-coarse:h-11/);
+    mount(sample('default'));
+    expect(first().className).not.toMatch(/(?<![:-])h-11\b/);
+  });
+});

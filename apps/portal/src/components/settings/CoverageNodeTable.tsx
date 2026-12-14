@@ -1,6 +1,18 @@
 'use client';
 
-import { Badge, Button } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  EmptyState,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iwana/ui';
 import type { CoverageNodeConfig } from '@/lib/api-client';
 import { getPortalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
 
@@ -12,10 +24,6 @@ interface CoverageNodeTableProps {
   onToggle: (nodeId: string, isActive: boolean) => void;
 }
 
-const tableHeadClass =
-  'px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400';
-const cellClass = 'px-4 py-3 align-middle text-sm text-gray-700 dark:text-gray-200';
-
 export function CoverageNodeTable({
   nodes,
   canEdit,
@@ -24,68 +32,37 @@ export function CoverageNodeTable({
   onToggle,
 }: CoverageNodeTableProps) {
   return (
-    <div className="iwana-scroll-inset overflow-x-auto rounded-2xl border border-slate-200 dark:border-dark-border">
-      <table className="w-full min-w-[760px] border-collapse" data-testid="coverage-node-table">
-        <thead className="bg-[#f6f8f4] dark:bg-dark-surface-3">
-          <tr>
-            <th scope="col" className={tableHeadClass}>
-              Nombre
-            </th>
-            <th scope="col" className={tableHeadClass}>
-              Latitud
-            </th>
-            <th scope="col" className={tableHeadClass}>
-              Longitud
-            </th>
-            <th scope="col" className={tableHeadClass}>
-              Estado
-            </th>
-            {canEdit && (
-              <th scope="col" className={tableHeadClass}>
-                Acciones
-              </th>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {nodes.length === 0 && (
-            <tr>
-              <td
-                colSpan={canEdit ? 5 : 4}
-                className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400"
-              >
-                No hay nodos registrados todavia.
-              </td>
-            </tr>
-          )}
-
+    <Card padding="none" className="overflow-hidden" data-testid="coverage-node-table">
+      <Table caption="Nodos comerciales">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Nombre</TableHead>
+            <TableHead>Latitud</TableHead>
+            <TableHead>Longitud</TableHead>
+            <TableHead>Estado</TableHead>
+            {canEdit && <TableHead>Acciones</TableHead>}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {nodes.map((node) => (
-            <tr
-              key={node.id}
-              className="border-t border-gray-100 transition-colors hover:bg-[#fbfcf8] dark:border-dark-border dark:hover:bg-dark-surface-3"
-            >
-              <td className={cellClass}>
-                <p className="font-semibold text-gray-900 dark:text-white">{node.name}</p>
-              </td>
-              <td className={cellClass}>{node.latitude.toFixed(6)}</td>
-              <td className={cellClass}>{node.longitude.toFixed(6)}</td>
-              <td className={cellClass}>
+            <TableRow key={node.id}>
+              <TableCell rowHeader>{node.name}</TableCell>
+              <TableCell mono>{node.latitude.toFixed(6)}</TableCell>
+              <TableCell mono>{node.longitude.toFixed(6)}</TableCell>
+              <TableCell>
                 <Badge variant={getPortalActiveBadgeVariant(node.isActive)}>
                   {node.isActive ? 'Activo' : 'Inactivo'}
                 </Badge>
-              </td>
+              </TableCell>
               {canEdit && (
-                <td className={cellClass}>
+                <TableCell>
                   <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-                      <input
-                        type="checkbox"
-                        checked={node.isActive}
-                        aria-label={`Cambiar estado de ${node.name}`}
-                        onChange={() => onToggle(node.id, !node.isActive)}
-                      />
-                      Activo
-                    </label>
+                    <Checkbox
+                      label="Activo"
+                      checked={node.isActive}
+                      aria-label={`Activo: ${node.name}`}
+                      onChange={() => onToggle(node.id, !node.isActive)}
+                    />
                     <Button
                       type="button"
                       variant="secondary"
@@ -107,12 +84,15 @@ export function CoverageNodeTable({
                       Eliminar
                     </Button>
                   </div>
-                </td>
+                </TableCell>
               )}
-            </tr>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+      {nodes.length === 0 && (
+        <EmptyState variant="embedded" message="No hay nodos registrados todavía." />
+      )}
+    </Card>
   );
 }

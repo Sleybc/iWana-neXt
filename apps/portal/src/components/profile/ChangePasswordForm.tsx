@@ -78,7 +78,7 @@ export function ChangePasswordForm() {
 
   return (
     <Card>
-      <CardContent className="p-6 md:p-7">
+      <CardContent>
         <SectionHeader
           icon={ShieldCheck}
           eyebrow="Seguridad de acceso"

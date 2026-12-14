@@ -68,28 +68,6 @@ jest.mock('@/components/layout/PageHeader', () => ({
   ),
 }));
 
-jest.mock('@/components/shared/ConfirmDialog', () => ({
-  ConfirmDialog: ({
-    open,
-    title,
-    confirmLabel,
-    onConfirm,
-  }: {
-    open?: boolean;
-    title?: string;
-    confirmLabel?: string;
-    onConfirm?: () => void;
-  }) =>
-    open ? (
-      <div>
-        <p>{title}</p>
-        <button type="button" onClick={() => onConfirm?.()}>
-          {confirmLabel}
-        </button>
-      </div>
-    ) : null,
-}));
-
 jest.mock('@/lib/api-client', () => ({
   ApiError: jest.requireActual<typeof import('@/lib/api-client')>('@/lib/api-client').ApiError,
   tenantApi: {
@@ -195,7 +173,11 @@ describe('TenantsPage', () => {
     render(<TenantsPage />);
 
     expect(await screen.findByText('Alta Andina')).toBeInTheDocument();
-    expect(screen.getByLabelText('Filtrar por estado')).toHaveTextContent('En configuración');
+    expect(
+      within(screen.getByRole('group', { name: 'Filtrar por estado' })).getByRole('button', {
+        name: 'En configuración',
+      }),
+    ).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByText('En configuración').length).toBeGreaterThan(1);
   });
 
@@ -460,7 +442,11 @@ describe('TenantsPage', () => {
 
     render(<TenantsPage />);
 
-    expect(await screen.findByLabelText('Filtrar por estado')).toHaveTextContent('Activas');
+    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
+    expect(within(group).getByRole('button', { name: 'Activas' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('CA-PS-05: status inválido de la URL cae a TODAS', async () => {
@@ -468,8 +454,10 @@ describe('TenantsPage', () => {
 
     render(<TenantsPage />);
 
-    expect(await screen.findByLabelText('Filtrar por estado')).toHaveTextContent(
-      'Todos los estados',
+    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
+    expect(within(group).getByRole('button', { name: 'Todas' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
     );
     await waitFor(() => {
       expect(tenantApi.list).toHaveBeenCalled();

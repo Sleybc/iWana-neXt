@@ -179,7 +179,7 @@ export function PersonalInfoForm({
 
   return (
     <Card>
-      <CardContent className="p-6 md:p-7">
+      <CardContent>
         <SectionHeader
           icon={UserRound}
           eyebrow="Identidad del usuario"
@@ -266,7 +266,7 @@ export function PersonalInfoForm({
           </div>
         </form>
 
-        <div className="mt-8 border-t border-gray-200 pt-6 dark:border-dark-border">
+        <div className="mt-8 border-t border-line-subtle pt-6">
           <SectionHeader
             icon={Mail}
             title="Email de acceso"

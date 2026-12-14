@@ -182,6 +182,7 @@ describe('MigrationImportsClient', () => {
     render(<MigrationImportsClient />);
     const input = await screen.findByLabelText('Archivos ZIP de clientes de UISP');
     await user.upload(input, new File(['x'], 'clientes.csv', { type: 'text/csv' }));
+    expect(screen.getByRole('button', { name: 'Subir y simular' })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: 'Subir y simular' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '«clientes.csv» no es un archivo ZIP.',
@@ -251,8 +252,9 @@ describe('MigrationImportsClient', () => {
     const remove = jest.spyOn(migrationApi, 'removeBatch').mockResolvedValue(undefined);
     const user = userEvent.setup();
     render(<MigrationImportsClient />);
+    expect(await screen.findByRole('button', { name: /Eliminar el lote/ })).toHaveClass('h-11');
     await user.click(await screen.findByRole('button', { name: /Eliminar el lote/ }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('No se puede deshacer');
     await user.click(within(dialog).getByRole('button', { name: 'Eliminar lote' }));
     await waitFor(() =>
@@ -260,6 +262,8 @@ describe('MigrationImportsClient', () => {
     );
     expect(await screen.findByText(/Se eliminó el lote del/)).toBeInTheDocument();
     expect(list).toHaveBeenCalledTimes(2);
+    // El botón «Eliminar» desapareció con el lote: el foco vuelve al título de «Lotes» (§3.16, req. 4).
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Lotes' })).toHaveFocus());
   });
 
   it('muestra en el diálogo el motivo si el API rechaza la eliminación', async () => {
@@ -274,6 +278,6 @@ describe('MigrationImportsClient', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Revierte el lote antes de eliminarlo.',
     );
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
   });
 });

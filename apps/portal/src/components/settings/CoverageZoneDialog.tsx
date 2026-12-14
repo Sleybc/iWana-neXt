@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Orbit } from 'lucide-react';
 import {
   Button,
+  Checkbox,
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -48,6 +50,7 @@ export function CoverageZoneDialog({
   onOpenChange,
   onSubmit,
 }: CoverageZoneDialogProps) {
+  const formId = useId();
   const {
     register,
     handleSubmit,
@@ -91,94 +94,86 @@ export function CoverageZoneDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        data-testid="zone-dialog"
-        aria-labelledby="zone-dialog-title"
-        aria-describedby="zone-dialog-description"
-      >
+      <DialogContent size="md" data-testid="zone-dialog" busy={isSubmitting}>
         <DialogHeader>
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-iwana-primary/8 text-iwana-primary dark:bg-iwana-primary-400/20 dark:text-iwana-primary-300">
-              <Orbit className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                Zona comercial
-              </p>
-              <DialogTitle id="zone-dialog-title">
-                {zone ? 'Editar zona' : 'Nueva zona'}
-              </DialogTitle>
-            </div>
-          </div>
-          <DialogDescription id="zone-dialog-description">
+          <DialogTitle>{zone ? 'Editar zona' : 'Nueva zona'}</DialogTitle>
+          <DialogDescription>
             Define centro, radio y estado de la zona de cobertura.
           </DialogDescription>
         </DialogHeader>
 
-        <form
-          noValidate
-          className="space-y-4"
-          onSubmit={handleSubmit(async (values) => {
-            await onSubmit(values);
-          })}
-        >
-          <Input
-            id="zone-name"
-            label="Nombre"
-            disabled={!canEdit || isSubmitting}
-            error={errors.name?.message}
-            {...register('name')}
-          />
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <DialogBody>
+          <form
+            id={formId}
+            noValidate
+            className="space-y-4"
+            onSubmit={handleSubmit(async (values) => {
+              await onSubmit(values);
+            })}
+          >
             <Input
-              id="zone-center-latitude"
-              type="number"
-              step="0.000001"
-              label="Latitud centro"
+              id="zone-name"
+              label="Nombre"
               disabled={!canEdit || isSubmitting}
-              error={errors.centerLatitude?.message}
-              {...register('centerLatitude', { valueAsNumber: true })}
+              error={errors.name?.message}
+              {...register('name')}
             />
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <Input
+                id="zone-center-latitude"
+                type="number"
+                step="0.000001"
+                label="Latitud centro"
+                disabled={!canEdit || isSubmitting}
+                error={errors.centerLatitude?.message}
+                {...register('centerLatitude', { valueAsNumber: true })}
+              />
+              <Input
+                id="zone-center-longitude"
+                type="number"
+                step="0.000001"
+                label="Longitud centro"
+                disabled={!canEdit || isSubmitting}
+                error={errors.centerLongitude?.message}
+                {...register('centerLongitude', { valueAsNumber: true })}
+              />
+            </div>
+
             <Input
-              id="zone-center-longitude"
+              id="zone-radius"
               type="number"
-              step="0.000001"
-              label="Longitud centro"
+              step="0.1"
+              min={0.1}
+              max={300}
+              label="Radio (km)"
               disabled={!canEdit || isSubmitting}
-              error={errors.centerLongitude?.message}
-              {...register('centerLongitude', { valueAsNumber: true })}
+              error={errors.radiusKm?.message}
+              {...register('radiusKm', { valueAsNumber: true })}
             />
-          </div>
 
-          <Input
-            id="zone-radius"
-            type="number"
-            step="0.1"
-            min={0.1}
-            max={300}
-            label="Radio (km)"
-            disabled={!canEdit || isSubmitting}
-            error={errors.radiusKm?.message}
-            {...register('radiusKm', { valueAsNumber: true })}
-          />
-
-          <label className="inline-flex items-center gap-2 rounded-2xl border border-gray-200 bg-iwana-surface-soft px-3 py-2 text-sm font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200">
-            <input type="checkbox" disabled={!canEdit || isSubmitting} {...register('isActive')} />
-            Zona activa
-          </label>
-
-          <div className="flex justify-end gap-2">
-            <DialogClose asChild>
-              <Button type="button" variant="ghost" disabled={isSubmitting}>
-                Cancelar
-              </Button>
-            </DialogClose>
-            <Button type="submit" loading={isSubmitting} disabled={!canEdit || isSubmitting}>
-              {zone ? 'Guardar cambios' : 'Crear zona'}
+            <Checkbox
+              label="Zona activa"
+              disabled={!canEdit || isSubmitting}
+              {...register('isActive')}
+            />
+          </form>
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" disabled={isSubmitting}>
+              Cancelar
             </Button>
-          </div>
-        </form>
+          </DialogClose>
+          <Button
+            type="submit"
+            form={formId}
+            loading={isSubmitting}
+            disabled={!canEdit || isSubmitting}
+          >
+            {zone ? 'Guardar cambios' : 'Crear zona'}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

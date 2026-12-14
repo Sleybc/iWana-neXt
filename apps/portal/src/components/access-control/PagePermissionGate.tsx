@@ -5,9 +5,18 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Lock } from 'lucide-react';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
-import { Badge, Button, buttonVariants } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  SkeletonBlock,
+  buttonVariants,
+} from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { usePermissions } from './permissions-context';
 
 /**
@@ -39,12 +48,11 @@ const ERROR_COPY = {
 const CHECKING_ANNOUNCEMENT = 'Verificando acceso';
 
 /**
- * Shell visual del estado restringido del gate de página. Exportado para que
- * el estado restringido inline de gates de pestaña (spec subnav Inventario
- * v1.3 §2.4) reutilice la misma cadena — prohibido duplicarla.
+ * Shell visual del estado restringido en gates de pestaña (spec subnav Inventario v1.3 §2.4),
+ * con la superficie de `Card`. Exportado solo para `InventoryClient`; el gate de página usa `Card`.
  */
 export const restrictedShellClassName =
-  'flex flex-col items-start gap-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2 md:p-8';
+  'flex flex-col items-start gap-4 rounded-2xl border border-line bg-white p-6 shadow-iwana-rest dark:bg-dark-surface-2 md:p-8';
 
 interface PagePermissionGateProps {
   /**
@@ -75,8 +83,8 @@ export function PagePermissionGate({
         <p role="status" aria-live="polite" className="sr-only">
           {CHECKING_ANNOUNCEMENT}
         </p>
-        <PortalSkeletonBlock className="h-16" />
-        <PortalSkeletonBlock className="h-80" />
+        <SkeletonBlock className="h-16" />
+        <SkeletonBlock className="h-80" />
       </div>
     );
   }
@@ -101,45 +109,48 @@ export function PagePermissionGate({
   }
 
   return (
-    <PortalAlert
+    <Alert
       variant="error"
-      title={ERROR_COPY.title}
-      description={ERROR_COPY.description}
       action={
         <Button type="button" variant="link" onClick={retry}>
           {ERROR_COPY.action}
         </Button>
       }
-    />
+    >
+      <AlertTitle>{ERROR_COPY.title}</AlertTitle>
+      <AlertDescription>{ERROR_COPY.description}</AlertDescription>
+    </Alert>
   );
 }
 
 function RestrictedState({ canViewUsers }: { canViewUsers: boolean }) {
   return (
-    <section className={restrictedShellClassName} aria-labelledby="page-gate-restricted-title">
-      <Badge variant="warning" className="gap-1.5">
-        <Lock className="h-3.5 w-3.5" aria-hidden={true} />
-        {RESTRICTED_COPY.badge}
-      </Badge>
-      <h1
-        id="page-gate-restricted-title"
-        className="text-xl font-semibold text-gray-900 dark:text-white md:text-2xl"
-      >
-        {RESTRICTED_COPY.title}
-      </h1>
-      <p className="max-w-2xl text-sm leading-6 text-gray-500 dark:text-gray-400">
-        {RESTRICTED_COPY.description}
-      </p>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <Link href="/dashboard" className={buttonVariants({ variant: 'primary' })}>
-          {RESTRICTED_COPY.primaryAction}
-        </Link>
-        {canViewUsers ? (
-          <Link href="/dashboard/users" className={buttonVariants({ variant: 'ghost' })}>
-            {RESTRICTED_COPY.secondaryAction}
+    <Card role="region" aria-labelledby="page-gate-restricted-title">
+      <CardContent className="flex flex-col items-start gap-4">
+        <Badge variant="warning" className="gap-1.5">
+          <Lock className="h-3.5 w-3.5" aria-hidden={true} />
+          {RESTRICTED_COPY.badge}
+        </Badge>
+        <h1
+          id="page-gate-restricted-title"
+          className="text-xl font-semibold text-iwana-primary dark:text-white/90 md:text-2xl"
+        >
+          {RESTRICTED_COPY.title}
+        </h1>
+        <p className="max-w-2xl text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {RESTRICTED_COPY.description}
+        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <Link href="/dashboard" className={buttonVariants({ variant: 'primary' })}>
+            {RESTRICTED_COPY.primaryAction}
           </Link>
-        ) : null}
-      </div>
-    </section>
+          {canViewUsers ? (
+            <Link href="/dashboard/users" className={buttonVariants({ variant: 'ghost' })}>
+              {RESTRICTED_COPY.secondaryAction}
+            </Link>
+          ) : null}
+        </div>
+      </CardContent>
+    </Card>
   );
 }

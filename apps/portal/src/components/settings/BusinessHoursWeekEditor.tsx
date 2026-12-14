@@ -1,13 +1,22 @@
 'use client';
 
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BusinessHoursWeekday } from '@iwana/shared';
+import {
+  Card,
+  Checkbox,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iwana/ui';
 import {
   BUSINESS_HOURS_WEEKDAY_ORDER,
   CALENDAR_SETTINGS_COPY,
   getBusinessHoursWeekdayLabel,
 } from './mod00-settings-labels';
-import { portalCheckboxClassName } from '@/components/shared/portal-ui';
 import { TimeFieldSelect } from '@/components/shared/TimeFieldSelect';
 
 // ─── Tipos públicos ───────────────────────────────────────────────────────────
@@ -198,26 +207,25 @@ export function BusinessHoursWeekEditor({
 
   function renderOpenControl(entry: BusinessHourDay, options?: { compact?: boolean }) {
     const compact = options?.compact ?? false;
+    const label = compact
+      ? undefined
+      : entry.isOpen
+        ? CALENDAR_SETTINGS_COPY.editorOpenYesLabel
+        : CALENDAR_SETTINGS_COPY.editorOpenNoLabel;
 
     return (
-      <label className={compact ? 'flex items-center justify-center' : 'flex items-center gap-2'}>
-        <input
-          type="checkbox"
-          aria-label={getBusinessHoursControlLabel(entry.weekday, 'abierto')}
-          checked={entry.isOpen}
-          disabled={!canEdit}
-          onChange={(e) => updateEntry(entry.weekday, { isOpen: e.target.checked })}
-          className={portalCheckboxClassName}
-          data-testid={`bh-open-${getDayTestIdPrefix(entry.weekday)}`}
-        />
-        {compact ? null : (
-          <span>
-            {entry.isOpen
-              ? CALENDAR_SETTINGS_COPY.editorOpenYesLabel
-              : CALENDAR_SETTINGS_COPY.editorOpenNoLabel}
-          </span>
-        )}
-      </label>
+      <Checkbox
+        aria-label={
+          label
+            ? `${getBusinessHoursControlLabel(entry.weekday, 'abierto')}: ${label}`
+            : getBusinessHoursControlLabel(entry.weekday, 'abierto')
+        }
+        checked={entry.isOpen}
+        disabled={!canEdit}
+        onChange={(e) => updateEntry(entry.weekday, { isOpen: e.target.checked })}
+        data-testid={`bh-open-${getDayTestIdPrefix(entry.weekday)}`}
+        {...(label ? { label } : {})}
+      />
     );
   }
 
@@ -246,7 +254,7 @@ export function BusinessHoursWeekEditor({
           dataTestId={`bh-${control}-${getDayTestIdPrefix(entry.weekday)}`}
         />
         {error ? (
-          <p id={errorId} role="alert" className="text-xs text-red-700 dark:text-red-300">
+          <p id={errorId} role="alert" className="text-xs text-error-700 dark:text-error-400">
             {error === 'order'
               ? CALENDAR_SETTINGS_COPY.editorCloseAfterStartError
               : CALENDAR_SETTINGS_COPY.editorTimeRequiredError}
@@ -258,101 +266,82 @@ export function BusinessHoursWeekEditor({
 
   if (isMobileLayout) {
     return (
-      <div
-        className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-dark-border dark:bg-dark-surface-2"
-        data-testid="bh-layout-mobile"
-      >
-        <div className="divide-y divide-gray-100 dark:divide-dark-border">
-          {days.map((entry) => {
-            const dayLabel = getBusinessHoursWeekdayLabel(entry.weekday);
+      <Card padding="none" className="overflow-hidden" data-testid="bh-layout-mobile">
+        {days.map((entry) => {
+          const dayLabel = getBusinessHoursWeekdayLabel(entry.weekday);
 
-            return (
-              <section
-                key={entry.weekday}
-                data-testid={`bh-row-${getDayTestIdPrefix(entry.weekday)}`}
-                className="space-y-4 px-4 py-4"
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                      {dayLabel}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {entry.isOpen
-                        ? CALENDAR_SETTINGS_COPY.editorActiveStatusLabel
-                        : CALENDAR_SETTINGS_COPY.editorClosedDayStatusLabel}
-                    </p>
-                  </div>
-                  {renderOpenControl(entry)}
+          return (
+            <section
+              key={entry.weekday}
+              data-testid={`bh-row-${getDayTestIdPrefix(entry.weekday)}`}
+              className="space-y-4 border-b border-line-subtle p-4 last:border-b-0"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                    {dayLabel}
+                  </p>
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {entry.isOpen
+                      ? CALENDAR_SETTINGS_COPY.editorActiveStatusLabel
+                      : CALENDAR_SETTINGS_COPY.editorClosedDayStatusLabel}
+                  </p>
                 </div>
+                {renderOpenControl(entry)}
+              </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor={getBusinessHoursFieldId(idPrefix, entry.weekday, 'opens')}
-                      className="block text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400"
-                    >
-                      {CALENDAR_SETTINGS_COPY.editorStartsAtMobileLabel}
-                    </label>
-                    {renderTimeControl(entry, 'opens')}
-                  </div>
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor={getBusinessHoursFieldId(idPrefix, entry.weekday, 'closes')}
-                      className="block text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400"
-                    >
-                      {CALENDAR_SETTINGS_COPY.editorEndsAtMobileLabel}
-                    </label>
-                    {renderTimeControl(entry, 'closes')}
-                  </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label
+                    htmlFor={getBusinessHoursFieldId(idPrefix, entry.weekday, 'opens')}
+                    className="block text-sm font-medium text-iwana-primary dark:text-white/90"
+                  >
+                    {CALENDAR_SETTINGS_COPY.editorStartsAtMobileLabel}
+                  </label>
+                  {renderTimeControl(entry, 'opens')}
                 </div>
-              </section>
-            );
-          })}
-        </div>
-      </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor={getBusinessHoursFieldId(idPrefix, entry.weekday, 'closes')}
+                    className="block text-sm font-medium text-iwana-primary dark:text-white/90"
+                  >
+                    {CALENDAR_SETTINGS_COPY.editorEndsAtMobileLabel}
+                  </label>
+                  {renderTimeControl(entry, 'closes')}
+                </div>
+              </div>
+            </section>
+          );
+        })}
+      </Card>
     );
   }
 
   return (
-    <div
-      className="iwana-scroll-inset overflow-x-auto rounded-2xl border border-gray-200 dark:border-dark-border"
-      data-testid="bh-layout-desktop"
-    >
-      <div className="grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)_minmax(0,1fr)] gap-px bg-gray-200 dark:bg-dark-border">
-        <div className="whitespace-nowrap bg-gray-50 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:bg-dark-surface-3 dark:text-gray-400">
-          {CALENDAR_SETTINGS_COPY.editorWeekdayColumn}
-        </div>
-        <div className="whitespace-nowrap bg-gray-50 px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wide text-gray-500 dark:bg-dark-surface-3 dark:text-gray-400">
-          {CALENDAR_SETTINGS_COPY.editorOpenColumn}
-        </div>
-        <div className="whitespace-nowrap bg-gray-50 px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:bg-dark-surface-3 dark:text-gray-400">
-          {CALENDAR_SETTINGS_COPY.editorStartsAtColumn}
-        </div>
-        <div className="whitespace-nowrap bg-gray-50 px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:bg-dark-surface-3 dark:text-gray-400">
-          {CALENDAR_SETTINGS_COPY.editorEndsAtColumn}
-        </div>
-
-        {days.map((entry) => (
-          <Fragment key={entry.weekday}>
-            <div
+    <Card padding="none" className="overflow-hidden" data-testid="bh-layout-desktop">
+      <Table caption="Horario semanal de apertura">
+        <TableHeader>
+          <TableRow>
+            <TableHead>{CALENDAR_SETTINGS_COPY.editorWeekdayColumn}</TableHead>
+            <TableHead>{CALENDAR_SETTINGS_COPY.editorOpenColumn}</TableHead>
+            <TableHead>{CALENDAR_SETTINGS_COPY.editorStartsAtColumn}</TableHead>
+            <TableHead>{CALENDAR_SETTINGS_COPY.editorEndsAtColumn}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {days.map((entry) => (
+            <TableRow
+              key={entry.weekday}
               data-testid={`bh-row-${getDayTestIdPrefix(entry.weekday)}`}
-              className="whitespace-nowrap bg-white px-4 py-2 text-sm font-medium text-gray-900 dark:bg-dark-surface-2 dark:text-white"
             >
-              {getBusinessHoursWeekdayLabel(entry.weekday)}
-            </div>
-            <div className="flex items-center justify-center bg-white px-3 py-2 dark:bg-dark-surface-2">
-              {renderOpenControl(entry, { compact: true })}
-            </div>
-            <div className="flex items-start bg-white px-3 py-2 dark:bg-dark-surface-2">
-              {renderTimeControl(entry, 'opens')}
-            </div>
-            <div className="flex items-start bg-white px-3 py-2 dark:bg-dark-surface-2">
-              {renderTimeControl(entry, 'closes')}
-            </div>
-          </Fragment>
-        ))}
-      </div>
-    </div>
+              <TableCell rowHeader>{getBusinessHoursWeekdayLabel(entry.weekday)}</TableCell>
+              <TableCell>{renderOpenControl(entry, { compact: true })}</TableCell>
+              <TableCell className="align-top">{renderTimeControl(entry, 'opens')}</TableCell>
+              <TableCell className="align-top">{renderTimeControl(entry, 'closes')}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Card>
   );
 }

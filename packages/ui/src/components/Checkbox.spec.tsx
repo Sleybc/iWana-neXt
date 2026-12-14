@@ -196,3 +196,40 @@ describe('CheckboxGroup', () => {
     expect(input('Otra').disabled).toBe(true);
   });
 });
+
+describe('Checkbox size="lg" (v2.39, A)', () => {
+  const zone = () => container.querySelector('label > span') as HTMLElement;
+  const box = () => container.querySelector('input') as HTMLInputElement;
+
+  it('la zona de toque es size-11 con cualquier puntero y la casilla visible sigue en size-5', () => {
+    act(() => root.render(<Checkbox label="Acepto" size="lg" />));
+    expect(zone().className).toMatch(/(?<![:-])size-11\b/);
+    expect(zone().className).not.toContain('size-8');
+    expect(box().className).toContain('size-5');
+  });
+
+  it('sin size conserva 32 px con 44 táctil', () => {
+    act(() => root.render(<Checkbox label="Acepto" />));
+    expect(zone().className).toContain('size-8 pointer-coarse:size-11');
+  });
+
+  it('CheckboxGroup lo aplica a todas sus casillas', () => {
+    act(() =>
+      root.render(
+        <CheckboxGroup
+          legend="Canales"
+          size="lg"
+          options={[
+            { value: 'a', label: 'Correo' },
+            { value: 'b', label: 'Teléfono' },
+          ]}
+          value={[]}
+          onValueChange={() => undefined}
+        />,
+      ),
+    );
+    const zones = container.querySelectorAll('label > span:first-child');
+    expect(zones).toHaveLength(2);
+    zones.forEach((item) => expect(item.className).toMatch(/(?<![:-])size-11\b/));
+  });
+});

@@ -1541,4 +1541,44 @@ describe('DashboardClient', () => {
       expect(await within(region).findByText('Aún no hay empresas activas.')).toBeInTheDocument();
     });
   });
+
+  it('portada-ux §10: los enlaces sueltos de la portada miden 44 px (lg) y la leyenda ya no es en línea', async () => {
+    mockRole = 'SYSTEM_ADMIN';
+    tenantApi.summary.mockResolvedValue(makeTenantStatusSummary({ ACTIVE: 3 }));
+    tenantApi.list.mockResolvedValue([
+      {
+        id: 't-1',
+        name: 'Wisp Llanos',
+        status: 'ACTIVE',
+        createdAt: '2026-11-21T08:00:00.000Z',
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    tenantApi.usage.mockResolvedValue({
+      generatedAt: new Date().toISOString(),
+      items: [
+        {
+          tenantId: 't1',
+          name: 'NetCaribe',
+          activeSubscribers: 64,
+          maxSubscribers: 100,
+          measuredAt: new Date().toISOString(),
+        },
+      ],
+    });
+    await renderReady();
+    await screen.findByRole('region', { name: 'Uso por empresa' });
+    await screen.findByRole('link', { name: 'Wisp Llanos' });
+
+    const links = [
+      screen.getByRole('link', { name: 'Ver todas' }),
+      screen.getByRole('link', { name: 'Wisp Llanos' }),
+      screen.getByRole('link', { name: 'Ver usuarios' }),
+      screen.getByRole('link', { name: 'Abrir historial' }),
+      ...screen.getAllByRole('link', { name: 'Ver empresas' }),
+      screen.getByRole('link', { name: /^Activas: / }),
+    ];
+    expect(links).toHaveLength(7);
+    links.forEach((link) => expect(link).toHaveClass('min-h-11', 'min-w-11'));
+  });
 });

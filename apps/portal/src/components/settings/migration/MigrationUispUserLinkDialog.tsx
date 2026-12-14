@@ -1,29 +1,29 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import {
+  Alert,
+  AlertTitle,
   Badge,
   Button,
-  cn,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  Input,
+  ListRow,
+  SkeletonBlock,
 } from '@iwana/ui';
-import { UserSearch } from 'lucide-react';
+import { Search, UserSearch } from 'lucide-react';
 import {
   isMigrationImportableUserRole,
   type MigrationUispUser,
   type UserRole,
 } from '@iwana/shared';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalSearchField,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-} from '@/components/shared/portal-ui';
 import { ApiError, migrationApi, usersApi, type InternalUser } from '@/lib/api-client';
 import { buildInternalUserLabel } from '@/lib/portal-user-options';
 import {
@@ -48,6 +48,8 @@ interface MigrationUispUserLinkDialogProps {
   onClose: () => void;
   /** Se llama tras enlazar con el nombre visible del usuario de iWana elegido. */
   onLinked: (row: MigrationUispUser, targetLabel: string) => void;
+  /** Destino del foco al cerrar si el botón que abrió el diálogo ya no existe (la fila se resolvió). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -60,6 +62,7 @@ export function MigrationUispUserLinkDialog({
   row,
   onClose,
   onLinked,
+  returnFocusFallbackRef,
 }: MigrationUispUserLinkDialogProps) {
   const baseId = useId();
   const searchId = `${baseId}-buscar`;
@@ -150,7 +153,11 @@ export function MigrationUispUserLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent
+        size="md"
+        busy={submitting}
+        {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
+      >
         <DialogHeader>
           <DialogTitle>Enlazar {uispLabel} con un usuario de iWana</DialogTitle>
           {chosen ? null : (
@@ -161,22 +168,26 @@ export function MigrationUispUserLinkDialog({
         </DialogHeader>
 
         {chosen ? (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-700 dark:text-gray-200">
-              El usuario de UISP n.º {row?.uispUserId} se enlazará con{' '}
-              <strong className="font-medium text-gray-900 dark:text-white">
-                {buildInternalUserLabel(chosen)}
-              </strong>
-              . Sus tickets y pagos quedarán a su nombre.
-            </p>
-            {submitError ? (
-              <PortalAlert variant="error" live="assertive" title={submitError} />
-            ) : null}
-            <div className="flex flex-wrap justify-end gap-2">
+          <>
+            <DialogBody className="space-y-4">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                El usuario de UISP n.º {row?.uispUserId} se enlazará con{' '}
+                <strong className="font-medium text-iwana-primary dark:text-white/90">
+                  {buildInternalUserLabel(chosen)}
+                </strong>
+                . Sus tickets y pagos quedarán a su nombre.
+              </p>
+              {submitError ? (
+                <Alert variant="error" live="assertive">
+                  <AlertTitle>{submitError}</AlertTitle>
+                </Alert>
+              ) : null}
+            </DialogBody>
+            <DialogFooter>
               <Button
+                size="lg"
                 type="button"
                 variant="secondary"
-                className="min-h-11"
                 disabled={submitting}
                 onClick={() => {
                   setSubmitError(null);
@@ -186,104 +197,105 @@ export function MigrationUispUserLinkDialog({
                 Elegir otro
               </Button>
               <Button
+                size="lg"
                 ref={confirmRef}
                 type="button"
-                className="min-h-11"
                 loading={submitting}
                 onClick={() => void confirm()}
               >
                 Enlazar
               </Button>
-            </div>
-          </div>
+            </DialogFooter>
+          </>
         ) : (
-          <div className="space-y-4">
-            <PortalSearchField
-              id={searchId}
-              label="Buscar usuario de iWana por nombre o correo"
-              placeholder="Nombre o correo"
-              value={query}
-              onChange={setQuery}
-            />
-            <div aria-live="polite" aria-busy={search.kind === 'loading'}>
-              {search.kind === 'loading' ? (
-                <div className="space-y-2">
-                  <PortalSkeletonBlock className="h-14" />
-                  <PortalSkeletonBlock className="h-14" />
-                  <PortalSkeletonBlock className="h-14" />
-                </div>
-              ) : search.kind === 'error' ? (
-                <PortalAlert
-                  variant="error"
-                  title={search.message}
-                  action={
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="min-h-11"
-                      onClick={() => setAttempt((value) => value + 1)}
-                    >
-                      Reintentar
-                    </Button>
-                  }
-                />
-              ) : search.users.length === 0 ? (
-                <PortalEmptyState
-                  embedded
-                  icon={UserSearch}
-                  title="No encontramos usuarios de iWana con esa búsqueda"
-                  description="Revisa el nombre o el correo. Si la persona aún no tiene usuario, cierra y usa Crear."
-                />
-              ) : (
-                <div className="space-y-2">
-                  <ul
-                    aria-label="Usuarios de iWana encontrados"
-                    className="max-h-80 space-y-2 overflow-y-auto"
+          <>
+            <DialogBody className="space-y-4">
+              <Input
+                id={searchId}
+                type="search"
+                aria-label="Buscar usuario de iWana por nombre o correo"
+                placeholder="Nombre o correo"
+                autoComplete="off"
+                startIcon={<Search className="size-4" />}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <div aria-live="polite" aria-busy={search.kind === 'loading'}>
+                {search.kind === 'loading' ? (
+                  <div className="space-y-2">
+                    <SkeletonBlock className="h-14" />
+                    <SkeletonBlock className="h-14" />
+                    <SkeletonBlock className="h-14" />
+                  </div>
+                ) : search.kind === 'error' ? (
+                  <Alert
+                    variant="error"
+                    action={
+                      <Button
+                        size="lg"
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setAttempt((value) => value + 1)}
+                      >
+                        Reintentar
+                      </Button>
+                    }
                   >
-                    {search.users.map((user) => {
-                      const label = buildInternalUserLabel(user);
-                      return (
-                        <li key={user.id}>
-                          <button
-                            type="button"
-                            className={cn(
-                              'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2 text-left hover:bg-iwana-surface-soft dark:border-dark-border dark:hover:bg-dark-surface-3',
-                              interactiveFocusClassName,
-                            )}
-                            onClick={() => setChosen(user)}
-                          >
-                            <span className="min-w-0">
-                              <span className="block font-medium text-gray-900 dark:text-white">
-                                {label}
+                    <AlertTitle>{search.message}</AlertTitle>
+                  </Alert>
+                ) : search.users.length === 0 ? (
+                  <EmptyState
+                    variant="embedded"
+                    icon={<UserSearch />}
+                    title="No encontramos usuarios de iWana con esa búsqueda"
+                    message="Revisa el nombre o el correo. Si la persona aún no tiene usuario, cierra y usa Crear."
+                  />
+                ) : (
+                  <div className="space-y-2">
+                    <ul
+                      aria-label="Usuarios de iWana encontrados"
+                      className="max-h-80 space-y-2 overflow-y-auto"
+                    >
+                      {search.users.map((user) => {
+                        const label = buildInternalUserLabel(user);
+                        return (
+                          <li key={user.id}>
+                            <ListRow onClick={() => setChosen(user)}>
+                              <span className="flex items-center justify-between gap-3">
+                                <span className="min-w-0">
+                                  <span className="block font-medium text-iwana-primary dark:text-white/90">
+                                    {label}
+                                  </span>
+                                  <span className="block break-all text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                    {user.role
+                                      ? `${user.email} · ${getPortalUserRoleLabel(user.role)}`
+                                      : user.email}
+                                  </span>
+                                </span>
+                                <Badge variant={getPortalUserStatusVariant(user.status)}>
+                                  {getPortalUserStatusLabel(user.status)}
+                                </Badge>
                               </span>
-                              <span className="block break-all text-sm text-gray-600 dark:text-gray-300">
-                                {user.role
-                                  ? `${user.email} · ${getPortalUserRoleLabel(user.role)}`
-                                  : user.email}
-                              </span>
-                            </span>
-                            <Badge variant={getPortalUserStatusVariant(user.status)}>
-                              {getPortalUserStatusLabel(user.status)}
-                            </Badge>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {search.hasMore ? (
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
-                      Hay más usuarios. Escribe parte del nombre o del correo para encontrarlo.
-                    </p>
-                  ) : null}
-                </div>
-              )}
-            </div>
-            <div className="flex justify-end">
-              <Button type="button" variant="secondary" className="min-h-11" onClick={close}>
+                            </ListRow>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {search.hasMore ? (
+                      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        Hay más usuarios. Escribe parte del nombre o del correo para encontrarlo.
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              <Button size="lg" type="button" variant="secondary" onClick={close}>
                 Cancelar
               </Button>
-            </div>
-          </div>
+            </DialogFooter>
+          </>
         )}
       </DialogContent>
     </Dialog>

@@ -201,8 +201,8 @@ describe('OperatorContractProfileSection', () => {
 
     expect(await screen.findByText('No se cargaron los datos del operador')).toBeInTheDocument();
     const retry = screen.getByRole('button', { name: /Reintentar/ });
-    // Contraste sobre la alerta de error: color de título de la alerta, no el verde del enlace.
-    expect(retry).toHaveClass('text-red-900', 'dark:text-red-100');
+    // Contraste sobre la alerta de error: `secondary` trae su propia superficie blanca; el enlace verde no.
+    expect(retry).toHaveClass('bg-white');
     expect(retry).not.toHaveClass('text-iwana-secondary-700');
     fireEvent.click(retry);
     expect(await screen.findByLabelText('Web de calidad y cobertura')).toBeInTheDocument();

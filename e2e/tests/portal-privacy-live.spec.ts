@@ -1,5 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { descriptionValue } from './helpers/description-item';
+import { chooseSelectOption } from './helpers/select-option';
 import { syntheticCcDocument } from './helpers/synthetic-document';
 
 /** «Estado actual» es un campo de «Datos del caso» con su insignia (1e16ac4d), no una frase. */
@@ -309,27 +311,40 @@ test.describe('Privacidad contra API real y tenant sintético', () => {
     await page
       .getByLabel('Correo o dirección para responder')
       .fill('privacy-request@example.invalid');
-    await expect(page.getByLabel('Método')).toHaveValue('');
+    // `Select` del DS (v2.37 §3.2): sin `value` expuesto; la opción vacía se llama «Verificar después».
+    await expect(page.getByRole('combobox', { name: /^Método$/u })).toContainText(
+      'Verificar después',
+    );
     await page.getByRole('button', { name: 'Registrar solicitud' }).click();
 
     await expect(page.getByRole('heading', { name: 'Identidad de quien solicita' })).toBeVisible();
     await expect(page.getByText('Pendiente de verificación')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ver evidencia' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Verificar identidad' }).click();
-    await page.getByLabel('Método de verificación').selectOption('DOCUMENTO_PRESENCIAL');
+    await chooseSelectOption(
+      page,
+      page,
+      /^Método de verificación$/u,
+      'Validación presencial del documento',
+    );
     await page.getByRole('button', { name: 'Confirmar' }).click();
-    await expect(page.getByText('Verificada el:')).toBeVisible();
+    // `DescriptionItem` (§3.14): «Verificada el» es un `dt` sin los dos puntos y la fecha va en su `dd`.
+    const identity = page.getByRole('region', { name: 'Identidad de quien solicita' });
+    await expect(descriptionValue(identity, 'Verificada el')).toBeVisible();
+    await expect(descriptionValue(identity, 'Verificada el')).toHaveText(/\S/u);
 
     await page.getByRole('button', { name: 'Registrar información recibida' }).click();
     await expect(page.getByRole('region', { name: 'Datos del cambio' })).toBeVisible();
     await page.getByRole('button', { name: 'Confirmar' }).click();
-    await expect(page.getByText(/Estado:\s*En trámite/)).toBeVisible();
+    // «Estado» sigue en el resumen (solo se quitó el «:»): `dt` «Estado» y su `dd`, no una frase suelta.
+    const summary = page.getByRole('region', { name: 'Resumen de la solicitud' });
+    await expect(descriptionValue(summary, 'Estado')).toHaveText('En trámite');
     await page.getByRole('button', { name: 'Responder y cerrar' }).click();
     await expect(page.getByRole('region', { name: 'Datos del cambio' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Respuesta' }).fill('Respuesta sintética registrada.');
     await expect(page.getByRole('button', { name: 'Confirmar' })).toBeEnabled();
     await page.getByRole('button', { name: 'Confirmar' }).click();
-    await expect(page.getByText(/Estado:\s*Respondida/)).toBeVisible();
+    await expect(descriptionValue(summary, 'Estado')).toHaveText('Respondida');
   });
 
   test('captura la autorización en el expediente, convierte y muestra el medio en la ficha 360°', async ({
@@ -356,11 +371,11 @@ test.describe('Privacidad contra API real y tenant sintético', () => {
     const fileRequestButton = page.getByRole('button', { name: 'Radicar solicitud' });
     await expect(fileRequestButton).toBeVisible();
     await fileRequestButton.click();
-    await page.getByLabel('Tipo de solicitud').selectOption('SUPLANTACION');
+    await chooseSelectOption(page, page, /^Tipo de solicitud$/u, 'Reporte de suplantación');
     await page
       .getByLabel('Confirmo que la solicitud corresponde a la persona de esta ficha.')
       .check();
-    await page.getByLabel('Método').selectOption('DOCUMENTO_PRESENCIAL');
+    await chooseSelectOption(page, page, /^Método$/u, 'Validación presencial del documento');
     await page.getByLabel('Servicio E2E · Activo').check();
     await page.getByRole('button', { name: 'Registrar solicitud' }).click();
 

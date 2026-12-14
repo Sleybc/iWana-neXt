@@ -14,20 +14,38 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Pencil, Plus, RefreshCcw, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
+  Card,
+  CardContent,
+  Checkbox,
   CheckboxCard,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  EmptyState,
   Input,
+  ListRow,
+  OperationalSidePeek,
+  Panel,
   Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   Textarea,
-  cn,
-  Tooltip,
 } from '@iwana/ui';
 import {
   ACCESS_CONTROL_ERROR_CODES,
@@ -54,24 +72,6 @@ import {
   type TenantSelfSettings,
   type UpdateAccessProfileDto,
 } from '@/lib/api-client';
-import {
-  PortalActionToolbar,
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-  interactiveFocusClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalResourceTabIconClassName,
-  portalResourceTabListClassName,
-  portalResourceTabTriggerClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import { getAccessProfileDisplayName, getSystemBaseRoleLabel } from '@/lib/system-vocabulary';
 import { getPortalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
 import { PORTAL_TENANT_ASSIGNABLE_ROLES } from '@/lib/user-labels';
@@ -196,10 +196,10 @@ function ProfileIdentityFields({
   return (
     <div className="space-y-4">
       <Input
+        size="lg"
         id="profile-name"
         label="Nombre"
         error={errors.name?.message}
-        className="h-11"
         {...nameRegister}
         ref={(element) => {
           nameRegister.ref(element);
@@ -208,10 +208,10 @@ function ProfileIdentityFields({
       />
 
       <Input
+        size="lg"
         id="profile-description"
         label="Descripción"
         error={errors.description?.message}
-        className="h-11"
         {...register('description')}
       />
 
@@ -220,6 +220,7 @@ function ProfileIdentityFields({
         control={control}
         render={({ field }) => (
           <Select
+            size="lg"
             id="profile-role"
             label={ACCESS_SETTINGS_COPY.roleFieldLabel}
             helperText={ACCESS_SETTINGS_COPY.roleFieldHelp}
@@ -326,6 +327,41 @@ function toProfileFormValues(profile: AccessProfileView): ProfileFormValues {
   };
 }
 
+function ProfileRowActions({
+  profile,
+  onEdit,
+  onDelete,
+}: {
+  profile: AccessProfileView;
+  onEdit: (profile: AccessProfileView) => void;
+  onDelete: (profile: AccessProfileView) => void;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-lg"
+        aria-label={`Editar perfil ${profile.name}`}
+        onClick={() => onEdit(profile)}
+      >
+        <Pencil aria-hidden={true} />
+      </Button>
+      {!profile.isSystem ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          aria-label={`Eliminar perfil ${profile.name}`}
+          onClick={() => onDelete(profile)}
+        >
+          <Trash2 className="text-error-700 dark:text-error-400" aria-hidden={true} />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function AccessControlSettingsClient() {
   const { user, isLoading: authLoading } = useAuth();
   const [catalog, setCatalog] = useState<AccessPermissionsCatalog | null>(null);
@@ -353,6 +389,8 @@ export function AccessControlSettingsClient() {
   const [draftMfaRequiredAll, setDraftMfaRequiredAll] = useState(false);
   const profileNameInputRef = useRef<HTMLInputElement | null>(null);
   const peekMomentRef = useRef<HTMLDivElement | null>(null);
+  const peekFooterRef = useRef<HTMLDivElement | null>(null);
+  const profilesTitleRef = useRef<HTMLHeadingElement | null>(null);
   const peekWasOpenRef = useRef(false);
   const shouldFocusNameRef = useRef(false);
   const creationDraftRef = useRef<CreationDraftState | null>(null);
@@ -453,10 +491,7 @@ export function AccessControlSettingsClient() {
         return;
       }
 
-      const footerButton = root
-        .closest('[role="dialog"]')
-        ?.querySelector<HTMLElement>('footer button:not([disabled])');
-      footerButton?.focus();
+      peekFooterRef.current?.querySelector<HTMLElement>('button:not([disabled])')?.focus();
     });
 
     return () => window.cancelAnimationFrame(frame);
@@ -1099,8 +1134,8 @@ export function AccessControlSettingsClient() {
           title={ACCESS_SETTINGS_COPY.pageTitle}
           subtitle={ACCESS_SETTINGS_COPY.loadingSubtitle}
         />
-        <PortalSkeletonBlock className="h-36" />
-        <PortalSkeletonBlock className="h-80" />
+        <SkeletonBlock className="h-36" />
+        <SkeletonBlock className="h-80" />
       </div>
     );
   }
@@ -1109,11 +1144,10 @@ export function AccessControlSettingsClient() {
     return (
       <div className="space-y-4">
         <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} subtitle="Sesión no disponible" />
-        <PortalAlert
-          variant="error"
-          title="No fue posible abrir la vista"
-          description={error ?? 'Inicia sesión nuevamente para continuar.'}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible abrir la vista</AlertTitle>
+          <AlertDescription>{error ?? 'Inicia sesión nuevamente para continuar.'}</AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -1122,7 +1156,7 @@ export function AccessControlSettingsClient() {
     return (
       <div className="space-y-4" aria-busy="true">
         <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} subtitle="Verificando acceso" />
-        <PortalSkeletonBlock className="h-80" />
+        <SkeletonBlock className="h-80" />
       </div>
     );
   }
@@ -1131,11 +1165,10 @@ export function AccessControlSettingsClient() {
     return (
       <div className="space-y-4">
         <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} subtitle="Acceso restringido" />
-        <PortalAlert
-          variant="info"
-          title={ACCESS_SETTINGS_COPY.restrictedTitle}
-          description={ACCESS_SETTINGS_COPY.restrictedDescription}
-        />
+        <Alert variant="neutral">
+          <AlertTitle>{ACCESS_SETTINGS_COPY.restrictedTitle}</AlertTitle>
+          <AlertDescription>{ACCESS_SETTINGS_COPY.restrictedDescription}</AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -1148,19 +1181,9 @@ export function AccessControlSettingsClient() {
       />
 
       {nextStepBanner ? (
-        <PortalAlert
+        <Alert
           variant="success"
           live="polite"
-          title={ACCESS_SETTINGS_COPY.nextStepBannerTitle}
-          description={
-            nextStepBanner.origin === 'suggested'
-              ? ACCESS_SETTINGS_COPY.nextStepBannerFromSuggestedDescription(
-                  nextStepBanner.profileName,
-                )
-              : ACCESS_SETTINGS_COPY.nextStepBannerFromScratchDescription(
-                  nextStepBanner.profileName,
-                )
-          }
           action={
             <Button asChild={true}>
               <Link href={ACCESS_SETTINGS_COPY.usersPath}>
@@ -1168,45 +1191,64 @@ export function AccessControlSettingsClient() {
               </Link>
             </Button>
           }
-        />
+        >
+          <AlertTitle>{ACCESS_SETTINGS_COPY.nextStepBannerTitle}</AlertTitle>
+          <AlertDescription>
+            {nextStepBanner.origin === 'suggested'
+              ? ACCESS_SETTINGS_COPY.nextStepBannerFromSuggestedDescription(
+                  nextStepBanner.profileName,
+                )
+              : ACCESS_SETTINGS_COPY.nextStepBannerFromScratchDescription(
+                  nextStepBanner.profileName,
+                )}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {feedback && !nextStepBanner ? (
-        <PortalAlert variant="success" title="Operación completada" description={feedback} />
+        <Alert variant="success">
+          <AlertTitle>Operación completada</AlertTitle>
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
       ) : null}
 
       {error ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible completar la operación"
-          description={error}
           action={
-            <Button type="button" variant="link" onClick={() => void loadAccessControl()}>
-              <RefreshCcw className="h-4 w-4" aria-hidden={true} />
+            <Button size="lg" type="button" variant="link" onClick={() => void loadAccessControl()}>
+              <RefreshCcw aria-hidden={true} />
               {ACCESS_SETTINGS_COPY.retryAction}
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible completar la operación</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       {creationDraft ? (
-        <PortalAlert
-          variant="info"
-          title={ACCESS_SETTINGS_COPY.draftBannerTitle}
-          description={ACCESS_SETTINGS_COPY.draftBannerDescription(creationDraft.sourceName)}
+        <Alert
+          variant="primary"
           action={
             <Button type="button" variant="ghost" size="sm" onClick={cancelCreationDraft}>
               Cancelar nuevo perfil
             </Button>
           }
-        />
+        >
+          <AlertTitle>{ACCESS_SETTINGS_COPY.draftBannerTitle}</AlertTitle>
+          <AlertDescription>
+            {ACCESS_SETTINGS_COPY.draftBannerDescription(creationDraft.sourceName)}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <div className="space-y-4">
-          <PortalPanel
-            compact={customRoles.length === 0 && !creationDraft}
-            className={creationDraft ? 'shadow-iwana-active' : undefined}
+          <Panel
+            density={customRoles.length === 0 && !creationDraft ? 'compact' : 'default'}
+            {...(creationDraft ? { variant: 'active' as const } : {})}
+            titleRef={profilesTitleRef}
             title={ACCESS_SETTINGS_COPY.profilesTitle}
             description={
               customRoles.length === 0 ? undefined : ACCESS_SETTINGS_COPY.profilesDescription
@@ -1214,7 +1256,7 @@ export function AccessControlSettingsClient() {
             actions={
               canWrite && customRoles.length > 0 && !creationDraft ? (
                 <Button type="button" onClick={openCreatePeek}>
-                  <Plus className="h-4 w-4" aria-hidden={true} />
+                  <Plus aria-hidden={true} />
                   {ACCESS_SETTINGS_COPY.createProfileAction}
                 </Button>
               ) : undefined
@@ -1223,11 +1265,11 @@ export function AccessControlSettingsClient() {
             <div className="space-y-4">
               {creationDraft ? (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-2 border-l-4 border-iwana-secondary pl-3">
-                    <p className="portal-eyebrow">{ACCESS_SETTINGS_COPY.draftFieldsTitle}</p>
-                    <span className="inline-flex items-center rounded-full border border-iwana-secondary/30 bg-iwana-secondary-50 px-3 py-1 text-xs font-semibold text-iwana-secondary-700 dark:border-iwana-secondary/20 dark:bg-iwana-secondary/10 dark:text-iwana-secondary-300">
-                      En edición
-                    </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                      {ACCESS_SETTINGS_COPY.draftFieldsTitle}
+                    </p>
+                    <Badge variant="lime">En edición</Badge>
                   </div>
                   <ProfileIdentityFields
                     register={register}
@@ -1240,14 +1282,14 @@ export function AccessControlSettingsClient() {
                 </div>
               ) : null}
               {customRoles.length === 0 && !creationDraft ? (
-                <PortalEmptyState
-                  embedded={true}
+                <EmptyState
+                  variant="block"
                   title={
                     systemTemplates.length > 0
                       ? ACCESS_SETTINGS_COPY.profilesEmptyPostCutTitle
                       : ACCESS_SETTINGS_COPY.profilesEmptyTitle
                   }
-                  description={
+                  message={
                     systemTemplates.length > 0
                       ? ACCESS_SETTINGS_COPY.profilesEmptyPostCutDescription
                       : ACCESS_SETTINGS_COPY.profilesEmptyDescription
@@ -1259,205 +1301,133 @@ export function AccessControlSettingsClient() {
                       </Button>
                     ) : undefined
                   }
-                  icon={ShieldCheck}
+                  icon={<ShieldCheck />}
                 />
               ) : customRoles.length > 0 ? (
                 <>
-                  <div className="grid gap-3 md:hidden">
+                  <DataList label={ACCESS_SETTINGS_COPY.profilesTitle}>
                     {customRoles.map((profile) => {
                       const isSelected = !creationDraft && profile.id === selectedProfileId;
 
                       return (
-                        <div
+                        <DataListItem
                           key={`${profile.id}-mobile`}
-                          className={`rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2 ${isSelected ? 'border-l-4 border-l-iwana-secondary bg-iwana-surface-soft pl-3' : ''}`}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <button
+                          selected={isSelected}
+                          title={
+                            <Button
                               type="button"
+                              variant="link"
+                              size="lg"
                               aria-label={`Gestionar accesos de ${profile.name}`}
                               aria-pressed={isSelected}
                               onClick={() => selectProfile(profile)}
-                              className={cn(
-                                'min-w-0 flex-1 cursor-pointer text-left',
-                                interactiveFocusClassName,
-                              )}
                             >
-                              <p className="font-medium text-gray-900 dark:text-white">
-                                {profile.name}
-                              </p>
-                              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                                {profile.description || 'Sin descripción'}
-                              </p>
-                            </button>
-                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              {profile.name}
+                            </Button>
+                          }
+                          subtitle={profile.description || 'Sin descripción'}
+                          actions={
+                            canWrite ? (
+                              <ProfileRowActions
+                                profile={profile}
+                                onEdit={openEditDialog}
+                                onDelete={requestProfileDeletion}
+                              />
+                            ) : undefined
+                          }
+                          meta={
+                            <>
                               <Badge variant={getPortalActiveBadgeVariant(profile.isActive)}>
                                 {profile.isActive ? 'Activo' : 'Inactivo'}
                               </Badge>
-                              {isSelected ? (
-                                <span className="inline-flex items-center rounded-full border border-iwana-secondary/30 bg-iwana-secondary-50 px-3 py-1 text-xs font-semibold text-iwana-secondary-700 dark:border-iwana-secondary/20 dark:bg-iwana-secondary/10 dark:text-iwana-secondary-300">
-                                  En edición
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-
-                          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                            <span className="inline-flex items-center rounded-full border border-gray-200 bg-white px-3 py-1 font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200">
-                              {getSystemBaseRoleLabel(profile.baseRoleConstraint)}
-                            </span>
-                            <span className="inline-flex items-center rounded-full border border-iwana-primary/10 bg-iwana-primary-50 px-3 py-1 font-medium tabular-nums text-iwana-primary dark:border-iwana-primary-400/20 dark:bg-iwana-primary/10 dark:text-iwana-primary-300">
-                              {profile.permissions.length} accesos
-                            </span>
-                          </div>
-
-                          {canWrite ? (
-                            <PortalActionToolbar compact={true} className="mt-4">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`Editar perfil ${profile.name}`}
-                                className="min-h-11 min-w-11 justify-center rounded-2xl"
-                                onClick={() => openEditDialog(profile)}
-                              >
-                                <Pencil className="h-4 w-4" aria-hidden={true} />
-                              </Button>
-                              {!profile.isSystem ? (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={`Eliminar perfil ${profile.name}`}
-                                  className="w-full justify-center rounded-2xl hover:bg-red-50 hover:text-red-600 min-h-11 dark:hover:bg-red-900/20 dark:hover:text-red-300"
-                                  onClick={() => requestProfileDeletion(profile)}
-                                >
-                                  <Trash2 className="h-4 w-4" aria-hidden={true} />
-                                </Button>
-                              ) : null}
-                            </PortalActionToolbar>
-                          ) : null}
-                        </div>
+                              {isSelected ? <Badge variant="lime">En edición</Badge> : null}
+                            </>
+                          }
+                          fields={[
+                            {
+                              label: ACCESS_SETTINGS_COPY.roleColumnLabel,
+                              value: getSystemBaseRoleLabel(profile.baseRoleConstraint),
+                            },
+                            {
+                              label: 'Accesos',
+                              value: `${profile.permissions.length} accesos`,
+                              numeric: true,
+                            },
+                          ]}
+                        />
                       );
                     })}
-                  </div>
+                  </DataList>
 
-                  <div className={`${portalDataTableShellClassName} hidden md:block`}>
-                    <table className="min-w-full">
-                      <thead className={portalDataTableHeadRowClassName}>
-                        <tr>
-                          <PortalDataTableHead>Perfil</PortalDataTableHead>
-                          <PortalDataTableHead>
-                            {ACCESS_SETTINGS_COPY.roleColumnLabel}
-                          </PortalDataTableHead>
-                          <PortalDataTableHead>Accesos</PortalDataTableHead>
-                          <PortalDataTableHead>Estado</PortalDataTableHead>
-                          <PortalDataTableHead>Acciones</PortalDataTableHead>
-                        </tr>
-                      </thead>
-                      <tbody className={portalDataTableBodyClassName}>
-                        {customRoles.map((profile) => {
-                          const isSelected = !creationDraft && profile.id === selectedProfileId;
+                  <Table caption={ACCESS_SETTINGS_COPY.profilesTitle} className="max-md:hidden">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Perfil</TableHead>
+                        <TableHead>{ACCESS_SETTINGS_COPY.roleColumnLabel}</TableHead>
+                        <TableHead>Accesos</TableHead>
+                        <TableHead>Estado</TableHead>
+                        <TableHead align="right">Acciones</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {customRoles.map((profile) => {
+                        const isSelected = !creationDraft && profile.id === selectedProfileId;
 
-                          return (
-                            <tr
-                              key={profile.id}
-                              className={cn(
-                                portalTableRowHoverClassName,
-                                isSelected && 'bg-iwana-surface-soft dark:bg-dark-surface-3/60',
-                              )}
-                            >
-                              <td
-                                className={cn(
-                                  portalDataTableCellClassName,
-                                  isSelected
-                                    ? 'border-l-4 border-iwana-secondary bg-iwana-surface-soft pl-3 dark:bg-dark-surface-3/40'
-                                    : 'border-l-4 border-transparent',
-                                )}
+                        return (
+                          <TableRow key={profile.id} selected={isSelected}>
+                            <TableCell>
+                              <Button
+                                type="button"
+                                variant="link"
+                                size="lg"
+                                aria-label={`Gestionar accesos de ${profile.name}`}
+                                aria-pressed={isSelected}
+                                onClick={() => selectProfile(profile)}
                               >
-                                <button
-                                  type="button"
-                                  aria-label={`Gestionar accesos de ${profile.name}`}
-                                  aria-pressed={isSelected}
-                                  onClick={() => selectProfile(profile)}
-                                  className={cn(
-                                    'block w-full min-w-0 cursor-pointer rounded-lg text-left focus-visible:ring-inset',
-                                    interactiveFocusClassName,
-                                  )}
-                                >
-                                  <p className="font-medium text-gray-900 dark:text-white">
-                                    {profile.name}
-                                  </p>
-                                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                                    {profile.description || 'Sin descripción'}
-                                  </p>
-                                </button>
-                              </td>
-                              <td className={portalDataTableCellClassName}>
-                                <span className="inline-flex items-center rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200">
-                                  {getSystemBaseRoleLabel(profile.baseRoleConstraint)}
-                                </span>
-                              </td>
-                              <td className={portalDataTableCellClassName}>
-                                <span className="inline-flex items-center rounded-full border border-iwana-primary/10 bg-iwana-primary-50 px-3 py-1 text-xs font-medium tabular-nums text-iwana-primary dark:border-iwana-primary-400/20 dark:bg-iwana-primary/10 dark:text-iwana-primary-300">
-                                  {profile.permissions.length} accesos
-                                </span>
-                              </td>
-                              <td className={portalDataTableCellClassName}>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <Badge variant={getPortalActiveBadgeVariant(profile.isActive)}>
-                                    {profile.isActive ? 'Activo' : 'Inactivo'}
-                                  </Badge>
-                                  {isSelected ? (
-                                    <span className="inline-flex items-center rounded-full border border-iwana-secondary/30 bg-iwana-secondary-50 px-3 py-1 text-xs font-semibold text-iwana-secondary-700 dark:border-iwana-secondary/20 dark:bg-iwana-secondary/10 dark:text-iwana-secondary-300">
-                                      En edición
-                                    </span>
-                                  ) : null}
-                                </div>
-                              </td>
-                              <td className={portalDataTableCellClassName}>
-                                {canWrite ? (
-                                  <PortalActionToolbar compact={true} align="end">
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      aria-label={`Editar perfil ${profile.name}`}
-                                      className="min-h-11 min-w-11 justify-center rounded-2xl"
-                                      onClick={() => openEditDialog(profile)}
-                                    >
-                                      <Pencil className="h-4 w-4" aria-hidden={true} />
-                                    </Button>
-                                    {!profile.isSystem ? (
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        aria-label={`Eliminar perfil ${profile.name}`}
-                                        className="min-h-11 w-full justify-center rounded-2xl hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300 sm:w-auto"
-                                        onClick={() => requestProfileDeletion(profile)}
-                                      >
-                                        <Trash2 className="h-4 w-4" aria-hidden={true} />
-                                      </Button>
-                                    ) : null}
-                                  </PortalActionToolbar>
-                                ) : null}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                                {profile.name}
+                              </Button>
+                              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                {profile.description || 'Sin descripción'}
+                              </p>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="neutral">
+                                {getSystemBaseRoleLabel(profile.baseRoleConstraint)}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="primary">{profile.permissions.length} accesos</Badge>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant={getPortalActiveBadgeVariant(profile.isActive)}>
+                                  {profile.isActive ? 'Activo' : 'Inactivo'}
+                                </Badge>
+                                {isSelected ? <Badge variant="lime">En edición</Badge> : null}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              {canWrite ? (
+                                <ProfileRowActions
+                                  profile={profile}
+                                  onEdit={openEditDialog}
+                                  onDelete={requestProfileDeletion}
+                                />
+                              ) : null}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
                 </>
               ) : null}
             </div>
-          </PortalPanel>
+          </Panel>
           {canReadPolicy ? (
             <div id="politicas-de-autenticacion">
-              <PortalPanel
-                compact={true}
-                eyebrow={ACCESS_SETTINGS_COPY.authPolicyEyebrow}
+              <Panel
+                density="compact"
                 title={ACCESS_SETTINGS_COPY.authPolicyTitle}
                 description={ACCESS_SETTINGS_COPY.authPolicyDescription}
               >
@@ -1476,15 +1446,14 @@ export function AccessControlSettingsClient() {
                   />
 
                   {policyError ? (
-                    <PortalAlert
-                      variant="error"
-                      title="No fue posible actualizar la política"
-                      description={policyError}
-                    />
+                    <Alert variant="error">
+                      <AlertTitle>No fue posible actualizar la política</AlertTitle>
+                      <AlertDescription>{policyError}</AlertDescription>
+                    </Alert>
                   ) : null}
 
                   <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       {ACCESS_SETTINGS_COPY.authPolicyAdminHint}
                     </p>
                     {canManagePolicy ? (
@@ -1500,15 +1469,14 @@ export function AccessControlSettingsClient() {
                     ) : null}
                   </div>
                 </div>
-              </PortalPanel>
+              </Panel>
             </div>
           ) : null}
         </div>
 
         <div className="space-y-4">
-          <PortalPanel
-            compact={!profileForPermissions}
-            eyebrow="Accesos"
+          <Panel
+            density={!profileForPermissions ? 'compact' : 'default'}
             title={creationDraft ? 'Accesos del nuevo perfil' : 'Accesos del perfil'}
             description={
               profileForPermissions
@@ -1517,7 +1485,6 @@ export function AccessControlSettingsClient() {
                   : ACCESS_SETTINGS_COPY.selectedProfileDescription(profileForPermissions.name)
                 : ACCESS_SETTINGS_COPY.noProfileSelectedDescription
             }
-            headerClassName="gap-4"
           >
             {profileForPermissions ? (
               permissionModules.length > 0 ? (
@@ -1531,9 +1498,10 @@ export function AccessControlSettingsClient() {
                       required={purposeRequiredFor(draftPermissionKeys)}
                     />
                   ) : null}
-                  <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 bg-transparent py-2 dark:border-dark-border">
+                  <div className="flex flex-wrap items-center gap-3 border-b border-line-subtle py-2">
                     <div className="min-w-[180px] flex-1 max-w-[260px]">
                       <Select
+                        size="lg"
                         id="permission-section-select"
                         label="Sección de accesos"
                         value={activePermissionModule ?? ''}
@@ -1544,125 +1512,58 @@ export function AccessControlSettingsClient() {
                         }))}
                       />
                     </div>
-                    <span
-                      aria-hidden={true}
-                      className="hidden sm:block h-6 w-px bg-gray-200 dark:bg-dark-border"
-                    />
                     {canWrite ? (
                       <div
                         role="toolbar"
                         aria-label="Acciones de accesos"
                         className="ml-auto flex flex-wrap items-center gap-1 sm:gap-2"
                       >
-                        <Tooltip label="Limpiar accesos de este perfil" side="top">
-                          <button
-                            type="button"
-                            aria-label="Limpiar accesos"
-                            className={cn(
-                              portalResourceTabTriggerClassName(false),
-                              'min-h-11 min-w-11',
-                              'hover:text-red-600 dark:hover:text-red-300',
-                            )}
-                            onClick={() => setDraftPermissionKeys([])}
-                            disabled={isSaving}
-                          >
-                            <Trash2
-                              className={portalResourceTabIconClassName(false)}
-                              aria-hidden={true}
-                            />
-                            <span className="hidden sm:inline [@media(hover:none)]:inline">
-                              Limpiar
-                            </span>
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Restablecer cambios sin guardar" side="top">
-                          <button
-                            type="button"
-                            aria-label="Restablecer cambios"
-                            className={cn(
-                              portalResourceTabTriggerClassName(false),
-                              'min-h-11 min-w-11',
-                            )}
-                            onClick={() =>
-                              setDraftPermissionKeys(
-                                creationDraft?.initialPermissionKeys ??
-                                  profileForPermissions.permissions,
-                              )
-                            }
-                            disabled={isSaving}
-                          >
-                            <RefreshCcw
-                              className={portalResourceTabIconClassName(false)}
-                              aria-hidden={true}
-                            />
-                            <span className="hidden sm:inline [@media(hover:none)]:inline">
-                              Restablecer
-                            </span>
-                          </button>
-                        </Tooltip>
-                        <Tooltip
-                          label={
-                            creationDraft
-                              ? ACCESS_SETTINGS_COPY.saveDraftAction
-                              : ACCESS_SETTINGS_COPY.saveChangesAction
-                          }
-                          side="top"
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="lg"
+                          aria-label="Limpiar accesos"
+                          onClick={() => setDraftPermissionKeys([])}
+                          disabled={isSaving}
                         >
-                          <button
-                            type="button"
-                            aria-label={
-                              creationDraft
-                                ? ACCESS_SETTINGS_COPY.saveDraftAction
-                                : ACCESS_SETTINGS_COPY.saveChangesAction
+                          <Trash2 aria-hidden={true} />
+                          Limpiar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="lg"
+                          aria-label="Restablecer cambios"
+                          onClick={() =>
+                            setDraftPermissionKeys(
+                              creationDraft?.initialPermissionKeys ??
+                                profileForPermissions.permissions,
+                            )
+                          }
+                          disabled={isSaving}
+                        >
+                          <RefreshCcw aria-hidden={true} />
+                          Restablecer
+                        </Button>
+                        <Button
+                          type="button"
+                          size="lg"
+                          onClick={() => {
+                            if (creationDraft) {
+                              void handleSubmit(onSubmit)();
+                              return;
                             }
-                            className={cn(
-                              portalResourceTabTriggerClassName(true),
-                              'min-h-11 min-w-11',
-                            )}
-                            onClick={() => {
-                              if (creationDraft) {
-                                void handleSubmit(onSubmit)();
-                                return;
-                              }
 
-                              void handleSaveProfilePermissions();
-                            }}
-                            disabled={isSaving}
-                            aria-busy={isSaving || undefined}
-                          >
-                            {isSaving ? (
-                              <svg
-                                className="h-4 w-4 animate-spin"
-                                xmlns="http://www.w3.org/2000/svg"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                aria-hidden={true}
-                              >
-                                <circle
-                                  className="opacity-25"
-                                  cx="12"
-                                  cy="12"
-                                  r="10"
-                                  stroke="currentColor"
-                                  strokeWidth="4"
-                                />
-                                <path
-                                  className="opacity-75"
-                                  fill="currentColor"
-                                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                                />
-                              </svg>
-                            ) : (
-                              <Save
-                                className={portalResourceTabIconClassName(true)}
-                                aria-hidden={true}
-                              />
-                            )}
-                            <span className="hidden sm:inline [@media(hover:none)]:inline">
-                              {creationDraft ? 'Guardar' : 'Guardar'}
-                            </span>
-                          </button>
-                        </Tooltip>
+                            void handleSaveProfilePermissions();
+                          }}
+                          disabled={isSaving}
+                          loading={isSaving}
+                        >
+                          {isSaving ? null : <Save aria-hidden={true} />}
+                          {creationDraft
+                            ? ACCESS_SETTINGS_COPY.saveDraftAction
+                            : ACCESS_SETTINGS_COPY.saveChangesAction}
+                        </Button>
                       </div>
                     ) : null}
                   </div>
@@ -1670,77 +1571,92 @@ export function AccessControlSettingsClient() {
                   {activePermissionModuleConfig ? (
                     <div
                       id={`access-permission-panel-${activePermissionModuleConfig.moduleKey}`}
-                      role="tabpanel"
-                      aria-labelledby={`access-permission-tab-${activePermissionModuleConfig.moduleKey}`}
+                      role="group"
+                      aria-label={getAccessModuleLabel(activePermissionModuleConfig.moduleKey)}
                       className="space-y-3"
                     >
-                      <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-iwana-surface-soft px-4 py-4 dark:border-dark-border dark:bg-dark-surface-3 md:flex-row md:items-center md:justify-between">
-                        <div>
-                          <p className="text-sm text-gray-500 dark:text-gray-400">
-                            Ajusta solo los accesos de la sección{' '}
-                            <span className="font-medium text-gray-700 dark:text-gray-200">
-                              {getAccessModuleLabel(activePermissionModuleConfig.moduleKey)}
-                            </span>
-                            .
-                          </p>
-                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                            {filteredActivePermissions.length} de{' '}
-                            {activePermissionModuleConfig.permissions.length} accesos visibles
-                          </p>
-                        </div>
+                      <Card variant="soft" density="compact">
+                        <CardContent className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                          <div>
+                            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              Ajusta solo los accesos de la sección{' '}
+                              <span className="font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                {getAccessModuleLabel(activePermissionModuleConfig.moduleKey)}
+                              </span>
+                              .
+                            </p>
+                            <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {filteredActivePermissions.length} de{' '}
+                              {activePermissionModuleConfig.permissions.length} accesos visibles
+                            </p>
+                          </div>
 
-                        <div className="w-full md:max-w-xs">
-                          <label htmlFor="permission-search" className="sr-only">
-                            Buscar accesos en esta sección
-                          </label>
-                          <Input
-                            id="permission-search"
-                            value={permissionSearch}
-                            onChange={(event) => setPermissionSearch(event.target.value)}
-                            placeholder="Buscar accesos en esta sección"
-                            className="portal-input-surface h-11"
-                          />
-                        </div>
-                      </div>
+                          <div className="w-full md:max-w-xs">
+                            <Input
+                              size="lg"
+                              id="permission-search"
+                              aria-label="Buscar accesos en esta sección"
+                              value={permissionSearch}
+                              onChange={(event) => setPermissionSearch(event.target.value)}
+                              placeholder="Buscar accesos en esta sección"
+                            />
+                          </div>
+                        </CardContent>
+                      </Card>
 
                       {filteredActivePermissions.length > 0 ? (
-                        <div className="grid gap-2">
-                          {filteredActivePermissions.map((permission) => {
-                            // Un perfil limitado a una sede no admite las claves solo de empresa: si ya
-                            // la trae, la casilla sirve únicamente para quitarla; si no, no se marca.
-                            const companyOnlyScoped =
-                              profileForPermissions?.scopeSiteId != null &&
-                              isCompanyWideOnlyPermissionKey(permission.permissionKey);
-                            const isChecked = draftPermissionKeys.includes(
-                              permission.permissionKey,
-                            );
-                            return (
-                              <CheckboxCard
-                                key={permission.id}
-                                label={permission.description}
-                                description={
-                                  companyOnlyScoped
-                                    ? ACCESS_SETTINGS_COPY.companyOnlyPermissionHint
-                                    : permission.personalData
-                                      ? ACCESS_SETTINGS_COPY.personalDataPermissionHint
-                                      : undefined
-                                }
-                                checked={isChecked}
-                                disabled={!canWrite || (companyOnlyScoped && !isChecked)}
-                                onChange={() => togglePermission(permission.permissionKey)}
-                              />
-                            );
-                          })}
-                        </div>
+                        <Card variant="outline" padding="none">
+                          <ul className="divide-y divide-line-subtle">
+                            {filteredActivePermissions.map((permission) => {
+                              // Un perfil limitado a una sede no admite las claves solo de empresa: si ya
+                              // la trae, la casilla sirve únicamente para quitarla; si no, no se marca.
+                              const companyOnlyScoped =
+                                profileForPermissions?.scopeSiteId != null &&
+                                isCompanyWideOnlyPermissionKey(permission.permissionKey);
+                              const isChecked = draftPermissionKeys.includes(
+                                permission.permissionKey,
+                              );
+                              const hint = companyOnlyScoped
+                                ? ACCESS_SETTINGS_COPY.companyOnlyPermissionHint
+                                : permission.personalData
+                                  ? ACCESS_SETTINGS_COPY.personalDataPermissionHint
+                                  : undefined;
+                              const checkboxId = `access-permission-${permission.id}`;
+
+                              return (
+                                <li key={permission.id} className="px-3 py-2">
+                                  <Checkbox
+                                    size="lg"
+                                    id={checkboxId}
+                                    label={permission.description}
+                                    checked={isChecked}
+                                    disabled={!canWrite || (companyOnlyScoped && !isChecked)}
+                                    onChange={() => togglePermission(permission.permissionKey)}
+                                    {...(hint ? { 'aria-describedby': `${checkboxId}-hint` } : {})}
+                                  />
+                                  {hint ? (
+                                    <p
+                                      id={`${checkboxId}-hint`}
+                                      className="pl-8 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400 pointer-coarse:pl-11"
+                                    >
+                                      {hint}
+                                    </p>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </Card>
                       ) : (
-                        <PortalEmptyState
-                          embedded={true}
+                        <EmptyState
+                          variant="embedded"
                           title={ACCESS_SETTINGS_COPY.searchEmptyTitle}
-                          description="Ajusta el texto de búsqueda o cambia de sección para seguir editando accesos."
+                          message="Ajusta el texto de búsqueda o cambia de sección para seguir editando accesos."
                           action={
                             <Button
                               type="button"
                               variant="link"
+                              size="lg"
                               onClick={() => setPermissionSearch('')}
                             >
                               {ACCESS_SETTINGS_COPY.clearSearchAction}
@@ -1752,69 +1668,82 @@ export function AccessControlSettingsClient() {
                   ) : null}
                 </div>
               ) : (
-                <PortalEmptyState
-                  embedded={true}
+                <EmptyState
+                  variant="embedded"
                   title={ACCESS_SETTINGS_COPY.noCompatiblePermissionsTitle}
-                  description={ACCESS_SETTINGS_COPY.noCompatiblePermissionsDescription}
+                  message={ACCESS_SETTINGS_COPY.noCompatiblePermissionsDescription}
                 />
               )
             ) : null}
-          </PortalPanel>
+          </Panel>
         </div>
       </div>
 
-      <PortalSidePeek
+      <OperationalSidePeek
         open={creationPeekOpen}
-        onClose={closeCreationPeek}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeCreationPeek();
+          }
+        }}
+        returnFocusFallbackRef={profilesTitleRef}
         title={
           creationPeekDetail
             ? getAccessProfileDisplayName(creationPeekDetail)
             : ACCESS_SETTINGS_COPY.templatesTitle
         }
-        description={
-          creationPeekDetail
-            ? ACCESS_SETTINGS_COPY.suggestedMeta(
+        {...(creationPeekDetail
+          ? {
+              description: ACCESS_SETTINGS_COPY.suggestedMeta(
                 getSystemBaseRoleLabel(creationPeekDetail.baseRoleConstraint),
                 getTemplatePermissionKeys(creationPeekDetail).length,
-              )
-            : undefined
-        }
-        footer={
-          creationPeekDetail ? (
-            <div className="flex flex-col gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                className="w-full"
-                onClick={() => beginCreationFromTemplate(creationPeekDetail)}
-              >
-                {ACCESS_SETTINGS_COPY.useThisProfileAction}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="min-h-11 w-full"
-                onClick={returnToCreationPeekList}
-              >
-                {ACCESS_SETTINGS_COPY.backToListAction}
-              </Button>
-            </div>
-          ) : undefined
-        }
+              ),
+            }
+          : {})}
+        {...(creationPeekDetail
+          ? {
+              footer: (
+                <div ref={peekFooterRef} className="flex flex-col gap-2">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    className="w-full"
+                    onClick={() => beginCreationFromTemplate(creationPeekDetail)}
+                  >
+                    {ACCESS_SETTINGS_COPY.useThisProfileAction}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="lg"
+                    className="w-full"
+                    onClick={returnToCreationPeekList}
+                  >
+                    {ACCESS_SETTINGS_COPY.backToListAction}
+                  </Button>
+                </div>
+              ),
+            }
+          : {})}
       >
         {creationPeekDetail ? (
           <div ref={peekMomentRef} className="space-y-6">
-            <p className="portal-eyebrow">{ACCESS_SETTINGS_COPY.peekDetailHeading}</p>
+            <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+              {ACCESS_SETTINGS_COPY.peekDetailHeading}
+            </p>
             {creationPeekDetailGroups.length > 0 ? (
               <div className="space-y-6">
                 {creationPeekDetailGroups.map((group) => (
                   <div key={group.moduleKey} className="space-y-2">
-                    <p className="portal-eyebrow-muted">{getAccessModuleLabel(group.moduleKey)}</p>
-                    <ul className="divide-y divide-gray-100 dark:divide-dark-border">
+                    <p className="text-xs font-semibold text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      {getAccessModuleLabel(group.moduleKey)}
+                    </p>
+                    <ul className="divide-y divide-line-subtle">
                       {group.items.map((item) => (
                         <li
                           key={item.key}
-                          className="px-0 py-3 text-sm text-gray-700 dark:text-gray-200"
+                          className="py-3 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
                         >
                           {item.description}
                         </li>
@@ -1824,85 +1753,73 @@ export function AccessControlSettingsClient() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-gray-500 dark:text-gray-400">
+              <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {ACCESS_SETTINGS_COPY.peekEmptyDescription}
               </p>
             )}
           </div>
         ) : (
           <div ref={peekMomentRef} className="space-y-6">
-            <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {ACCESS_SETTINGS_COPY.peekListIntro}
             </p>
-            <div className={cn(portalDataTableShellClassName, 'overflow-hidden shadow-iwana-card')}>
-              <div className={portalDataTableBodyClassName}>
+            <Card padding="none" className="overflow-hidden">
+              <div className="divide-y divide-line-subtle">
                 {orderedSystemTemplates.map((profile) => {
                   const visibleProfileName = getAccessProfileDisplayName(profile);
                   const accessCount = getTemplatePermissionKeys(profile).length;
 
                   return (
-                    <button
+                    <ListRow
+                      size="lg"
                       key={profile.id}
-                      type="button"
                       aria-label={ACCESS_SETTINGS_COPY.previewSuggestedAria(visibleProfileName)}
-                      className={cn(
-                        'group flex w-full min-h-11 items-center gap-3 px-4 py-3 text-left text-sm',
-                        portalTableRowHoverClassName,
-                        interactiveFocusClassName,
-                      )}
+                      className="flex-row items-center gap-3"
                       onClick={() => setCreationPeekDetailId(profile.id)}
                     >
                       <span className="min-w-0 flex-1">
-                        <span className="block font-medium text-gray-900 dark:text-white">
+                        <span className="block text-sm font-medium text-iwana-primary dark:text-white/90">
                           {visibleProfileName}
                         </span>
-                        <span className="block text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                        <span className="block text-xs tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           {ACCESS_SETTINGS_COPY.suggestedMeta(
                             getSystemBaseRoleLabel(profile.baseRoleConstraint),
                             accessCount,
                           )}
                         </span>
                       </span>
-                      <span className="shrink-0 text-sm font-medium text-gray-500 transition-colors group-hover:text-iwana-secondary-700 group-focus-visible:text-iwana-secondary-700 dark:text-gray-400 dark:group-hover:text-iwana-secondary-300 dark:group-focus-visible:text-iwana-secondary-300">
+                      <span className="shrink-0 text-sm font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         {ACCESS_SETTINGS_COPY.previewAction}
                       </span>
-                    </button>
+                    </ListRow>
                   );
                 })}
               </div>
-            </div>
-            <div
-              className={cn(
-                portalDataTableShellClassName,
-                'overflow-hidden bg-iwana-surface-soft shadow-iwana-card dark:bg-dark-surface-3',
-              )}
-            >
-              <button
-                type="button"
+            </Card>
+            <Card variant="soft" padding="none" className="overflow-hidden">
+              <ListRow
+                size="lg"
                 aria-label={ACCESS_SETTINGS_COPY.startFromScratchLabel}
-                className={cn(
-                  'flex w-full min-h-11 items-start gap-3 px-4 py-3 text-left text-sm hover:bg-white/70 dark:hover:bg-dark-surface-2/50',
-                  interactiveFocusClassName,
-                )}
+                className="flex-row items-start gap-3"
                 onClick={startFromScratch}
               >
                 <Plus
-                  className="mt-0.5 h-4 w-4 shrink-0 text-iwana-secondary-700 dark:text-iwana-secondary-300"
+                  className="mt-0.5 size-4 shrink-0 text-iwana-secondary-700 dark:text-iwana-secondary-400"
                   aria-hidden={true}
                 />
                 <span className="min-w-0">
-                  <span className="block font-medium text-gray-900 dark:text-white">
+                  <span className="block text-sm font-medium text-iwana-primary dark:text-white/90">
                     {ACCESS_SETTINGS_COPY.startFromScratchLabel}
                   </span>
-                  <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="mt-0.5 block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     {ACCESS_SETTINGS_COPY.startFromScratchHelp}
                   </span>
                 </span>
-              </button>
-            </div>
+              </ListRow>
+            </Card>
           </div>
         )}
-      </PortalSidePeek>
+      </OperationalSidePeek>
 
       {editingProfileId ? (
         <Dialog
@@ -1950,39 +1867,26 @@ export function AccessControlSettingsClient() {
         </Dialog>
       ) : null}
 
-      <Dialog
+      <ConfirmDialog
         open={profilePendingDeletion !== null}
         onOpenChange={(open) => {
           if (!open) {
             closeDeletionDialog();
           }
         }}
-      >
-        <DialogContent aria-labelledby="access-profile-delete-dialog-title" className="max-w-md">
-          <DialogHeader>
-            <DialogTitle id="access-profile-delete-dialog-title">
-              {profilePendingDeletion
-                ? ACCESS_SETTINGS_COPY.deleteDialogTitle(profilePendingDeletion.name)
-                : ''}
-            </DialogTitle>
-            <DialogDescription>{ACCESS_SETTINGS_COPY.deleteDialogDescription}</DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-3">
-            <Button type="button" variant="ghost" disabled={isSaving} onClick={closeDeletionDialog}>
-              {ACCESS_SETTINGS_COPY.cancelAction}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              loading={isSaving}
-              disabled={isSaving}
-              onClick={() => void confirmProfileDeletion()}
-            >
-              {ACCESS_SETTINGS_COPY.deleteConfirmAction}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        title={
+          profilePendingDeletion
+            ? ACCESS_SETTINGS_COPY.deleteDialogTitle(profilePendingDeletion.name)
+            : ''
+        }
+        description={ACCESS_SETTINGS_COPY.deleteDialogDescription}
+        confirmLabel={ACCESS_SETTINGS_COPY.deleteConfirmAction}
+        cancelLabel={ACCESS_SETTINGS_COPY.cancelAction}
+        tone="destructive"
+        loading={isSaving}
+        returnFocusFallbackRef={profilesTitleRef}
+        onConfirm={() => void confirmProfileDeletion()}
+      />
     </div>
   );
 }

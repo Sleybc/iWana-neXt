@@ -93,3 +93,15 @@ describe('ListRow (§3.15, v2.35 E5)', () => {
     expect(disabled.className).toContain('disabled:opacity-50');
   });
 });
+
+describe('ListRow size="lg" (v2.39, A)', () => {
+  it('lg suma min-h-11 con cualquier puntero y sin size no lo trae', () => {
+    act(() => root.render(<ListRow size="lg">Perfil</ListRow>));
+    const row = container.querySelector('button') as HTMLButtonElement;
+    expect(row.className).toMatch(/(?<![:-])min-h-11\b/);
+    act(() => root.render(<ListRow>Perfil</ListRow>));
+    expect((container.querySelector('button') as HTMLElement).className).not.toMatch(
+      /(?<![:-])min-h-11\b/,
+    );
+  });
+});

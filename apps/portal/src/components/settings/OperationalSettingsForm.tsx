@@ -6,17 +6,24 @@ import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { isPqrSaturdayBusinessDay, isValidPqrOperatorCode } from '@iwana/shared';
-import { Button, Card, CardContent, CardHeader, FormStatus, Input, Select } from '@iwana/ui';
+import {
+  Alert,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  FormField,
+  FormStatus,
+  Input,
+  Panel,
+  Select,
+} from '@iwana/ui';
+import { TriangleAlert } from 'lucide-react';
 import {
   tenantSelfApi,
   type OrganizationCompanyBusinessHoursDay,
   type TenantSelfSettings,
 } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalSectionHeader,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
 import { ORGANIZATION_SETTINGS_COPY } from './mod00-settings-labels';
 
 /** El IO del CUN no se puede borrar una vez configurado: vacío solo mientras no exista. */
@@ -90,11 +97,8 @@ const COUNTRY_OPTIONS = [
   { value: 'US', label: 'Estados Unidos' },
 ];
 
-const LABEL_CLASS = 'mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300';
-const ERROR_CLASS = 'mt-1 text-xs text-red-600 dark:text-red-400';
 const SUBSECTION_LABEL = 'portal-eyebrow';
 const READONLY_FIELD_LABEL = 'portal-eyebrow-muted';
-const SELECT_MENU_CLASS = 'rounded-2xl p-1.5 [&_[role=option]]:min-h-11 [&_[role=option]]:px-3';
 
 // Resuelve la etiqueta legible dado un valor; si no hay match, devuelve el valor crudo
 function labelFor(options: { value: string; label: string }[], value: string): string {
@@ -129,36 +133,38 @@ export function OperationalSettingsForm({
 
   // Spec MOD10 2026-11-29 §3.1.5: sin IO, cada PQR nueva queda sin CUN y se impide entregarlo al radicar (§3.1.7).
   const pqrOperatorCodeWarning = hasOperatorCode ? null : (
-    <PortalAlert
-      variant="warning"
-      density="compact"
-      live="off"
-      title={ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeMissingWarning}
-    />
+    <Alert variant="warning" density="compact" live="off" icon={<TriangleAlert />}>
+      <AlertTitle>{ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeMissingWarning}</AlertTitle>
+    </Alert>
   );
 
   // Spec MOD10 2026-11-29 §3.7: el sábado cuenta si el horario de atención lo tiene abierto.
   const pqrBusinessDays = companyHours ? (
-    <div className="space-y-1 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-      <p className="text-sm font-medium text-gray-900 dark:text-white">
-        {isPqrSaturdayBusinessDay(companyHours)
-          ? ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysWithSaturday
-          : ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysWithoutSaturday}
-      </p>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysHelp}
-      </p>
-      <Link
-        href="/dashboard/settings/calendar"
-        className={`${portalInlineTextLinkClassName} inline-flex min-h-11 items-center text-sm`}
-      >
-        {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysAction}
-      </Link>
-    </div>
+    <Card variant="soft" density="compact">
+      <CardContent className="space-y-1">
+        <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+          {isPqrSaturdayBusinessDay(companyHours)
+            ? ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysWithSaturday
+            : ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysWithoutSaturday}
+        </p>
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysHelp}
+        </p>
+        <Button asChild variant="link">
+          <Link href="/dashboard/settings/calendar">
+            {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysAction}
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
   ) : (
-    <p className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-300">
-      {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysUnknown}
-    </p>
+    <Card variant="soft" density="compact">
+      <CardContent>
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          {ORGANIZATION_SETTINGS_COPY.operationalPqrBusinessDaysUnknown}
+        </p>
+      </CardContent>
+    </Card>
   );
 
   const onSubmit = async ({ pqrOperatorCode, ...values }: OperationalSettingsFormValues) => {
@@ -180,16 +186,11 @@ export function OperationalSettingsForm({
   };
 
   return (
-    <Card className="rounded-2xl border border-gray-200 shadow-iwana-card dark:border-dark-border dark:bg-dark-surface-2">
-      <CardHeader>
-        <PortalSectionHeader
-          className="gap-0"
-          title={ORGANIZATION_SETTINGS_COPY.operationalTitle}
-          description={ORGANIZATION_SETTINGS_COPY.operationalDescription}
-        />
-      </CardHeader>
-
-      <CardContent className="space-y-5">
+    <Panel
+      title={ORGANIZATION_SETTINGS_COPY.operationalTitle}
+      description={ORGANIZATION_SETTINGS_COPY.operationalDescription}
+    >
+      <div className="space-y-5">
         {/* Vista consulta: info-pills en lugar de selects deshabilitados */}
         {!canEdit ? (
           <div className="space-y-5">
@@ -198,69 +199,79 @@ export function OperationalSettingsForm({
               {ORGANIZATION_SETTINGS_COPY.operationalLocationSection}
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                <span className={`block ${READONLY_FIELD_LABEL}`}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalTimezoneLabel}
-                </span>
-                <span className="mt-0.5 block text-sm font-medium text-gray-900 dark:text-white">
-                  {labelFor(TIMEZONE_OPTIONS, settings.timezone)}
-                </span>
-              </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                <span className={`block ${READONLY_FIELD_LABEL}`}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalCountryLabel}
-                </span>
-                <span className="mt-0.5 block text-sm font-medium text-gray-900 dark:text-white">
-                  {labelFor(COUNTRY_OPTIONS, settings.country)}
-                </span>
-              </div>
+              <Card variant="soft" density="compact">
+                <CardContent>
+                  <span className={`block ${READONLY_FIELD_LABEL}`}>
+                    {ORGANIZATION_SETTINGS_COPY.operationalTimezoneLabel}
+                  </span>
+                  <span className="mt-0.5 block text-sm font-medium text-iwana-primary dark:text-white/90">
+                    {labelFor(TIMEZONE_OPTIONS, settings.timezone)}
+                  </span>
+                </CardContent>
+              </Card>
+              <Card variant="soft" density="compact">
+                <CardContent>
+                  <span className={`block ${READONLY_FIELD_LABEL}`}>
+                    {ORGANIZATION_SETTINGS_COPY.operationalCountryLabel}
+                  </span>
+                  <span className="mt-0.5 block text-sm font-medium text-iwana-primary dark:text-white/90">
+                    {labelFor(COUNTRY_OPTIONS, settings.country)}
+                  </span>
+                </CardContent>
+              </Card>
             </div>
 
-            <hr className="my-4 border-gray-100 dark:border-dark-border" />
+            <hr className="my-4 border-line-subtle" />
 
             {/* Grupo Preferencias */}
             <p className={`mb-3 ${SUBSECTION_LABEL}`}>
               {ORGANIZATION_SETTINGS_COPY.operationalPreferencesSection}
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                <span className={`block ${READONLY_FIELD_LABEL}`}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalLanguageLabel}
-                </span>
-                <span className="mt-0.5 block text-sm font-medium text-gray-900 dark:text-white">
-                  {labelFor(LANGUAGE_OPTIONS, settings.language)}
-                </span>
-              </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                <span className={`block ${READONLY_FIELD_LABEL}`}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalCurrencyLabel}
-                </span>
-                <span className="mt-0.5 block text-sm font-medium text-gray-900 dark:text-white">
-                  {labelFor(CURRENCY_OPTIONS, settings.currency)}
-                </span>
-              </div>
+              <Card variant="soft" density="compact">
+                <CardContent>
+                  <span className={`block ${READONLY_FIELD_LABEL}`}>
+                    {ORGANIZATION_SETTINGS_COPY.operationalLanguageLabel}
+                  </span>
+                  <span className="mt-0.5 block text-sm font-medium text-iwana-primary dark:text-white/90">
+                    {labelFor(LANGUAGE_OPTIONS, settings.language)}
+                  </span>
+                </CardContent>
+              </Card>
+              <Card variant="soft" density="compact">
+                <CardContent>
+                  <span className={`block ${READONLY_FIELD_LABEL}`}>
+                    {ORGANIZATION_SETTINGS_COPY.operationalCurrencyLabel}
+                  </span>
+                  <span className="mt-0.5 block text-sm font-medium text-iwana-primary dark:text-white/90">
+                    {labelFor(CURRENCY_OPTIONS, settings.currency)}
+                  </span>
+                </CardContent>
+              </Card>
             </div>
 
-            <hr className="my-4 border-gray-100 dark:border-dark-border" />
+            <hr className="my-4 border-line-subtle" />
 
             <p className={`mb-3 ${SUBSECTION_LABEL}`}>
               {ORGANIZATION_SETTINGS_COPY.operationalPqrSection}
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                <span className={`block ${READONLY_FIELD_LABEL}`}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeLabel}
-                </span>
-                <span className="mt-0.5 block text-sm font-medium text-gray-900 dark:text-white">
-                  {settings.pqrOperatorCode ??
-                    ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeMissing}
-                </span>
-              </div>
+              <Card variant="soft" density="compact">
+                <CardContent>
+                  <span className={`block ${READONLY_FIELD_LABEL}`}>
+                    {ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeLabel}
+                  </span>
+                  <span className="mt-0.5 block text-sm font-medium text-iwana-primary dark:text-white/90">
+                    {settings.pqrOperatorCode ??
+                      ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeMissing}
+                  </span>
+                </CardContent>
+              </Card>
             </div>
             {pqrBusinessDays}
             {pqrOperatorCodeWarning}
 
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {ORGANIZATION_SETTINGS_COPY.operationalReadOnlyHint}
             </p>
           </div>
@@ -272,132 +283,122 @@ export function OperationalSettingsForm({
               {ORGANIZATION_SETTINGS_COPY.operationalLocationSection}
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="timezone" className={LABEL_CLASS}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalTimezoneLabel}
-                </label>
-                <Controller
-                  name="timezone"
-                  control={control}
-                  render={({ field }) => (
+              <Controller
+                name="timezone"
+                control={control}
+                render={({ field }) => (
+                  <FormField
+                    label={ORGANIZATION_SETTINGS_COPY.operationalTimezoneLabel}
+                    errorOrigin="submit"
+                    {...(errors.timezone?.message ? { error: errors.timezone.message } : {})}
+                  >
                     <Select
                       id="timezone"
                       options={TIMEZONE_OPTIONS}
-                      menuClassName={SELECT_MENU_CLASS}
-                      className="min-h-11"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
                       onBlur={field.onBlur}
                       ref={field.ref}
                     />
-                  )}
-                />
-                {errors.timezone?.message && (
-                  <p className={ERROR_CLASS}>{errors.timezone.message}</p>
+                  </FormField>
                 )}
-              </div>
-              <div>
-                <label htmlFor="country" className={LABEL_CLASS}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalCountryLabel}
-                </label>
-                <Controller
-                  name="country"
-                  control={control}
-                  render={({ field }) => (
+              />
+              <Controller
+                name="country"
+                control={control}
+                render={({ field }) => (
+                  <FormField
+                    label={ORGANIZATION_SETTINGS_COPY.operationalCountryLabel}
+                    errorOrigin="submit"
+                    {...(errors.country?.message ? { error: errors.country.message } : {})}
+                  >
                     <Select
                       id="country"
                       options={COUNTRY_OPTIONS}
-                      menuClassName={SELECT_MENU_CLASS}
-                      className="min-h-11"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
                       onBlur={field.onBlur}
                       ref={field.ref}
                     />
-                  )}
-                />
-                {errors.country?.message && <p className={ERROR_CLASS}>{errors.country.message}</p>}
-              </div>
+                  </FormField>
+                )}
+              />
             </div>
 
-            <hr className="my-4 border-gray-100 dark:border-dark-border" />
+            <hr className="my-4 border-line-subtle" />
 
             {/* Grupo: Preferencias */}
             <p className={`mb-3 ${SUBSECTION_LABEL}`}>
               {ORGANIZATION_SETTINGS_COPY.operationalPreferencesSection}
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="language" className={LABEL_CLASS}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalLanguageLabel}
-                </label>
-                <Controller
-                  name="language"
-                  control={control}
-                  render={({ field }) => (
+              <Controller
+                name="language"
+                control={control}
+                render={({ field }) => (
+                  <FormField
+                    label={ORGANIZATION_SETTINGS_COPY.operationalLanguageLabel}
+                    errorOrigin="submit"
+                    {...(errors.language?.message ? { error: errors.language.message } : {})}
+                  >
                     <Select
                       id="language"
                       options={LANGUAGE_OPTIONS}
-                      menuClassName={SELECT_MENU_CLASS}
-                      className="min-h-11"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
                       onBlur={field.onBlur}
                       ref={field.ref}
                     />
-                  )}
-                />
-                {errors.language?.message && (
-                  <p className={ERROR_CLASS}>{errors.language.message}</p>
+                  </FormField>
                 )}
-              </div>
-              <div>
-                <label htmlFor="currency" className={LABEL_CLASS}>
-                  {ORGANIZATION_SETTINGS_COPY.operationalCurrencyLabel}
-                </label>
-                <Controller
-                  name="currency"
-                  control={control}
-                  render={({ field }) => (
+              />
+              <Controller
+                name="currency"
+                control={control}
+                render={({ field }) => (
+                  <FormField
+                    label={ORGANIZATION_SETTINGS_COPY.operationalCurrencyLabel}
+                    errorOrigin="submit"
+                    {...(errors.currency?.message ? { error: errors.currency.message } : {})}
+                  >
                     <Select
                       id="currency"
                       options={CURRENCY_OPTIONS}
-                      menuClassName={SELECT_MENU_CLASS}
-                      className="min-h-11"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
                       onBlur={field.onBlur}
                       ref={field.ref}
                     />
-                  )}
-                />
-                {errors.currency?.message && (
-                  <p className={ERROR_CLASS}>{errors.currency.message}</p>
+                  </FormField>
                 )}
-              </div>
+              />
             </div>
 
-            <hr className="my-4 border-gray-100 dark:border-dark-border" />
+            <hr className="my-4 border-line-subtle" />
 
             <p className={`mb-3 ${SUBSECTION_LABEL}`}>
               {ORGANIZATION_SETTINGS_COPY.operationalPqrSection}
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input
-                id="pqrOperatorCode"
+              <FormField
                 label={ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeLabel}
-                helperText={ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeHelp}
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={4}
-                error={errors.pqrOperatorCode?.message}
-                className="h-11"
-                {...register('pqrOperatorCode')}
-              />
+                hint={ORGANIZATION_SETTINGS_COPY.operationalPqrOperatorCodeHelp}
+                {...(errors.pqrOperatorCode?.message
+                  ? { error: errors.pqrOperatorCode.message }
+                  : {})}
+              >
+                <Input
+                  id="pqrOperatorCode"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={4}
+                  {...register('pqrOperatorCode')}
+                />
+              </FormField>
             </div>
             {pqrBusinessDays}
             {pqrOperatorCodeWarning}
@@ -422,7 +423,7 @@ export function OperationalSettingsForm({
 
             {/* Footer y CTA */}
             <div className="flex min-w-0 flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
-              <p className="min-w-0 break-words text-xs text-gray-500 dark:text-gray-400 2xl:flex-1">
+              <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 2xl:flex-1">
                 {ORGANIZATION_SETTINGS_COPY.operationalEditableHint}
               </p>
               <Button
@@ -436,7 +437,7 @@ export function OperationalSettingsForm({
             </div>
           </form>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   );
 }

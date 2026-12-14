@@ -5,11 +5,10 @@ import { Plus, Search } from 'lucide-react';
 import {
   Button,
   Card,
-  cn,
+  CardContent,
   EmptyState,
   ErrorState,
   Input,
-  interactiveFocusClassName,
   Select,
   SkeletonBlock,
 } from '@iwana/ui';
@@ -120,67 +119,67 @@ export default function PlatformUsersPage() {
           ) : undefined
         }
       />
-      <Card variant="outline" className="p-4">
-        <form
-          role="search"
-          aria-label={COPY.listLabel}
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const value = searchInput.trim().replace(/\s+/g, ' ');
-            if (value !== search) {
-              setSearch(value);
-              resetResults();
-            }
-          }}
-        >
-          <Input
-            type="search"
-            label={COPY.searchLabel}
-            placeholder={COPY.searchPlaceholder}
-            startIcon={<Search className="size-4" aria-hidden="true" />}
-            value={searchInput}
-            maxLength={201}
-            onChange={(event) => setSearchInput(event.target.value)}
-            containerClassName="w-full min-w-0 sm:max-w-sm sm:flex-1 sm:basis-48"
-            className="min-h-11"
-          />
-          <div className="w-full sm:w-56">
-            <Select
-              label={COPY.statusFilter}
-              options={STATUS_OPTIONS}
-              value={status}
-              onChange={(event) => {
-                const option = STATUS_OPTIONS.find(({ value }) => value === event.target.value);
-                if (option) {
-                  setStatus(option.value);
-                  resetResults();
-                }
-              }}
-              className="min-h-11"
-            />
-          </div>
-          <Button type="submit" variant="secondary" className="min-h-11">
-            {COPY.searchAction}
-          </Button>
-          {(filtered || searchInput) && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-11"
-              onClick={() => {
-                setSearchInput('');
-                // Solo texto escrito sin buscar: no hay recarga ni nada que anunciar.
-                if (!filtered) return;
-                setSearch('');
-                setStatus('');
+      <Card>
+        <CardContent>
+          <form
+            role="search"
+            aria-label={COPY.listLabel}
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = searchInput.trim().replace(/\s+/g, ' ');
+              if (value !== search) {
+                setSearch(value);
                 resetResults();
-              }}
-            >
-              {COPY.clearFilters}
+              }
+            }}
+          >
+            <Input
+              type="search"
+              label={COPY.searchLabel}
+              placeholder={COPY.searchPlaceholder}
+              startIcon={<Search className="size-4" aria-hidden="true" />}
+              value={searchInput}
+              maxLength={201}
+              onChange={(event) => setSearchInput(event.target.value)}
+              containerClassName="w-full min-w-0 sm:max-w-sm sm:flex-1 sm:basis-48"
+            />
+            <div className="w-full sm:w-56">
+              <Select
+                label={COPY.statusFilter}
+                options={STATUS_OPTIONS}
+                value={status}
+                onChange={(event) => {
+                  const option = STATUS_OPTIONS.find(({ value }) => value === event.target.value);
+                  if (option) {
+                    setStatus(option.value);
+                    resetResults();
+                  }
+                }}
+              />
+            </div>
+            <Button type="submit" variant="secondary" size="lg">
+              {COPY.searchAction}
             </Button>
-          )}
-        </form>
+            {(filtered || searchInput) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="lg"
+                onClick={() => {
+                  setSearchInput('');
+                  // Solo texto escrito sin buscar: no hay recarga ni nada que anunciar.
+                  if (!filtered) return;
+                  setSearch('');
+                  setStatus('');
+                  resetResults();
+                }}
+              >
+                {COPY.clearFilters}
+              </Button>
+            )}
+          </form>
+        </CardContent>
       </Card>
       <p role="status" className="sr-only">
         {announcement}
@@ -199,31 +198,35 @@ export default function PlatformUsersPage() {
           </div>
         )}
         {!loading && error && (
-          <Card variant="outline" className="p-4 sm:p-6">
-            <div
-              ref={retryFocus.errorRef}
-              tabIndex={-1}
-              className={cn('rounded-xl', interactiveFocusClassName)}
-            >
-              <ErrorState
-                message={COPY.error}
-                onRetry={retryFocus.track(() => setRetry((value) => value + 1))}
-                retryLabel={PLATFORM_UI_COPY.dashboard.retry}
-              />
-            </div>
+          <Card>
+            <CardContent>
+              <div
+                ref={retryFocus.errorRef}
+                tabIndex={-1}
+                className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <ErrorState
+                  message={COPY.error}
+                  onRetry={retryFocus.track(() => setRetry((value) => value + 1))}
+                  retryLabel={PLATFORM_UI_COPY.dashboard.retry}
+                />
+              </div>
+            </CardContent>
           </Card>
         )}
         {!loading && !error && directory && !selected && (
-          <Card variant="outline" className="p-4 sm:p-6">
-            <div
-              ref={(node) => {
-                retryFocus.resultsRef.current = node;
-              }}
-              tabIndex={-1}
-              className={cn('rounded-xl', interactiveFocusClassName)}
-            >
-              <EmptyState message={filtered ? COPY.emptyFiltered : COPY.empty} />
-            </div>
+          <Card>
+            <CardContent>
+              <div
+                ref={(node) => {
+                  retryFocus.resultsRef.current = node;
+                }}
+                tabIndex={-1}
+                className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <EmptyState message={filtered ? COPY.emptyFiltered : COPY.empty} />
+              </div>
+            </CardContent>
           </Card>
         )}
         {!loading && !error && directory && selected && (
@@ -248,7 +251,7 @@ export default function PlatformUsersPage() {
                   className="mt-4 flex flex-wrap items-center justify-between gap-2"
                 >
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={page <= 1}
                     onClick={() => setPage(page - 1)}
@@ -257,7 +260,7 @@ export default function PlatformUsersPage() {
                   </Button>
                   <span className="text-sm">{COPY.page(page, totalPages)}</span>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={page >= totalPages}
                     onClick={() => setPage(page + 1)}

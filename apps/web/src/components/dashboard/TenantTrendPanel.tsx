@@ -7,10 +7,10 @@ import {
 } from '@iwana/shared';
 import {
   Button,
-  Card,
   ChartSkeleton,
   EmptyState,
   ErrorState,
+  Panel,
   type BarSeries,
   type ChartPoint,
   type LineSeries,
@@ -32,7 +32,6 @@ const ACTIVE_SERIES: readonly LineSeries<ActiveKey>[] = [
   { key: 'activeAtClose', label: COPY.trendActiveSeries, token: 'chart-1', mark: 'solid' },
 ];
 const CHART_HEIGHT = 200;
-const subheadingClassName = 'text-sm font-semibold text-gray-900 dark:text-white';
 
 const shortMonth = new Intl.DateTimeFormat('es-CO', { month: 'short', timeZone: 'UTC' });
 const longMonth = new Intl.DateTimeFormat('es-CO', {
@@ -131,10 +130,12 @@ export function TenantTrendPanel({
         ) : (
           <>
             <div className="min-w-0">
-              <h3 className={subheadingClassName}>{COPY.trendActiveTitle}</h3>
+              <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
+                {COPY.trendActiveTitle}
+              </h3>
               <div className="mt-2">
                 {activeEmpty ? (
-                  <p className="text-sm text-gray-600 dark:text-gray-300">
+                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     {COPY.trendActiveNoHistory}
                   </p>
                 ) : (
@@ -148,7 +149,7 @@ export function TenantTrendPanel({
                       tableCaption={COPY.trendActiveCaption}
                     />
                     {knownActive < active.length ? (
-                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                      <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         {COPY.trendActivePartial}
                       </p>
                     ) : null}
@@ -157,7 +158,9 @@ export function TenantTrendPanel({
               </div>
             </div>
             <div className="min-w-0">
-              <h3 className={subheadingClassName}>{COPY.trendFlowTitle}</h3>
+              <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
+                {COPY.trendFlowTitle}
+              </h3>
               <div className="mt-2">
                 <WebChart
                   {...chartCommon}
@@ -178,31 +181,22 @@ export function TenantTrendPanel({
   }
 
   return (
-    <Card role="region" className="flex h-full flex-col p-4" aria-labelledby="tendencia-empresas">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2
-            id="tendencia-empresas"
-            className="text-base font-semibold text-iwana-primary dark:text-white"
-          >
-            {COPY.trendTitle}
-          </h2>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-            {COPY.trendSubtitle(months)}
-          </p>
-        </div>
-        {/* Veredicto 6 de ds-owner (§7ter.6): composición del portal, sin primitive nueva. */}
+    <Panel
+      title={COPY.trendTitle}
+      description={COPY.trendSubtitle(months)}
+      density="compact"
+      actions={
+        // Veredicto 6 de ds-owner (§7ter.6): composición del portal, sin primitive nueva.
         <div
           role="group"
           aria-label={COPY.trendPeriodGroup}
-          className="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-surface-3"
+          className="flex flex-wrap gap-1 rounded-xl bg-iwana-neutral-100 p-1 dark:bg-dark-surface-3"
         >
           {TENANT_STATUS_SUMMARY_PERIOD_MONTHS.map((option) => (
             <Button
               key={option}
               type="button"
-              size="sm"
-              className="min-h-11"
+              size="lg"
               variant={months === option ? 'primary' : 'ghost'}
               aria-pressed={months === option}
               onClick={() => onMonthsChange(option)}
@@ -211,8 +205,9 @@ export function TenantTrendPanel({
             </Button>
           ))}
         </div>
-      </div>
-      <div className="mt-3">{body}</div>
-    </Card>
+      }
+    >
+      {body}
+    </Panel>
   );
 }

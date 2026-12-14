@@ -97,6 +97,11 @@ test('tras guardar no hay aviso al salir', async ({ page }) => {
   await expect(leaveDialog(page)).toBeHidden();
 });
 
+// Contrato real de `GET /search/global` en la consola: desde 6dea2ede la vista solo lee los grupos
+// `tenants` y `users`, y la «Mejor coincidencia» sale de `exactMatch`. El resultado queda activo por
+// sí solo, así que Enter lo abre sin bajar con las flechas (igual que con un usuario real).
+const SEARCH_RESULT_TITLE = 'Empresa de prueba';
+
 async function mockGlobalSearch(page: Page) {
   await page.route('**/api/v1/search/global?**', (route) =>
     route.fulfill({
@@ -106,22 +111,25 @@ async function mockGlobalSearch(page: Page) {
           tookMs: 1,
           groups: [
             {
-              type: 'modules',
-              label: 'Secciones',
+              type: 'tenants',
+              label: 'Empresas',
               total: 1,
               items: [
                 {
-                  id: 'tenants',
-                  type: 'module',
-                  title: 'Empresas',
-                  subtitle: 'Directorio de empresas',
-                  meta: 'Ruta rápida',
+                  id: 'tenant-prueba',
+                  type: 'tenant',
+                  title: SEARCH_RESULT_TITLE,
+                  subtitle: 'Empresa de prueba S.A.S.',
+                  meta: 'Active',
+                  // Ruta simple: el spec solo comprueba que el buscador navega a Empresas.
                   route: '/tenants',
                   highlights: [],
+                  matchedBy: null,
                 },
               ],
             },
           ],
+          exactMatch: { type: 'tenants', id: 'tenant-prueba' },
         },
       },
     }),
@@ -132,7 +140,8 @@ async function searchAndOpenFirst(page: Page) {
   const search = page.getByRole('combobox', { name: 'Buscar en la plataforma' });
   await search.click();
   await search.fill('empresas');
-  await expect(page.getByRole('option', { name: /Empresas/ }).first()).toBeVisible();
+  // Se espera la fila del servidor: la opción local «Ir a → Empresas» aparece antes y no prueba el contrato.
+  await expect(page.getByRole('option', { name: new RegExp(SEARCH_RESULT_TITLE) })).toBeVisible();
   await search.press('Enter');
 }
 

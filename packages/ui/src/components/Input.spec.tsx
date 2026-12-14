@@ -42,3 +42,14 @@ describe('Input mono (v2.36, §3.2)', () => {
     expect(input().className).toContain('uppercase');
   });
 });
+
+describe('Input size="lg" (v2.39, A, §3.2)', () => {
+  it('mide 44 px con cualquier puntero y md no cambia', () => {
+    act(() => root.render(<Input label="Nombre" size="lg" />));
+    expect(input().className).toMatch(/(?<![:-])h-11\b/);
+    expect(input().className).not.toMatch(/(?<![:-])h-10\b/);
+    expect(input().className).toContain('pointer-coarse:text-base');
+    act(() => root.render(<Input label="Nombre" />));
+    expect(input().className).toContain('h-10 pointer-coarse:h-11');
+  });
+});

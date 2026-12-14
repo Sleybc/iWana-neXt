@@ -1,16 +1,27 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  EmptyState,
+  FormField,
   Input,
+  Panel,
+  SkeletonBlock,
 } from '@iwana/ui';
-import { Tags } from 'lucide-react';
+import { CircleAlert, Info, Tags, TriangleAlert } from 'lucide-react';
 import {
   AccessPermissionKey,
   SUBSCRIBER_TAG_CATALOG_MAX,
@@ -20,12 +31,6 @@ import {
 } from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 import { subscriberTagsApi } from '@/lib/api-client';
 import { SubscriberTagChip } from '@/components/crm/subscribers/tags/SubscriberTagChips';
 import {
@@ -49,7 +54,7 @@ function validateDraft(draft: TagDraft): string | null {
     return `El nombre admite máximo ${SUBSCRIBER_TAG_NAME_MAX_LENGTH} caracteres.`;
   }
   if (!SUBSCRIBER_TAG_COLOR_PATTERN.test(draft.color)) {
-    return 'Escribe el color con el formato #RRGGBB, por ejemplo #2563EB.';
+    return `Escribe el color con el formato #RRGGBB, por ejemplo ${SUBSCRIBER_TAG_DEFAULT_COLOR}.`;
   }
   return null;
 }
@@ -70,38 +75,35 @@ function TagFields({ idPrefix, draft, disabled, onChange }: TagFieldsProps) {
   const colorValid = SUBSCRIBER_TAG_COLOR_PATTERN.test(draft.color);
   return (
     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_8rem] sm:items-end">
-      <Input
-        id={`${idPrefix}-name`}
-        label="Nombre"
-        value={draft.name}
-        maxLength={SUBSCRIBER_TAG_NAME_MAX_LENGTH}
-        disabled={disabled}
-        onChange={(event) => onChange({ ...draft, name: event.target.value })}
-      />
-      <div className="space-y-1">
-        <label
-          htmlFor={`${idPrefix}-color`}
-          className="block text-sm font-medium text-gray-700 dark:text-gray-200"
-        >
-          Color
-        </label>
+      <FormField label="Nombre">
+        <Input
+          id={`${idPrefix}-name`}
+          value={draft.name}
+          maxLength={SUBSCRIBER_TAG_NAME_MAX_LENGTH}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...draft, name: event.target.value })}
+        />
+      </FormField>
+      <FormField label="Color">
+        {/* [BLOQUEO-DS] selector de color nativo: el DS no tiene primitive de color. */}
         <input
           id={`${idPrefix}-color`}
           type="color"
           value={colorValid ? draft.color : SUBSCRIBER_TAG_DEFAULT_COLOR}
           disabled={disabled}
           onChange={(event) => onChange({ ...draft, color: event.target.value.toUpperCase() })}
-          className="h-11 w-14 cursor-pointer rounded-lg border border-gray-200 bg-white p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-3"
+          className="h-11 w-14 cursor-pointer rounded-lg border border-line-control bg-white p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:bg-dark-surface-3"
         />
-      </div>
-      <Input
-        id={`${idPrefix}-hex`}
-        label="Código de color"
-        value={draft.color}
-        maxLength={7}
-        disabled={disabled}
-        onChange={(event) => onChange({ ...draft, color: event.target.value.toUpperCase() })}
-      />
+      </FormField>
+      <FormField label="Código de color">
+        <Input
+          id={`${idPrefix}-hex`}
+          value={draft.color}
+          maxLength={7}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...draft, color: event.target.value.toUpperCase() })}
+        />
+      </FormField>
     </div>
   );
 }
@@ -157,30 +159,30 @@ function CreateTagForm({
         onChange={setDraft}
       />
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={saving || disabled} className="min-h-11">
+        <Button type="submit" size="lg" disabled={saving || disabled}>
           {saving ? 'Creando…' : 'Crear etiqueta'}
         </Button>
         {draft.name.trim() && SUBSCRIBER_TAG_COLOR_PATTERN.test(draft.color) ? (
-          <span className="text-sm text-gray-600 dark:text-gray-300">
+          <span className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Vista previa:{' '}
             <SubscriberTagChip tag={{ name: draft.name.trim(), color: draft.color }} />
           </span>
         ) : null}
       </div>
       {disabled ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Llegaste al máximo de {SUBSCRIBER_TAG_CATALOG_MAX} etiquetas.
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">
-          {error}
-        </p>
+        <Alert variant="error" density="compact" icon={<CircleAlert />}>
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
       ) : null}
       {success ? (
-        <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
-          {success}
-        </p>
+        <Alert variant="success" density="compact">
+          <AlertTitle>{success}</AlertTitle>
+        </Alert>
       ) : null}
     </form>
   );
@@ -247,23 +249,23 @@ function TagRow({
         >
           <TagFields idPrefix={idPrefix} draft={draft} disabled={saving} onChange={setDraft} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={saving} className="min-h-11">
+            <Button type="submit" size="lg" disabled={saving}>
               {saving ? 'Guardando…' : 'Guardar'}
             </Button>
             <Button
               type="button"
               variant="secondary"
+              size="lg"
               disabled={saving}
-              className="min-h-11"
               onClick={() => setEditing(false)}
             >
               Cancelar
             </Button>
           </div>
           {error ? (
-            <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">
-              {error}
-            </p>
+            <Alert variant="error" density="compact" icon={<CircleAlert />}>
+              <AlertTitle>{error}</AlertTitle>
+            </Alert>
           ) : null}
         </form>
       </li>
@@ -274,7 +276,7 @@ function TagRow({
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="flex min-w-0 items-center gap-3">
         <SubscriberTagChip tag={tag} />
-        <span className="text-sm text-gray-600 dark:text-gray-300">
+        <span className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           {assignedCopy(tag.assignedCount)}
         </span>
       </div>
@@ -284,7 +286,6 @@ function TagRow({
             type="button"
             variant="secondary"
             size="sm"
-            className="min-h-11 md:min-h-8"
             aria-label={`Editar etiqueta ${tag.name}`}
             onClick={startEditing}
           >
@@ -292,9 +293,8 @@ function TagRow({
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="softDestructive"
             size="sm"
-            className="min-h-11 text-rose-700 md:min-h-8 dark:text-rose-300"
             aria-label={`Eliminar etiqueta ${tag.name}`}
             onClick={() => onDeleteRequest(tag)}
           >
@@ -310,10 +310,12 @@ function DeleteTagDialog({
   tag,
   onClose,
   onDeleted,
+  returnFocusFallbackRef,
 }: {
   tag: SubscriberTag | null;
   onClose: () => void;
   onDeleted: (tagId: string) => void;
+  returnFocusFallbackRef: RefObject<HTMLElement | null>;
 }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -337,45 +339,29 @@ function DeleteTagDialog({
   }
 
   return (
-    <Dialog open={tag !== null} onOpenChange={(open) => (!open && !deleting ? onClose() : null)}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Eliminar etiqueta</DialogTitle>
-          <DialogDescription>
-            {tag
-              ? tag.assignedCount > 0
-                ? `La etiqueta «${tag.name}» se quitará de ${assignedCopy(tag.assignedCount)}. Esta acción no se puede deshacer.`
-                : `La etiqueta «${tag.name}» no está asignada a ningún suscriptor. Esta acción no se puede deshacer.`
-              : ''}
-          </DialogDescription>
-        </DialogHeader>
-        {error ? (
-          <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">
-            {error}
-          </p>
-        ) : null}
-        <div className="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={deleting}
-            className="min-h-11"
-            onClick={onClose}
-          >
-            Cancelar
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={deleting}
-            className="min-h-11"
-            onClick={() => void confirm()}
-          >
-            {deleting ? 'Eliminando…' : 'Eliminar etiqueta'}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={tag !== null}
+      onOpenChange={(open) => (!open && !deleting ? onClose() : null)}
+      title="Eliminar etiqueta"
+      description={
+        tag
+          ? tag.assignedCount > 0
+            ? `La etiqueta «${tag.name}» se quitará de ${assignedCopy(tag.assignedCount)}. Esta acción no se puede deshacer.`
+            : `La etiqueta «${tag.name}» no está asignada a ningún suscriptor. Esta acción no se puede deshacer.`
+          : ''
+      }
+      confirmLabel="Eliminar etiqueta"
+      tone="destructive"
+      loading={deleting}
+      onConfirm={() => void confirm()}
+      returnFocusFallbackRef={returnFocusFallbackRef}
+    >
+      {error ? (
+        <Alert variant="error" density="compact" icon={<CircleAlert />}>
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      ) : null}
+    </ConfirmDialog>
   );
 }
 
@@ -395,6 +381,7 @@ export function SubscriberTagsSettingsClient() {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [toDelete, setToDelete] = useState<SubscriberTag | null>(null);
   const [notice, setNotice] = useState('');
+  const listTitleRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -421,11 +408,12 @@ export function SubscriberTagsSettingsClient() {
     return (
       <div className="space-y-6">
         <PageHeader title={PAGE_TITLE} subtitle={PAGE_SUBTITLE} />
-        <PortalAlert
-          variant="warning"
-          title="No tienes acceso a esta sección"
-          description="Pide a un administrador que te dé acceso a la información de suscriptores."
-        />
+        <Alert variant="warning" icon={<TriangleAlert />}>
+          <AlertTitle>No tienes acceso a esta sección</AlertTitle>
+          <AlertDescription>
+            Pide a un administrador que te dé acceso a la información de suscriptores.
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -438,53 +426,57 @@ export function SubscriberTagsSettingsClient() {
       <PageHeader title={PAGE_TITLE} subtitle={PAGE_SUBTITLE} />
 
       {canManage ? (
-        <PortalPanel title="Nueva etiqueta" as="section" labelled>
+        <Panel title="Nueva etiqueta">
           <CreateTagForm
             disabled={catalogFull}
             onCreated={(tag) => updateList((current) => [...current, tag])}
           />
-        </PortalPanel>
+        </Panel>
       ) : (
-        <PortalAlert
-          variant="info"
-          title="Solo lectura"
-          description="Tu acceso a las etiquetas es de solo lectura. Solicita a una persona administradora el acceso para gestionarlas."
-        />
+        <Alert variant="neutral" icon={<Info />}>
+          <AlertTitle>Solo lectura</AlertTitle>
+          <AlertDescription>
+            Tu acceso a las etiquetas es de solo lectura. Solicita a una persona administradora el
+            acceso para gestionarlas.
+          </AlertDescription>
+        </Alert>
       )}
 
-      <PortalPanel title="Etiquetas" as="section" labelled>
+      <Panel title="Etiquetas" titleRef={listTitleRef}>
         {notice ? (
-          <p role="status" className="mb-3 text-sm text-emerald-700 dark:text-emerald-300">
-            {notice}
-          </p>
+          <Alert variant="success" density="compact" className="mb-3">
+            <AlertTitle>{notice}</AlertTitle>
+          </Alert>
         ) : null}
         {state.status === 'loading' ? (
           <div className="space-y-2" aria-busy="true">
             <span role="status" className="sr-only">
               Cargando etiquetas…
             </span>
-            <PortalSkeletonBlock className="h-10" />
-            <PortalSkeletonBlock className="h-10" />
+            <SkeletonBlock className="h-10" />
+            <SkeletonBlock className="h-10" />
           </div>
         ) : null}
         {state.status === 'error' ? (
-          <PortalAlert
+          <Alert
             variant="error"
-            title="No pudimos cargar las etiquetas."
-            description="Reintenta en unos minutos."
+            icon={<CircleAlert />}
             action={
               <Button type="button" variant="secondary" onClick={() => void load()}>
                 Reintentar
               </Button>
             }
-          />
+          >
+            <AlertTitle>No pudimos cargar las etiquetas.</AlertTitle>
+            <AlertDescription>Reintenta en unos minutos.</AlertDescription>
+          </Alert>
         ) : null}
         {state.status === 'ready' && tags.length === 0 ? (
-          <PortalEmptyState
-            embedded
-            icon={Tags}
+          <EmptyState
+            variant="block"
+            icon={<Tags />}
             title="Aún no hay etiquetas"
-            description={
+            message={
               canManage
                 ? 'Crea la primera para empezar a marcar suscriptores.'
                 : 'Cuando un administrador cree etiquetas, aparecerán aquí.'
@@ -492,10 +484,7 @@ export function SubscriberTagsSettingsClient() {
           />
         ) : null}
         {state.status === 'ready' && tags.length > 0 ? (
-          <ul
-            aria-label="Etiquetas de suscriptor"
-            className="divide-y divide-gray-100 dark:divide-dark-border"
-          >
+          <ul aria-label="Etiquetas de suscriptor" className="divide-y divide-line-subtle">
             {tags.map((tag) => (
               <TagRow
                 key={`${tag.id}-${tag.updatedAt}`}
@@ -515,10 +504,11 @@ export function SubscriberTagsSettingsClient() {
             ))}
           </ul>
         ) : null}
-      </PortalPanel>
+      </Panel>
 
       <DeleteTagDialog
         tag={toDelete}
+        returnFocusFallbackRef={listTitleRef}
         onClose={() => setToDelete(null)}
         onDeleted={(tagId) => {
           const name = toDelete?.name ?? '';

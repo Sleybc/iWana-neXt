@@ -1,11 +1,13 @@
 'use client';
 
 import { startTransition, useDeferredValue, useEffect, useState } from 'react';
+import { AuthIntro } from '@/components/auth/AuthIntro';
+import { AuthScreen } from '@/components/auth/AuthScreen';
 import { LoginBrandPanel } from '@/components/auth/LoginBrandPanel';
 import { LoginForm } from '@/components/auth/LoginForm';
 import { tenantSelfApi, type TenantPublicBranding } from '@/lib/api-client';
 import { normalizeTenantSlug, resolveTenantSlug } from '@/lib/tenant-resolution';
-import { AuthBrandHeader, AuthPremiumShell } from '@iwana/ui';
+import { AuthBrandHeader } from '@iwana/ui';
 
 const DEFAULT_FAVICON_PATH = '/brand/iwiso6.png';
 const BRANDING_LOOKUP_DEBOUNCE_MS = 350;
@@ -161,43 +163,29 @@ export function LoginExperience() {
     branding?.loginBackgroundDarkUrl ?? branding?.loginBackgroundLightUrl ?? null;
 
   return (
-    <AuthPremiumShell
+    <AuthScreen
       ariaLabel="Página de inicio de sesión"
       backgroundUrl={backgroundUrl}
-      shellClassName="w-full max-w-[1160px]"
-      panelClassName="max-w-[560px] lg:max-w-[520px]"
       aside={<LoginBrandPanel branding={branding} isLoadingBranding={isBrandingLoading} />}
       mobileHeader={
-        <AuthBrandHeader
-          name={tenantName}
-          logoUrl={tenantLogo}
-          className="mb-6 lg:hidden"
-          logoContainerClassName="h-8 w-8"
-          textClassName="text-[#181818]"
-        />
+        <AuthBrandHeader name={tenantName} logoUrl={tenantLogo} className="mb-6 lg:hidden" />
       }
       intro={
-        <>
-          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-            {tenantSurfaceName}
-          </p>
-          <h2 className="mb-2 text-3xl font-bold text-[#181818] dark:text-white">
-            {branding?.showTenantName
-              ? `Bienvenido a ${tenantProductName}`
-              : 'Bienvenido al portal'}
-          </h2>
-          <p className="text-base text-slate-500 dark:text-gray-400">
-            Ingresa tus credenciales para acceder a tus servicios y a la operación de la empresa.
-          </p>
-        </>
-      }
-      form={
-        <LoginForm
-          tenantSlug={tenantSlug}
-          tenantLocked={tenantResolution.isLocked}
-          onTenantSlugChange={setTenantSlug}
+        <AuthIntro
+          as="h2"
+          eyebrow={tenantSurfaceName}
+          title={
+            branding?.showTenantName ? `Bienvenido a ${tenantProductName}` : 'Bienvenido al portal'
+          }
+          description="Ingresa tus credenciales para acceder a tus servicios y a la operación de la empresa."
         />
       }
-    />
+    >
+      <LoginForm
+        tenantSlug={tenantSlug}
+        tenantLocked={tenantResolution.isLocked}
+        onTenantSlugChange={setTenantSlug}
+      />
+    </AuthScreen>
   );
 }

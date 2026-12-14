@@ -71,10 +71,14 @@ describe('Tabla de empresas de plataforma', () => {
     expect(pushMock).toHaveBeenCalledWith('/tenants/tenant-1/settings');
   });
 
-  it('navega al detalle al hacer clic en la fila y no propaga desde el menú', () => {
+  it('el nombre es un enlace a la ficha, la fila completa navega y el menú no propaga', () => {
     render(<TenantsTable tenants={tenants} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de Acme ISP' }));
+    expect(screen.getByRole('link', { name: 'Acme ISP' })).toHaveAttribute(
+      'href',
+      '/tenants/tenant-1/settings',
+    );
+    fireEvent.click(screen.getByText('acme-isp'));
     expect(pushMock).toHaveBeenCalledWith('/tenants/tenant-1/settings');
 
     pushMock.mockClear();
@@ -120,14 +124,10 @@ describe('Tabla de empresas de plataforma', () => {
     expect(screen.queryByText('Configuración fallida')).not.toBeInTheDocument();
     expect(screen.queryByText('Activo')).not.toBeInTheDocument();
 
-    const native = document.getElementById(
-      'tenant-status-filter-native',
-    ) as HTMLSelectElement | null;
-    expect(native).not.toBeNull();
-    expect([...native!.options].find((option) => option.value === 'PROVISIONING')?.text).toBe(
-      'En configuración',
-    );
-    expect([...native!.options].find((option) => option.value === 'ACTIVE')?.text).toBe('Activas');
+    const filter = within(screen.getByRole('group', { name: 'Filtrar por estado' }));
+    expect(filter.getByRole('button', { name: 'En configuración' })).toBeInTheDocument();
+    expect(filter.getByRole('button', { name: 'Activas' })).toBeInTheDocument();
+    expect(filter.getByRole('button', { name: 'Todas' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('CA-EMP-05: placeholder canónico sin identificador/tenant/slug', () => {
@@ -181,5 +181,67 @@ describe('Tabla de empresas de plataforma', () => {
       'href',
       '/tenants/new',
     );
+  });
+
+  it('ordena por columna con el ciclo del DS y vuelve al orden por defecto', () => {
+    const onSortChange = jest.fn();
+    const { rerender } = render(
+      <TenantsTable
+        tenants={tenants}
+        sortField="createdAt"
+        sortDir="desc"
+        onSortChange={onSortChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ordenar por Empresa, ascendente' }));
+    expect(onSortChange).toHaveBeenLastCalledWith('name', 'asc');
+
+    rerender(
+      <TooltipProvider>
+        <TenantsTable
+          tenants={tenants}
+          sortField="name"
+          sortDir="desc"
+          onSortChange={onSortChange}
+        />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar orden por Empresa' }));
+    expect(onSortChange).toHaveBeenLastCalledWith('createdAt', 'desc');
+  });
+
+  it('CA-ORD-08 y directorio-ux §7: encabezados de orden, nombre, buscador y chips miden 44 px (lg)', () => {
+    render(<TenantsTable tenants={tenants} />);
+
+    const sortButtons = screen
+      .getAllByRole('columnheader')
+      .filter((header) => header.hasAttribute('aria-sort'))
+      .map((header) => within(header).getByRole('button'));
+    expect(sortButtons.length).toBeGreaterThanOrEqual(4);
+    sortButtons.forEach((button) => {
+      expect(button).toHaveClass('h-11');
+      expect(button).toHaveClass('min-w-11');
+    });
+    expect(screen.getByRole('link', { name: 'Acme ISP' })).toHaveClass('min-h-11');
+    expect(screen.getByRole('searchbox', { name: 'Buscar empresa' })).toHaveClass('h-11');
+    const chips = within(screen.getByRole('group', { name: 'Filtrar por estado' })).getAllByRole(
+      'button',
+    );
+    expect(chips.length).toBeGreaterThanOrEqual(5);
+    chips.forEach((chip) => expect(chip).toHaveClass('h-11'));
+  });
+
+  it('directorio-ux §7: los chips «Filtros activos» miden 44 px (lg)', () => {
+    render(<TenantsTable tenants={tenants} />);
+
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Filtrar por estado' })).getByRole('button', {
+        name: 'Activas',
+      }),
+    );
+    const remove = screen.getByRole('button', { name: /^Quitar filtro: / });
+    expect(remove).toHaveClass('size-11');
+    expect(remove.parentElement).toHaveClass('h-11');
   });
 });

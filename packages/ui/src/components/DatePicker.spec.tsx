@@ -181,4 +181,18 @@ describe('DatePicker', () => {
     expect(error?.textContent).toContain('Selecciona una fecha válida.');
     expect(container.querySelector('#fecha-con-error-helper')).toBeNull();
   });
+  it('size="lg" (v2.39, A) mide h-11 con cualquier puntero y md conserva h-10', async () => {
+    await act(async () => {
+      root.render(<DatePicker id="fecha-lg" label="Fecha" size="lg" />);
+    });
+    const lg = container.querySelector<HTMLButtonElement>('#fecha-lg');
+    expect(lg?.className).toMatch(/(?<![:-])h-11\b/);
+    expect(lg?.className).not.toMatch(/(?<![:-])h-10\b/);
+    await act(async () => {
+      root.render(<DatePicker id="fecha-md" label="Fecha" />);
+    });
+    expect(container.querySelector<HTMLButtonElement>('#fecha-md')?.className).toContain(
+      'h-10 pointer-coarse:h-11',
+    );
+  });
 });

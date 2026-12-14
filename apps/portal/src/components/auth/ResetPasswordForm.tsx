@@ -6,13 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import {
-  AUTH_FORM_INPUT_ERROR_CLASS,
-  AUTH_FORM_INPUT_FOCUS_CLASS,
-  Button,
-  cn,
-  FormStatus,
-} from '@iwana/ui';
+import { Button, FormField, FormStatus, Input } from '@iwana/ui';
+import { AuthIntro } from '@/components/auth/AuthIntro';
+import { AuthScreen } from '@/components/auth/AuthScreen';
 import { LoginBrandPanel } from '@/components/auth/LoginBrandPanel';
 import { ApiError, authApi } from '@/lib/api-client';
 
@@ -69,11 +65,6 @@ const COPY = {
  */
 const LOGIN_HREF = '/auth/login';
 const FORGOT_PASSWORD_HREF = '/auth/forgot-password';
-
-const LABEL_CLASS = 'text-sm font-bold text-dark-surface';
-const FIELD_ERROR_CLASS = 'text-sm text-red-600';
-const INPUT_CLASS =
-  'w-full h-14 px-4 bg-slate-50 border rounded-xl text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:border-transparent transition-all';
 
 type Outcome = 'form' | 'invalid-link' | 'success';
 
@@ -137,143 +128,112 @@ export function ResetPasswordForm() {
   };
 
   return (
-    <main className="relative min-h-screen w-full flex flex-col lg:flex-row overflow-hidden bg-dark-surface">
-      <LoginBrandPanel title={copy.panelTitle} subtitle={copy.panelSubtitle} />
-
-      <div className="w-full lg:w-1/2 bg-dark-surface flex items-center justify-center p-6 lg:p-12 relative">
-        <div className="absolute inset-0 opacity-5 bg-[radial-gradient(#A5C330_1px,transparent_1px)] bg-[length:32px_32px]" />
-
-        <div className="w-full max-w-[560px] bg-white rounded-2xl p-8 lg:p-12 shadow-2xl relative z-10">
-          <div className="mb-8 space-y-2">
-            <h1
-              ref={titleRef}
-              tabIndex={-1}
-              className="text-3xl font-bold text-dark-surface focus:outline-none"
-            >
-              {copy.title}
-            </h1>
-            {outcome === 'form' && <p className="text-slate-600">{copy.description}</p>}
-          </div>
-
-          {outcome === 'invalid-link' && (
-            <div className="space-y-5">
-              <FormStatus status="error" message={INVALID_LINK_MESSAGE} />
-              <Button asChild className="w-full">
-                <Link href={FORGOT_PASSWORD_HREF}>Pedir un enlace nuevo</Link>
-              </Button>
-            </div>
-          )}
-
-          {outcome === 'success' && (
-            <div className="space-y-5">
-              <FormStatus status="success" message={copy.success} />
-              <Button asChild className="w-full">
-                <Link href={LOGIN_HREF}>Iniciar sesión</Link>
-              </Button>
-            </div>
-          )}
-
-          {outcome === 'form' && (
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-              <input type="hidden" {...register('token')} />
-              {tenantFromLink ? (
-                <input type="hidden" {...register('tenantSlug')} />
-              ) : (
-                <label className="flex flex-col gap-2">
-                  <span className={LABEL_CLASS}>Empresa</span>
-                  <input
-                    type="text"
-                    placeholder="isp-demo"
-                    autoComplete="organization"
-                    aria-invalid={errors.tenantSlug ? true : undefined}
-                    className={cn(
-                      INPUT_CLASS,
-                      errors.tenantSlug ? AUTH_FORM_INPUT_ERROR_CLASS : AUTH_FORM_INPUT_FOCUS_CLASS,
-                    )}
-                    {...register('tenantSlug')}
-                  />
-                  {errors.tenantSlug && (
-                    <span className={FIELD_ERROR_CLASS}>{errors.tenantSlug.message}</span>
-                  )}
-                </label>
-              )}
-
-              <label className="flex flex-col gap-2">
-                <span className={LABEL_CLASS}>Correo (opcional)</span>
-                <input
-                  type="email"
-                  placeholder="usuario@empresa.co"
-                  autoComplete="email"
-                  aria-invalid={errors.email ? true : undefined}
-                  className={cn(
-                    INPUT_CLASS,
-                    errors.email ? AUTH_FORM_INPUT_ERROR_CLASS : AUTH_FORM_INPUT_FOCUS_CLASS,
-                  )}
-                  {...register('email')}
-                />
-                {errors.email && <span className={FIELD_ERROR_CLASS}>{errors.email.message}</span>}
-              </label>
-
-              <div className="grid gap-5 md:grid-cols-2">
-                <label className="flex flex-col gap-2">
-                  <span className={LABEL_CLASS}>Nueva contraseña</span>
-                  <input
-                    type="password"
-                    placeholder="Nueva contraseña"
-                    autoComplete="new-password"
-                    aria-invalid={errors.newPassword ? true : undefined}
-                    className={cn(
-                      INPUT_CLASS,
-                      errors.newPassword
-                        ? AUTH_FORM_INPUT_ERROR_CLASS
-                        : AUTH_FORM_INPUT_FOCUS_CLASS,
-                    )}
-                    {...register('newPassword')}
-                  />
-                  {errors.newPassword && (
-                    <span className={FIELD_ERROR_CLASS}>{errors.newPassword.message}</span>
-                  )}
-                </label>
-
-                <label className="flex flex-col gap-2">
-                  <span className={LABEL_CLASS}>Confirmar contraseña</span>
-                  <input
-                    type="password"
-                    placeholder="Confirma la contraseña"
-                    autoComplete="new-password"
-                    aria-invalid={errors.confirmPassword ? true : undefined}
-                    className={cn(
-                      INPUT_CLASS,
-                      errors.confirmPassword
-                        ? AUTH_FORM_INPUT_ERROR_CLASS
-                        : AUTH_FORM_INPUT_FOCUS_CLASS,
-                    )}
-                    {...register('confirmPassword')}
-                  />
-                  {errors.confirmPassword && (
-                    <span className={FIELD_ERROR_CLASS}>{errors.confirmPassword.message}</span>
-                  )}
-                </label>
-              </div>
-
-              <FormStatus
-                status={serverError ? 'error' : 'idle'}
-                message={serverError ?? undefined}
-              />
-
-              <Button type="submit" className="w-full" loading={isSubmitting}>
-                {isSubmitting ? 'Guardando...' : copy.submit}
-              </Button>
-            </form>
-          )}
-
-          <div className="mt-6 border-t border-slate-100 pt-6 text-sm">
-            <Link className="text-slate-600 hover:text-iwana-secondary-700" href={LOGIN_HREF}>
-              Volver al inicio de sesión
-            </Link>
-          </div>
+    <AuthScreen
+      ariaLabel="Restablecer o crear contraseña"
+      aside={<LoginBrandPanel title={copy.panelTitle} subtitle={copy.panelSubtitle} />}
+      intro={
+        <AuthIntro
+          title={copy.title}
+          titleRef={titleRef}
+          {...(outcome === 'form' ? { description: copy.description } : {})}
+        />
+      }
+    >
+      {outcome === 'invalid-link' && (
+        <div className="space-y-5">
+          <FormStatus status="error" message={INVALID_LINK_MESSAGE} />
+          <Button asChild className="w-full">
+            <Link href={FORGOT_PASSWORD_HREF}>Pedir un enlace nuevo</Link>
+          </Button>
         </div>
+      )}
+
+      {outcome === 'success' && (
+        <div className="space-y-5">
+          <FormStatus status="success" message={copy.success} />
+          <Button asChild className="w-full">
+            <Link href={LOGIN_HREF}>Iniciar sesión</Link>
+          </Button>
+        </div>
+      )}
+
+      {outcome === 'form' && (
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+          <input type="hidden" {...register('token')} />
+          {tenantFromLink ? (
+            <input type="hidden" {...register('tenantSlug')} />
+          ) : (
+            <FormField
+              label="Empresa"
+              errorOrigin="submit"
+              {...(errors.tenantSlug?.message ? { error: errors.tenantSlug.message } : {})}
+            >
+              <Input
+                type="text"
+                placeholder="isp-demo"
+                autoComplete="organization"
+                {...register('tenantSlug')}
+              />
+            </FormField>
+          )}
+
+          <FormField
+            label="Correo"
+            optional
+            errorOrigin="submit"
+            {...(errors.email?.message ? { error: errors.email.message } : {})}
+          >
+            <Input
+              type="email"
+              placeholder="persona@example.com"
+              autoComplete="email"
+              {...register('email')}
+            />
+          </FormField>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            <FormField
+              label="Nueva contraseña"
+              errorOrigin="submit"
+              {...(errors.newPassword?.message ? { error: errors.newPassword.message } : {})}
+            >
+              <Input
+                type="password"
+                placeholder="Nueva contraseña"
+                autoComplete="new-password"
+                {...register('newPassword')}
+              />
+            </FormField>
+
+            <FormField
+              label="Confirmar contraseña"
+              errorOrigin="submit"
+              {...(errors.confirmPassword?.message
+                ? { error: errors.confirmPassword.message }
+                : {})}
+            >
+              <Input
+                type="password"
+                placeholder="Confirma la contraseña"
+                autoComplete="new-password"
+                {...register('confirmPassword')}
+              />
+            </FormField>
+          </div>
+
+          <FormStatus status={serverError ? 'error' : 'idle'} message={serverError ?? undefined} />
+
+          <Button type="submit" className="w-full" loading={isSubmitting}>
+            {isSubmitting ? 'Guardando...' : copy.submit}
+          </Button>
+        </form>
+      )}
+
+      <div className="mt-6 border-t border-line pt-6">
+        <Button asChild variant="link">
+          <Link href={LOGIN_HREF}>Volver al inicio de sesión</Link>
+        </Button>
       </div>
-    </main>
+    </AuthScreen>
   );
 }

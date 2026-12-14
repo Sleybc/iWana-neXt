@@ -42,6 +42,9 @@ jest.mock('@/lib/api-client', () => ({
   },
 }));
 
+// La recuperación de sesión tiene su propia spec; aquí el layout solo la monta.
+jest.mock('@/components/auth/SessionRecoveryModal', () => ({ SessionRecoveryModal: () => null }));
+
 jest.mock('@/components/layout/Sidebar', () => ({
   Sidebar: (props: {
     mobileOpen: boolean;

@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Dialog,
   DialogContent,
@@ -76,12 +78,12 @@ export function PlatformUserNameDialog({
             />
           </fieldset>
           {error && (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-              {COPY.error}
-            </p>
+            <Alert variant="error">
+              <AlertDescription>{COPY.error}</AlertDescription>
+            </Alert>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+            <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
               {COPY.cancel}
             </Button>
             <Button type="submit" disabled={saving}>

@@ -250,7 +250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new ApiError(
         400,
         'MFA_CONTEXT_MISSING',
-        'La sesión MFA expiró. Inicia sesión nuevamente.',
+        'La sesión de verificación en dos pasos expiró. Inicia sesión nuevamente.',
       );
     }
 

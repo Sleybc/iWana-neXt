@@ -173,8 +173,13 @@ function Alert({
   );
 }
 
-function AlertTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-sm font-semibold', className)} {...props} />;
+export interface AlertTitleProps extends React.HTMLAttributes<HTMLHeadingElement> {
+  /** Elemento del título (v2.39, D): `p` cuando el aviso no estructura la página (axe `heading-order`). */
+  as?: 'h2' | 'h3' | 'h4' | 'p';
+}
+
+function AlertTitle({ as: Tag = 'h3', className, ...props }: AlertTitleProps) {
+  return <Tag className={cn('text-sm font-semibold', className)} {...props} />;
 }
 
 function AlertDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {

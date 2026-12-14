@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { expectControlHeights } from './helpers/datalist-r3';
 import { evidenceDir } from './helpers/evidence';
 import { loginAsPlatformAdmin, setupWebApiMocks } from './helpers/web-api-mocks';
 
@@ -45,7 +46,7 @@ test.describe('Web Historial — audit-logs alineación', () => {
     await expect(page.getByText('Administrador plataforma', { exact: true })).toBeVisible();
 
     await page.getByRole('tab', { name: 'Cambios por empresa' }).click();
-    await expect(page.getByRole('button', { name: 'Seleccionar empresa' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Seleccionar empresa' })).toBeVisible();
     await expect(page.getByText('Operador demo', { exact: true })).toBeVisible();
   });
 
@@ -154,3 +155,44 @@ test.describe('Web Historial — audit-logs alineación', () => {
     await expect(page.getByText(/Mostrando: Acceso y seguridad · lote del resumen/)).toHaveCount(0);
   });
 });
+
+// CA-AUD-07 (UX spec §7): la ventana temporal y los controles operativos del chrome miden ≥ 44 px. Antes solo lo
+// comprobaba Jest por la clase (`h-11`); aquí se mide el rectángulo, con ratón (`lg` y `min-h-11` fijan 44 con cualquier
+// puntero) y con puntero táctil. `expectControlHeights` falla si el navegador no reporta el puntero esperado.
+for (const pointer of ['fine', 'coarse'] as const) {
+  test.describe(`Web Historial — 44 px con puntero ${pointer}`, () => {
+    if (pointer === 'coarse') {
+      test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    }
+    test.beforeEach(setupWebApiMocks({ onUnhandledApiRoute: '404' }));
+
+    test('CA-AUD-07: ventana, pestañas y chrome operativo miden 44 px', async ({ page }) => {
+      await loginAsPlatformAdmin(page);
+      await page.goto('/audit-logs');
+      await expect(
+        page.getByRole('heading', { name: 'Historial de cambios', exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText('Administrador plataforma', { exact: true })).toBeVisible();
+
+      await expectControlHeights(page, pointer, {
+        'Cambios de plataforma': page.getByRole('tab', { name: 'Cambios de plataforma' }),
+        'Cambios por empresa': page.getByRole('tab', { name: 'Cambios por empresa' }),
+        'Últimas 24 h': page.getByRole('button', { name: 'Últimas 24 h' }),
+        'Últimos 7 días': page.getByRole('button', { name: 'Últimos 7 días' }),
+        Lectura: page.getByRole('button', { name: 'Lectura' }),
+        Detalle: page.getByRole('button', { name: 'Detalle', exact: true }),
+        'Fecha desde': page.getByRole('button', { name: 'Fecha desde' }),
+        'Descargar CSV': page.getByRole('button', { name: 'Descargar CSV' }),
+        'Ver detalle': page.getByRole('button', { name: 'Ver detalle' }),
+      });
+
+      // El preset del resumen muestra «Ver seguridad» y «Quitar filtro»: también son chrome operativo.
+      await page.getByRole('button', { name: 'Últimos 7 días' }).click();
+      await page.getByRole('button', { name: 'Ver seguridad' }).click();
+      await expectControlHeights(page, pointer, {
+        'Ver seguridad': page.getByRole('button', { name: 'Ver seguridad' }),
+        'Quitar filtro': page.getByRole('button', { name: 'Quitar filtro' }),
+      });
+    });
+  });
+}

@@ -20,7 +20,9 @@ export function AuthReadyGate({ children }: { children: ReactNode }) {
 function AuthValidatingShell() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-iwana-surface-soft dark:bg-dark-surface">
-      <p className="text-sm text-gray-600 dark:text-gray-300">Validando sesión...</p>
+      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+        Validando sesión...
+      </p>
     </div>
   );
 }

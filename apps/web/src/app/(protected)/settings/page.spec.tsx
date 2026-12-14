@@ -144,6 +144,14 @@ describe('SettingsPage', () => {
       expect(await screen.findByText(identity.title)).toBeInTheDocument();
     });
 
+    it('settings-ds :109: las pestañas miden 44 px (lg)', async () => {
+      render(<SettingsPage />);
+      const tabs = screen.getAllByRole('tab');
+      expect(tabs.length).toBeGreaterThanOrEqual(2);
+      tabs.forEach((tab) => expect(tab).toHaveClass('h-11'));
+      expect(await screen.findByText(identity.title)).toBeInTheDocument();
+    });
+
     it('CA-SET-03: tabs no viven dentro de un Card envolvente', async () => {
       render(<SettingsPage />);
       const tablist = screen.getByRole('tablist');

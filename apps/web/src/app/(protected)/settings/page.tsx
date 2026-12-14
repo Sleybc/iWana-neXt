@@ -36,6 +36,8 @@ function SettingsSections() {
       />
 
       <Tabs
+        size="lg"
+        variant="underline"
         value={active}
         onValueChange={(value) => {
           if (value !== active) {
@@ -46,28 +48,22 @@ function SettingsSections() {
           }
         }}
       >
-        <div className="overflow-x-auto">
-          <TabsList aria-label={copy.tabsAriaLabel} className="inline-flex min-w-full sm:min-w-0">
-            <TabsTrigger value="identidad" className="min-h-11 flex-1 px-2 sm:flex-none sm:px-4">
-              {copy.tabIdentity}
-              {identityDirty ? (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="ml-1.5 inline-block h-2 w-2 rounded-full bg-warning-600 dark:bg-warning-400"
-                  />
-                  <span className="sr-only">{copy.tabPending}</span>
-                </>
-              ) : null}
-            </TabsTrigger>
-            <TabsTrigger value="seguridad" className="min-h-11 flex-1 px-2 sm:flex-none sm:px-4">
-              {copy.tabSecurity}
-            </TabsTrigger>
-            <TabsTrigger value="equipo" className="min-h-11 flex-1 px-2 sm:flex-none sm:px-4">
-              {copy.tabTeam}
-            </TabsTrigger>
-          </TabsList>
-        </div>
+        <TabsList aria-label={copy.tabsAriaLabel}>
+          <TabsTrigger value="identidad">
+            {copy.tabIdentity}
+            {identityDirty ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="ml-1.5 inline-block h-2 w-2 rounded-full bg-warning-600 dark:bg-warning-400"
+                />
+                <span className="sr-only">{copy.tabPending}</span>
+              </>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="seguridad">{copy.tabSecurity}</TabsTrigger>
+          <TabsTrigger value="equipo">{copy.tabTeam}</TabsTrigger>
+        </TabsList>
 
         <TabsContent value="identidad" forceMount>
           <PlatformBrandingSettings onDirtyChange={setIdentityDirty} />

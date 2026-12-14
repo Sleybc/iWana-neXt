@@ -153,3 +153,31 @@ describe('FilterChip', () => {
     expect(onRemove).not.toHaveBeenCalled();
   });
 });
+
+describe('FilterChip size="lg" (v2.39, A)', () => {
+  it('el interruptor mide h-11 con cualquier puntero y md conserva h-8 con 44 táctil', () => {
+    act(() => root.render(<FilterChip size="lg">Activos</FilterChip>));
+    const lg = container.querySelector('button') as HTMLButtonElement;
+    expect(lg.className).toMatch(/(?<![:-])h-11\b/);
+    expect(lg.className).not.toMatch(/(?<![:-])h-8\b/);
+    act(() => root.render(<FilterChip>Activos</FilterChip>));
+    expect((container.querySelector('button') as HTMLElement).className).toContain(
+      'h-8 pointer-coarse:h-11',
+    );
+  });
+
+  it('removable: el chip mide h-11 y el «×» size-11', () => {
+    act(() =>
+      root.render(
+        <FilterChip removable size="lg" onRemove={() => undefined}>
+          Zona norte
+        </FilterChip>,
+      ),
+    );
+    const chip = container.firstElementChild as HTMLElement;
+    expect(chip.className).toMatch(/(?<![:-])h-11\b/);
+    const remove = container.querySelector('button') as HTMLButtonElement;
+    expect(remove.className).toMatch(/(?<![:-])size-11\b/);
+    expect(remove.className).not.toContain('size-6');
+  });
+});

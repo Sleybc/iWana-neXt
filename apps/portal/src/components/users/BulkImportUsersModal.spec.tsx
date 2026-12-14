@@ -728,3 +728,66 @@ describe('BulkImportUsersModal — credenciales con usuarios inactivos', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('BulkImportUsersModal — diálogo del DS', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('«Seleccionar archivo» es un botón que abre el selector de archivos', async () => {
+    render(<BulkImportUsersModal isOpen onClose={jest.fn()} onSuccess={jest.fn()} />);
+    const input = screen.getByLabelText('Seleccionar archivo CSV');
+    const click = jest.spyOn(input, 'click');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Seleccionar archivo' }));
+
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('la × del encabezado se llama «Cerrar {título}» y cierra sin archivo cargado', async () => {
+    const onClose = jest.fn();
+    render(<BulkImportUsersModal isOpen onClose={onClose} onSuccess={jest.fn()} />);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Cerrar Importar usuarios desde CSV' }),
+    );
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('la vista previa es una tabla con nombre y el pie ofrece cancelar e importar', async () => {
+    const actual = jest.requireActual<typeof import('csv-parse/browser/esm/sync')>(
+      'csv-parse/browser/esm/sync',
+    );
+    (parse as jest.Mock).mockImplementation(actual.parse);
+    render(<BulkImportUsersModal isOpen onClose={jest.fn()} onSuccess={jest.fn()} />);
+    await userEvent.upload(
+      screen.getByLabelText('Seleccionar archivo CSV'),
+      new File(['email,role\na@b.test,Técnico de campo\n'], 'u.csv', { type: 'text/csv' }),
+    );
+
+    const tabla = await screen.findByRole('table', { name: 'Vista previa de la importación' });
+    expect(within(tabla).getByText('a@b.test')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByRole('button', { name: 'Seleccionar archivo' })).toBeInTheDocument();
+    (parse as jest.Mock).mockImplementation(() => []);
+  });
+
+  it('en curso muestra el avance medible cuando el trabajo informa su resumen', async () => {
+    getBulkJobStatusMock.mockResolvedValue({
+      jobId: 'job-p',
+      status: 'active',
+      summary: { total: 4, succeeded: 1, failed: 0 },
+      failed: [],
+      credentialsClaimed: false,
+    });
+    render(
+      <BulkImportUsersModal isOpen onClose={jest.fn()} onSuccess={jest.fn()} resumeJobId="job-p" />,
+    );
+
+    expect(await screen.findByText(/Procesando lote · 1 de 4/)).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Avance de la importación' })).toHaveValue(25);
+  });
+});

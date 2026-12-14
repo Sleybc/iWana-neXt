@@ -4,7 +4,19 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { OtpInput, Button, FormStatus } from '@iwana/ui';
+import { CheckCircle2 } from 'lucide-react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  CodeField,
+  ErrorState,
+  FormStatus,
+  SkeletonBlock,
+} from '@iwana/ui';
 import { ApiError, authApi } from '@/lib/api-client';
 import { AUTH_ERROR_CODES, MFA_SETUP_TOKEN_MISSING } from '@/lib/auth-error-codes';
 
@@ -30,7 +42,6 @@ export function MfaSetupForm() {
   const [qrCodeBase64, setQrCodeBase64] = useState<string>('');
   const [otpauthUri, setOtpauthUri] = useState<string>('');
   const [code, setCode] = useState('');
-  const [hasError, setHasError] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -53,7 +64,9 @@ export function MfaSetupForm() {
           authApi.clearMfaSetupToken();
           router.replace('/auth/login');
         } else {
-          setErrorMessage('No se pudo iniciar la configuración MFA. Intenta de nuevo.');
+          setErrorMessage(
+            'No se pudo iniciar la configuración de la verificación en dos pasos. Intenta de nuevo.',
+          );
           setStep('error');
         }
       }
@@ -67,7 +80,6 @@ export function MfaSetupForm() {
 
   const handleCodeChange = (newCode: string) => {
     setCode(newCode);
-    setHasError(false);
     setErrorMessage(null);
     if (newCode.length === 6) handleVerify(newCode);
   };
@@ -76,18 +88,16 @@ export function MfaSetupForm() {
     if (codeToVerify.length !== 6) return;
     setLoading(true);
     setStep('verifying');
-    setHasError(false);
     setErrorMessage(null);
 
     try {
       await authApi.mfaVerifySetup(codeToVerify);
-      // MFA activado: eliminar token limitado y redirigir al login completo
+      // Verificación activada: eliminar el acceso limitado y redirigir al inicio de sesión completo
       authApi.clearMfaSetupToken();
       setStep('success');
       // Pequeña pausa para que el usuario vea el éxito antes de redirigir
       setTimeout(() => router.replace('/auth/login'), 1800);
     } catch (err) {
-      setHasError(true);
       setCode('');
       setStep('qr');
       if (err instanceof ApiError) {
@@ -100,10 +110,10 @@ export function MfaSetupForm() {
           setTimeout(() => router.replace('/auth/login'), 2000);
         } else if (err.status === 403) {
           authApi.clearMfaSetupToken();
-          setErrorMessage('Token de configuración expirado. Inicia sesión de nuevo.');
+          setErrorMessage('La configuración venció. Inicia sesión de nuevo.');
           setTimeout(() => router.replace('/auth/login'), 2000);
         } else {
-          setErrorMessage('Error al activar MFA. Intenta de nuevo.');
+          setErrorMessage('Error al activar la verificación en dos pasos. Intenta de nuevo.');
         }
       } else {
         setErrorMessage('Error de conexión. Verifica tu red.');
@@ -117,8 +127,10 @@ export function MfaSetupForm() {
   if (step === 'loading') {
     return (
       <div className="flex flex-col items-center gap-4 py-8" aria-live="polite" aria-busy="true">
-        <div className="w-12 h-12 rounded-full border-4 border-[#A5C330] border-t-transparent animate-spin" />
-        <p className="text-sm text-[#6B7280]">Generando código QR...</p>
+        <SkeletonBlock className="size-44" />
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          Generando código QR...
+        </p>
       </div>
     );
   }
@@ -126,40 +138,23 @@ export function MfaSetupForm() {
   // Pantalla de éxito
   if (step === 'success') {
     return (
-      <div className="flex flex-col items-center gap-4 py-8 text-center" aria-live="polite">
-        <div className="w-14 h-14 rounded-2xl bg-green-50 flex items-center justify-center">
-          <svg
-            className="w-7 h-7 text-green-600"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            aria-hidden="true"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-          </svg>
-        </div>
-        <h3 className="text-lg font-bold text-[#17163A]">MFA activado correctamente</h3>
-        <p className="text-sm text-[#6B7280]">
+      <Alert variant="success" icon={<CheckCircle2 />}>
+        <AlertTitle>Verificación en dos pasos activada</AlertTitle>
+        <AlertDescription>
           Redirigiendo al inicio de sesión. Usa el siguiente código de tu aplicación.
-        </p>
-      </div>
+        </AlertDescription>
+      </Alert>
     );
   }
 
   // Pantalla de error de carga
   if (step === 'error') {
     return (
-      <div className="flex flex-col items-center gap-4 py-8 text-center">
-        <div
-          role="alert"
-          className="w-full flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700"
-        >
-          {errorMessage}
-        </div>
-        <Button type="button" className="w-full" onClick={() => router.replace('/auth/login')}>
-          Volver al inicio de sesión
-        </Button>
-      </div>
+      <ErrorState
+        message={errorMessage}
+        retryLabel="Volver al inicio de sesión"
+        onRetry={() => router.replace('/auth/login')}
+      />
     );
   }
 
@@ -171,11 +166,11 @@ export function MfaSetupForm() {
       }}
       className="flex flex-col gap-6"
       noValidate
-      aria-label="Formulario de configuración de autenticación de dos factores"
+      aria-label="Formulario de configuración de verificación en dos pasos"
     >
       {/* Instrucciones */}
-      <ol className="list-decimal list-inside space-y-1 text-sm text-[#6B7280]">
-        <li>Instala Google Authenticator, Authy o cualquier app TOTP.</li>
+      <ol className="list-inside list-decimal space-y-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+        <li>Instala Google Authenticator, Authy o cualquier aplicación de autenticación.</li>
         <li>Escanea el código QR con la aplicación.</li>
         <li>Ingresa el código de 6 dígitos que aparece en la app.</li>
       </ol>
@@ -183,10 +178,10 @@ export function MfaSetupForm() {
       {/* QR Code */}
       {qrCodeBase64 && (
         <div className="flex flex-col items-center gap-3">
-          <div className="p-3 bg-white border border-slate-200 rounded-xl shadow-sm">
+          <div className="rounded-xl border border-line bg-white p-3">
             <Image
               src={qrCodeBase64}
-              alt="Código QR para configurar autenticación de dos factores"
+              alt="Código QR para configurar la verificación en dos pasos"
               width={180}
               height={180}
               className="block"
@@ -195,39 +190,33 @@ export function MfaSetupForm() {
           </div>
           {/* URI manual para casos donde el QR no escanea */}
           <details className="w-full text-center">
-            <summary className="text-xs text-slate-400 cursor-pointer hover:text-slate-600">
+            <summary className="cursor-pointer text-xs text-iwana-neutral-800 hover:text-iwana-primary dark:text-iwana-neutral-300 dark:hover:text-white">
               ¿No puedes escanear el QR?
             </summary>
-            <div className="mt-2 px-3 py-2 bg-slate-50 rounded-lg border border-slate-200">
-              <p className="text-xs text-slate-500 mb-1">Ingresa este código manualmente:</p>
-              <code className="text-xs font-mono text-[#17163A] break-all">
-                {otpauthUri.match(/secret=([A-Z2-7]+)/i)?.[1] ?? ''}
-              </code>
-            </div>
+            <Card variant="soft" density="compact" className="mt-2">
+              <CardContent>
+                <p className="mb-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Ingresa este código manualmente:
+                </p>
+                <code className="break-all font-mono text-xs text-iwana-primary dark:text-white">
+                  {otpauthUri.match(/secret=([A-Z2-7]+)/i)?.[1] ?? ''}
+                </code>
+              </CardContent>
+            </Card>
           </details>
         </div>
       )}
 
-      {/* Input OTP */}
-      <div className="flex flex-col items-center gap-2">
-        <p className="text-sm font-medium text-[#374151]">
-          Ingresa el código de tu aplicación para confirmar
-        </p>
-        <OtpInput
-          value={code}
-          onChange={handleCodeChange}
-          error={hasError}
-          disabled={loading}
-          className="justify-center"
-        />
-      </div>
+      <CodeField
+        label="Código de tu aplicación"
+        value={code}
+        onValueChange={handleCodeChange}
+        disabled={loading}
+        aria-invalid={errorMessage ? true : undefined}
+      />
 
       {/* Error */}
-      <FormStatus
-        status={errorMessage ? 'error' : 'idle'}
-        message={errorMessage ?? undefined}
-        className="w-full"
-      />
+      <FormStatus status={errorMessage ? 'error' : 'idle'} message={errorMessage ?? undefined} />
 
       <Button
         type="submit"
@@ -235,16 +224,12 @@ export function MfaSetupForm() {
         disabled={code.length !== 6 || loading}
         className="w-full"
       >
-        {loading ? 'Activando MFA...' : 'Activar autenticación de dos factores'}
+        {loading ? 'Activando verificación...' : 'Activar verificación en dos pasos'}
       </Button>
 
-      <button
-        type="button"
-        className="text-sm text-[#6B7280] hover:text-[#374151] underline-offset-4 hover:underline"
-        onClick={() => router.push('/auth/login')}
-      >
+      <Button type="button" variant="link" onClick={() => router.push('/auth/login')}>
         Volver al inicio de sesión
-      </button>
+      </Button>
     </form>
   );
 }

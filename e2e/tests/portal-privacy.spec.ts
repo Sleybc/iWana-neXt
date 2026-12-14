@@ -1,6 +1,7 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { Subscriber360Response } from '@iwana/shared';
 import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
+import { descriptionValue } from './helpers/description-item';
 import { seedPortalSession } from './helpers/portal-session';
 
 const MOCK_TOKEN =
@@ -132,7 +133,9 @@ function makeSummary(kind: 'CONSULTA' | 'SUPLANTACION' = 'CONSULTA') {
   };
 }
 
-function subscriber360(): Subscriber360Response {
+function subscriber360(
+  privacyMarks: Subscriber360Response['privacyMarks'] = [],
+): Subscriber360Response {
   return {
     subscriber: {
       id: SUBSCRIBER_ID,
@@ -230,7 +233,7 @@ function subscriber360(): Subscriber360Response {
     privacyDetailsRestricted: false,
     habeasData: [],
     arcoRequests: [],
-    privacyMarks: [],
+    privacyMarks,
     expedienteSummary: null,
     timelineSeed: [],
     provisioningReadiness: {
@@ -258,6 +261,7 @@ async function setupMocks(
     effectivePermissions?: string[];
     legalTexts?: Array<Record<string, unknown>>;
     purposeSettings?: Array<Record<string, unknown>>;
+    privacyMarks?: Subscriber360Response['privacyMarks'];
   } = {},
 ) {
   let detail = makeDetail();
@@ -471,7 +475,7 @@ async function setupMocks(
       });
     }
     if (pathname.endsWith(`/crm/subscribers/${SUBSCRIBER_ID}/360`) && method === 'GET') {
-      return json(route, { data: subscriber360() });
+      return json(route, { data: subscriber360(options.privacyMarks) });
     }
     if (pathname.endsWith(`/privacy/parties/${PARTY_ID}/authorizations`) && method === 'GET')
       return json(route, { data: [] });
@@ -504,12 +508,16 @@ test.describe('Privacidad en el portal', () => {
 
     await expect(page.getByRole('heading', { name: 'Textos legales' })).toBeVisible();
     await page.getByRole('button', { name: 'Crear nueva versión' }).click();
-    await page.getByLabel('Tipo').selectOption('POLITICA_TRATAMIENTO');
+    await page.getByRole('combobox', { name: 'Tipo', exact: true }).click();
+    await page
+      .getByRole('option', { name: 'Política de tratamiento de datos', exact: true })
+      .click();
     await page.getByLabel('Versión', { exact: true }).fill('1.0-prueba');
     await page
       .getByLabel('Contenido')
       .fill('# Política sintética\n\n| Campo | Valor |\n| --- | --- |\n| Ejemplo | Prueba |');
-    await page.getByLabel('Formato').selectOption('MARKDOWN');
+    await page.getByRole('combobox', { name: 'Formato', exact: true }).click();
+    await page.getByRole('option', { name: 'Texto con formato', exact: true }).click();
     await expect(page.getByRole('table')).toBeVisible();
 
     const publish = page.getByRole('button', { name: 'Publicar versión', exact: true });
@@ -597,24 +605,33 @@ test.describe('Privacidad en el portal', () => {
     await page.getByLabel('Nombre completo').fill('Persona Prueba');
     await page.getByLabel('Número de documento').fill('DOC-PRUEBA-001');
     await page.getByLabel('Correo o dirección para responder').fill('persona@example.test');
-    await expect(page.getByLabel('Método')).toHaveValue('');
+    await expect(page.getByRole('combobox', { name: 'Método', exact: true })).toContainText(
+      'Verificar después',
+    );
     await page.getByRole('button', { name: 'Registrar solicitud' }).click();
 
     await expect(page.getByRole('heading', { name: 'Identidad de quien solicita' })).toBeVisible();
     await expect(page.getByText('Pendiente de verificación')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ver evidencia' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Verificar identidad' }).click();
-    await page.getByLabel('Método de verificación').selectOption('DOCUMENTO_PRESENCIAL');
+    await page.getByRole('combobox', { name: 'Método de verificación', exact: true }).click();
+    await page
+      .getByRole('option', { name: 'Validación presencial del documento', exact: true })
+      .click();
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await expect.poll(mocks.didVerify).toBe(true);
-    await expect(page.getByText('Verificada el:')).toBeVisible();
+    // «Verificada el» es el `dt` del `DescriptionItem` de identidad: se ata la etiqueta a su valor, no a un texto suelto.
+    const identity = page.getByRole('region', { name: 'Identidad de quien solicita' });
+    await expect(descriptionValue(identity, 'Verificada el')).toHaveText(/\S/u);
 
     await page.getByRole('button', { name: 'Registrar información recibida' }).click();
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await page.getByRole('button', { name: 'Responder y cerrar' }).click();
     await page.getByRole('textbox', { name: 'Respuesta' }).fill('Respuesta de prueba registrada.');
     await page.getByRole('button', { name: 'Confirmar' }).click();
-    await expect(page.getByText(/Estado:\s*Respondida/)).toBeVisible();
+    await expect(
+      descriptionValue(page.getByRole('region', { name: 'Resumen de la solicitud' }), 'Estado'),
+    ).toHaveText('Respondida');
     const submitted = mocks.getSubmittedPayload();
     expect(submitted).not.toBeNull();
     expect(submitted).toMatchObject({
@@ -636,11 +653,15 @@ test.describe('Privacidad en el portal', () => {
     await expect(page.getByRole('heading', { name: 'Persona Prueba' })).toBeVisible();
     await page.getByRole('tab', { name: 'Cumplimiento' }).click();
     await page.getByRole('button', { name: 'Radicar solicitud' }).click();
-    await page.getByLabel('Tipo de solicitud').selectOption('SUPLANTACION');
+    await page.getByRole('combobox', { name: 'Tipo de solicitud', exact: true }).click();
+    await page.getByRole('option', { name: 'Reporte de suplantación', exact: true }).click();
     await page
       .getByLabel('Confirmo que la solicitud corresponde a la persona de esta ficha.')
       .check();
-    await page.getByLabel('Método').selectOption('DOCUMENTO_PRESENCIAL');
+    await page.getByRole('combobox', { name: 'Método', exact: true }).click();
+    await page
+      .getByRole('option', { name: 'Validación presencial del documento', exact: true })
+      .click();
     await page.getByLabel('Servicio principal · Activo').check();
     await page.getByRole('button', { name: 'Registrar solicitud' }).click();
 
@@ -672,9 +693,19 @@ test.describe('Privacidad en el portal', () => {
     await expect(page.getByRole('button', { name: 'Trasladar' })).toBeVisible();
     await page.getByRole('button', { name: 'Indicar que no procede' }).click();
 
-    const legalBasis = page.getByLabel('Motivo por el que no procede');
-    await expect(legalBasis.locator('option')).toHaveCount(1);
-    await expect(legalBasis).toHaveValue('SOLICITANTE_NO_LEGITIMADO');
+    const legalBasis = page.getByRole('combobox', { name: 'Motivo por el que no procede' });
+    await legalBasis.click();
+    await expect(page.getByRole('option')).toHaveCount(1);
+    await expect(
+      page.getByRole('option', {
+        name: 'La persona solicitante no está autorizada para este trámite',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(legalBasis).toContainText(
+      'La persona solicitante no está autorizada para este trámite',
+    );
     await expect(page.getByText(/Con la identidad pendiente, solo se puede indicar/)).toBeVisible();
     await page
       .getByRole('textbox', { name: 'Respuesta' })
@@ -687,3 +718,84 @@ test.describe('Privacidad en el portal', () => {
     });
   });
 });
+
+/** Alto mínimo táctil de CA-UX-PRIV-42 (`size="lg"`, DS v2.39): 44 px con cualquier puntero. */
+const TOUCH_TARGET_PX = 44;
+
+async function expectTouchTarget(target: Locator, label: string) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  expect(box, `${label}: sin caja`).not.toBeNull();
+  expect(box!.height, `${label}: alto`).toBeGreaterThanOrEqual(TOUCH_TARGET_PX - 0.01);
+}
+
+for (const pointer of ['fine', 'coarse'] as const) {
+  test.describe(`CA-UX-PRIV-42: objetivos de 44 px con puntero ${pointer === 'fine' ? 'fino' : 'grueso'}`, () => {
+    test.use(pointer === 'coarse' ? { hasTouch: true } : {});
+
+    const expectPointer = async (page: Page) =>
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(
+        pointer === 'coarse',
+      );
+
+    test('pestañas, filas, campos, selectores y casillas de Privacidad', async ({ page }) => {
+      await seedSession(page);
+      await setupMocks(page, {
+        legalTexts: [
+          {
+            id: LEGAL_TEXT_ID,
+            type: 'POLITICA_TRATAMIENTO',
+            version: '1.0-prueba',
+            content: 'Política sintética.',
+            format: 'PLAIN',
+            sha256: SHA256,
+            publishedAt: '2026-10-29T12:00:00.000Z',
+            url: null,
+            isCurrent: true,
+          },
+        ],
+      });
+      await page.goto('/dashboard/privacy?view=legal');
+      await expect(page.getByRole('heading', { name: 'Textos legales' })).toBeVisible();
+      await expectPointer(page);
+
+      const tabs = page.getByRole('tab');
+      expect(await tabs.count()).toBeGreaterThanOrEqual(4);
+      for (const [index, tab] of (await tabs.all()).entries()) {
+        await expectTouchTarget(tab, `pestaña ${index + 1}`);
+      }
+      await expectTouchTarget(
+        page.getByRole('button', { name: /Política de tratamiento de datos · versión 1.0-prueba/ }),
+        'fila de texto legal',
+      );
+      // La zona de la casilla es su contenedor: la casilla nativa mide 20 px a propósito.
+      await expectTouchTarget(
+        page.getByRole('checkbox').first().locator('xpath=..'),
+        'zona de la casilla de finalidad',
+      );
+
+      await page.getByRole('button', { name: 'Crear nueva versión' }).click();
+      await expectTouchTarget(page.getByRole('combobox', { name: 'Tipo', exact: true }), 'Tipo');
+      await expectTouchTarget(
+        page.getByRole('combobox', { name: 'Formato', exact: true }),
+        'Formato',
+      );
+      await expectTouchTarget(page.getByLabel('Versión', { exact: true }), 'Versión');
+      await expectTouchTarget(page.getByLabel('Enlace opcional'), 'Enlace opcional');
+    });
+
+    test('marcas de privacidad de la ficha del suscriptor', async ({ page }) => {
+      await seedSession(page);
+      await setupMocks(page, { privacyMarks: ['RECLAMO_EN_TRAMITE', 'DATOS_BLOQUEADOS'] });
+      await page.goto(`/dashboard/crm/subscribers/${SUBSCRIBER_ID}`);
+      await expect(page.getByRole('heading', { name: 'Persona Prueba' })).toBeVisible();
+      await expectPointer(page);
+
+      const marks = page.getByRole('button', { name: /^Consultar marca: / });
+      expect(await marks.count()).toBe(2);
+      for (const [index, mark] of (await marks.all()).entries()) {
+        await expectTouchTarget(mark, `marca ${index + 1}`);
+      }
+    });
+  });
+}

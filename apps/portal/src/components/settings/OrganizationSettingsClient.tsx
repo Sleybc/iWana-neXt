@@ -6,6 +6,9 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Building2, Plus, RefreshCcw } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   CheckboxCard,
@@ -15,8 +18,20 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  FormSectionTitle,
   Input,
+  Panel,
   Select,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableRow,
   Tabs,
   TabsContent,
   TabsList,
@@ -49,19 +64,6 @@ import { useTableQueryState } from '@/lib/use-table-query-state';
 import { CompanyProfileForm } from './CompanyProfileForm';
 import { OperationalSettingsForm } from './OperationalSettingsForm';
 import { OperatorContractProfileSection } from './OperatorContractProfileSection';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalDataTableHead,
-  PortalPanel,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-} from '@/components/shared/portal-ui';
 import {
   ORGANIZATION_SETTINGS_COPY,
   getOrganizationSiteCapabilityLabel,
@@ -285,8 +287,8 @@ export function OrganizationSettingsClient() {
             title="Perfil empresarial y organización"
             subtitle="Cargando información de la empresa y sus sedes"
           />
-          <PortalSkeletonBlock className="h-36" />
-          <PortalSkeletonBlock className="h-80" />
+          <SkeletonBlock className="h-36" />
+          <SkeletonBlock className="h-80" />
         </div>
       }
     >
@@ -652,8 +654,8 @@ function OrganizationSettingsClientInner() {
           title="Perfil empresarial y organización"
           subtitle="Cargando información de la empresa y sus sedes"
         />
-        <PortalSkeletonBlock className="h-36" />
-        <PortalSkeletonBlock className="h-80" />
+        <SkeletonBlock className="h-36" />
+        <SkeletonBlock className="h-80" />
       </div>
     );
   }
@@ -662,11 +664,12 @@ function OrganizationSettingsClientInner() {
     return (
       <div className="space-y-6">
         <PageHeader title="Perfil empresarial y organización" subtitle="Sesión no disponible" />
-        <PortalAlert
-          variant="error"
-          title="No fue posible abrir la vista"
-          description={error ?? 'Inicia sesión nuevamente para consultar esta sección.'}
-        />
+        <Alert variant="error">
+          <AlertTitle>No fue posible abrir la vista</AlertTitle>
+          <AlertDescription>
+            {error ?? 'Inicia sesión nuevamente para consultar esta sección.'}
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -679,21 +682,25 @@ function OrganizationSettingsClientInner() {
       />
 
       {feedback ? (
-        <PortalAlert variant="success" title="Operación completada" description={feedback} />
+        <Alert variant="success">
+          <AlertTitle>Operación completada</AlertTitle>
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
       ) : null}
 
       {error ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No fue posible completar la operación"
-          description={error}
           action={
-            <Button type="button" variant="link" onClick={() => void loadOrganization()}>
-              <RefreshCcw className="h-4 w-4" aria-hidden={true} />
+            <Button type="button" variant="secondary" onClick={() => void loadOrganization()}>
+              <RefreshCcw aria-hidden={true} />
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No fue posible completar la operación</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -720,195 +727,195 @@ function OrganizationSettingsClientInner() {
       ) : null}
 
       {sitesError ? (
-        <PortalAlert
+        <Alert
           variant="warning"
-          title="Sedes no disponibles"
-          description={sitesError}
-          action={
-            canRead ? (
-              <Button type="button" variant="link" onClick={() => void loadSites()}>
-                <RefreshCcw className="h-4 w-4" aria-hidden={true} />
-                {ORGANIZATION_SETTINGS_COPY.retrySitesAction}
-              </Button>
-            ) : undefined
-          }
-        />
+          {...(canRead
+            ? {
+                action: (
+                  <Button type="button" variant="secondary" onClick={() => void loadSites()}>
+                    <RefreshCcw aria-hidden={true} />
+                    {ORGANIZATION_SETTINGS_COPY.retrySitesAction}
+                  </Button>
+                ),
+              }
+            : {})}
+        >
+          <AlertTitle>Sedes no disponibles</AlertTitle>
+          <AlertDescription>{sitesError}</AlertDescription>
+        </Alert>
       ) : null}
 
       {permissionsState === 'denied' ? (
-        <PortalAlert
-          variant="warning"
-          title="Sedes no disponibles"
-          description={ORGANIZATION_SETTINGS_COPY.sitesDeniedDescription}
-        />
+        <Alert variant="warning">
+          <AlertTitle>Sedes no disponibles</AlertTitle>
+          <AlertDescription>{ORGANIZATION_SETTINGS_COPY.sitesDeniedDescription}</AlertDescription>
+        </Alert>
       ) : null}
 
       {permissionsState === 'unavailable' ? (
-        <PortalAlert
+        <Alert
           variant="warning"
-          title="Permisos no confirmados"
-          description={ORGANIZATION_SETTINGS_COPY.sitesPermissionsUnavailable}
           action={
             <Button
               type="button"
-              variant="link"
+              variant="secondary"
               onClick={() => {
                 retryPermissions();
                 void loadOrganization();
               }}
             >
-              <RefreshCcw className="h-4 w-4" aria-hidden={true} />
+              <RefreshCcw aria-hidden={true} />
               {ORGANIZATION_SETTINGS_COPY.retryPermissionsAction}
             </Button>
           }
-        />
+        >
+          <AlertTitle>Permisos no confirmados</AlertTitle>
+          <AlertDescription>
+            {ORGANIZATION_SETTINGS_COPY.sitesPermissionsUnavailable}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {showSitesPanel ? (
-        <PortalPanel
+        <Panel
+          busy={isSitesRefreshing}
           title={ORGANIZATION_SETTINGS_COPY.sitesPanelTitle}
           description={ORGANIZATION_SETTINGS_COPY.sitesPanelDescription}
-          actions={
-            canManageSites && sites.length > 0 && !isSitesInitialLoading ? (
-              <Button type="button" onClick={openCreateDialog}>
-                <Plus className="h-4 w-4" aria-hidden={true} />
-                {ORGANIZATION_SETTINGS_COPY.createSiteAction}
-              </Button>
-            ) : undefined
-          }
+          {...(canManageSites && sites.length > 0 && !isSitesInitialLoading
+            ? {
+                actions: (
+                  <Button type="button" onClick={openCreateDialog}>
+                    <Plus aria-hidden={true} />
+                    {ORGANIZATION_SETTINGS_COPY.createSiteAction}
+                  </Button>
+                ),
+              }
+            : {})}
         >
           {isSitesInitialLoading ? (
             <div role="status" aria-live="polite" aria-label="Cargando sedes" className="space-y-4">
               <span className="sr-only">Cargando información de la empresa y sus sedes.</span>
-              <PortalSkeletonBlock className="h-14" />
-              <PortalSkeletonBlock className="h-56" />
+              <SkeletonBlock className="h-14" />
+              <SkeletonBlock className="h-56" />
             </div>
           ) : sites.length === 0 && !isSitesRefreshing ? (
-            <PortalEmptyState
+            <EmptyState
+              variant="block"
+              icon={<Building2 />}
               title={ORGANIZATION_SETTINGS_COPY.emptySitesTitle}
-              description={
+              message={
                 canManageSites
                   ? ORGANIZATION_SETTINGS_COPY.emptySitesDescription
                   : ORGANIZATION_SETTINGS_COPY.emptySitesReadOnlyDescription
               }
-              action={
-                canManageSites ? (
-                  <Button type="button" onClick={openCreateDialog}>
-                    {ORGANIZATION_SETTINGS_COPY.createFirstSiteAction}
-                  </Button>
-                ) : undefined
-              }
-              icon={Building2}
+              {...(canManageSites
+                ? {
+                    action: (
+                      <Button type="button" onClick={openCreateDialog}>
+                        {ORGANIZATION_SETTINGS_COPY.createFirstSiteAction}
+                      </Button>
+                    ),
+                  }
+                : {})}
             />
           ) : (
             <div className="space-y-3">
               {permissionsState === 'read-only' ? (
-                <PortalAlert
-                  variant="info"
-                  title={ORGANIZATION_SETTINGS_COPY.sitesReadOnlyNotice}
-                />
+                <Alert variant="primary">
+                  <AlertTitle>{ORGANIZATION_SETTINGS_COPY.sitesReadOnlyNotice}</AlertTitle>
+                </Alert>
               ) : null}
-              <div className={portalDataTableShellClassName} aria-busy={isSitesRefreshing}>
-                <div className="overflow-x-auto">
-                  <table className="min-w-[56rem]">
-                    <thead className={portalDataTableHeadRowClassName}>
-                      <tr>
-                        <PortalDataTableHead>Sede</PortalDataTableHead>
-                        <PortalDataTableHead>Tipo</PortalDataTableHead>
-                        <PortalDataTableHead>Ubicación</PortalDataTableHead>
-                        <PortalDataTableHead>Servicios</PortalDataTableHead>
-                        <PortalDataTableHead>Estado</PortalDataTableHead>
-                        {canManageSites ? (
-                          <PortalDataTableHead>Acciones</PortalDataTableHead>
-                        ) : null}
-                      </tr>
-                    </thead>
-                    <tbody className={portalDataTableBodyClassName}>
-                      {sites.map((site) => {
-                        const location = formatSiteLocation(site);
+              <Table
+                caption="Listado de sedes"
+                busy={isSitesRefreshing}
+                busyLabel="Actualizando sedes"
+              >
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Sede</TableHead>
+                    <TableHead>Tipo</TableHead>
+                    <TableHead>Ubicación</TableHead>
+                    <TableHead>Servicios</TableHead>
+                    <TableHead>Estado</TableHead>
+                    {canManageSites ? <TableHead>Acciones</TableHead> : null}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sites.map((site) => {
+                    const location = formatSiteLocation(site);
 
-                        return (
-                          <tr key={site.id}>
-                            <td className={portalDataTableCellClassName}>
-                              <div>
-                                <p className="font-medium text-gray-900 dark:text-white">
-                                  {site.name}
-                                </p>
-                                <p className="portal-eyebrow-muted">{site.code}</p>
-                              </div>
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              {getOrganizationSiteTypeLabel(site.siteType)}
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              <div>
-                                <p className="font-medium text-gray-900 dark:text-white">
-                                  {location.primary}
-                                </p>
-                                {location.secondary ? (
-                                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                                    {location.secondary}
-                                  </p>
-                                ) : null}
-                              </div>
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              <div className="flex flex-wrap gap-2">
-                                {site.capabilities.length > 0 ? (
-                                  site.capabilities.map((capability) => (
-                                    <Badge key={capability} variant="neutral">
-                                      {getOrganizationSiteCapabilityLabel(capability)}
-                                    </Badge>
-                                  ))
-                                ) : (
-                                  <span className="text-sm text-gray-500 dark:text-gray-400">
-                                    {ORGANIZATION_SETTINGS_COPY.noServices}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className={portalDataTableCellClassName}>
-                              <Badge variant={site.isActive ? 'success' : 'neutral'}>
-                                {site.isActive
-                                  ? ORGANIZATION_SETTINGS_COPY.activeStatus
-                                  : ORGANIZATION_SETTINGS_COPY.inactiveStatus}
-                              </Badge>
-                            </td>
-                            {canManageSites ? (
-                              <td className={portalDataTableCellClassName}>
-                                <div className="flex flex-wrap justify-end gap-2">
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => void openEditDialog(site.id)}
-                                  >
-                                    {ORGANIZATION_SETTINGS_COPY.editSiteAction}
-                                    <span className="sr-only"> {site.name}</span>
-                                  </Button>
-                                  {site.isActive ? (
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => requestSiteDeactivation(site)}
-                                    >
-                                      {ORGANIZATION_SETTINGS_COPY.deactivateSiteAction}
-                                      <span className="sr-only"> {site.name}</span>
-                                    </Button>
-                                  ) : null}
-                                </div>
-                              </td>
-                            ) : null}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                    return (
+                      <TableRow key={site.id}>
+                        <TableCell>
+                          <p className="font-medium">{site.name}</p>
+                          <p className="font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {site.code}
+                          </p>
+                        </TableCell>
+                        <TableCell>{getOrganizationSiteTypeLabel(site.siteType)}</TableCell>
+                        <TableCell>
+                          <p className="font-medium">{location.primary}</p>
+                          {location.secondary ? (
+                            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {location.secondary}
+                            </p>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-2">
+                            {site.capabilities.length > 0 ? (
+                              site.capabilities.map((capability) => (
+                                <Badge key={capability} variant="neutral">
+                                  {getOrganizationSiteCapabilityLabel(capability)}
+                                </Badge>
+                              ))
+                            ) : (
+                              <span className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                {ORGANIZATION_SETTINGS_COPY.noServices}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={site.isActive ? 'success' : 'neutral'}>
+                            {site.isActive
+                              ? ORGANIZATION_SETTINGS_COPY.activeStatus
+                              : ORGANIZATION_SETTINGS_COPY.inactiveStatus}
+                          </Badge>
+                        </TableCell>
+                        {canManageSites ? (
+                          <TableCell>
+                            <div className="flex flex-wrap justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => void openEditDialog(site.id)}
+                              >
+                                {ORGANIZATION_SETTINGS_COPY.editSiteAction}
+                                <span className="sr-only"> {site.name}</span>
+                              </Button>
+                              {site.isActive ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => requestSiteDeactivation(site)}
+                                >
+                                  {ORGANIZATION_SETTINGS_COPY.deactivateSiteAction}
+                                  <span className="sr-only"> {site.name}</span>
+                                </Button>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        ) : null}
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
               {showSitesPager && sitesRandomAccess ? (
-                <PortalTablePager
+                <TablePager
                   page={effectiveSitesPage}
                   pageCount={Math.max(1, sitesPageCount)}
                   onPageChange={setSitesPage}
@@ -917,20 +924,22 @@ function OrganizationSettingsClientInner() {
                   total={sitesMeta.total}
                   resource={SITES_RESOURCE}
                   loading={isSitesRefreshing}
-                  pageSizeControl={
-                    showSitesPageSize ? (
-                      <PortalPageSizeSelect
-                        value={sitesPageSize}
-                        onChange={setSitesPageSize}
-                        disabled={isSitesRefreshing}
-                      />
-                    ) : undefined
-                  }
+                  {...(showSitesPageSize
+                    ? {
+                        pageSizeControl: (
+                          <TablePageSizeSelect
+                            value={sitesPageSize}
+                            onChange={setSitesPageSize}
+                            disabled={isSitesRefreshing}
+                          />
+                        ),
+                      }
+                    : {})}
                 />
               ) : null}
             </div>
           )}
-        </PortalPanel>
+        </Panel>
       ) : null}
 
       <Dialog open={isDialogOpen} onOpenChange={handleDialogOpenChange}>
@@ -950,14 +959,12 @@ function OrganizationSettingsClientInner() {
 
           <form className="space-y-4" onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate>
             {siteDialogError ? (
-              <PortalAlert
-                variant="error"
-                live="assertive"
-                title={ORGANIZATION_SETTINGS_COPY.siteDialogErrorTitle}
-                description={siteDialogError}
-              />
+              <Alert variant="error" live="assertive">
+                <AlertTitle>{ORGANIZATION_SETTINGS_COPY.siteDialogErrorTitle}</AlertTitle>
+                <AlertDescription>{siteDialogError}</AlertDescription>
+              </Alert>
             ) : null}
-            <Tabs value={dialogTab} onValueChange={setDialogTab}>
+            <Tabs size="lg" value={dialogTab} onValueChange={setDialogTab}>
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="informacion">
                   {ORGANIZATION_SETTINGS_COPY.informationTab}
@@ -969,23 +976,23 @@ function OrganizationSettingsClientInner() {
 
               <TabsContent value="informacion" forceMount className="space-y-6">
                 <section className="space-y-4">
-                  <p className="portal-eyebrow">Datos básicos</p>
+                  <FormSectionTitle>Datos básicos</FormSectionTitle>
                   <div className="grid gap-4 md:grid-cols-2">
                     <Input
+                      size="lg"
                       id="site-name"
                       label="Nombre"
                       required
                       error={errors.name?.message}
-                      className="h-11"
                       containerClassName="md:col-span-2"
                       {...register('name')}
                     />
                     {editingSiteId ? (
                       <Input
+                        size="lg"
                         id="site-code"
                         label="Código"
                         readOnly
-                        className="h-11"
                         {...register('code')}
                       />
                     ) : null}
@@ -994,6 +1001,7 @@ function OrganizationSettingsClientInner() {
                       control={control}
                       render={({ field }) => (
                         <Select
+                          size="lg"
                           id="site-type"
                           label="Tipo de sede"
                           required
@@ -1012,8 +1020,8 @@ function OrganizationSettingsClientInner() {
 
                 <section className="space-y-4">
                   <div>
-                    <p className="portal-eyebrow">Ubicación y contacto del sitio</p>
-                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    <FormSectionTitle>Ubicación y contacto del sitio</FormSectionTitle>
+                    <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       Completa estos datos para ubicar la sede y dejar un contacto operativo local.
                     </p>
                   </div>
@@ -1023,6 +1031,7 @@ function OrganizationSettingsClientInner() {
                       control={control}
                       render={({ field }) => (
                         <Select
+                          size="lg"
                           id="site-country"
                           label="País"
                           required
@@ -1036,28 +1045,29 @@ function OrganizationSettingsClientInner() {
                       )}
                     />
                     <Input
+                      size="lg"
                       id="site-address"
                       label="Dirección"
                       error={errors.address?.message}
-                      className="h-11"
                       containerClassName="md:col-span-2"
                       {...register('address')}
                     />
                     <Input
+                      size="lg"
                       id="site-municipality"
                       label="Municipio"
                       error={errors.municipality?.message}
-                      className="h-11"
                       {...register('municipality')}
                     />
                     <Input
+                      size="lg"
                       id="site-department"
                       label="Departamento"
                       error={errors.department?.message}
-                      className="h-11"
                       {...register('department')}
                     />
                     <Input
+                      size="lg"
                       id="site-coordinates"
                       type="text"
                       label="Coordenadas"
@@ -1065,33 +1075,32 @@ function OrganizationSettingsClientInner() {
                       placeholder="4.5837296, -74.4454695"
                       helperText="Usa el formato latitud, longitud. Si escribes coma decimal, separa ambos valores con punto y coma."
                       error={errors.coordinates?.message}
-                      className="h-11"
                       containerClassName="md:col-span-2"
                       {...register('coordinates')}
                     />
                     <Input
+                      size="lg"
                       id="site-contact-name"
                       type="text"
                       label="Nombre de contacto"
                       required
                       error={errors.contactName?.message}
-                      className="h-11"
                       {...register('contactName')}
                     />
                     <Input
+                      size="lg"
                       id="site-contact-phone"
                       type="tel"
                       label="Teléfono de contacto"
                       required
                       error={errors.contactPhone?.message}
-                      className="h-11"
                       {...register('contactPhone')}
                     />
                   </div>
                 </section>
 
                 <section className="space-y-3">
-                  <p className="portal-eyebrow">Estado de la sede</p>
+                  <FormSectionTitle>Estado de la sede</FormSectionTitle>
                   <CheckboxCard
                     label="Marcar como sede principal"
                     description="Identifica esta sede como referencia principal de la empresa."
@@ -1102,14 +1111,14 @@ function OrganizationSettingsClientInner() {
               </TabsContent>
 
               <TabsContent value="servicios" className="space-y-4">
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Selecciona los servicios que opera esta sede.
                 </p>
                 <Badge variant="neutral">
                   {draftCapabilities.length} de {capabilityOptions.length} servicios seleccionados
                 </Badge>
                 {draftCapabilities.length === 0 ? (
-                  <p className="text-sm text-gray-500 dark:text-gray-400">
+                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     Aún no has seleccionado servicios para esta sede.
                   </p>
                 ) : null}

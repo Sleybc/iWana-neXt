@@ -2,14 +2,13 @@
 'use client';
 
 import { ChevronDown, ShieldCheck } from 'lucide-react';
-import { Button, cn } from '@iwana/ui';
+import { Badge, Button, Card, CardContent, EmptyState, SkeletonBlock } from '@iwana/ui';
 import type {
   AccessPermissionsCatalog,
   EffectivePermissionsSummary,
   AccessProfileView,
 } from '@/lib/api-client';
 import { getAccessProfileDisplayName, getSystemBaseRoleLabel } from '@/lib/system-vocabulary';
-import { PortalEmptyState } from '@/components/shared/portal-ui';
 
 /**
  * Panel «Accesos efectivos» del side peek de edición de usuarios
@@ -99,21 +98,18 @@ export function EffectivePermissionsPanel({
   );
 
   return (
-    <details className="group border-t border-gray-100 pt-5 dark:border-dark-border">
-      <summary
-        className={cn(
-          'flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary',
-        )}
-      >
+    <details className="group border-t border-line-subtle pt-5">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
         <div className="min-w-0">
-          <p className="portal-eyebrow">{PANEL_COPY.title}</p>
-          <p className="mt-1 text-sm leading-5 text-gray-500 dark:text-gray-400">
+          <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+            {PANEL_COPY.title}
+          </p>
+          <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {PANEL_COPY.note}
           </p>
         </div>
         <ChevronDown
-          className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180"
+          className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180 dark:text-iwana-primary-300"
           aria-hidden="true"
         />
       </summary>
@@ -121,25 +117,21 @@ export function EffectivePermissionsPanel({
       <div className="mt-4">
         {isLoading ? (
           <div className="space-y-3" aria-busy="true">
-            <div className="h-28 animate-pulse rounded-2xl bg-gray-100 dark:bg-dark-surface-3" />
+            <SkeletonBlock className="h-28" />
             <div className="flex flex-wrap gap-2">
               {[0, 1, 2].map((index) => (
-                <span
-                  key={`pill-skeleton-${index}`}
-                  aria-hidden="true"
-                  className="h-6 w-24 animate-pulse rounded-full bg-gray-100 dark:bg-dark-surface-3"
-                />
+                <SkeletonBlock key={`pill-skeleton-${index}`} className="h-6 w-24 rounded-full" />
               ))}
             </div>
           </div>
         ) : null}
 
         {!isLoading && hasError ? (
-          <PortalEmptyState
-            embedded={true}
+          <EmptyState
+            variant="embedded"
             title={PANEL_COPY.emptySummaryTitle}
-            description={PANEL_COPY.errorText}
-            icon={ShieldCheck}
+            message={PANEL_COPY.errorText}
+            icon={<ShieldCheck />}
             action={
               <Button type="button" variant="link" onClick={onRetry}>
                 {PANEL_COPY.retryAction}
@@ -149,60 +141,65 @@ export function EffectivePermissionsPanel({
         ) : null}
 
         {!isLoading && !hasError && !summary ? (
-          <PortalEmptyState
-            embedded={true}
+          <EmptyState
+            variant="embedded"
             title={PANEL_COPY.emptySummaryTitle}
-            description={PANEL_COPY.emptySourcesText}
-            icon={ShieldCheck}
+            message={PANEL_COPY.emptySourcesText}
+            icon={<ShieldCheck />}
           />
         ) : null}
 
         {!isLoading && !hasError && summary ? (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-              <p className="portal-eyebrow">Categoría base</p>
-              <p className="mt-1 text-sm font-medium text-gray-900 dark:text-white">
-                {summary.role ? getSystemBaseRoleLabel(summary.role) : PANEL_COPY.restricted}
-              </p>
-            </div>
+            <Card variant="soft" density="compact">
+              <CardContent>
+                <p className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Categoría base
+                </p>
+                <p className="mt-1 text-sm font-medium text-iwana-primary dark:text-white/90">
+                  {summary.role ? getSystemBaseRoleLabel(summary.role) : PANEL_COPY.restricted}
+                </p>
+              </CardContent>
+            </Card>
 
             <div className="space-y-2">
-              <p className="text-sm font-medium text-gray-900 dark:text-white">
+              <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                 {PANEL_COPY.assignedTitle}
               </p>
               {summary.effectivePermissions.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   {summary.effectivePermissions.map((permissionKey) => (
-                    <span
-                      key={permissionKey}
-                      className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200"
-                    >
+                    <Badge key={permissionKey} variant="neutral">
                       {resolvePermissionLabel(permissionKey, catalog)}
-                    </span>
+                    </Badge>
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {PANEL_COPY.emptySourcesText}
                 </p>
               )}
             </div>
 
             <div className="space-y-2">
-              <p className="text-sm font-medium text-gray-900 dark:text-white">
+              <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                 {PANEL_COPY.sourcesTitle}
               </p>
               {hasSourcesSection ? (
                 <>
                   {summary.recoveryPermissions.length > 0 ? (
-                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-emerald-100">
-                      <p className="font-medium">{PANEL_COPY.recoveryTitle}</p>
-                      <p className="mt-1 text-sm">
-                        {summary.recoveryPermissions
-                          .map((permissionKey) => resolvePermissionLabel(permissionKey, catalog))
-                          .join(' · ')}
-                      </p>
-                    </div>
+                    <Card variant="soft" density="compact">
+                      <CardContent>
+                        <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                          {PANEL_COPY.recoveryTitle}
+                        </p>
+                        <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                          {summary.recoveryPermissions
+                            .map((permissionKey) => resolvePermissionLabel(permissionKey, catalog))
+                            .join(' · ')}
+                        </p>
+                      </CardContent>
+                    </Card>
                   ) : null}
 
                   {(summary.profileSources ?? []).map((source) => {
@@ -213,31 +210,30 @@ export function EffectivePermissionsPanel({
                     );
 
                     return (
-                      <div
-                        key={source.profileId}
-                        className="rounded-2xl border border-gray-200 bg-white px-4 py-3 dark:border-dark-border dark:bg-dark-surface-2"
-                      >
-                        <p className="text-sm font-medium text-gray-900 dark:text-white">
-                          {presentation.name}
-                        </p>
-                        <p className="mt-0.5 text-xs font-medium text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                          {presentation.label}
-                        </p>
-                        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                          {source.permissions.length > 0
-                            ? source.permissions
-                                .map((permissionKey) =>
-                                  resolvePermissionLabel(permissionKey, catalog),
-                                )
-                                .join(' · ')
-                            : PANEL_COPY.perSourceEmptyText}
-                        </p>
-                      </div>
+                      <Card key={source.profileId} variant="outline" density="compact">
+                        <CardContent>
+                          <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                            {presentation.name}
+                          </p>
+                          <p className="mt-0.5 text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            {presentation.label}
+                          </p>
+                          <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                            {source.permissions.length > 0
+                              ? source.permissions
+                                  .map((permissionKey) =>
+                                    resolvePermissionLabel(permissionKey, catalog),
+                                  )
+                                  .join(' · ')
+                              : PANEL_COPY.perSourceEmptyText}
+                          </p>
+                        </CardContent>
+                      </Card>
                     );
                   })}
                 </>
               ) : (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {summary.profileSources ? PANEL_COPY.emptySourcesText : PANEL_COPY.restricted}
                 </p>
               )}

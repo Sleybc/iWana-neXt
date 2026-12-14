@@ -82,9 +82,9 @@ export function MigrationUispUserNamesImport({
         onChange={(event) => void handleFile(event)}
       />
       <Button
+        size="lg"
         type="button"
         variant="secondary"
-        className="min-h-11"
         disabled={disabled}
         loading={busy}
         onClick={() => inputRef.current?.click()}

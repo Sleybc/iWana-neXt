@@ -66,6 +66,14 @@ function renderTable(overrides: Partial<ComponentProps<typeof UsersTable>> = {})
 }
 
 describe('UsersTable', () => {
+  it('«Nuevo usuario», «Importar CSV» y «Exportar» miden 44 px con cualquier puntero (size="lg", DS v2.38)', () => {
+    renderTable({ canManage: true, onExportCsv: jest.fn() });
+
+    for (const name of ['Nuevo usuario', 'Importar CSV', 'Exportar']) {
+      expect(screen.getByRole('button', { name: new RegExp(name) })).toHaveClass('h-11');
+    }
+  });
+
   describe('permiso en lugar de rol (ADR-120 ola 7, D-9)', () => {
     it('sin users.manage no ofrece alta, importación, reinicio ni eliminación; con edición de datos sí edita', () => {
       renderTable({ canManage: false, canEdit: true });
@@ -180,16 +188,16 @@ describe('UsersTable', () => {
     expect(props.onLoadMore).toHaveBeenCalled();
   });
 
-  it('ADR-064: footer solo con Cargar más si hasMore, sin barra de conteo', () => {
+  it('ADR-064: Cargar más solo si hasMore; el conteo vive en la franja de resultados', () => {
     const { unmount } = renderTable({
       users: [baseUser],
       meta: { ...EMPTY_LIST_META, nextCursor: 'next-page', total: 3 },
     });
 
-    expect(screen.queryByText('1 de 3 usuarios')).not.toBeInTheDocument();
+    // ADR-064 §3: en modo «Cargar más» el conteo vive en la franja de resultados del DS.
+    expect(screen.getByText('1 de 3 usuarios')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Cargar más' })).toBeInTheDocument();
     expect(screen.queryByText('Fin de resultados')).not.toBeInTheDocument();
-    expect(screen.getByText(/Mostrando 1 de 3 usuarios/)).toHaveClass('sr-only');
     unmount();
 
     renderTable({
@@ -218,7 +226,9 @@ describe('UsersTable', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Activo' }));
     expect(props.onStatusChange).toHaveBeenCalledWith(UserStatus.ACTIVE);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    const clear = screen.getByRole('button', { name: 'Limpiar filtros' });
+    expect(clear).toHaveClass('h-11');
+    fireEvent.click(clear);
     expect(props.onClearFilters).toHaveBeenCalled();
   });
 
@@ -390,8 +400,8 @@ describe('UsersTable', () => {
 
       // El pager numerado está presente
       expect(screen.getByRole('navigation', { name: /Paginación/ })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Anterior' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Siguiente' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Página anterior' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Página siguiente' })).toBeInTheDocument();
 
       // Cargar más NO se muestra cuando hay pager
       expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
@@ -422,7 +432,7 @@ describe('UsersTable', () => {
         isPageMode: true,
       });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
       expect(onPageChange).toHaveBeenCalledWith(2);
     });
 
@@ -456,5 +466,20 @@ describe('UsersTable', () => {
       expect(screen.getAllByText(/Mostrando 1–2 de 4 usuarios/).length).toBeGreaterThan(0);
       expect(screen.getByLabelText('Filas por página')).toBeInTheDocument();
     });
+  });
+
+  it('CA-ORD-08: los botones de orden miden 44 px (lg) con cualquier puntero', () => {
+    renderTable({
+      meta: {
+        ...EMPTY_LIST_META,
+        total: 1,
+        capabilities: { randomAccess: true, sortableFields: ['user', 'role', 'created'] },
+      },
+      onSortChange: jest.fn(),
+    });
+
+    const buttons = screen.getAllByRole('button', { name: /^Ordenar por / });
+    expect(buttons.length).toBeGreaterThanOrEqual(3);
+    buttons.forEach((button) => expect(button).toHaveClass('h-11', 'min-w-11'));
   });
 });

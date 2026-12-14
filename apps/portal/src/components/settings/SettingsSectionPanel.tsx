@@ -1,30 +1,48 @@
-import { type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  FormSectionTitle,
+} from '@iwana/ui';
 
 interface SettingsSectionPanelProps {
+  eyebrow?: string;
   title: string;
   description?: string;
   toolbar?: ReactNode;
-  children: ReactNode;
+  variant?: 'default' | 'soft';
+  headingLevel?: 2 | 3;
+  children?: ReactNode;
 }
 
+// atajo: `Panel` de @iwana/ui no admite `eyebrow`; esta composición de `Card` se retira cuando lo admita.
 export function SettingsSectionPanel({
+  eyebrow,
   title,
   description,
   toolbar,
+  variant = 'default',
+  headingLevel = 3,
   children,
 }: SettingsSectionPanelProps) {
+  const titleId = useId();
+
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-dark-border dark:bg-dark-surface-2 sm:p-6">
-      <div className="flex flex-col gap-4 border-b border-gray-100 pb-4 dark:border-dark-border sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{title}</h3>
-          {description ? (
-            <p className="text-sm text-gray-500 dark:text-gray-400">{description}</p>
-          ) : null}
+    <Card variant={variant} role="region" aria-labelledby={titleId}>
+      <CardHeader className="flex-wrap">
+        <div className="min-w-0">
+          {eyebrow ? <FormSectionTitle>{eyebrow}</FormSectionTitle> : null}
+          <CardTitle as={`h${headingLevel}`} id={titleId}>
+            {title}
+          </CardTitle>
+          {description ? <CardDescription>{description}</CardDescription> : null}
         </div>
-        {toolbar ? <div className="flex flex-wrap gap-2">{toolbar}</div> : null}
-      </div>
-      <div className="pt-5">{children}</div>
-    </section>
+        {toolbar ? <div className="flex flex-wrap items-center gap-2">{toolbar}</div> : null}
+      </CardHeader>
+      {children ? <CardContent>{children}</CardContent> : null}
+    </Card>
   );
 }

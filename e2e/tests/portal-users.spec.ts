@@ -490,7 +490,7 @@ test('caso 6 — botón de reinicio de contraseña abre el diálogo de confirmac
     .click();
 
   // El diálogo de confirmación debe ser visible con el nombre del usuario
-  const dialog = page.getByRole('dialog', { name: /reiniciar contraseña/i });
+  const dialog = page.getByRole('alertdialog', { name: /reiniciar contraseña/i });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText('operador1@prueba.local')).toBeVisible();
 });
@@ -507,7 +507,7 @@ test('caso 7 — confirmar reset muestra la contraseña temporal al admin', asyn
   await page
     .getByRole('button', { name: /reiniciar contraseña de operador1@prueba\.local/i })
     .click();
-  await expect(page.getByRole('dialog', { name: /reiniciar contraseña/i })).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: /reiniciar contraseña/i })).toBeVisible();
 
   // Confirmar el reinicio
   await page.getByRole('button', { name: /^reiniciar contraseña$/i }).click();

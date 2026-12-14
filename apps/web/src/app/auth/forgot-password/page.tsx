@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Alert, Button, Card, CardContent, CardTitle } from '@iwana/ui';
 import { PlatformAuthExperience } from '@/components/auth/PlatformAuthExperience';
 
 /**
@@ -19,7 +20,7 @@ export default function PlatformForgotPasswordPage() {
           <h2 className="mb-2 text-3xl font-bold text-iwana-primary dark:text-white">
             Coordina el restablecimiento con un administrador
           </h2>
-          <p className="text-base text-slate-600 dark:text-gray-400">
+          <p className="text-base text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Esta consola no ofrece recuperación autoservicio. Si perdiste tu contraseña o no puedes
             completar el ingreso, solicita apoyo por el canal interno autorizado para que un
             administrador de plataforma o soporte valide tu identidad y gestione el
@@ -29,39 +30,35 @@ export default function PlatformForgotPasswordPage() {
       }
       form={
         <div className="space-y-4">
-          <div className="rounded-2xl border border-iwana-primary-100 bg-iwana-surface-soft px-4 py-4 text-sm text-slate-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-300">
-            <p className="font-semibold text-iwana-primary dark:text-white">
-              Qué debes hacer ahora
+          <Card variant="soft" density="compact">
+            <CardContent>
+              <CardTitle as="h3">Qué debes hacer ahora</CardTitle>
+              <ul className="mt-3 space-y-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                <li>Usa el canal interno autorizado para reportar el bloqueo.</li>
+                <li>
+                  Comparte tu correo corporativo y explica si olvidaste la contraseña o si el
+                  ingreso falló.
+                </li>
+                <li>
+                  Espera la confirmación del equipo responsable antes de intentar ingresar de nuevo.
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
+          <Alert variant="warning">
+            <p>
+              Mantenemos este proceso administrado para proteger cuentas con alcance operativo y
+              trazabilidad centralizada.
             </p>
-            <ul className="mt-3 space-y-2">
-              <li>Usa el canal interno autorizado para reportar el bloqueo.</li>
-              <li>
-                Comparte tu correo corporativo y explica si olvidaste la contraseña o si el ingreso
-                falló.
-              </li>
-              <li>
-                Espera la confirmación del equipo responsable antes de intentar ingresar de nuevo.
-              </li>
-            </ul>
-          </div>
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
-            Mantenemos este proceso administrado para proteger cuentas con alcance operativo y
-            trazabilidad centralizada.
-          </div>
+          </Alert>
 
           <div className="mt-8 flex gap-3">
-            <Link
-              href="/auth/login"
-              className="inline-flex items-center justify-center rounded-2xl bg-iwana-secondary px-5 py-3 text-sm font-bold text-iwana-primary transition-colors hover:bg-iwana-secondary-600"
-            >
-              Volver al login
-            </Link>
-            <Link
-              href="/"
-              className="inline-flex items-center justify-center rounded-2xl border border-slate-200 px-5 py-3 text-sm font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-800 dark:border-dark-border dark:text-gray-300 dark:hover:border-dark-border-2 dark:hover:text-white"
-            >
-              Ir al inicio
-            </Link>
+            <Button asChild variant="lime" size="lg">
+              <Link href="/auth/login">Volver al inicio de sesión</Link>
+            </Button>
+            <Button asChild variant="secondary" size="lg">
+              <Link href="/">Ir al inicio</Link>
+            </Button>
           </div>
         </div>
       }

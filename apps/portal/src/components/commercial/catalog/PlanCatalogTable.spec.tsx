@@ -302,4 +302,18 @@ describe('PlanCatalogTable', () => {
     expect(actionsHead).toHaveTextContent('Acciones');
     expect(actionsHead).not.toHaveTextContent('ACCIONES');
   });
+
+  it('CA-ORD-08: los botones de orden miden 44 px (lg) con cualquier puntero', () => {
+    renderTable({
+      filteredPlans: [buildPlan()],
+      totalPlans: 1,
+      sortableFields: ['name', 'isActive'],
+      activeSort: null,
+      onSortChange: jest.fn(),
+    });
+
+    const buttons = within(planTable()).getAllByRole('button', { name: /^Ordenar por / });
+    expect(buttons).toHaveLength(2);
+    buttons.forEach((button) => expect(button).toHaveClass('h-11', 'min-w-11'));
+  });
 });

@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { AccessPermissionKey, type LegalText } from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { privacyApi } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
+import { chooseSelectOption } from '@/test-utils/select-option';
 import { PrivacyWorkspace, buildLegalTextVersionSections } from './PrivacyWorkspace';
 import { formatLocalDateTime } from './privacy-labels';
 
@@ -354,9 +357,9 @@ describe('PrivacyWorkspace', () => {
     render(<PrivacyWorkspace />);
 
     expect(await screen.findByRole('heading', { name: 'Textos legales' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Textos legales' })).toHaveAttribute(
-      'aria-current',
-      'page',
+    expect(screen.getByRole('tab', { name: 'Textos legales' })).toHaveAttribute(
+      'aria-selected',
+      'true',
     );
     expect(
       await screen.findByRole('button', {
@@ -482,15 +485,14 @@ describe('PrivacyWorkspace', () => {
 
     render(<PrivacyWorkspace />);
 
+    const user = userEvent.setup();
     fireEvent.click(await screen.findByRole('button', { name: 'Crear nueva versión' }));
-    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'CONTRATO_SERVICIO' } });
-    const format = screen.getByLabelText('Formato');
-    expect(format).toHaveValue('HTML');
-    expect(
-      within(format)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['HTML']);
+    await chooseSelectOption('Tipo', 'Contrato de servicio');
+    const format = screen.getByRole('combobox', { name: 'Formato' });
+    expect(format).toHaveTextContent('HTML');
+    await user.click(format);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['HTML']);
+    await user.keyboard('{Escape}');
     fireEvent.change(screen.getByLabelText('Versión'), { target: { value: 'c-1.0' } });
     fireEvent.change(screen.getByLabelText('Contenido'), {
       target: { value: '<h1>Contrato sintético</h1><script>alert(1)</script>' },
@@ -524,8 +526,10 @@ describe('PrivacyWorkspace', () => {
     await waitFor(() => expect(screen.queryByText('Publicando…')).not.toBeInTheDocument());
 
     fireEvent.click(await screen.findByRole('button', { name: 'Crear nueva versión' }));
-    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'AUTORIZACION' } });
-    expect(screen.getByLabelText('Formato')).toHaveValue('MARKDOWN');
+    await chooseSelectOption('Tipo', 'Autorización para el uso de datos');
+    expect(screen.getByRole('combobox', { name: 'Formato' })).toHaveTextContent(
+      'Texto con formato',
+    );
     expect(
       screen.queryByRole('checkbox', { name: /Aprobado por asesoría jurídica/ }),
     ).not.toBeInTheDocument();
@@ -573,11 +577,11 @@ describe('PrivacyWorkspace', () => {
       cursor: 'cursor-2',
       limit: 20,
     });
-    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'SUPLANTACION' } });
+    await chooseSelectOption('Tipo', 'Reporte de suplantación');
     expect(mockPrivacyApi.listRequests).toHaveBeenCalledTimes(1);
     expect(mockRouterReplace).toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'RESUELTA' } });
-    fireEvent.change(screen.getByLabelText('Vencimiento'), { target: { value: '2' } });
+    await chooseSelectOption('Estado', 'Respondida');
+    await chooseSelectOption('Vencimiento', 'En los próximos 2 días hábiles');
     expect(mockRouterReplace).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
@@ -805,5 +809,224 @@ describe('PrivacyWorkspace', () => {
     expect(await screen.findByRole('heading', { name: 'Clientes' })).toBeInTheDocument();
     expect(screen.getByText('Sin categorías declaradas')).toBeInTheDocument();
     expect(screen.getByText('Sin finalidades declaradas')).toBeInTheDocument();
+  });
+
+  describe('capas del DS (§3.16)', () => {
+    function allowManage() {
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: new Set([
+          AccessPermissionKey.PRIVACY_READ,
+          AccessPermissionKey.PRIVACY_MANAGE,
+        ]),
+        hasPermission: () => true,
+        hasAnyPermission: () => true,
+        retry: jest.fn(),
+      });
+    }
+    async function openReportDialog() {
+      setMockSearch('view=incidents');
+      allowManage();
+      mockPrivacyApi.listIncidents.mockResolvedValue([
+        {
+          id: '77777777-7777-4777-8777-777777777777',
+          detectedAt: '2026-10-29T12:00:00.000Z',
+          description: 'Incidente sintético de prueba',
+          affectedCategories: ['Datos de contacto'],
+          sicReportDueAt: '2026-11-05',
+          reportedAt: null,
+          externalReference: null,
+        },
+      ]);
+      render(<PrivacyWorkspace />);
+      const trigger = await screen.findByRole('button', { name: 'Marcar como reportado' });
+      fireEvent.click(trigger);
+      return {
+        trigger,
+        dialog: await screen.findByRole('dialog', { name: 'Marcar como reportado' }),
+      };
+    }
+
+    it('sin cambios el velo cierra el diálogo de reporte y el foco vuelve a su disparador', async () => {
+      const { trigger } = await openReportDialog();
+      pressVeil();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(trigger).toHaveFocus());
+    });
+
+    it('con un campo tocado el velo no cierra el diálogo de reporte', async () => {
+      const { dialog } = await openReportDialog();
+      fireEvent.change(within(dialog).getByLabelText('Referencia externa'), {
+        target: { value: 'REF-PRUEBA-03' },
+      });
+      pressVeil();
+      expect(screen.getByRole('dialog', { name: 'Marcar como reportado' })).toBeInTheDocument();
+    });
+
+    it('el peek de un texto legal se cierra con su × y devuelve el foco a la fila', async () => {
+      setMockSearch('view=legal');
+      allowManage();
+      mockPrivacyApi.listPurposes.mockResolvedValue([]);
+      mockPrivacyApi.listLegalTexts.mockResolvedValue([
+        buildSyntheticLegalText('22222222-2222-4222-8222-222222222222', {
+          version: '2.0-prueba',
+          isCurrent: true,
+        }),
+      ]);
+      render(<PrivacyWorkspace />);
+      const row = await screen.findByRole('button', { name: /versión 2.0-prueba/ });
+      fireEvent.click(row);
+      const peek = await screen.findByRole('dialog');
+      fireEvent.click(within(peek).getByRole('button', { name: /^Cerrar / }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(row).toHaveFocus());
+    });
+  });
+});
+
+describe('PrivacyWorkspace · CA-UX-PRIV-42, controles de 44 px (lg)', () => {
+  const manage = () =>
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      effectivePermissions: new Set([
+        AccessPermissionKey.PRIVACY_READ,
+        AccessPermissionKey.PRIVACY_MANAGE,
+      ]),
+      hasPermission: () => true,
+      hasAnyPermission: () => true,
+      retry: jest.fn(),
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setMockSearch('view=legal');
+    manage();
+    mockPrivacyApi.listLegalTexts.mockResolvedValue([]);
+    mockPrivacyApi.listPurposes.mockResolvedValue([]);
+    mockPrivacyApi.listRequests.mockResolvedValue({
+      data: [],
+      meta: { total: 0, nextCursor: null, limit: 20 },
+    });
+    mockPrivacyApi.listIncidents.mockResolvedValue([]);
+    mockPrivacyApi.getInventory.mockResolvedValue(null);
+  });
+
+  it('las pestañas de sección miden h-11', async () => {
+    render(<PrivacyWorkspace />);
+    await screen.findByRole('heading', { name: 'Privacidad' });
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.length).toBeGreaterThanOrEqual(4);
+    tabs.forEach((tab) => expect(tab).toHaveClass('h-11'));
+  });
+
+  it('textos legales: filas, enlace del peek, formulario de alta y finalidades', async () => {
+    mockPrivacyApi.listPurposes.mockResolvedValue([
+      { purpose: 'TRATAMIENTO_CONTRACTUAL', enabled: true },
+      { purpose: 'CONTACTO_COMERCIAL', enabled: true },
+    ]);
+    mockPrivacyApi.listLegalTexts.mockResolvedValue([
+      buildSyntheticLegalText('11111111-1111-4111-8111-111111111111', {
+        version: '1.0-prueba',
+        publishedAt: '2026-01-10T12:00:00.000Z',
+      }),
+      buildSyntheticLegalText('22222222-2222-4222-8222-222222222222', {
+        version: '2.0-prueba',
+        publishedAt: '2026-02-10T12:00:00.000Z',
+        isCurrent: true,
+        url: 'https://example.test/politica',
+      }),
+    ]);
+    render(<PrivacyWorkspace />);
+
+    // Fila vigente, fila del historial, casillas de finalidades.
+    const current = await screen.findByRole('button', {
+      name: /Política de tratamiento de datos · versión 2.0-prueba/,
+    });
+    expect(current).toHaveClass('min-h-11');
+    fireEvent.click(screen.getByRole('button', { name: 'Historial de versiones (1)' }));
+    expect(
+      screen.getByRole('button', {
+        name: 'Política de tratamiento de datos · versión 1.0-prueba · reemplazada',
+      }),
+    ).toHaveClass('min-h-11');
+    await screen.findByText('Ofertas y novedades');
+    const purposeBoxes = screen.getAllByRole('checkbox');
+    expect(purposeBoxes).toHaveLength(2);
+    purposeBoxes.forEach((box) => expect(box.parentElement).toHaveClass('size-11'));
+
+    // Enlace del peek.
+    fireEvent.click(current);
+    expect(await screen.findByRole('link', { name: 'Abrir enlace del texto' })).toHaveClass(
+      'min-h-11',
+      'min-w-11',
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // Formulario de alta: tipo, versión, formato, enlace y declaración jurídica.
+    fireEvent.click(screen.getByRole('button', { name: 'Crear nueva versión' }));
+    for (const name of ['Tipo', 'Formato']) {
+      expect(screen.getByRole('combobox', { name })).toHaveClass('h-11');
+    }
+    for (const name of ['Versión', 'Enlace opcional']) {
+      expect(screen.getByLabelText(name)).toHaveClass('h-11');
+    }
+    await chooseSelectOption('Tipo', 'Contrato de servicio');
+    const approval = screen.getByRole('checkbox', { name: /Aprobado por asesoría jurídica/ });
+    expect(approval.parentElement).toHaveClass('size-11');
+  });
+
+  it('solicitudes: tipo, estado y vencimiento miden h-11 y las filas min-h-11', async () => {
+    setMockSearch('view=requests');
+    mockPrivacyApi.listRequests.mockResolvedValue({
+      data: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          kind: 'CONSULTA',
+          right: 'CONOCER',
+          purpose: null,
+          status: 'RADICADA',
+          receivedAt: '2026-10-20T12:00:00.000Z',
+          dueAt: '2026-11-03',
+          extendedUntil: null,
+          isOverdue: false,
+          transferDueAt: '2026-10-22',
+          transferredLate: null,
+          erasedAt: null,
+          erasureCategories: [],
+        },
+      ],
+      meta: { total: 1, nextCursor: null, limit: 20 },
+    });
+    render(<PrivacyWorkspace />);
+
+    const row = await screen.findByRole('button', { name: /Consulta · Conocer los datos/ });
+    expect(row).toHaveClass('min-h-11');
+    for (const name of ['Tipo', 'Estado', 'Vencimiento']) {
+      expect(screen.getByRole('combobox', { name })).toHaveClass('h-11');
+    }
+  });
+
+  it('incidentes: categorías, fecha del reporte y referencia externa miden h-11', async () => {
+    setMockSearch('view=incidents');
+    mockPrivacyApi.listIncidents.mockResolvedValue([
+      {
+        id: '77777777-7777-4777-8777-777777777777',
+        detectedAt: '2026-10-29T12:00:00.000Z',
+        description: 'Incidente sintético de prueba',
+        affectedCategories: ['Datos de contacto'],
+        sicReportDueAt: '2026-11-05',
+        reportedAt: null,
+        externalReference: null,
+      },
+    ]);
+    render(<PrivacyWorkspace />);
+
+    await screen.findByText('Incidente sintético de prueba');
+    expect(screen.getByLabelText(/Categorías afectadas/)).toHaveClass('h-11');
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como reportado' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Marcar como reportado' });
+    expect(within(dialog).getByLabelText('Referencia externa')).toHaveClass('h-11');
+    expect(within(dialog).getByLabelText('Fecha del reporte')).toHaveClass('h-11');
   });
 });

@@ -10,6 +10,7 @@ import {
   type MigrationPendingValue,
 } from '@iwana/shared';
 import { ApiError, billingCyclesApi, commercialApi, migrationApi } from '@/lib/api-client';
+import { chooseSelectOption } from '@/test-utils/select-option';
 import { MigrationBatchDetailClient } from './MigrationBatchDetailClient';
 
 const mockGranted = {
@@ -214,14 +215,15 @@ describe('MigrationBatchDetailClient', () => {
       .mockResolvedValue({ id: BATCH_ID, status: 'CARGADO' });
     const user = userEvent.setup();
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByRole('button', { name: 'Promover' })).toHaveClass('h-11');
     await user.click(await screen.findByRole('button', { name: 'Promover' }));
-    let dialog = await screen.findByRole('dialog', { name: 'Promover el lote' });
+    let dialog = await screen.findByRole('alertdialog', { name: 'Promover el lote' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     expect(promoteSpy).not.toHaveBeenCalled();
 
     getSpy.mockResolvedValue(report({ status: 'CARGADO' }));
     await user.click(screen.getByRole('button', { name: 'Promover' }));
-    dialog = await screen.findByRole('dialog', { name: 'Promover el lote' });
+    dialog = await screen.findByRole('alertdialog', { name: 'Promover el lote' });
     await user.click(within(dialog).getByRole('button', { name: 'Promover' }));
     await waitFor(() => expect(promoteSpy).toHaveBeenCalledWith(BATCH_ID));
     expect(
@@ -285,6 +287,7 @@ describe('MigrationBatchDetailClient', () => {
     getSpy.mockResolvedValue(report({ status: 'PROMOVIDO' }));
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
     expect(await screen.findByRole('button', { name: 'Conciliar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Conciliar' })).toHaveClass('h-11');
     expect(screen.queryByRole('button', { name: 'Revertir' })).not.toBeInTheDocument();
   });
 
@@ -307,8 +310,9 @@ describe('MigrationBatchDetailClient', () => {
     );
     const user = userEvent.setup();
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByRole('button', { name: 'Revertir' })).toHaveClass('h-11');
     await user.click(await screen.findByRole('button', { name: 'Revertir' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Revertir el lote' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
     await user.click(within(dialog).getByRole('button', { name: 'Revertir' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('No se puede revertir');
@@ -333,7 +337,7 @@ describe('MigrationBatchDetailClient', () => {
     const user = userEvent.setup();
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
     await user.click(await screen.findByRole('button', { name: 'Revertir' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Revertir el lote' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
     await user.click(within(dialog).getByRole('button', { name: 'Revertir' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('No se puede revertir');
@@ -354,7 +358,7 @@ describe('MigrationBatchDetailClient', () => {
     const user = userEvent.setup();
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
     await user.click(await screen.findByRole('button', { name: 'Revertir' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Revertir el lote' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
     await user.click(within(dialog).getByRole('button', { name: 'Revertir' }));
     const alert = await screen.findByRole('alert');
     expect(alert).not.toHaveTextContent('Mensaje de la API');
@@ -372,7 +376,7 @@ describe('MigrationBatchDetailClient', () => {
     const user = userEvent.setup();
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
     await user.click(await screen.findByRole('button', { name: 'Revertir' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Revertir el lote' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revertir el lote' });
     await user.click(within(dialog).getByRole('button', { name: 'Revertir' }));
     expect(
       await screen.findByText(
@@ -487,8 +491,8 @@ describe('MigrationBatchDetailClient', () => {
     const user = userEvent.setup();
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
     expect(await screen.findByText('Hay valores sin equivalencia')).toBeInTheDocument();
-    const select = await screen.findByLabelText('Equivale en iWana a');
-    await user.selectOptions(select, '5');
+    await screen.findByLabelText('Equivale en iWana a');
+    await chooseSelectOption('Equivale en iWana a', 'Día 5 (corte el día 20)');
     await user.click(
       screen.getByRole('button', { name: 'Guardar equivalencia de ciclo de facturación «Día 5»' }),
     );
@@ -551,7 +555,7 @@ describe('MigrationBatchDetailClient', () => {
     jest.useRealTimers();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Promover' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Promover el lote' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Promover el lote' });
     await user.click(within(dialog).getByRole('button', { name: 'Promover' }));
     await waitFor(() => expect(promoteSpy).toHaveBeenCalledWith(BATCH_ID));
   });
@@ -567,6 +571,7 @@ describe('MigrationBatchDetailClient', () => {
     });
     const user = userEvent.setup();
     render(<MigrationBatchDetailClient batchId={BATCH_ID} />);
+    expect(await screen.findByRole('button', { name: 'Actualizar autores' })).toHaveClass('h-11');
     await user.click(await screen.findByRole('button', { name: 'Actualizar autores' }));
     await waitFor(() => expect(refreshSpy).toHaveBeenCalledWith(BATCH_ID));
     const result = await screen.findByRole('list', { name: 'Resultado de actualizar autores' });

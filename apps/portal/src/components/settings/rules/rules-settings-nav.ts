@@ -1,9 +1,14 @@
-import { FlaskConical, Receipt, Replace, Scale } from 'lucide-react';
-import type { PortalModuleSubnavGroup } from '@/components/shared/portal-ui';
+import { FlaskConical, Receipt, Replace, Scale, type LucideIcon } from 'lucide-react';
 import type { RulesSettingsTab } from './rules-settings-params';
 import type { RulesAccess } from '@/components/commercial/commercial-access';
 
-export const RULES_SETTINGS_NAV_GROUPS: PortalModuleSubnavGroup[] = [
+interface RulesSettingsNavGroup {
+  id: string;
+  label: string;
+  items: { id: string; label: string; icon: LucideIcon }[];
+}
+
+export const RULES_SETTINGS_NAV_GROUPS: RulesSettingsNavGroup[] = [
   {
     id: 'rules',
     label: 'Reglas',

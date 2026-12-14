@@ -15,7 +15,25 @@ import {
   Loader2,
   Upload,
 } from 'lucide-react';
-import { Badge, Button, Select, Tooltip, cn } from '@iwana/ui';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ListToolbar,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TablePageSizeSelect,
+  TablePager,
+  TableResultsStrip,
+  TableRow,
+  TableSkeletonRows,
+  TableSortableHead,
+  Tooltip,
+} from '@iwana/ui';
 import {
   getPortalUserRoleLabel,
   getPortalUserStatusLabel,
@@ -23,48 +41,41 @@ import {
   PORTAL_TENANT_ROLE_FILTER_OPTIONS,
   PORTAL_USER_STATUS_FILTER_OPTIONS,
 } from '@/lib/user-labels';
-import {
-  PortalDataTableHead,
-  PortalDataTableSortableHead,
-  PortalEmptyState,
-  PortalPageSizeSelect,
-  PortalSearchField,
-  PortalSkeletonBlock,
-  PortalTablePager,
-  PortalTablePagination,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableInactiveRowClassName,
-  portalDataTableShellClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
 import { PortalRowActions, PortalRowIconButton } from '@/components/shared/portal-row-actions';
 import { getDeleteUserBlockedReason } from './can-delete-user';
 import { getResetPasswordBlockedReason } from './can-reset-user-password';
 
 /** `security`: columna que solo llega con `users.security.read` (ADR-120 ola 7, D-3). */
-const TABLE_HEADERS = [
-  { id: 'user', label: 'Usuario', className: 'min-w-[180px]' },
-  { id: 'role', label: 'Rol', className: 'min-w-[140px]', security: true },
-  { id: 'status', label: 'Estado', className: 'min-w-[110px]' },
+interface HeaderDef {
+  id: string;
+  label: string;
+  className?: string;
+  align?: 'right';
+  security?: true;
+  actions?: true;
+}
+
+const TABLE_HEADERS: readonly HeaderDef[] = [
+  { id: 'user', label: 'Usuario' },
+  { id: 'role', label: 'Rol', security: true },
+  { id: 'status', label: 'Estado' },
   {
     id: 'mfa',
     label: 'Verificación en dos pasos',
-    className: 'hidden md:table-cell min-w-[140px]',
+    className: 'hidden md:table-cell',
     security: true,
   },
   {
     id: 'lastLogin',
     label: 'Último acceso',
-    className: 'hidden sm:table-cell min-w-[140px]',
+    className: 'hidden sm:table-cell',
     security: true,
   },
-  { id: 'created', label: 'Creado', className: 'hidden lg:table-cell min-w-[140px]' },
-  { id: 'actions', label: 'Acciones', className: 'w-[140px] text-right', actions: true },
-] as const;
+  { id: 'created', label: 'Creado', className: 'hidden lg:table-cell' },
+  { id: 'actions', label: 'Acciones', align: 'right', actions: true },
+];
 
-const SKELETON_ROW_COUNT = 5;
+const USERS_RESOURCE = { singular: 'usuario', plural: 'usuarios' } as const;
 
 interface UsersTableProps {
   users: InternalUser[];
@@ -175,7 +186,6 @@ function UserRowActions({
             onClick={() => onResetPassword(user)}
             disabled={rowBusy}
             blockedReason={resetBlockedReason}
-            className="hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/20 dark:hover:text-amber-400"
           >
             <KeyRound className="h-4 w-4" aria-hidden="true" />
           </PortalRowIconButton>
@@ -232,8 +242,7 @@ export function UsersTable({
 }: UsersTableProps) {
   const showActions = canEdit || canManage;
   const headers = TABLE_HEADERS.filter(
-    (header) =>
-      (canSeeSecurity || !('security' in header)) && (showActions || !('actions' in header)),
+    (header) => (canSeeSecurity || !header.security) && (showActions || !header.actions),
   );
   const hasActiveFilters = Boolean(statusFilter || roleFilter || searchValue);
   const exportHintId = useId();
@@ -257,395 +266,327 @@ export function UsersTable({
         ? 'Actualizando listado de usuarios'
         : `${users.length} usuarios mostrados`;
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <PortalSearchField
-            id="search-filter"
-            value={searchValue}
-            onChange={onSearchChange}
-            placeholder="Buscar por nombre o correo…"
-            label="Buscar usuario"
-            className="min-w-0 flex-1"
+  const mutedText = 'text-iwana-neutral-700 dark:text-iwana-neutral-400';
+  const filterGrid = (
+    <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2 md:px-5 lg:grid-cols-4">
+      <Select
+        id="status-filter"
+        label="Estado"
+        value={statusFilter}
+        onChange={(e) => onStatusChange(e.target.value)}
+        options={PORTAL_USER_STATUS_FILTER_OPTIONS}
+      />
+      {canSeeSecurity && (
+        <Select
+          id="role-filter"
+          label="Rol"
+          value={roleFilter}
+          onChange={(e) => onRoleChange(e.target.value)}
+          options={PORTAL_TENANT_ROLE_FILTER_OPTIONS}
+        />
+      )}
+      {onSortChange && mobileSortOptions.length > 0 && (
+        <div className="lg:hidden">
+          <Select
+            id="users-sort"
+            label="Ordenar por"
+            disabled={isLoading}
+            value={activeSort ? `${activeSort.by}:${activeSort.dir}` : ''}
+            onChange={(event) => {
+              const [by, dir] = event.target.value.split(':');
+              onSortChange(by && (dir === 'asc' || dir === 'desc') ? { by, dir } : null);
+            }}
+            options={[{ value: '', label: 'Orden por defecto' }, ...mobileSortOptions]}
           />
-          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            {canManage && (
-              <>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  className="h-11 min-h-11 w-full px-3 sm:w-auto"
-                  onClick={onCreateUser}
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Nuevo usuario
-                </Button>
+        </div>
+      )}
+      {hasActiveFilters ? (
+        <div className="flex items-end">
+          <Button type="button" variant="secondary" size="lg" onClick={onClearFilters}>
+            Limpiar filtros
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div>
+      {canManage || onExportCsv ? (
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-4 md:px-5">
+          {canManage && (
+            <>
+              <Button type="button" variant="primary" size="lg" onClick={onCreateUser}>
+                <Plus aria-hidden="true" />
+                Nuevo usuario
+              </Button>
+              <Button type="button" variant="outline" size="lg" onClick={onImportCsv}>
+                <Upload aria-hidden="true" />
+                Importar CSV
+              </Button>
+            </>
+          )}
+          {onExportCsv && (
+            <div>
+              <Tooltip label={exportHint} side="top">
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
-                  className="h-11 min-h-11 w-full px-3 sm:w-auto"
-                  onClick={onImportCsv}
+                  size="lg"
+                  onClick={onExportCsv}
+                  disabled={isExporting}
+                  aria-busy={isExporting}
+                  aria-describedby={exportHintId}
                 >
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  Importar CSV
+                  {isExporting ? (
+                    <Loader2 className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download aria-hidden="true" />
+                  )}
+                  {isExporting ? 'Exportando…' : 'Exportar'}
                 </Button>
-              </>
-            )}
-            {onExportCsv && (
-              <div>
-                <Tooltip label={exportHint} side="top">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-11 min-h-11 w-full px-3 sm:w-auto"
-                    onClick={onExportCsv}
-                    disabled={isExporting}
-                    aria-busy={isExporting}
-                    aria-describedby={exportHintId}
-                  >
-                    {isExporting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    {isExporting ? 'Exportando…' : 'Exportar'}
-                  </Button>
-                </Tooltip>
-                <p
-                  id={exportHintId}
-                  className="sr-only [@media(hover:none)]:not-sr-only [@media(hover:none)]:mt-1 text-xs text-gray-600 dark:text-gray-300"
-                >
-                  {exportHint}
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[220px_220px_auto] lg:items-end">
-          <Select
-            id="status-filter"
-            label="Estado"
-            value={statusFilter}
-            onChange={(e) => onStatusChange(e.target.value)}
-            className="h-12"
-            options={PORTAL_USER_STATUS_FILTER_OPTIONS}
-          />
-          {canSeeSecurity && (
-            <Select
-              id="role-filter"
-              label="Rol"
-              value={roleFilter}
-              onChange={(e) => onRoleChange(e.target.value)}
-              className="h-12"
-              options={PORTAL_TENANT_ROLE_FILTER_OPTIONS}
-            />
-          )}
-          {onSortChange && mobileSortOptions.length > 0 && (
-            <div className="lg:hidden">
-              <Select
-                id="users-sort"
-                label="Ordenar por"
-                disabled={isLoading}
-                value={activeSort ? `${activeSort.by}:${activeSort.dir}` : ''}
-                onChange={(event) => {
-                  const [by, dir] = event.target.value.split(':');
-                  onSortChange(by && (dir === 'asc' || dir === 'desc') ? { by, dir } : null);
-                }}
-                options={[{ value: '', label: 'Orden por defecto' }, ...mobileSortOptions]}
-              />
+              </Tooltip>
+              <p
+                id={exportHintId}
+                className="sr-only [@media(hover:none)]:not-sr-only [@media(hover:none)]:mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
+                {exportHint}
+              </p>
             </div>
           )}
-          {hasActiveFilters ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={onClearFilters}
-              className="h-12 px-4"
-            >
-              Limpiar filtros
-            </Button>
-          ) : null}
         </div>
-      </div>
+      ) : null}
+
+      <ListToolbar
+        search={{
+          value: searchValue,
+          onSearchChange,
+          label: 'Buscar usuario',
+          placeholder: 'Buscar por nombre o correo…',
+        }}
+      />
+      {filterGrid}
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {loadingAnnouncement}
       </div>
 
-      <div className={portalDataTableShellClassName}>
-        <div className="overflow-x-auto">
-          <table
-            className="w-full min-w-[720px] border-collapse text-sm"
-            aria-label="Listado de usuarios internos"
-          >
-            <caption className="sr-only">
-              Usuarios internos de la empresa con rol, estado, verificación en dos pasos y acciones
-              de gestión
-            </caption>
-            <thead className={portalDataTableHeadRowClassName}>
-              <tr>
-                {headers.map((header) =>
-                  onSortChange && sortableFields.includes(header.id) ? (
-                    <PortalDataTableSortableHead
-                      key={header.id}
-                      field={header.id}
-                      className={header.className}
-                      activeSort={activeSort}
-                      loading={isLoading}
-                      onSortChange={onSortChange}
-                    >
-                      {header.label}
-                    </PortalDataTableSortableHead>
-                  ) : (
-                    <PortalDataTableHead key={header.id} className={header.className}>
-                      {header.label}
-                    </PortalDataTableHead>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody className={portalDataTableBodyClassName}>
-              {isLoading && users.length === 0 && (
-                <>
-                  {Array.from({ length: SKELETON_ROW_COUNT }, (_, index) => (
-                    <tr key={`users-skeleton-${index}`}>
-                      <td className={portalDataTableCellClassName} colSpan={headers.length}>
-                        <PortalSkeletonBlock className="h-10 w-full rounded-xl" />
-                      </td>
-                    </tr>
-                  ))}
-                </>
-              )}
-
-              {!isLoading && users.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={headers.length}
-                    className={cn(portalDataTableCellClassName, 'py-12')}
-                  >
-                    {hasActiveFilters ? (
-                      <PortalEmptyState
-                        embedded
-                        title="Sin resultados"
-                        description="Ningún usuario coincide con los filtros actuales."
-                        className="w-full text-left"
-                        action={
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={onClearFilters}
-                          >
-                            Limpiar filtros
-                          </Button>
-                        }
-                      />
-                    ) : (
-                      <div className="relative w-full overflow-hidden">
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full bg-iwana-secondary/5"
-                        />
-                        <PortalEmptyState
-                          embedded
-                          title="Aún no hay usuarios"
-                          description={
-                            canManage
-                              ? 'Crea el primer usuario interno para gestionar los accesos de tu equipo.'
-                              : 'Todavía no hay usuarios internos registrados en la empresa.'
-                          }
-                          className="relative w-full text-left"
-                          action={
-                            canManage ? (
-                              <Button
-                                type="button"
-                                variant="primary"
-                                size="sm"
-                                onClick={onCreateUser}
-                              >
-                                Nuevo usuario
-                              </Button>
-                            ) : undefined
-                          }
-                        />
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              )}
-
-              {users.map((user) => {
-                const deleteRuleParams = {
-                  targetId: user.id,
-                  targetRole: user.role ?? '',
-                  targetIsPrincipalAdmin: user.isPrincipalAdmin,
-                  actorUserId: currentUserId,
-                  actorRole: currentUserRole,
-                };
-                const deleteBlockedReason = getDeleteUserBlockedReason(deleteRuleParams);
-                const isPreparingEdit = preparingEditUserId === user.id;
-                const resetBlockedReason = getResetPasswordBlockedReason({
-                  targetRole: user.role ?? '',
-                  actorRole: currentUserRole,
-                });
-
-                return (
-                  <tr
-                    key={user.id}
-                    className={cn(
-                      portalTableRowHoverClassName,
-                      isInactiveRowStatus(user.status) && portalDataTableInactiveRowClassName,
-                    )}
-                  >
-                    <td className={portalDataTableCellClassName}>
-                      <div className="flex flex-col">
-                        <span className="font-medium text-gray-900 dark:text-white">
-                          {formatFullName(user.firstName, user.lastName) || user.email}
-                        </span>
-                        <span className="text-xs text-gray-500 dark:text-gray-400">
-                          {user.email}
-                        </span>
-                      </div>
-                    </td>
-                    {canSeeSecurity && (
-                      <td className={portalDataTableCellClassName}>
-                        <div className="flex flex-col gap-1">
-                          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 dark:border-dark-border dark:bg-dark-surface-3 dark:text-gray-200">
-                            {(user.role === UserRole.ADMIN ||
-                              isPlatformOnlyRole(user.role ?? '')) && (
-                              <ShieldCheck
-                                className="h-3.5 w-3.5 text-iwana-primary dark:text-iwana-primary-400"
-                                aria-hidden="true"
-                              />
-                            )}
-                            {getPortalUserRoleLabel(user.role ?? '')}
-                          </span>
-                          <span
-                            className={
-                              user.isOperationalResource
-                                ? 'text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400'
-                                : 'text-xs text-gray-500 dark:text-gray-400'
-                            }
-                          >
-                            {user.isOperationalResource ? 'Despacho operativo' : 'Agenda general'}
-                          </span>
-                        </div>
-                      </td>
-                    )}
-                    <td className={portalDataTableCellClassName}>
-                      <Badge variant={getPortalUserStatusVariant(user.status)}>
-                        {getPortalUserStatusLabel(user.status)}
-                      </Badge>
-                    </td>
-                    {canSeeSecurity && (
-                      <>
-                        <td className={cn(portalDataTableCellClassName, 'hidden md:table-cell')}>
-                          <div className="flex flex-col gap-0.5">
-                            {user.mfaEnabled ? (
-                              <>
-                                <span className="text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
-                                  Habilitado
-                                </span>
-                                {user.mfaRequired && (
-                                  <span className="text-xs text-amber-700 dark:text-amber-400">
-                                    Requerido
-                                  </span>
-                                )}
-                              </>
-                            ) : user.mfaRequired ? (
-                              <span className="text-xs text-amber-700 dark:text-amber-400">
-                                Requerido
-                              </span>
-                            ) : (
-                              <span className="text-xs text-gray-500 dark:text-gray-400">
-                                No configurado
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td
-                          className={cn(
-                            portalDataTableCellClassName,
-                            'hidden font-mono tabular-nums text-gray-500 sm:table-cell dark:text-gray-400',
-                          )}
-                        >
-                          {formatDate(user.lastLoginAt ?? null)}
-                        </td>
-                      </>
-                    )}
-                    <td
-                      className={cn(
-                        portalDataTableCellClassName,
-                        'hidden font-mono tabular-nums text-gray-500 lg:table-cell dark:text-gray-400',
-                      )}
-                    >
-                      {formatDate(user.createdAt)}
-                    </td>
-                    {showActions && (
-                      <td className={portalDataTableCellClassName}>
-                        <UserRowActions
-                          user={user}
-                          canEdit={canEdit}
-                          canManage={canManage}
-                          deleteBlockedReason={deleteBlockedReason}
-                          resetBlockedReason={resetBlockedReason}
-                          preparingEditUserId={preparingEditUserId}
-                          isPreparingEdit={isPreparingEdit}
-                          onEdit={onEdit}
-                          onDelete={onDelete}
-                          onResetPassword={onResetPassword}
-                        />
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {isPageMode &&
-        onPageChange &&
-        page !== undefined &&
-        pageCount !== undefined &&
-        from !== undefined &&
-        to !== undefined &&
-        total > 0 ? (
-          <PortalTablePager
-            page={page}
-            pageCount={Math.max(1, pageCount)}
-            onPageChange={onPageChange}
-            from={from}
-            to={to}
-            total={total}
-            resource={{ singular: 'usuario', plural: 'usuarios' }}
-            loading={isLoading}
-            pageSizeControl={
-              pageSize !== undefined && onPageSizeChange ? (
-                <PortalPageSizeSelect
-                  value={pageSize}
-                  onChange={onPageSizeChange}
-                  disabled={isLoading}
-                />
-              ) : undefined
+      {!isLoading && users.length === 0 ? (
+        hasActiveFilters ? (
+          <EmptyState
+            variant="embedded"
+            title="Sin resultados"
+            message="Ningún usuario coincide con los filtros actuales."
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={onClearFilters}>
+                Limpiar filtros
+              </Button>
             }
           />
         ) : (
-          <PortalTablePagination
-            hasMore={hasMore}
-            onLoadMore={onLoadMore}
-            loading={isLoading}
-            resourceLabel="usuarios"
-            shown={users.length}
-            total={total}
+          <EmptyState
+            variant="embedded"
+            title="Aún no hay usuarios"
+            message={
+              canManage
+                ? 'Crea el primer usuario interno para gestionar los accesos de tu equipo.'
+                : 'Todavía no hay usuarios internos registrados en la empresa.'
+            }
+            action={
+              canManage ? (
+                <Button type="button" variant="primary" size="sm" onClick={onCreateUser}>
+                  Nuevo usuario
+                </Button>
+              ) : undefined
+            }
           />
-        )}
-      </div>
+        )
+      ) : (
+        <Table
+          caption="Listado de usuarios internos"
+          busy={isLoading}
+          busyLabel={users.length === 0 ? 'Cargando usuarios…' : 'Actualizando usuarios…'}
+        >
+          <TableHeader>
+            <TableRow>
+              {headers.map((header) =>
+                onSortChange && sortableFields.includes(header.id) ? (
+                  <TableSortableHead
+                    size="lg"
+                    key={header.id}
+                    field={header.id}
+                    {...(header.className ? { className: header.className } : {})}
+                    activeSort={activeSort}
+                    loading={isLoading}
+                    onSortChange={onSortChange}
+                  >
+                    {header.label}
+                  </TableSortableHead>
+                ) : (
+                  <TableHead
+                    key={header.id}
+                    {...(header.align ? { align: header.align } : {})}
+                    {...(header.className ? { className: header.className } : {})}
+                  >
+                    {header.label}
+                  </TableHead>
+                ),
+              )}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading && users.length === 0 ? (
+              <TableSkeletonRows columns={headers.length} rows={5} />
+            ) : null}
+
+            {users.map((user) => {
+              const deleteRuleParams = {
+                targetId: user.id,
+                targetRole: user.role ?? '',
+                targetIsPrincipalAdmin: user.isPrincipalAdmin,
+                actorUserId: currentUserId,
+                actorRole: currentUserRole,
+              };
+              const deleteBlockedReason = getDeleteUserBlockedReason(deleteRuleParams);
+              const isPreparingEdit = preparingEditUserId === user.id;
+              const resetBlockedReason = getResetPasswordBlockedReason({
+                targetRole: user.role ?? '',
+                actorRole: currentUserRole,
+              });
+
+              return (
+                <TableRow key={user.id} inactive={isInactiveRowStatus(user.status)}>
+                  <TableCell>
+                    <div className="flex flex-col">
+                      <span className="font-medium">
+                        {formatFullName(user.firstName, user.lastName) || user.email}
+                      </span>
+                      <span className={`text-xs ${mutedText}`}>{user.email}</span>
+                    </div>
+                  </TableCell>
+                  {canSeeSecurity && (
+                    <TableCell>
+                      <div className="flex flex-col items-start gap-1">
+                        <Badge variant="neutral">
+                          {(user.role === UserRole.ADMIN ||
+                            isPlatformOnlyRole(user.role ?? '')) && (
+                            <ShieldCheck aria-hidden="true" />
+                          )}
+                          {getPortalUserRoleLabel(user.role ?? '')}
+                        </Badge>
+                        <span
+                          className={
+                            user.isOperationalResource
+                              ? 'text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400'
+                              : `text-xs ${mutedText}`
+                          }
+                        >
+                          {user.isOperationalResource ? 'Despacho operativo' : 'Agenda general'}
+                        </span>
+                      </div>
+                    </TableCell>
+                  )}
+                  <TableCell>
+                    <Badge variant={getPortalUserStatusVariant(user.status)}>
+                      {getPortalUserStatusLabel(user.status)}
+                    </Badge>
+                  </TableCell>
+                  {canSeeSecurity && (
+                    <>
+                      <TableCell className="hidden md:table-cell">
+                        <div className="flex flex-col items-start gap-1">
+                          {user.mfaEnabled ? (
+                            <>
+                              <span className="text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
+                                Habilitado
+                              </span>
+                              {user.mfaRequired && <Badge variant="warning">Requerido</Badge>}
+                            </>
+                          ) : user.mfaRequired ? (
+                            <Badge variant="warning">Requerido</Badge>
+                          ) : (
+                            <span className={`text-xs ${mutedText}`}>No configurado</span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell mono className={`hidden sm:table-cell ${mutedText}`}>
+                        {formatDate(user.lastLoginAt ?? null)}
+                      </TableCell>
+                    </>
+                  )}
+                  <TableCell mono className={`hidden lg:table-cell ${mutedText}`}>
+                    {formatDate(user.createdAt)}
+                  </TableCell>
+                  {showActions && (
+                    <TableCell>
+                      <UserRowActions
+                        user={user}
+                        canEdit={canEdit}
+                        canManage={canManage}
+                        deleteBlockedReason={deleteBlockedReason}
+                        resetBlockedReason={resetBlockedReason}
+                        preparingEditUserId={preparingEditUserId}
+                        isPreparingEdit={isPreparingEdit}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
+                        onResetPassword={onResetPassword}
+                      />
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+
+      {isPageMode &&
+      onPageChange &&
+      page !== undefined &&
+      pageCount !== undefined &&
+      from !== undefined &&
+      to !== undefined &&
+      total > 0 ? (
+        <TablePager
+          page={page}
+          pageCount={Math.max(1, pageCount)}
+          onPageChange={onPageChange}
+          from={from}
+          to={to}
+          total={total}
+          resource={USERS_RESOURCE}
+          loading={isLoading}
+          {...(pageSize !== undefined && onPageSizeChange
+            ? {
+                pageSizeControl: (
+                  <TablePageSizeSelect
+                    value={pageSize}
+                    onChange={onPageSizeChange}
+                    disabled={isLoading}
+                  />
+                ),
+              }
+            : {})}
+        />
+      ) : hasMore ? (
+        <>
+          <TableResultsStrip
+            loadMoreCount={{ shown: users.length, total, resource: USERS_RESOURCE }}
+          />
+          <div className="flex items-center justify-center border-t border-line-subtle px-5 py-4">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onLoadMore}
+              disabled={isLoading}
+              loading={isLoading}
+            >
+              Cargar más
+            </Button>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

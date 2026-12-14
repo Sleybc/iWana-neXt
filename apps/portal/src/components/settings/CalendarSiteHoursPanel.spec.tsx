@@ -15,6 +15,8 @@ jest.mock('@iwana/ui', () => {
           onChange,
           options,
           disabled,
+          label,
+          helperText,
           'aria-describedby': ariaDescribedBy,
           'aria-label': ariaLabel,
         }: {
@@ -23,26 +25,36 @@ jest.mock('@iwana/ui', () => {
           onChange?: React.ChangeEventHandler<HTMLSelectElement>;
           options?: Array<{ value: string; label: string }>;
           disabled?: boolean;
+          label?: string;
+          helperText?: string;
           'aria-describedby'?: string;
           'aria-label'?: string;
         },
         ref: React.ForwardedRef<HTMLSelectElement>,
       ) => (
-        <select
-          id={id}
-          ref={ref}
-          aria-label={ariaLabel}
-          aria-describedby={ariaDescribedBy}
-          value={value ?? ''}
-          onChange={onChange}
-          disabled={disabled}
-        >
-          {options?.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        <>
+          {label ? <label htmlFor={id}>{label}</label> : null}
+          <select
+            id={id}
+            ref={ref}
+            aria-label={ariaLabel}
+            aria-describedby={
+              [ariaDescribedBy, helperText ? `${id}-helper` : undefined]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
+            value={value ?? ''}
+            onChange={onChange}
+            disabled={disabled}
+          >
+            {options?.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {helperText ? <p id={`${id}-helper`}>{helperText}</p> : null}
+        </>
       ),
     ),
   };
@@ -293,7 +305,7 @@ describe('CalendarSiteHoursPanel', () => {
     expect(screen.getByText('Cargando detalle de la sede seleccionada.')).toBeInTheDocument();
     expect(screen.getByLabelText('Sede')).toHaveAttribute(
       'aria-describedby',
-      'calendar-site-selector-hint calendar-site-selector-status',
+      'calendar-site-selector-status calendar-site-selector-helper',
     );
 
     await act(async () => {
@@ -372,12 +384,12 @@ describe('CalendarSiteHoursPanel', () => {
 
     fireEvent.change(screen.getByLabelText('Sede'), { target: { value: 'site-2' } });
 
-    const firstDialog = within(screen.getByRole('dialog'));
+    const firstDialog = within(screen.getByRole('alertdialog'));
     expect(firstDialog.getByText('¿Cambiar de sede sin guardar?')).toBeInTheDocument();
     fireEvent.click(firstDialog.getByRole('button', { name: 'Cancelar' }));
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: 'Sede' })).toHaveTextContent(
         'Sede centro (CENTRO)',
       );
@@ -386,7 +398,7 @@ describe('CalendarSiteHoursPanel', () => {
     expect(getMock).toHaveBeenCalledTimes(1);
 
     fireEvent.change(screen.getByLabelText('Sede'), { target: { value: 'site-2' } });
-    const secondDialog = within(screen.getByRole('dialog'));
+    const secondDialog = within(screen.getByRole('alertdialog'));
     fireEvent.click(secondDialog.getByRole('button', { name: 'Descartar y cambiar de sede' }));
 
     await waitFor(() => {
@@ -451,7 +463,7 @@ describe('CalendarSiteHoursPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Volver al horario base' }));
 
-    const dialog = within(screen.getByRole('dialog'));
+    const dialog = within(screen.getByRole('alertdialog'));
     expect(dialog.getByText('¿Quitar el horario personalizado?')).toBeInTheDocument();
 
     fireEvent.click(dialog.getByRole('button', { name: 'Volver al horario base' }));
@@ -461,6 +473,10 @@ describe('CalendarSiteHoursPanel', () => {
       expect(
         screen.getByText('La sede volvió a usar el horario base de la empresa.'),
       ).toBeInTheDocument();
+    });
+    // El botón «Volver al horario base» ya no existe: el foco pasa al título del panel.
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Horarios por sede' })).toHaveFocus();
     });
   });
 
@@ -477,10 +493,12 @@ describe('CalendarSiteHoursPanel', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Volver al horario base' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }),
+    );
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
     expect(clearSiteOverrideMock).not.toHaveBeenCalled();
   });

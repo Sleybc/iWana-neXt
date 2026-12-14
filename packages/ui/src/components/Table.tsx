@@ -268,6 +268,8 @@ export interface TableSortableHeadProps extends Omit<TableHeadProps, 'children' 
   onSortChange: (next: TableSort | null) => void;
   /** Orden en vuelo. Por defecto hereda `busy` de la tabla. */
   loading?: boolean;
+  /** `lg` (v2.39): el botón mide `h-11 min-w-11` con cualquier puntero, solo si un CA exige 44 (CA-ORD-08). */
+  size?: 'md' | 'lg';
 }
 
 function nextSort(field: string, active: TableSort | null): TableSort | null {
@@ -287,7 +289,10 @@ function sortButtonName(label: string, dir: TableSortDirection | null) {
  * no hay botón (ADR-065 §21): el orden sale a la barra de filtros y queda el rótulo plano.
  */
 const TableSortableHead = React.forwardRef<HTMLTableCellElement, TableSortableHeadProps>(
-  ({ field, children, activeSort, onSortChange, loading, align = 'left', ...props }, ref) => {
+  (
+    { field, children, activeSort, onSortChange, loading, size = 'md', align = 'left', ...props },
+    ref,
+  ) => {
     const { busy } = React.useContext(TableContext);
     const active = activeSort?.by === field;
     const dir = active ? activeSort.dir : null;
@@ -307,7 +312,8 @@ const TableSortableHead = React.forwardRef<HTMLTableCellElement, TableSortableHe
           aria-label={sortButtonName(children, dir)}
           onClick={() => onSortChange(nextSort(field, activeSort))}
           className={cn(
-            'inline-flex items-center gap-1 rounded-sm transition-colors max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11',
+            'inline-flex items-center gap-1 rounded-sm transition-colors max-sm:hidden',
+            size === 'lg' ? 'h-11 min-w-11' : 'pointer-coarse:h-11 pointer-coarse:min-w-11',
             'disabled:pointer-events-none disabled:opacity-50',
             focusInsetClassName,
             align === 'right' && 'flex-row-reverse',

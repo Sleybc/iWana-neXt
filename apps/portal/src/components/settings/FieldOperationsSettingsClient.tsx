@@ -3,18 +3,18 @@
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 import { AccessPermissionKey } from '@iwana/shared';
+import { Alert, AlertDescription, AlertTitle, Button, Card, Panel, SkeletonBlock } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 import { FIELD_OPERATIONS_SETTINGS_COPY } from './mod00-settings-labels';
 
 function FieldOperationsSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true">
-      <PortalSkeletonBlock className="h-24" />
-      <PortalSkeletonBlock className="h-72" />
-      <PortalSkeletonBlock className="h-72" />
+      <SkeletonBlock className="h-24" />
+      <SkeletonBlock className="h-72" />
+      <SkeletonBlock className="h-72" />
     </div>
   );
 }
@@ -42,12 +42,12 @@ export function FieldOperationsSettingsClient() {
           title={FIELD_OPERATIONS_SETTINGS_COPY.pageTitle}
           subtitle={FIELD_OPERATIONS_SETTINGS_COPY.authRequiredSubtitle}
         />
-        <PortalAlert
-          variant="error"
-          title="Vista temporalmente no disponible"
-          description={FIELD_OPERATIONS_SETTINGS_COPY.authRequiredDescription}
-          icon={AlertTriangle}
-        />
+        <Alert variant="error" icon={<AlertTriangle />}>
+          <AlertTitle as="p">Vista temporalmente no disponible</AlertTitle>
+          <AlertDescription>
+            {FIELD_OPERATIONS_SETTINGS_COPY.authRequiredDescription}
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -61,29 +61,26 @@ export function FieldOperationsSettingsClient() {
         title={FIELD_OPERATIONS_SETTINGS_COPY.pageTitle}
         subtitle={FIELD_OPERATIONS_SETTINGS_COPY.pageSubtitle}
       />
-      <PortalPanel
+      <Panel
         title={FIELD_OPERATIONS_SETTINGS_COPY.panelTitle}
         description={FIELD_OPERATIONS_SETTINGS_COPY.panelDescription}
       >
-        <div className="flex items-center justify-between rounded-2xl border border-gray-200 bg-iwana-surface-soft px-4 py-3 dark:border-dark-border dark:bg-dark-surface-3">
+        <Card variant="soft" density="compact" className="flex items-center justify-between gap-4">
           <div>
-            <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
+            <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {canEdit
                 ? FIELD_OPERATIONS_SETTINGS_COPY.canEditHint
                 : FIELD_OPERATIONS_SETTINGS_COPY.readOnlyHint}
             </p>
-            <p className="mt-0.5 text-xs text-gray-500">
+            <p className="mt-0.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {FIELD_OPERATIONS_SETTINGS_COPY.helperText}
             </p>
           </div>
-          <Link
-            href="/dashboard/settings/calendar"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:border-gray-300 hover:text-gray-900 dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-300 dark:hover:text-white"
-          >
-            Ir a Calendario operativo y jornadas →
-          </Link>
-        </div>
-      </PortalPanel>
+          <Button asChild variant="secondary" className="shrink-0">
+            <Link href="/dashboard/settings/calendar">Ir a Calendario operativo y jornadas →</Link>
+          </Button>
+        </Card>
+      </Panel>
     </div>
   );
 }

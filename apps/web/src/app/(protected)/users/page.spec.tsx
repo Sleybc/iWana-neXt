@@ -15,15 +15,6 @@ jest.mock('next/navigation', () => ({
   }),
 }));
 
-jest.mock('@iwana/ui', () => ({
-  Button: ({
-    children,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement> & { children?: React.ReactNode }) => (
-    <button {...props}>{children}</button>
-  ),
-}));
-
 jest.mock('@/components/layout/PageHeader', () => ({
   PageHeader: ({ title, subtitle }: { title: string; subtitle?: string }) => (
     <header>

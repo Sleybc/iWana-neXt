@@ -29,7 +29,7 @@ export function PlatformLoginExperience({ variant = 'premium' }: PlatformLoginEx
           <h2 className="mb-2 text-3xl font-bold text-iwana-primary dark:text-white">
             Bienvenido a {branding.productName}
           </h2>
-          <p className="text-base text-slate-500 dark:text-gray-400">
+          <p className="text-base text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Ingresa con tu cuenta de plataforma para administrar empresas, usuarios internos y
             actividad operativa.
           </p>

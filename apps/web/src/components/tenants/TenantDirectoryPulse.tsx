@@ -1,12 +1,6 @@
 import type { Ref } from 'react';
 import Link from 'next/link';
-import {
-  cn,
-  ErrorState,
-  interactiveFocusClassName,
-  PulseStrip,
-  type PulseCellData,
-} from '@iwana/ui';
+import { ErrorState, PulseStrip, type PulseCellData } from '@iwana/ui';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
 const COPY = PLATFORM_UI_COPY.dashboard;
@@ -35,13 +29,7 @@ export function TenantDirectoryPulse({
 }: TenantDirectoryPulseProps) {
   const label = PLATFORM_UI_COPY.tenants.pulseLabel;
   return (
-    <div
-      ref={focusRef}
-      tabIndex={-1}
-      role="group"
-      aria-label={label}
-      className={cn('rounded-2xl', interactiveFocusClassName)}
-    >
+    <div ref={focusRef} tabIndex={-1} role="group" aria-label={label} className="rounded-2xl">
       {hasError && !isLoading ? (
         <section aria-label={label}>
           <ErrorState

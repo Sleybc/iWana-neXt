@@ -5,7 +5,6 @@ import './portal-typography.css';
 import { SIDEBAR_NAV_BOOTSTRAP_SCRIPT, ThemeProvider, THEME_BOOTSTRAP_SCRIPT } from '@iwana/ui';
 import localFont from 'next/font/local';
 import { AuthProvider } from '@/components/auth/AuthProvider';
-import { SessionRecoveryModal } from '@/components/auth/SessionRecoveryModal';
 import { TenantFavicon } from '@/components/layout/TenantFavicon';
 
 const exo2 = localFont({
@@ -60,9 +59,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <AuthProvider>
               <TenantFavicon />
               {children}
-              {/* Recuperación de sesión en sitio: una sola instancia global
-                  escucha `iwana:session-expired` y re-autentica sin recargar. */}
-              <SessionRecoveryModal />
             </AuthProvider>
           </Suspense>
         </ThemeProvider>

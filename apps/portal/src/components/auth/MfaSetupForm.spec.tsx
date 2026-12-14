@@ -1,4 +1,3 @@
-import type { ButtonHTMLAttributes } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MfaSetupForm } from './MfaSetupForm';
 import { ApiError } from '@/lib/api-client';
@@ -9,7 +8,8 @@ const clearMfaSetupToken = jest.fn();
 const replace = jest.fn();
 const push = jest.fn();
 const router = { replace, push };
-let typeCode: (code: string) => void = () => undefined;
+const typeCode = (code: string) =>
+  fireEvent.change(screen.getByLabelText('Código de tu aplicación'), { target: { value: code } });
 
 jest.mock('next/navigation', () => ({ useRouter: () => router }));
 jest.mock('next/image', () => ({
@@ -17,18 +17,6 @@ jest.mock('next/image', () => ({
   default: ({ src, alt }: { src: string; alt: string }) => (
     <span role="img" aria-label={alt} data-src={src} />
   ),
-}));
-jest.mock('@iwana/ui', () => ({
-  OtpInput: ({ value, onChange }: { value: string; onChange: (code: string) => void }) => {
-    typeCode = onChange;
-    return <output aria-label="Código">{value}</output>;
-  },
-  Button: ({ type, disabled, onClick, children }: ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button type={type} disabled={disabled} onClick={onClick}>
-      {children}
-    </button>
-  ),
-  FormStatus: ({ message }: { message?: string }) => <p>{message}</p>,
 }));
 jest.mock('@/lib/api-client', () => ({
   ApiError: class extends Error {
@@ -64,11 +52,13 @@ describe('MfaSetupForm', () => {
   });
 
   it.each([
+    // DEUDA de vocabulario (sesión de API aparte): la API real responde «MFA ya está activo en esta cuenta.»
+    // (auth.service.ts:1555) y la UI lo muestra tal cual (MfaSetupForm.tsx:109). El fixture refleja esa fuga.
     [409, 'UNKNOWN', 'MFA ya está activo en esta cuenta.', 'MFA ya está activo en esta cuenta.'],
     [401, 'AUTH_SESSION_NOT_CURRENT', 'x', 'Tu sesión ya no es vigente. Inicia sesión de nuevo.'],
     [401, 'AUTH_MFA_SETUP_NOT_PENDING', 'x', /configuración .* venció\. Inicia sesión de nuevo/],
     [401, 'MFA_SETUP_TOKEN_MISSING', 'x', /configuración .* venció\. Inicia sesión de nuevo/],
-    [401, 'UNKNOWN', 'Codigo MFA invalido.', /No fue posible confirmar tu acceso/],
+    [401, 'UNKNOWN', 'Código inválido.', /No fue posible confirmar tu acceso/],
   ])(
     'si la verificación responde %s %s explica el motivo y sale',
     async (status, code, message, shown) => {
@@ -114,7 +104,7 @@ describe('MfaSetupForm', () => {
     await act(async () => void render(<MfaSetupForm />));
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'No se pudo iniciar la configuración MFA. Intenta de nuevo.',
+      'No se pudo iniciar la configuración de la verificación en dos pasos. Intenta de nuevo.',
     );
     expect(clearMfaSetupToken).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
@@ -141,7 +131,7 @@ describe('MfaSetupForm', () => {
     await act(async () => typeCode('123456'));
 
     expect(mfaVerifySetup).toHaveBeenCalledWith('123456');
-    expect(screen.getByText('MFA activado correctamente')).toBeInTheDocument();
+    expect(screen.getByText('Verificación en dos pasos activada')).toBeInTheDocument();
     expect(clearMfaSetupToken).toHaveBeenCalledTimes(1);
     act(() => void jest.advanceTimersByTime(1799));
     expect(replace).not.toHaveBeenCalled();
@@ -154,7 +144,7 @@ describe('MfaSetupForm', () => {
     await act(async () => void render(<MfaSetupForm />));
     await act(async () => typeCode('123456'));
 
-    expect(screen.getByRole('button', { name: 'Activando MFA...' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Activando verificación...' })).toBeDisabled();
   });
 
   it('un código incompleto no se envía ni con el formulario', async () => {
@@ -162,7 +152,7 @@ describe('MfaSetupForm', () => {
     await act(async () => typeCode('12345'));
     await act(async () => void fireEvent.submit(screen.getByRole('form')));
 
-    expect(screen.getByLabelText('Código')).toHaveTextContent('12345');
+    expect(screen.getByLabelText('Código de tu aplicación')).toHaveValue('12345');
     expect(screen.getByRole('button', { name: /^Activar/ })).toBeDisabled();
     expect(mfaVerifySetup).not.toHaveBeenCalled();
   });
@@ -172,14 +162,20 @@ describe('MfaSetupForm', () => {
     await act(async () => void render(<MfaSetupForm />));
     await act(async () => typeCode('123456'));
 
-    expect(screen.getByText(/Token de configuración expirado/)).toBeInTheDocument();
+    expect(
+      screen.getByText('La configuración venció. Inicia sesión de nuevo.'),
+    ).toBeInTheDocument();
     expect(clearMfaSetupToken).toHaveBeenCalledTimes(1);
     act(() => void jest.advanceTimersByTime(2000));
     expect(replace).toHaveBeenCalledWith('/auth/login');
   });
 
   it.each([
-    ['del servidor', new ApiError(500, 'UNKNOWN', 'x'), 'Error al activar MFA. Intenta de nuevo.'],
+    [
+      'del servidor',
+      new ApiError(500, 'UNKNOWN', 'x'),
+      'Error al activar la verificación en dos pasos. Intenta de nuevo.',
+    ],
     ['de red', new TypeError('fetch failed'), 'Error de conexión. Verifica tu red.'],
   ])(
     'un fallo %s vacía el código, conserva el acceso y se limpia al reescribir',
@@ -190,7 +186,7 @@ describe('MfaSetupForm', () => {
       await act(async () => typeCode('123456'));
 
       expect(screen.getByText(shown)).toBeInTheDocument();
-      expect(screen.getByLabelText('Código')).toBeEmptyDOMElement();
+      expect(screen.getByLabelText('Código de tu aplicación')).toHaveValue('');
       expect(clearMfaSetupToken).not.toHaveBeenCalled();
       act(() => void jest.advanceTimersByTime(5000));
       expect(replace).not.toHaveBeenCalled();

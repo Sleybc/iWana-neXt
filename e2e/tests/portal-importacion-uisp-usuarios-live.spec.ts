@@ -10,6 +10,7 @@ import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
+import { chooseSelectOption } from './helpers/select-option';
 
 // Se reutilizan el fixture ZIP sintético y el UISP falso https del módulo (apps/api, CommonJS).
 // El cargador ESM de Playwright no transpila fuera de este paquete: se transpila aquí cada archivo
@@ -620,7 +621,7 @@ test.describe('Importación UISP: usuarios del personal — contra Portal, API, 
     // ── Crear en selección múltiple con un rol (§2.3; CA-3) ──
     await reviewRow(page, NAMES[U_ACTIVE]).check();
     await reviewRow(page, NAMES[U_INACTIVE]).check();
-    await usersPanel.getByLabel('Rol para crear').selectOption({ label: ROLE_LABEL });
+    await chooseSelectOption(page, usersPanel, 'Rol para crear', ROLE_LABEL);
     await usersPanel.getByRole('button', { name: 'Crear (2)' }).click();
     const createDialog = page.getByRole('dialog', {
       name: `Crear 2 usuarios como ${ROLE_LABEL}`,
@@ -645,7 +646,7 @@ test.describe('Importación UISP: usuarios del personal — contra Portal, API, 
     await reviewRow(page, NAMES[U_DISCARD]).check();
     await usersPanel.getByRole('button', { name: 'Descartar (1)' }).click();
     await page
-      .getByRole('dialog', { name: 'Descartar 1 usuario de UISP' })
+      .getByRole('alertdialog', { name: 'Descartar 1 usuario de UISP' })
       .getByRole('button', { name: 'Descartar', exact: true })
       .click();
     await expect(usersPanel.getByText(/^1 usuario descartado\./u)).toBeVisible();
@@ -759,10 +760,12 @@ test.describe('Importación UISP: usuarios del personal — contra Portal, API, 
       if ((await pendingList.count()) === 0 || (await rows.count()) === 0) break;
       const row = rows.first();
       const heading = (await row.locator('p').first().innerText()).trim();
-      const target = row.getByLabel('Equivale en iWana a');
-      if (heading.startsWith('Plan:')) await target.selectOption({ label: PLAN_NAME });
-      else if (heading.startsWith('Etiqueta:')) await target.selectOption({ label: TAG_NAME });
-      else await target.selectOption({ index: 1 });
+      // `Select` del DS, no nativo (contrato v2.37 §3.2): combobox y opción en lugar de `selectOption`.
+      const choose = (option: string | { index: number }) =>
+        chooseSelectOption(page, row, 'Equivale en iWana a', option);
+      if (heading.startsWith('Plan:')) await choose(PLAN_NAME);
+      else if (heading.startsWith('Etiqueta:')) await choose(TAG_NAME);
+      else await choose({ index: 1 });
       const mapped = page.waitForResponse(
         (r) => r.url().includes('/migration/mappings') && r.request().method() === 'POST',
       );
@@ -776,7 +779,7 @@ test.describe('Importación UISP: usuarios del personal — contra Portal, API, 
 
     await page.getByRole('button', { name: 'Promover' }).click();
     await page
-      .getByRole('dialog', { name: 'Promover el lote' })
+      .getByRole('alertdialog', { name: 'Promover el lote' })
       .getByRole('button', { name: 'Promover', exact: true })
       .click();
     const promoted = await waitBatch(
@@ -838,9 +841,7 @@ test.describe('Importación UISP: usuarios del personal — contra Portal, API, 
 
     const missingName = `Usuario de UISP n.º ${U_MISSING} (sin datos)`;
     await reviewRow(page, missingName).check();
-    await page.locator('#usuarios-uisp').getByLabel('Rol para crear').selectOption({
-      label: ROLE_LABEL,
-    });
+    await chooseSelectOption(page, page.locator('#usuarios-uisp'), 'Rol para crear', ROLE_LABEL);
     await page.locator('#usuarios-uisp').getByRole('button', { name: 'Crear (1)' }).click();
     const missingDialog = page.getByRole('dialog', { name: `Crear 1 usuario como ${ROLE_LABEL}` });
     await missingDialog
@@ -912,7 +913,7 @@ test.describe('Importación UISP: usuarios del personal — contra Portal, API, 
     await page.goto(`/dashboard/settings/imports/${batchId}`);
     await page.getByRole('button', { name: 'Revertir' }).click();
     await page
-      .getByRole('dialog', { name: 'Revertir el lote' })
+      .getByRole('alertdialog', { name: 'Revertir el lote' })
       .getByRole('button', { name: 'Revertir', exact: true })
       .click();
     await expect(

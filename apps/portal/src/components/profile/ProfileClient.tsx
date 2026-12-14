@@ -16,8 +16,7 @@ import { getPortalUserRoleLabel } from '@/lib/user-labels';
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { PersonalInfoForm } from './PersonalInfoForm';
 import { ProfileHeader } from './ProfileHeader';
-import { PortalAlert, PortalSkeletonBlock } from '@/components/shared/portal-ui';
-import { Button } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
 
 /**
  * Orquesta la vista de perfil del usuario autenticado.
@@ -81,13 +80,13 @@ export function ProfileClient() {
           title="Mi perfil"
           subtitle="Estamos preparando tus datos personales y tus credenciales de acceso."
         />
-        <PortalSkeletonBlock className="h-28" />
+        <SkeletonBlock className="h-28" />
         <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] lg:items-start">
           <div className="space-y-6">
-            <PortalSkeletonBlock className="h-80" />
+            <SkeletonBlock className="h-80" />
           </div>
           <div className="space-y-6">
-            <PortalSkeletonBlock className="h-64" />
+            <SkeletonBlock className="h-64" />
           </div>
         </div>
       </div>
@@ -98,18 +97,19 @@ export function ProfileClient() {
     return (
       <div className="space-y-6">
         <PageHeader title="Mi perfil" subtitle="No pudimos consolidar tu vista personal" />
-        <PortalAlert
+        <Alert
           variant="error"
-          title="Perfil no disponible"
-          description={error ?? 'No se pudo cargar el perfil.'}
+          icon={<AlertTriangle />}
           action={
             <Button type="button" variant="softDestructive" onClick={() => void loadProfile()}>
-              <RefreshCcw className="h-4 w-4" aria-hidden="true" />
+              <RefreshCcw aria-hidden="true" />
               Reintentar carga
             </Button>
           }
-          icon={AlertTriangle}
-        />
+        >
+          <AlertTitle as="p">Perfil no disponible</AlertTitle>
+          <AlertDescription>{error ?? 'No se pudo cargar el perfil.'}</AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -136,7 +136,7 @@ export function ProfileClient() {
           <div className="space-y-6">
             {alerts.length > 0 && (
               <section aria-label="Alertas de configuración pendiente">
-                <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-700 dark:text-gray-300">
+                <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   Configuración pendiente
                 </p>
                 <OnboardingAlerts alerts={alerts} />

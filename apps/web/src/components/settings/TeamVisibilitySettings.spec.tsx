@@ -98,4 +98,13 @@ describe('TeamVisibilitySettings (ADR-114 v1.3 §9)', () => {
       screen.getByText('Solo el administrador de plataforma puede cambiar esta opción.'),
     ).toBeInTheDocument();
   });
+
+  it('settings-ds :216: el enlace «Usuarios internos» mide 44 px (lg)', async () => {
+    render(<TeamVisibilitySettings />);
+    await screen.findByRole('switch', { name: LABEL });
+    expect(screen.getByRole('link', { name: 'Usuarios internos' })).toHaveClass(
+      'min-h-11',
+      'min-w-11',
+    );
+  });
 });

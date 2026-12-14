@@ -2,7 +2,7 @@
 
 import { useId, useRef } from 'react';
 import { Check, ChevronRight, Circle, Pencil, ShieldCheck, ShieldAlert } from 'lucide-react';
-import { Badge, Button, Card, cn, interactiveFocusClassName } from '@iwana/ui';
+import { Avatar, Badge, Button, Card, CardContent, cn, ListRow, Panel } from '@iwana/ui';
 import { formatFullName, UserStatus, type PlatformUserDirectoryEntry } from '@iwana/shared';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 import { getWebUserRoleLabel, getWebUserStatusLabel } from '@/lib/user-labels';
@@ -17,21 +17,6 @@ function accountName(account: PlatformUserDirectoryEntry) {
   return formatFullName(account.firstName, account.lastName).trim() || COPY.noName;
 }
 
-function Avatar({ account }: { account: PlatformUserDirectoryEntry }) {
-  const initials = [account.firstName, account.lastName]
-    .map((part) => Array.from(part?.trim() ?? '')[0] ?? '')
-    .join('')
-    .toLocaleUpperCase('es-CO');
-  return (
-    <span
-      aria-hidden="true"
-      className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-iwana-surface-soft text-xs font-semibold text-iwana-primary dark:bg-dark-surface-3 dark:text-white"
-    >
-      {initials || '–'}
-    </span>
-  );
-}
-
 function ActivationStep({ label, done }: { label: string; done: boolean }) {
   const Icon = done ? Check : Circle;
   return (
@@ -41,7 +26,7 @@ function ActivationStep({ label, done }: { label: string; done: boolean }) {
           'flex size-6 shrink-0 items-center justify-center rounded-full',
           done
             ? 'bg-iwana-secondary-100 text-iwana-secondary-900 dark:bg-iwana-secondary-900 dark:text-iwana-secondary-100'
-            : 'bg-iwana-surface-soft text-gray-600 dark:bg-dark-surface-3 dark:text-gray-300',
+            : 'bg-iwana-surface-soft text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300',
         )}
       >
         <Icon className="size-3.5" aria-hidden="true" />
@@ -72,6 +57,7 @@ export function PlatformUserActivationPanel({
 }) {
   const detailId = useId();
   const headingId = useId();
+  const listId = useId();
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const pending = selected.status === UserStatus.PENDING_VERIFICATION;
   const status = pending ? COPY.pendingActivation : getWebUserStatusLabel(selected.status);
@@ -97,32 +83,28 @@ export function PlatformUserActivationPanel({
 
   return (
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-      <Card variant="outline" className="min-w-0 p-3 sm:p-4">
-        <h2
-          ref={(node) => {
-            if (listHeadingRef) listHeadingRef.current = node;
-          }}
-          tabIndex={-1}
-          className={cn(
-            'px-2 pb-3 text-base font-semibold text-iwana-primary dark:text-white',
-            interactiveFocusClassName,
-          )}
-        >
-          {COPY.total(total)}
-        </h2>
+      <Panel
+        title={COPY.total(total)}
+        titleRef={(node) => {
+          if (listHeadingRef) listHeadingRef.current = node;
+        }}
+        density="compact"
+        className="min-w-0"
+      >
         <ul className="space-y-1" aria-label={COPY.listLabel}>
           {groups.flatMap(({ label, entries }) =>
             entries.map((account, index) => {
               const active = selected.id === account.id;
+              const nameId = `${listId}-${account.id}`;
               return (
                 <li key={account.id}>
                   {index === 0 && (
-                    <h3 className="px-2 pt-2 pb-1 text-sm font-semibold text-gray-600 dark:text-gray-300">
+                    <h3 className="px-2 pt-2 pb-1 text-sm font-semibold text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {label}
                     </h3>
                   )}
-                  <button
-                    type="button"
+                  <ListRow
+                    selected={active}
                     aria-pressed={active}
                     aria-controls={detailId}
                     onClick={() => {
@@ -131,126 +113,117 @@ export function PlatformUserActivationPanel({
                         window.requestAnimationFrame(() => detailHeading.current?.focus());
                       }
                     }}
-                    className={cn(
-                      'relative flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left text-sm transition-colors',
-                      active
-                        ? 'border-iwana-primary-100 bg-iwana-primary-50 dark:border-dark-border-2 dark:bg-dark-surface-3'
-                        : 'border-transparent hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3',
-                      interactiveFocusClassName,
-                    )}
                   >
-                    {active && (
-                      <span
+                    <span className="flex w-full items-center gap-3 text-sm">
+                      <Avatar shape="tile" name={accountName(account)} labelledById={nameId} />
+                      <span className="min-w-0 flex-1 wrap-break-word">
+                        <span
+                          id={nameId}
+                          className="block font-semibold text-iwana-primary dark:text-white"
+                        >
+                          {accountName(account)}
+                        </span>
+                        <span className="block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {getWebUserRoleLabel(account.role)}
+                        </span>
+                      </span>
+                      <ChevronRight
                         aria-hidden="true"
-                        className="absolute inset-y-3 left-0 w-1 rounded-r-full bg-iwana-secondary"
+                        className="size-4 shrink-0 text-iwana-neutral-600 dark:text-iwana-neutral-400"
                       />
-                    )}
-                    <Avatar account={account} />
-                    <span className="min-w-0 flex-1 wrap-break-word">
-                      <span className="block font-semibold text-iwana-primary dark:text-white">
-                        {accountName(account)}
-                      </span>
-                      <span className="block text-xs text-gray-600 dark:text-gray-300">
-                        {getWebUserRoleLabel(account.role)}
-                      </span>
                     </span>
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-gray-500 dark:text-gray-300"
-                    />
-                  </button>
+                  </ListRow>
                 </li>
               );
             }),
           )}
         </ul>
         {pagination}
-      </Card>
+      </Panel>
 
       <Card
-        variant="outline"
         role="region"
         id={detailId}
         aria-labelledby={headingId}
-        className="min-w-0 p-4 sm:p-5 md:sticky md:top-4"
+        className="min-w-0 md:sticky md:top-4"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <Avatar account={selected} />
-            <div className="min-w-0 wrap-break-word">
-              <h2
-                id={headingId}
-                ref={detailHeading}
-                tabIndex={-1}
-                className="scroll-mt-4 text-lg font-semibold text-iwana-primary dark:text-white"
-              >
-                {accountName(selected)}
-              </h2>
-              <p className="text-sm text-gray-600 dark:text-gray-300">
-                {getWebUserRoleLabel(selected.role)}
-              </p>
+        <CardContent>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Avatar shape="tile" name={accountName(selected)} labelledById={headingId} />
+              <div className="min-w-0 wrap-break-word">
+                <h2
+                  id={headingId}
+                  ref={detailHeading}
+                  tabIndex={-1}
+                  className="scroll-mt-4 text-lg font-semibold text-iwana-primary outline-none dark:text-white"
+                >
+                  {accountName(selected)}
+                </h2>
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {getWebUserRoleLabel(selected.role)}
+                </p>
+              </div>
             </div>
+            <Badge
+              variant={
+                pending ? 'warning' : selected.status === UserStatus.ACTIVE ? 'success' : 'neutral'
+              }
+            >
+              {status}
+            </Badge>
           </div>
-          <Badge
-            variant={
-              pending ? 'warning' : selected.status === UserStatus.ACTIVE ? 'success' : 'neutral'
-            }
-          >
-            {status}
-          </Badge>
-        </div>
-        <dl className="mt-5 grid gap-4 border-y border-gray-200 py-4 text-sm min-[26rem]:grid-cols-2 dark:border-dark-border-2">
-          <div>
-            <dt className="mb-1 text-xs text-gray-600 dark:text-gray-300">
-              {COPY.twoStepVerification}
-            </dt>
-            <dd className="flex items-start gap-1.5">
-              <MfaIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              {selected.mfaEnabled ? COPY.mfaEnabled : COPY.mfaDisabled}
-            </dd>
-          </div>
-          <div>
-            <dt className="mb-1 text-xs text-gray-600 dark:text-gray-300">{COPY.activity}</dt>
-            <dd>
-              {selected.lastLoginAt ? (
-                <time dateTime={selected.lastLoginAt}>
-                  {ACCESS_DATE.format(new Date(selected.lastLoginAt))}
-                </time>
-              ) : (
-                COPY.noAccess
-              )}
-            </dd>
-          </div>
-        </dl>
-        {pending && (
-          <div className="mt-4">
-            <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
-              {COPY.activation}
-            </h3>
-            <ol className="mt-2 space-y-2">
-              <ActivationStep done label={COPY.accountCreated} />
-              <ActivationStep
-                done={!selected.passwordResetRequired}
-                label={selected.passwordResetRequired ? COPY.passwordPending : COPY.passwordChanged}
-              />
-              <ActivationStep
-                done={selected.mfaEnabled}
-                label={selected.mfaEnabled ? COPY.mfaEnabled : COPY.verificationPending}
-              />
-            </ol>
-          </div>
-        )}
-        {onEdit && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-4 min-h-11"
-            onClick={onEdit}
-          >
-            <Pencil aria-hidden="true" className="size-4" /> {COPY.edit.action}
-          </Button>
-        )}
+          <dl className="mt-5 grid gap-4 border-y border-line py-4 text-sm min-[26rem]:grid-cols-2">
+            <div>
+              <dt className="mb-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {COPY.twoStepVerification}
+              </dt>
+              <dd className="flex items-start gap-1.5">
+                <MfaIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                {selected.mfaEnabled ? COPY.mfaEnabled : COPY.mfaDisabled}
+              </dd>
+            </div>
+            <div>
+              <dt className="mb-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {COPY.activity}
+              </dt>
+              <dd>
+                {selected.lastLoginAt ? (
+                  <time dateTime={selected.lastLoginAt}>
+                    {ACCESS_DATE.format(new Date(selected.lastLoginAt))}
+                  </time>
+                ) : (
+                  COPY.noAccess
+                )}
+              </dd>
+            </div>
+          </dl>
+          {pending && (
+            <div className="mt-4">
+              <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
+                {COPY.activation}
+              </h3>
+              <ol className="mt-2 space-y-2">
+                <ActivationStep done label={COPY.accountCreated} />
+                <ActivationStep
+                  done={!selected.passwordResetRequired}
+                  label={
+                    selected.passwordResetRequired ? COPY.passwordPending : COPY.passwordChanged
+                  }
+                />
+                <ActivationStep
+                  done={selected.mfaEnabled}
+                  label={selected.mfaEnabled ? COPY.mfaEnabled : COPY.verificationPending}
+                />
+              </ol>
+            </div>
+          )}
+          {onEdit && (
+            <Button type="button" variant="secondary" size="lg" className="mt-4" onClick={onEdit}>
+              <Pencil aria-hidden="true" className="size-4" /> {COPY.edit.action}
+            </Button>
+          )}
+        </CardContent>
       </Card>
     </div>
   );

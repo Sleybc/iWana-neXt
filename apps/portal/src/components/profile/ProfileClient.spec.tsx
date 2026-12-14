@@ -163,6 +163,29 @@ describe('ProfileClient', () => {
     expect(screen.getByRole('button', { name: /Reintentar carga/i })).toBeInTheDocument();
   });
 
+  it('el aviso de error no abre un h3: tras el h1 no hay h2, así que un AlertTitle saltaría de nivel', async () => {
+    getMeMock.mockRejectedValue(new Error('red caída'));
+
+    render(<ProfileClient />);
+
+    const title = await screen.findByText('Perfil no disponible');
+    expect(title.tagName).toBe('P');
+    // Medido: el único encabezado de la vista de error es el h1 de PageHeader.
+    expect(
+      screen.getAllByRole('heading').map((h) => `${h.tagName.toLowerCase()}:${h.textContent}`),
+    ).toEqual(['h1:Mi perfil']);
+  });
+
+  it('con el perfil cargado el orden de encabezados es h1 y luego h2', async () => {
+    render(<ProfileClient />);
+
+    await screen.findByRole('heading', { name: 'Datos personales' });
+    const levels = screen.getAllByRole('heading').map((h) => h.tagName.toLowerCase());
+    expect(levels[0]).toBe('h1');
+    expect(levels.slice(1).every((level) => level === 'h2' || level === 'h3')).toBe(true);
+    expect(levels[1]).toBe('h2');
+  });
+
   it('guardar en el formulario refresca el encabezado del perfil', async () => {
     updateMeMock.mockResolvedValue(buildProfile({ firstName: 'Ada Augusta' }));
     render(<ProfileClient />);

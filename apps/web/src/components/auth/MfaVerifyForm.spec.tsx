@@ -28,4 +28,28 @@ describe('MfaVerifyForm', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     screen.getAllByRole('textbox').forEach((input) => expect(input).toBeEnabled());
   });
+
+  it('usa un solo campo numérico con autocompletado de código de un solo uso', () => {
+    jest
+      .mocked(getPendingPlatformMfaLogin)
+      .mockReturnValue({ email: 'persona@example.invalid', password: 'x' });
+    render(<MfaVerifyForm />);
+
+    const field = screen.getByRole('textbox', { name: 'Código de verificación' });
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    expect(field).toHaveAttribute('autocomplete', 'one-time-code');
+    expect(field).toHaveAttribute('inputmode', 'numeric');
+  });
+
+  it('no muestra cuenta atrás ni barra de tiempo del código', () => {
+    jest
+      .mocked(getPendingPlatformMfaLogin)
+      .mockReturnValue({ email: 'persona@example.invalid', password: 'x' });
+    render(<MfaVerifyForm />);
+
+    expect(screen.queryByText(/expira en/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('meter')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/tiempo restante/i)).not.toBeInTheDocument();
+  });
 });

@@ -1,6 +1,5 @@
 import { render } from '@testing-library/react';
 import { Button, Input, interactiveFocusClassName } from '@iwana/ui';
-import { FORM_INPUT_CLASS } from './form-styles';
 
 describe('primitives dark (DS-DARK-FIELD / FOCUS / MUTED)', () => {
   it('interactiveFocusClassName usa el foco único ring-focus y conserva offset surface-2', () => {
@@ -29,12 +28,6 @@ describe('primitives dark (DS-DARK-FIELD / FOCUS / MUTED)', () => {
     expect(getByRole('button').className).toContain(
       'dark:focus-visible:ring-offset-dark-surface-2',
     );
-  });
-
-  it('FORM_INPUT_CLASS identifica el control con neutral-600 y placeholder muted AA', () => {
-    expect(FORM_INPUT_CLASS).toContain('dark:border-iwana-neutral-600');
-    expect(FORM_INPUT_CLASS).toContain('dark:placeholder:text-gray-400');
-    expect(FORM_INPUT_CLASS).not.toMatch(/dark:border-dark-border(?!-)/);
   });
 
   it('Input disabled queda deshabilitado, atenuado al 50 % y sin gris-500 en dark', () => {

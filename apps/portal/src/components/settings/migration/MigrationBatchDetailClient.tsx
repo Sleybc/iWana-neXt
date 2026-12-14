@@ -3,13 +3,20 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  Panel,
+  SkeletonBlock,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@iwana/ui';
 import { ArrowLeft } from 'lucide-react';
 import {
@@ -23,12 +30,6 @@ import {
   type MigrationTicketAttachmentSkipReason,
 } from '@iwana/shared';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalPanel,
-  PortalSkeletonBlock,
-  portalInlineTextLinkClassName,
-} from '@/components/shared/portal-ui';
 import { formatBillingMoney } from '@/components/billing/billing-copy';
 import { migrationApi } from '@/lib/api-client';
 import {
@@ -94,56 +95,41 @@ function countEntries<K extends string>(record: Partial<Record<K, number>> | und
 function EntityReport({ report }: { report: MigrationBatchReport }) {
   const entities = MIGRATION_ENTITIES.filter((entity) => report.counts.entidades[entity]);
   if (entities.length === 0) {
-    return <p className="text-sm text-gray-600 dark:text-gray-300">Aún no hay registros leídos.</p>;
+    return (
+      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+        Aún no hay registros leídos.
+      </p>
+    );
   }
   return (
     <div className="space-y-4">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[28rem] text-sm">
-          <caption className="sr-only">Registros por entidad</caption>
-          <thead>
-            <tr className="text-left text-gray-500 dark:text-gray-400">
-              <th scope="col" className="py-2 pr-3 font-medium">
-                Entidad
-              </th>
-              <th scope="col" className="py-2 pr-3 text-right font-medium">
-                Leídos
-              </th>
-              <th scope="col" className="py-2 pr-3 text-right font-medium">
-                Válidos
-              </th>
-              <th scope="col" className="py-2 pr-3 text-right font-medium">
-                Rechazados
-              </th>
-              {report.promotion ? (
-                <th scope="col" className="py-2 text-right font-medium">
-                  Promovidos
-                </th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100 text-gray-900 dark:divide-dark-border dark:text-white">
-            {entities.map((entity) => {
-              const counts = report.counts.entidades[entity];
-              return (
-                <tr key={entity}>
-                  <th scope="row" className="py-2 pr-3 text-left font-medium">
-                    {MIGRATION_ENTITY_LABELS[entity]}
-                  </th>
-                  <td className="py-2 pr-3 text-right tabular-nums">{counts?.leidos ?? 0}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{counts?.validos ?? 0}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{counts?.rechazados ?? 0}</td>
-                  {report.promotion ? (
-                    <td className="py-2 text-right tabular-nums">
-                      {report.promotion.promovidos[entity] ?? 0}
-                    </td>
-                  ) : null}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Table caption="Registros por entidad" density="compact">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Entidad</TableHead>
+            <TableHead align="right">Leídos</TableHead>
+            <TableHead align="right">Válidos</TableHead>
+            <TableHead align="right">Rechazados</TableHead>
+            {report.promotion ? <TableHead align="right">Promovidos</TableHead> : null}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {entities.map((entity) => {
+            const counts = report.counts.entidades[entity];
+            return (
+              <TableRow key={entity}>
+                <TableCell rowHeader>{MIGRATION_ENTITY_LABELS[entity]}</TableCell>
+                <TableCell numeric>{counts?.leidos ?? 0}</TableCell>
+                <TableCell numeric>{counts?.validos ?? 0}</TableCell>
+                <TableCell numeric>{counts?.rechazados ?? 0}</TableCell>
+                {report.promotion ? (
+                  <TableCell numeric>{report.promotion.promovidos[entity] ?? 0}</TableCell>
+                ) : null}
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
       <RejectionList title="Motivos de rechazo en la simulación" rejections={report.rejections} />
       {report.promotion ? (
         <RejectionList
@@ -171,8 +157,10 @@ function TicketAttachmentsReport({
     return null;
   }
   return (
-    <section className="space-y-2 text-sm text-gray-700 dark:text-gray-200">
-      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Adjuntos de tickets</h3>
+    <section className="space-y-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+      <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+        Adjuntos de tickets
+      </h3>
       <p>
         Adjuntos de tickets importados: {attachments.importados}
         {attachments.existentes > 0 ? ` · ya existentes: ${attachments.existentes}` : ''}
@@ -208,13 +196,13 @@ function RejectionList({
   if (groups.length === 0) return null;
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>
+      <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">{title}</h3>
       {groups.map(([entity, reasons]) => (
         <div key={entity}>
-          <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
+          <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {MIGRATION_ENTITY_LABELS[entity]}
           </p>
-          <ul className="ml-4 list-disc text-sm text-gray-700 dark:text-gray-200">
+          <ul className="ml-4 list-disc text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {reasons.map(([reason, count]) => (
               <li key={reason}>
                 {MIGRATION_REJECTION_REASON_LABELS[reason]}: {count}
@@ -246,7 +234,7 @@ function FileAndObservationReport({ report }: { report: MigrationBatchReport }) 
     ? observations.filter(([observation]) => !MIGRATION_TASK_OBSERVATIONS.includes(observation))
     : observations;
   return (
-    <div className="space-y-3 text-sm text-gray-700 dark:text-gray-200">
+    <div className="space-y-3 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
       <p>
         Archivos recibidos: {report.counts.archivos.recibidos} · leídos:{' '}
         {report.counts.archivos.leidos}
@@ -277,7 +265,7 @@ function FileAndObservationReport({ report }: { report: MigrationBatchReport }) 
       ) : null}
       {listedObservations.length > 0 ? (
         <>
-          <p className="font-medium text-gray-900 dark:text-white">Observaciones</p>
+          <p className="font-medium text-iwana-primary dark:text-white/90">Observaciones</p>
           <ul aria-label="Observaciones" className="ml-4 list-disc">
             {listedObservations.map(([observation, count]) => (
               <li key={observation}>
@@ -287,9 +275,9 @@ function FileAndObservationReport({ report }: { report: MigrationBatchReport }) 
                 {observation === 'USUARIO_UISP_SIN_ENLAZAR' ? (
                   <>
                     {' · '}
-                    <Link href={UISP_USERS_SECTION_HREF} className={portalInlineTextLinkClassName}>
-                      Revisar usuarios de UISP
-                    </Link>
+                    <Button asChild variant="link" inline>
+                      <Link href={UISP_USERS_SECTION_HREF}>Revisar usuarios de UISP</Link>
+                    </Button>
                   </>
                 ) : null}
               </li>
@@ -308,57 +296,48 @@ function ReconciliationReport({
 }) {
   return (
     <div className="space-y-3">
-      <PortalAlert
-        variant={reconciliation.resultado === 'CONCILIADO' ? 'success' : 'warning'}
-        title={
-          reconciliation.resultado === 'CONCILIADO'
+      <Alert variant={reconciliation.resultado === 'CONCILIADO' ? 'success' : 'warning'}>
+        <AlertTitle>
+          {reconciliation.resultado === 'CONCILIADO'
             ? 'Los saldos coinciden con UISP'
-            : 'Hay diferencias con UISP'
-        }
-        description={`${reconciliation.conciliados} de ${reconciliation.titulares} suscriptores coinciden. Calculado el ${formatMigrationDate(reconciliation.calculadoEn)}.`}
-      />
+            : 'Hay diferencias con UISP'}
+        </AlertTitle>
+        <AlertDescription>
+          {`${reconciliation.conciliados} de ${reconciliation.titulares} suscriptores coinciden. Calculado el ${formatMigrationDate(reconciliation.calculadoEn)}.`}
+        </AlertDescription>
+      </Alert>
       {reconciliation.diferencias.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[36rem] text-sm">
-            <caption className="sr-only">Diferencias por suscriptor</caption>
-            <thead>
-              <tr className="text-left text-gray-500 dark:text-gray-400">
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Suscriptor
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Facturado (UISP / iWana)
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Pagado (UISP / iWana)
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  Saldo (UISP / iWana)
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 text-gray-900 dark:divide-dark-border dark:text-white">
-              {reconciliation.diferencias.map((difference) => (
-                <tr key={difference.subscriberId}>
-                  <th scope="row" className="py-2 pr-3 text-left font-medium">
+        <Table caption="Diferencias por suscriptor" density="compact">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Suscriptor</TableHead>
+              <TableHead>Facturado (UISP / iWana)</TableHead>
+              <TableHead>Pagado (UISP / iWana)</TableHead>
+              <TableHead>Saldo (UISP / iWana)</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {reconciliation.diferencias.map((difference) => (
+              <TableRow key={difference.subscriberId}>
+                <TableCell rowHeader>
+                  <Button asChild variant="link">
                     <Link
                       href={`/dashboard/crm/subscribers/${encodeURIComponent(difference.subscriberId)}`}
-                      className={portalInlineTextLinkClassName}
                     >
                       {externalClientLabel(difference.externalId)}
                     </Link>
-                  </th>
-                  {(['facturado', 'pagado', 'saldo'] as const).map((key) => (
-                    <td key={key} className="py-2 pr-3 tabular-nums">
-                      {formatBillingMoney(difference[key].uisp)} /{' '}
-                      {formatBillingMoney(difference[key].iwana)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </Button>
+                </TableCell>
+                {(['facturado', 'pagado', 'saldo'] as const).map((key) => (
+                  <TableCell key={key} className="tabular-nums">
+                    {formatBillingMoney(difference[key].uisp)} /{' '}
+                    {formatBillingMoney(difference[key].iwana)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       ) : null}
     </div>
   );
@@ -480,7 +459,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
     return (
       <div className="space-y-6" aria-busy="true">
         <PageHeader title="Informe del lote" subtitle="Cargando…" />
-        <PortalSkeletonBlock className="h-64" />
+        <SkeletonBlock className="h-64" />
       </div>
     );
   }
@@ -489,23 +468,21 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
     return (
       <div className="space-y-6">
         <PageHeader title="Informe del lote" subtitle={MIGRATION_COPY.pageSubtitle} />
-        <PortalAlert
-          variant="warning"
-          title={MIGRATION_COPY.forbiddenTitle}
-          description={MIGRATION_COPY.forbiddenDescription}
-        />
+        <Alert variant="warning">
+          <AlertTitle>{MIGRATION_COPY.forbiddenTitle}</AlertTitle>
+          <AlertDescription>{MIGRATION_COPY.forbiddenDescription}</AlertDescription>
+        </Alert>
       </div>
     );
   }
 
   const backLink = (
-    <Link
-      href={MIGRATION_SETTINGS_HREF}
-      className={`${portalInlineTextLinkClassName} inline-flex items-center gap-1 text-sm`}
-    >
-      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-      Volver a importaciones
-    </Link>
+    <Button asChild variant="link">
+      <Link href={MIGRATION_SETTINGS_HREF}>
+        <ArrowLeft aria-hidden="true" />
+        Volver a importaciones
+      </Link>
+    </Button>
   );
 
   if (!report) {
@@ -513,15 +490,16 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
       <div className="space-y-6">
         {backLink}
         <PageHeader title="Informe del lote" subtitle="" />
-        <PortalAlert
+        <Alert
           variant="error"
-          title={loadError ?? 'No pudimos cargar el informe del lote.'}
           action={
             <Button type="button" variant="secondary" onClick={() => void load()}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>{loadError ?? 'No pudimos cargar el informe del lote.'}</AlertTitle>
+        </Alert>
       </div>
     );
   }
@@ -553,17 +531,16 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
         subtitle={`${report.filesReceived === 1 ? '1 archivo' : `${report.filesReceived} archivos`} de UISP`}
       />
 
-      <PortalPanel
+      <Panel
         title="Estado"
         titleRef={titleRef}
-        titleTabIndex={-1}
-        titleAddon={<Badge variant={status.variant}>{status.label}</Badge>}
         actions={
-          <div className="flex flex-wrap gap-2">
+          <>
+            <Badge variant={status.variant}>{status.label}</Badge>
             {canPromote ? (
               <Button
+                size="lg"
                 type="button"
-                className="min-h-11"
                 disabled={busy !== null}
                 loading={busy === 'promote'}
                 onClick={() => setConfirm('promote')}
@@ -573,9 +550,9 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
             ) : null}
             {canReconcile ? (
               <Button
+                size="lg"
                 type="button"
                 variant="secondary"
-                className="min-h-11"
                 disabled={busy !== null}
                 loading={busy === 'reconcile'}
                 onClick={() => void runAction('reconcile')}
@@ -585,9 +562,9 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
             ) : null}
             {canRefreshAuthors ? (
               <Button
+                size="lg"
                 type="button"
                 variant="secondary"
-                className="min-h-11"
                 disabled={busy !== null}
                 loading={busy === 'authors'}
                 onClick={() => void runAction('authors')}
@@ -597,9 +574,9 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
             ) : null}
             {canRevert ? (
               <Button
+                size="lg"
                 type="button"
                 variant="secondary"
-                className="min-h-11"
                 disabled={busy !== null}
                 loading={busy === 'revert'}
                 onClick={() => setConfirm('revert')}
@@ -607,86 +584,87 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
                 Revertir
               </Button>
             ) : null}
-          </div>
+          </>
         }
       >
         <div className="space-y-3">
-          <p role="status" aria-live="polite" className="text-sm text-gray-700 dark:text-gray-200">
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+          >
             {progress}
           </p>
           {purged ? (
-            <PortalAlert
-              variant="info"
-              title="Los archivos de este lote ya se eliminaron por retención"
-              description={
-                canReconcile
+            <Alert variant="primary">
+              <AlertTitle>Los archivos de este lote ya se eliminaron por retención</AlertTitle>
+              <AlertDescription>
+                {canReconcile
                   ? 'El informe se conserva; ya no se pueden actualizar los autores de tickets, comentarios y pagos de este lote.'
-                  : 'El informe se conserva; el lote ya no se puede promover.'
-              }
-            />
+                  : 'El informe se conserva; el lote ya no se puede promover.'}
+              </AlertDescription>
+            </Alert>
           ) : (
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Los archivos se eliminan el {formatMigrationDate(report.purgeAfter)}.
             </p>
           )}
           {canPromote && pending.length > 0 ? (
-            <PortalAlert
-              variant="warning"
-              title="Hay valores sin equivalencia"
-              description="Los registros que los usan se rechazarán al promover. Asigna las equivalencias abajo antes de promover."
-            />
+            <Alert variant="warning">
+              <AlertTitle>Hay valores sin equivalencia</AlertTitle>
+              <AlertDescription>
+                Los registros que los usan se rechazarán al promover. Asigna las equivalencias abajo
+                antes de promover.
+              </AlertDescription>
+            </Alert>
           ) : null}
-          {actionNotice ? <PortalAlert variant="success" title={actionNotice} /> : null}
+          {actionNotice ? (
+            <Alert variant="success">
+              <AlertTitle>{actionNotice}</AlertTitle>
+            </Alert>
+          ) : null}
           {authors ? (
-            <PortalAlert
-              variant="success"
-              title="Autores actualizados"
-              description={
-                <ul aria-label="Resultado de actualizar autores" className="ml-4 list-disc">
-                  {authorsRefreshSentences(authors).map((sentence) => (
-                    <li key={sentence}>{sentence}</li>
-                  ))}
-                </ul>
-              }
-            />
+            <Alert variant="success">
+              <AlertTitle>Autores actualizados</AlertTitle>
+              <ul aria-label="Resultado de actualizar autores" className="ml-4 mt-1 list-disc">
+                {authorsRefreshSentences(authors).map((sentence) => (
+                  <li key={sentence}>{sentence}</li>
+                ))}
+              </ul>
+            </Alert>
           ) : null}
           {actionError ? (
-            <PortalAlert
-              variant="error"
-              live="assertive"
-              title={actionError}
-              description={
-                blockers.length > 0 ? (
-                  <div className="space-y-2">
-                    {blockedDetail ? <p>{blockedDetail}</p> : null}
-                    <ul aria-label="Qué bloquea la reversión" className="ml-4 list-disc">
-                      {blockers.map((blocker) => (
-                        <li key={blocker.motivo}>
-                          {MIGRATION_REVERT_BLOCK_LABELS[blocker.motivo]}: {blocker.cantidad}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : undefined
-              }
-            />
+            <Alert variant="error" live="assertive">
+              <AlertTitle>{actionError}</AlertTitle>
+              {blockers.length > 0 ? (
+                <div className="mt-1 space-y-2">
+                  {blockedDetail ? <p>{blockedDetail}</p> : null}
+                  <ul aria-label="Qué bloquea la reversión" className="ml-4 list-disc">
+                    {blockers.map((blocker) => (
+                      <li key={blocker.motivo}>
+                        {MIGRATION_REVERT_BLOCK_LABELS[blocker.motivo]}: {blocker.cantidad}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </Alert>
           ) : null}
         </div>
-      </PortalPanel>
+      </Panel>
 
-      <PortalPanel title="Informe por entidad" labelled>
+      <Panel title="Informe por entidad">
         <EntityReport report={report} />
-      </PortalPanel>
+      </Panel>
 
-      <PortalPanel title="Archivos y observaciones" labelled>
+      <Panel title="Archivos y observaciones">
         <FileAndObservationReport report={report} />
-      </PortalPanel>
+      </Panel>
 
       {report.status === 'SIMULADO' || pending.length > 0 ? (
-        <PortalPanel
+        <Panel
           title="Equivalencias pendientes"
           description="Indica a qué corresponde en iWana cada cliente, plan, método de pago, ciclo o etiqueta de UISP."
-          labelled
         >
           <MigrationMappingEditor
             pending={pending}
@@ -699,45 +677,25 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
               )
             }
           />
-        </PortalPanel>
+        </Panel>
       ) : null}
 
       {report.reconciliation ? (
-        <PortalPanel title="Conciliación con UISP" labelled>
+        <Panel title="Conciliación con UISP">
           <ReconciliationReport reconciliation={report.reconciliation} />
-        </PortalPanel>
+        </Panel>
       ) : null}
 
-      <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
-        <DialogContent className="max-w-lg">
-          {confirm ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{CONFIRM_COPY[confirm].title}</DialogTitle>
-                <DialogDescription>{CONFIRM_COPY[confirm].description}</DialogDescription>
-              </DialogHeader>
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11"
-                  onClick={() => setConfirm(null)}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="button"
-                  className="min-h-11"
-                  variant={confirm === 'revert' ? 'destructive' : 'primary'}
-                  onClick={() => void runAction(confirm)}
-                >
-                  {CONFIRM_COPY[confirm].action}
-                </Button>
-              </div>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        title={confirm ? CONFIRM_COPY[confirm].title : ''}
+        description={confirm ? CONFIRM_COPY[confirm].description : ''}
+        confirmLabel={confirm ? CONFIRM_COPY[confirm].action : ''}
+        tone={confirm === 'revert' ? 'destructive' : 'primary'}
+        onConfirm={() => confirm && void runAction(confirm)}
+        returnFocusFallbackRef={titleRef}
+      />
     </div>
   );
 }

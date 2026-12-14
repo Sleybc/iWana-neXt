@@ -45,95 +45,6 @@ jest.mock('@/lib/api-client', () => ({
   },
 }));
 
-jest.mock('@/components/shared/portal-ui', () => ({
-  PortalPanel: ({
-    children,
-    title,
-    description,
-  }: {
-    children: React.ReactNode;
-    title: string;
-    description?: string;
-  }) => (
-    <div data-testid="portal-panel">
-      <h2>{title}</h2>
-      {description && <p>{description}</p>}
-      {children}
-    </div>
-  ),
-  PortalEmptyState: ({ title, description }: { title: string; description: string }) => (
-    <div data-testid="portal-empty-state">
-      {title} — {description}
-    </div>
-  ),
-  PortalAlert: ({
-    title,
-    description,
-    action,
-  }: {
-    title: string;
-    description?: React.ReactNode;
-    action?: React.ReactNode;
-  }) => (
-    <div data-testid="portal-alert">
-      <span>{title}</span>
-      {description ? <span>{description}</span> : null}
-      {action}
-    </div>
-  ),
-  PortalTablePager: ({
-    page,
-    pageCount,
-    onPageChange,
-    pageSizeControl,
-  }: {
-    page: number;
-    pageCount: number;
-    onPageChange: (page: number) => void;
-    pageSizeControl?: React.ReactNode;
-  }) => (
-    <div data-testid="portal-table-pager">
-      <button type="button" onClick={() => onPageChange(Math.max(1, page - 1))}>
-        Anterior
-      </button>
-      <span>{`Página ${page} de ${pageCount}`}</span>
-      <button type="button" onClick={() => onPageChange(Math.min(pageCount, page + 1))}>
-        Siguiente
-      </button>
-      {pageSizeControl}
-    </div>
-  ),
-  PortalPageSizeSelect: ({
-    value,
-    onChange,
-  }: {
-    value: number;
-    onChange: (value: number) => void;
-  }) => (
-    <select
-      data-testid="portal-page-size"
-      value={value}
-      onChange={(event) => onChange(Number(event.target.value))}
-    >
-      <option value={10}>10</option>
-      <option value={20}>20</option>
-      <option value={50}>50</option>
-    </select>
-  ),
-  PortalSkeletonBlock: ({ className }: { className?: string }) => (
-    <div data-testid="portal-skeleton-block" className={className} />
-  ),
-  PortalDataTableHead: ({ children }: { children: React.ReactNode }) => <th>{children}</th>,
-  portalDataTableShellClassName: 'portal-table-shell',
-  portalDataTableHeadRowClassName: 'portal-table-head-row',
-  portalDataTableBodyClassName: 'portal-table-body',
-  portalDataTableCellClassName: 'portal-table-cell',
-  portalCheckboxClassName: 'portal-checkbox',
-  portalFieldClassName: 'portal-field',
-  portalSelectTriggerClassName: 'portal-select-trigger',
-  portalWellClassName: 'portal-well',
-}));
-
 jest.mock('@iwana/ui', () => {
   const actual = jest.requireActual('@iwana/ui');
 
@@ -204,24 +115,35 @@ jest.mock('@iwana/ui', () => {
     DatePicker: ({
       id,
       name,
+      label,
+      error,
       value,
       onChange,
       disabled,
     }: {
       id?: string;
       name?: string;
+      label?: string;
+      error?: string;
       value?: Date;
       onChange?: (date: Date | undefined) => void;
       disabled?: boolean;
     }) => (
-      <input
-        id={id}
-        name={name}
-        type="text"
-        value={toInputDate(value)}
-        disabled={disabled}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => onChange?.(toDate(event.target.value))}
-      />
+      <div>
+        {label ? <label htmlFor={id}>{label}</label> : null}
+        <input
+          id={id}
+          name={name}
+          type="text"
+          value={toInputDate(value)}
+          disabled={disabled}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(event: ChangeEvent<HTMLInputElement>) =>
+            onChange?.(toDate(event.target.value))
+          }
+        />
+        {error ? <p id={`${id}-error`}>{error}</p> : null}
+      </div>
     ),
   };
 });
@@ -308,19 +230,20 @@ describe('OperationalEventualitiesPanel', () => {
       screen.getByText('Tu acceso actual no incluye consultar las eventualidades operativas.'),
     ).toBeInTheDocument();
     expect(mockUsersList).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('eventualities-table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   describe('carga inicial', () => {
     it('muestra estado de carga y luego la tabla', async () => {
       render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
-      expect(screen.getByTestId('portal-skeleton-block')).toBeInTheDocument();
+      // `SkeletonBlock` del DS es decorativo (aria-hidden) y no lleva testid.
+      expect(document.querySelector('.animate-pulse')).toBeInTheDocument();
 
       await waitFor(() => {
-        expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
+        expect(screen.getByRole('table')).toBeInTheDocument();
       });
-      expect(screen.queryByTestId('portal-skeleton-block')).not.toBeInTheDocument();
+      expect(document.querySelector('.animate-pulse')).not.toBeInTheDocument();
       expect(mockList).toHaveBeenCalledWith(expect.objectContaining({ page: 1, limit: 20 }));
       expect(mockList).toHaveBeenCalledTimes(1);
     });
@@ -329,7 +252,7 @@ describe('OperationalEventualitiesPanel', () => {
       const { container } = render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
+        expect(screen.getByRole('table')).toBeInTheDocument();
       });
 
       expect(await axe(container)).toHaveNoViolations();
@@ -347,7 +270,7 @@ describe('OperationalEventualitiesPanel', () => {
       render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
+        expect(screen.getByRole('table')).toBeInTheDocument();
       });
 
       expect(mockList).toHaveBeenCalledTimes(1);
@@ -362,9 +285,9 @@ describe('OperationalEventualitiesPanel', () => {
       render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('portal-empty-state')).toBeInTheDocument();
+        expect(screen.getByText(/Sin cambios puntuales registrados/)).toBeInTheDocument();
       });
-      expect(screen.getByText(/Sin cambios puntuales registrados/)).toBeInTheDocument();
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
     });
 
     it('muestra error cuando la carga falla', async () => {
@@ -404,7 +327,7 @@ describe('OperationalEventualitiesPanel', () => {
       render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
+        expect(screen.getByRole('table')).toBeInTheDocument();
       });
 
       expect(screen.queryByTestId('add-eventuality-btn')).not.toBeInTheDocument();
@@ -417,7 +340,7 @@ describe('OperationalEventualitiesPanel', () => {
       render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
+        expect(screen.getByRole('table')).toBeInTheDocument();
       });
 
       expect(
@@ -427,7 +350,7 @@ describe('OperationalEventualitiesPanel', () => {
         screen.getByText(CALENDAR_SETTINGS_COPY.eventualitiesUsersUnavailableDescription),
       ).toBeInTheDocument();
       expect(
-        within(screen.getByTestId('eventualities-desktop-table')).getByText(
+        within(screen.getByRole('table')).getByText(
           CALENDAR_SETTINGS_COPY.eventualitiesUnknownUserLabel,
         ),
       ).toBeInTheDocument();
@@ -443,16 +366,16 @@ describe('OperationalEventualitiesPanel', () => {
 
     render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
-    await waitFor(() => expect(screen.getByTestId('portal-alert')).toBeInTheDocument());
-    expect(screen.queryByTestId('portal-empty-state')).not.toBeInTheDocument();
-    expect(screen.getAllByTestId('portal-alert')).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(screen.queryByText(/Sin cambios puntuales registrados/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.queryByTestId('eventualities-load-error-state')).not.toBeInTheDocument();
 
     const retry = screen.getAllByRole('button', { name: 'Reintentar' })[0];
     expect(retry).toBeDefined();
     fireEvent.click(retry!);
 
-    await waitFor(() => expect(screen.getByTestId('eventualities-table')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
   });
 
   describe('control de acceso', () => {
@@ -485,16 +408,20 @@ describe('OperationalEventualitiesPanel', () => {
     render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('eventualities-mobile-list')).toBeInTheDocument();
+      expect(
+        screen.getByRole('list', { name: `${CALENDAR_SETTINGS_COPY.eventualitiesTitle} · lista` }),
+      ).toBeInTheDocument();
     });
 
-    const mobileList = screen.getByTestId('eventualities-mobile-list');
-    const mobileCard = within(mobileList).getByTestId('eventuality-mobile-card-ev-1');
-    expect(mobileCard).toHaveTextContent('Carlos Pérez');
-    expect(mobileCard).toHaveTextContent('Organización');
-    expect(mobileCard).toHaveTextContent('Pendiente');
-    expect(within(mobileCard).getByRole('button', { name: 'Confirmar' })).toHaveClass('min-h-11');
-    expect(within(mobileCard).getByRole('button', { name: 'Cancelar' })).toHaveClass('min-h-11');
+    const mobileList = screen.getByRole('list', {
+      name: `${CALENDAR_SETTINGS_COPY.eventualitiesTitle} · lista`,
+    });
+    expect(mobileList).toHaveTextContent('Carlos Pérez');
+    expect(mobileList).toHaveTextContent('Organización');
+    expect(mobileList).toHaveTextContent('Pendiente');
+    // 44 px con cualquier puntero: `Button size="lg"` (v2.38) sustituye al `min-h-11` local.
+    expect(within(mobileList).getByRole('button', { name: 'Confirmar' })).toHaveClass('h-11');
+    expect(within(mobileList).getByRole('button', { name: 'Cancelar' })).toHaveClass('h-11');
   });
 
   describe('formulario de creación', () => {
@@ -502,7 +429,7 @@ describe('OperationalEventualitiesPanel', () => {
       render(<OperationalEventualitiesPanel canRead canEdit={true} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
+        expect(screen.getByRole('table')).toBeInTheDocument();
       });
 
       expect(screen.getByRole('table')).toBeInTheDocument();
@@ -757,12 +684,12 @@ describe('OperationalEventualitiesPanel', () => {
         screen.getByText('¿Eliminar este cambio puntual de disponibilidad?'),
       ).toBeInTheDocument();
       expect(
-        within(screen.getByRole('dialog')).getByRole('button', { name: 'Eliminar' }),
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }),
       ).toBeInTheDocument();
 
       await act(async () => {
         fireEvent.click(
-          within(screen.getByRole('dialog')).getByRole('button', { name: 'Eliminar' }),
+          within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }),
         );
       });
 
@@ -770,6 +697,43 @@ describe('OperationalEventualitiesPanel', () => {
         expect(mockDelete).toHaveBeenCalledWith('ev-1');
         expect(screen.getByText('Cambio puntual eliminado.')).toBeInTheDocument();
       });
+    });
+
+    it('devuelve el foco al botón «Eliminar» al cancelar y al panel si la fila ya no existe', async () => {
+      const confirmed = { ...MOCK_ITEMS[0], status: 'confirmed' };
+      const pageMeta = (total: number) =>
+        emptyPageListMeta({ page: 1, limit: 20, total, totalPages: total ? 1 : 0, hasMore: false });
+      mockList.mockResolvedValue({ data: [confirmed], meta: pageMeta(1) });
+      mockDelete.mockResolvedValue(undefined);
+
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
+
+      const trigger = await screen.findByTestId('delete-eventuality-ev-1');
+      act(() => trigger.focus());
+      fireEvent.click(trigger);
+      fireEvent.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }),
+      );
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(trigger).toHaveFocus());
+
+      // Al confirmar, el listado se recarga vacío: el disparador desaparece y el foco queda en el panel.
+      mockList.mockResolvedValue({ data: [], meta: pageMeta(0) });
+      act(() => trigger.focus());
+      fireEvent.click(trigger);
+      await act(async () => {
+        fireEvent.click(
+          within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }),
+        );
+      });
+      await waitFor(() =>
+        expect(screen.queryByTestId('delete-eventuality-ev-1')).not.toBeInTheDocument(),
+      );
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByText('Cambio puntual eliminado.').closest('[tabindex="-1"]'),
+        ),
+      );
     });
 
     it('cancela la eliminación en el diálogo sin borrar el cambio puntual', async () => {
@@ -792,10 +756,12 @@ describe('OperationalEventualitiesPanel', () => {
       });
 
       fireEvent.click(screen.getByTestId('delete-eventuality-ev-1'));
-      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+      fireEvent.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }),
+      );
 
       await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       });
       expect(mockDelete).not.toHaveBeenCalled();
     });
@@ -859,7 +825,9 @@ describe('OperationalEventualitiesPanel', () => {
       });
 
       fireEvent.click(screen.getByTestId('delete-eventuality-ev-1'));
-      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
+      fireEvent.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }),
+      );
 
       await waitFor(() => {
         expect(screen.getByText('No se pudo eliminar el cambio puntual.')).toBeInTheDocument();
@@ -881,10 +849,10 @@ describe('OperationalEventualitiesPanel', () => {
       const { rerender } = render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('eventualities-table')).toBeInTheDocument();
+        expect(screen.getByRole('table')).toBeInTheDocument();
       });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
 
       // setPage escribe en la URL (history.push) con el namespace de la tabla
       await waitFor(() => {
@@ -909,7 +877,7 @@ describe('OperationalEventualitiesPanel', () => {
         expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 20 }));
       });
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Anterior' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Página anterior' }));
 
       await waitFor(() => {
         expect(pushMock).toHaveBeenCalledTimes(2);
@@ -940,12 +908,11 @@ describe('OperationalEventualitiesPanel', () => {
       const { rerender } = render(<OperationalEventualitiesPanel canRead canEdit={false} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('portal-page-size')).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Filas por página' })).toBeInTheDocument();
       });
 
-      fireEvent.change(screen.getByTestId('portal-page-size'), {
-        target: { value: '50' },
-      });
+      fireEvent.click(screen.getByRole('combobox', { name: 'Filas por página' }));
+      fireEvent.click(screen.getByRole('option', { name: '50' }));
 
       // setPageSize escribe en la URL (history.replace) y resetea a página 1
       await waitFor(() => {

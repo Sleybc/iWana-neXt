@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { PrivacyAnonymizedBadge } from './PrivacyAnonymizedBadge';
+import { PrivacyMarks } from './PrivacyMarks';
 import { privacyDisplayValue } from './privacy-display';
 
 jest.mock('next/link', () => ({
@@ -36,5 +37,13 @@ describe('privacy display', () => {
     rerender(<PrivacyAnonymizedBadge {...props} canReadPrivacy={false} />);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByText(/Titular anonimizado/)).toBeInTheDocument();
+  });
+
+  it('CA-UX-PRIV-42: cada marca de privacidad mide 44 px (Button bare lg)', () => {
+    render(<PrivacyMarks marks={['RECLAMO_EN_TRAMITE', 'DATOS_BLOQUEADOS']} />);
+
+    const marks = screen.getAllByRole('button', { name: /^Consultar marca: / });
+    expect(marks).toHaveLength(2);
+    marks.forEach((mark) => expect(mark).toHaveClass('min-h-11', 'min-w-11'));
   });
 });

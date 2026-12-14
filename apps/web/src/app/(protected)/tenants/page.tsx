@@ -2,13 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  AlertDescription,
-  cn,
-  interactiveFocusClassName,
-  type PulseCellData,
-} from '@iwana/ui';
+import { Alert, AlertDescription, Button, ConfirmDialog, type PulseCellData } from '@iwana/ui';
 import { X } from 'lucide-react';
 import { TenantDirectoryPulse } from '@/components/tenants/TenantDirectoryPulse';
 import {
@@ -18,7 +12,6 @@ import {
   type StatusFilterValue,
 } from '@/components/tenants/TenantsTable';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { TENANT_ATTENTION_STATUSES, type TenantStatusSummary } from '@iwana/shared';
 import { ApiError, tenantApi, type TenantListItem } from '@/lib/api-client';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
@@ -431,28 +424,31 @@ export default function TenantsPage() {
       {notification ? (
         <Alert
           variant={notification.type === 'error' ? 'error' : 'success'}
-          className="flex items-start justify-between gap-3"
+          density="compact"
+          action={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-lg"
+              aria-label="Cerrar notificación"
+              onClick={() => {
+                clearSuccessDismissTimer();
+                setNotification(null);
+              }}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          }
         >
-          <AlertDescription className="mt-0">{notification.message}</AlertDescription>
-          <button
-            type="button"
-            onClick={() => {
-              clearSuccessDismissTimer();
-              setNotification(null);
-            }}
-            className={cn(
-              'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg',
-              interactiveFocusClassName,
-            )}
-            aria-label="Cerrar notificación"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <AlertDescription>{notification.message}</AlertDescription>
         </Alert>
       ) : null}
 
       <ConfirmDialog
         open={pendingConfirm?.type === 'suspend'}
+        onOpenChange={(open) => {
+          if (!open) setPendingConfirm(null);
+        }}
         title="Suspender empresa"
         description={
           <>
@@ -461,15 +457,19 @@ export default function TenantsPage() {
           </>
         }
         confirmLabel="Sí, suspender"
-        isConfirming={isConfirmingAction}
+        tone="destructive"
+        loading={isConfirmingAction}
+        returnFocusFallbackRef={directoryTitleRef}
         onConfirm={() => {
           void handleConfirmPending();
         }}
-        onCancel={() => setPendingConfirm(null)}
       />
 
       <ConfirmDialog
         open={pendingConfirm?.type === 'activate'}
+        onOpenChange={(open) => {
+          if (!open) setPendingConfirm(null);
+        }}
         title="Reactivar empresa"
         description={
           <>
@@ -478,11 +478,11 @@ export default function TenantsPage() {
           </>
         }
         confirmLabel="Sí, reactivar"
-        isConfirming={isConfirmingAction}
+        loading={isConfirmingAction}
+        returnFocusFallbackRef={directoryTitleRef}
         onConfirm={() => {
           void handleConfirmPending();
         }}
-        onCancel={() => setPendingConfirm(null)}
       />
 
       <PageHeader

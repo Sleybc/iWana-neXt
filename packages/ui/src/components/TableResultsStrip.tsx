@@ -22,6 +22,8 @@ export interface TableLoadMoreCount {
 }
 
 export interface TableResultsStripProps {
+  /** `lg` (v2.39, G): los chips «Filtros activos» miden 44 px (`FilterChip size="lg"`); solo donde un CA lo exige. */
+  size?: 'md' | 'lg';
   activeFilters?: readonly TableActiveFilter[];
   /** «Limpiar filtros»: la pantalla vacía los filtros y vuelve a página 1. */
   onClearFilters?: () => void;
@@ -62,6 +64,7 @@ function TableResultsStrip({
   loadMoreCount,
   focusAfterClear,
   focusAfterLastRemove,
+  size = 'md',
   className,
 }: TableResultsStripProps) {
   const groupRef = React.useRef<HTMLDivElement>(null);
@@ -117,6 +120,7 @@ function TableResultsStrip({
             <FilterChip
               key={filter.key}
               removable
+              size={size}
               onRemove={() => {
                 removedRef.current = true;
                 filter.onRemove();

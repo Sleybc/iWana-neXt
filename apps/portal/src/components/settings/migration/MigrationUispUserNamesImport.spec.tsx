@@ -45,6 +45,7 @@ describe('MigrationUispUserNamesImport', () => {
   it('el botón «Importar nombres» abre el selector de archivos del input oculto', async () => {
     const clickSpy = jest.spyOn(HTMLInputElement.prototype, 'click');
     renderImport();
+    expect(screen.getByRole('button', { name: 'Importar nombres' })).toHaveClass('h-11');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Importar nombres' }));
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(clickSpy.mock.instances[0]).toBe(screen.getByLabelText(LABEL));

@@ -11,6 +11,18 @@ import {
   DialogTitle,
 } from './Dialog';
 import { Input } from './Input';
+import { Textarea } from './Textarea';
+
+/** Motivo obligatorio (§3.16, v2.37): mínimo y máximo de caracteres, fijos para todo el sistema. */
+export const CONFIRM_REASON_MIN_LENGTH = 10;
+export const CONFIRM_REASON_MAX_LENGTH = 500;
+
+/** Campo de motivo de `ConfirmDialog`: recibe el foco inicial y `onConfirm` lo entrega recortado. */
+export interface ConfirmDialogReason {
+  /** Defecto «Motivo». */
+  label?: string;
+  helperText?: string;
+}
 
 /** Confirmación tipada: solo para lo irreversible o masivo (§3.16). */
 export interface ConfirmDialogConfirmation {
@@ -32,12 +44,20 @@ export interface ConfirmDialogProps {
   confirmLabel: string;
   /** «Seguir editando» cuando lo que se cancela es el descarte. */
   cancelLabel?: string;
-  onConfirm: () => void;
+  /** Con `reason`, recibe el motivo recortado; sin él, una cadena vacía. */
+  onConfirm: (reason: string) => void;
   /** `destructive` si destruye o corta un servicio; `softDestructive` para descartar cambios. */
   tone?: 'primary' | 'destructive' | 'softDestructive';
   /** Acción en curso: confirmar `aria-busy`, cancelar `disabled`, Escape ignorado. */
   loading?: boolean;
   confirmation?: ConfirmDialogConfirmation;
+  /**
+   * Motivo obligatorio (mínimo 10, máximo 500, contador visible). Con él el foco inicial va al
+   * campo; un motivo corto no confirma y deja el error en el campo (el botón no se apaga).
+   */
+  reason?: ConfirmDialogReason;
+  /** Aclaración bajo la consecuencia, p. ej. «Solo cambia el registro del sistema.»; forma parte de la descripción. */
+  note?: React.ReactNode;
   /** Error de servidor: `Alert error` con `live="off"` dentro de la región persistente. */
   children?: React.ReactNode;
   className?: string;
@@ -60,17 +80,38 @@ export function ConfirmDialog({
   tone = 'primary',
   loading = false,
   confirmation,
+  reason,
+  note,
   children,
   className,
   returnFocusFallbackRef,
 }: ConfirmDialogProps) {
   const cancelRef = React.useRef<HTMLButtonElement>(null);
   const fieldRef = React.useRef<HTMLInputElement>(null);
+  const reasonRef = React.useRef<HTMLTextAreaElement>(null);
   const [typed, setTyped] = React.useState('');
+  const [reasonText, setReasonText] = React.useState('');
+  const [reasonError, setReasonError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (!open) setTyped('');
+    if (!open) {
+      setTyped('');
+      setReasonText('');
+      setReasonError(null);
+    }
   }, [open]);
+
+  const handleConfirm = () => {
+    // R3: con una acción en curso el segundo envío se ignora.
+    if (loading) return;
+    const trimmed = reasonText.trim();
+    if (reason && trimmed.length < CONFIRM_REASON_MIN_LENGTH) {
+      setReasonError(`Escribe al menos ${CONFIRM_REASON_MIN_LENGTH} caracteres.`);
+      reasonRef.current?.focus();
+      return;
+    }
+    onConfirm(reason ? trimmed : '');
+  };
 
   const matches = confirmation ? typed.trim() === confirmation.text : true;
 
@@ -80,7 +121,7 @@ export function ConfirmDialog({
         size="sm"
         role="alertdialog"
         busy={loading}
-        initialFocusRef={confirmation ? fieldRef : cancelRef}
+        initialFocusRef={reason ? reasonRef : confirmation ? fieldRef : cancelRef}
         {...(className ? { className } : {})}
         {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
       >
@@ -88,6 +129,7 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {description}
+            {note ? <span className="mt-2 block">{note}</span> : null}
           </DialogDescription>
           {confirmation ? (
             <div className="mt-4">
@@ -115,6 +157,26 @@ export function ConfirmDialog({
               {matches ? confirmation.matchAnnouncement : ''}
             </p>
           ) : null}
+          {reason ? (
+            <div className="mt-4">
+              <Textarea
+                ref={reasonRef}
+                label={reason.label ?? 'Motivo'}
+                requiredIndicator
+                {...(reason.helperText ? { helperText: reason.helperText } : {})}
+                value={reasonText}
+                maxLength={CONFIRM_REASON_MAX_LENGTH}
+                showCount
+                rows={3}
+                error={reasonError ?? undefined}
+                errorOrigin="submit"
+                onChange={(event) => {
+                  setReasonText(event.target.value);
+                  if (reasonError) setReasonError(null);
+                }}
+              />
+            </div>
+          ) : null}
           {children ? <div className="mt-4">{children}</div> : null}
         </DialogBody>
         <DialogFooter>
@@ -122,6 +184,7 @@ export function ConfirmDialog({
             ref={cancelRef}
             type="button"
             variant="secondary"
+            size="lg"
             disabled={loading}
             onClick={() => onOpenChange(false)}
           >
@@ -130,10 +193,11 @@ export function ConfirmDialog({
           <Button
             type="button"
             variant={tone}
+            size="lg"
             loading={loading}
             // Condición previa, no carga: aquí sí `disabled` (el foco está en el campo).
             disabled={!matches}
-            onClick={onConfirm}
+            onClick={handleConfirm}
           >
             {confirmLabel}
           </Button>

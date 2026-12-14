@@ -1,101 +1,8 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { UserManagementModal } from './UserManagementModal';
 import { usersApi } from '@/lib/api-client';
-
-jest.mock('@iwana/ui', () => {
-  const ReactLib = require('react') as typeof import('react');
-
-  return {
-    Button: ({ children, loading, disabled, ...props }: Record<string, unknown>) => (
-      <button {...props} disabled={Boolean(disabled) || Boolean(loading)}>
-        {children as React.ReactNode}
-      </button>
-    ),
-    Select: ReactLib.forwardRef<HTMLSelectElement, Record<string, unknown>>(function MockSelect(
-      { id, name, value, onChange, onBlur, options = [], disabled },
-      ref,
-    ) {
-      return (
-        <select
-          id={id as string | undefined}
-          name={name as string | undefined}
-          value={(value as string | undefined) ?? ''}
-          disabled={Boolean(disabled)}
-          onChange={(event) =>
-            (onChange as ((nextValue: string) => void) | undefined)?.(event.target.value)
-          }
-          onBlur={onBlur as React.FocusEventHandler<HTMLSelectElement> | undefined}
-          ref={ref}
-        >
-          {(options as Array<{ value: string; label: string }>).map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      );
-    }),
-    Input: ReactLib.forwardRef<HTMLInputElement, Record<string, unknown>>(function MockInput(
-      { id, label, ...props },
-      ref,
-    ) {
-      return (
-        <div>
-          {label ? (
-            <label htmlFor={id as string | undefined}>{label as React.ReactNode}</label>
-          ) : null}
-          <input id={id as string | undefined} ref={ref} {...props} />
-        </div>
-      );
-    }),
-    Dialog: ({
-      open,
-      children,
-    }: {
-      open?: boolean;
-      children: React.ReactNode;
-      onOpenChange?: (open: boolean) => void;
-    }) => (open ? <div data-testid="dialog-root">{children}</div> : null),
-    DialogContent: ({ children }: { children: React.ReactNode }) => (
-      <div role="dialog" aria-modal="true">
-        {children}
-      </div>
-    ),
-    DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    DialogTitle: ({ children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
-      <h2 {...props}>{children}</h2>
-    ),
-    DialogDescription: ({ children, ...props }: React.HTMLAttributes<HTMLParagraphElement>) => (
-      <p {...props}>{children}</p>
-    ),
-    DialogClose: ({
-      children,
-      asChild,
-      onClick,
-    }: {
-      children: React.ReactNode;
-      asChild?: boolean;
-      onClick?: React.MouseEventHandler;
-    }) => {
-      if (asChild && ReactLib.isValidElement(children)) {
-        const child = children as React.ReactElement<{ onClick?: React.MouseEventHandler }>;
-        return ReactLib.cloneElement(child, {
-          onClick: (event: React.MouseEvent) => {
-            child.props.onClick?.(event);
-            onClick?.(event);
-          },
-        });
-      }
-
-      return (
-        <button type="button" onClick={onClick}>
-          {children}
-        </button>
-      );
-    },
-  };
-});
+import { getWebUserRoleLabel, getWebUserStatusLabel } from '@/lib/user-labels';
 
 jest.mock('@/lib/api-client', () => {
   class ApiError extends Error {
@@ -415,10 +322,10 @@ describe('UserManagementModal', () => {
       />,
     );
 
-    const roleSelect = await screen.findByLabelText('Rol');
-    const values = Array.from(roleSelect.querySelectorAll('option')).map((o) => o.value);
-    expect(values).not.toContain('ADMIN');
-    expect(values).toContain('NOC');
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Rol' }));
+    const labels = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(labels).not.toContain(getWebUserRoleLabel('ADMIN'));
+    expect(labels).toContain(getWebUserRoleLabel('NOC'));
   });
 
   it('el administrador principal mantiene el aviso, los controles bloqueados y sin guardar', async () => {
@@ -489,5 +396,54 @@ describe('UserManagementModal', () => {
     expect(payload.phone).toBe('+573009998877');
     expect(payload).not.toHaveProperty('firstName');
     expect(payload).not.toHaveProperty('lastName');
+  });
+
+  describe('velo de la capa', () => {
+    const pressVeil = () => {
+      const veil = document.querySelector<HTMLElement>('[data-portal-veil]');
+      if (!veil) throw new Error('No hay velo de capa montado.');
+      act(() => {
+        veil.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      });
+    };
+
+    it('cierra la ficha si no se ha tocado ningún campo', async () => {
+      const onClose = jest.fn();
+      render(
+        <UserManagementModal
+          open
+          tenantSlug="acme"
+          tenantName="Acme"
+          user={baseUser as never}
+          onClose={onClose}
+          onSaved={jest.fn()}
+          onDeleted={jest.fn()}
+        />,
+      );
+      await screen.findByLabelText('Correo de acceso');
+      pressVeil();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('no la cierra con un campo tocado ni con un Select del DS tocado', async () => {
+      const onClose = jest.fn();
+      render(
+        <UserManagementModal
+          open
+          tenantSlug="acme"
+          tenantName="Acme"
+          user={baseUser as never}
+          onClose={onClose}
+          onSaved={jest.fn()}
+          onDeleted={jest.fn()}
+        />,
+      );
+      fireEvent.click(await screen.findByRole('combobox', { name: 'Estado' }));
+      fireEvent.click(
+        await screen.findByRole('option', { name: getWebUserStatusLabel('SUSPENDED') }),
+      );
+      pressVeil();
+      expect(onClose).not.toHaveBeenCalled();
+    });
   });
 });

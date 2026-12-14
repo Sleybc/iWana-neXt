@@ -17,6 +17,10 @@
  *     → re-login dentro del modal → el modal cierra SIN recargar la página →
  *     «Reintentar» repite el guardado con éxito y con el drawer intacto.
  *
+ * (c) Expiración en una ruta protegida distinta del inicio: con el refresh rechazado, un 401 real
+ *     abre el modal dentro del `ShellLayout`; el modal sigue montado, el shell queda inerte (medido
+ *     en Chromium) y el re-login vuelve a la misma ruta sin recargar.
+ *
  * Ambiente aislado: la config de la suite levanta su propio Next en
  * 127.0.0.1:3002 y TODO el API se simula con page.route — este spec no toca el
  * API dev (puerto 3000) ni la base de datos real. La variante con API real y
@@ -41,6 +45,8 @@ interface SessionRecoveryMockState {
   refreshCount: number;
   /** Cuando true, POST /auth/refresh responde 401 (refresh irrecuperable). */
   refreshBlocked: boolean;
+  /** Sesión muerta: toda petición autenticada responde 401 hasta un nuevo login. */
+  sessionExpired: boolean;
   /** Guardados de proveedor que responderán 401 antes de tener éxito. */
   supplierCreateFailuresLeft: number;
   supplierCreateCount: number;
@@ -149,6 +155,19 @@ async function setupSessionRecoveryMocks(
 
     // --- Autenticación y bootstrap de sesión -------------------------------
 
+    if (
+      state.sessionExpired &&
+      !/\/auth\/(login|refresh)$/.test(pathname) &&
+      !pathname.endsWith('/tenants/public-branding')
+    ) {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'UNAUTHORIZED', message: 'No autenticado' }),
+      });
+      return;
+    }
+
     if (pathname.endsWith('/tenants/public-branding') && method === 'GET') {
       await route.fulfill({
         status: 200,
@@ -176,6 +195,7 @@ async function setupSessionRecoveryMocks(
       // Re-autenticación exitosa ⇒ hay sesión nueva: se recupera el refresh y
       // los guardados vuelven a funcionar (así lo modela el API real).
       state.refreshBlocked = false;
+      state.sessionExpired = false;
       state.supplierCreateFailuresLeft = 0;
       await route.fulfill({
         status: 200,
@@ -506,6 +526,7 @@ function createSessionRecoveryMockState(): SessionRecoveryMockState {
     loginCount: 0,
     refreshCount: 0,
     refreshBlocked: false,
+    sessionExpired: false,
     supplierCreateFailuresLeft: 0,
     supplierCreateCount: 0,
     suppliers: [],
@@ -674,5 +695,83 @@ test.describe('Portal — recuperación de sesión en sitio', () => {
     expect(state.loginCount).toBe(2);
     expect(state.refreshCount).toBe(1);
     expect(await readNoReloadProbe(page)).toBe('session-recovery-e2e');
+  });
+});
+
+test.describe('Portal — expiración en una ruta protegida (modal dentro del shell)', () => {
+  test('el modal persiste, el shell queda inerte y el re-login vuelve a la misma ruta', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    const state = createSessionRecoveryMockState();
+    state.loginTokenTtlSeconds = LONG_TTL_SECONDS;
+    await setupSessionRecoveryMocks(page, state);
+
+    await loginViaUi(page);
+    await page.goto('/dashboard/inventory?tab=suppliers');
+    const main = page.locator('main');
+    await expect(main.getByRole('heading', { name: 'Proveedores' })).toBeVisible();
+    await markNoReloadProbe(page);
+    const route = new URL(page.url());
+    expect(route.pathname).toBe('/dashboard/inventory');
+
+    // Aislamiento medido en el navegador: `inert` o `aria-hidden` en el propio nodo o un ancestro.
+    const isolation = () =>
+      page.evaluate(() => {
+        const isolated = (el: Element | null) =>
+          !!el && el.closest('[inert], [aria-hidden="true"]') !== null;
+        return {
+          header: isolated(document.querySelector('header')),
+          sidebar: isolated(document.querySelector('aside')),
+          main: isolated(document.getElementById('main')),
+        };
+      });
+    expect(await isolation()).toEqual({ header: false, sidebar: false, main: false });
+
+    // La sesión muere: el refresh se rechaza y la siguiente lectura real responde 401.
+    state.refreshBlocked = true;
+    state.sessionExpired = true;
+    await main.getByRole('button', { name: 'Actualizar' }).click();
+
+    const recovery = page.getByRole('dialog', { name: 'Vuelve a iniciar sesión' });
+    await expect(recovery).toBeVisible();
+    expect(state.refreshCount).toBeGreaterThanOrEqual(1);
+
+    // Persiste: no desaparece con el tiempo ni con otra petición que también falla.
+    await page.waitForTimeout(2_000);
+    await expect(recovery).toBeVisible();
+    await page.evaluate(() => fetch('/api/v1/users', { credentials: 'include' }).catch(() => null));
+    await page.waitForTimeout(500);
+    await expect(recovery).toBeVisible();
+
+    // El shell queda inerte y el foco no escapa del diálogo.
+    expect(await isolation()).toEqual({ header: true, sidebar: true, main: true });
+    for (let i = 0; i < 12; i += 1) {
+      await page.keyboard.press('Tab');
+      const insideDialog = await page.evaluate(
+        () => document.activeElement?.closest('[role="dialog"]') !== null,
+      );
+      expect(insideDialog).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(recovery).toBeVisible();
+
+    // Re-autenticación en el modal.
+    await recovery.getByLabel('Correo electrónico').fill(USER_EMAIL);
+    await recovery.getByPlaceholder('••••••••').fill('Password123!');
+    await recovery.getByRole('button', { name: 'Iniciar sesión' }).click();
+
+    // Cierra, libera el shell y se queda en la misma ruta, sin recargar.
+    await expect(recovery).toHaveCount(0);
+    expect(await isolation()).toEqual({ header: false, sidebar: false, main: false });
+    expect(new URL(page.url()).pathname).toBe(route.pathname);
+    expect(await readNoReloadProbe(page)).toBe('session-recovery-e2e');
+    await expect(main.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    expect(state.loginCount).toBe(2);
+    expect(pageErrors).toEqual([]);
   });
 });

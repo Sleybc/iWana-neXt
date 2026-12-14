@@ -27,6 +27,12 @@ function selectPdf() {
 describe('EvidenceUploadField', () => {
   beforeEach(() => uploadEvidence.mockReset());
 
+  it('«Elegir archivo» mide 44 px con cualquier puntero (size="lg", DS v2.38)', () => {
+    render(<EvidenceUploadField onUploaded={jest.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'Elegir archivo' })).toHaveClass('h-11');
+  });
+
   it('explica que la carga no está disponible cuando el almacenamiento no es privado', async () => {
     uploadEvidence.mockRejectedValue(
       new ApiError(503, 'PRIVACY_EVIDENCE_STORAGE_MUST_BE_PRIVATE', 'storage'),

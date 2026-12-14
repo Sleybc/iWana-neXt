@@ -1,32 +1,29 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, LockKeyhole, Mail } from 'lucide-react';
+import { Building2, Mail, TriangleAlert } from 'lucide-react';
 import {
-  AUTH_FORM_ICON_LEADING_CLASS,
-  AUTH_FORM_INPUT_FOCUS_CLASS,
-  AUTH_FORM_INPUT_WITH_LEADING_ICON_CLASS,
-  AUTH_FORM_LABEL_CLASS,
-  FormStatus,
-  ModalLayer,
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
-  OtpInput,
-  cn,
-  overlayEdgeClassName,
-  useDeferredInitialFocus,
+  CodeField,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  FormStatus,
+  Input,
 } from '@iwana/ui';
 import { SESSION_EXPIRED_EVENT, ApiError, clearTerminalSessionError } from '@/lib/api-client';
 import { mfaLoginUnauthorizedMessage } from '@/lib/auth-error-codes';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
-import {
-  PORTAL_MODAL_DRAWER_STATE_EVENT,
-  isPortalModalDrawerOpen,
-  isTopMostPortalSideDrawerLayer,
-  registerPortalSideDrawerLayer,
-  setPortalModalDrawerState,
-  unregisterPortalSideDrawerLayer,
-} from '@/components/shared/portal-side-drawer-layers';
+import { isPortalModalDrawerOpen } from '@/components/shared/portal-side-drawer-layers';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -74,24 +71,6 @@ const CREDENTIAL_ERROR_MESSAGES: Record<number, string> = {
   503: 'El servicio de autenticación no está disponible en este momento.',
 };
 
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'textarea:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(',');
-
-/** Identidad estable como dueño del estado agregado de drawers modales. */
-const SESSION_RECOVERY_DRAWER_OWNER_ID = 'session-recovery-modal';
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => !element.hasAttribute('disabled') && element.tabIndex !== -1,
-  );
-}
-
 /**
  * Modal global de recuperación de sesión: se abre cuando la renovación del
  * acceso falla de forma definitiva (`SESSION_EXPIRED_EVENT`) o cuando cualquier
@@ -118,17 +97,7 @@ export function SessionRecoveryModal() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const previousActiveElementRef = useRef<HTMLElement | null>(null);
-  const layerIdRef = useRef<number | null>(null);
-  const titleId = useId();
-  const descriptionId = useId();
-
-  if (layerIdRef.current === null) {
-    layerIdRef.current = registerNextLayerId();
-  }
-  const layerId = layerIdRef.current;
-  const scheduleInitialFocus = useDeferredInitialFocus();
+  const formId = useId();
 
   // En rutas de autenticación el modal no aporta nada (ya hay un login en
   // pantalla): el evento se ignora y el modal permanece cerrado.
@@ -165,121 +134,25 @@ export function SessionRecoveryModal() {
     setErrorMessage(null);
   }, [open]);
 
-  useEffect(() => {
-    if (!open) {
-      unregisterPortalSideDrawerLayer(layerId);
-      const previous = previousActiveElementRef.current;
-      previousActiveElementRef.current = null;
-      if (previous?.isConnected) {
-        previous.focus();
-      }
-      return;
-    }
-
-    registerPortalSideDrawerLayer(layerId);
-
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    previousActiveElementRef.current = opener;
-
-    const container = panelRef.current;
-    if (!container) {
-      return () => unregisterPortalSideDrawerLayer(layerId);
-    }
-
-    // Foco inicial en el primer campo del formulario (regla de accesibilidad
-    // del modal de re-autenticación).
-    const focusTarget = getFocusableElements(container)[0] ?? container;
-    const cancelInitialFocus = scheduleInitialFocus(focusTarget, () =>
-      isTopMostPortalSideDrawerLayer(layerId),
-    );
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isTopMostPortalSideDrawerLayer(layerId)) {
-        return;
-      }
-
-      if (event.key === 'Escape') {
-        // Cierre por Escape deshabilitado a propósito: con la sesión muerta el
-        // modal es la única vía de recuperación de la app. Ofrece salidas
-        // explícitas (re-autenticarse aquí o ir al inicio de sesión completo),
-        // así que nunca es una trampa sin alternativa.
-        event.preventDefault();
-        return;
-      }
-
-      if (event.key !== 'Tab') {
-        return;
-      }
-
-      const currentContainer = panelRef.current;
-      if (!currentContainer) {
-        return;
-      }
-
-      const elements = getFocusableElements(currentContainer);
-      if (elements.length === 0) {
-        event.preventDefault();
-        currentContainer.focus();
-        return;
-      }
-
-      const firstElement = elements[0];
-      const lastElement = elements[elements.length - 1];
-      const activeElement =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-      if (!firstElement || !lastElement) {
-        return;
-      }
-
-      if (!activeElement || !currentContainer.contains(activeElement)) {
-        event.preventDefault();
-        firstElement.focus();
-        return;
-      }
-
-      if (event.shiftKey && activeElement === firstElement) {
-        event.preventDefault();
-        lastElement.focus();
-        return;
-      }
-
-      if (!event.shiftKey && activeElement === lastElement) {
-        event.preventDefault();
-        firstElement.focus();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      cancelInitialFocus();
-      document.removeEventListener('keydown', onKeyDown);
-      unregisterPortalSideDrawerLayer(layerId);
-    };
-  }, [layerId, open, scheduleInitialFocus]);
-
-  // Chrome inerte bajo el velo y bloqueo de scroll, con identidad propia de
-  // dueño para coexistir con drawers ya abiertos (p. ej. el de proveedores):
-  // al cerrarse este modal, el bloqueo solo se retira si no quedó ningún otro.
+  // El candado de desplazamiento lo cuenta la pila de capas del DS. Un panel
+  // lateral del portal (`PortalSidePeek`) lo retira sin contar esa pila al
+  // cerrarse: se reafirma mientras el modal vive y, al cerrarlo, se conserva si
+  // queda un panel abierto.
+  // atajo: se retira cuando `PortalSidePeek` pase a `OperationalSidePeek` (ola 6).
   useEffect(() => {
     if (!open) {
       return;
     }
 
-    setPortalModalDrawerState(SESSION_RECOVERY_DRAWER_OWNER_ID, true);
-    document.body.classList.add('overflow-hidden');
-
-    // Si un drawer de fondo se cierra mientras este modal vive, su limpieza
-    // retira el bloqueo de forma incondicional: se reafirma aquí.
-    const reassertScrollLock = () => {
-      document.body.classList.add('overflow-hidden');
-    };
-    window.addEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, reassertScrollLock);
+    const observer = new MutationObserver(() => {
+      if (!document.body.classList.contains('overflow-hidden')) {
+        document.body.classList.add('overflow-hidden');
+      }
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
     return () => {
-      setPortalModalDrawerState(SESSION_RECOVERY_DRAWER_OWNER_ID, false);
-      window.removeEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, reassertScrollLock);
-      document.body.classList.remove('overflow-hidden');
+      observer.disconnect();
       if (isPortalModalDrawerOpen()) {
         document.body.classList.add('overflow-hidden');
       }
@@ -398,191 +271,157 @@ export function SessionRecoveryModal() {
     }
   };
 
-  if (!open) {
-    return null;
-  }
+  const backToCredentials = () => {
+    setBlocked(null);
+    setStep('credentials');
+    setTotpCode('');
+    setErrorMessage(null);
+  };
 
+  // Dialog no descartable (§3.31): `open` es controlado y `onOpenChange` no
+  // hace nada, así que Escape y el velo no lo cierran, y no hay «×». Con la
+  // sesión muerta es la única vía de recuperación; las salidas son explícitas
+  // (re-autenticarse aquí o ir al inicio de sesión completo). La inercia del
+  // shell y el candado de scroll los aporta el propio `Dialog` (pila de capas).
   return (
-    <ModalLayer align="center" className="px-4 py-6">
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        tabIndex={-1}
-        className={cn(
-          overlayEdgeClassName,
-          'relative w-full max-w-md overflow-y-auto rounded-2xl border bg-white p-6 shadow-2xl outline-none dark:bg-dark-surface-2',
-        )}
-      >
-        <p className="portal-eyebrow">Sesión</p>
-        <h2 id={titleId} className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
-          Vuelve a iniciar sesión
-        </h2>
-        <p id={descriptionId} className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-          Por seguridad, confirma tu identidad para continuar. No perderás lo que tienes en
-          pantalla.
-        </p>
+    <Dialog open={open} onOpenChange={() => undefined}>
+      <DialogContent size="sm">
+        <DialogHeader hideClose>
+          <DialogTitle>Vuelve a iniciar sesión</DialogTitle>
+          <DialogDescription>
+            Por seguridad, confirma tu identidad para continuar. No perderás lo que tienes en
+            pantalla.
+          </DialogDescription>
+        </DialogHeader>
 
         {blocked ? (
-          <div className="mt-5 flex flex-col gap-4">
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 dark:border-amber-900/70 dark:bg-amber-950/25">
-              <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
-                {blocked.title}
-              </p>
-              <p className="mt-1 text-sm text-amber-800 dark:text-amber-200/90">
-                {blocked.description}
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-end gap-2">
+          <>
+            <DialogBody>
+              <Alert variant="warning" icon={<TriangleAlert />}>
+                <AlertTitle>{blocked.title}</AlertTitle>
+                <AlertDescription>{blocked.description}</AlertDescription>
+              </Alert>
+            </DialogBody>
+            <DialogFooter>
               <Button
                 type="button"
                 variant="secondary"
                 disabled={isSubmitting}
-                onClick={() => {
-                  setBlocked(null);
-                  setStep('credentials');
-                  setErrorMessage(null);
-                }}
+                onClick={backToCredentials}
               >
                 Volver
               </Button>
               <Button type="button" onClick={() => router.push(blocked.href)}>
                 {blocked.actionLabel}
               </Button>
-            </div>
-          </div>
+            </DialogFooter>
+          </>
         ) : step === 'mfa' ? (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleMfaSubmit(totpCode);
-            }}
-            className="mt-5 flex flex-col gap-4"
-            noValidate
-          >
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              Ingresa el código de tu aplicación de autenticación para verificar tu identidad.
-            </p>
-            <OtpInput
-              value={totpCode}
-              onChange={handleTotpChange}
-              error={Boolean(errorMessage)}
-              disabled={isSubmitting}
-              className="justify-center"
-            />
-            <FormStatus
-              status={errorMessage ? 'error' : 'idle'}
-              message={errorMessage ?? undefined}
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <>
+            <DialogBody>
+              <form
+                id={formId}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleMfaSubmit(totpCode);
+                }}
+                className="flex flex-col gap-4"
+                noValidate
+              >
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Ingresa el código de tu aplicación de autenticación para verificar tu identidad.
+                </p>
+                <CodeField
+                  label="Código de verificación"
+                  value={totpCode}
+                  onValueChange={handleTotpChange}
+                  disabled={isSubmitting}
+                  aria-invalid={errorMessage ? true : undefined}
+                />
+                <FormStatus
+                  status={errorMessage ? 'error' : 'idle'}
+                  message={errorMessage ?? undefined}
+                />
+              </form>
+            </DialogBody>
+            <DialogFooter>
               <Button
                 type="button"
                 variant="secondary"
                 disabled={isSubmitting}
-                onClick={() => {
-                  setStep('credentials');
-                  setTotpCode('');
-                  setErrorMessage(null);
-                }}
+                onClick={backToCredentials}
               >
                 Volver
               </Button>
-              <Button type="submit" loading={isSubmitting} disabled={totpCode.length !== 6}>
+              <Button
+                type="submit"
+                form={formId}
+                loading={isSubmitting}
+                disabled={totpCode.length !== 6}
+              >
                 Verificar código
               </Button>
-            </div>
-          </form>
+            </DialogFooter>
+          </>
         ) : (
-          <form
-            onSubmit={(event) => void handleCredentialsSubmit(event)}
-            className="mt-5 flex flex-col gap-4"
-            noValidate
-            aria-label="Formulario de inicio de sesión"
-          >
-            <label className="flex flex-col gap-2">
-              <span className={AUTH_FORM_LABEL_CLASS}>Empresa</span>
-              <div className="relative group">
-                <Building2 className={AUTH_FORM_ICON_LEADING_CLASS} aria-hidden="true" />
-                <input
-                  type="text"
-                  placeholder="ejemplo: isp-demo"
-                  autoComplete="organization"
-                  value={tenantSlug}
-                  onChange={(event) => setTenantSlug(event.target.value)}
-                  className={cn(
-                    AUTH_FORM_INPUT_WITH_LEADING_ICON_CLASS,
-                    AUTH_FORM_INPUT_FOCUS_CLASS,
-                  )}
+          <>
+            <DialogBody>
+              <form
+                id={formId}
+                onSubmit={(event) => void handleCredentialsSubmit(event)}
+                className="flex flex-col gap-4"
+                noValidate
+                aria-label="Formulario de inicio de sesión"
+              >
+                <FormField label="Empresa">
+                  <Input
+                    type="text"
+                    placeholder="ejemplo: isp-demo"
+                    autoComplete="organization"
+                    startIcon={<Building2 className="size-4" />}
+                    value={tenantSlug}
+                    onChange={(event) => setTenantSlug(event.target.value)}
+                  />
+                </FormField>
+
+                <FormField label="Correo electrónico">
+                  <Input
+                    type="email"
+                    placeholder="persona@example.com"
+                    autoComplete="email"
+                    startIcon={<Mail className="size-4" />}
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </FormField>
+
+                <FormField label="Contraseña">
+                  <Input
+                    type="password"
+                    placeholder="••••••••"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </FormField>
+
+                <FormStatus
+                  status={errorMessage ? 'error' : 'idle'}
+                  message={errorMessage ?? undefined}
                 />
-              </div>
-            </label>
-
-            <label className="flex flex-col gap-2">
-              <span className={AUTH_FORM_LABEL_CLASS}>Correo electrónico</span>
-              <div className="relative group">
-                <Mail className={AUTH_FORM_ICON_LEADING_CLASS} aria-hidden="true" />
-                <input
-                  type="email"
-                  placeholder="usuario@iwananetwork.com"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  className={cn(
-                    AUTH_FORM_INPUT_WITH_LEADING_ICON_CLASS,
-                    AUTH_FORM_INPUT_FOCUS_CLASS,
-                  )}
-                />
-              </div>
-            </label>
-
-            <label className="flex flex-col gap-2">
-              <span className={AUTH_FORM_LABEL_CLASS}>Contraseña</span>
-              <div className="relative group">
-                <LockKeyhole className={AUTH_FORM_ICON_LEADING_CLASS} aria-hidden="true" />
-                <input
-                  type="password"
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  className={cn(
-                    AUTH_FORM_INPUT_WITH_LEADING_ICON_CLASS,
-                    AUTH_FORM_INPUT_FOCUS_CLASS,
-                  )}
-                />
-              </div>
-            </label>
-
-            <FormStatus
-              status={errorMessage ? 'error' : 'idle'}
-              message={errorMessage ?? undefined}
-            />
-
-            <Button type="submit" loading={isSubmitting}>
-              Iniciar sesión
-            </Button>
-
-            <button
-              type="button"
-              className="text-sm text-gray-500 underline-offset-4 hover:text-gray-700 hover:underline dark:text-gray-400 dark:hover:text-gray-200"
-              onClick={() => router.push('/auth/login')}
-            >
-              Ir al inicio de sesión completo
-            </button>
-          </form>
+              </form>
+            </DialogBody>
+            <DialogFooter>
+              <Button type="submit" form={formId} loading={isSubmitting}>
+                Iniciar sesión
+              </Button>
+              <Button type="button" variant="link" onClick={() => router.push('/auth/login')}>
+                Ir al inicio de sesión completo
+              </Button>
+            </DialogFooter>
+          </>
         )}
-      </div>
-    </ModalLayer>
+      </DialogContent>
+    </Dialog>
   );
-}
-
-/** Contador de capa propia del modal: uno por instancia montada (hay una sola). */
-let nextSessionRecoveryLayerId = 1;
-
-function registerNextLayerId(): number {
-  const id = nextSessionRecoveryLayerId;
-  nextSessionRecoveryLayerId += 1;
-  return id;
 }

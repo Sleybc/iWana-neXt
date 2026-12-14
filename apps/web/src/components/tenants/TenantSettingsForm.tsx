@@ -11,18 +11,20 @@ import {
   AlertTitle,
   Button,
   CheckboxCard,
+  ConfirmDialog,
   FormFieldset,
   FormPanel,
   FormSectionTitle,
   Input,
   Select,
+  SkeletonBlock,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from '@iwana/ui';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { ApiError, tenantApi, type TenantListItem } from '@/lib/api-client';
+import { labelForTenantStatus, type TenantStatus } from '@/lib/tenant-status-label';
 import {
   COMPANY_TYPE_OPTIONS,
   COUNTRY_OPTIONS,
@@ -238,19 +240,19 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
   if (isLoadingData) {
     return (
       <div className="space-y-4">
-        <div className="h-11 w-full max-w-[620px] animate-pulse rounded-xl bg-gray-100 shadow-iwana-soft dark:bg-dark-surface-3" />
+        <SkeletonBlock className="h-11 w-full max-w-[620px]" />
         <FormPanel>
-          <div className="space-y-4 animate-pulse">
-            <div className="h-3 w-36 rounded-full bg-gray-100 dark:bg-dark-surface-3" />
+          <div className="space-y-4">
+            <SkeletonBlock className="h-3 w-36 rounded-full" />
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
-              <div className="h-24 rounded-2xl bg-gray-100 dark:bg-dark-surface-3 xl:col-span-8" />
-              <div className="h-24 rounded-2xl bg-gray-100 dark:bg-dark-surface-3 xl:col-span-4" />
+              <SkeletonBlock className="h-24 xl:col-span-8" />
+              <SkeletonBlock className="h-24 xl:col-span-4" />
             </div>
-            <div className="h-px bg-gray-100 dark:bg-dark-border" />
-            <div className="h-3 w-24 rounded-full bg-gray-100 dark:bg-dark-surface-3" />
+            <hr className="border-line-subtle" />
+            <SkeletonBlock className="h-3 w-24 rounded-full" />
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-              <div className="h-24 rounded-2xl bg-gray-100 dark:bg-dark-surface-3" />
-              <div className="h-24 rounded-2xl bg-gray-100 dark:bg-dark-surface-3" />
+              <SkeletonBlock className="h-24" />
+              <SkeletonBlock className="h-24" />
             </div>
           </div>
         </FormPanel>
@@ -391,21 +393,19 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                 </div>
               </div>
 
-              <hr className="my-4 border-gray-100 dark:border-dark-border" />
+              <hr className="my-4 border-line-subtle" />
 
               {/* Seguridad */}
               <FormSectionTitle className="mb-3">Seguridad</FormSectionTitle>
               <FormFieldset legend="Políticas activas" title="Políticas activas">
                 <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
                   <CheckboxCard
-                    className="bg-white dark:bg-dark-surface-2"
                     label="Facturación habilitada"
                     description="Activa el módulo de facturación y cobro dentro de la empresa."
                     {...settingsForm.register('billing')}
                   />
                   <CheckboxCard
-                    className="bg-white dark:bg-dark-surface-2"
-                    label="Requerir MFA a todos los usuarios"
+                    label="Requerir verificación en dos pasos a todos los usuarios"
                     description="Obliga a completar verificación en dos pasos en el primer ingreso."
                     {...settingsForm.register('mfa_required_all')}
                   />
@@ -445,7 +445,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                 />
               </div>
 
-              <hr className="my-4 border-gray-100 dark:border-dark-border" />
+              <hr className="my-4 border-line-subtle" />
 
               {/* Datos legales */}
               <FormSectionTitle className="mb-3">Datos legales</FormSectionTitle>
@@ -497,7 +497,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                 </div>
               </div>
 
-              <hr className="my-4 border-gray-100 dark:border-dark-border" />
+              <hr className="my-4 border-line-subtle" />
 
               {/* Dirección */}
               <FormSectionTitle className="mb-3">Dirección física</FormSectionTitle>
@@ -512,7 +512,10 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                   containerClassName="xl:col-span-3"
                   label={
                     <>
-                      Coordenadas GPS <span className="font-normal text-gray-400">(lat,lng)</span>
+                      Coordenadas GPS{' '}
+                      <span className="font-normal text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        (lat,lng)
+                      </span>
                     </>
                   }
                   placeholder="4.6097,-74.0817"
@@ -554,7 +557,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                 </div>
               </div>
 
-              <hr className="my-4 border-gray-100 dark:border-dark-border" />
+              <hr className="my-4 border-line-subtle" />
 
               {/* Contacto adicional */}
               <FormSectionTitle className="mb-3">Contacto adicional</FormSectionTitle>
@@ -580,7 +583,9 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                   label={
                     <>
                       Código CIIU{' '}
-                      <span className="font-normal text-gray-400">(sector económico)</span>
+                      <span className="font-normal text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        (sector económico)
+                      </span>
                     </>
                   }
                   placeholder="6110"
@@ -611,7 +616,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
             />
           ) : (
             <FormPanel>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
+              <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 No fue posible cargar el branding actual de la empresa.
               </p>
             </FormPanel>
@@ -621,8 +626,8 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
         {/* ── Tab: Zona de peligro ─────────────────────────────────────── */}
         <TabsContent value="peligro">
           <div className="space-y-4">
-            <Alert variant="error" className="p-5">
-              <AlertTitle className="text-base">Eliminar empresa</AlertTitle>
+            <Alert variant="error">
+              <AlertTitle>Eliminar empresa</AlertTitle>
               <p className="mt-2 text-sm">
                 Esta acción es <strong>irreversible</strong>. Se eliminará la empresa "{tenantName}"
                 y todos sus datos asociados, incluyendo:
@@ -633,7 +638,10 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                 <li>Todos los histórico de operaciones</li>
                 <li>El schema completo de base de datos</li>
               </ul>
-              <p className="mt-3 text-xs font-medium">Estado actual: {tenantStatus}</p>
+              <p className="mt-3 text-xs font-medium">
+                Estado actual:{' '}
+                {labelForTenantStatus(tenantStatus as TenantStatus, { form: 'singular' })}
+              </p>
             </Alert>
 
             <Button
@@ -650,6 +658,9 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
 
       <ConfirmDialog
         open={deleteConfirmOpen}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) setDeleteConfirmOpen(false);
+        }}
         title="Eliminar empresa"
         description={
           <>
@@ -658,18 +669,18 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
             el schema completo de base de datos.
           </>
         }
-        confirmationText={tenantName}
-        confirmationLabel={
-          <>
-            Para confirmar, escribe el nombre de la empresa: <strong>{tenantName}</strong>
-          </>
-        }
+        confirmation={{
+          text: tenantName,
+          matchAnnouncement: 'El nombre coincide. Ya puedes eliminar la empresa.',
+          helperText:
+            'Escribe el nombre de la empresa tal como aparece, respetando las mayúsculas.',
+        }}
         confirmLabel="Sí, eliminar empresa"
-        isConfirming={isDeleting}
+        tone="destructive"
+        loading={isDeleting}
         onConfirm={() => {
           void handleDelete();
         }}
-        onCancel={() => setDeleteConfirmOpen(false)}
       />
     </div>
   );

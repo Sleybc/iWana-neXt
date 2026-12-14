@@ -22,6 +22,9 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   PermissionsProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   usePermissions: () => usePermissionsMock(),
 }));
+// La recuperación de sesión tiene su propia spec; aquí el layout solo la monta.
+jest.mock('@/components/auth/SessionRecoveryModal', () => ({ SessionRecoveryModal: () => null }));
+
 jest.mock('@/components/layout/Sidebar', () => ({ Sidebar: () => <div /> }));
 jest.mock('@/components/layout/TopHeader', () => ({ TopHeader: () => <div /> }));
 jest.mock('@/components/layout/nav-counters', () => ({

@@ -3,14 +3,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
+  Card,
+  CheckboxGroup,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  Panel,
   Select,
+  SkeletonBlock,
 } from '@iwana/ui';
 import { ExternalLink, FilePlus2, ShieldCheck } from 'lucide-react';
 import {
@@ -21,12 +31,6 @@ import {
   type RequestSummary,
 } from '@iwana/shared';
 import { ApiError, privacyApi } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 import { EvidenceUploadField } from './EvidenceUploadField';
 import { LegalTextContent } from './LegalTextContent';
 import { LegalTextReferences } from './LegalTextReferences';
@@ -39,7 +43,6 @@ const PURPOSES: DataPurpose[] = [
   'CONTACTO_COMERCIAL',
   'DATOS_BIOMETRICOS',
 ];
-const purposeInput = 'h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary';
 const CONSENT_CHANNEL_OPTIONS = [
   { value: ConsentChannel.TELEFONO, label: 'Teléfono' },
   { value: ConsentChannel.PRESENCIAL, label: 'Presencial' },
@@ -206,29 +209,34 @@ export function CompliancePanel({
 
   if (!partyId)
     return (
-      <PortalEmptyState
-        title="No hay una persona vinculada"
-        description="La información de cumplimiento aparece cuando el suscriptor tiene una ficha de persona asociada."
-      />
+      <Card>
+        <EmptyState
+          variant="block"
+          title="No hay una persona vinculada"
+          message="La información de cumplimiento aparece cuando el suscriptor tiene una ficha de persona asociada."
+        />
+      </Card>
     );
 
   return (
     <div className="space-y-6">
-      {creationNotice ? <PortalAlert variant="success" title={creationNotice} /> : null}
-      {error ? (
-        <PortalAlert variant="error" title="No se completó la operación" description={error} />
+      {creationNotice ? (
+        <Alert variant="success">
+          <AlertTitle as="p">{creationNotice}</AlertTitle>
+        </Alert>
       ) : null}
-      <PortalPanel
-        as="section"
-        labelled
+      {error ? (
+        <Alert variant="error">
+          <AlertTitle as="p">No se completó la operación</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <Panel
         title="Autorizaciones"
         description="El evento más reciente de cada finalidad, con su comprobante."
       >
         {records.length ? (
-          <ul
-            aria-label="Autorizaciones por finalidad"
-            className="divide-y divide-gray-100 dark:divide-dark-border"
-          >
+          <ul aria-label="Autorizaciones por finalidad" className="divide-y divide-line-subtle">
             {PURPOSES.map((purpose) => {
               const item = latest.get(purpose);
               const status = item ? authorizationStatus(item) : null;
@@ -239,12 +247,12 @@ export function CompliancePanel({
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="text-sm font-semibold text-gray-900 dark:text-white">
+                      <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                         {DATA_PURPOSE_LABELS[purpose]}
-                      </h4>
+                      </h3>
                       {status ? <Badge variant={status.variant}>{status.label}</Badge> : null}
                     </div>
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {item
                         ? `${formatLocalDateTime(item.capturedAt)} · Medio: ${getConsentChannelLabel(item.channel)}`
                         : 'Sin registro'}
@@ -254,10 +262,11 @@ export function CompliancePanel({
                     <Button
                       type="button"
                       variant="secondary"
-                      className="min-h-11 shrink-0 gap-1.5"
+                      size="lg"
+                      className="shrink-0"
                       onClick={() => void viewProof(item.id)}
                     >
-                      <ShieldCheck className="h-4 w-4" aria-hidden />
+                      <ShieldCheck aria-hidden />
                       Ver comprobante
                     </Button>
                   ) : null}
@@ -266,155 +275,159 @@ export function CompliancePanel({
             })}
           </ul>
         ) : (
-          <PortalEmptyState
+          <EmptyState
+            variant="embedded"
             title="No hay autorizaciones registradas"
-            description="Al registrar una nueva autorización se mostrará aquí su finalidad y versión."
-            embedded
+            message="Al registrar una nueva autorización se mostrará aquí su finalidad y versión."
           />
         )}
-      </PortalPanel>
+      </Panel>
 
       {canManage ? (
-        <PortalPanel
-          as="section"
-          labelled
+        <Panel
           title="Registrar una autorización"
           description="Cada decisión se guarda con el texto exacto que la persona revisa."
-          contentClassName="space-y-4"
         >
-          {loadingText ? (
-            <PortalSkeletonBlock className="h-24" />
-          ) : currentText ? (
-            <>
-              <div className="space-y-2">
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                  Texto vigente · versión {currentText.version}
-                </p>
-                {/* El texto completo se conserva; solo se acota su alto para no empujar el formulario. */}
-                <div
-                  role="region"
-                  aria-label={`Texto de autorización, versión ${currentText.version}`}
-                  tabIndex={0}
-                  className="iwana-scroll-inset max-h-80 overflow-y-auto rounded-xl border border-gray-100 bg-iwana-surface-soft p-4 text-sm dark:border-dark-border dark:bg-dark-surface-3"
-                >
-                  <LegalTextContent content={currentText.content} format={currentText.format} />
+          <div className="space-y-4">
+            {loadingText ? (
+              <SkeletonBlock className="h-24" />
+            ) : currentText ? (
+              <>
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                    Texto vigente · versión {currentText.version}
+                  </p>
+                  {/* El texto completo se conserva; solo se acota su alto para no empujar el formulario. */}
+                  <Card
+                    variant="soft"
+                    role="region"
+                    aria-label={`Texto de autorización, versión ${currentText.version}`}
+                    tabIndex={0}
+                    className="iwana-scroll-inset max-h-80 overflow-y-auto"
+                  >
+                    <div className="p-4 text-sm">
+                      <LegalTextContent content={currentText.content} format={currentText.format} />
+                    </div>
+                  </Card>
+                  <LegalTextReferences />
                 </div>
-                <LegalTextReferences />
-              </div>
-              <fieldset className="space-y-2">
-                <legend className="mb-1 text-sm font-medium text-gray-900 dark:text-white">
-                  Finalidades que la persona autoriza
-                </legend>
                 {purposes.enabled.length === 0 && purposes.failed ? (
-                  <PortalAlert
+                  <Alert
                     variant="error"
-                    title="No fue posible cargar las finalidades."
                     action={
                       <Button type="button" variant="secondary" size="sm" onClick={purposes.retry}>
                         Reintentar
                       </Button>
                     }
-                  />
-                ) : null}
-                {PURPOSES.filter((purpose) => purposes.enabled.includes(purpose)).map((purpose) => (
-                  <label
-                    key={purpose}
-                    className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm dark:border-dark-border"
                   >
-                    <input
-                      className={`${purposeInput} mt-1`}
-                      type="checkbox"
-                      checked={consent[purpose]}
-                      onChange={(event) =>
-                        setConsent((value) => ({ ...value, [purpose]: event.target.checked }))
-                      }
-                    />
-                    <span>
-                      {purpose === 'TRATAMIENTO_CONTRACTUAL'
-                        ? 'Prestación del servicio, facturación y soporte'
-                        : DATA_PURPOSE_LABELS[purpose]}
-                      {purpose === 'TRATAMIENTO_CONTRACTUAL'
-                        ? ' (necesaria para continuar)'
-                        : ' (opcional)'}
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-              <div className="grid gap-4 md:grid-cols-2">
-                <Select
-                  id="privacy-authorization-channel"
-                  label="Medio por el que la persona otorgó la autorización"
-                  value={channel}
-                  options={CONSENT_CHANNEL_OPTIONS}
-                  placeholder="Selecciona un medio"
-                  onChange={(event) => setChannel(event.target.value as ConsentChannel | '')}
-                  required
-                  aria-required="true"
-                />
-                <EvidenceUploadField
-                  label="Evidencia para este registro (opcional)"
-                  onUploaded={setEvidenceId}
-                />
-              </div>
-              <p className="text-xs text-gray-600 dark:text-gray-300">
-                El medio indica cómo la persona otorgó su autorización. La evidencia puede asociarse
-                a un nuevo registro.
-              </p>
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  className="min-h-11"
-                  loading={saving}
-                  disabled={
-                    saving ||
-                    !channel ||
-                    !PURPOSES.some(
-                      (purpose) => purposes.enabled.includes(purpose) && consent[purpose],
-                    )
+                    <AlertTitle>No fue posible cargar las finalidades.</AlertTitle>
+                  </Alert>
+                ) : null}
+                <CheckboxGroup
+                  size="lg"
+                  legend="Finalidades que la persona autoriza"
+                  options={PURPOSES.filter((purpose) => purposes.enabled.includes(purpose)).map(
+                    (purpose) => ({
+                      value: purpose,
+                      label: `${
+                        purpose === 'TRATAMIENTO_CONTRACTUAL'
+                          ? 'Prestación del servicio, facturación y soporte'
+                          : DATA_PURPOSE_LABELS[purpose]
+                      }${
+                        purpose === 'TRATAMIENTO_CONTRACTUAL'
+                          ? ' (necesaria para continuar)'
+                          : ' (opcional)'
+                      }`,
+                    }),
+                  )}
+                  value={PURPOSES.filter((purpose) => consent[purpose])}
+                  onValueChange={(next) =>
+                    setConsent((value) => {
+                      const updated = { ...value };
+                      for (const purpose of PURPOSES) updated[purpose] = next.includes(purpose);
+                      return updated;
+                    })
                   }
-                  onClick={() => void save()}
-                >
-                  {saving ? 'Guardando…' : 'Guardar autorizaciones seleccionadas'}
-                </Button>
-              </div>
-            </>
-          ) : textError ? (
-            <PortalAlert
-              variant="error"
-              title="No fue posible cargar el texto vigente."
-              action={
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setLoadingText(true);
-                    setTextError(false);
-                    setTextRetry((value) => value + 1);
-                  }}
-                >
-                  Reintentar
-                </Button>
-              }
-            />
-          ) : (
-            <PortalAlert
-              variant="warning"
-              title="No hay un texto de autorización vigente"
-              description="Publica un texto para habilitar nuevos registros."
-              action={
-                <Button variant="secondary" asChild>
-                  <Link href="/dashboard/privacy?view=legal">Administrar textos legales</Link>
-                </Button>
-              }
-            />
-          )}
-        </PortalPanel>
+                />
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Select
+                    size="lg"
+                    id="privacy-authorization-channel"
+                    label="Medio por el que la persona otorgó la autorización"
+                    value={channel}
+                    options={CONSENT_CHANNEL_OPTIONS}
+                    placeholder="Selecciona un medio"
+                    onChange={(event) => setChannel(event.target.value as ConsentChannel | '')}
+                    required
+                    aria-required="true"
+                  />
+                  <EvidenceUploadField
+                    label="Evidencia para este registro (opcional)"
+                    onUploaded={setEvidenceId}
+                  />
+                </div>
+                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  El medio indica cómo la persona otorgó su autorización. La evidencia puede
+                  asociarse a un nuevo registro.
+                </p>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="lg"
+                    loading={saving}
+                    disabled={
+                      saving ||
+                      !channel ||
+                      !PURPOSES.some(
+                        (purpose) => purposes.enabled.includes(purpose) && consent[purpose],
+                      )
+                    }
+                    onClick={() => void save()}
+                  >
+                    {saving ? 'Guardando…' : 'Guardar autorizaciones seleccionadas'}
+                  </Button>
+                </div>
+              </>
+            ) : textError ? (
+              <Alert
+                variant="error"
+                action={
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setLoadingText(true);
+                      setTextError(false);
+                      setTextRetry((value) => value + 1);
+                    }}
+                  >
+                    Reintentar
+                  </Button>
+                }
+              >
+                <AlertTitle>No fue posible cargar el texto vigente.</AlertTitle>
+              </Alert>
+            ) : (
+              <Alert
+                variant="warning"
+                action={
+                  <Button variant="secondary" asChild>
+                    <Link href="/dashboard/privacy?view=legal">Administrar textos legales</Link>
+                  </Button>
+                }
+              >
+                <AlertTitle>No hay un texto de autorización vigente</AlertTitle>
+                <AlertDescription>
+                  Publica un texto para habilitar nuevos registros.
+                </AlertDescription>
+              </Alert>
+            )}
+          </div>
+        </Panel>
       ) : null}
 
-      <PortalPanel
-        as="section"
-        labelled
+      <Panel
         title="Solicitudes de esta persona"
         description="El resumen no incluye datos de identidad ni evidencia."
         actions={
@@ -422,20 +435,17 @@ export function CompliancePanel({
             <Button
               type="button"
               variant="secondary"
-              className="min-h-11 gap-1.5"
+              size="lg"
               onClick={() => setRequestFormOpen(true)}
             >
-              <FilePlus2 className="h-4 w-4" aria-hidden />
+              <FilePlus2 aria-hidden />
               Radicar solicitud
             </Button>
           ) : undefined
         }
       >
         {requests.length ? (
-          <ul
-            aria-label="Solicitudes de esta persona"
-            className="divide-y divide-gray-100 dark:divide-dark-border"
-          >
+          <ul aria-label="Solicitudes de esta persona" className="divide-y divide-line-subtle">
             {requests.map((request) => {
               const status = REQUEST_STATUS[request.status] ?? REQUEST_RECEIVED;
               const kind = REQUEST_KIND_LABELS[request.kind] ?? 'Solicitud';
@@ -446,21 +456,21 @@ export function CompliancePanel({
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-gray-900 dark:text-white">
+                      <span className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                         {kind}
                       </span>
                       <Badge variant={status.variant}>{status.label}</Badge>
                     </div>
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       Vence el {formatCivilDate(request.dueAt)}
                     </p>
                   </div>
-                  <Button variant="secondary" className="min-h-11 shrink-0 gap-1.5" asChild>
+                  <Button variant="secondary" size="lg" className="shrink-0" asChild>
                     <Link
                       href={`/dashboard/privacy?requestId=${encodeURIComponent(request.id)}`}
                       aria-label={`Abrir ${kind.toLowerCase()} que vence el ${formatCivilDate(request.dueAt)}`}
                     >
-                      <ExternalLink className="h-4 w-4" aria-hidden />
+                      <ExternalLink aria-hidden />
                       Abrir
                     </Link>
                   </Button>
@@ -469,13 +479,13 @@ export function CompliancePanel({
             })}
           </ul>
         ) : (
-          <PortalEmptyState
+          <EmptyState
+            variant="embedded"
             title="No hay solicitudes vinculadas"
-            description="Las solicitudes asociadas a esta persona aparecerán aquí."
-            embedded
+            message="Las solicitudes asociadas a esta persona aparecerán aquí."
           />
         )}
-      </PortalPanel>
+      </Panel>
       <RequestForm
         open={requestFormOpen}
         onClose={() => setRequestFormOpen(false)}
@@ -502,7 +512,7 @@ export function CompliancePanel({
           if (!open) setProof(null);
         }}
       >
-        <DialogContent className="max-w-xl">
+        <DialogContent size="md">
           <DialogHeader>
             <DialogTitle>Comprobante de autorización</DialogTitle>
             <DialogDescription>
@@ -510,28 +520,29 @@ export function CompliancePanel({
               conserva en esta vista.
             </DialogDescription>
           </DialogHeader>
-          {proof ? (
-            <div className="space-y-2 text-sm">
-              <p>
-                <span className="font-medium text-gray-900 dark:text-white">Versión:</span>{' '}
-                {proof.version}
-              </p>
-              <p className="break-all">
-                <span className="font-medium text-gray-900 dark:text-white">SHA-256:</span>{' '}
-                <code className="font-mono">{proof.hash}</code>
-              </p>
-            </div>
-          ) : null}
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              onClick={() => setProof(null)}
-            >
+          <DialogBody>
+            {proof ? (
+              <div className="space-y-2 text-sm">
+                <p>
+                  <span className="font-medium text-iwana-primary dark:text-white/90">
+                    Versión:
+                  </span>{' '}
+                  {proof.version}
+                </p>
+                <p className="break-all">
+                  <span className="font-medium text-iwana-primary dark:text-white/90">
+                    SHA-256:
+                  </span>{' '}
+                  <code className="font-mono">{proof.hash}</code>
+                </p>
+              </div>
+            ) : null}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="lg" onClick={() => setProof(null)}>
               Cerrar
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

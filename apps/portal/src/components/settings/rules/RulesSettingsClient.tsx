@@ -3,14 +3,19 @@
 import dynamic from 'next/dynamic';
 import { useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  SkeletonBlock,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useRulesAccess } from '@/components/commercial/commercial-access';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalModuleSubnav,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 import { RULES_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
 import {
   getRulesSettingsNavGroups,
@@ -22,8 +27,8 @@ import { buildRulesSettingsHref, parseRulesSettingsTab } from './rules-settings-
 function TabPanelFallback() {
   return (
     <div className="space-y-2" aria-busy="true" data-testid="rules-tab-loading">
-      <PortalSkeletonBlock className="h-10 rounded-xl" />
-      <PortalSkeletonBlock className="h-32 rounded-xl" />
+      <SkeletonBlock className="h-10 rounded-xl" />
+      <SkeletonBlock className="h-32 rounded-xl" />
     </div>
   );
 }
@@ -92,11 +97,10 @@ export function RulesSettingsClient() {
           title={RULES_SETTINGS_COPY.pageTitle}
           subtitle={RULES_SETTINGS_COPY.restrictedTitle}
         />
-        <PortalAlert
-          variant="warning"
-          title={RULES_SETTINGS_COPY.restrictedTitle}
-          description={RULES_SETTINGS_COPY.restrictedDescription}
-        />
+        <Alert variant="warning">
+          <AlertTitle>{RULES_SETTINGS_COPY.restrictedTitle}</AlertTitle>
+          <AlertDescription>{RULES_SETTINGS_COPY.restrictedDescription}</AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -108,28 +112,33 @@ export function RulesSettingsClient() {
         subtitle={RULES_SETTINGS_COPY.pageSubtitle}
       />
 
-      <PortalModuleSubnav
-        groups={getRulesSettingsNavGroups(visibleTabs)}
-        value={activeTab}
-        onValueChange={handleNavChange}
-        ariaLabel={RULES_SETTINGS_COPY.navAriaLabel}
-      />
-
-      <div className="min-w-0 space-y-6">
-        {activeTab === 'compatibility' ? (
-          <CompatibilityRulesManager canEdit={access.canEditCompatibility} />
-        ) : null}
-        {activeTab === 'tax-catalog' ? (
-          <TaxCatalogManager
-            canEdit={access.canEditTax}
-            canDelete={access.canDeleteTaxDefinition}
-          />
-        ) : null}
-        {activeTab === 'tax-rules-app' ? (
-          <TaxApplicationRulesManager canEdit={access.canEditTax} />
-        ) : null}
-        {activeTab === 'tax-simulator' ? <TaxSimulatorPanel /> : null}
-      </div>
+      <Tabs variant="underline" value={activeTab} onValueChange={handleNavChange}>
+        <TabsList aria-label={RULES_SETTINGS_COPY.navAriaLabel}>
+          {getRulesSettingsNavGroups(visibleTabs)
+            .flatMap((group) => group.items)
+            .map(({ id, label, icon: Icon }) => (
+              <TabsTrigger key={id} value={id}>
+                <Icon aria-hidden="true" />
+                {label}
+              </TabsTrigger>
+            ))}
+        </TabsList>
+        <TabsContent value={activeTab}>
+          {activeTab === 'compatibility' ? (
+            <CompatibilityRulesManager canEdit={access.canEditCompatibility} />
+          ) : null}
+          {activeTab === 'tax-catalog' ? (
+            <TaxCatalogManager
+              canEdit={access.canEditTax}
+              canDelete={access.canDeleteTaxDefinition}
+            />
+          ) : null}
+          {activeTab === 'tax-rules-app' ? (
+            <TaxApplicationRulesManager canEdit={access.canEditTax} />
+          ) : null}
+          {activeTab === 'tax-simulator' ? <TaxSimulatorPanel /> : null}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

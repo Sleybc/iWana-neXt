@@ -167,3 +167,75 @@ test.describe('Web dashboard — cifras del resumen por estado (E-1)', () => {
     expect(listRequests).toEqual([]);
   });
 });
+
+// B13: contraste en oscuro de las pantallas que D-8 no cubre (acceso, verificación en dos pasos, Empresas, Usuarios
+// de empresa, Historial, Usuarios internos, Ajustes y Mi cuenta). Axe `color-contrast` solo falla por violaciones: en
+// el panel de marca del acceso (sobre degradado) axe no puede decidir y deja el texto en «incomplete»; ese panel se
+// midió por muestreo de píxeles en B13 (mínimo 10,09:1) y no lo cubre esta aserción.
+test.describe('Web — contraste en oscuro (B13)', () => {
+  test.beforeEach(
+    setupWebApiMocks({
+      tenants: DASHBOARD_TENANTS,
+      onUnhandledApiRoute: '404',
+    }),
+  );
+
+  async function useDarkTheme(page: Page) {
+    await page.addInitScript(() => {
+      try {
+        window.localStorage.setItem('iwana-theme', 'dark');
+      } catch {
+        /* sin almacenamiento: la aserción del tema lo detecta */
+      }
+    });
+    await page.emulateMedia({ colorScheme: 'dark' });
+  }
+
+  async function auditContrast(page: Page) {
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/);
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      const result = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+      expect(result.violations, `${width} px`).toEqual([]);
+    }
+  }
+
+  const DARK_SCREENS = [
+    ['Empresas', '/tenants'],
+    ['Usuarios de empresa', '/users'],
+    ['Historial de cambios', '/audit-logs'],
+    ['Usuarios internos', '/platform-users'],
+    ['Ajustes', '/settings'],
+    ['Mi cuenta', '/profile'],
+  ] as const;
+
+  for (const [name, path] of DARK_SCREENS) {
+    test(`${name}: sin violaciones de contraste en oscuro`, async ({ page }) => {
+      await useDarkTheme(page);
+      await loginToDashboard(page);
+      await page.goto(path);
+      await expect(page.getByRole('heading').first()).toBeVisible();
+      await auditContrast(page);
+    });
+  }
+
+  test('Acceso: sin violaciones de contraste en oscuro', async ({ page }) => {
+    await useDarkTheme(page);
+    await page.goto('/auth/login');
+    await expect(page.getByRole('heading', { name: 'Bienvenido' })).toBeVisible();
+    await auditContrast(page);
+  });
+
+  test('Verificación en dos pasos: sin violaciones de contraste en oscuro', async ({ page }) => {
+    await useDarkTheme(page);
+    await page.route('**/api/v1/auth/platform/login', (route) =>
+      route.fulfill({ json: { data: { mfaRequired: true } } }),
+    );
+    await page.goto('/auth/login');
+    await submitPlatformLogin(page, { email: 'persona@example.com', password: 'Definitiva123!' });
+    await expect(page).toHaveURL(/\/auth\/mfa\/verify$/);
+    await expect(page.getByLabel('Código de verificación', { exact: true })).toBeVisible();
+    await auditContrast(page);
+  });
+});

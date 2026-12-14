@@ -16,6 +16,8 @@ import { cn } from '../lib/utils';
  */
 interface FilterChipBaseProps {
   children: React.ReactNode;
+  /** `lg` (v2.39): 44 px con cualquier puntero (el «×» de `removable`, `size-11`); solo si la spec exige 44 con ratón. */
+  size?: 'md' | 'lg';
 }
 
 export interface FilterChipToggleProps
@@ -41,12 +43,13 @@ export interface FilterChipRemovableProps
 export type FilterChipProps = FilterChipToggleProps | FilterChipRemovableProps;
 
 const removableChipClassName =
-  'inline-flex h-8 items-center gap-1 rounded-full bg-iwana-primary-100 pl-3 pr-1 text-sm font-medium text-iwana-primary pointer-coarse:h-11 dark:bg-iwana-primary-800/50 dark:text-white';
+  'inline-flex items-center gap-1 rounded-full bg-iwana-primary-100 pl-3 pr-1 text-sm font-medium text-iwana-primary dark:bg-iwana-primary-800/50 dark:text-white';
 
 function FilterChip(props: FilterChipProps) {
   if (props.removable) {
     const {
       removable: _removable,
+      size = 'md',
       children,
       onRemove,
       removeLabel,
@@ -56,7 +59,15 @@ function FilterChip(props: FilterChipProps) {
       ...rest
     } = props;
     return (
-      <span className={cn(removableChipClassName, disabled && 'opacity-50', className)} {...rest}>
+      <span
+        className={cn(
+          removableChipClassName,
+          size === 'lg' ? 'h-11' : 'h-8 pointer-coarse:h-11',
+          disabled && 'opacity-50',
+          className,
+        )}
+        {...rest}
+      >
         {children}
         <button
           ref={removeButtonRef}
@@ -68,7 +79,8 @@ function FilterChip(props: FilterChipProps) {
           }
           onClick={onRemove}
           className={cn(
-            'grid size-6 place-items-center rounded-full pointer-coarse:size-11',
+            'grid place-items-center rounded-full',
+            size === 'lg' ? 'size-11' : 'size-6 pointer-coarse:size-11',
             'hover:bg-iwana-primary-200 dark:hover:bg-iwana-primary-700/60',
             'disabled:cursor-not-allowed',
             interactiveFocusClassName,
@@ -80,13 +92,22 @@ function FilterChip(props: FilterChipProps) {
     );
   }
 
-  const { removable: _removable, children, pressed = false, count, className, ...rest } = props;
+  const {
+    removable: _removable,
+    size = 'md',
+    children,
+    pressed = false,
+    count,
+    className,
+    ...rest
+  } = props;
   return (
     <button
       type="button"
       aria-pressed={pressed}
       className={cn(
-        'inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-sm font-medium transition-colors pointer-coarse:h-11',
+        'inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 text-sm font-medium transition-colors',
+        size === 'lg' ? 'h-11' : 'h-8 pointer-coarse:h-11',
         'disabled:cursor-not-allowed disabled:opacity-50',
         interactiveFocusClassName,
         pressed

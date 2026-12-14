@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from 'react';
 import { Button } from './Button';
 import { ModalLayer } from './ModalLayer';
 import { overlayEdgeClassName } from './ModalLayer';
@@ -16,9 +24,12 @@ export interface OperationalSidePeekProps {
   title: string;
   description?: ReactNode;
   eyebrow?: string;
-  size?: 'default' | 'wide';
+  /** `lg` (v2.39, borrador): 48 rem, el ancho del detalle de solo lectura (§3.16). Sin `size` conserva 32 rem. */
+  size?: 'default' | 'wide' | 'lg';
   busy?: boolean;
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** Expone el `h2` del título (v2.39, D) para `initialFocusRef`; solo con él el `h2` lleva `tabIndex={-1}`. */
+  titleRef?: Ref<HTMLHeadingElement>;
   /** Destino alternativo de retorno cuando la vista se abrió sin un elemento de origen. */
   returnFocusFallbackRef?: RefObject<HTMLElement | null>;
   footer?: ReactNode;
@@ -39,6 +50,7 @@ export function OperationalSidePeek({
   size = 'default',
   busy = false,
   initialFocusRef,
+  titleRef,
   returnFocusFallbackRef,
   footer,
   closeLabel,
@@ -150,14 +162,19 @@ export function OperationalSidePeek({
         className={cn(
           overlayEdgeClassName,
           'relative flex h-full w-full flex-col border-l bg-white shadow-iwana-soft dark:bg-dark-surface-2 md:max-w-[32rem]',
-          size === 'wide' && 'md:max-w-[48rem]',
+          (size === 'wide' || size === 'lg') && 'md:max-w-[48rem]',
           className,
         )}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-dark-border">
           <div className="min-w-0">
             {eyebrow ? <p className="portal-eyebrow">{eyebrow}</p> : null}
-            <h2 id={titleId} className="text-base font-semibold text-gray-900 dark:text-white">
+            <h2
+              ref={titleRef}
+              id={titleId}
+              tabIndex={titleRef ? -1 : undefined}
+              className="text-base font-semibold text-gray-900 dark:text-white"
+            >
               {title}
             </h2>
             {description ? (

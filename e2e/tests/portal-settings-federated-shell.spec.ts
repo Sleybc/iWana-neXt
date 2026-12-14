@@ -522,7 +522,7 @@ test.describe('Portal settings federated shell', () => {
     await expect(page.getByRole('heading', { name: 'Configuración empresarial' })).toBeVisible();
     const shellPanel = () =>
       page
-        .locator('section')
+        .locator('[role="region"]')
         .filter({ has: page.getByRole('heading', { name: 'Secciones de configuración' }) });
 
     await expect(
@@ -562,7 +562,9 @@ test.describe('Portal settings federated shell', () => {
       .click();
     await expect(page).toHaveURL(/\/dashboard\/settings\/access$/);
     await expect(page.getByRole('heading', { name: /Perfiles de acceso/i })).toBeVisible();
-    await expect(page.getByText('Políticas de autenticación')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+    ).toBeVisible();
 
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('networkidle');
@@ -575,7 +577,9 @@ test.describe('Portal settings federated shell', () => {
 
     await page.goto('/dashboard/settings/security');
     await expect(page).toHaveURL(/\/dashboard\/settings\/access(#.*)?$/);
-    await expect(page.getByText('Políticas de autenticación')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+    ).toBeVisible();
 
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('networkidle');

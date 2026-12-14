@@ -1,27 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  ConfirmDialog,
+  EmptyState,
+  FormField,
+  Panel,
+  SkeletonBlock,
 } from '@iwana/ui';
 import { FileArchive, Trash2, Upload } from 'lucide-react';
 import { MIGRATION_IMPORT_LIMITS, type MigrationBatchSummary } from '@iwana/shared';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSkeletonBlock,
-  portalPanelDenseActionClassName,
-} from '@/components/shared/portal-ui';
 import { migrationApi } from '@/lib/api-client';
 import {
   MIGRATION_COPY,
@@ -42,8 +38,6 @@ function filesCopy(count: number): string {
 }
 
 function UploadBatchForm({ onCreated }: { onCreated: (batch: MigrationBatchSummary) => void }) {
-  const inputId = useId();
-  const helpId = `${inputId}-ayuda`;
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -75,36 +69,35 @@ function UploadBatchForm({ onCreated }: { onCreated: (batch: MigrationBatchSumma
 
   return (
     <form onSubmit={(event) => void submit(event)} className="space-y-3" aria-busy={saving}>
-      <div className="space-y-1">
-        <label htmlFor={inputId} className="text-sm font-medium text-gray-900 dark:text-white">
-          Archivos ZIP de clientes de UISP
-        </label>
+      <FormField
+        label="Archivos ZIP de clientes de UISP"
+        hint={`Hasta ${MIGRATION_IMPORT_LIMITS.maxZipsPerBatch} archivos de ${MIGRATION_MAX_ZIP_LABEL} cada uno. Los archivos se conservan ${MIGRATION_IMPORT_LIMITS.retentionDays} días.`}
+      >
+        {/* [BLOQUEO-DS] `FileDropzone` (§3.35) aún no existe en `@iwana/ui`: se conserva el input nativo con tokens. */}
         <input
           ref={inputRef}
-          id={inputId}
           type="file"
           multiple
           accept=".zip,application/zip"
           disabled={saving}
-          aria-describedby={helpId}
-          className="block w-full text-sm text-gray-900 file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:text-sm file:font-medium dark:text-white dark:file:bg-dark-surface-3 dark:file:text-white"
+          className="block w-full text-sm text-iwana-primary file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-iwana-neutral-100 file:px-3 file:text-sm file:font-medium file:text-iwana-primary dark:text-white/90 dark:file:bg-dark-surface-3 dark:file:text-white"
           onChange={(event) => {
             setError(null);
             setFiles(Array.from(event.target.files ?? []));
           }}
         />
-        <p id={helpId} className="text-sm text-gray-500 dark:text-gray-400">
-          Hasta {MIGRATION_IMPORT_LIMITS.maxZipsPerBatch} archivos de {MIGRATION_MAX_ZIP_LABEL} cada
-          uno. Los archivos se conservan {MIGRATION_IMPORT_LIMITS.retentionDays} días.
-        </p>
-      </div>
+      </FormField>
       {files.length > 0 ? (
-        <p className="text-sm text-gray-700 dark:text-gray-200">
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           {filesCopy(files.length)} seleccionados.
         </p>
       ) : null}
-      {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
-      <Button type="submit" className="min-h-11" loading={saving} disabled={files.length === 0}>
+      {error ? (
+        <Alert variant="error" live="assertive">
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      ) : null}
+      <Button size="lg" type="submit" loading={saving} disabled={files.length === 0}>
         <Upload className="mr-1 h-4 w-4" aria-hidden="true" />
         Subir y simular
       </Button>
@@ -121,6 +114,8 @@ export function MigrationImportsClient() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Ancla del foco al cerrar la confirmación: el botón «Eliminar» desaparece con el lote. */
+  const lotesTitleRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -163,7 +158,7 @@ export function MigrationImportsClient() {
     return (
       <div className="space-y-6" aria-busy="true">
         <PageHeader title={MIGRATION_COPY.pageTitle} subtitle="Cargando…" />
-        <PortalSkeletonBlock className="h-48" />
+        <SkeletonBlock className="h-48" />
       </div>
     );
   }
@@ -172,11 +167,10 @@ export function MigrationImportsClient() {
     return (
       <div className="space-y-6">
         <PageHeader title={MIGRATION_COPY.pageTitle} subtitle={MIGRATION_COPY.pageSubtitle} />
-        <PortalAlert
-          variant="warning"
-          title={MIGRATION_COPY.forbiddenTitle}
-          description={MIGRATION_COPY.forbiddenDescription}
-        />
+        <Alert variant="warning">
+          <AlertTitle>{MIGRATION_COPY.forbiddenTitle}</AlertTitle>
+          <AlertDescription>{MIGRATION_COPY.forbiddenDescription}</AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -187,47 +181,47 @@ export function MigrationImportsClient() {
 
       {access.clients ? (
         <>
-          <PortalPanel
+          <Panel
             title="Nuevo lote"
             description="Exporta cada cliente desde UISP y sube los ZIP. Primero verás una simulación por entidad y motivo."
           >
             <UploadBatchForm onCreated={(batch) => router.push(migrationBatchHref(batch.id))} />
-          </PortalPanel>
+          </Panel>
 
-          <PortalPanel title="Lotes" labelled>
+          <Panel title="Lotes" titleRef={lotesTitleRef}>
             <p role="status" aria-live="polite" className="sr-only">
               {inProgress ? 'Hay lotes en proceso; la lista se actualiza sola.' : ''}
             </p>
             {notice ? (
-              <PortalAlert variant="success" live="polite" title={notice} className="mb-3" />
+              <Alert variant="success" live="polite" className="mb-3">
+                <AlertTitle>{notice}</AlertTitle>
+              </Alert>
             ) : null}
             {error ? (
-              <PortalAlert
+              <Alert
                 variant="error"
-                title={error}
                 action={
                   <Button type="button" variant="secondary" onClick={() => void load()}>
                     Reintentar
                   </Button>
                 }
-              />
+              >
+                <AlertTitle>{error}</AlertTitle>
+              </Alert>
             ) : batches === null ? (
               <div aria-busy="true" className="space-y-2">
-                <PortalSkeletonBlock className="h-14" />
-                <PortalSkeletonBlock className="h-14" />
+                <SkeletonBlock className="h-14" />
+                <SkeletonBlock className="h-14" />
               </div>
             ) : batches.length === 0 ? (
-              <PortalEmptyState
-                embedded
-                icon={FileArchive}
+              <EmptyState
+                variant="embedded"
+                icon={<FileArchive />}
                 title="Aún no hay lotes"
-                description="Sube los ZIP de tus clientes de UISP para ver la simulación."
+                message="Sube los ZIP de tus clientes de UISP para ver la simulación."
               />
             ) : (
-              <ul
-                aria-label="Lotes de importación"
-                className="divide-y divide-gray-100 dark:divide-dark-border"
-              >
+              <ul aria-label="Lotes de importación" className="divide-y divide-line-subtle">
                 {batches.map((batch) => {
                   const status = migrationBatchStatusPresentation(
                     batch.status,
@@ -241,27 +235,28 @@ export function MigrationImportsClient() {
                       className="flex flex-wrap items-center justify-between gap-3 py-3"
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="text-sm font-medium text-gray-900 dark:text-white">
+                        <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                           Lote del {created}
                         </p>
-                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           {filesCopy(batch.filesReceived)}
                           {batch.purgedAt ? ' · archivos eliminados por retención' : ''}
                         </p>
                       </div>
                       <Badge variant={status.variant}>{status.label}</Badge>
-                      <Link
-                        href={migrationBatchHref(batch.id)}
-                        className={portalPanelDenseActionClassName}
-                        aria-label={`Ver informe del lote del ${created}`}
-                      >
-                        Ver informe
-                      </Link>
+                      <Button asChild variant="link">
+                        <Link
+                          href={migrationBatchHref(batch.id)}
+                          aria-label={`Ver informe del lote del ${created}`}
+                        >
+                          Ver informe
+                        </Link>
+                      </Button>
                       {isBatchDeletable(batch) ? (
                         <Button
+                          size="lg"
                           type="button"
                           variant="secondary"
-                          className="min-h-11"
                           aria-label={`Eliminar el lote del ${created}`}
                           onClick={() => {
                             setNotice(null);
@@ -278,7 +273,7 @@ export function MigrationImportsClient() {
                 })}
               </ul>
             )}
-          </PortalPanel>
+          </Panel>
         </>
       ) : null}
 
@@ -289,51 +284,25 @@ export function MigrationImportsClient() {
         />
       ) : null}
 
-      <Dialog
+      <ConfirmDialog
         open={toDelete !== null}
         onOpenChange={(open) => {
           if (!open && !deleting) setToDelete(null);
         }}
+        title={toDelete ? `¿Eliminar el lote del ${formatMigrationDate(toDelete.createdAt)}?` : ''}
+        description="Se borran sus archivos y su informe. No se puede deshacer. Las equivalencias que guardaste se conservan."
+        confirmLabel="Eliminar lote"
+        tone="destructive"
+        loading={deleting}
+        onConfirm={() => void confirmDelete()}
+        returnFocusFallbackRef={lotesTitleRef}
       >
-        <DialogContent className="max-w-lg">
-          {toDelete ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  ¿Eliminar el lote del {formatMigrationDate(toDelete.createdAt)}?
-                </DialogTitle>
-                <DialogDescription>
-                  Se borran sus archivos y su informe. No se puede deshacer. Las equivalencias que
-                  guardaste se conservan.
-                </DialogDescription>
-              </DialogHeader>
-              {deleteError ? (
-                <PortalAlert variant="error" live="assertive" title={deleteError} />
-              ) : null}
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11"
-                  disabled={deleting}
-                  onClick={() => setToDelete(null)}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  className="min-h-11"
-                  loading={deleting}
-                  onClick={() => void confirmDelete()}
-                >
-                  Eliminar lote
-                </Button>
-              </div>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+        {deleteError ? (
+          <Alert variant="error" live="assertive">
+            <AlertTitle>{deleteError}</AlertTitle>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

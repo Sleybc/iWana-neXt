@@ -387,3 +387,43 @@ describe('ListToolbar · densidad y carga', () => {
     expect(button('Todos').querySelector('.tabular-nums')?.textContent).toBe('120');
   });
 });
+
+describe('ListToolbar size="lg" (v2.39, G)', () => {
+  const props: ListToolbarProps = {
+    search: { value: '', onSearchChange: jest.fn(), label: 'Buscar' },
+    statusFilter: {
+      label: 'Estado',
+      value: 'all',
+      onValueChange: jest.fn(),
+      options: [
+        { value: 'all', label: 'Todas' },
+        { value: 'active', label: 'Activas' },
+      ],
+    },
+    moreFilters: { activeCount: 0, onOpen: jest.fn() },
+    sort: { value: 'recent', onValueChange: jest.fn(), options: sortOptions },
+  };
+  const hasH11 = (el: Element) => /(?<![:-])h-11\b/.test(el.className);
+
+  it('el buscador y cada chip de estado miden h-11 con cualquier puntero', () => {
+    render({ ...props, size: 'lg' });
+    expect(hasH11(input())).toBe(true);
+    const chips = container.querySelectorAll<HTMLButtonElement>('[aria-pressed]');
+    expect(chips).toHaveLength(2);
+    chips.forEach((chip) => expect(hasH11(chip)).toBe(true));
+  });
+
+  it('«Más filtros» y «Ordenar» no cambian', () => {
+    render({ ...props, size: 'lg' });
+    expect(hasH11(button('Más filtros'))).toBe(false);
+    expect(hasH11(button('Ordenar'))).toBe(false);
+  });
+
+  it('sin size conserva md: h-10 en el buscador y h-8 en los chips', () => {
+    render(props);
+    expect(input().className).toContain('h-10 pointer-coarse:h-11');
+    container
+      .querySelectorAll<HTMLButtonElement>('[aria-pressed]')
+      .forEach((chip) => expect(chip.className).toContain('h-8 pointer-coarse:h-11'));
+  });
+});

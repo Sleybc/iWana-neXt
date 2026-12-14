@@ -1,10 +1,10 @@
 // apps/web/src/components/dashboard/SystemStatusPanel.tsx
 import type { ReactNode } from 'react';
 import {
-  Card,
   cn,
   EmptyState,
   ErrorState,
+  Panel,
   SkeletonBlock,
   toneFillVariants,
   toneMutedTextVariants,
@@ -30,7 +30,6 @@ export interface StatusIndicator {
 interface SystemStatusPanelProps {
   indicators: StatusIndicator[];
   title: string;
-  eyebrow: string;
   summary?: string;
   lastCheckedAt?: string | null;
   isLoading?: boolean;
@@ -81,7 +80,6 @@ function formatLastChecked(value?: string | null): string {
 export function SystemStatusPanel({
   indicators,
   title,
-  eyebrow,
   summary,
   lastCheckedAt,
   isLoading = false,
@@ -96,9 +94,7 @@ export function SystemStatusPanel({
 }: SystemStatusPanelProps) {
   const compact = density === 'compact';
   const Indicator = compact ? IndicatorRow : IndicatorTile;
-  const groupClassName = compact
-    ? 'mt-3 flex flex-col gap-2'
-    : 'mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2';
+  const groupLayout = compact ? 'flex flex-col gap-2' : 'grid grid-cols-1 gap-3 sm:grid-cols-2';
   // Precedencia v1.2 (§4.1 E5): carga > por grupo (servicio: error ? ErrorState : indicadores;
   // negocio: indicadores) > vacío, solo si no hay indicadores ni error.
   const service = indicators.filter((ind) => (ind.kind ?? 'service') === 'service');
@@ -106,7 +102,7 @@ export function SystemStatusPanel({
   let body: ReactNode;
   if (isLoading) {
     body = (
-      <div className={groupClassName} aria-busy="true">
+      <div className={groupLayout} aria-busy="true">
         {Array.from({ length: 4 }).map((_, idx) => (
           <SkeletonBlock
             key={`status-skeleton-${idx}`}
@@ -116,10 +112,10 @@ export function SystemStatusPanel({
       </div>
     );
   } else if (!error && indicators.length === 0) {
-    body = <EmptyState className={compact ? 'mt-3' : 'mt-4'} message={emptyMessage} />;
+    body = <EmptyState message={emptyMessage} />;
   } else {
     body = (
-      <div className={groupClassName}>
+      <div className={groupLayout}>
         {error ? (
           <ErrorState
             className="col-span-full"
@@ -141,38 +137,36 @@ export function SystemStatusPanel({
 
   if (compact) {
     return (
-      <Card id={id} className={cn('p-4', className)}>
-        <h2 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>
-        <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">
-          {COPY.healthLastCheckedInline(formatLastChecked(lastCheckedAt))}
-        </p>
+      <Panel
+        id={id}
+        title={title}
+        description={COPY.healthLastCheckedInline(formatLastChecked(lastCheckedAt))}
+        density="compact"
+        className={className}
+      >
         {body}
         {children}
-      </Card>
+      </Panel>
     );
   }
 
   return (
-    <Card id={id} className={cn('p-5', className)}>
-      <div className="border-b border-gray-100 pb-4 dark:border-dark-border">
-        <p className="portal-eyebrow">{eyebrow}</p>
-        <div className="mt-1 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>
-            {summary && !error && (
-              <p className="mt-1 text-sm leading-6 text-gray-600 dark:text-gray-300">{summary}</p>
-            )}
-          </div>
-          <div className="rounded-2xl bg-iwana-surface-soft px-3 py-2 text-xs text-gray-600 dark:bg-dark-surface-3 dark:text-gray-300">
-            {COPY.healthLastChecked}
-            <p className="mt-1 font-semibold text-iwana-primary dark:text-white">
-              {formatLastChecked(lastCheckedAt)}
-            </p>
-          </div>
+    <Panel
+      id={id}
+      title={title}
+      description={summary && !error ? summary : undefined}
+      className={className}
+      actions={
+        <div className="rounded-2xl bg-iwana-surface-soft px-3 py-2 text-xs text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300">
+          {COPY.healthLastChecked}
+          <p className="mt-1 font-semibold text-iwana-primary dark:text-white">
+            {formatLastChecked(lastCheckedAt)}
+          </p>
         </div>
-      </div>
+      }
+    >
       {body}
-    </Card>
+    </Panel>
   );
 }
 
@@ -195,7 +189,9 @@ function IndicatorTile({
           {statusLabels[indicator.status]}
         </span>
       </div>
-      <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">{indicator.label}</p>
+      <p className="mt-2 text-sm font-semibold text-iwana-primary dark:text-white">
+        {indicator.label}
+      </p>
       {indicator.detail && (
         <p className={cn('mt-1 text-xs leading-5', toneMutedTextVariants({ tone }))}>
           {indicator.detail}
@@ -219,7 +215,9 @@ function IndicatorRow({
         className={cn('h-2.5 w-2.5 shrink-0 rounded-full', toneFillVariants({ tone }))}
         aria-hidden="true"
       />
-      <span className="min-w-0 flex-1 text-gray-700 dark:text-gray-200">{indicator.label}</span>
+      <span className="min-w-0 flex-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+        {indicator.label}
+      </span>
       <span className={cn('text-xs font-medium', toneTextVariants({ tone }))}>
         {statusLabels[indicator.status]}
       </span>

@@ -30,7 +30,7 @@ export function LoginBrandPanel({
     subtitle ??
     (branding?.showTenantName
       ? `Acceso seguro al portal de ${productName} con políticas activas y trazabilidad por empresa.`
-      : 'Autenticación segura, MFA y trazabilidad para la operación empresarial.');
+      : 'Autenticación segura, verificación en dos pasos y trazabilidad para la operación empresarial.');
 
   return (
     <div className="relative hidden border-r border-white/10 p-8 text-white lg:flex lg:flex-col lg:justify-between lg:p-16">
@@ -40,7 +40,7 @@ export function LoginBrandPanel({
             <img src={headerLogo} alt={resolvedTitle} className="max-h-7 w-auto object-contain" />
           </div>
         ) : (
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#A5C330] text-[#181818]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-iwana-secondary text-dark-surface">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M12 2L2 7l10 5 10-5-10-5z" fill="currentColor" />
               <path
@@ -64,26 +64,28 @@ export function LoginBrandPanel({
       </div>
 
       <div className="relative z-10 my-auto">
-        <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.26em] text-[#A5C330]">
+        <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.26em] text-iwana-secondary">
           {isLoadingBranding ? 'Resolviendo identidad' : 'Acceso empresarial'}
         </p>
         <h1 className="mb-4 max-w-xl text-3xl font-bold leading-tight tracking-tight text-white lg:text-5xl">
           {resolvedTitle}
           <br />
-          <span className="text-[#A5C330]">
+          <span className="text-iwana-secondary">
             {branding?.showTenantName ? surfaceName : 'Sistema Integrado'}
           </span>
         </h1>
-        <p className="max-w-md text-base leading-relaxed text-slate-400">{resolvedSubtitle}</p>
+        <p className="max-w-md text-base leading-relaxed text-iwana-neutral-400">
+          {resolvedSubtitle}
+        </p>
         {children ?? (
-          <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-slate-300 backdrop-blur-md">
-            <span className="h-2 w-2 rounded-full bg-[#A5C330]" aria-hidden="true" />
-            MFA y trazabilidad activas por empresa
+          <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-iwana-neutral-300 backdrop-blur-md">
+            <span className="h-2 w-2 rounded-full bg-iwana-secondary" aria-hidden="true" />
+            Verificación en dos pasos y trazabilidad activas por empresa
           </div>
         )}
       </div>
 
-      <div className="relative z-10 text-sm text-slate-500">
+      <div className="relative z-10 text-sm text-iwana-neutral-400">
         © 2026 iwana. Todos los derechos reservados.
       </div>
     </div>

@@ -5,8 +5,10 @@ import {
   Alert,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -122,6 +124,7 @@ export function AdminContainmentDialog({
   const initialFocusRef = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
   const errorId = useId();
+  const formId = useId();
 
   useEffect(() => {
     if (!open) {
@@ -255,7 +258,7 @@ export function AdminContainmentDialog({
         if (!next && !isSubmitting) onClose();
       }}
     >
-      <DialogContent className="max-w-lg" initialFocusRef={initialFocusRef}>
+      <DialogContent size="md" busy={isSubmitting} initialFocusRef={initialFocusRef}>
         <DialogHeader>
           <DialogTitle>Contener a un administrador</DialogTitle>
           <DialogDescription>
@@ -266,23 +269,25 @@ export function AdminContainmentDialog({
         </DialogHeader>
 
         {step === 'confirm' && target && action ? (
-          <div className="space-y-4">
-            <Alert variant="warning">
-              {action === 'SUSPEND' ? (
-                <>
-                  Vas a suspender a <strong>{target.email}</strong>: su cuenta quedará inactiva.{' '}
-                  {SESSION_NOTE}
-                </>
-              ) : (
-                <>
-                  Vas a degradar a <strong>{target.email}</strong> a la categoría{' '}
-                  <strong>{getWebUserRoleLabel(category)}</strong>: perderá sus permisos de
-                  administrador y conservará solo los de esa categoría. {SESSION_NOTE} La
-                  degradación no cambia su contraseña ni su verificación en dos pasos.
-                </>
-              )}
-            </Alert>
-            <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <>
+            <DialogBody>
+              <Alert variant="warning">
+                {action === 'SUSPEND' ? (
+                  <>
+                    Vas a suspender a <strong>{target.email}</strong>: su cuenta quedará inactiva.{' '}
+                    {SESSION_NOTE}
+                  </>
+                ) : (
+                  <>
+                    Vas a degradar a <strong>{target.email}</strong> a la categoría{' '}
+                    <strong>{getWebUserRoleLabel(category)}</strong>: perderá sus permisos de
+                    administrador y conservará solo los de esa categoría. {SESSION_NOTE} La
+                    degradación no cambia su contraseña ni su verificación en dos pasos.
+                  </>
+                )}
+              </Alert>
+            </DialogBody>
+            <DialogFooter>
               <Button
                 type="button"
                 variant="secondary"
@@ -300,125 +305,135 @@ export function AdminContainmentDialog({
               >
                 {confirmLabel}
               </Button>
-            </div>
-          </div>
+            </DialogFooter>
+          </>
         ) : (
-          <form
-            noValidate
-            className="space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (canContinue) setStep('confirm');
-            }}
-          >
-            {error && (
-              <Alert variant="error" id={errorId}>
-                {error}
-              </Alert>
-            )}
-
-            {loadState === 'loading' && (
-              <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
-                Cargando administradores...
-              </p>
-            )}
-            {loadState === 'error' && (
-              <Alert variant="error">
-                No fue posible cargar los administradores de la empresa. Cierra este diálogo e
-                inténtalo de nuevo.
-              </Alert>
-            )}
-            {loadState === 'ready' && admins.length === 0 && (
-              <Alert variant="info">La empresa no tiene administradores para mostrar.</Alert>
-            )}
-            {loadState === 'ready' && admins.length > 0 && (
-              <>
-                <RadioCardGroup
-                  legend="Administrador"
-                  name="containment-target"
-                  density="compact"
-                  value={targetUserId}
-                  onChange={(value) => resetKeyAndEdit(() => setTargetUserId(value))}
-                  options={adminOptions}
-                  disabled={isSubmitting}
-                />
-                {totalAdmins > admins.length && (
-                  <p className="text-xs text-gray-600 dark:text-gray-300">
-                    Se muestran {admins.length} de {totalAdmins} administradores.
-                  </p>
-                )}
-                {moreError && (
-                  <Alert variant="error">
-                    No fue posible cargar más administradores. Inténtalo de nuevo.
+          <>
+            <DialogBody>
+              <form
+                id={formId}
+                noValidate
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (canContinue) setStep('confirm');
+                }}
+              >
+                {error && (
+                  <Alert variant="error" id={errorId}>
+                    {error}
                   </Alert>
                 )}
-                {nextCursor && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    loading={isLoadingMore}
-                    disabled={isSubmitting}
-                    onClick={() => void loadMoreAdmins()}
+
+                {loadState === 'loading' && (
+                  <p
+                    role="status"
+                    className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
                   >
-                    Cargar más administradores
-                  </Button>
+                    Cargando administradores...
+                  </p>
                 )}
-                <RadioCardGroup
-                  legend="Acción"
-                  name="containment-action"
-                  density="compact"
-                  value={action}
-                  onChange={(value) =>
-                    resetKeyAndEdit(() => setAction(value === 'DEMOTE' ? 'DEMOTE' : 'SUSPEND'))
+                {loadState === 'error' && (
+                  <Alert variant="error">
+                    No fue posible cargar los administradores de la empresa. Cierra este diálogo e
+                    inténtalo de nuevo.
+                  </Alert>
+                )}
+                {loadState === 'ready' && admins.length === 0 && (
+                  <Alert variant="info">La empresa no tiene administradores para mostrar.</Alert>
+                )}
+                {loadState === 'ready' && admins.length > 0 && (
+                  <>
+                    <RadioCardGroup
+                      legend="Administrador"
+                      name="containment-target"
+                      density="compact"
+                      value={targetUserId}
+                      onChange={(value) => resetKeyAndEdit(() => setTargetUserId(value))}
+                      options={adminOptions}
+                      disabled={isSubmitting}
+                    />
+                    {totalAdmins > admins.length && (
+                      <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        Se muestran {admins.length} de {totalAdmins} administradores.
+                      </p>
+                    )}
+                    {moreError && (
+                      <Alert variant="error">
+                        No fue posible cargar más administradores. Inténtalo de nuevo.
+                      </Alert>
+                    )}
+                    {nextCursor && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        loading={isLoadingMore}
+                        disabled={isSubmitting}
+                        onClick={() => void loadMoreAdmins()}
+                      >
+                        Cargar más administradores
+                      </Button>
+                    )}
+                    <RadioCardGroup
+                      legend="Acción"
+                      name="containment-action"
+                      density="compact"
+                      value={action}
+                      onChange={(value) =>
+                        resetKeyAndEdit(() => setAction(value === 'DEMOTE' ? 'DEMOTE' : 'SUSPEND'))
+                      }
+                      options={ACTION_OPTIONS}
+                      disabled={isSubmitting}
+                    />
+                    {action === 'DEMOTE' && (
+                      <Select
+                        label="Categoría nueva"
+                        placeholder="Selecciona una categoría"
+                        options={WEB_USER_ROLE_DEMOTION_OPTIONS}
+                        value={category}
+                        onChange={(event) => resetKeyAndEdit(() => setCategory(event.target.value))}
+                        disabled={isSubmitting}
+                      />
+                    )}
+                  </>
+                )}
+
+                <Textarea
+                  id={reasonId}
+                  label="Motivo de la acción"
+                  rows={3}
+                  value={reason}
+                  maxLength={ADMIN_RECOVERY_REASON_MAX}
+                  onChange={(event) => resetKeyAndEdit(() => setReason(event.target.value))}
+                  disabled={isSubmitting}
+                  autoComplete="off"
+                  aria-describedby={error ? errorId : undefined}
+                  helperText={
+                    <span aria-live="polite">
+                      Entre {ADMIN_RECOVERY_REASON_MIN} y {ADMIN_RECOVERY_REASON_MAX} caracteres.
+                      Queda en la auditoría de la plataforma y de la empresa. Ahora:{' '}
+                      {trimmedReason.length}.
+                    </span>
                   }
-                  options={ACTION_OPTIONS}
+                />
+
+                <Input
+                  label="Código de verificación en dos pasos"
+                  helperText="El código vigente de tu aplicación de autenticación."
+                  value={totpCode}
+                  onChange={(event) =>
+                    setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                  }
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  spellCheck={false}
                   disabled={isSubmitting}
                 />
-                {action === 'DEMOTE' && (
-                  <Select
-                    label="Categoría nueva"
-                    placeholder="Selecciona una categoría"
-                    options={WEB_USER_ROLE_DEMOTION_OPTIONS}
-                    value={category}
-                    onChange={(event) => resetKeyAndEdit(() => setCategory(event.target.value))}
-                    disabled={isSubmitting}
-                  />
-                )}
-              </>
-            )}
-
-            <Textarea
-              id={reasonId}
-              label="Motivo de la acción"
-              rows={3}
-              value={reason}
-              maxLength={ADMIN_RECOVERY_REASON_MAX}
-              onChange={(event) => resetKeyAndEdit(() => setReason(event.target.value))}
-              disabled={isSubmitting}
-              autoComplete="off"
-              aria-describedby={error ? errorId : undefined}
-              helperText={
-                <span aria-live="polite">
-                  Entre {ADMIN_RECOVERY_REASON_MIN} y {ADMIN_RECOVERY_REASON_MAX} caracteres. Queda
-                  en la auditoría de la plataforma y de la empresa. Ahora: {trimmedReason.length}.
-                </span>
-              }
-            />
-
-            <Input
-              label="Código de verificación en dos pasos"
-              helperText="El código vigente de tu aplicación de autenticación."
-              value={totpCode}
-              onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              spellCheck={false}
-              disabled={isSubmitting}
-            />
-
-            <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              </form>
+            </DialogBody>
+            <DialogFooter>
               <Button
                 type="button"
                 variant="secondary"
@@ -428,11 +443,11 @@ export function AdminContainmentDialog({
               >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={!canContinue}>
+              <Button type="submit" form={formId} disabled={!canContinue}>
                 Continuar
               </Button>
-            </div>
-          </form>
+            </DialogFooter>
+          </>
         )}
       </DialogContent>
     </Dialog>

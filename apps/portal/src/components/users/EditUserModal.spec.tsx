@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   AccessPermissionAvailability,
@@ -6,6 +7,7 @@ import {
   UserRole,
 } from '@iwana/shared';
 import type { AccessProfileView } from '@/lib/api-client';
+import { pressVeil } from '@/test-utils/layer-veil';
 import { EditUserModal, formatDiscardedProfilesMessage } from './EditUserModal';
 
 const changeLoginEmailAsAdminMock = jest.fn();
@@ -843,5 +845,114 @@ describe('EditUserModal', () => {
         'Al cambiar el tipo de usuario, 2 perfiles dejaron de ser compatibles y se desmarcaron: A y B. Al guardar, quedarán sin asignar.',
       );
     });
+  });
+  describe('capa del panel lateral (§3.16)', () => {
+    it('sin campos tocados el velo cierra el panel', async () => {
+      const onClose = jest.fn();
+      render(<EditUserModal {...defaultModalProps} onClose={onClose} />);
+      await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+      pressVeil();
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('con un campo tocado el velo no cierra el panel, pero la × sí', async () => {
+      const onClose = jest.fn();
+      render(<EditUserModal {...defaultModalProps} onClose={onClose} />);
+      await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+      fireEvent.change(screen.getByDisplayValue('tecnico@empresa.com'), {
+        target: { value: 'otro@empresa.com' },
+      });
+      pressVeil();
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar Editar usuario' }));
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('un cambio en el Select del DS cuenta como campo tocado para el velo', async () => {
+      const onClose = jest.fn();
+      render(<EditUserModal {...defaultModalProps} onClose={onClose} />);
+      await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+      fireEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Suspendido' }));
+      pressVeil();
+
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('al cerrar devuelve el foco al ancla de respaldo cuando no hubo un control de origen', async () => {
+      function Harness() {
+        const [open, setOpen] = useState(true);
+        const anchorRef = useRef<HTMLHeadingElement | null>(null);
+        return (
+          <>
+            <h1 ref={anchorRef} tabIndex={-1}>
+              Usuarios
+            </h1>
+            <EditUserModal
+              {...defaultModalProps}
+              isOpen={open}
+              onClose={() => setOpen(false)}
+              returnFocusFallbackRef={anchorRef}
+            />
+          </>
+        );
+      }
+      render(<Harness />);
+      await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Usuarios' })).toHaveFocus());
+    });
+  });
+
+  it('usuario protegido: estado y categoría quedan deshabilitados con el motivo visible', async () => {
+    render(<EditUserModal {...defaultModalProps} user={{ ...baseUser, role: UserRole.ADMIN }} />);
+    await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+    expect(screen.getByRole('combobox', { name: 'Estado' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Categoría base' })).toBeDisabled();
+    expect(screen.getAllByText('No editable para roles protegidos')).toHaveLength(2);
+  });
+
+  it('el error al cambiar el correo se anuncia junto al campo', async () => {
+    changeLoginEmailAsAdminMock.mockRejectedValueOnce(new Error('fallo transitorio'));
+    render(<EditUserModal {...defaultModalProps} />);
+    await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+    fireEvent.change(screen.getByDisplayValue('tecnico@empresa.com'), {
+      target: { value: 'nuevo@empresa.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar correo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar cambio de correo' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No fue posible completar la operación. Intenta de nuevo.');
+    expect(screen.getByLabelText('Correo electrónico')).toHaveAccessibleDescription(
+      'No fue posible completar la operación. Intenta de nuevo.',
+    );
+  });
+  it('muestra el estado, la categoría y el tipo de documento guardados en los selectores', async () => {
+    render(
+      <EditUserModal
+        {...defaultModalProps}
+        user={{ ...baseUser, documentType: 'CC', documentNumber: '123456789' }}
+      />,
+    );
+    await screen.findByRole('dialog', { name: 'Editar usuario' });
+
+    expect(screen.getByRole('combobox', { name: 'Estado' })).toHaveTextContent('Activo');
+    expect(screen.getByRole('combobox', { name: 'Categoría base' })).toHaveTextContent(
+      'Técnico de campo',
+    );
+    fireEvent.click(screen.getByText('Datos de perfil'));
+    expect(screen.getByRole('combobox', { name: 'Tipo de documento' })).not.toHaveTextContent(
+      'Selecciona',
+    );
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Alert, Button, Card, CardContent, CardHeader, CardTitle } from '@iwana/ui';
+import { useRef, useState } from 'react';
+import { Alert, Button, Panel } from '@iwana/ui';
 import type { AdminContainmentResult, AdminCredentials } from '@/lib/api-client';
 import { AdminContainmentDialog } from './AdminContainmentDialog';
 import { AdminRecoveryDialog } from './AdminRecoveryDialog';
@@ -21,6 +21,7 @@ export function TenantAdminAccess({
   tenantName,
   tenantStatus,
 }: TenantAdminAccessProps) {
+  const recoverRef = useRef<HTMLButtonElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [containmentOpen, setContainmentOpen] = useState(false);
   const [contained, setContained] = useState<AdminContainmentResult | null>(null);
@@ -30,17 +31,15 @@ export function TenantAdminAccess({
   const isActive = tenantStatus === 'ACTIVE';
 
   return (
-    <Card className="overflow-hidden border border-gray-100/90 dark:border-dark-border">
-      <CardHeader className="px-5 pb-4 pt-5">
-        <CardTitle>Acceso del administrador inicial</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4 px-5 pb-5 pt-0">
-        <p className="text-sm leading-6 text-gray-600 dark:text-gray-300">
+    <Panel title="Acceso del administrador inicial">
+      <div className="space-y-4">
+        <p className="text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
           {isActive
             ? 'Si la contraseña temporal se perdió o venció, recupera el acceso con un motivo y tu código de verificación. La nueva contraseña se muestra una sola vez.'
             : 'Podrás recuperar el acceso del administrador cuando la empresa esté activa.'}
         </p>
         <Button
+          ref={recoverRef}
           type="button"
           variant="secondary"
           disabled={!isActive}
@@ -49,8 +48,8 @@ export function TenantAdminAccess({
           Recuperar acceso del administrador
         </Button>
 
-        <div className="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-border">
-          <p className="text-sm leading-6 text-gray-600 dark:text-gray-300">
+        <div className="space-y-3 border-t border-line-subtle pt-4">
+          <p className="text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {isActive && tenantSlug
               ? 'Si otro administrador de la empresa está comprometido, suspéndelo o degrádalo. Suspende si su credencial está comprometida; degrada si tiene más privilegios de los debidos.'
               : 'Podrás contener a un administrador cuando la empresa esté activa.'}
@@ -74,7 +73,7 @@ export function TenantAdminAccess({
             Contener a un administrador
           </Button>
         </div>
-      </CardContent>
+      </div>
 
       <AdminRecoveryDialog
         open={dialogOpen}
@@ -99,7 +98,11 @@ export function TenantAdminAccess({
           }}
         />
       )}
-      <CredentialsModal credentials={credentials} onClose={() => setCredentials(null)} />
-    </Card>
+      <CredentialsModal
+        credentials={credentials}
+        onClose={() => setCredentials(null)}
+        returnFocusFallbackRef={recoverRef}
+      />
+    </Panel>
   );
 }

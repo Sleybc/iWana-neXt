@@ -5,13 +5,9 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import {
-  AUTH_FORM_INPUT_ERROR_CLASS,
-  AUTH_FORM_INPUT_FOCUS_CLASS,
-  Button,
-  cn,
-  FormStatus,
-} from '@iwana/ui';
+import { Button, FormField, FormStatus, Input } from '@iwana/ui';
+import { AuthIntro } from '@/components/auth/AuthIntro';
+import { AuthScreen } from '@/components/auth/AuthScreen';
 import { LoginBrandPanel } from '@/components/auth/LoginBrandPanel';
 import { ApiError, authApi } from '@/lib/api-client';
 
@@ -57,80 +53,66 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <main className="relative min-h-screen w-full flex flex-col lg:flex-row overflow-hidden bg-dark-surface">
-      <LoginBrandPanel
-        title="Recupera tu acceso"
-        subtitle="Solicita un enlace temporal para restablecer la contraseña del portal empresarial."
-      />
+    <AuthScreen
+      ariaLabel="Recuperar contraseña"
+      aside={
+        <LoginBrandPanel
+          title="Recupera tu acceso"
+          subtitle="Solicita un enlace temporal para restablecer la contraseña del portal empresarial."
+        />
+      }
+      intro={
+        <AuthIntro
+          title="Recuperar contraseña"
+          description="Ingresa tu correo y el identificador de la empresa. Si la cuenta existe, recibirás el enlace de recuperación."
+        />
+      }
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+        <FormField
+          label="Empresa"
+          errorOrigin="submit"
+          {...(errors.tenantSlug?.message ? { error: errors.tenantSlug.message } : {})}
+        >
+          <Input
+            type="text"
+            placeholder="isp-demo"
+            autoComplete="organization"
+            {...register('tenantSlug')}
+          />
+        </FormField>
 
-      <div className="w-full lg:w-1/2 bg-dark-surface flex items-center justify-center p-6 lg:p-12 relative">
-        <div className="absolute inset-0 opacity-5 bg-[radial-gradient(#A5C330_1px,transparent_1px)] bg-[length:32px_32px]" />
+        <FormField
+          label="Correo electrónico"
+          errorOrigin="submit"
+          {...(errors.email?.message ? { error: errors.email.message } : {})}
+        >
+          <Input
+            type="email"
+            placeholder="persona@example.com"
+            autoComplete="email"
+            {...register('email')}
+          />
+        </FormField>
 
-        <div className="w-full max-w-[520px] bg-white rounded-2xl p-8 lg:p-12 shadow-2xl relative z-10">
-          <div className="mb-8 space-y-2">
-            <h1 className="text-3xl font-bold text-[#181818]">Recuperar contraseña</h1>
-            <p className="text-slate-500">
-              Ingresa tu correo y el identificador de la empresa. Si la cuenta existe, recibirás el
-              enlace de recuperación.
-            </p>
-          </div>
+        <FormStatus
+          status={serverError ? 'error' : serverMessage ? 'success' : 'idle'}
+          message={serverError ?? serverMessage ?? undefined}
+        />
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-            <label className="flex flex-col gap-2">
-              <span className="text-sm font-bold text-[#181818]">Empresa</span>
-              <input
-                type="text"
-                placeholder="isp-demo"
-                autoComplete="organization"
-                className={cn(
-                  'w-full h-14 px-4 bg-slate-50 border rounded-xl text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:border-transparent transition-all',
-                  errors.tenantSlug ? AUTH_FORM_INPUT_ERROR_CLASS : AUTH_FORM_INPUT_FOCUS_CLASS,
-                )}
-                {...register('tenantSlug')}
-              />
-              {errors.tenantSlug && (
-                <span className="text-sm text-red-500">{errors.tenantSlug.message}</span>
-              )}
-            </label>
+        <Button type="submit" className="w-full" loading={isSubmitting}>
+          {isSubmitting ? 'Enviando...' : 'Enviar enlace de recuperación'}
+        </Button>
+      </form>
 
-            <label className="flex flex-col gap-2">
-              <span className="text-sm font-bold text-[#181818]">Correo electrónico</span>
-              <input
-                type="email"
-                placeholder="usuario@empresa.co"
-                autoComplete="email"
-                className={cn(
-                  'w-full h-14 px-4 bg-slate-50 border rounded-xl text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:border-transparent transition-all',
-                  errors.email ? AUTH_FORM_INPUT_ERROR_CLASS : AUTH_FORM_INPUT_FOCUS_CLASS,
-                )}
-                {...register('email')}
-              />
-              {errors.email && <span className="text-sm text-red-500">{errors.email.message}</span>}
-            </label>
-
-            <FormStatus
-              status={serverError ? 'error' : serverMessage ? 'success' : 'idle'}
-              message={serverError ?? serverMessage ?? undefined}
-            />
-
-            <Button type="submit" className="w-full" loading={isSubmitting}>
-              {isSubmitting ? 'Enviando...' : 'Enviar enlace de recuperación'}
-            </Button>
-          </form>
-
-          <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-100 pt-6 text-sm">
-            <Link className="text-slate-500 hover:text-iwana-secondary-700" href="/auth/login">
-              Volver al login
-            </Link>
-            <Link
-              className="text-slate-500 hover:text-iwana-secondary-700"
-              href="/auth/verify-email"
-            >
-              Verificar correo
-            </Link>
-          </div>
-        </div>
+      <div className="mt-6 flex items-center justify-between gap-3 border-t border-line pt-6">
+        <Button asChild variant="link">
+          <Link href="/auth/login">Volver al inicio de sesión</Link>
+        </Button>
+        <Button asChild variant="link">
+          <Link href="/auth/verify-email">Verificar correo</Link>
+        </Button>
       </div>
-    </main>
+    </AuthScreen>
   );
 }

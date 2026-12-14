@@ -3,7 +3,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { Plus, RefreshCcw, Trash2 } from 'lucide-react';
-import { Button, FormStatus, Input, Select, Textarea } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  CardContent,
+  FormStatus,
+  Input,
+  Panel,
+  Select,
+  SkeletonBlock,
+  Textarea,
+} from '@iwana/ui';
 import {
   OPERATOR_CUSTOMER_SERVICE_CHANNEL_KINDS,
   UpdateOperatorContractProfileSchema,
@@ -13,7 +26,6 @@ import {
   type UpdateOperatorContractProfileInput,
 } from '@iwana/shared';
 import { ApiError, organizationApi } from '@/lib/api-client';
-import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
 
 /** Máximo de medios de atención (esquema compartido). */
 export const MAX_CUSTOMER_SERVICE_CHANNELS = 10;
@@ -210,56 +222,54 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
   const disabled = !canEdit || isSubmitting;
 
   return (
-    <PortalPanel
+    <Panel
       title="Datos del operador para contratos"
       description="Información que se imprime en el contrato único de servicios. Sin los datos obligatorios no se puede generar el contrato."
       busy={loadState === 'loading'}
     >
-      {loadState === 'loading' ? <PortalSkeletonBlock className="h-64" /> : null}
+      {loadState === 'loading' ? <SkeletonBlock className="h-64" /> : null}
 
       {loadState === 'denied' ? (
-        <PortalAlert
-          variant="warning"
-          title="Datos no disponibles"
-          description="No tienes permiso para consultar los datos del operador para contratos."
-        />
+        <Alert variant="warning">
+          <AlertTitle>Datos no disponibles</AlertTitle>
+          <AlertDescription>
+            No tienes permiso para consultar los datos del operador para contratos.
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {loadState === 'error' ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No se cargaron los datos del operador"
-          description="Ocurrió un problema al consultar la información. Intenta de nuevo."
           action={
-            <Button
-              type="button"
-              variant="link"
-              // Sobre el fondo rojo de PortalAlert el verde del enlace no llega a 4,5:1;
-              // usa el color de título de la alerta de error (WCAG 1.4.3).
-              className="text-red-900 dark:text-red-100"
-              onClick={() => void load()}
-            >
-              <RefreshCcw className="h-4 w-4" aria-hidden={true} />
+            <Button type="button" variant="secondary" onClick={() => void load()}>
+              <RefreshCcw aria-hidden={true} />
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle>No se cargaron los datos del operador</AlertTitle>
+          <AlertDescription>
+            Ocurrió un problema al consultar la información. Intenta de nuevo.
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {loadState === 'ready' && profile ? (
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="min-w-0 space-y-6">
           {missingFields.length > 0 ? (
-            <PortalAlert
-              variant="warning"
-              title="Faltan datos obligatorios para generar contratos"
-              description={`Completa: ${missingFields
-                .map((field) => OPERATOR_CONTRACT_FIELD_LABELS[field])
-                .join(', ')}.${
-                missingFields.includes('legalName') || missingFields.includes('nit')
-                  ? ' La razón social y el NIT se editan en el perfil de la empresa.'
-                  : ''
-              }`}
-            />
+            <Alert variant="warning">
+              <AlertTitle>Faltan datos obligatorios para generar contratos</AlertTitle>
+              <AlertDescription>
+                {`Completa: ${missingFields
+                  .map((field) => OPERATOR_CONTRACT_FIELD_LABELS[field])
+                  .join(', ')}.${
+                  missingFields.includes('legalName') || missingFields.includes('nit')
+                    ? ' La razón social y el NIT se editan en el perfil de la empresa.'
+                    : ''
+                }`}
+              </AlertDescription>
+            </Alert>
           ) : null}
 
           <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
@@ -270,7 +280,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
               placeholder="Sin registrar"
               readOnly
               disabled
-              className="h-11"
             />
             <Input
               id="contract-nit"
@@ -279,7 +288,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
               placeholder="Sin registrar"
               readOnly
               disabled
-              className="h-11"
             />
             <div className="md:col-span-2">
               <Input
@@ -289,7 +297,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
                 placeholder="https://empresa.co/calidad"
                 disabled={disabled}
                 error={errors.qualityAndCoverageUrl?.message}
-                className="h-11"
                 {...register('qualityAndCoverageUrl')}
               />
             </div>
@@ -299,7 +306,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
               inputMode="decimal"
               disabled={disabled}
               error={errors.reconnectionFee?.message}
-              className="h-11"
               {...register('reconnectionFee')}
             />
             <Input
@@ -308,7 +314,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
               inputMode="decimal"
               disabled={disabled}
               error={errors.annualIncreaseCapPercent?.message}
-              className="h-11"
               {...register('annualIncreaseCapPercent')}
             />
             <div className="md:col-span-2">
@@ -318,7 +323,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
                 placeholder="Línea de atención, correo u oficina"
                 disabled={disabled}
                 error={errors.equipmentIncidentReportChannel?.message}
-                className="h-11"
                 {...register('equipmentIncidentReportChannel')}
               />
             </div>
@@ -327,61 +331,61 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
           <fieldset className="min-w-0 space-y-3">
             <legend className="portal-eyebrow">Medios de atención</legend>
             {fields.length === 0 ? (
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Aún no hay medios de atención registrados.
               </p>
             ) : null}
             <ul className="space-y-3">
               {fields.map((field, index) => (
-                <li
-                  key={field.id}
-                  className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-gray-200 p-3 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,12rem)_auto] md:items-start dark:border-dark-border"
-                >
-                  <Controller
-                    control={control}
-                    name={`customerServiceChannels.${index}.kind`}
-                    render={({ field: kindField }) => (
-                      <Select
-                        id={`contract-channel-${index}-kind`}
-                        label="Tipo"
-                        options={kindOptions}
-                        name={kindField.name}
-                        value={kindField.value}
-                        onChange={(event) => kindField.onChange(event.target.value)}
-                        onBlur={kindField.onBlur}
-                        ref={kindField.ref}
-                        disabled={disabled}
+                <li key={field.id}>
+                  <Card variant="outline" density="compact">
+                    <CardContent className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,12rem)_auto] md:items-start">
+                      <Controller
+                        control={control}
+                        name={`customerServiceChannels.${index}.kind`}
+                        render={({ field: kindField }) => (
+                          <Select
+                            id={`contract-channel-${index}-kind`}
+                            label="Tipo"
+                            options={kindOptions}
+                            name={kindField.name}
+                            value={kindField.value}
+                            onChange={(event) => kindField.onChange(event.target.value)}
+                            onBlur={kindField.onBlur}
+                            ref={kindField.ref}
+                            disabled={disabled}
+                          />
+                        )}
                       />
-                    )}
-                  />
-                  <Input
-                    id={`contract-channel-${index}-value`}
-                    label="Dato de contacto"
-                    disabled={disabled}
-                    error={errors.customerServiceChannels?.[index]?.value?.message}
-                    className="h-11"
-                    {...register(`customerServiceChannels.${index}.value`)}
-                  />
-                  <Input
-                    id={`contract-channel-${index}-label`}
-                    label="Etiqueta (opcional)"
-                    disabled={disabled}
-                    error={errors.customerServiceChannels?.[index]?.label?.message}
-                    className="h-11"
-                    {...register(`customerServiceChannels.${index}.label`)}
-                  />
-                  {canEdit ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="md:mt-6"
-                      aria-label={`Quitar medio de atención ${index + 1}`}
-                      disabled={isSubmitting}
-                      onClick={() => remove(index)}
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden={true} />
-                    </Button>
-                  ) : null}
+                      <Input
+                        id={`contract-channel-${index}-value`}
+                        label="Dato de contacto"
+                        disabled={disabled}
+                        error={errors.customerServiceChannels?.[index]?.value?.message}
+                        {...register(`customerServiceChannels.${index}.value`)}
+                      />
+                      <Input
+                        id={`contract-channel-${index}-label`}
+                        label="Etiqueta (opcional)"
+                        disabled={disabled}
+                        error={errors.customerServiceChannels?.[index]?.label?.message}
+                        {...register(`customerServiceChannels.${index}.label`)}
+                      />
+                      {canEdit ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="md:mt-6"
+                          aria-label={`Quitar medio de atención ${index + 1}`}
+                          disabled={isSubmitting}
+                          onClick={() => remove(index)}
+                        >
+                          <Trash2 aria-hidden={true} />
+                        </Button>
+                      ) : null}
+                    </CardContent>
+                  </Card>
                 </li>
               ))}
             </ul>
@@ -389,15 +393,15 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
               <div className="flex flex-wrap items-center gap-3">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   disabled={isSubmitting || fields.length >= MAX_CUSTOMER_SERVICE_CHANNELS}
                   onClick={() => append({ kind: 'PHONE', value: '', label: '' })}
                 >
-                  <Plus className="h-4 w-4" aria-hidden={true} />
+                  <Plus aria-hidden={true} />
                   Agregar medio de atención
                 </Button>
                 {fields.length >= MAX_CUSTOMER_SERVICE_CHANNELS ? (
-                  <p className="text-sm text-gray-600 dark:text-gray-300">
+                  <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                     Puedes registrar hasta {MAX_CUSTOMER_SERVICE_CHANNELS} medios de atención.
                   </p>
                 ) : null}
@@ -421,7 +425,7 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
           />
 
           <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="min-w-0 break-words text-xs text-gray-500 dark:text-gray-400">
+            <p className="min-w-0 break-words text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {canEdit
                 ? 'Los cambios aplican a los contratos que se generen desde ahora.'
                 : 'Para cambiar estos datos necesitas acceso para gestionar sedes.'}
@@ -439,6 +443,6 @@ export function OperatorContractProfileSection({ canEdit }: OperatorContractProf
           </div>
         </form>
       ) : null}
-    </PortalPanel>
+    </Panel>
   );
 }

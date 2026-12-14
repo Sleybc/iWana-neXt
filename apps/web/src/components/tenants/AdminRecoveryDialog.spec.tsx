@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiError, tenantApi } from '@/lib/api-client';
 import { AdminRecoveryDialog } from './AdminRecoveryDialog';
 
@@ -25,7 +25,7 @@ const recover = tenantApi.recoverAdmin as jest.Mock;
 const issued = {
   outcome: 'REACTIVATED',
   message: 'Listo',
-  adminEmail: 'admin@demo.co',
+  adminEmail: 'admin@example.com',
   temporaryPassword: 'Temporal-Prueba-1',
   expiresAt: '2026-11-25T10:00:00.000Z',
 };
@@ -46,6 +46,14 @@ const view = () =>
 const reasonField = () => screen.getByLabelText('Motivo de la recuperación');
 const totpField = () => screen.getByLabelText('Código de verificación en dos pasos');
 const submitButton = () => screen.getByRole('button', { name: 'Recuperar acceso' });
+/** Pulsa el velo de la capa, como el clic del usuario. */
+const pressVeil = () => {
+  const veil = document.querySelector<HTMLElement>('[data-portal-veil]');
+  if (!veil) throw new Error('No hay velo de capa montado.');
+  act(() => {
+    veil.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  });
+};
 const fill = (reason = REASON, totp = '123456') => {
   fireEvent.change(reasonField(), { target: { value: reason } });
   fireEvent.change(totpField(), { target: { value: totp } });
@@ -179,14 +187,14 @@ describe('AdminRecoveryDialog', () => {
 
     const email = await screen.findByLabelText('Correo del administrador nuevo');
     expect(submitButton()).toBeDisabled();
-    fireEvent.change(email, { target: { value: 'nuevo@demo.co' } });
+    fireEvent.change(email, { target: { value: 'nuevo@example.com' } });
     fireEvent.change(totpField(), { target: { value: '222222' } });
     fireEvent.click(submitButton());
 
     await waitFor(() => expect(onRecovered).toHaveBeenCalledTimes(1));
     expect(recover.mock.calls[1]).toEqual([
       't-1',
-      { reason: REASON, totpCode: '222222', adminEmail: 'nuevo@demo.co' },
+      { reason: REASON, totpCode: '222222', adminEmail: 'nuevo@example.com' },
       'clave-1',
     ]);
   });
@@ -212,5 +220,23 @@ describe('AdminRecoveryDialog', () => {
       expect(stored).not.toContain(secret);
     }
     spies.forEach((spy) => spy.mockRestore());
+  });
+
+  it('sin campos tocados el velo cierra el diálogo', () => {
+    view();
+    pressVeil();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('con un campo tocado el velo no cierra el diálogo, pero la × sí', () => {
+    view();
+    fireEvent.change(reasonField(), { target: { value: REASON } });
+    pressVeil();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Cerrar Recuperar acceso del administrador' }),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

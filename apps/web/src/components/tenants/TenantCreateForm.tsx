@@ -8,6 +8,8 @@ import { z } from 'zod';
 import {
   Alert,
   Button,
+  Card,
+  CardContent,
   CheckboxCard,
   FormPanel,
   FormSectionTitle,
@@ -97,6 +99,7 @@ export function TenantCreateForm() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<TenantCreateSection>('esencial');
   const provisioningAbortRef = useRef<AbortController | null>(null);
+  const issueRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     return () => provisioningAbortRef.current?.abort();
@@ -334,7 +337,7 @@ export function TenantCreateForm() {
 
         <FormPanel>
           <FormSectionTitle className="mb-2">Puesta en marcha inicial</FormSectionTitle>
-          <p className="text-sm leading-6 text-gray-600 dark:text-gray-300">
+          <p className="text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Completa los datos esenciales para registrar la empresa, dejar su contacto principal y
             preparar la activación inicial. Los campos legales y de contexto pueden ampliarse en
             esta misma alta o después, desde la configuración de la empresa.
@@ -344,10 +347,7 @@ export function TenantCreateForm() {
         {/* Resumen de errores por sección */}
         {sectionsWithFormStateErrors.length > 0 && (
           <Alert variant="error">
-            <p className="flex items-center gap-2 text-sm font-medium text-red-700 dark:text-red-400">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs text-white">
-                {sectionsWithFormStateErrors.length}
-              </span>
+            <p className="text-sm font-medium">
               {sectionsWithFormStateErrors.length === 1 ? 'Error en ' : 'Errores en '}
               {sectionsWithFormStateErrors
                 .map((s) => `"${tabs.find((t) => t.key === s)?.label}"`)
@@ -442,7 +442,7 @@ export function TenantCreateForm() {
                     />
                   </div>
 
-                  <hr className="border-gray-100 dark:border-dark-border" />
+                  <hr className="border-line-subtle" />
                   <FormSectionTitle>Configuración regional</FormSectionTitle>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -521,12 +521,12 @@ export function TenantCreateForm() {
                     />
                   </div>
 
-                  <hr className="border-gray-100 dark:border-dark-border" />
+                  <hr className="border-line-subtle" />
                   <FormSectionTitle>Seguridad</FormSectionTitle>
 
                   <CheckboxCard
-                    label="Requerir verificación en dos pasos (MFA) a todos los usuarios"
-                    description="Cada usuario será redirigido al setup MFA en su primer ingreso."
+                    label="Requerir verificación en dos pasos a todos los usuarios"
+                    description="Cada usuario configurará la verificación en dos pasos en su primer ingreso."
                     {...register('mfaRequiredAll')}
                   />
                 </div>
@@ -583,7 +583,7 @@ export function TenantCreateForm() {
                     )}
                   />
 
-                  <hr className="border-gray-100 dark:border-dark-border" />
+                  <hr className="border-line-subtle" />
                   <FormSectionTitle>Dirección física</FormSectionTitle>
 
                   <Input
@@ -634,7 +634,9 @@ export function TenantCreateForm() {
                     label={
                       <>
                         Coordenadas GPS{' '}
-                        <span className="text-xs font-normal text-gray-400">(lat,lng)</span>
+                        <span className="text-xs font-normal text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          (lat,lng)
+                        </span>
                       </>
                     }
                     placeholder="4.6097,-74.0817"
@@ -676,7 +678,7 @@ export function TenantCreateForm() {
                     label={
                       <>
                         Código CIIU{' '}
-                        <span className="text-xs font-normal text-gray-400">
+                        <span className="text-xs font-normal text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           (sector económico)
                         </span>
                       </>
@@ -697,36 +699,45 @@ export function TenantCreateForm() {
 
         {/* Acciones post-creación */}
         {createdTenant && (
-          <FormPanel className="p-4">
-            <p className="mb-3 text-sm font-medium text-gray-700 dark:text-gray-200">
-              <strong className="text-gray-900 dark:text-white">{createdTenant.name}</strong>
-              {' — '}
-              {statusLabel}
-            </p>
+          <Card variant="soft" density="compact">
+            <CardContent>
+              <p className="mb-3 text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                <strong className="text-iwana-primary dark:text-white/90">
+                  {createdTenant.name}
+                </strong>
+                {' — '}
+                {statusLabel}
+              </p>
 
-            {createdTenant.status === 'ACTIVE' && (
-              <div className="flex flex-wrap gap-2">
-                {/* "Ver acceso inicial" desapareció con su endpoint: consultaba
+              {createdTenant.status === 'ACTIVE' && (
+                <div className="flex flex-wrap gap-2">
+                  {/* "Ver acceso inicial" desapareció con su endpoint: consultaba
                     una contraseña fija compartida por todas las empresas. Emitir
                     la credencial es ahora el único camino, y la muestra una vez. */}
-                <Button type="button" variant="secondary" onClick={() => setRecoveryOpen(true)}>
-                  Emitir credenciales de acceso
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => router.push(`/tenants/${createdTenant.id}/settings`)}
-                >
-                  Configurar empresa
-                </Button>
-              </div>
-            )}
+                  <Button
+                    ref={issueRef}
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setRecoveryOpen(true)}
+                  >
+                    Emitir credenciales de acceso
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => router.push(`/tenants/${createdTenant.id}/settings`)}
+                  >
+                    Configurar empresa
+                  </Button>
+                </div>
+              )}
 
-            {createdTenant.status === 'PROVISIONING_FAILED' && (
-              <p className="text-sm text-red-600 dark:text-red-400">
-                La configuración no se completó. Reintenta en unos minutos.
-              </p>
-            )}
-          </FormPanel>
+              {createdTenant.status === 'PROVISIONING_FAILED' && (
+                <p className="text-sm text-error-700 dark:text-error-400">
+                  La configuración no se completó. Reintenta en unos minutos.
+                </p>
+              )}
+            </CardContent>
+          </Card>
         )}
       </div>
 
@@ -754,7 +765,11 @@ export function TenantCreateForm() {
           }}
         />
       )}
-      <CredentialsModal credentials={credentials} onClose={() => setCredentials(null)} />
+      <CredentialsModal
+        credentials={credentials}
+        onClose={() => setCredentials(null)}
+        returnFocusFallbackRef={issueRef}
+      />
     </div>
   );
 }

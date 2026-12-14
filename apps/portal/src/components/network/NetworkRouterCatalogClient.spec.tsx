@@ -108,12 +108,12 @@ describe('NetworkRouterCatalogClient', () => {
       screen.getByText('La lista aparecerá cuando se configure el catálogo.'),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText('Registra un router para asociar sus redes IPv4.'),
+      screen.queryByText('Agrega un router para asociar sus redes IPv4.'),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Registrar router' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nuevo router' })).not.toBeInTheDocument();
   });
 
-  it('invita a registrar un router cuando la persona puede gestionar el catálogo', async () => {
+  it('invita a agregar un router cuando la persona puede gestionar el catálogo', async () => {
     mockHasPermission.mockImplementation(
       (key) =>
         key === AccessPermissionKey.NETWORK_CATALOG_READ ||
@@ -122,11 +122,12 @@ describe('NetworkRouterCatalogClient', () => {
     render(<NetworkRouterCatalogClient />);
 
     expect(await screen.findByText('Todavía no hay routers registrados.')).toBeInTheDocument();
-    expect(screen.getByText('Registra un router para asociar sus redes IPv4.')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Registrar router' })).toHaveLength(2);
+    expect(screen.getByText('Agrega un router para asociar sus redes IPv4.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Nuevo router' })).toHaveLength(2);
+    expect(screen.queryByText(/Registrar|Registra /)).not.toBeInTheDocument();
   });
 
-  it('ofrece acciones con iconos y actualiza el estado al desactivar y volver a activar', async () => {
+  it('D1-3: desactivar y activar desde la fila piden confirmación con el mismo diálogo del detalle y actualizan el estado', async () => {
     mockHasPermission.mockReturnValue(true);
     let router = buildRouter();
     jest.mocked(networkApi.listRouters).mockImplementation(async () => routerPage(router));
@@ -154,7 +155,28 @@ describe('NetworkRouterCatalogClient', () => {
       expect(button).toHaveClass('min-h-11', 'min-w-11');
     }
     expect(deactivate).toHaveClass('min-h-11', 'min-w-11');
+    deactivate.focus();
     fireEvent.click(deactivate);
+
+    // D1-3: antes no confirmaba; ahora no se llama a la API hasta confirmar y Cancelar devuelve el foco.
+    const cancelDialog = await screen.findByRole('alertdialog', {
+      name: '¿Desactivar Router de prueba?',
+    });
+    expect(setStatus).not.toHaveBeenCalled();
+    expect(cancelDialog).toHaveAccessibleDescription(
+      /No acepta nuevas reservas; los servicios activos se conservan\..*Solo cambia el registro del sistema\. No escribe en el router\./,
+    );
+    fireEvent.click(within(cancelDialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(deactivate).toHaveFocus());
+    expect(setStatus).not.toHaveBeenCalled();
+
+    fireEvent.click(deactivate);
+    fireEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Desactivar router',
+      }),
+    );
 
     const activate = await within(table).findByRole('button', {
       name: 'Activar router Router de prueba',
@@ -165,7 +187,18 @@ describe('NetworkRouterCatalogClient', () => {
     expect(
       within(screen.getByRole('row', { name: /Router de prueba/ })).getByText('Inactivo'),
     ).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole('status')
+        .map((el) => el.textContent)
+        .join(' | '),
+    ).toContain('Router Router de prueba desactivado.');
     fireEvent.click(activate);
+    const activateDialog = await screen.findByRole('alertdialog', {
+      name: '¿Activar Router de prueba?',
+    });
+    expect(activateDialog).toHaveAccessibleDescription(/Vuelve a aceptar nuevas reservas\./);
+    fireEvent.click(within(activateDialog).getByRole('button', { name: 'Activar router' }));
 
     expect(
       await within(table).findByRole('button', { name: 'Desactivar router Router de prueba' }),
@@ -176,7 +209,7 @@ describe('NetworkRouterCatalogClient', () => {
     ).toBeInTheDocument();
   });
 
-  it('bloquea el botón mientras se guarda y conserva el estado si la operación falla', async () => {
+  it('mientras confirma ignora el segundo envío y, si falla, el error queda dentro del diálogo y el estado se conserva', async () => {
     mockHasPermission.mockReturnValue(true);
     const router = buildRouter();
     jest.mocked(networkApi.listRouters).mockResolvedValue(routerPage(router));
@@ -195,12 +228,20 @@ describe('NetworkRouterCatalogClient', () => {
       name: 'Desactivar router Router de prueba',
     });
     fireEvent.click(deactivate);
-    expect(deactivate).toBeDisabled();
-    fireEvent.click(deactivate);
+    const dialog = await screen.findByRole('alertdialog');
+    const confirmButton = within(dialog).getByRole('button', { name: 'Desactivar router' });
+    fireEvent.click(confirmButton);
+    expect(confirmButton).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(confirmButton);
     expect(setStatus).toHaveBeenCalledTimes(1);
 
     rejectStatus(new Error('Fallo de prueba'));
-    expect(await screen.findByText('No se actualizó el router')).toBeInTheDocument();
+    expect(await within(dialog).findByText('No se actualizó el router')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('No pudimos actualizar el estado del router. Intenta nuevamente.'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(confirmButton).not.toHaveAttribute('aria-busy'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(deactivate).toBeEnabled());
     expect(deactivate).toHaveTextContent('Desactivar');
     expect(
@@ -286,7 +327,7 @@ describe('NetworkRouterCatalogClient', () => {
         .map((header) => header.textContent?.trim()),
     ).toEqual([
       'Router',
-      'Dirección de administración',
+      'Dirección de gestión',
       'Interfaces',
       'Métodos admitidos',
       'Sede',
@@ -372,14 +413,14 @@ describe('NetworkRouterCatalogClient', () => {
     jest.spyOn(networkApi, 'getCatalogMeta').mockResolvedValue({ ipProtection: 'PENDING' });
     render(<NetworkRouterCatalogClient />);
 
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Registrar router' }))[0]!);
-    fireEvent.change(screen.getByLabelText('Nombre del router'), {
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Nuevo router' }))[0]!);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Nombre del router' }), {
       target: { value: 'Router de prueba' },
     });
-    fireEvent.change(screen.getByLabelText('Dirección de administración'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Dirección de gestión' }), {
       target: { value: '192.0.2.5' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar y añadir red' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar y agregar red' }));
 
     expect(await screen.findByRole('dialog', { name: 'Registrar red IPv4' })).toBeInTheDocument();
     expect(screen.getByText(/Router: Router de prueba · Activo/)).toBeInTheDocument();

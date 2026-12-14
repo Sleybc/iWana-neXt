@@ -19,19 +19,26 @@ import { cn } from '../lib/utils';
  * marca es un icono hermano. El nombre accesible lo pone quien la usa: `label` visible,
  * `aria-label` o `aria-labelledby`. `indeterminate` se asigna por propiedad, nunca por atributo.
  */
+export type CheckboxSize = 'md' | 'lg';
+
 export interface CheckboxProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
-  'type' | 'children'
+  'type' | 'children' | 'size'
 > {
   /** Estado mixto (casilla maestra con algunas hijas marcadas): guion en lugar de visto. */
   indeterminate?: boolean;
   /** Texto visible a la derecha, dentro de la misma etiqueta (clic y zona táctil incluidos). */
   label?: React.ReactNode;
   labelClassName?: string;
+  /** `lg` (v2.39): zona de toque `size-11` con cualquier puntero, solo si un CA exige 44; la casilla sigue en 20 px. */
+  size?: CheckboxSize | undefined;
 }
 
 const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
-  ({ indeterminate = false, label, className, labelClassName, disabled, ...props }, ref) => {
+  (
+    { indeterminate = false, label, className, labelClassName, disabled, size = 'md', ...props },
+    ref,
+  ) => {
     const inputRef = React.useRef<HTMLInputElement | null>(null);
     const setRef = React.useCallback(
       (node: HTMLInputElement | null) => {
@@ -57,8 +64,13 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
           className,
         )}
       >
-        {/* Zona de 32 px (44 táctil) alrededor de la casilla de 20 px. */}
-        <span className="relative grid size-8 shrink-0 place-items-center pointer-coarse:size-11">
+        {/* Zona de 32 px (44 táctil; `lg`, 44 siempre) alrededor de la casilla de 20 px. */}
+        <span
+          className={cn(
+            'relative grid shrink-0 place-items-center',
+            size === 'lg' ? 'size-11' : 'size-8 pointer-coarse:size-11',
+          )}
+        >
           <input
             ref={setRef}
             type="checkbox"
@@ -122,6 +134,8 @@ export interface CheckboxGroupProps {
   errorOrigin?: FieldErrorOrigin;
   disabled?: boolean;
   className?: string;
+  /** Vale para todas sus casillas (v2.39). */
+  size?: CheckboxSize | undefined;
 }
 
 /**
@@ -141,6 +155,7 @@ function CheckboxGroup({
   errorOrigin,
   disabled,
   className,
+  size,
 }: CheckboxGroupProps) {
   const id = React.useId();
   const describedBy = mergeAriaDescribedBy(
@@ -174,6 +189,7 @@ function CheckboxGroup({
           <Checkbox
             key={option.value}
             label={option.label}
+            size={size}
             checked={value.includes(option.value)}
             disabled={option.disabled}
             aria-invalid={error ? true : undefined}

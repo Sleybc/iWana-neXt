@@ -490,7 +490,10 @@ describe('AccessControlSettingsClient', () => {
         'Nadie cambió de perfil. En Usuarios, abre a la persona y deja marcado solo «NOC personalizado»: quita el perfil sugerido. Si dejas ambos, sumará los accesos de los dos.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    // `Table` y `DataList` del DS suman su propia región `status` sr-only: se acota al aviso.
+    expect(
+      screen.getByText('Perfil creado. Debes asignarlo en Usuarios').closest('[role="status"]'),
+    ).not.toBeNull();
     expect(screen.getByRole('link', { name: 'Ir a Usuarios' })).toHaveAttribute(
       'href',
       '/dashboard/users',
@@ -508,10 +511,11 @@ describe('AccessControlSettingsClient', () => {
     expect(
       await screen.findByRole('heading', { name: /^Perfiles de acceso$/ }),
     ).toBeInTheDocument();
-    expect(await screen.findByText('Políticas de autenticación')).toBeInTheDocument();
+    // Decisión B2-1: el `Panel` del DS no lleva sobretítulo («Políticas de autenticación»).
     expect(
-      screen.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+      await screen.findByRole('heading', { name: 'Verificación en dos pasos global' }),
     ).toBeInTheDocument();
+    expect(screen.queryByText('Políticas de autenticación')).not.toBeInTheDocument();
     expect(screen.queryByText('Verificación en dos pasos global opcional')).not.toBeInTheDocument();
     expect(screen.queryByText('Verificación en dos pasos global activa')).not.toBeInTheDocument();
     expect(
@@ -629,7 +633,7 @@ describe('AccessControlSettingsClient', () => {
     fireEvent.click(peek.getByRole('button', { name: 'Ver lo que permite Administrador general' }));
     const peekDetailHeading = peek.getByText('Lo que permite este perfil');
     expect(peekDetailHeading.tagName).toBe('P');
-    expect(peekDetailHeading.className).toContain('portal-eyebrow');
+    expect(peekDetailHeading.className).toContain('text-iwana-primary');
     expect(
       peek.queryByRole('heading', { name: 'Lo que permite este perfil' }),
     ).not.toBeInTheDocument();
@@ -665,17 +669,17 @@ describe('AccessControlSettingsClient', () => {
 
     const draftTitle = screen.getByText('Datos del nuevo perfil');
     expect(draftTitle.tagName).toBe('P');
-    expect(draftTitle.className).toContain('portal-eyebrow');
-    expect(draftTitle.className).not.toContain('font-semibold');
+    expect(draftTitle.className).toContain('text-iwana-primary');
 
-    const limaBar = draftTitle.parentElement;
-    expect(limaBar?.className).toMatch(/border-l-4/);
-    expect(limaBar?.className).not.toContain('rounded-2xl');
-    expect(limaBar?.parentElement?.className).not.toContain('rounded-2xl');
+    // La marca «En edición» es un `Badge` junto al título; ya no hay barra lateral ni pozo anidado.
+    const draftHeader = draftTitle.parentElement;
+    expect(within(draftHeader as HTMLElement).getByText('En edición')).toBeInTheDocument();
+    expect(draftHeader?.className).not.toContain('rounded-2xl');
+    expect(draftHeader?.parentElement?.className).not.toContain('rounded-2xl');
 
     const profilesPanel = screen
       .getByRole('heading', { name: 'Perfiles personalizados' })
-      .closest('section');
+      .closest('[role="region"]');
     expect(profilesPanel?.className).toContain('shadow-iwana-active');
     expect(screen.getByText('En edición')).toBeInTheDocument();
   });
@@ -753,31 +757,25 @@ describe('AccessControlSettingsClient', () => {
       name: 'Ver lo que permite Administrador general',
     });
 
-    expect(adminRow.className).toMatch(/min-h-11/);
+    // CA-ACC-UX-29: `ListRow size="lg"` (v2.39) mide 44 px con cualquier puntero.
+    expect(adminRow).toHaveClass('min-h-11');
     expect(adminRow.className).not.toContain('rounded-2xl');
-    expect(adminRow.className).toContain('hover:bg-iwana-surface-soft/80');
+    expect(adminRow.className).toContain('hover:bg-iwana-surface-soft');
     expect(adminRow.closest('div.grid')).toBeNull();
     expect(adminRow.parentElement?.className).toMatch(/divide-y/);
     const catalogShell = adminRow.parentElement?.parentElement;
     expect(catalogShell?.className).toMatch(/rounded-2xl/);
-    expect(catalogShell?.className).toContain('border-gray-200');
-    expect(catalogShell?.className).toContain('shadow-iwana-card');
+    expect(catalogShell?.className).toContain('border-line');
+    expect(catalogShell?.className).toContain('shadow-iwana-rest');
     const previewActionClassName = within(adminRow).getByText('Ver lo que permite').className;
     expect(previewActionClassName.split(/\s+/)).toEqual(
-      expect.arrayContaining([
-        'text-gray-500',
-        'group-hover:text-iwana-secondary-700',
-        'dark:text-gray-400',
-        'dark:group-hover:text-iwana-secondary-300',
-      ]),
+      expect.arrayContaining(['text-iwana-neutral-700', 'dark:text-iwana-neutral-400']),
     );
-    expect(previewActionClassName.split(/\s+/)).not.toContain('text-iwana-secondary-700');
     expect(within(adminRow).getByText(/accesos/).className).toContain('tabular-nums');
     const fromScratch = peek.getByRole('button', { name: 'Empezar desde cero' });
     expect(fromScratch.className).not.toContain('rounded-2xl');
     expect(fromScratch.parentElement?.className).toMatch(/rounded-2xl/);
-    expect(fromScratch.parentElement?.className).toContain('border-gray-200');
-    expect(fromScratch.parentElement?.className).toContain('shadow-iwana-card');
+    expect(fromScratch.parentElement?.className).toContain('border-line-subtle');
     expect(fromScratch.parentElement?.className).toContain('bg-iwana-surface-soft');
     expect(fromScratch.parentElement).not.toBe(adminRow.parentElement);
     expect(peek.getByText(ACCESS_SETTINGS_COPY.peekListIntro).className).toContain('text-xs');
@@ -788,7 +786,7 @@ describe('AccessControlSettingsClient', () => {
     renderAsAdmin();
 
     const peek = await openCreationPeek();
-    fireEvent.click(peek.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(peek.getByRole('button', { name: 'Cerrar Perfiles sugeridos' }));
 
     expect(screen.queryByRole('heading', { name: 'Perfiles sugeridos' })).not.toBeInTheDocument();
     expect(screen.queryByText('Nuevo perfil en preparación')).not.toBeInTheDocument();
@@ -813,6 +811,21 @@ describe('AccessControlSettingsClient', () => {
     expect(screen.queryByText('Nuevo perfil en preparación')).not.toBeInTheDocument();
   });
 
+  it('devuelve el foco a «Crear perfil» al cerrar el peek con la ×', async () => {
+    renderAsAdmin();
+
+    const opener = await screen.findByRole('button', { name: 'Crear perfil' });
+    const peek = await openCreationPeek();
+    fireEvent.click(peek.getByRole('button', { name: 'Cerrar Perfiles sugeridos' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+  });
+
   it('CA-ACC-UX-28: Tab recorre filas, Enter abre detalle y Escape cierra el detalle sin borrador', async () => {
     const user = userEvent.setup({ delay: null });
     const requestAnimationFrameSpy = jest
@@ -825,7 +838,7 @@ describe('AccessControlSettingsClient', () => {
     renderAsAdmin();
 
     const peek = await openCreationPeek();
-    const closeButton = peek.getByRole('button', { name: 'Cerrar' });
+    const closeButton = peek.getByRole('button', { name: 'Cerrar Perfiles sugeridos' });
     const firstRow = peek.getByRole('button', {
       name: 'Ver lo que permite Administrador general',
     });
@@ -838,11 +851,12 @@ describe('AccessControlSettingsClient', () => {
     await user.keyboard('{Enter}');
     const peekDetailHeading = peek.getByText('Lo que permite este perfil');
     expect(peekDetailHeading.tagName).toBe('P');
-    expect(peekDetailHeading.className).toContain('portal-eyebrow');
+    expect(peekDetailHeading.className).toContain('text-iwana-primary');
     expect(
       peek.queryByRole('heading', { name: 'Lo que permite este perfil' }),
     ).not.toBeInTheDocument();
     expect(peek.getByRole('button', { name: 'Usar este perfil' })).toBeInTheDocument();
+    expect(peek.getByRole('button', { name: 'Usar este perfil' })).toHaveClass('h-11');
     expect(screen.queryByText('Nuevo perfil en preparación')).not.toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'Escape' });
@@ -899,7 +913,7 @@ describe('AccessControlSettingsClient', () => {
     expect(peek.getByRole('heading', { name: 'Técnico de campo' })).toBeInTheDocument();
     const peekDetailHeading = peek.getByText('Lo que permite este perfil');
     expect(peekDetailHeading.tagName).toBe('P');
-    expect(peekDetailHeading.className).toContain('portal-eyebrow');
+    expect(peekDetailHeading.className).toContain('text-iwana-primary');
     expect(
       peek.queryByRole('heading', { name: 'Lo que permite este perfil' }),
     ).not.toBeInTheDocument();
@@ -908,7 +922,7 @@ describe('AccessControlSettingsClient', () => {
     expect(permissionItem.className).not.toContain('border-gray-100');
     expect(permissionItem.closest('ul')?.className).toMatch(/divide-y/);
     expect(permissionItem.closest('ul')?.previousElementSibling?.className).toContain(
-      'portal-eyebrow-muted',
+      'text-iwana-neutral-700',
     );
     expect(peek.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(peek.queryByRole('button', { name: /Editar accesos/ })).not.toBeInTheDocument();
@@ -916,9 +930,7 @@ describe('AccessControlSettingsClient', () => {
       peek.queryByRole('button', { name: /Crear a partir de este perfil/ }),
     ).not.toBeInTheDocument();
     // §3.1 v2.32: el alto táctil lo da Button, no un className.
-    expect(peek.getByRole('button', { name: 'Usar este perfil' }).className).toMatch(
-      /pointer-coarse:h-11/,
-    );
+    expect(peek.getByRole('button', { name: 'Usar este perfil' })).toHaveClass('h-11');
     expect(peek.getByRole('button', { name: 'Volver a la lista' })).toBeInTheDocument();
   });
 
@@ -1033,7 +1045,7 @@ describe('AccessControlSettingsClient', () => {
     fireEvent.click(peek.getByRole('button', { name: 'Ver lo que permite Técnico de campo' }));
     fireEvent.click(peek.getByRole('button', { name: 'Usar este perfil' }));
 
-    await screen.findByRole('status');
+    await screen.findByText('Nuevo perfil en preparación');
     expect(
       screen.queryByRole('button', { name: 'Editar datos del nuevo perfil' }),
     ).not.toBeInTheDocument();
@@ -1097,14 +1109,14 @@ describe('AccessControlSettingsClient', () => {
 
     const peekDetailHeading = peek.getByText('Lo que permite este perfil');
     expect(peekDetailHeading.tagName).toBe('P');
-    expect(peekDetailHeading.className).toContain('portal-eyebrow');
+    expect(peekDetailHeading.className).toContain('text-iwana-primary');
     expect(
       peek.queryByRole('heading', { name: 'Lo que permite este perfil' }),
     ).not.toBeInTheDocument();
     expect(peek.getByText('Ejecutar órdenes de trabajo asignadas')).toBeInTheDocument();
     expect(peek.queryByRole('checkbox')).not.toBeInTheDocument();
 
-    fireEvent.click(peek.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(peek.getByRole('button', { name: 'Cerrar Técnico de campo' }));
 
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: 'Perfiles sugeridos' })).not.toBeInTheDocument();
@@ -1337,7 +1349,7 @@ describe('AccessControlSettingsClient', () => {
 
     const customProfilesPanel = screen
       .getByRole('heading', { name: 'Perfiles personalizados' })
-      .closest('section');
+      .closest('[role="region"]');
     expect(customProfilesPanel).not.toBeNull();
     expect(
       within(customProfilesPanel as HTMLElement).getByRole('button', { name: 'Crear perfil' }),
@@ -1514,26 +1526,29 @@ describe('AccessControlSettingsClient', () => {
     expect(peek.queryByText(/^wfm$/i)).not.toBeInTheDocument();
   });
 
-  it('CA-ACC-UX-29: el peek tiene scroll interno, filas min-h-11 y footer de detalle apilado', async () => {
+  it('CA-ACC-UX-29: el peek tiene scroll interno, filas de 44 px táctiles y footer de detalle apilado', async () => {
     renderAsAdmin();
 
     const peek = await openCreationPeek();
     const firstRow = peek.getByRole('button', {
       name: 'Ver lo que permite Administrador general',
     });
-    expect(firstRow.className).toMatch(/min-h-11/);
+    // CA-ACC-UX-29: `ListRow size="lg"` (v2.39) mide 44 px con cualquier puntero.
+    expect(firstRow).toHaveClass('min-h-11');
     expect(firstRow.closest('.overflow-y-auto')).not.toBeNull();
-    expect(peek.getByRole('button', { name: 'Empezar desde cero' }).className).toMatch(/min-h-11/);
+    expect(peek.getByRole('button', { name: 'Empezar desde cero' })).toHaveClass('min-h-11');
 
     fireEvent.click(firstRow);
     const useThisProfile = peek.getByRole('button', { name: 'Usar este perfil' });
     const backToList = peek.getByRole('button', { name: 'Volver a la lista' });
     // §3.1 v2.32: el alto táctil lo da Button, no un className.
-    expect(useThisProfile.className).toMatch(/pointer-coarse:h-11/);
+    expect(useThisProfile).toHaveClass('h-11');
     expect(useThisProfile.className).toMatch(/w-full/);
-    expect(backToList.className).toMatch(/min-h-11/);
-    expect(useThisProfile.closest('footer')).not.toBeNull();
-    expect(backToList.closest('footer')).not.toBeNull();
+    // `Button size="lg"` (v2.38): 44 px siempre.
+    expect(backToList).toHaveClass('h-11');
+    // El pie del `OperationalSidePeek` es un `div` (no un landmark `contentinfo`).
+    expect(useThisProfile.closest('[role="dialog"]')).not.toBeNull();
+    expect(useThisProfile.closest('footer')).toBeNull();
     expect(useThisProfile.parentElement?.className).toMatch(/flex-col/);
   });
 
@@ -1744,13 +1759,22 @@ describe('AccessControlSettingsClient', () => {
     );
 
     expect(
-      screen.getByRole('dialog', { name: '¿Eliminar el perfil «Perfil NOC lectura»?' }),
+      screen.getByRole('alertdialog', { name: '¿Eliminar el perfil «Perfil NOC lectura»?' }),
     ).toBeInTheDocument();
     expect(accessControlApi.deleteProfile).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
 
     expect(accessControlApi.deleteProfile).not.toHaveBeenCalled();
+    // La confirmación es el `ConfirmDialog` del DS: al cancelar, el foco vuelve al botón que la abrió.
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole('button', { name: 'Eliminar perfil Perfil NOC lectura' })[0],
+      ).toHaveFocus();
+    });
   });
 
   it('deletes a custom profile only after confirmation', async () => {
@@ -2099,6 +2123,9 @@ describe('AccessControlSettingsClient', () => {
     const sitesAccess = await screen.findByLabelText('Ver sedes de la organización');
     expect(sitesAccess).toBeChecked();
 
+    for (const name of ['Limpiar accesos', 'Restablecer cambios', 'Guardar cambios']) {
+      expect(screen.getByRole('button', { name })).toHaveClass('h-11');
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Limpiar accesos' }));
     expect(sitesAccess).not.toBeChecked();
 
@@ -2666,5 +2693,68 @@ describe('AccessControlSettingsClient', () => {
       expect(accessControlApi.listProfiles.mock.calls.length).toBe(callsAfterCreate);
       expect(callsAfterCreate).toBeLessThanOrEqual(3);
     });
+  });
+
+  it('CA-ACC-UX-10: los controles del borrador, la lista y el editor de accesos miden 44 px (lg)', async () => {
+    useAuthMock.mockReturnValue({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
+      isLoading: false,
+    });
+    render(<AccessControlSettingsClient />);
+
+    // Enlaces de perfil (lista móvil y tabla), el selector de sección, la búsqueda y las casillas.
+    const profileLinks = await screen.findAllByRole('button', {
+      name: 'Gestionar accesos de Perfil Organización',
+    });
+    expect(profileLinks.length).toBeGreaterThanOrEqual(2);
+    profileLinks.forEach((link) => expect(link).toHaveClass('min-h-11', 'min-w-11'));
+    fireEvent.click(profileLinks[0]!);
+
+    expect(await screen.findByRole('combobox', { name: 'Sección de accesos' })).toHaveClass('h-11');
+    const search = await screen.findByLabelText('Buscar accesos en esta sección');
+    expect(search).toHaveClass('h-11');
+    const checkboxes = document.querySelectorAll<HTMLInputElement>(
+      'input[type="checkbox"][id^="access-permission-"]',
+    );
+    expect(checkboxes.length).toBeGreaterThan(0);
+    checkboxes.forEach((box) => {
+      expect(box.parentElement).toHaveClass('size-11');
+      expect(box).toHaveClass('size-5');
+    });
+
+    fireEvent.change(search, { target: { value: 'centro' } });
+    expect(await screen.findByRole('button', { name: 'Limpiar búsqueda' })).toHaveClass(
+      'min-h-11',
+      'min-w-11',
+    );
+  });
+
+  it('CA-ACC-UX-10: los campos del perfil nuevo miden 44 px (lg)', async () => {
+    renderAsAdmin();
+
+    const peek = await openCreationPeek();
+    fireEvent.click(peek.getByRole('button', { name: 'Empezar desde cero' }));
+
+    expect(await screen.findByLabelText('Nombre')).toHaveClass('h-11');
+    expect(screen.getByLabelText('Descripción')).toHaveClass('h-11');
+    expect(screen.getByRole('combobox', { name: /Tipo de usuario/ })).toHaveClass('h-11');
+  });
+
+  it('CA-ACC-UX-10: «Reintentar» del aviso de error mide 44 px (lg)', async () => {
+    const { ApiError, accessControlApi } = jest.requireMock('@/lib/api-client') as {
+      ApiError: new (status: number, message: string) => Error;
+      accessControlApi: { listProfiles: jest.Mock };
+    };
+    accessControlApi.listProfiles.mockRejectedValue(new ApiError(500, 'falla'));
+    useAuthMock.mockReturnValue({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
+      isLoading: false,
+    });
+    render(<AccessControlSettingsClient />);
+
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toHaveClass(
+      'min-h-11',
+      'min-w-11',
+    );
   });
 });

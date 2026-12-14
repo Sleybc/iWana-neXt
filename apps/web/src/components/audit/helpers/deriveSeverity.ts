@@ -1,3 +1,4 @@
+import type { Tone } from '@iwana/ui';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
 /** Nivel de criticidad de un evento de auditoría */
@@ -60,25 +61,16 @@ export function deriveSeverity(
   return 'info';
 }
 
-/** Retorna las clases Tailwind para punto y badge según la severidad */
-export function severityClasses(severity: Severity): { dot: string; badge: string } {
+/** Tono del DS de una severidad: lo consumen el `Badge` y el punto de la fila. */
+export function severityTone(severity: Severity): Tone {
   switch (severity) {
     case 'critical':
-      return {
-        dot: 'bg-red-500',
-        badge: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-      };
+      return 'error';
     case 'medium':
-      return {
-        dot: 'bg-amber-400',
-        badge: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-      };
+      return 'warning';
     case 'info':
     default:
-      return {
-        dot: 'bg-gray-300 dark:bg-gray-600',
-        badge: 'bg-gray-100 text-gray-600 dark:bg-dark-surface-3 dark:text-gray-400',
-      };
+      return 'neutral';
   }
 }
 

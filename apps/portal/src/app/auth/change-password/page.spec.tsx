@@ -52,7 +52,7 @@ describe('Cambio obligatorio de contraseña', () => {
     [401, 'UNKNOWN', 'x', /contraseña temporal no es correcta/],
     [400, 'UNKNOWN', 'La nueva debe ser distinta.', 'La nueva debe ser distinta.'],
     [409, 'UNKNOWN', 'La contraseña temporal ya se cambió.', /ya se cambió/],
-    [500, 'UNKNOWN', 'detalle interno', /Ocurrio un error/],
+    [500, 'UNKNOWN', 'detalle interno', /Ocurrió un error/],
   ])('con %s %s muestra el motivo y no navega', async (status, code, message, shown) => {
     changeTemporaryPassword.mockRejectedValue(new ApiError(status, code, message));
     await submit();
@@ -65,7 +65,7 @@ describe('Cambio obligatorio de contraseña', () => {
     changeTemporaryPassword.mockRejectedValue(new Error('red'));
     await submit();
 
-    expect(await screen.findByText(/Error de conexion/)).toBeInTheDocument();
+    expect(await screen.findByText(/Error de conexión/)).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
 });

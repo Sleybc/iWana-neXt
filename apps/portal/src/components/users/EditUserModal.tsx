@@ -1,7 +1,7 @@
 // apps/portal/src/components/users/EditUserModal.tsx
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -14,7 +14,18 @@ import {
   TENANT_ASSIGNABLE_ROLES,
   UserRole,
 } from '@iwana/shared';
-import { Button, FormStatus, Select, cn } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  FormField,
+  FormStatus,
+  Input,
+  OperationalSidePeek,
+  Select,
+  cn,
+} from '@iwana/ui';
 import {
   accessControlApi,
   usersApi,
@@ -33,12 +44,6 @@ import {
   getPortalUserStatusLabel,
   PORTAL_USER_STATUSES,
 } from '@/lib/user-labels';
-import {
-  PortalAlert,
-  PortalSidePeek,
-  portalFieldClassName,
-  portalSelectTriggerClassName,
-} from '@/components/shared/portal-ui';
 import { EffectivePermissionsPanel } from '@/components/access-control/EffectivePermissionsPanel';
 import { CompanyRolesAssignmentSection } from './CompanyRolesAssignmentSection';
 import { swapStandardTemplate } from './standard-template';
@@ -91,6 +96,8 @@ interface EditUserModalProps {
    * ADR-120 ola 7 D-9): solo los datos de la persona; `onSubmit` recibe únicamente esos campos.
    */
   mode?: 'full' | 'data';
+  /** Destino del foco al cerrar si el control que abrió el panel ya no existe (§3.16). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null>;
 }
 
 function mapError(err: unknown): string {
@@ -148,6 +155,7 @@ export function EditUserModal({
   availableProfiles,
   initialCompanyRoleIds,
   mode = 'full',
+  returnFocusFallbackRef,
 }: EditUserModalProps) {
   const isDataMode = mode === 'data';
   const [serverError, setServerError] = useState<string | null>(null);
@@ -250,6 +258,8 @@ export function EditUserModal({
   const selectedBaseRole = watch('role') as UserRole | undefined;
   const emailValue = watch('email');
   const isOperationalResource = watch('isOperationalResource');
+  const statusValue = watch('status') ?? '';
+  const documentTypeValue = watch('documentType') ?? '';
 
   useEffect(() => {
     if (dirtyFields.isOperationalResource) {
@@ -404,16 +414,24 @@ export function EditUserModal({
   const emailUnchanged = emailValue.trim() === user.email;
   const profileSummary = buildProfileSummary(user);
 
+  // El error de «Cambiar correo» llega del servidor (se anuncia); el de validación, al enviar.
+  const emailErrorMessage = errors.email?.message ?? emailError;
+  const emailErrorOrigin = emailError && !errors.email ? 'blur' : 'submit';
+
   return (
-    <PortalSidePeek
+    <OperationalSidePeek
       open={isOpen}
-      onClose={handleClose}
+      onOpenChange={(open) => {
+        if (!open) handleClose();
+      }}
+      busy={isSubmitting}
       eyebrow="Perfil interno"
       title={isDataMode ? 'Editar datos del usuario' : 'Editar usuario'}
       description={user.email}
+      {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
       footer={
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
+          <Button type="button" variant="secondary" onClick={handleClose} disabled={isSubmitting}>
             Cancelar
           </Button>
           <Button
@@ -439,33 +457,30 @@ export function EditUserModal({
             {/* 1. Acceso — decisión principal */}
             <section className="space-y-3" aria-labelledby="edit-access-heading">
               <div>
-                <h3 id="edit-access-heading" className="portal-eyebrow">
+                <h3
+                  id="edit-access-heading"
+                  className="text-sm font-semibold text-iwana-primary dark:text-white/90"
+                >
                   Acceso
                 </h3>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Estado, categoría base y perfiles de la empresa.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="edit-status"
-                    className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                  >
-                    Estado
-                  </label>
+                <FormField
+                  label="Estado"
+                  {...(isProtectedRole ? { hint: 'No editable para roles protegidos' } : {})}
+                >
                   <Select
                     id="edit-status"
                     disabled={isSubmitting || isProtectedRole}
+                    value={statusValue}
                     {...register('status')}
-                    aria-label="Estado"
-                    className={portalSelectTriggerClassName}
-                    title={
-                      isProtectedRole
-                        ? 'No puedes cambiar el estado de usuarios protegidos'
-                        : undefined
-                    }
+                    {...(isProtectedRole
+                      ? { title: 'No puedes cambiar el estado de usuarios protegidos' }
+                      : {})}
                   >
                     {PORTAL_USER_STATUSES.map((status) => (
                       <option key={status} value={status}>
@@ -473,31 +488,20 @@ export function EditUserModal({
                       </option>
                     ))}
                   </Select>
-                  {isProtectedRole && (
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      No editable para roles protegidos
-                    </p>
-                  )}
-                </div>
+                </FormField>
 
-                <div>
-                  <label
-                    htmlFor="edit-role"
-                    className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                  >
-                    Categoría base
-                  </label>
+                <FormField
+                  label="Categoría base"
+                  {...(isProtectedRole ? { hint: 'No editable para roles protegidos' } : {})}
+                >
                   <Select
                     id="edit-role"
                     disabled={isSubmitting || isProtectedRole}
+                    value={selectedBaseRole ?? ''}
                     {...register('role')}
-                    aria-label="Categoría base"
-                    className={portalSelectTriggerClassName}
-                    title={
-                      isProtectedRole
-                        ? 'No puedes cambiar el rol de usuarios protegidos'
-                        : undefined
-                    }
+                    {...(isProtectedRole
+                      ? { title: 'No puedes cambiar el rol de usuarios protegidos' }
+                      : {})}
                   >
                     {user.role && PLATFORM_ONLY_ROLES.has(user.role) && (
                       <option value={user.role}>{getPortalUserRoleLabel(user.role)}</option>
@@ -508,12 +512,7 @@ export function EditUserModal({
                       </option>
                     ))}
                   </Select>
-                  {isProtectedRole && (
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      No editable para roles protegidos
-                    </p>
-                  )}
-                </div>
+                </FormField>
               </div>
 
               <CompanyRolesAssignmentSection
@@ -530,22 +529,17 @@ export function EditUserModal({
               />
 
               {discardedProfileIds.length > 0 ? (
-                <PortalAlert
-                  variant="warning"
-                  title="Perfiles descartados por el cambio de tipo de usuario"
-                  description={
-                    <span className="block space-y-1">
-                      <span className="block">
-                        {formatDiscardedProfilesMessage(
-                          resolveDiscardedProfileNames(discardedProfileIds, availableProfiles),
-                        )}
-                      </span>
-                      <span className="block">
-                        Usa Cancelar para descartar todos los cambios de esta edición.
-                      </span>
-                    </span>
-                  }
-                />
+                <Alert variant="warning">
+                  <AlertTitle>Perfiles descartados por el cambio de tipo de usuario</AlertTitle>
+                  <AlertDescription>
+                    {formatDiscardedProfilesMessage(
+                      resolveDiscardedProfileNames(discardedProfileIds, availableProfiles),
+                    )}
+                  </AlertDescription>
+                  <AlertDescription>
+                    Usa Cancelar para descartar todos los cambios de esta edición.
+                  </AlertDescription>
+                </Alert>
               ) : null}
             </section>
 
@@ -561,72 +555,55 @@ export function EditUserModal({
 
             {/* 2. Correo — flujo sensible, CTA secundaria */}
             <section
-              className="space-y-3 border-t border-gray-100 pt-5 dark:border-dark-border"
+              className="space-y-3 border-t border-line-subtle pt-5"
               aria-labelledby="edit-email-heading"
             >
               <div>
-                <h3 id="edit-email-heading" className="portal-eyebrow">
+                <h3
+                  id="edit-email-heading"
+                  className="text-sm font-semibold text-iwana-primary dark:text-white/90"
+                >
                   Correo de inicio de sesión
                 </h3>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Se guarda aparte del resto del perfil. El colaborador usará este correo para
                   entrar.
                 </p>
               </div>
 
-              <div>
-                <label
-                  htmlFor="edit-email"
-                  className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+              <FormField
+                label="Correo electrónico"
+                errorOrigin={emailErrorOrigin}
+                {...(emailErrorMessage ? { error: emailErrorMessage } : {})}
+              >
+                <Input
+                  id="edit-email"
+                  type="email"
+                  disabled={isSubmitting}
+                  {...register('email')}
+                />
+              </FormField>
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={requestEmailChange}
+                  disabled={isSubmitting || isSavingEmail || emailUnchanged}
+                  loading={isSavingEmail}
                 >
-                  Correo electrónico
-                </label>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <input
-                    id="edit-email"
-                    type="email"
-                    disabled={isSubmitting}
-                    {...register('email')}
-                    className={`${portalFieldClassName} flex-1`}
-                    aria-invalid={errors.email ? 'true' : undefined}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={requestEmailChange}
-                    disabled={isSubmitting || isSavingEmail || emailUnchanged}
-                    loading={isSavingEmail}
-                    className="shrink-0 sm:self-stretch"
-                  >
-                    Cambiar correo
-                  </Button>
-                </div>
-                {errors.email && (
-                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                    {errors.email.message}
-                  </p>
-                )}
-                {emailError && (
-                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">{emailError}</p>
-                )}
+                  Cambiar correo
+                </Button>
               </div>
 
               {emailToConfirm && (
-                <PortalAlert
+                <Alert
                   variant="warning"
-                  title="Confirmar cambio de correo"
-                  description={
-                    <>
-                      Vas a cambiar el inicio de sesión de <strong>{user.email}</strong> a{' '}
-                      <strong>{emailToConfirm}</strong>.
-                    </>
-                  }
-                  icon={ShieldAlert}
+                  icon={<ShieldAlert />}
                   action={
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="secondary"
                         size="sm"
                         onClick={() => setEmailToConfirm(null)}
                       >
@@ -647,7 +624,13 @@ export function EditUserModal({
                       </Button>
                     </div>
                   }
-                />
+                >
+                  <AlertTitle>Confirmar cambio de correo</AlertTitle>
+                  <AlertDescription>
+                    Vas a cambiar el inicio de sesión de <strong>{user.email}</strong> a{' '}
+                    <strong>{emailToConfirm}</strong>.
+                  </AlertDescription>
+                </Alert>
               )}
             </section>
           </>
@@ -655,26 +638,20 @@ export function EditUserModal({
 
         {/* 3. Perfil — progressive disclosure */}
         <details
-          className={cn(
-            'group dark:border-dark-border',
-            !isDataMode && 'border-t border-gray-100 pt-5',
-          )}
+          className={cn('group', !isDataMode && 'border-t border-line-subtle pt-5')}
           open={isDataMode || undefined}
         >
-          <summary
-            className={cn(
-              'flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary',
-            )}
-          >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
             <div className="min-w-0">
-              <p className="portal-eyebrow">Datos de perfil</p>
-              <p className="mt-1 truncate text-sm text-gray-500 dark:text-gray-400">
+              <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                Datos de perfil
+              </p>
+              <p className="mt-1 truncate text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {profileSummary}
               </p>
             </div>
             <ChevronDown
-              className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180"
+              className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180 dark:text-iwana-primary-300"
               aria-hidden="true"
             />
           </summary>
@@ -684,8 +661,7 @@ export function EditUserModal({
               register={register}
               errors={errors}
               isSubmitting={isSubmitting}
-              inputClassName={portalFieldClassName}
-              selectClassName={portalSelectTriggerClassName}
+              documentTypeValue={documentTypeValue}
               operationalResourceDescription="Si está activo, aparece en agenda diaria, capacidad y recomendaciones. Si no, sigue disponible para agenda general."
               showGovernanceFields={!isDataMode}
             />
@@ -703,6 +679,6 @@ export function EditUserModal({
           }
         />
       </form>
-    </PortalSidePeek>
+    </OperationalSidePeek>
   );
 }

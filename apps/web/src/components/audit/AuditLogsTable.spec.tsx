@@ -11,12 +11,22 @@ jest.mock('@iwana/ui', () => {
       id,
       onChange,
       placeholder,
+      size,
+      buttonClassName,
     }: {
       id?: string;
       onChange: (date: Date | undefined) => void;
       placeholder?: string;
+      size?: string;
+      buttonClassName?: string;
     }) => (
-      <button type="button" id={id} onClick={() => onChange(new Date(2026, 0, 1))}>
+      <button
+        type="button"
+        id={id}
+        data-size={size}
+        data-button-class={buttonClassName}
+        onClick={() => onChange(new Date(2026, 0, 1))}
+      >
         {placeholder}
       </button>
     ),
@@ -160,5 +170,15 @@ describe('AuditLogsTable', () => {
     expect(screen.queryByRole('button', { name: /Anterior/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Siguiente/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Cambios por página')).not.toBeInTheDocument();
+  });
+
+  it('audit-ux §7:277: los dos selectores de fecha usan size="lg" y ya no llevan min-h-11 literal', () => {
+    render(<AuditLogsTable {...baseProps} />);
+
+    for (const name of ['Fecha desde', 'Fecha hasta']) {
+      const picker = screen.getByRole('button', { name });
+      expect(picker).toHaveAttribute('data-size', 'lg');
+      expect(picker).not.toHaveAttribute('data-button-class');
+    }
   });
 });

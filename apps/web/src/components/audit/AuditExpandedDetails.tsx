@@ -1,8 +1,7 @@
 'use client';
 
 // Panel expandido — diffs de producto; metadata solo en modo Detalle (CA-AUD-10).
-import React, { useState } from 'react';
-import { Copy, Check } from 'lucide-react';
+import React from 'react';
 import {
   computeDiff,
   renderValue,
@@ -10,7 +9,8 @@ import {
   abbreviateUserAgent,
 } from './helpers/computeDiff';
 import { shouldOmitAuditFieldInReading } from '@/lib/platform-audit-vocabulary';
-import { cn, interactiveFocusClassName } from '@iwana/ui';
+import { toneTextVariants } from '@iwana/ui';
+import { CopyValue } from './CopyValue';
 
 interface AuditExpandedDetailsProps {
   id: string;
@@ -28,37 +28,6 @@ interface AuditExpandedDetailsProps {
   fieldMode?: 'reading' | 'detail';
 }
 
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        void handleCopy(e);
-      }}
-      aria-label="Copiar al portapapeles"
-      className={cn(
-        'ml-1 inline-flex items-center text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-200',
-        interactiveFocusClassName,
-      )}
-    >
-      {copied ? (
-        <Check className="h-3 w-3 text-green-500" aria-hidden="true" />
-      ) : (
-        <Copy className="h-3 w-3" aria-hidden="true" />
-      )}
-    </button>
-  );
-}
-
 function MetaRow({
   label,
   value,
@@ -73,12 +42,14 @@ function MetaRow({
   if (!value || value === '—') return null;
   return (
     <div className="flex items-center gap-2 text-xs">
-      <span className="min-w-[100px] shrink-0 text-gray-500 dark:text-gray-400">{label}</span>
+      <span className="min-w-[100px] shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        {label}
+      </span>
       <span
-        className={`break-all text-gray-800 dark:text-gray-200 ${mono ? 'font-mono text-xs' : ''}`}
+        className={`break-all text-iwana-primary dark:text-white/90 ${mono ? 'font-mono text-xs' : ''}`}
       >
         {value}
-        {copyable ? <CopyButton text={value} /> : null}
+        {copyable ? <CopyValue value={value} label="Copiar al portapapeles" /> : null}
       </span>
     </div>
   );
@@ -108,7 +79,7 @@ export function AuditExpandedDetails({
     <div className="space-y-4 px-6 py-4">
       {action === 'UPDATE' ? (
         <div>
-          <p className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+          <p className="mb-2 text-xs font-semibold tracking-wide text-iwana-neutral-700 dark:text-iwana-neutral-400 uppercase">
             Cambios ({diff.length} campo{diff.length !== 1 ? 's' : ''} modificado
             {diff.length !== 1 ? 's' : ''})
           </p>
@@ -122,14 +93,20 @@ export function AuditExpandedDetails({
                     key={field}
                     className="flex items-center gap-3 rounded-lg bg-white px-3 py-2 text-xs dark:bg-dark-surface-2"
                   >
-                    <span className="min-w-[130px] font-medium text-gray-700 dark:text-gray-300">
+                    <span className="min-w-[130px] font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {label}
                     </span>
-                    <span className="max-w-[180px] truncate text-red-500 line-through dark:text-red-400">
+                    <span
+                      className={`max-w-[180px] truncate line-through ${toneTextVariants({ tone: 'error' })}`}
+                    >
                       {renderValue(oldVal)}
                     </span>
-                    <span className="shrink-0 text-gray-400">→</span>
-                    <span className="max-w-[180px] truncate text-green-600 dark:text-green-400">
+                    <span className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      →
+                    </span>
+                    <span
+                      className={`max-w-[180px] truncate ${toneTextVariants({ tone: 'success' })}`}
+                    >
                       {renderValue(newVal)}
                     </span>
                   </div>
@@ -137,14 +114,16 @@ export function AuditExpandedDetails({
               })}
             </div>
           ) : (
-            <p className="text-xs text-gray-400 italic">Sin cambios detectados</p>
+            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 italic">
+              Sin cambios detectados
+            </p>
           )}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-4">
           {oldValue ? (
             <div>
-              <p className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+              <p className="mb-2 text-xs font-semibold tracking-wide text-iwana-neutral-700 dark:text-iwana-neutral-400 uppercase">
                 Valor anterior
               </p>
               <div className="space-y-1 rounded-lg bg-white p-3 text-xs dark:bg-dark-surface-2">
@@ -158,10 +137,12 @@ export function AuditExpandedDetails({
                     if (!label) return null;
                     return (
                       <div key={k} className="flex gap-2">
-                        <span className="min-w-[100px] font-medium text-gray-600 dark:text-gray-400">
+                        <span className="min-w-[100px] font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                           {label}:
                         </span>
-                        <span className="text-gray-800 dark:text-gray-200">{renderValue(v)}</span>
+                        <span className="text-iwana-primary dark:text-white/90">
+                          {renderValue(v)}
+                        </span>
                       </div>
                     );
                   })}
@@ -170,7 +151,7 @@ export function AuditExpandedDetails({
           ) : null}
           {newValue ? (
             <div>
-              <p className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+              <p className="mb-2 text-xs font-semibold tracking-wide text-iwana-neutral-700 dark:text-iwana-neutral-400 uppercase">
                 Valor nuevo
               </p>
               <div className="space-y-1 rounded-lg bg-white p-3 text-xs dark:bg-dark-surface-2">
@@ -184,10 +165,12 @@ export function AuditExpandedDetails({
                     if (!label) return null;
                     return (
                       <div key={k} className="flex gap-2">
-                        <span className="min-w-[100px] font-medium text-gray-600 dark:text-gray-400">
+                        <span className="min-w-[100px] font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                           {label}:
                         </span>
-                        <span className="text-gray-800 dark:text-gray-200">{renderValue(v)}</span>
+                        <span className="text-iwana-primary dark:text-white/90">
+                          {renderValue(v)}
+                        </span>
                       </div>
                     );
                   })}
@@ -198,7 +181,7 @@ export function AuditExpandedDetails({
       )}
 
       {showTechnicalMeta ? (
-        <div className="border-t border-gray-100 pt-3 dark:border-dark-border">
+        <div className="border-t border-line-subtle pt-3">
           <div className="space-y-1">
             <MetaRow label="ID de registro" value={id} mono copyable />
             <MetaRow label="ID de solicitud" value={requestId ?? '—'} mono copyable />

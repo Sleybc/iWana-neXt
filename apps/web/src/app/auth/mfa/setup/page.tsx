@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Button, Input } from '@iwana/ui';
+import { Alert, Button, Input } from '@iwana/ui';
 import { PlatformAuthExperience } from '@/components/auth/PlatformAuthExperience';
 import { PlatformMfaQr } from '@/components/auth/PlatformMfaQr';
 import { ApiError, authApi, persistAccessToken } from '@/lib/api-client';
@@ -64,10 +64,12 @@ export default function PlatformMfaSetupPage() {
       form={
         <div className="space-y-4">
           {confirmed && (
-            <p role="status">
-              Verificación en dos pasos activada. Inicia sesión con tu contraseña y el siguiente
-              código de tu aplicación autenticadora.
-            </p>
+            <Alert variant="success" role="status">
+              <p>
+                Verificación en dos pasos activada. Inicia sesión con tu contraseña y el siguiente
+                código de tu aplicación autenticadora.
+              </p>
+            </Alert>
           )}
           {!setup && !error && !confirmed && <p role="status">Preparando el código QR…</p>}
           {setup && (
@@ -88,17 +90,15 @@ export default function PlatformMfaSetupPage() {
             </form>
           )}
           {error && (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-              {error}
-            </p>
+            <Alert variant="error">
+              <p>{error}</p>
+            </Alert>
           )}
-          <Link
-            href="/auth/login"
-            onClick={() => persistAccessToken('')}
-            className="inline-block text-sm underline"
-          >
-            {confirmed ? 'Iniciar sesión' : 'Volver a iniciar sesión'}
-          </Link>
+          <Button asChild variant="link" inline>
+            <Link href="/auth/login" onClick={() => persistAccessToken('')}>
+              {confirmed ? 'Iniciar sesión' : 'Volver a iniciar sesión'}
+            </Link>
+          </Button>
         </div>
       }
     />

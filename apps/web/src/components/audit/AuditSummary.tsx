@@ -12,8 +12,20 @@ import {
   TrendingUp,
   TrendingDown,
   Minus,
+  type LucideIcon,
 } from 'lucide-react';
-import { Button, cn, ErrorState, interactiveFocusClassName, SkeletonBlock } from '@iwana/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  cn,
+  ErrorState,
+  interactiveFocusClassName,
+  SkeletonBlock,
+  toneSurfaceVariants,
+  toneTextVariants,
+  type Tone,
+} from '@iwana/ui';
 import {
   matchesSummaryPreset,
   splitSummaryWindow,
@@ -95,14 +107,10 @@ function DeltaBadge({
   critical: boolean;
 }) {
   const Icon = difference > 0 ? TrendingUp : difference < 0 ? TrendingDown : Minus;
-  const tone =
-    !critical || difference === 0
-      ? 'text-gray-600 dark:text-gray-300'
-      : difference > 0
-        ? 'text-error-700 dark:text-error-400'
-        : 'text-success-700 dark:text-success-400';
+  const tone: Tone =
+    !critical || difference === 0 ? 'neutral' : difference > 0 ? 'error' : 'success';
   return (
-    <span className={cn('flex items-start gap-1 text-xs', tone)}>
+    <span className={cn('flex items-start gap-1 text-xs', toneTextVariants({ tone }))}>
       <Icon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
       {COPY.summaryDelta(difference, period)}
     </span>
@@ -110,7 +118,8 @@ function DeltaBadge({
 }
 
 function SummaryCard({
-  icon,
+  icon: Icon,
+  tone,
   title,
   windowLabel,
   count,
@@ -123,9 +132,9 @@ function SummaryCard({
   actionLabel: actionLabelText,
   onAction,
   pressed,
-  accentClass,
 }: {
-  icon: React.ReactNode;
+  icon: LucideIcon;
+  tone: Tone;
   title: string;
   windowLabel: string;
   count: number;
@@ -138,74 +147,87 @@ function SummaryCard({
   actionLabel: string;
   onAction: () => void;
   pressed: boolean;
-  accentClass: string;
 }) {
   return (
-    <div
-      className={cn(
-        'flex min-w-0 flex-col gap-1.5 rounded-2xl border bg-white p-3 shadow-iwana-soft sm:gap-2 sm:p-4 dark:bg-dark-surface-2',
-        pressed
-          ? 'border-iwana-primary/40 dark:border-iwana-primary/40'
-          : 'border-gray-200 dark:border-dark-border',
-      )}
+    <Card
+      variant={pressed ? 'active' : 'default'}
+      density="compact"
+      className="flex min-w-0 flex-col"
     >
-      <div className="flex items-center justify-between">
+      <CardContent className="flex flex-1 flex-col gap-1.5 sm:gap-2">
         <div className="flex items-center gap-2">
-          <span className={`${accentClass} rounded-lg p-1.5`} aria-hidden="true">
-            {icon}
+          <span
+            className={cn(toneSurfaceVariants({ tone }), 'rounded-lg p-1.5')}
+            aria-hidden="true"
+          >
+            <Icon className={cn('size-4', toneTextVariants({ tone }))} />
           </span>
           <div>
-            <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">{title}</p>
-            <p className="hidden text-xs text-gray-600 sm:block dark:text-gray-300">
+            <p className="text-xs font-semibold text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              {title}
+            </p>
+            <p className="hidden text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300 sm:block">
               {windowLabel}
             </p>
           </div>
         </div>
-      </div>
 
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="font-mono text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
-          {count}
-        </span>
-        {countPrev !== null ? (
-          <DeltaBadge difference={count - countPrev} period={previousPeriod} critical={critical} />
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="font-sans text-3xl font-bold tabular-nums text-iwana-primary dark:text-white">
+            {count}
+          </span>
+          {countPrev !== null ? (
+            <DeltaBadge
+              difference={count - countPrev}
+              period={previousPeriod}
+              critical={critical}
+            />
+          ) : null}
+        </div>
+
+        {sublabel ? (
+          <p className="-mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {sublabel}
+          </p>
         ) : null}
-      </div>
 
-      {sublabel ? (
-        <p className="-mt-1 text-xs text-gray-500 dark:text-gray-400">{sublabel}</p>
-      ) : null}
+        {items.length > 0 ? (
+          <ul className="flex-1 space-y-0.5 max-sm:[&>li:not(:first-child)]:hidden">
+            {items.map((item, i) => (
+              <li
+                key={`${item}-${i}`}
+                className="truncate text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300"
+              >
+                <span
+                  className="mr-1 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                  aria-hidden="true"
+                >
+                  •
+                </span>
+                {item}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="flex-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300 italic">
+            {emptyLabel}
+          </p>
+        )}
 
-      {items.length > 0 ? (
-        <ul className="flex-1 space-y-0.5 max-sm:[&>li:not(:first-child)]:hidden">
-          {items.map((item, i) => (
-            <li key={`${item}-${i}`} className="truncate text-xs text-gray-600 dark:text-gray-400">
-              <span className="mr-1 text-gray-300 dark:text-gray-400" aria-hidden="true">
-                •
-              </span>
-              {item}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="flex-1 text-xs text-gray-600 italic dark:text-gray-300">{emptyLabel}</p>
-      )}
-
-      {count > 0 ? (
-        <button
-          type="button"
-          onClick={onAction}
-          aria-pressed={pressed}
-          className={cn(
-            'mt-1 min-h-11 text-left text-xs font-medium text-iwana-primary-700 hover:underline dark:text-iwana-primary-400',
-            interactiveFocusClassName,
-            pressed && 'font-semibold underline',
-          )}
-        >
-          {actionLabelText} →
-        </button>
-      ) : null}
-    </div>
+        {count > 0 ? (
+          <Button
+            type="button"
+            variant={pressed ? 'secondary' : 'ghost'}
+            size="lg"
+            className="self-start"
+            onClick={onAction}
+            aria-pressed={pressed}
+          >
+            {actionLabelText} →
+          </Button>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -349,38 +371,29 @@ export function AuditSummary({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="ml-auto min-h-11 md:hidden"
+            size="lg"
+            className="ml-auto md:hidden"
             onClick={onGoToList}
           >
             {COPY.focusTable}
           </Button>
         ) : null}
         {!isLoading && !hasError ? (
-          <div
-            className="flex overflow-hidden rounded-lg border border-gray-200 dark:border-dark-border-2"
-            role="group"
-            aria-label="Ventana temporal"
-          >
+          <div className="flex gap-2" role="group" aria-label="Ventana temporal">
             {(['24h', '7d'] as const).map((w) => {
               const label =
                 w === '24h' ? PLATFORM_UI_COPY.audit.window24h : PLATFORM_UI_COPY.audit.window7d;
               return (
-                <button
+                <Button
                   key={w}
                   type="button"
+                  variant={window === w ? 'primary' : 'secondary'}
+                  size="lg"
                   onClick={() => onWindowChange(w)}
                   aria-pressed={window === w}
-                  className={cn(
-                    'min-h-11 px-3 text-sm transition-colors',
-                    interactiveFocusClassName,
-                    window === w
-                      ? 'bg-iwana-primary text-white'
-                      : 'bg-white text-gray-700 hover:bg-gray-50 dark:bg-dark-surface-2 dark:text-gray-300 dark:hover:bg-dark-surface-3',
-                  )}
                 >
                   {label}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -403,14 +416,15 @@ export function AuditSummary({
       ) : (
         <>
           {hasMore ? (
-            <p className="text-xs text-gray-600 dark:text-gray-300">
+            <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {COPY.summarySample(entries.length)}
               {!canCompare ? ` ${COPY.summaryComparisonUnavailable}` : null}
             </p>
           ) : null}
           <div className={SUMMARY_GRID}>
             <SummaryCard
-              icon={<AlertTriangle className="h-4 w-4 text-red-600" />}
+              icon={AlertTriangle}
+              tone="error"
               title={PLATFORM_UI_COPY.audit.criticalChanges}
               windowLabel={windowLabel}
               count={criticalCurrent.length}
@@ -421,11 +435,11 @@ export function AuditSummary({
               actionLabel="Ver críticos"
               onAction={() => handlePresetClick('critical')}
               pressed={activePreset === 'critical'}
-              accentClass="bg-red-50 dark:bg-red-900/20"
             />
 
             <SummaryCard
-              icon={<KeyRound className="h-4 w-4 text-blue-600" />}
+              icon={KeyRound}
+              tone="primary"
               title={PLATFORM_UI_COPY.audit.accesses}
               windowLabel={windowLabel}
               count={authCurrent.length}
@@ -436,11 +450,11 @@ export function AuditSummary({
               actionLabel="Ver accesos"
               onAction={() => handlePresetClick('access')}
               pressed={activePreset === 'access'}
-              accentClass="bg-blue-50 dark:bg-blue-900/20"
             />
 
             <SummaryCard
-              icon={<ShieldAlert className="h-4 w-4 text-amber-600" />}
+              icon={ShieldAlert}
+              tone="warning"
               title={PLATFORM_UI_COPY.audit.accessAndSecurity}
               windowLabel={windowLabel}
               count={secCurrent.length}
@@ -450,12 +464,12 @@ export function AuditSummary({
               actionLabel="Ver seguridad"
               onAction={() => handlePresetClick('security')}
               pressed={activePreset === 'security'}
-              accentClass="bg-amber-50 dark:bg-amber-900/20"
             />
 
             {mode === 'platform' ? (
               <SummaryCard
-                icon={<Building2 className="h-4 w-4 text-iwana-primary-600" />}
+                icon={Building2}
+                tone="primary"
                 title={PLATFORM_UI_COPY.audit.companiesWithChanges}
                 windowLabel={windowLabel}
                 count={countCompanies(current)}
@@ -465,11 +479,11 @@ export function AuditSummary({
                 actionLabel="Ver actividad"
                 onAction={() => handlePresetClick('tenants')}
                 pressed={activePreset === 'tenants'}
-                accentClass="bg-iwana-primary-50 dark:bg-iwana-primary-900/20"
               />
             ) : (
               <SummaryCard
-                icon={<Users className="h-4 w-4 text-iwana-primary-600" />}
+                icon={Users}
+                tone="primary"
                 title={
                   tenantName
                     ? `${PLATFORM_UI_COPY.audit.whoChanged} — ${tenantName}`
@@ -483,7 +497,6 @@ export function AuditSummary({
                 actionLabel="Ver actividad"
                 onAction={() => handlePresetClick('actors')}
                 pressed={activePreset === 'actors'}
-                accentClass="bg-iwana-primary-50 dark:bg-iwana-primary-900/20"
               />
             )}
           </div>

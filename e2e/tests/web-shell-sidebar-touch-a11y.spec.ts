@@ -22,6 +22,14 @@ async function openMobileSidebar(page: Page) {
   ).toBeVisible();
 }
 
+/**
+ * `boundingBox` devuelve el rectángulo con subpíxel y un control de 44 px puede medir 43,99999 según el
+ * redondeo de la capa de composición (visto en B0b: «cierre ancho» 43,99999 y en la repetición, 44). La
+ * tolerancia es de ±0,05 px, una fracción de píxel y no un píxel entero: un control de 43 sigue fallando.
+ */
+const TOUCH_TARGET_MIN = 44;
+const SUBPIXEL_TOLERANCE = 0.05;
+
 async function measureBox(locator: ReturnType<Page['locator']>) {
   const box = await locator.boundingBox();
   expect(box, 'boundingBox disponible').toBeTruthy();
@@ -46,19 +54,25 @@ test.describe('Web shell sidebar — touch targets + evidencia visual', () => {
     const sidebar = page.getByRole('dialog', { name: 'Navegación principal' });
     const closeBtn = sidebar.getByRole('button', { name: 'Cerrar menú' });
     const closeBox = await measureBox(closeBtn);
-    expect(closeBox.width, 'cierre ancho').toBeGreaterThanOrEqual(44);
-    expect(closeBox.height, 'cierre alto').toBeGreaterThanOrEqual(44);
+    expect(closeBox.width, 'cierre ancho').toBeGreaterThanOrEqual(
+      TOUCH_TARGET_MIN - SUBPIXEL_TOLERANCE,
+    );
+    expect(closeBox.height, 'cierre alto').toBeGreaterThanOrEqual(
+      TOUCH_TARGET_MIN - SUBPIXEL_TOLERANCE,
+    );
 
     const asideBrand = sidebar.locator('a[href="/dashboard"]').first();
     const brandBox = await measureBox(asideBrand);
-    expect(brandBox.height, 'marca alto').toBeGreaterThanOrEqual(44);
+    expect(brandBox.height, 'marca alto').toBeGreaterThanOrEqual(
+      TOUCH_TARGET_MIN - SUBPIXEL_TOLERANCE,
+    );
 
     const navLink = page
       .getByRole('navigation', { name: 'Menú principal' })
       .getByRole('link')
       .first();
     const navBox = await measureBox(navLink);
-    expect(navBox.height, 'nav alto').toBeGreaterThanOrEqual(44);
+    expect(navBox.height, 'nav alto').toBeGreaterThanOrEqual(TOUCH_TARGET_MIN - SUBPIXEL_TOLERANCE);
 
     await page.screenshot({
       path: path.join(EVIDENCE_DIR, '375-light-sidebar-open.png'),

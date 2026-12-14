@@ -1,6 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiError, SESSION_EXPIRED_EVENT } from '@/lib/api-client';
-import { setPortalModalDrawerState } from '@/components/shared/portal-side-drawer-layers';
+import { ShellLayout } from '@iwana/ui';
+import {
+  PORTAL_MODAL_DRAWER_STATE_EVENT,
+  isPortalModalDrawerOpen,
+  setPortalModalDrawerState,
+} from '@/components/shared/portal-side-drawer-layers';
 import {
   SESSION_RECOVERY_OPEN_EVENT,
   SessionRecoveryModal,
@@ -60,15 +65,15 @@ async function submitCredentials() {
   );
 }
 
-async function typeTotp() {
-  for (let digit = 1; digit <= 6; digit += 1) {
-    await act(
-      async () =>
-        void fireEvent.change(screen.getByLabelText(`Dígito ${digit} de 6`), {
-          target: { value: String(digit) },
-        }),
-    );
-  }
+const CODE_LABEL = 'Código de verificación';
+
+async function typeTotp(value = '123456') {
+  await act(
+    async () =>
+      void fireEvent.change(screen.getByLabelText(CODE_LABEL), {
+        target: { value },
+      }),
+  );
 }
 
 describe('SessionRecoveryModal', () => {
@@ -150,11 +155,7 @@ describe('SessionRecoveryModal', () => {
       await screen.findByText(/Ingresa el código de tu aplicación de autenticación/i),
     ).toBeInTheDocument();
 
-    for (let digit = 1; digit <= 6; digit += 1) {
-      fireEvent.change(screen.getByLabelText(`Dígito ${digit} de 6`), {
-        target: { value: String(digit) },
-      });
-    }
+    fireEvent.change(screen.getByLabelText(CODE_LABEL), { target: { value: '123456' } });
 
     await waitFor(() => {
       expect(completeMfaLoginMock).toHaveBeenCalledWith('123456');
@@ -195,11 +196,7 @@ describe('SessionRecoveryModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
     await screen.findByText(/Ingresa el código de tu aplicación de autenticación/i);
 
-    for (let digit = 1; digit <= 6; digit += 1) {
-      fireEvent.change(screen.getByLabelText(`Dígito ${digit} de 6`), {
-        target: { value: String(digit) },
-      });
-    }
+    fireEvent.change(screen.getByLabelText(CODE_LABEL), { target: { value: '123456' } });
 
     expect(await screen.findByText(shown)).toBeInTheDocument();
     expect(clearTerminalSessionErrorMock).not.toHaveBeenCalled();
@@ -310,11 +307,11 @@ describe('SessionRecoveryModal', () => {
     completeMfaLoginMock.mockRejectedValue(error);
     render(<SessionRecoveryModal />);
     await submitCredentials();
-    await screen.findByLabelText('Dígito 1 de 6');
+    await screen.findByLabelText(CODE_LABEL);
     await typeTotp();
 
     expect(await screen.findByText(shown)).toBeInTheDocument();
-    expect(screen.getByLabelText('Dígito 1 de 6')).toHaveValue('');
+    expect(screen.getByLabelText(CODE_LABEL)).toHaveValue('');
     expect(clearTerminalSessionErrorMock).not.toHaveBeenCalled();
   });
 
@@ -322,7 +319,7 @@ describe('SessionRecoveryModal', () => {
     loginMock.mockResolvedValue('mfa_required');
     render(<SessionRecoveryModal />);
     await submitCredentials();
-    const first = await screen.findByLabelText('Dígito 1 de 6');
+    const first = await screen.findByLabelText(CODE_LABEL);
     fireEvent.change(first, { target: { value: '1' } });
     fireEvent.submit(first.closest('form') as HTMLFormElement);
 
@@ -335,7 +332,7 @@ describe('SessionRecoveryModal', () => {
     loginMock.mockResolvedValue('mfa_required');
     render(<SessionRecoveryModal />);
     await submitCredentials();
-    const first = await screen.findByLabelText('Dígito 1 de 6');
+    const first = await screen.findByLabelText(CODE_LABEL);
     fireEvent.change(first, { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
 
@@ -343,7 +340,7 @@ describe('SessionRecoveryModal', () => {
     await act(
       async () => void fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' })),
     );
-    expect(await screen.findByLabelText('Dígito 1 de 6')).toHaveValue('');
+    expect(await screen.findByLabelText(CODE_LABEL)).toHaveValue('');
   });
 
   it('si tras el código hay contraseña temporal lo explica, y volver deja reingresar', async () => {
@@ -351,7 +348,7 @@ describe('SessionRecoveryModal', () => {
     completeMfaLoginMock.mockResolvedValue('password_reset_required');
     render(<SessionRecoveryModal />);
     await submitCredentials();
-    await screen.findByLabelText('Dígito 1 de 6');
+    await screen.findByLabelText(CODE_LABEL);
     await typeTotp();
 
     expect(await screen.findByText(/usa una contraseña temporal/i)).toBeInTheDocument();
@@ -421,4 +418,76 @@ describe('SessionRecoveryModal', () => {
       }
     },
   );
+  describe('capa modal del DS (sin evento del portal)', () => {
+    function renderInShell() {
+      return render(
+        <ShellLayout sidebar={<div />} header={<header>Cabecera</header>}>
+          <SessionRecoveryModal />
+          <p>Contenido de la pantalla</p>
+        </ShellLayout>,
+      );
+    }
+    const shellContent = () => screen.getByRole('main').parentElement as HTMLElement;
+
+    it('no emite el evento de drawers del portal ni registra un dueño', async () => {
+      const onEvent = jest.fn();
+      window.addEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, onEvent);
+      try {
+        renderInShell();
+        openRecoveryModal();
+        await screen.findByRole('dialog', { name: 'Vuelve a iniciar sesión' });
+        expect(onEvent).not.toHaveBeenCalled();
+        expect(isPortalModalDrawerOpen()).toBe(false);
+      } finally {
+        window.removeEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, onEvent);
+      }
+    });
+
+    it('vuelve inerte el contenido del shell al abrir y lo libera al cerrar', async () => {
+      loginMock.mockResolvedValue('authenticated');
+      renderInShell();
+      expect(shellContent()).not.toHaveAttribute('inert');
+
+      await submitCredentials();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(shellContent()).not.toHaveAttribute('inert');
+    });
+
+    it('mientras está abierto el contenido del shell es inerte', async () => {
+      renderInShell();
+      openRecoveryModal();
+      await screen.findByRole('dialog', { name: 'Vuelve a iniciar sesión' });
+      expect(shellContent()).toHaveAttribute('inert');
+    });
+
+    it('libera la inercia y el candado de scroll al desmontarse con el modal abierto', async () => {
+      const view = renderInShell();
+      openRecoveryModal();
+      await screen.findByRole('dialog', { name: 'Vuelve a iniciar sesión' });
+      expect(shellContent()).toHaveAttribute('inert');
+      expect(document.body).toHaveClass('overflow-hidden');
+
+      // Solo el modal se desmonta; el marco del shell sigue.
+      view.rerender(
+        <ShellLayout sidebar={<div />} header={<header>Cabecera</header>}>
+          <p>Contenido de la pantalla</p>
+        </ShellLayout>,
+      );
+      expect(shellContent()).not.toHaveAttribute('inert');
+      expect(document.body).not.toHaveClass('overflow-hidden');
+    });
+
+    it('no se descarta: Escape y el velo no lo cierran y no hay «×»', async () => {
+      renderInShell();
+      openRecoveryModal();
+      const dialog = await screen.findByRole('dialog', { name: 'Vuelve a iniciar sesión' });
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      fireEvent.pointerDown(dialog.parentElement as HTMLElement);
+      fireEvent.click(dialog.parentElement as HTMLElement);
+
+      expect(screen.getByRole('dialog', { name: 'Vuelve a iniciar sesión' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Cerrar/ })).not.toBeInTheDocument();
+    });
+  });
 });

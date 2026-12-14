@@ -26,7 +26,7 @@ import { Button } from './Button';
  * Con soporte para label, helper text, error message y password toggle.
  */
 export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size'> {
-  /** Alto del campo: `md` 40 px (defecto), `sm` 32 px para tablas y filtros (contrato DS §2.5). */
+  /** Alto del campo: `md` 40 px (defecto), `sm` 32 px para tablas y filtros, `lg` 44 px solo si un CA lo exige (§2.5). */
   size?: FieldSize;
   /** Origen del error (§3.2): `blur` anuncia con `role="alert"`; `submit` no lleva `role`. */
   errorOrigin?: FieldErrorOrigin;

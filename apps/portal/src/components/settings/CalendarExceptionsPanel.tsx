@@ -1,36 +1,32 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import { Plus } from 'lucide-react';
-import { cn } from '@iwana/ui';
+import { useRef, useState, type FormEvent } from 'react';
+import { CheckCircle2, CircleAlert, Plus } from 'lucide-react';
 import {
+  Alert,
+  AlertTitle,
   Badge,
   Button,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  DataList,
+  DataListItem,
   DatePicker,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  EmptyState,
+  FormSectionTitle,
   Input,
+  Panel,
   Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   type SelectOption,
 } from '@iwana/ui';
 import { organizationApi, type OrganizationBusinessHoursExceptionSnapshot } from '@/lib/api-client';
-import {
-  PortalAlert,
-  PortalDataTableHead,
-  PortalEmptyState,
-  PortalPanel,
-  interactiveFocusClassName,
-  portalCheckboxClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalSelectTriggerClassName,
-  portalWellClassName,
-} from '@/components/shared/portal-ui';
 import { formatDateOnlyEsCo } from '@/lib/format-date';
 import type { CalendarSiteOption } from './CalendarSiteHoursPanel';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
@@ -80,6 +76,56 @@ function getExceptionSiteName(
     : exception.organizationSiteId
       ? CALENDAR_SETTINGS_COPY.exceptionsSiteUnavailableLabel
       : CALENDAR_SETTINGS_COPY.exceptionsSiteAllLabel;
+}
+
+/**
+ * Hora de apertura o cierre con su etiqueta y error. `FormField` no sirve aquí: `TimeFieldSelect`
+ * no recibe `aria-describedby` del envoltorio, así que el error se enlaza con `ariaDescribedBy`.
+ */
+function ExceptionTimeField({
+  id,
+  label,
+  value,
+  error,
+  testId,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  error: string | undefined;
+  testId: string;
+  onChange: (nextValue: string) => void;
+}) {
+  return (
+    <div>
+      <label
+        htmlFor={id}
+        className="block text-sm font-medium text-iwana-primary dark:text-white/90"
+      >
+        {label}
+      </label>
+      <TimeFieldSelect
+        id={id}
+        value={value}
+        disabled={false}
+        ariaLabel={label}
+        ariaInvalid={Boolean(error)}
+        ariaDescribedBy={error ? `${id}-error` : undefined}
+        onChange={onChange}
+        dataTestId={testId}
+      />
+      {error ? (
+        <p
+          id={`${id}-error`}
+          role="alert"
+          className="mt-1 text-xs text-error-700 dark:text-error-400"
+        >
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 interface Props {
@@ -137,6 +183,8 @@ export function CalendarExceptionsPanel({
   const [error, setError] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<ExceptionValidationErrors>({});
   const [exceptionToDelete, setExceptionToDelete] = useState<string | null>(null);
+  // Ancla del foco: al eliminar, el botón de la fila desaparece.
+  const panelTitleRef = useRef<HTMLHeadingElement>(null);
   const exceptionFormRegionId = 'calendar-exception-form-region';
   const exceptionFormHeadingId = 'calendar-exception-form-heading';
   const exceptionNameId = 'calendar-exception-name';
@@ -232,6 +280,7 @@ export function CalendarExceptionsPanel({
       await organizationApi.deleteException(id);
       onDeleted(id);
       setFeedback(CALENDAR_SETTINGS_COPY.exceptionsDeleted);
+      requestAnimationFrame(() => panelTitleRef.current?.focus());
     } catch {
       setError(CALENDAR_SETTINGS_COPY.exceptionsDeleteError);
     } finally {
@@ -245,76 +294,67 @@ export function CalendarExceptionsPanel({
 
   return (
     <>
-      <PortalPanel
-        className={className}
-        eyebrow={CALENDAR_SETTINGS_COPY.exceptionsEyebrow}
+      <Panel
+        {...(className ? { className } : {})}
+        titleRef={panelTitleRef}
         title={CALENDAR_SETTINGS_COPY.exceptionsTitle}
         description={CALENDAR_SETTINGS_COPY.exceptionsDescription}
-        contentClassName="space-y-4"
       >
-        {feedback ? <PortalAlert variant="success" title={feedback} /> : null}
-        {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
+        <div className="space-y-4">
+          <FormSectionTitle>{CALENDAR_SETTINGS_COPY.exceptionsEyebrow}</FormSectionTitle>
+          {feedback ? (
+            <Alert variant="success" icon={<CheckCircle2 />}>
+              <AlertTitle>{feedback}</AlertTitle>
+            </Alert>
+          ) : null}
+          {error ? (
+            <Alert variant="error" live="assertive" icon={<CircleAlert />}>
+              <AlertTitle>{error}</AlertTitle>
+            </Alert>
+          ) : null}
 
-        {exceptions.length === 0 ? (
-          <PortalEmptyState
-            title={CALENDAR_SETTINGS_COPY.exceptionsEmptyTitle}
-            description={CALENDAR_SETTINGS_COPY.exceptionsEmptyDescription}
-          />
-        ) : (
-          <>
-            <div data-testid="exceptions-desktop-table" className="hidden md:block">
-              <div
-                role="region"
-                aria-label={`${CALENDAR_SETTINGS_COPY.exceptionsTitle} · tabla`}
-                className="min-w-0"
-              >
-                <div className={portalDataTableShellClassName}>
-                  <table className="min-w-full" aria-label={CALENDAR_SETTINGS_COPY.exceptionsTitle}>
-                    <thead className={portalDataTableHeadRowClassName}>
-                      <tr>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.exceptionsTableNameColumn}
-                        </PortalDataTableHead>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.exceptionsTableDateColumn}
-                        </PortalDataTableHead>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.exceptionsTableStatusColumn}
-                        </PortalDataTableHead>
-                        <PortalDataTableHead>
-                          {CALENDAR_SETTINGS_COPY.exceptionsTableSiteColumn}
-                        </PortalDataTableHead>
+          {exceptions.length === 0 ? (
+            <EmptyState
+              variant="block"
+              title={CALENDAR_SETTINGS_COPY.exceptionsEmptyTitle}
+              message={CALENDAR_SETTINGS_COPY.exceptionsEmptyDescription}
+            />
+          ) : (
+            <>
+              <div data-testid="exceptions-desktop-table" className="max-md:hidden">
+                <Card padding="none" className="overflow-hidden">
+                  <Table caption={`${CALENDAR_SETTINGS_COPY.exceptionsTitle} · tabla`}>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{CALENDAR_SETTINGS_COPY.exceptionsTableNameColumn}</TableHead>
+                        <TableHead>{CALENDAR_SETTINGS_COPY.exceptionsTableDateColumn}</TableHead>
+                        <TableHead>{CALENDAR_SETTINGS_COPY.exceptionsTableStatusColumn}</TableHead>
+                        <TableHead>{CALENDAR_SETTINGS_COPY.exceptionsTableSiteColumn}</TableHead>
                         {canEdit ? (
-                          <PortalDataTableHead>
+                          <TableHead>
                             {CALENDAR_SETTINGS_COPY.eventualitiesTableActionsColumn}
-                          </PortalDataTableHead>
+                          </TableHead>
                         ) : null}
-                      </tr>
-                    </thead>
-                    <tbody className={portalDataTableBodyClassName}>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {exceptions.map((exc) => {
                         const excSiteName = getExceptionSiteName(exc, sites);
 
                         return (
-                          <tr key={exc.id}>
-                            <td className={portalDataTableCellClassName}>
-                              <div>
-                                <p className="font-medium text-gray-900 dark:text-gray-400">
-                                  {exc.name}
-                                </p>
+                          <TableRow key={exc.id}>
+                            <TableCell rowHeader>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span>{exc.name}</span>
                                 {exc.isRecurring ? (
-                                  <Badge variant="neutral" className="mt-1">
+                                  <Badge variant="neutral">
                                     {CALENDAR_SETTINGS_COPY.exceptionsRecurringBadge}
                                   </Badge>
                                 ) : null}
                               </div>
-                            </td>
-                            <td
-                              className={`${portalDataTableCellClassName} font-mono tabular-nums`}
-                            >
-                              {formatDateOnlyEsCo(exc.exceptionDate)}
-                            </td>
-                            <td className={portalDataTableCellClassName}>
+                            </TableCell>
+                            <TableCell mono>{formatDateOnlyEsCo(exc.exceptionDate)}</TableCell>
+                            <TableCell>
                               {exc.isOpen ? (
                                 <Badge variant="success">
                                   {CALENDAR_SETTINGS_COPY.exceptionsOpenStatus}{' '}
@@ -329,178 +369,143 @@ export function CalendarExceptionsPanel({
                                   {CALENDAR_SETTINGS_COPY.exceptionsClosedStatus}
                                 </Badge>
                               )}
-                            </td>
-                            <td className={portalDataTableCellClassName}>{excSiteName}</td>
+                            </TableCell>
+                            <TableCell>{excSiteName}</TableCell>
                             {canEdit ? (
-                              <td className={portalDataTableCellClassName}>
+                              <TableCell>
                                 <Button
                                   type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className={cn(
-                                    'min-h-11',
-                                    interactiveFocusClassName,
-                                    'hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300',
-                                  )}
+                                  variant="secondary"
+                                  size="lg"
                                   onClick={() => void handleDelete(exc.id)}
                                   disabled={isSaving}
                                 >
                                   {CALENDAR_SETTINGS_COPY.exceptionsDeleteAction}
                                 </Button>
-                              </td>
+                              </TableCell>
                             ) : null}
-                          </tr>
+                          </TableRow>
                         );
                       })}
-                    </tbody>
-                  </table>
-                </div>
+                    </TableBody>
+                  </Table>
+                </Card>
               </div>
-            </div>
-            <div
-              className="md:hidden"
-              role="region"
-              aria-label={`${CALENDAR_SETTINGS_COPY.exceptionsTitle} · lista`}
-            >
-              <ul
-                data-testid="exceptions-mobile-list"
-                className="space-y-3"
-                aria-label={`${CALENDAR_SETTINGS_COPY.exceptionsTitle} · lista`}
-              >
-                {exceptions.map((exc) => {
-                  const excSiteName = getExceptionSiteName(exc, sites);
-
-                  return (
-                    <li
+              <div data-testid="exceptions-mobile-list">
+                <DataList label={`${CALENDAR_SETTINGS_COPY.exceptionsTitle} · lista`}>
+                  {exceptions.map((exc) => (
+                    <DataListItem
                       key={exc.id}
-                      data-testid={`exception-mobile-card-${exc.id}`}
-                      className={cn(portalWellClassName, 'space-y-3 p-4')}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-medium text-gray-900 dark:text-gray-400">{exc.name}</p>
+                      title={exc.name}
+                      actions={
+                        canEdit ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="lg"
+                            onClick={() => void handleDelete(exc.id)}
+                            disabled={isSaving}
+                            data-testid={`delete-exception-mobile-${exc.id}`}
+                          >
+                            {CALENDAR_SETTINGS_COPY.exceptionsDeleteAction}
+                          </Button>
+                        ) : undefined
+                      }
+                      meta={
+                        <>
                           {exc.isRecurring ? (
-                            <Badge variant="neutral" className="mt-1">
+                            <Badge variant="neutral">
                               {CALENDAR_SETTINGS_COPY.exceptionsRecurringBadge}
                             </Badge>
                           ) : null}
-                        </div>
-                        {exc.isOpen ? (
-                          <Badge variant="success">
-                            {CALENDAR_SETTINGS_COPY.exceptionsOpenStatus}
-                          </Badge>
-                        ) : (
-                          <Badge variant="error">
-                            {CALENDAR_SETTINGS_COPY.exceptionsClosedStatus}
-                          </Badge>
-                        )}
-                      </div>
-                      <dl className="grid gap-2 text-sm">
-                        <div>
-                          <dt className="text-gray-500 dark:text-gray-400">
-                            {CALENDAR_SETTINGS_COPY.exceptionsTableDateColumn}
-                          </dt>
-                          <dd className="font-mono tabular-nums text-gray-900 dark:text-gray-400">
-                            {formatDateOnlyEsCo(exc.exceptionDate)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-gray-500 dark:text-gray-400">
-                            {CALENDAR_SETTINGS_COPY.exceptionsTableStatusColumn}
-                          </dt>
-                          <dd className="text-gray-900 dark:text-gray-400">
-                            {exc.isOpen && exc.opensAt
+                          {exc.isOpen ? (
+                            <Badge variant="success">
+                              {CALENDAR_SETTINGS_COPY.exceptionsOpenStatus}
+                            </Badge>
+                          ) : (
+                            <Badge variant="error">
+                              {CALENDAR_SETTINGS_COPY.exceptionsClosedStatus}
+                            </Badge>
+                          )}
+                        </>
+                      }
+                      fields={[
+                        {
+                          label: CALENDAR_SETTINGS_COPY.exceptionsTableDateColumn,
+                          value: formatDateOnlyEsCo(exc.exceptionDate),
+                          numeric: true,
+                        },
+                        {
+                          label: CALENDAR_SETTINGS_COPY.exceptionsTableStatusColumn,
+                          value:
+                            exc.isOpen && exc.opensAt
                               ? `${normalizeTime(exc.opensAt)} – ${normalizeTime(exc.closesAt)}`
                               : exc.isOpen
                                 ? CALENDAR_SETTINGS_COPY.exceptionsOpenStatus
-                                : CALENDAR_SETTINGS_COPY.exceptionsClosedStatus}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-gray-500 dark:text-gray-400">
-                            {CALENDAR_SETTINGS_COPY.exceptionsTableSiteColumn}
-                          </dt>
-                          <dd className="text-gray-900 dark:text-gray-400">{excSiteName}</dd>
-                        </div>
-                      </dl>
-                      {canEdit ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className={cn(
-                            'min-h-11',
-                            interactiveFocusClassName,
-                            'hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-300',
-                          )}
-                          onClick={() => void handleDelete(exc.id)}
-                          disabled={isSaving}
-                          data-testid={`delete-exception-mobile-${exc.id}`}
-                        >
-                          {CALENDAR_SETTINGS_COPY.exceptionsDeleteAction}
-                        </Button>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </>
-        )}
-
-        {canEdit ? (
-          <div className="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-border/70">
-            <div
-              className={cn(
-                portalWellClassName,
-                'p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
-              )}
-            >
-              <div className="min-w-0">
-                <p id={exceptionFormHeadingId} className="portal-eyebrow">
-                  {CALENDAR_SETTINGS_COPY.exceptionsCreateTitle}
-                </p>
-                <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                  {CALENDAR_SETTINGS_COPY.exceptionsFormDescription}
-                </p>
+                                : CALENDAR_SETTINGS_COPY.exceptionsClosedStatus,
+                        },
+                        {
+                          label: CALENDAR_SETTINGS_COPY.exceptionsTableSiteColumn,
+                          value: getExceptionSiteName(exc, sites),
+                        },
+                      ]}
+                    />
+                  ))}
+                </DataList>
               </div>
-              {!showForm ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className={cn('min-h-11', interactiveFocusClassName)}
-                  aria-expanded={false}
-                  aria-controls={exceptionFormRegionId}
-                  onClick={() => setShowForm(true)}
-                >
-                  <Plus className="mr-2 h-4 w-4" aria-hidden={true} />
-                  {CALENDAR_SETTINGS_COPY.exceptionsShowFormAction}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className={cn('min-h-11', interactiveFocusClassName)}
-                  aria-expanded={true}
-                  aria-controls={exceptionFormRegionId}
-                  onClick={handleCloseForm}
-                >
-                  {CALENDAR_SETTINGS_COPY.exceptionsHideFormAction}
-                </Button>
-              )}
-            </div>
+            </>
+          )}
 
-            {showForm ? (
-              <form
-                id={exceptionFormRegionId}
-                aria-labelledby={exceptionFormHeadingId}
-                data-testid="exception-form"
-                className={cn(portalWellClassName, 'p-4')}
-                onSubmit={(event) => void handleCreate(event)}
+          {canEdit ? (
+            <div className="space-y-3 border-t border-line-subtle pt-4">
+              <Card
+                variant="soft"
+                density="compact"
+                className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    <div>
+                <div className="min-w-0">
+                  <FormSectionTitle id={exceptionFormHeadingId}>
+                    {CALENDAR_SETTINGS_COPY.exceptionsCreateTitle}
+                  </FormSectionTitle>
+                  <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    {CALENDAR_SETTINGS_COPY.exceptionsFormDescription}
+                  </p>
+                </div>
+                {!showForm ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    aria-expanded={false}
+                    aria-controls={exceptionFormRegionId}
+                    onClick={() => setShowForm(true)}
+                  >
+                    <Plus aria-hidden={true} />
+                    {CALENDAR_SETTINGS_COPY.exceptionsShowFormAction}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="lg"
+                    aria-expanded={true}
+                    aria-controls={exceptionFormRegionId}
+                    onClick={handleCloseForm}
+                  >
+                    {CALENDAR_SETTINGS_COPY.exceptionsHideFormAction}
+                  </Button>
+                )}
+              </Card>
+
+              {showForm ? (
+                <form
+                  id={exceptionFormRegionId}
+                  aria-labelledby={exceptionFormHeadingId}
+                  data-testid="exception-form"
+                  onSubmit={(event) => void handleCreate(event)}
+                >
+                  <Card variant="soft" density="compact" className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       <Input
                         id={exceptionNameId}
                         name={exceptionNameId}
@@ -512,10 +517,7 @@ export function CalendarExceptionsPanel({
                         onChange={(e) =>
                           setNewException((prev) => ({ ...prev, name: e.target.value }))
                         }
-                        className="h-11"
                       />
-                    </div>
-                    <div>
                       <DatePicker
                         id={exceptionDateId}
                         name={exceptionDateId}
@@ -531,18 +533,10 @@ export function CalendarExceptionsPanel({
                         }
                         className="w-full"
                       />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor={exceptionSiteId}
-                        className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-400"
-                      >
-                        {CALENDAR_SETTINGS_COPY.exceptionsSiteLabel}
-                      </label>
                       <Select
                         id={exceptionSiteId}
                         name={exceptionSiteId}
-                        aria-label={CALENDAR_SETTINGS_COPY.exceptionsSiteLabel}
+                        label={CALENDAR_SETTINGS_COPY.exceptionsSiteLabel}
                         value={newException.organizationSiteId}
                         onChange={(e) =>
                           setNewException((prev) => ({
@@ -551,172 +545,91 @@ export function CalendarExceptionsPanel({
                           }))
                         }
                         options={siteOptions}
-                        className={cn(portalSelectTriggerClassName, 'h-11')}
                       />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3 self-end">
-                      <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-400">
-                        <input
+                      <div className="flex flex-wrap items-center gap-3 self-end">
+                        <Checkbox
                           id={exceptionOpenId}
                           name={exceptionOpenId}
-                          type="checkbox"
+                          label={CALENDAR_SETTINGS_COPY.exceptionsOpenLabel}
                           checked={newException.isOpen}
                           onChange={(e) =>
                             setNewException((prev) => ({ ...prev, isOpen: e.target.checked }))
                           }
-                          className={portalCheckboxClassName}
                         />
-                        <label htmlFor={exceptionOpenId}>
-                          {CALENDAR_SETTINGS_COPY.exceptionsOpenLabel}
-                        </label>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-400">
-                        <input
+                        <Checkbox
                           id={exceptionRecurringId}
                           name={exceptionRecurringId}
-                          type="checkbox"
+                          label={CALENDAR_SETTINGS_COPY.exceptionsRecurringLabel}
                           checked={newException.isRecurring}
                           onChange={(e) =>
-                            setNewException((prev) => ({ ...prev, isRecurring: e.target.checked }))
+                            setNewException((prev) => ({
+                              ...prev,
+                              isRecurring: e.target.checked,
+                            }))
                           }
-                          className={portalCheckboxClassName}
                         />
-                        <label htmlFor={exceptionRecurringId}>
-                          {CALENDAR_SETTINGS_COPY.exceptionsRecurringLabel}
-                        </label>
                       </div>
-                    </div>
-                    {newException.isOpen ? (
-                      <>
-                        <div>
-                          <label
-                            htmlFor={exceptionOpensAtId}
-                            className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-400"
-                          >
-                            {CALENDAR_SETTINGS_COPY.exceptionsOpensAtLabel}
-                          </label>
-                          <TimeFieldSelect
+                      {newException.isOpen ? (
+                        <>
+                          <ExceptionTimeField
                             id={exceptionOpensAtId}
+                            label={CALENDAR_SETTINGS_COPY.exceptionsOpensAtLabel}
                             value={newException.opensAt}
-                            disabled={false}
-                            ariaLabel={CALENDAR_SETTINGS_COPY.exceptionsOpensAtLabel}
-                            ariaInvalid={Boolean(validationErrors.opensAt)}
-                            ariaDescribedBy={
-                              validationErrors.opensAt ? `${exceptionOpensAtId}-error` : undefined
-                            }
+                            error={validationErrors.opensAt}
+                            testId="exception-opens-at"
                             onChange={(nextValue) =>
                               setNewException((prev) => ({ ...prev, opensAt: nextValue }))
                             }
-                            dataTestId="exception-opens-at"
                           />
-                          {validationErrors.opensAt ? (
-                            <p
-                              id={`${exceptionOpensAtId}-error`}
-                              role="alert"
-                              className="mt-1 text-xs text-red-700 dark:text-red-300"
-                            >
-                              {validationErrors.opensAt}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div>
-                          <label
-                            htmlFor={exceptionClosesAtId}
-                            className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-400"
-                          >
-                            {CALENDAR_SETTINGS_COPY.exceptionsClosesAtLabel}
-                          </label>
-                          <TimeFieldSelect
+                          <ExceptionTimeField
                             id={exceptionClosesAtId}
+                            label={CALENDAR_SETTINGS_COPY.exceptionsClosesAtLabel}
                             value={newException.closesAt}
-                            disabled={false}
-                            ariaLabel={CALENDAR_SETTINGS_COPY.exceptionsClosesAtLabel}
-                            ariaInvalid={Boolean(validationErrors.closesAt)}
-                            ariaDescribedBy={
-                              validationErrors.closesAt ? `${exceptionClosesAtId}-error` : undefined
-                            }
+                            error={validationErrors.closesAt}
+                            testId="exception-closes-at"
                             onChange={(nextValue) =>
                               setNewException((prev) => ({ ...prev, closesAt: nextValue }))
                             }
-                            dataTestId="exception-closes-at"
                           />
-                          {validationErrors.closesAt ? (
-                            <p
-                              id={`${exceptionClosesAtId}-error`}
-                              role="alert"
-                              className="mt-1 text-xs text-red-700 dark:text-red-300"
-                            >
-                              {validationErrors.closesAt}
-                            </p>
-                          ) : null}
-                        </div>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 sm:col-span-2">
-                          {CALENDAR_SETTINGS_COPY.exceptionsOpenHoursHelper}
-                        </p>
-                      </>
-                    ) : null}
-                  </div>
-                  <div className="flex justify-end">
-                    <Button
-                      type="submit"
-                      className={cn('min-h-11', interactiveFocusClassName)}
-                      disabled={isSaving}
-                    >
-                      <Plus className="mr-2 h-4 w-4" aria-hidden={true} />
-                      {CALENDAR_SETTINGS_COPY.exceptionsCreateAction}
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            ) : null}
-          </div>
-        ) : null}
-      </PortalPanel>
+                          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400 sm:col-span-2">
+                            {CALENDAR_SETTINGS_COPY.exceptionsOpenHoursHelper}
+                          </p>
+                        </>
+                      ) : null}
+                    </div>
+                    <div className="flex justify-end">
+                      <Button type="submit" size="lg" disabled={isSaving}>
+                        <Plus aria-hidden={true} />
+                        {CALENDAR_SETTINGS_COPY.exceptionsCreateAction}
+                      </Button>
+                    </div>
+                  </Card>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </Panel>
 
-      <Dialog
+      <ConfirmDialog
         open={exceptionToDelete !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             setExceptionToDelete(null);
           }
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <p className="portal-eyebrow">Confirmación</p>
-            <DialogTitle className="mt-1">
-              {CALENDAR_SETTINGS_COPY.exceptionsDeleteConfirm}
-            </DialogTitle>
-            <DialogDescription>
-              {CALENDAR_SETTINGS_COPY.exceptionsDeleteDialogDescription}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className={cn('min-h-11', interactiveFocusClassName)}
-              onClick={() => setExceptionToDelete(null)}
-            >
-              {CALENDAR_SETTINGS_COPY.cancelAction}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className={cn('min-h-11', interactiveFocusClassName)}
-              onClick={() => {
-                const id = exceptionToDelete;
-                setExceptionToDelete(null);
-                if (id) {
-                  void handleDeleteConfirmed(id);
-                }
-              }}
-            >
-              {CALENDAR_SETTINGS_COPY.exceptionsDeleteAction}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        title={CALENDAR_SETTINGS_COPY.exceptionsDeleteConfirm}
+        description={CALENDAR_SETTINGS_COPY.exceptionsDeleteDialogDescription}
+        confirmLabel={CALENDAR_SETTINGS_COPY.exceptionsDeleteAction}
+        tone="destructive"
+        onConfirm={() => {
+          const id = exceptionToDelete;
+          setExceptionToDelete(null);
+          if (id) {
+            void handleDeleteConfirmed(id);
+          }
+        }}
+      />
     </>
   );
 }

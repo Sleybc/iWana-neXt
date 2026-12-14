@@ -1,14 +1,29 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Download, Loader2, Upload, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Download, Loader2, Upload } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
   Button,
+  Card,
+  CardContent,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  ProgressMeter,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@iwana/ui';
 import {
   formatFullName,
@@ -28,7 +43,6 @@ import {
   resolveDocumentTypeFromCsv,
   resolveUserRoleFromCsv,
 } from '@/lib/user-labels';
-import { PortalAlert } from '@/components/shared/portal-ui';
 import { readActiveBulkJobId, writeActiveBulkJobId } from './bulk-import-job-storage';
 import { parseUsersImportCsv, type ParsedUserImportRow } from './users-import-csv';
 import {
@@ -91,9 +105,13 @@ const NO_PROFILES: readonly AccessProfileView[] = [];
 /** Columnas de la tabla de vista previa; la fila de avisos las ocupa todas. */
 const PREVIEW_COLUMNS = 7;
 
-/** Tono de aviso, el mismo cuerpo del `PortalAlert` warning: se distingue de los errores. */
+/** Tono de aviso (par `warning` del DS): se distingue de los errores. */
 const NOTICE_TEXT_CLASS =
-  'flex items-start gap-1 text-xs font-medium text-amber-800 dark:text-amber-200/90';
+  'flex items-start gap-1 text-xs font-medium text-warning-700 dark:text-warning-400';
+
+/** Texto de apoyo y de error en línea, con los pares de contraste del DS (§2.8). */
+const MUTED_TEXT_CLASS = 'text-iwana-neutral-700 dark:text-iwana-neutral-400';
+const STRONG_TEXT_CLASS = 'text-iwana-primary dark:text-white/90';
 
 const COMPANY_ROLES_NOT_IMPORTED: Record<
   Exclude<CompanyRolesAccess, 'assign' | 'loading'>,
@@ -381,6 +399,7 @@ export function BulkImportUsersModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
+  const previewLabelId = useId();
   const idempotencyKeyRef = useRef<string | null>(null);
   const claimingRef = useRef(false);
   const pollAbortRef = useRef(false);
@@ -760,594 +779,570 @@ export function BulkImportUsersModal({
         if (!open) requestClose();
       }}
     >
-      <DialogContent aria-labelledby="bulk-import-title" className="max-w-2xl">
-        <DialogHeader className="mb-4 flex flex-row items-start justify-between gap-4 space-y-0">
-          <div className="min-w-0 flex-1">
-            <p className="portal-eyebrow">Gestión de accesos</p>
-            <DialogTitle id="bulk-import-title">Importar usuarios desde CSV</DialogTitle>
-            {step === 'upload' || step === 'preview' ? (
-              <DialogDescription>
-                Carga un archivo CSV con los datos de los usuarios y revísalos antes de confirmar.
-              </DialogDescription>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            onClick={requestClose}
-            className="mt-1 shrink-0 rounded-xl p-2 text-gray-500 transition-colors hover:bg-gray-100 dark:hover:bg-dark-surface-3"
-            aria-label="Cerrar"
-          >
-            <X className="h-4 w-4" />
-          </button>
+      <DialogContent size="lg">
+        <DialogHeader>
+          <DialogTitle>Importar usuarios desde CSV</DialogTitle>
+          {step === 'upload' || step === 'preview' ? (
+            <DialogDescription>
+              Carga un archivo CSV con los datos de los usuarios y revísalos antes de confirmar.
+            </DialogDescription>
+          ) : null}
         </DialogHeader>
 
-        {confirmClose === 'progress' && (
-          <PortalAlert
-            variant="info"
-            title="Importación en curso"
-            description="La importación sigue en segundo plano. Podrás ver el resultado al volver a este panel."
-            className="mb-4"
-            action={
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setConfirmClose(null)}
-                >
-                  Seguir aquí
-                </Button>
-                <Button type="button" variant="lime" size="sm" onClick={dismissToBackground}>
-                  Entendido
-                </Button>
-              </div>
-            }
-          />
-        )}
-
-        {confirmClose === 'secrets' && (
-          <PortalAlert
-            variant="warning"
-            title="Contraseñas temporales"
-            description="¿Ya guardaste las contraseñas temporales? No podrás verlas de nuevo."
-            className="mb-4"
-            action={
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setConfirmClose(null)}
-                >
-                  Seguir aquí
-                </Button>
-                <Button type="button" variant="lime" size="sm" onClick={finishAndClose}>
-                  Ya las guardé
-                </Button>
-              </div>
-            }
-          />
-        )}
-
-        {actionError && step === 'preview' && (
-          <PortalAlert
-            variant="error"
-            title="Error"
-            description={actionError}
-            icon={AlertTriangle}
-            className="mb-4"
-          />
-        )}
-
-        {step === 'upload' && (
-          <div className="space-y-4">
-            <Button type="button" variant="outline" size="sm" onClick={downloadTemplate}>
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Descargar plantilla CSV
-            </Button>
-
-            <div
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              className={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-8 transition-colors ${
-                dragOver
-                  ? 'border-iwana-primary bg-iwana-primary/5'
-                  : 'border-gray-200 hover:border-iwana-secondary/50 dark:border-dark-border'
-              }`}
-            >
-              <Upload className="h-8 w-8 text-gray-400" aria-hidden="true" />
-              <div className="text-center">
-                <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                  Arrastra un CSV o selecciona un archivo para importar hasta {MAX_USERS} usuarios.
-                </p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Máximo {MAX_USERS} usuarios · 1 MB · columnas requeridas: email y role, o el
-                  archivo de «Exportar»
-                </p>
-              </div>
-              <input
-                id={inputId}
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                onChange={handleFileInputChange}
-                className="hidden"
-                aria-label="Seleccionar archivo CSV"
-              />
-              <label htmlFor={inputId}>
-                <span className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-iwana-primary px-4 py-2 text-sm font-medium text-white transition-all duration-200 hover:bg-iwana-primary-600">
-                  <Upload className="h-4 w-4" aria-hidden="true" />
-                  Seleccionar archivo
-                </span>
-              </label>
-            </div>
-
-            {fileError && (
-              <PortalAlert
-                variant="error"
-                title="Error con el archivo"
-                description={fileError}
-                icon={AlertTriangle}
-              />
-            )}
-          </div>
-        )}
-
-        {step === 'preview' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3 text-sm">
-                <span className="text-gray-600 dark:text-gray-300">
-                  {rows.length} registros encontrados
-                </span>
-                <span className="font-medium text-gray-900 dark:text-white">
-                  {`${cleanCount} ${plural(cleanCount, 'válida', 'válidas')} · ${noticeCount} con aviso · ${invalidCount} con error`}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setStep('upload')}
-                className="text-sm font-medium text-iwana-secondary-700 transition-colors hover:text-iwana-secondary-800 dark:text-iwana-secondary-400"
-              >
-                Volver atrás
-              </button>
-            </div>
-
-            {companyRolesLoading && (
-              <PortalAlert
-                variant="info"
-                title="Roles de empresa"
-                description="Cargando los roles de empresa…"
-              />
-            )}
-
-            {companyRolesNotImported && (
-              <PortalAlert
-                variant="warning"
-                title="Roles de empresa"
-                description={companyRolesNotImported}
-                icon={AlertTriangle}
-              />
-            )}
-
-            {validCount === 0 && (
-              <PortalAlert
-                variant="warning"
-                title="Sin filas válidas"
-                description="No hay filas válidas para importar. Corrige el archivo o descarga la plantilla."
-                icon={AlertTriangle}
-              />
-            )}
-
-            <div className="max-h-80 overflow-auto rounded-2xl border border-gray-200 dark:border-dark-border">
-              <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 bg-gray-50 dark:bg-dark-surface-3">
-                  <tr>
-                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                      Fila
-                    </th>
-                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                      Email
-                    </th>
-                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                      Rol
-                    </th>
-                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                      Nombre
-                    </th>
-                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                      Estado
-                    </th>
-                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                      Roles de empresa
-                    </th>
-                    <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                      Revisión
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-dark-border">
-                  {rows.map((row) => {
-                    const rowTone = row.isValid
-                      ? 'bg-white dark:bg-dark-surface-2'
-                      : 'bg-red-50 dark:bg-red-900/10';
-                    const companyRoleNames = row.profileIds
-                      .map((id) => profileNames.get(id))
-                      .filter(Boolean)
-                      .join(', ');
-                    return (
-                      <Fragment key={row.rowIndex}>
-                        <tr className={`${rowTone} ${row.notices.length > 0 ? 'border-b-0' : ''}`}>
-                          <td className="px-3 py-2 font-mono text-xs text-gray-500 dark:text-gray-400">
-                            <div className="flex items-center gap-1">
-                              {row.rowIndex}
-                              {!row.isValid && row.errors.length > 0 && (
-                                <PortalInfoHint
-                                  label={`Ver errores de la fila ${row.rowIndex}`}
-                                  text="Errores"
-                                >
-                                  <ul className="list-disc space-y-1 pl-4">
-                                    {row.errors.map((error, index) => (
-                                      <li key={`${index}-${error}`}>{error}</li>
-                                    ))}
-                                  </ul>
-                                </PortalInfoHint>
-                              )}
-                            </div>
-                          </td>
-                          <td className="max-w-[180px] truncate px-3 py-2 text-gray-900 dark:text-white">
-                            {row.email || '—'}
-                          </td>
-                          <td className="px-3 py-2">
-                            <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                                row.isValid
-                                  ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                                  : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-                              }`}
-                            >
-                              {row.role ? getPortalUserRoleLabel(row.role) : '—'}
-                            </span>
-                          </td>
-                          <td className="max-w-[150px] truncate px-3 py-2 text-gray-900 dark:text-white">
-                            {formatFullName(row.firstName, row.lastName) || '—'}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2 text-gray-700 dark:text-gray-300">
-                            {row.statusImportable
-                              ? row.importStatus === 'INACTIVE'
-                                ? 'Inactivo'
-                                : 'Pendiente'
-                              : '—'}
-                          </td>
-                          <td className="max-w-[150px] truncate px-3 py-2 text-gray-700 dark:text-gray-300">
-                            {companyRoleNames || '—'}
-                          </td>
-                          <td className="px-3 py-2">
-                            {row.isValid ? (
-                              <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 dark:text-green-400">
-                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                Válido
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
-                                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                                {row.errors[0]}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                        {row.notices.length > 0 && (
-                          <tr className={rowTone}>
-                            <td colSpan={PREVIEW_COLUMNS} className="px-3 pb-2 pt-0">
-                              <ul className="space-y-0.5">
-                                {row.notices.map((notice, index) => (
-                                  <li key={`${index}-${notice}`} className={NOTICE_TEXT_CLASS}>
-                                    <AlertTriangle
-                                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                    <span>{notice}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex items-center justify-end gap-3">
-              <Button type="button" variant="outline" onClick={() => setStep('upload')}>
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                variant="lime"
-                onClick={() => void handleImport()}
-                disabled={validCount === 0 || isSubmitting || companyRolesLoading}
-              >
-                {isSubmitting
-                  ? 'Enviando…'
-                  : `Importar ${validCount} usuario${validCount !== 1 ? 's' : ''}`}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {step === 'progress' && (
-          <div className="space-y-4" role="status" aria-live="polite">
-            <div>
-              <p className="text-base font-semibold text-gray-900 dark:text-white">
-                Importación en curso
-              </p>
-              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                Estamos creando los usuarios. Puedes cerrar este panel; te avisaremos cuando
-                termine.
-              </p>
-            </div>
-
-            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
-              <div className="mb-3 flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-                <Loader2 className="h-4 w-4 animate-spin text-iwana-primary" aria-hidden="true" />
-                Procesando lote
-                {statusSnapshot?.summary
-                  ? ` · ${statusSnapshot.summary.succeeded} de ${statusSnapshot.summary.total}`
-                  : null}
-              </div>
-              <div
-                className="h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-surface-2"
-                aria-hidden="true"
-              >
-                <div className="h-full w-1/3 animate-pulse rounded-full bg-iwana-primary" />
-              </div>
-            </div>
-
-            {statusError && (
-              <PortalAlert
-                variant="error"
-                title="Estado no disponible"
-                description={statusError}
-                icon={AlertTriangle}
-                action={
-                  <Button type="button" variant="outline" size="sm" onClick={handleRetryStatus}>
-                    Reintentar
+        <DialogBody className="space-y-4">
+          {confirmClose === 'progress' && (
+            <Alert
+              variant="primary"
+              action={
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setConfirmClose(null)}
+                  >
+                    Seguir aquí
                   </Button>
-                }
-              />
-            )}
-          </div>
-        )}
+                  <Button type="button" variant="primary" size="sm" onClick={dismissToBackground}>
+                    Entendido
+                  </Button>
+                </div>
+              }
+            >
+              <AlertTitle>Importación en curso</AlertTitle>
+              <AlertDescription>
+                La importación sigue en segundo plano. Podrás ver el resultado al volver a este
+                panel.
+              </AlertDescription>
+            </Alert>
+          )}
 
-        {step === 'credentials' && claimResult && (
-          <div className="space-y-4" role="status" aria-live="polite">
-            <div className="flex items-start gap-3 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+          {confirmClose === 'secrets' && (
+            <Alert
+              variant="warning"
+              action={
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setConfirmClose(null)}
+                  >
+                    Seguir aquí
+                  </Button>
+                  <Button type="button" variant="primary" size="sm" onClick={finishAndClose}>
+                    Ya las guardé
+                  </Button>
+                </div>
+              }
+            >
+              <AlertTitle>Contraseñas temporales</AlertTitle>
+              <AlertDescription>
+                ¿Ya guardaste las contraseñas temporales? No podrás verlas de nuevo.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {actionError && step === 'preview' && (
+            <Alert variant="error" icon={<AlertTriangle />}>
+              <AlertTitle>Error</AlertTitle>
+              <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
+          )}
+
+          {step === 'upload' && (
+            <div className="space-y-4">
+              <Button type="button" variant="secondary" size="sm" onClick={downloadTemplate}>
+                <Download aria-hidden="true" />
+                Descargar plantilla CSV
+              </Button>
+
+              <Card
+                variant={dragOver ? 'active' : 'soft'}
+                onDrop={handleDrop}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+              >
+                <CardContent className="flex flex-col items-center gap-3 text-center">
+                  <Upload className={`size-8 ${MUTED_TEXT_CLASS}`} aria-hidden="true" />
+                  <div>
+                    <p className={`text-sm font-medium ${STRONG_TEXT_CLASS}`}>
+                      Arrastra un CSV o selecciona un archivo para importar hasta {MAX_USERS}{' '}
+                      usuarios.
+                    </p>
+                    <p className={`mt-1 text-xs ${MUTED_TEXT_CLASS}`}>
+                      Máximo {MAX_USERS} usuarios · 1 MB · columnas requeridas: email y role, o el
+                      archivo de «Exportar»
+                    </p>
+                  </div>
+                  <input
+                    id={inputId}
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleFileInputChange}
+                    className="hidden"
+                    aria-label="Seleccionar archivo CSV"
+                  />
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload aria-hidden="true" />
+                    Seleccionar archivo
+                  </Button>
+                </CardContent>
+              </Card>
+
+              {fileError && (
+                <Alert variant="error" icon={<AlertTriangle />}>
+                  <AlertTitle>Error con el archivo</AlertTitle>
+                  <AlertDescription>{fileError}</AlertDescription>
+                </Alert>
+              )}
+            </div>
+          )}
+
+          {step === 'preview' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span
+                    id={previewLabelId}
+                    className="text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                  >
+                    {rows.length} registros encontrados
+                  </span>
+                  <span className={`font-medium ${STRONG_TEXT_CLASS}`}>
+                    {`${cleanCount} ${plural(cleanCount, 'válida', 'válidas')} · ${noticeCount} con aviso · ${invalidCount} con error`}
+                  </span>
+                </div>
+                <Button type="button" variant="link" onClick={() => setStep('upload')}>
+                  Volver atrás
+                </Button>
               </div>
+
+              {companyRolesLoading && (
+                <Alert variant="primary">
+                  <AlertTitle>Roles de empresa</AlertTitle>
+                  <AlertDescription>Cargando los roles de empresa…</AlertDescription>
+                </Alert>
+              )}
+
+              {companyRolesNotImported && (
+                <Alert variant="warning" icon={<AlertTriangle />}>
+                  <AlertTitle>Roles de empresa</AlertTitle>
+                  <AlertDescription>{companyRolesNotImported}</AlertDescription>
+                </Alert>
+              )}
+
+              {validCount === 0 && (
+                <Alert variant="warning" icon={<AlertTriangle />}>
+                  <AlertTitle>Sin filas válidas</AlertTitle>
+                  <AlertDescription>
+                    No hay filas válidas para importar. Corrige el archivo o descarga la plantilla.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <Card padding="none" className="overflow-hidden">
+                <Table
+                  caption="Vista previa de la importación"
+                  fixedHead
+                  regionLabelledBy={previewLabelId}
+                >
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Fila</TableHead>
+                      <TableHead>Correo electrónico</TableHead>
+                      <TableHead>Rol</TableHead>
+                      <TableHead>Nombre</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead>Roles de empresa</TableHead>
+                      <TableHead>Revisión</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows.map((row) => {
+                      const companyRoleNames = row.profileIds
+                        .map((id) => profileNames.get(id))
+                        .filter(Boolean)
+                        .join(', ');
+                      return (
+                        <Fragment key={row.rowIndex}>
+                          <TableRow>
+                            <TableCell mono>
+                              <div className="flex items-center gap-1">
+                                {row.rowIndex}
+                                {!row.isValid && row.errors.length > 0 && (
+                                  <PortalInfoHint
+                                    label={`Ver errores de la fila ${row.rowIndex}`}
+                                    text="Errores"
+                                  >
+                                    <ul className="list-disc space-y-1 pl-4">
+                                      {row.errors.map((error, index) => (
+                                        <li key={`${index}-${error}`}>{error}</li>
+                                      ))}
+                                    </ul>
+                                  </PortalInfoHint>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell className="max-w-[180px] truncate">
+                              {row.email || '—'}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={row.isValid ? 'success' : 'error'}>
+                                {row.role ? getPortalUserRoleLabel(row.role) : '—'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="max-w-[150px] truncate">
+                              {formatFullName(row.firstName, row.lastName) || '—'}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {row.statusImportable
+                                ? row.importStatus === 'INACTIVE'
+                                  ? 'Inactivo'
+                                  : 'Pendiente'
+                                : '—'}
+                            </TableCell>
+                            <TableCell className="max-w-[150px] truncate">
+                              {companyRoleNames || '—'}
+                            </TableCell>
+                            <TableCell>
+                              {row.isValid ? (
+                                <Badge variant="success">
+                                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                                  Válido
+                                </Badge>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-xs font-medium text-error-700 dark:text-error-400">
+                                  <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                                  {row.errors[0]}
+                                </span>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                          {row.notices.length > 0 && (
+                            <TableRow>
+                              <TableCell colSpan={PREVIEW_COLUMNS}>
+                                <ul className="space-y-0.5">
+                                  {row.notices.map((notice, index) => (
+                                    <li key={`${index}-${notice}`} className={NOTICE_TEXT_CLASS}>
+                                      <AlertTriangle
+                                        className="mt-0.5 size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                      <span>{notice}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </Card>
+            </div>
+          )}
+
+          {step === 'progress' && (
+            <div className="space-y-4" role="status" aria-live="polite">
               <div>
-                <p className="font-semibold text-gray-900 dark:text-white">
-                  {outcomeKind === 'partial' ? 'Importación parcial' : 'Usuarios importados'}
+                <p className={`text-base font-semibold ${STRONG_TEXT_CLASS}`}>
+                  Importación en curso
                 </p>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
+                <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Estamos creando los usuarios. Puedes cerrar este panel; te avisaremos cuando
+                  termine.
+                </p>
+              </div>
+
+              <Card variant="soft">
+                <CardContent className="space-y-3">
+                  <div className="flex items-center gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    <Loader2
+                      className="size-4 animate-spin text-iwana-primary dark:text-white/90"
+                      aria-hidden="true"
+                    />
+                    Procesando lote
+                    {statusSnapshot?.summary
+                      ? ` · ${statusSnapshot.summary.succeeded} de ${statusSnapshot.summary.total}`
+                      : null}
+                  </div>
+                  {statusSnapshot?.summary && statusSnapshot.summary.total > 0 ? (
+                    <ProgressMeter
+                      compact
+                      value={Math.round(
+                        (statusSnapshot.summary.succeeded / statusSnapshot.summary.total) * 100,
+                      )}
+                      ariaLabel="Avance de la importación"
+                    />
+                  ) : null}
+                </CardContent>
+              </Card>
+
+              {statusError && (
+                <Alert
+                  variant="error"
+                  live="off"
+                  icon={<AlertTriangle />}
+                  action={
+                    <Button type="button" variant="secondary" size="sm" onClick={handleRetryStatus}>
+                      Reintentar
+                    </Button>
+                  }
+                >
+                  <AlertTitle>Estado no disponible</AlertTitle>
+                  <AlertDescription>{statusError}</AlertDescription>
+                </Alert>
+              )}
+            </div>
+          )}
+
+          {step === 'credentials' && claimResult && (
+            <div className="space-y-4" role="status" aria-live="polite">
+              <Alert
+                variant={outcomeKind === 'partial' ? 'warning' : 'success'}
+                live="off"
+                icon={outcomeKind === 'partial' ? <AlertTriangle /> : <CheckCircle2 />}
+              >
+                <AlertTitle>
+                  {outcomeKind === 'partial' ? 'Importación parcial' : 'Usuarios importados'}
+                </AlertTitle>
+                <AlertDescription>
                   {credentialsSummary(
                     outcomeKind === 'partial',
                     claimResult.summary,
                     credentialItems.length,
                     succeededItems.length - credentialItems.length,
                   )}
-                </p>
-              </div>
-            </div>
+                </AlertDescription>
+              </Alert>
 
-            {inactiveItems.length > 0 && (
-              <PortalAlert
-                variant="info"
-                title="Usuarios inactivos"
-                description={inactiveUsersLine(inactiveItems.length)}
-              />
-            )}
+              {inactiveItems.length > 0 && (
+                <Alert variant="primary" live="off">
+                  <AlertTitle>Usuarios inactivos</AlertTitle>
+                  <AlertDescription>{inactiveUsersLine(inactiveItems.length)}</AlertDescription>
+                </Alert>
+              )}
 
-            {inactiveWithWarning.length > 0 && (
-              <ul
-                aria-label="Usuarios inactivos con aviso"
-                className="space-y-1 rounded-2xl border border-amber-200 bg-amber-50/90 p-3 dark:border-amber-900/70 dark:bg-amber-950/25"
-              >
-                {inactiveWithWarning.map((item) => (
-                  <li key={item.email} className="text-sm">
-                    <span className="block break-all text-gray-900 dark:text-white">
-                      {item.email}
-                    </span>
-                    <span className={NOTICE_TEXT_CLASS}>
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{item.warning}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {credentialItems.length > 0 && (
-              <PortalAlert
-                variant="warning"
-                title="Entrega única"
-                description="Estas contraseñas solo se muestran una vez. El usuario deberá cambiarlas en el próximo inicio de sesión."
-              />
-            )}
-
-            {listedItems.length > 0 && (
-              <div>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                    Credenciales temporales ({listedItems.length})
-                  </p>
-                  {credentialItems.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleCopyAll()}
-                      >
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        Copiar todas
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="lime"
-                        size="sm"
-                        onClick={handleDownloadCredentials}
-                      >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        Descargar credenciales
-                      </Button>
-                    </div>
-                  )}
-                </div>
-                <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-                  Guárdalo en un lugar seguro. No lo subas al sistema ni lo compartas por canales
-                  inseguros.
-                </p>
-                {copyFeedback === 'ok' && (
-                  <p className="mb-2 text-xs font-medium text-green-700 dark:text-green-400">
-                    Contraseñas copiadas al portapapeles.
-                  </p>
-                )}
-                {copyFeedback === 'error' && (
-                  <p className="mb-2 text-xs font-medium text-red-600 dark:text-red-400">
-                    No se pudo copiar. Usa la descarga o selecciona el texto.
-                  </p>
-                )}
-                <div className="max-h-48 overflow-auto rounded-2xl border border-gray-200 dark:border-dark-border">
-                  <table className="w-full text-left text-sm" aria-label="Credenciales temporales">
-                    <thead className="sticky top-0 bg-gray-50 dark:bg-dark-surface-3">
-                      <tr>
-                        <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                          Email
-                        </th>
-                        <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                          Rol
-                        </th>
-                        <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                          Contraseña temporal
-                        </th>
-                        <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                          <span className="sr-only">Acciones</span>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100 dark:divide-dark-border">
-                      {listedItems.map((item) => (
-                        <tr key={item.email} className="bg-white dark:bg-dark-surface-2">
-                          <td className="max-w-[200px] px-3 py-2 text-gray-900 dark:text-white">
-                            <span className="block truncate">{item.email}</span>
-                            {item.warning ? (
-                              <span className={`mt-0.5 ${NOTICE_TEXT_CLASS}`}>
-                                <AlertTriangle
-                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                                <span>{item.warning}</span>
-                              </span>
-                            ) : null}
-                          </td>
-                          <td className="px-3 py-2 text-gray-700 dark:text-gray-300">
-                            {getPortalUserRoleLabel(item.role)}
-                          </td>
-                          <td className="px-3 py-2">
-                            {hasTemporaryPassword(item) ? (
-                              <code className="select-all break-all font-mono text-xs text-gray-900 dark:text-white">
-                                {item.temporaryPassword}
-                              </code>
-                            ) : (
-                              <span className={NOTICE_TEXT_CLASS}>
-                                <AlertTriangle
-                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                                <span>{PASSWORD_UNAVAILABLE_NOTE}</span>
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2">
-                            {hasTemporaryPassword(item) ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                aria-label={`Copiar contraseña de ${item.email}`}
-                                onClick={() => void handleCopyRow(item.temporaryPassword)}
-                              >
-                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                                Copiar
-                              </Button>
-                            ) : null}
-                          </td>
-                        </tr>
+              {inactiveWithWarning.length > 0 && (
+                <Card variant="soft" density="compact">
+                  <CardContent>
+                    <ul aria-label="Usuarios inactivos con aviso" className="space-y-1">
+                      {inactiveWithWarning.map((item) => (
+                        <li key={item.email} className="text-sm">
+                          <span className={`block break-all ${STRONG_TEXT_CLASS}`}>
+                            {item.email}
+                          </span>
+                          <span className={NOTICE_TEXT_CLASS}>
+                            <AlertTriangle
+                              className="mt-0.5 size-3.5 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>{item.warning}</span>
+                          </span>
+                        </li>
                       ))}
-                    </tbody>
-                  </table>
+                    </ul>
+                  </CardContent>
+                </Card>
+              )}
+
+              {credentialItems.length > 0 && (
+                <Alert variant="warning" live="off">
+                  <AlertTitle>Entrega única</AlertTitle>
+                  <AlertDescription>
+                    Estas contraseñas solo se muestran una vez. El usuario deberá cambiarlas en el
+                    próximo inicio de sesión.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {listedItems.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className={`text-sm font-semibold ${STRONG_TEXT_CLASS}`}>
+                      Credenciales temporales ({listedItems.length})
+                    </p>
+                    {credentialItems.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleCopyAll()}
+                        >
+                          <Copy aria-hidden="true" />
+                          Copiar todas
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={handleDownloadCredentials}
+                        >
+                          <Download aria-hidden="true" />
+                          Descargar credenciales
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  <p className={`text-xs ${MUTED_TEXT_CLASS}`}>
+                    Guárdalo en un lugar seguro. No lo subas al sistema ni lo compartas por canales
+                    inseguros.
+                  </p>
+                  {copyFeedback === 'ok' && (
+                    <p className="text-xs font-medium text-success-700 dark:text-success-400">
+                      Contraseñas copiadas al portapapeles.
+                    </p>
+                  )}
+                  {copyFeedback === 'error' && (
+                    <p className="text-xs font-medium text-error-700 dark:text-error-400">
+                      No se pudo copiar. Usa la descarga o selecciona el texto.
+                    </p>
+                  )}
+                  <Card padding="none" className="overflow-hidden">
+                    <Table caption="Credenciales temporales">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Correo electrónico</TableHead>
+                          <TableHead>Rol</TableHead>
+                          <TableHead>Contraseña temporal</TableHead>
+                          <TableHead>
+                            <span className="sr-only">Acciones</span>
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {listedItems.map((item) => (
+                          <TableRow key={item.email}>
+                            <TableCell className="max-w-[200px]">
+                              <span className="block truncate">{item.email}</span>
+                              {item.warning ? (
+                                <span className={`mt-0.5 ${NOTICE_TEXT_CLASS}`}>
+                                  <AlertTriangle
+                                    className="mt-0.5 size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{item.warning}</span>
+                                </span>
+                              ) : null}
+                            </TableCell>
+                            <TableCell>{getPortalUserRoleLabel(item.role)}</TableCell>
+                            <TableCell mono>
+                              {hasTemporaryPassword(item) ? (
+                                <code className="select-all break-all">
+                                  {item.temporaryPassword}
+                                </code>
+                              ) : (
+                                <span className={NOTICE_TEXT_CLASS}>
+                                  <AlertTriangle
+                                    className="mt-0.5 size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{PASSWORD_UNAVAILABLE_NOTE}</span>
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {hasTemporaryPassword(item) ? (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  aria-label={`Copiar contraseña de ${item.email}`}
+                                  onClick={() => void handleCopyRow(item.temporaryPassword)}
+                                >
+                                  <Copy aria-hidden="true" />
+                                  Copiar
+                                </Button>
+                              ) : null}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Card>
                 </div>
-              </div>
-            )}
+              )}
 
-            {claimResult.failed.length > 0 && <FailedRowsTable failed={claimResult.failed} />}
-
-            <Button type="button" variant="lime" className="w-full" onClick={requestClose}>
-              Entendido
-            </Button>
-          </div>
-        )}
-
-        {step === 'failure' && (
-          <div className="space-y-4" role="status" aria-live="polite">
-            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50/90 p-4 dark:border-red-900/70 dark:bg-red-950/30">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
-                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="font-semibold text-red-900 dark:text-red-100">
-                  No se importaron usuarios
-                </p>
-                <p className="text-sm text-red-700 dark:text-red-200/90">
-                  {statusError ?? 'Ningún usuario se creó. Revisa los errores y vuelve a intentar.'}
-                </p>
-              </div>
+              {claimResult.failed.length > 0 && <FailedRowsTable failed={claimResult.failed} />}
             </div>
+          )}
 
-            {(statusSnapshot?.failed?.length ?? 0) > 0 && (
-              <FailedRowsTable failed={statusSnapshot!.failed} />
-            )}
+          {step === 'failure' && (
+            <div className="space-y-4" role="status" aria-live="polite">
+              <Alert variant="error" live="off" icon={<AlertTriangle />}>
+                <AlertTitle>No se importaron usuarios</AlertTitle>
+                <AlertDescription>
+                  {statusError ?? 'Ningún usuario se creó. Revisa los errores y vuelve a intentar.'}
+                </AlertDescription>
+              </Alert>
 
+              {(statusSnapshot?.failed?.length ?? 0) > 0 && (
+                <FailedRowsTable failed={statusSnapshot!.failed} />
+              )}
+            </div>
+          )}
+
+          {step === 'claimed' && (
+            <div className="space-y-4" role="status" aria-live="polite">
+              <Alert variant="primary" live="off">
+                <AlertTitle>Importación completada</AlertTitle>
+                <AlertDescription>
+                  Esta importación ya se completó. Las contraseñas temporales no están disponibles.
+                </AlertDescription>
+              </Alert>
+              {(statusSnapshot?.failed?.length ?? 0) > 0 && (
+                <FailedRowsTable failed={statusSnapshot!.failed} />
+              )}
+            </div>
+          )}
+        </DialogBody>
+
+        {step === 'preview' && (
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setStep('upload')}>
+              Cancelar
+            </Button>
             <Button
               type="button"
-              variant="lime"
-              className="w-full"
-              onClick={handleRetryFromFailure}
+              variant="primary"
+              onClick={() => void handleImport()}
+              disabled={validCount === 0 || isSubmitting || companyRolesLoading}
             >
-              Volver a intentar
+              {isSubmitting
+                ? 'Enviando…'
+                : `Importar ${validCount} usuario${validCount !== 1 ? 's' : ''}`}
             </Button>
-          </div>
+          </DialogFooter>
         )}
-
-        {step === 'claimed' && (
-          <div className="space-y-4" role="status" aria-live="polite">
-            <PortalAlert
-              variant="info"
-              title="Importación completada"
-              description="Esta importación ya se completó. Las contraseñas temporales no están disponibles."
-            />
-            {(statusSnapshot?.failed?.length ?? 0) > 0 && (
-              <FailedRowsTable failed={statusSnapshot!.failed} />
-            )}
-            <Button type="button" variant="lime" className="w-full" onClick={finishAndClose}>
+        {step === 'credentials' && claimResult && (
+          <DialogFooter>
+            <Button type="button" variant="primary" onClick={requestClose}>
               Entendido
             </Button>
-          </div>
+          </DialogFooter>
+        )}
+        {step === 'failure' && (
+          <DialogFooter>
+            <Button type="button" variant="primary" onClick={handleRetryFromFailure}>
+              Volver a intentar
+            </Button>
+          </DialogFooter>
+        )}
+        {step === 'claimed' && (
+          <DialogFooter>
+            <Button type="button" variant="primary" onClick={finishAndClose}>
+              Entendido
+            </Button>
+          </DialogFooter>
         )}
       </DialogContent>
     </Dialog>
@@ -1360,40 +1355,32 @@ function FailedRowsTable({
   failed: Array<{ rowIndex: number; email: string; reason: string }>;
 }) {
   return (
-    <div>
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
+    <div className="space-y-2">
+      <p className={`text-sm font-semibold ${STRONG_TEXT_CLASS}`}>
         No se pudieron crear ({failed.length})
       </p>
-      <div className="max-h-40 overflow-auto rounded-2xl border border-gray-200 dark:border-dark-border">
-        <table className="w-full text-left text-sm">
-          <thead className="sticky top-0 bg-red-50 dark:bg-red-900/10">
-            <tr>
-              <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                Fila
-              </th>
-              <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                Email
-              </th>
-              <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                Causa
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100 dark:divide-dark-border">
+      <Card padding="none" className="overflow-hidden">
+        <Table caption="Filas que no se pudieron crear">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Fila</TableHead>
+              <TableHead>Correo electrónico</TableHead>
+              <TableHead>Causa</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {failed.map((item, i) => (
-              <tr key={`${item.rowIndex}-${i}`} className="bg-red-50/50 dark:bg-red-900/5">
-                <td className="px-3 py-2 font-mono text-xs text-gray-500 dark:text-gray-400">
-                  {item.rowIndex}
-                </td>
-                <td className="max-w-[180px] truncate px-3 py-2 text-gray-900 dark:text-white">
-                  {item.email}
-                </td>
-                <td className="px-3 py-2 text-sm text-red-700 dark:text-red-400">{item.reason}</td>
-              </tr>
+              <TableRow key={`${item.rowIndex}-${i}`}>
+                <TableCell mono>{item.rowIndex}</TableCell>
+                <TableCell className="max-w-[180px] truncate">{item.email}</TableCell>
+                <TableCell>
+                  <span className="text-error-700 dark:text-error-400">{item.reason}</span>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }

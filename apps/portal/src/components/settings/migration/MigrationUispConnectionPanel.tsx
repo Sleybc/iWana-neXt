@@ -1,14 +1,19 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import {
+  Alert,
+  AlertTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  Card,
+  CardContent,
+  Checkbox,
+  ConfirmDialog,
+  EmptyState,
+  FormField,
+  Input,
+  Panel,
 } from '@iwana/ui';
 import { PlugZap } from 'lucide-react';
 import {
@@ -16,14 +21,6 @@ import {
   type MigrationSourceConnection,
   type MigrationSourceConnectionUpsert,
 } from '@iwana/shared';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  portalCheckboxClassName,
-  portalFieldClassName,
-  portalWellClassName,
-} from '@/components/shared/portal-ui';
 import { migrationApi } from '@/lib/api-client';
 import { formatMigrationDate } from './migration-labels';
 import {
@@ -42,14 +39,6 @@ function isHttpsUrl(value: string): boolean {
   }
 }
 
-function fieldError(id: string, message: string | undefined) {
-  return message ? (
-    <p id={id} className="text-sm text-red-700 dark:text-red-300">
-      {message}
-    </p>
-  ) : null;
-}
-
 interface ConnectionFormProps {
   connection: MigrationSourceConnection | null;
   onSaved: (connection: MigrationSourceConnection) => void;
@@ -61,13 +50,7 @@ interface ConnectionFormProps {
  * escribe: se borra al guardar y nunca se guarda en el navegador ni se escribe en la consola.
  */
 function ConnectionForm({ connection, onSaved, onCancel }: ConnectionFormProps) {
-  const baseId = useId();
-  const ids = {
-    baseUrl: `${baseId}-direccion`,
-    appKey: `${baseId}-clave`,
-    trust: `${baseId}-confiar`,
-    fingerprint: `${baseId}-huella`,
-  };
+  const trustHelpId = useId();
   const [baseUrl, setBaseUrl] = useState(connection?.baseUrl ?? '');
   const [appKey, setAppKey] = useState('');
   const [trust, setTrust] = useState(Boolean(connection?.trustedCertificateSha256));
@@ -129,119 +112,97 @@ function ConnectionForm({ connection, onSaved, onCancel }: ConnectionFormProps) 
       aria-busy={saving}
       noValidate
     >
-      <div className="space-y-1">
-        <label htmlFor={ids.baseUrl} className="text-sm font-medium text-gray-900 dark:text-white">
-          Dirección de UISP
-        </label>
-        <input
-          id={ids.baseUrl}
+      <FormField
+        label="Dirección de UISP"
+        errorOrigin="submit"
+        {...(errors.baseUrl ? { error: errors.baseUrl } : {})}
+      >
+        <Input
           type="url"
           inputMode="url"
           autoComplete="off"
           placeholder="https://uisp.tuempresa.co"
           value={baseUrl}
           disabled={saving}
-          aria-invalid={errors.baseUrl ? true : undefined}
-          aria-describedby={errors.baseUrl ? `${ids.baseUrl}-error` : undefined}
-          className={`${portalFieldClassName} min-h-11`}
           onChange={(event) => setBaseUrl(event.target.value)}
         />
-        {fieldError(`${ids.baseUrl}-error`, errors.baseUrl)}
-      </div>
+      </FormField>
 
-      <div className="space-y-1">
-        <label htmlFor={ids.appKey} className="text-sm font-medium text-gray-900 dark:text-white">
-          {connection ? 'Nueva clave de aplicación' : 'Clave de aplicación'}
-        </label>
-        <input
-          id={ids.appKey}
+      <FormField
+        label={connection ? 'Nueva clave de aplicación' : 'Clave de aplicación'}
+        errorOrigin="submit"
+        hint={`Créala en UISP con permiso de solo lectura.${
+          connection
+            ? ' Por seguridad no mostramos la clave guardada: escríbela de nuevo para guardar cambios.'
+            : ' Después de guardarla no se vuelve a mostrar.'
+        }`}
+        {...(errors.appKey ? { error: errors.appKey } : {})}
+      >
+        <Input
           type="password"
           autoComplete="new-password"
           spellCheck={false}
           value={appKey}
           disabled={saving}
-          aria-invalid={errors.appKey ? true : undefined}
-          aria-describedby={`${ids.appKey}-ayuda${errors.appKey ? ` ${ids.appKey}-error` : ''}`}
-          className={`${portalFieldClassName} min-h-11`}
           onChange={(event) => setAppKey(event.target.value)}
         />
-        <p id={`${ids.appKey}-ayuda`} className="text-sm text-gray-500 dark:text-gray-400">
-          Créala en UISP con permiso de solo lectura.
-          {connection
-            ? ' Por seguridad no mostramos la clave guardada: escríbela de nuevo para guardar cambios.'
-            : ' Después de guardarla no se vuelve a mostrar.'}
-        </p>
-        {fieldError(`${ids.appKey}-error`, errors.appKey)}
-      </div>
+      </FormField>
 
-      <div className={`${portalWellClassName} space-y-3`}>
-        <div className="flex items-start gap-3">
-          <input
-            id={ids.trust}
-            type="checkbox"
-            checked={trust}
-            disabled={saving}
-            aria-describedby={`${ids.trust}-ayuda`}
-            className={`${portalCheckboxClassName} mt-1`}
-            onChange={(event) => setTrust(event.target.checked)}
-          />
+      <Card variant="soft" density="compact">
+        <CardContent className="space-y-3">
           <div className="space-y-1">
-            <label
-              htmlFor={ids.trust}
-              className="text-sm font-medium text-gray-900 dark:text-white"
+            <Checkbox
+              label="Confiar en este certificado"
+              checked={trust}
+              disabled={saving}
+              aria-describedby={trustHelpId}
+              onChange={(event) => setTrust(event.target.checked)}
+            />
+            <p
+              id={trustHelpId}
+              className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
             >
-              Confiar en este certificado
-            </label>
-            <p id={`${ids.trust}-ayuda`} className="text-sm text-gray-600 dark:text-gray-300">
               Márcalo solo si UISP usa un certificado autofirmado (el navegador lo muestra como «no
               seguro»). Copia la huella SHA-256 desde los detalles del certificado en el navegador:
               iWana confiará solo en ese certificado exacto.
             </p>
           </div>
-        </div>
-        {trust ? (
-          <div className="space-y-1">
-            <label
-              htmlFor={ids.fingerprint}
-              className="text-sm font-medium text-gray-900 dark:text-white"
+          {trust ? (
+            <FormField
+              label="Huella SHA-256 del certificado"
+              errorOrigin="submit"
+              {...(errors.fingerprint ? { error: errors.fingerprint } : {})}
             >
-              Huella SHA-256 del certificado
-            </label>
-            <input
-              id={ids.fingerprint}
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={fingerprint}
-              disabled={saving}
-              aria-invalid={errors.fingerprint ? true : undefined}
-              aria-describedby={errors.fingerprint ? `${ids.fingerprint}-error` : undefined}
-              className={`${portalFieldClassName} min-h-11 font-mono`}
-              onChange={(event) => setFingerprint(event.target.value)}
-            />
-            {fieldError(`${ids.fingerprint}-error`, errors.fingerprint)}
-          </div>
-        ) : null}
-      </div>
+              <Input
+                type="text"
+                mono
+                autoComplete="off"
+                spellCheck={false}
+                value={fingerprint}
+                disabled={saving}
+                onChange={(event) => setFingerprint(event.target.value)}
+              />
+            </FormField>
+          ) : null}
+        </CardContent>
+      </Card>
 
-      {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
+      {error ? (
+        <Alert variant="error" live="assertive">
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" className="min-h-11" loading={saving}>
+        <Button size="lg" type="submit" loading={saving}>
           Probar y guardar
         </Button>
         {onCancel ? (
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-11"
-            disabled={saving}
-            onClick={onCancel}
-          >
+          <Button size="lg" type="button" variant="secondary" disabled={saving} onClick={onCancel}>
             Cancelar
           </Button>
         ) : null}
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Antes de guardar, iWana prueba la conexión con UISP.
         </p>
       </div>
@@ -270,6 +231,8 @@ export function MigrationUispConnectionPanel({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Ancla del foco al retirar: el botón que abrió la confirmación desaparece con la conexión. */
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   async function testConnection() {
     setBusy('test');
@@ -305,25 +268,33 @@ export function MigrationUispConnectionPanel({
 
   const feedback = (
     <>
-      {notice ? <PortalAlert variant="success" title={notice} /> : null}
-      {error ? <PortalAlert variant="error" live="assertive" title={error} /> : null}
+      {notice ? (
+        <Alert variant="success">
+          <AlertTitle>{notice}</AlertTitle>
+        </Alert>
+      ) : null}
+      {error ? (
+        <Alert variant="error" live="assertive">
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      ) : null}
     </>
   );
 
   if (!connection || editing) {
     return (
-      <PortalPanel
+      <Panel
+        titleRef={titleRef}
         title="Conexión con UISP"
         description="iWana solo consulta UISP; nunca cambia nada allá."
-        labelled
       >
         <div className="space-y-4">
           {!connection && !editing ? (
-            <PortalEmptyState
-              embedded
-              icon={PlugZap}
+            <EmptyState
+              variant="embedded"
+              icon={<PlugZap />}
               title="Aún no hay conexión con UISP"
-              description="Registra la dirección de tu UISP y una clave de aplicación de solo lectura para traer a tu personal."
+              message="Registra la dirección de tu UISP y una clave de aplicación de solo lectura para traer a tu personal."
             />
           ) : null}
           {feedback}
@@ -338,7 +309,7 @@ export function MigrationUispConnectionPanel({
             }}
           />
         </div>
-      </PortalPanel>
+      </Panel>
     );
   }
 
@@ -347,17 +318,17 @@ export function MigrationUispConnectionPanel({
     : { label: 'Sin probar', variant: 'neutral' as const };
 
   return (
-    <PortalPanel
+    <Panel
+      titleRef={titleRef}
       title="Conexión con UISP"
-      titleAddon={<Badge variant={check.variant}>{check.label}</Badge>}
       description="iWana solo consulta UISP; nunca cambia nada allá."
-      labelled
       actions={
-        <div className="flex flex-wrap gap-2">
+        <>
+          <Badge variant={check.variant}>{check.label}</Badge>
           <Button
+            size="lg"
             type="button"
             variant="secondary"
-            className="min-h-11"
             disabled={busy !== null}
             loading={busy === 'test'}
             onClick={() => void testConnection()}
@@ -365,9 +336,9 @@ export function MigrationUispConnectionPanel({
             Probar conexión
           </Button>
           <Button
+            size="lg"
             type="button"
             variant="secondary"
-            className="min-h-11"
             disabled={busy !== null}
             onClick={() => {
               setNotice(null);
@@ -378,31 +349,35 @@ export function MigrationUispConnectionPanel({
             Reemplazar clave
           </Button>
           <Button
+            size="lg"
             type="button"
             variant="softDestructive"
-            className="min-h-11"
             disabled={busy !== null}
             loading={busy === 'remove'}
             onClick={() => setConfirmRemove(true)}
           >
             Retirar
           </Button>
-        </div>
+        </>
       }
     >
       <div className="space-y-3">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-gray-500 dark:text-gray-400">Dirección</dt>
-            <dd className="break-all text-gray-900 dark:text-white">{connection.baseUrl}</dd>
+            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Dirección</dt>
+            <dd className="break-all text-iwana-primary dark:text-white/90">
+              {connection.baseUrl}
+            </dd>
           </div>
           <div>
-            <dt className="text-gray-500 dark:text-gray-400">Clave de aplicación</dt>
-            <dd className="text-gray-900 dark:text-white">Guardada; no se muestra</dd>
+            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              Clave de aplicación
+            </dt>
+            <dd className="text-iwana-primary dark:text-white/90">Guardada; no se muestra</dd>
           </div>
           <div>
-            <dt className="text-gray-500 dark:text-gray-400">Certificado</dt>
-            <dd className="text-gray-900 dark:text-white">
+            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Certificado</dt>
+            <dd className="text-iwana-primary dark:text-white/90">
               {connection.trustedCertificateSha256 ? (
                 <>
                   Huella fijada{' '}
@@ -416,8 +391,8 @@ export function MigrationUispConnectionPanel({
             </dd>
           </div>
           <div>
-            <dt className="text-gray-500 dark:text-gray-400">Última prueba</dt>
-            <dd className="text-gray-900 dark:text-white">
+            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Última prueba</dt>
+            <dd className="text-iwana-primary dark:text-white/90">
               {connection.lastCheckedAt
                 ? `${check.label} · ${formatMigrationDate(connection.lastCheckedAt)}`
                 : 'Todavía no se ha probado'}
@@ -427,35 +402,16 @@ export function MigrationUispConnectionPanel({
         {feedback}
       </div>
 
-      <Dialog open={confirmRemove} onOpenChange={(open) => !open && setConfirmRemove(false)}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Retirar la conexión con UISP</DialogTitle>
-            <DialogDescription>
-              Se borra la clave guardada y ya no se podrán traer usuarios hasta registrar una
-              conexión nueva. Los usuarios ya creados o enlazados no cambian.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11"
-              onClick={() => setConfirmRemove(false)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className="min-h-11"
-              onClick={() => void removeConnection()}
-            >
-              Retirar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </PortalPanel>
+      <ConfirmDialog
+        open={confirmRemove}
+        onOpenChange={(open) => !open && setConfirmRemove(false)}
+        title="Retirar la conexión con UISP"
+        description="Se borra la clave guardada y ya no se podrán traer usuarios hasta registrar una conexión nueva. Los usuarios ya creados o enlazados no cambian."
+        confirmLabel="Retirar"
+        tone="destructive"
+        onConfirm={() => void removeConnection()}
+        returnFocusFallbackRef={titleRef}
+      />
+    </Panel>
   );
 }

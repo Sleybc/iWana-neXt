@@ -9,6 +9,8 @@ import {
   Alert,
   AlertDescription,
   Button,
+  Card,
+  CardContent,
   Dialog,
   DialogClose,
   DialogContent,
@@ -17,9 +19,9 @@ import {
   DialogTitle,
   DialogTrigger,
   Input,
+  Panel,
   SkeletonBlock,
   cn,
-  interactiveFocusClassName,
 } from '@iwana/ui';
 import { usePlatformBrandingAssets } from '@/components/branding/PlatformBrandingProvider';
 import {
@@ -32,7 +34,6 @@ import {
 } from '@/lib/api-client';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
-import { settingsSectionPanelClassName, settingsWellClassName } from './settings-shell';
 import { useLeaveGuard } from './useLeaveGuard';
 import { useRetryFocus } from '@/lib/use-retry-focus';
 
@@ -264,123 +265,124 @@ function BrandingSlotCard({
 }: BrandingSlotCardProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  return (
-    <div className={settingsWellClassName}>
-      <div className="text-sm font-semibold text-gray-900 dark:text-white">{label}</div>
+  const actionLabel = value ? copy.changeImage : copy.uploadImage;
 
-      <button
-        type="button"
-        onClick={() => fileInputRef.current?.click()}
-        disabled={isUploading || disabled}
-        className={cn(
-          'group relative flex min-h-11 h-32 w-full cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-gray-200 bg-white transition-colors hover:border-iwana-primary/40 disabled:cursor-not-allowed dark:border-dark-border dark:bg-dark-surface-2',
-          interactiveFocusClassName,
-        )}
-        aria-label={`Cambiar ${label.toLowerCase()}`}
-      >
-        {value ? (
-          <>
+  return (
+    <Card variant="soft">
+      <CardContent className="space-y-3">
+        <div className="text-sm font-semibold text-iwana-primary dark:text-white">{label}</div>
+
+        <div className="relative flex h-32 w-full items-center justify-center rounded-xl border-2 border-dashed border-line bg-white dark:bg-dark-surface-2">
+          {value ? (
             <img src={value} alt={imgAlt} className="h-20 max-w-full object-contain" />
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-xl bg-black/40 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-              <Camera className="h-5 w-5 text-white" aria-hidden="true" />
-              <span className="text-xs font-medium text-white">{copy.changeImage}</span>
+          ) : (
+            <div className="flex flex-col items-center gap-2 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              <ImageUp className="h-8 w-8" aria-hidden="true" />
+              <span className="text-xs">{copy.uploadImage}</span>
             </div>
-          </>
-        ) : (
-          <div className="flex flex-col items-center gap-2 text-gray-400">
-            <ImageUp className="h-8 w-8" aria-hidden="true" />
-            <span className="text-xs">{copy.uploadImage}</span>
+          )}
+          {isUploading ? (
+            <div
+              role="status"
+              aria-label={copy.uploading}
+              className="absolute inset-0 flex items-center justify-center rounded-xl bg-white/80 dark:bg-dark-surface-2/80"
+            >
+              <span
+                className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                aria-hidden="true"
+              >
+                {copy.uploading}
+              </span>
+            </div>
+          ) : null}
+        </div>
+
+        <Button
+          type="button"
+          variant="secondary"
+          size="lg"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={isUploading || disabled}
+          aria-label={`${actionLabel}: ${label.toLowerCase()}`}
+        >
+          <Camera aria-hidden="true" />
+          {actionLabel}
+        </Button>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={accept}
+          disabled={isUploading || disabled}
+          className="sr-only"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void onUpload(file);
+          }}
+        />
+
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">{description}</p>
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">{rulesHint}</p>
+
+        <details className="text-sm">
+          <summary className="cursor-pointer select-none rounded text-sm text-iwana-neutral-700 hover:text-iwana-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-iwana-neutral-400 dark:hover:text-white">
+            {copy.advancedOptions}
+          </summary>
+          <div className="mt-2 space-y-2">
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {copy.advancedHelp}
+            </p>
+            <Input label={urlFieldLabel} error={error} disabled={disabled} {...registration} />
           </div>
-        )}
-        {isUploading ? (
-          <div
-            role="status"
-            aria-label={copy.uploading}
-            className="absolute inset-0 flex items-center justify-center rounded-xl bg-white/80 dark:bg-dark-surface-2/80"
-          >
-            <span className="text-sm text-gray-500 dark:text-gray-400" aria-hidden="true">
-              {copy.uploading}
-            </span>
+        </details>
+
+        {value && onRemove ? (
+          <div className="flex justify-end">
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isUploading || Boolean(isRemoving) || disabled}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  {copy.removeCta}
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>
+                    {copy.removeDialogTitle.replace('{label}', label.toLowerCase())}
+                  </DialogTitle>
+                  <DialogDescription>{copy.removeDialogBody}</DialogDescription>
+                </DialogHeader>
+                <div className="mt-4 flex justify-end gap-3">
+                  <DialogClose asChild>
+                    <Button type="button" variant="secondary">
+                      {copy.cancel}
+                    </Button>
+                  </DialogClose>
+                  <DialogClose asChild>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      loading={Boolean(isRemoving)}
+                      onClick={() => {
+                        void onRemove();
+                      }}
+                    >
+                      {copy.removeConfirm}
+                    </Button>
+                  </DialogClose>
+                </div>
+              </DialogContent>
+            </Dialog>
           </div>
         ) : null}
-      </button>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={accept}
-        disabled={isUploading || disabled}
-        className="sr-only"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (file) void onUpload(file);
-        }}
-      />
-
-      <p className="text-sm text-gray-500 dark:text-gray-400">{description}</p>
-      <p className="text-sm text-gray-500 dark:text-gray-400">{rulesHint}</p>
-
-      <details className="text-sm">
-        <summary
-          className={cn(
-            'cursor-pointer select-none text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300',
-            interactiveFocusClassName,
-          )}
-        >
-          {copy.advancedOptions}
-        </summary>
-        <div className="mt-2 space-y-2">
-          <p className="text-sm text-gray-500 dark:text-gray-400">{copy.advancedHelp}</p>
-          <Input label={urlFieldLabel} error={error} disabled={disabled} {...registration} />
-        </div>
-      </details>
-
-      {value && onRemove ? (
-        <div className="flex justify-end">
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isUploading || Boolean(isRemoving) || disabled}
-              >
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                {copy.removeCta}
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>
-                  {copy.removeDialogTitle.replace('{label}', label.toLowerCase())}
-                </DialogTitle>
-                <DialogDescription>{copy.removeDialogBody}</DialogDescription>
-              </DialogHeader>
-              <div className="mt-4 flex justify-end gap-3">
-                <DialogClose asChild>
-                  <Button type="button" variant="outline">
-                    {copy.cancel}
-                  </Button>
-                </DialogClose>
-                <DialogClose asChild>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    loading={Boolean(isRemoving)}
-                    onClick={() => {
-                      void onRemove();
-                    }}
-                  >
-                    {copy.removeConfirm}
-                  </Button>
-                </DialogClose>
-              </div>
-            </DialogContent>
-          </Dialog>
-        </div>
-      ) : null}
-    </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -658,14 +660,13 @@ export function PlatformBrandingSettings({ onDirtyChange }: PlatformBrandingSett
         <h2
           ref={retryFocus.resultsRef}
           tabIndex={-1}
-          className={cn(
-            'text-lg font-semibold text-iwana-primary dark:text-white',
-            interactiveFocusClassName,
-          )}
+          className="rounded text-lg font-semibold text-iwana-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-white"
         >
           {copy.title}
         </h2>
-        <p className="max-w-2xl text-sm text-gray-500 dark:text-gray-400">{copy.help}</p>
+        <p className="max-w-2xl text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {copy.help}
+        </p>
       </div>
 
       {isLoadingData ? <IdentityLoadingSkeleton /> : null}
@@ -674,14 +675,14 @@ export function PlatformBrandingSettings({ onDirtyChange }: PlatformBrandingSett
         <div
           ref={retryFocus.errorRef}
           tabIndex={-1}
-          className={cn('rounded-xl', interactiveFocusClassName)}
+          className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           <Alert variant="error" icon={<CircleAlert className="h-5 w-5" />}>
             <div className="flex flex-1 items-start justify-between gap-3">
               <AlertDescription className="mt-0">{loadError}</AlertDescription>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={retryFocus.track(() => {
                   setIsLoadingData(true);
@@ -711,89 +712,81 @@ export function PlatformBrandingSettings({ onDirtyChange }: PlatformBrandingSett
           className="space-y-6"
           aria-busy={formDisabled || undefined}
         >
-          <section className={`space-y-4 ${settingsSectionPanelClassName}`}>
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-                {copy.namesSection}
-              </h3>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{copy.namesHelp}</p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <Input
-                label={copy.productLabel}
-                error={errors.productName?.message}
-                {...register('productName')}
-              />
-              <Input
-                label={copy.surfaceLabel}
-                error={errors.surfaceName?.message}
-                {...register('surfaceName')}
-              />
-              <Input
-                label={copy.titleLabel}
-                error={errors.metadataTitle?.message}
-                {...register('metadataTitle')}
-              />
-              <Input
-                label={copy.descriptionLabel}
-                error={errors.metadataDescription?.message}
-                {...register('metadataDescription')}
-              />
-            </div>
-
-            <dl className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 text-sm dark:border-dark-border dark:bg-dark-surface-3 md:grid-cols-2">
-              <div>
-                <dt className="portal-eyebrow-muted">{copy.previewProduct}</dt>
-                <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
-                  {preview.productName}
-                </dd>
+          <Panel title={copy.namesSection} description={copy.namesHelp} headingLevel={3}>
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <Input
+                  label={copy.productLabel}
+                  error={errors.productName?.message}
+                  {...register('productName')}
+                />
+                <Input
+                  label={copy.surfaceLabel}
+                  error={errors.surfaceName?.message}
+                  {...register('surfaceName')}
+                />
+                <Input
+                  label={copy.titleLabel}
+                  error={errors.metadataTitle?.message}
+                  {...register('metadataTitle')}
+                />
+                <Input
+                  label={copy.descriptionLabel}
+                  error={errors.metadataDescription?.message}
+                  {...register('metadataDescription')}
+                />
               </div>
-              <div>
-                <dt className="portal-eyebrow-muted">{copy.previewSurface}</dt>
-                <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
-                  {preview.surfaceName}
-                </dd>
-              </div>
-              <div>
-                <dt className="portal-eyebrow-muted">{copy.previewTitle}</dt>
-                <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                  {preview.metadataTitle}
-                </dd>
-              </div>
-              <div>
-                <dt className="portal-eyebrow-muted">{copy.previewDescription}</dt>
-                <dd className="mt-1 text-gray-600 dark:text-gray-300">
-                  {preview.metadataDescription}
-                </dd>
-              </div>
-            </dl>
 
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setConfirmReset(true)}
-                loading={isResetting}
-                disabled={formDisabled}
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                {copy.resetDefaults}
-              </Button>
-              <Button type="submit" loading={isSubmitting} disabled={formDisabled}>
-                <Save className="h-4 w-4" aria-hidden="true" />
-                {copy.save}
-              </Button>
-            </div>
-          </section>
-          <section className={`space-y-3 ${settingsSectionPanelClassName}`}>
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-                {copy.assetsSection}
-              </h3>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{copy.assetsHelp}</p>
-            </div>
+              <Card variant="soft">
+                <CardContent>
+                  <dl className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
+                    <div>
+                      <dt className="portal-eyebrow-muted">{copy.previewProduct}</dt>
+                      <dd className="mt-1 font-semibold text-iwana-primary dark:text-white">
+                        {preview.productName}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="portal-eyebrow-muted">{copy.previewSurface}</dt>
+                      <dd className="mt-1 font-semibold text-iwana-primary dark:text-white">
+                        {preview.surfaceName}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="portal-eyebrow-muted">{copy.previewTitle}</dt>
+                      <dd className="mt-1 font-medium text-iwana-primary dark:text-white">
+                        {preview.metadataTitle}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="portal-eyebrow-muted">{copy.previewDescription}</dt>
+                      <dd className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {preview.metadataDescription}
+                      </dd>
+                    </div>
+                  </dl>
+                </CardContent>
+              </Card>
 
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setConfirmReset(true)}
+                  loading={isResetting}
+                  disabled={formDisabled}
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  {copy.resetDefaults}
+                </Button>
+                <Button type="submit" loading={isSubmitting} disabled={formDisabled}>
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  {copy.save}
+                </Button>
+              </div>
+            </div>
+          </Panel>
+          <Panel title={copy.assetsSection} description={copy.assetsHelp} headingLevel={3}>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <BrandingSlotCard
                 label={copy.logoLabel}
@@ -856,7 +849,7 @@ export function PlatformBrandingSettings({ onDirtyChange }: PlatformBrandingSett
                 error={errors.loginBackgroundDarkUrl?.message}
               />
             </div>
-          </section>
+          </Panel>
         </form>
       ) : null}
       <ConfirmDialog

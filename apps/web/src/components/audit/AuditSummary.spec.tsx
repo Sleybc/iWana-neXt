@@ -72,7 +72,9 @@ describe('AuditSummary', () => {
         onPresetChange={jest.fn()}
       />,
     );
-    expect(screen.getByText('1 más que en las 24 h anteriores')).toHaveClass('text-gray-600');
+    expect(screen.getByText('1 más que en las 24 h anteriores')).toHaveClass(
+      'text-iwana-neutral-800',
+    );
   });
 
   it('declara la muestra incompleta y omite las comparaciones sin cobertura', () => {
@@ -138,7 +140,7 @@ describe('AuditSummary', () => {
     expect(errorRef.current).toContainElement(screen.getByRole('alert'));
   });
 
-  it('CA-AUD-07: ventana temporal usa min-h-11', () => {
+  it('CA-AUD-07: ventana temporal mide 44 px (Button size lg)', () => {
     render(
       <AuditSummary
         entries={[]}
@@ -151,8 +153,8 @@ describe('AuditSummary', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Últimas 24 h' }).className).toMatch(/min-h-11/);
-    expect(screen.getByRole('button', { name: 'Últimos 7 días' }).className).toMatch(/min-h-11/);
+    expect(screen.getByRole('button', { name: 'Últimas 24 h' })).toHaveClass('h-11');
+    expect(screen.getByRole('button', { name: 'Últimos 7 días' })).toHaveClass('h-11');
   });
 
   it('CA-FR-01: clic Ver críticos emite preset critical', () => {

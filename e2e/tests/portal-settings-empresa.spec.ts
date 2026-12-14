@@ -965,7 +965,9 @@ test.describe('Configuración empresarial del portal', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByRole('heading', { name: /Perfiles de acceso/i })).toBeVisible();
-    await expect(page.getByText('Políticas de autenticación')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+    ).toBeVisible();
 
     const mfaToggle = page.getByLabel('Activar verificación en dos pasos obligatoria');
     await mfaToggle.scrollIntoViewIfNeeded();
@@ -991,7 +993,9 @@ test.describe('Configuración empresarial del portal', () => {
     await page.goto('/dashboard/settings/security');
     await expect(page).toHaveURL(/\/dashboard\/settings\/access(#.*)?$/);
     await expect(page.getByRole('heading', { name: /Perfiles de acceso/i })).toBeVisible();
-    await expect(page.getByText('Políticas de autenticación')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+    ).toBeVisible();
   });
 
   test('ADMIN puede guardar sello y desactivar nombre en sidebar', async ({ page }) => {
@@ -1062,7 +1066,7 @@ test.describe('Configuración empresarial del portal', () => {
     await page.goto('/dashboard/settings');
     await page.waitForLoadState('networkidle');
     const shellPanel = page
-      .locator('section')
+      .locator('[role="region"]')
       .filter({ has: page.getByRole('heading', { name: 'Secciones de configuración' }) });
 
     await expect(page.getByRole('tab')).toHaveCount(0);
@@ -1120,11 +1124,15 @@ test.describe('Configuración empresarial del portal', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: /Perfiles de acceso/i }),
     ).toBeVisible();
-    await expect(page.getByText('Políticas de autenticación')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+    ).toBeVisible();
 
     await page.goto('/dashboard/settings/security');
     await expect(page).toHaveURL(/\/dashboard\/settings\/access(#.*)?$/);
-    await expect(page.getByText('Políticas de autenticación')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Verificación en dos pasos global' }),
+    ).toBeVisible();
 
     await page.goto('/dashboard/settings', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');

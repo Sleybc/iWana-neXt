@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { AccessPermissionKey, type SettingsPriorityResponse } from '@iwana/shared';
-import { Button } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
 import type { SettingsSection } from '@/lib/api-client';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/components/auth/AuthProvider';
@@ -12,7 +12,7 @@ import { accessControlApi, ApiError, configurationApi } from '@/lib/api-client';
 import { SETTINGS_HUB_COPY, getAccessModuleLabel } from './mod00-settings-labels';
 import { MIGRATION_PAGE_PERMISSIONS, MIGRATION_SETTINGS_HREF } from './migration/migration-labels';
 import { SettingsSectionGrid } from './SettingsSectionGrid';
-import { PortalAlert, PortalPanel, PortalSkeletonBlock } from '@/components/shared/portal-ui';
+import { SettingsSectionPanel } from './SettingsSectionPanel';
 import { getSettingsPriorityPresentation, isSettingsPriorityOperable } from './settings-priority';
 
 function mapRegistryError(error: unknown): string {
@@ -42,8 +42,8 @@ function SettingsSkeleton() {
         className="sr-only"
       />
       <div className="space-y-6" aria-busy="true">
-        <PortalSkeletonBlock className="h-24" />
-        <PortalSkeletonBlock className="h-96" />
+        <SkeletonBlock className="h-24" />
+        <SkeletonBlock className="h-96" />
       </div>
     </>
   );
@@ -135,17 +135,21 @@ export function SettingsClient() {
           title={SETTINGS_HUB_COPY.pageTitle}
           subtitle={SETTINGS_HUB_COPY.errorSubtitle}
         />
-        <PortalAlert
+        <Alert
           variant="error"
-          title="Vista temporalmente no disponible"
-          description={error ?? 'No se pudo cargar la configuración empresarial.'}
+          live="polite"
+          icon={<AlertTriangle />}
           action={
             <Button type="button" variant="secondary" onClick={() => void loadSettings()}>
               {SETTINGS_HUB_COPY.retryAction}
             </Button>
           }
-          icon={AlertTriangle}
-        />
+        >
+          <AlertTitle>Vista temporalmente no disponible</AlertTitle>
+          <AlertDescription>
+            {error ?? 'No se pudo cargar la configuración empresarial.'}
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -155,47 +159,44 @@ export function SettingsClient() {
       <PageHeader title={SETTINGS_HUB_COPY.pageTitle} subtitle={SETTINGS_HUB_COPY.pageSubtitle} />
 
       {actionablePriority && priorityCopy ? (
-        <PortalPanel
+        <SettingsSectionPanel
+          variant="soft"
+          headingLevel={2}
           eyebrow={SETTINGS_HUB_COPY.priorityEyebrow}
           title={priorityCopy.title}
           description={priorityCopy.description}
-          className="border-iwana-primary/15 bg-iwana-surface-soft dark:border-dark-border dark:bg-dark-surface-3"
-          actions={
-            <Button asChild={true}>
-              <Link href={actionablePriority.item.targetPath}>{priorityCopy.actionLabel}</Link>
-            </Button>
-          }
-          children={null}
-        />
+        >
+          <Button asChild={true}>
+            <Link href={actionablePriority.item.targetPath}>{priorityCopy.actionLabel}</Link>
+          </Button>
+        </SettingsSectionPanel>
       ) : null}
 
       <SettingsSectionGrid sections={sections} effectivePermissions={effectivePermissions} />
 
       {effectivePermissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_TAGS_READ) ? (
-        <PortalPanel
+        <SettingsSectionPanel
+          headingLevel={2}
           title="Etiquetas de suscriptor"
           description="Crea etiquetas propias para marcar y filtrar a tus suscriptores."
-          actions={
-            <Button asChild={true} variant="secondary">
-              <Link href="/dashboard/settings/subscriber-tags">Abrir etiquetas</Link>
-            </Button>
-          }
-          children={null}
-        />
+        >
+          <Button asChild={true} variant="secondary">
+            <Link href="/dashboard/settings/subscriber-tags">Abrir etiquetas</Link>
+          </Button>
+        </SettingsSectionPanel>
       ) : null}
 
       {MIGRATION_PAGE_PERMISSIONS.some((key) => effectivePermissions.includes(key)) ? (
-        <PortalPanel
+        <SettingsSectionPanel
+          headingLevel={2}
           eyebrow={getAccessModuleLabel('migration')}
           title="Importaciones"
           description="Trae tus clientes desde UISP por lotes: simula, revisa el informe y promueve."
-          actions={
-            <Button asChild={true} variant="secondary">
-              <Link href={MIGRATION_SETTINGS_HREF}>Abrir importaciones</Link>
-            </Button>
-          }
-          children={null}
-        />
+        >
+          <Button asChild={true} variant="secondary">
+            <Link href={MIGRATION_SETTINGS_HREF}>Abrir importaciones</Link>
+          </Button>
+        </SettingsSectionPanel>
       ) : null}
     </div>
   );

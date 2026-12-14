@@ -6,19 +6,29 @@ import {
   AlertDescription,
   Button,
   Card,
+  CardHeader,
+  CardTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   EmptyState,
-  Input,
-  Select,
-  SkeletonBlock,
+  ListToolbar,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableResultsStrip,
+  TableRow,
+  TableSkeletonRows,
+  TableSortableHead,
   Tooltip,
-  cn,
-  interactiveFocusClassName,
+  type TableActiveFilter,
+  type TableResource,
+  type TableSort,
 } from '@iwana/ui';
-import { Search, ChevronUp, ChevronDown, ChevronsUpDown, MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { TenantStatusBadge } from '@/components/tenants/TenantStatusBadge';
@@ -69,12 +79,30 @@ interface TenantsTableProps {
 }
 
 const STATUS_FILTER_OPTIONS = [
-  { value: ALL_STATUSES, label: 'Todos los estados' },
+  { value: ALL_STATUSES, label: 'Todas' },
   ...STATUS_ORDER.map((key) => ({
     value: key,
     label: labelForTenantStatus(key, { form: 'plural' }),
   })),
 ];
+
+const TENANTS_RESOURCE: TableResource = {
+  singular: 'empresa',
+  plural: 'empresas',
+  feminine: true,
+};
+
+/** Orden bajo `sm` y rótulo de la franja: las ocho combinaciones campo + dirección. */
+const SORT_OPTIONS = [
+  { value: 'createdAt:desc', label: 'Más recientes primero' },
+  { value: 'createdAt:asc', label: 'Más antiguas primero' },
+  { value: 'updatedAt:desc', label: 'Última actualización, más reciente primero' },
+  { value: 'updatedAt:asc', label: 'Última actualización, más antigua primero' },
+  { value: 'name:asc', label: 'Nombre, A a Z' },
+  { value: 'name:desc', label: 'Nombre, Z a A' },
+  { value: 'status:asc', label: 'Estado, A a Z' },
+  { value: 'status:desc', label: 'Estado, Z a A' },
+] as const;
 
 function formatTableDate(value?: string): string {
   if (!value) {
@@ -98,41 +126,13 @@ function TableDate({ value }: { value?: string | undefined }) {
   const isValid = Boolean(value) && !Number.isNaN(new Date(value as string).getTime());
 
   if (!isValid) {
-    return <span className="text-xs text-gray-600 dark:text-gray-300">{label}</span>;
+    return <span>{label}</span>;
   }
 
   return (
-    <time
-      dateTime={value}
-      className="font-mono text-xs whitespace-nowrap tabular-nums text-gray-600 dark:text-gray-300"
-    >
+    <time dateTime={value} className="whitespace-nowrap">
       {label}
     </time>
-  );
-}
-
-/** Icono de ordenamiento para cabecera de columna. */
-function SortIcon({
-  field,
-  sortField,
-  sortDir,
-}: {
-  field: SortField;
-  sortField: SortField;
-  sortDir: SortDir;
-}) {
-  if (sortField !== field)
-    return <ChevronsUpDown className="h-3.5 w-3.5 text-gray-400" aria-hidden="true" />;
-  return sortDir === 'asc' ? (
-    <ChevronUp
-      className="h-3.5 w-3.5 text-iwana-primary dark:text-iwana-primary-300"
-      aria-hidden="true"
-    />
-  ) : (
-    <ChevronDown
-      className="h-3.5 w-3.5 text-iwana-primary dark:text-iwana-primary-300"
-      aria-hidden="true"
-    />
   );
 }
 
@@ -164,12 +164,14 @@ function ActionsDropdown({
   return (
     <DropdownMenu>
       <Tooltip label="Abrir menú de acciones" side="top">
-        <DropdownMenuTrigger aria-label="Abrir menú de acciones" className="min-h-11 min-w-11">
-          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-lg" aria-label="Abrir menú de acciones">
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
         </DropdownMenuTrigger>
       </Tooltip>
 
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" size="lg">
         <DropdownMenuItem onClick={() => router.push(`/tenants/${tenantId}/settings`)}>
           Ver configuración
         </DropdownMenuItem>
@@ -259,20 +261,22 @@ export function TenantsTable({
 
   const hasActiveFilters = Boolean(search.trim()) || statusFilter !== ALL_STATUSES;
 
-  /** Alterna ordenamiento: si es el mismo campo, invierte dirección. Si es distinto, inicia asc. */
-  const handleSort = (field: SortField) => {
-    const nextDir: SortDir = sortField === field ? (sortDir === 'asc' ? 'desc' : 'asc') : 'asc';
+  const applySort = (field: SortField, dir: SortDir) => {
     if (onSortChange) {
-      onSortChange(field, nextDir);
-      return;
-    }
-    if (sortField === field) {
-      setInternalSortDir((current) => (current === 'asc' ? 'desc' : 'asc'));
+      onSortChange(field, dir);
       return;
     }
     setInternalSortField(field);
-    setInternalSortDir('asc');
+    setInternalSortDir(dir);
   };
+
+  /** Ciclo del DS: ascendente → descendente → orden por defecto (fecha de creación, descendente). */
+  const handleSort = (next: TableSort | null) =>
+    next ? applySort(next.by as SortField, next.dir) : applySort('createdAt', 'desc');
+
+  const activeSort: TableSort = { by: sortField, dir: sortDir };
+  const sortValue = `${sortField}:${sortDir}`;
+  const sortLabel = SORT_OPTIONS.find((option) => option.value === sortValue)?.label;
 
   const openTenantSettings = (tenantId: string) => {
     router.push(`/tenants/${tenantId}/settings`);
@@ -302,262 +306,198 @@ export function TenantsTable({
     });
   }, [isServerFiltered, search, statusFilter, sortField, sortDir, tenants]);
 
-  const sortButtonClassName = (field: SortField) =>
-    cn(
-      'inline-flex min-h-11 items-center gap-1 text-left text-xs whitespace-nowrap hover:underline',
-      sortField === field
-        ? 'font-semibold text-iwana-primary dark:text-iwana-primary-300'
-        : 'font-medium text-gray-600 dark:text-gray-300',
-      interactiveFocusClassName,
-    );
+  const activeFilters: TableActiveFilter[] = [
+    ...(search.trim()
+      ? [{ key: 'search', label: `Búsqueda: ${search.trim()}`, onRemove: () => setSearch('') }]
+      : []),
+    ...(statusFilter !== ALL_STATUSES
+      ? [
+          {
+            key: 'status',
+            label: `Estado: ${labelForTenantStatus(statusFilter, { form: 'plural' })}`,
+            onRemove: () => setStatusFilter(ALL_STATUSES),
+          },
+        ]
+      : []),
+  ];
 
-  const ariaSortFor = (field: SortField): 'ascending' | 'descending' | 'none' => {
-    if (sortField !== field) {
-      return 'none';
-    }
-    return sortDir === 'asc' ? 'ascending' : 'descending';
+  const clearFilters = () => {
+    setSearch('');
+    setStatusFilter(ALL_STATUSES);
   };
 
+  const isEmpty = !error && !isLoading && rows.length === 0;
+
   return (
-    <Card className="min-w-0 p-4 sm:p-5" aria-busy={isLoading}>
-      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
-        <h2
-          ref={titleRef}
-          tabIndex={-1}
-          id="tenants-directory-title"
-          className={cn(
-            'text-base font-semibold text-iwana-primary dark:text-white',
-            interactiveFocusClassName,
-          )}
-        >
+    <Card padding="none" busy={isLoading} className="min-w-0 overflow-hidden">
+      <CardHeader>
+        <CardTitle ref={titleRef} tabIndex={-1} id="tenants-directory-title" as="h2">
           {PLATFORM_UI_COPY.tenants.tableTitle}
-        </h2>
+        </CardTitle>
+        <Button asChild variant="primary" size="lg">
+          <Link href="/tenants/new">{PLATFORM_UI_COPY.tenants.newCompany}</Link>
+        </Button>
+      </CardHeader>
 
-        <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-1 sm:basis-96 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-          <Input
-            type="search"
-            aria-label="Buscar empresa"
-            placeholder={PLATFORM_UI_COPY.tenants.searchPlaceholder}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            containerClassName="min-w-0 sm:max-w-sm sm:flex-auto sm:basis-64"
-            className="min-h-11"
-            startIcon={<Search className="h-4 w-4" />}
-          />
+      <ListToolbar
+        size="lg"
+        busy={isLoading}
+        search={{
+          value: search,
+          onSearchChange: setSearch,
+          label: 'Buscar empresa',
+          placeholder: PLATFORM_UI_COPY.tenants.searchPlaceholder,
+        }}
+        statusFilter={{
+          label: 'Filtrar por estado',
+          options: STATUS_FILTER_OPTIONS,
+          value: statusFilter,
+          onValueChange: (value) => setStatusFilter(value as StatusFilterValue),
+        }}
+        sort={{
+          options: SORT_OPTIONS,
+          value: sortValue,
+          onValueChange: (value) => {
+            const [field, dir] = value.split(':') as [SortField, SortDir];
+            applySort(field, dir);
+          },
+        }}
+      />
 
-          <div className="min-w-0 sm:w-48">
-            <Select
-              id="tenant-status-filter"
-              options={STATUS_FILTER_OPTIONS}
-              value={statusFilter}
-              aria-label="Filtrar por estado"
-              onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
-            />
-          </div>
-
-          {hasActiveFilters ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-11"
-              onClick={() => {
-                setSearch('');
-                setStatusFilter(ALL_STATUSES);
-              }}
-            >
-              Limpiar filtro
-            </Button>
-          ) : null}
-
-          <Button asChild variant="primary" className="min-h-11 shrink-0">
-            <Link href="/tenants/new">{PLATFORM_UI_COPY.tenants.newCompany}</Link>
-          </Button>
-        </div>
-      </div>
+      {(!error || isLoading) && (tenants.length > 0 || hasActiveFilters) ? (
+        <TableResultsStrip
+          size="lg"
+          activeFilters={activeFilters}
+          onClearFilters={clearFilters}
+          {...(sortLabel ? { sortLabel } : {})}
+        />
+      ) : null}
 
       {error && !isLoading ? (
-        <div
-          ref={errorRef}
-          tabIndex={-1}
-          className={cn('mt-4 rounded-xl', interactiveFocusClassName)}
-        >
+        <div ref={errorRef} tabIndex={-1} className="border-t border-line-subtle p-5">
           <Alert variant="error">
             <AlertDescription>{error}</AlertDescription>
             {onRetry ? (
-              <Button
-                type="button"
-                onClick={onRetry}
-                variant="secondary"
-                size="sm"
-                className="mt-3 min-h-11"
-              >
-                {PLATFORM_UI_COPY.dashboard.retry}
-              </Button>
+              <div className="mt-3">
+                <Button type="button" onClick={onRetry} variant="secondary" size="lg">
+                  {PLATFORM_UI_COPY.dashboard.retry}
+                </Button>
+              </div>
             ) : null}
           </Alert>
         </div>
-      ) : !isLoading && rows.length === 0 ? (
+      ) : isEmpty ? (
         <EmptyState
-          className="py-10 text-center"
+          variant="embedded"
+          title={
+            hasActiveFilters
+              ? PLATFORM_UI_COPY.tenants.emptyFilterTitle
+              : PLATFORM_UI_COPY.tenants.emptyParkTitle
+          }
           message={
-            <>
-              <span className="block font-medium text-iwana-primary dark:text-white">
-                {hasActiveFilters
-                  ? PLATFORM_UI_COPY.tenants.emptyFilterTitle
-                  : PLATFORM_UI_COPY.tenants.emptyParkTitle}
-              </span>
-              {hasActiveFilters
-                ? PLATFORM_UI_COPY.tenants.emptyFilterHint
-                : PLATFORM_UI_COPY.tenants.emptyParkHint}
-            </>
+            hasActiveFilters
+              ? PLATFORM_UI_COPY.tenants.emptyFilterHint
+              : PLATFORM_UI_COPY.tenants.emptyParkHint
           }
           action={
             hasActiveFilters ? undefined : (
-              <Button asChild size="sm" variant="primary" className="min-h-11">
+              <Button asChild variant="primary" size="lg">
                 <Link href="/tenants/new">{PLATFORM_UI_COPY.tenants.firstCompanyCta}</Link>
               </Button>
             )
           }
         />
       ) : (
-        <div
-          className={cn('mt-2 overflow-x-auto p-1', interactiveFocusClassName)}
-          role="region"
-          aria-labelledby="tenants-directory-title"
-          tabIndex={0}
+        <Table
+          caption="Lista de empresas"
+          regionLabelledBy="tenants-directory-title"
+          busy={isLoading}
         >
-          <table className="w-full text-sm" aria-label="Lista de empresas">
-            <thead>
-              <tr className="border-b border-gray-100 text-left dark:border-dark-border">
-                <th scope="col" className="min-w-36 pr-4" aria-sort={ariaSortFor('name')}>
-                  <button
-                    type="button"
-                    onClick={() => handleSort('name')}
-                    className={sortButtonClassName('name')}
-                  >
-                    Empresa <SortIcon field="name" sortField={sortField} sortDir={sortDir} />
-                  </button>
-                </th>
-                <th scope="col" className="pr-4" aria-sort={ariaSortFor('status')}>
-                  <button
-                    type="button"
-                    onClick={() => handleSort('status')}
-                    className={sortButtonClassName('status')}
-                  >
-                    Estado <SortIcon field="status" sortField={sortField} sortDir={sortDir} />
-                  </button>
-                </th>
-                <th scope="col" className="pr-4" aria-sort={ariaSortFor('updatedAt')}>
-                  <button
-                    type="button"
-                    onClick={() => handleSort('updatedAt')}
-                    className={sortButtonClassName('updatedAt')}
-                  >
-                    Última actualización{' '}
-                    <SortIcon field="updatedAt" sortField={sortField} sortDir={sortDir} />
-                  </button>
-                </th>
-                <th scope="col" className="pr-4" aria-sort={ariaSortFor('createdAt')}>
-                  <button
-                    type="button"
-                    onClick={() => handleSort('createdAt')}
-                    className={sortButtonClassName('createdAt')}
-                  >
-                    Fecha de creación{' '}
-                    <SortIcon field="createdAt" sortField={sortField} sortDir={sortDir} />
-                  </button>
-                </th>
-                <th
-                  scope="col"
-                  className="text-right text-xs font-medium text-gray-600 dark:text-gray-300"
-                >
-                  Acciones
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-dark-border">
-              {isLoading
-                ? Array.from({ length: 5 }).map((_, rowIndex) => (
-                    <tr key={`skeleton-${rowIndex}`}>
-                      <td className="py-3 pr-4">
-                        <div className="space-y-2">
-                          <SkeletonBlock className="h-4 w-40 rounded" />
-                          <SkeletonBlock className="h-3 w-40 rounded" />
-                          <SkeletonBlock className="h-3 w-20 rounded" />
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <SkeletonBlock className="h-5 w-20 rounded-full" />
-                      </td>
-                      <td className="py-3 pr-4">
-                        <SkeletonBlock className="h-4 w-20 rounded" />
-                      </td>
-                      <td className="py-3 pr-4">
-                        <SkeletonBlock className="h-4 w-20 rounded" />
-                      </td>
-                      <td className="py-3 text-right">
-                        <SkeletonBlock className="ml-auto h-9 w-9 rounded-lg" />
-                      </td>
-                    </tr>
-                  ))
-                : rows.map((tenant) => (
-                    <tr
-                      key={tenant.id}
-                      className="transition-colors hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3"
-                    >
-                      <td className="py-2 pr-4 align-middle">
-                        <button
-                          type="button"
-                          className={cn(
-                            'block min-h-11 w-full cursor-pointer rounded-lg py-1 text-left wrap-anywhere',
-                            interactiveFocusClassName,
-                          )}
-                          aria-label={`Ver detalle de ${tenant.name}`}
-                          onClick={() => openTenantSettings(tenant.id)}
-                        >
-                          <div className="font-medium text-iwana-primary hover:underline dark:text-white">
-                            {tenant.name}
-                          </div>
-                          <div className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">
-                            {tenant.contactEmail || 'Sin contacto principal registrado'}
-                          </div>
-                          <div className="mt-0.5 font-mono text-xs text-gray-600 dark:text-gray-300">
-                            {tenant.slug}
-                          </div>
-                        </button>
-                      </td>
-
-                      <td className="py-2 pr-4 align-middle">
-                        <TenantStatusBadge status={tenant.status} />
-                      </td>
-
-                      <td className="py-2 pr-4 align-middle">
-                        <TableDate value={tenant.updatedAt ?? undefined} />
-                      </td>
-
-                      <td className="py-2 pr-4 align-middle">
-                        <TableDate value={tenant.createdAt} />
-                      </td>
-
-                      <td className="py-2 text-right align-middle">
-                        <ActionsDropdown
-                          tenantId={tenant.id}
-                          tenantStatus={tenant.status}
-                          {...(onSuspend && { onSuspend })}
-                          {...(onActivate && { onActivate })}
-                          {...(onRetryProvisioning && { onRetryProvisioning })}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-            </tbody>
-          </table>
-        </div>
+          <TableHeader>
+            <TableRow>
+              <TableSortableHead
+                size="lg"
+                field="name"
+                activeSort={activeSort}
+                onSortChange={handleSort}
+                className="min-w-36"
+              >
+                Empresa
+              </TableSortableHead>
+              <TableSortableHead
+                size="lg"
+                field="status"
+                activeSort={activeSort}
+                onSortChange={handleSort}
+              >
+                Estado
+              </TableSortableHead>
+              <TableSortableHead
+                size="lg"
+                field="updatedAt"
+                activeSort={activeSort}
+                onSortChange={handleSort}
+              >
+                Última actualización
+              </TableSortableHead>
+              <TableSortableHead
+                size="lg"
+                field="createdAt"
+                activeSort={activeSort}
+                onSortChange={handleSort}
+              >
+                Fecha de creación
+              </TableSortableHead>
+              <TableHead align="right">Acciones</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeletonRows columns={5} rows={5} />
+            ) : (
+              rows.map((tenant) => (
+                <TableRow key={tenant.id} onActivate={() => openTenantSettings(tenant.id)}>
+                  <TableCell>
+                    <div className="flex flex-col items-start wrap-anywhere">
+                      <Button size="lg" asChild variant="link">
+                        <Link href={`/tenants/${tenant.id}/settings`}>{tenant.name}</Link>
+                      </Button>
+                      <span className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {tenant.contactEmail || 'Sin contacto principal registrado'}
+                      </span>
+                      <span className="font-mono text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                        {tenant.slug}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <TenantStatusBadge status={tenant.status} />
+                  </TableCell>
+                  <TableCell mono>
+                    <TableDate value={tenant.updatedAt ?? undefined} />
+                  </TableCell>
+                  <TableCell mono>
+                    <TableDate value={tenant.createdAt} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <ActionsDropdown
+                      tenantId={tenant.id}
+                      tenantStatus={tenant.status}
+                      {...(onSuspend && { onSuspend })}
+                      {...(onActivate && { onActivate })}
+                      {...(onRetryProvisioning && { onRetryProvisioning })}
+                    />
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
       )}
 
       {tenants.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3 dark:border-dark-border">
-          <span className="text-xs text-gray-600 dark:text-gray-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-subtle px-5 py-3">
+          <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {hasMore
               ? `${tenants.length} empresas cargadas`
               : `${tenants.length} ${tenants.length === 1 ? 'empresa' : 'empresas'}`}
@@ -565,9 +505,8 @@ export function TenantsTable({
           {hasMore && onLoadMore ? (
             <Button
               type="button"
-              size="sm"
+              size="lg"
               variant="secondary"
-              className="min-h-11"
               loading={isLoadingMore}
               disabled={isLoadingMore}
               onClick={onLoadMore}

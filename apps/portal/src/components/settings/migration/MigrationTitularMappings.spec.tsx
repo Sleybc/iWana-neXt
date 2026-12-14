@@ -118,6 +118,7 @@ describe('Titulares existentes', () => {
     const user = userEvent.setup();
     render(<MigrationMappingEditor pending={[TITULAR]} counts={COUNTS} onSaved={onSaved} />);
     await screen.findByRole('link', { name: 'Ana Pérez' });
+    expect(screen.getByRole('button', { name: /Complementar este titular/ })).toHaveClass('h-11');
     await user.click(screen.getByRole('button', { name: /Complementar este titular/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Complementar este titular' });
     expect(dialog).toHaveTextContent('contratos terminados');
@@ -125,6 +126,8 @@ describe('Titulares existentes', () => {
     expect(dialog).toHaveTextContent('3 facturas se cruzan con la facturación de iWana');
     expect(dialog).toHaveTextContent('no cobrar dos veces');
     expect(dialog).toHaveTextContent('Solo se completan los datos que están vacíos');
+    expect(within(dialog).getByRole('button', { name: 'Complementar' })).toHaveClass('h-11');
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toHaveClass('h-11');
     await user.click(within(dialog).getByRole('button', { name: 'Complementar' }));
     await waitFor(() =>
       expect(createSpy).toHaveBeenCalledWith({

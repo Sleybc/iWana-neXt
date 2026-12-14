@@ -197,7 +197,7 @@ test.describe('Web auditoria - filtros de fecha con DatePicker', () => {
     const tenantSection = page.locator('section[aria-labelledby="tenant-audit-heading"]');
     await expect(tenantSection.getByText('Operador demo', { exact: true })).toBeVisible();
 
-    await tenantSection.getByRole('button', { name: 'Seleccionar empresa' }).click();
+    await tenantSection.getByRole('combobox', { name: 'Seleccionar empresa' }).click();
     await page.getByRole('option', { name: 'Fibernet Colombia' }).click();
 
     await expect(tenantSection.getByText('Operador fibernet', { exact: true })).toBeVisible();

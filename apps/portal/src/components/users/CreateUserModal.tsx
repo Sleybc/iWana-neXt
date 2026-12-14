@@ -1,11 +1,11 @@
 // apps/portal/src/components/users/CreateUserModal.tsx
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AlertTriangle, CheckCircle2, ChevronDown, Copy, UserPlus, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Copy, UserPlus } from 'lucide-react';
 import {
   type AccessPermissionKey,
   isAccessProfileEffectiveForUser,
@@ -13,15 +13,23 @@ import {
   UserRole,
 } from '@iwana/shared';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
+  Card,
+  CardContent,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  FormField,
   FormStatus,
+  Input,
   Select,
-  cn,
 } from '@iwana/ui';
 import type {
   AccessPermissionsCatalog,
@@ -29,11 +37,6 @@ import type {
   CreateInternalUserDto,
 } from '@/lib/api-client';
 import { getDefaultOperationalResource, getPortalUserRoleLabel } from '@/lib/user-labels';
-import {
-  PortalAlert,
-  portalFieldClassName,
-  portalSelectTriggerClassName,
-} from '@/components/shared/portal-ui';
 import { findStandardTemplate, swapStandardTemplate } from './standard-template';
 import { CompanyRolesAssignmentSection } from './CompanyRolesAssignmentSection';
 import { UserProfileFields } from './UserProfileFields';
@@ -64,6 +67,8 @@ interface CreateUserModalProps {
   tempPassword?: string | null;
   tempPasswordEmail?: string | null;
   onDismissSuccess?: () => void;
+  /** Destino del foco al cerrar si el control que abrió el diálogo ya no existe (§3.16). */
+  returnFocusFallbackRef?: RefObject<HTMLElement | null>;
 }
 
 export function CreateUserModal({
@@ -77,7 +82,9 @@ export function CreateUserModal({
   tempPassword,
   tempPasswordEmail,
   onDismissSuccess,
+  returnFocusFallbackRef,
 }: CreateUserModalProps) {
+  const formId = useId();
   const [serverError, setServerError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -152,6 +159,7 @@ export function CreateUserModal({
 
   const selectedBaseRole = watch('role') as UserRole | '';
   const isOperationalResource = watch('isOperationalResource');
+  const documentTypeValue = watch('documentType') ?? '';
 
   useEffect(() => {
     if (dirtyFields.isOperationalResource) {
@@ -281,262 +289,250 @@ export function CreateUserModal({
         }
       }}
     >
-      <DialogContent aria-labelledby="create-user-title">
-        <DialogHeader className="mb-6 flex flex-row items-start justify-between gap-4 space-y-0">
-          <div className="min-w-0 flex-1">
-            <p className="portal-eyebrow">Gestión de accesos</p>
-            <DialogTitle id="create-user-title" className="mt-1">
-              {showSuccess ? 'Usuario creado' : 'Crear usuario interno'}
-            </DialogTitle>
-            {!showSuccess ? (
-              <DialogDescription className="mt-1 leading-6">
-                Registra un nuevo colaborador con su rol, datos base y política inicial de
-                verificación en dos pasos.
-              </DialogDescription>
-            ) : null}
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={requestClose}
-            aria-label="Cerrar"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </Button>
+      <DialogContent
+        size="md"
+        busy={isSubmitting}
+        {...(showSuccess ? { role: 'alertdialog' } : {})}
+        {...(returnFocusFallbackRef ? { returnFocusFallbackRef } : {})}
+      >
+        <DialogHeader>
+          <DialogTitle>{showSuccess ? 'Usuario creado' : 'Crear usuario interno'}</DialogTitle>
+          {!showSuccess ? (
+            <DialogDescription>
+              Registra un nuevo colaborador con su rol, datos base y política inicial de
+              verificación en dos pasos.
+            </DialogDescription>
+          ) : null}
         </DialogHeader>
 
-        {confirmClose && (
-          <PortalAlert
-            variant="warning"
-            title="Contraseña temporal"
-            description="¿Ya guardaste la contraseña temporal? No podrás verla de nuevo."
-            className="mb-4"
-            action={
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setConfirmClose(false)}
-                >
-                  Seguir aquí
-                </Button>
-                <Button type="button" variant="lime" size="sm" onClick={handleDismiss}>
-                  Ya la guardé
-                </Button>
-              </div>
-            }
-          />
-        )}
+        <DialogBody>
+          {confirmClose && (
+            <Alert
+              variant="warning"
+              className="mb-4"
+              action={
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setConfirmClose(false)}
+                  >
+                    Seguir aquí
+                  </Button>
+                  <Button type="button" variant="primary" size="sm" onClick={handleDismiss}>
+                    Ya la guardé
+                  </Button>
+                </div>
+              }
+            >
+              <AlertTitle>Contraseña temporal</AlertTitle>
+              <AlertDescription>
+                ¿Ya guardaste la contraseña temporal? No podrás verla de nuevo.
+              </AlertDescription>
+            </Alert>
+          )}
 
-        {showSuccess && tempPassword ? (
-          <div className="space-y-4">
-            {serverError ? (
-              <PortalAlert
-                variant="error"
-                title="Asignación de roles incompleta"
-                description={serverError}
-                icon={AlertTriangle}
-              />
-            ) : null}
-            <PortalAlert
-              variant="success"
-              title="Usuario creado"
-              description={
-                <>
+          {showSuccess && tempPassword ? (
+            <div className="space-y-4">
+              {serverError ? (
+                <Alert variant="error" icon={<AlertTriangle />}>
+                  <AlertTitle>Asignación de roles incompleta</AlertTitle>
+                  <AlertDescription>{serverError}</AlertDescription>
+                </Alert>
+              ) : null}
+              <Alert variant="success" icon={<CheckCircle2 />}>
+                <AlertTitle>Usuario creado</AlertTitle>
+                <AlertDescription>
                   Comparte la siguiente clave temporal con <strong>{tempPasswordEmail}</strong>. El
                   usuario deberá cambiarla al primer inicio de sesión.
-                </>
-              }
-              icon={CheckCircle2}
-            />
+                </AlertDescription>
+              </Alert>
 
-            <PortalAlert
-              variant="warning"
-              title="Contraseña de un solo uso"
-              description="Esta contraseña solo se muestra una vez. El usuario deberá cambiarla en el próximo inicio de sesión."
-            />
+              <Alert variant="warning">
+                <AlertTitle>Contraseña de un solo uso</AlertTitle>
+                <AlertDescription>
+                  Esta contraseña solo se muestra una vez. El usuario deberá cambiarla en el próximo
+                  inicio de sesión.
+                </AlertDescription>
+              </Alert>
 
-            <div className="rounded-2xl border border-amber-200/80 bg-amber-50/90 p-5 dark:border-amber-800 dark:bg-amber-900/20">
-              <p className="portal-eyebrow-muted mb-2 text-amber-700 dark:text-amber-300">
-                Clave temporal
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 rounded-2xl border border-amber-200 bg-white px-4 py-3 text-base font-mono font-bold tracking-wider text-gray-900 dark:border-amber-700 dark:bg-dark-surface-3 dark:text-white">
-                  {tempPassword}
-                </code>
-                <Button type="button" variant="outline" size="sm" onClick={() => void handleCopy()}>
-                  {copied ? (
-                    <>
-                      <CheckCircle2
-                        className="h-3.5 w-3.5 text-iwana-secondary-700 dark:text-iwana-secondary-400"
-                        aria-hidden="true"
-                      />
-                      Copiado
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      Copiar
-                    </>
-                  )}
-                </Button>
-              </div>
+              <Card variant="soft">
+                <CardContent className="space-y-2">
+                  <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                    Clave temporal
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <code className="min-w-0 flex-1 select-all break-all font-mono text-lg font-bold text-iwana-primary dark:text-white/90">
+                      {tempPassword}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void handleCopy()}
+                    >
+                      {copied ? (
+                        <>
+                          <CheckCircle2 aria-hidden="true" />
+                          Copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy aria-hidden="true" />
+                          Copiar
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
             </div>
-
-            <div className="flex justify-end">
-              <Button type="button" variant="primary" onClick={requestClose}>
-                Entendido
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit(onFormSubmit)} noValidate className="space-y-4">
-            <div className="flex items-start gap-3 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-iwana-primary/8 text-iwana-primary dark:bg-iwana-primary-400/20 dark:text-iwana-primary-300">
-                <UserPlus className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="portal-eyebrow-muted">Alta controlada</p>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
+          ) : (
+            <form
+              id={formId}
+              onSubmit={handleSubmit(onFormSubmit)}
+              noValidate
+              className="space-y-4"
+            >
+              <Alert variant="neutral" live="off" icon={<UserPlus />}>
+                <AlertTitle>Alta controlada</AlertTitle>
+                <AlertDescription>
                   Los campos marcados como obligatorios definen identidad de acceso. Los demás
                   enriquecen el perfil operativo del colaborador.
-                </p>
-              </div>
-            </div>
+                </AlertDescription>
+              </Alert>
 
-            <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
-              <div className="col-span-full">
-                <label
-                  htmlFor="create-email"
-                  className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5"
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FormField
+                  label="Correo electrónico"
+                  required
+                  errorOrigin="submit"
+                  className="col-span-full"
+                  {...(errors.email?.message ? { error: errors.email.message } : {})}
                 >
-                  Correo electrónico <span className="text-red-500">*</span>
-                </label>
-                <input
-                  id="create-email"
-                  type="email"
-                  autoComplete="email"
-                  disabled={isSubmitting}
-                  {...register('email')}
-                  className={portalFieldClassName}
-                  aria-invalid={errors.email ? 'true' : undefined}
-                />
-                {errors.email && (
-                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                    {errors.email.message}
-                  </p>
-                )}
-              </div>
-
-              <div className="col-span-full md:col-span-1">
-                <label
-                  htmlFor="create-role"
-                  className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5"
-                >
-                  Categoría base <span className="text-red-500">*</span>
-                </label>
-                <Select
-                  id="create-role"
-                  disabled={isSubmitting}
-                  {...register('role')}
-                  aria-label="Categoría base"
-                  aria-invalid={errors.role ? 'true' : undefined}
-                  className={portalSelectTriggerClassName}
-                >
-                  <option value="">Selecciona una categoría base</option>
-                  {TENANT_ASSIGNABLE_ROLES.map((role) => (
-                    <option key={role} value={role}>
-                      {getPortalUserRoleLabel(role)}
-                    </option>
-                  ))}
-                </Select>
-                {errors.role && (
-                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                    {errors.role.message}
-                  </p>
-                )}
-              </div>
-
-              {selectedBaseRole ? (
-                <div className="col-span-full">
-                  <CompanyRolesAssignmentSection
-                    baseRole={selectedBaseRole}
-                    availableProfiles={availableProfiles}
-                    selectedProfileIds={selectedCompanyRoleIds}
-                    compatibilityMatrix={
-                      accessCatalog?.compatibilityMatrix ??
-                      ({} as Record<UserRole, AccessPermissionKey[]>)
-                    }
-                    catalog={accessCatalog}
-                    onToggleProfile={toggleCompanyRole}
+                  <Input
+                    id="create-email"
+                    type="email"
+                    autoComplete="email"
+                    disabled={isSubmitting}
+                    {...register('email')}
                   />
-                </div>
-              ) : null}
+                </FormField>
 
-              <details className="group col-span-full rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-                <summary
-                  className={cn(
-                    'flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary',
-                  )}
+                <FormField
+                  label="Categoría base"
+                  required
+                  errorOrigin="submit"
+                  className="col-span-full md:col-span-1"
+                  {...(errors.role?.message ? { error: errors.role.message } : {})}
                 >
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">
-                      Datos de perfil (opcional)
-                    </p>
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      Nombre, contacto, documento y preferencias operativas.
-                    </p>
+                  <Select
+                    id="create-role"
+                    disabled={isSubmitting}
+                    value={selectedBaseRole}
+                    {...register('role')}
+                  >
+                    <option value="">Selecciona una categoría base</option>
+                    {TENANT_ASSIGNABLE_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {getPortalUserRoleLabel(role)}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+
+                {selectedBaseRole ? (
+                  <div className="col-span-full">
+                    <CompanyRolesAssignmentSection
+                      baseRole={selectedBaseRole}
+                      availableProfiles={availableProfiles}
+                      selectedProfileIds={selectedCompanyRoleIds}
+                      compatibilityMatrix={
+                        accessCatalog?.compatibilityMatrix ??
+                        ({} as Record<UserRole, AccessPermissionKey[]>)
+                      }
+                      catalog={accessCatalog}
+                      onToggleProfile={toggleCompanyRole}
+                    />
                   </div>
-                  <ChevronDown
-                    className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <div className="mt-4 grid gap-4 grid-cols-1 md:grid-cols-2">
-                  <UserProfileFields
-                    idPrefix="create"
-                    register={register}
-                    errors={errors}
-                    isSubmitting={isSubmitting}
-                    inputClassName={portalFieldClassName}
-                    selectClassName={portalSelectTriggerClassName}
-                    documentNumberFullWidth={true}
-                    phonePlaceholder="3001234567"
-                    operationalResourceDescription="Si lo activas, esta persona podrá aparecer en agenda diaria, capacidad visible y recomendaciones operativas. Si lo desactivas, seguirá disponible para agenda general."
-                  />
-                </div>
-              </details>
-            </div>
+                ) : null}
 
-            <FormStatus
-              status={serverError ? 'error' : 'idle'}
-              message={
-                serverError ? (
-                  <>
-                    <span>No se pudo crear el usuario.</span> <span>{serverError}</span>
-                  </>
-                ) : undefined
-              }
-            />
+                <Card className="col-span-full" density="compact">
+                  <CardContent>
+                    <details className="group">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                        <div>
+                          <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                            Datos de perfil (opcional)
+                          </p>
+                          <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                            Nombre, contacto, documento y preferencias operativas.
+                          </p>
+                        </div>
+                        <ChevronDown
+                          className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180 dark:text-iwana-primary-300"
+                          aria-hidden="true"
+                        />
+                      </summary>
+                      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <UserProfileFields
+                          idPrefix="create"
+                          register={register}
+                          errors={errors}
+                          isSubmitting={isSubmitting}
+                          documentTypeValue={documentTypeValue}
+                          documentNumberFullWidth={true}
+                          phonePlaceholder="3001234567"
+                          operationalResourceDescription="Si lo activas, esta persona podrá aparecer en agenda diaria, capacidad visible y recomendaciones operativas. Si lo desactivas, seguirá disponible para agenda general."
+                        />
+                      </div>
+                    </details>
+                  </CardContent>
+                </Card>
+              </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+              <FormStatus
+                status={serverError ? 'error' : 'idle'}
+                message={
+                  serverError ? (
+                    <>
+                      <span>No se pudo crear el usuario.</span> <span>{serverError}</span>
+                    </>
+                  ) : undefined
+                }
+              />
+            </form>
+          )}
+        </DialogBody>
+
+        <DialogFooter>
+          {showSuccess && tempPassword ? (
+            <Button type="button" variant="primary" onClick={requestClose}>
+              Entendido
+            </Button>
+          ) : (
+            <>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 onClick={requestClose}
                 disabled={isSubmitting}
               >
                 Cancelar
               </Button>
-              <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>
+              <Button
+                type="submit"
+                form={formId}
+                variant="primary"
+                loading={isSubmitting}
+                disabled={!isDirty}
+              >
                 {isSubmitting ? 'Creando...' : 'Crear usuario'}
               </Button>
-            </div>
-          </form>
-        )}
+            </>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

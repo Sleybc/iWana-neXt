@@ -1,9 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Button } from '@iwana/ui';
+import { Button, OperationalSidePeek } from '@iwana/ui';
 import type { LegalText } from '@iwana/shared';
-import { PortalSidePeek } from '@/components/shared/portal-ui';
 import { ApiError, privacyApi } from '@/lib/api-client';
 import { LegalTextContent } from './LegalTextContent';
 
@@ -40,42 +39,47 @@ export function LegalTextReferences() {
     <div className="space-y-2">
       <div className="flex flex-wrap gap-3">
         {texts.map((text) => (
-          <button
+          <Button
+            size="lg"
             type="button"
-            className="underline"
+            variant="link"
             key={text.id}
             onClick={() => setSelected(text)}
           >
             {text.type === 'POLITICA_TRATAMIENTO'
               ? 'Política de tratamiento'
               : 'Aviso de privacidad'}
-          </button>
+          </Button>
         ))}
       </div>
       {error ? (
         <p>
           No fue posible cargar los textos.{' '}
-          <button type="button" className="underline" onClick={() => setRetry((n) => n + 1)}>
+          <Button type="button" variant="link" inline onClick={() => setRetry((n) => n + 1)}>
             Reintentar
-          </button>
+          </Button>
         </p>
       ) : null}
       {selected ? (
-        <PortalSidePeek
+        <OperationalSidePeek
           open
-          onClose={() => setSelected(null)}
+          onOpenChange={(open) => {
+            if (!open) setSelected(null);
+          }}
           title={
             selected.type === 'POLITICA_TRATAMIENTO'
               ? 'Política de tratamiento'
               : 'Aviso de privacidad'
           }
+          footer={
+            <Button variant="secondary" onClick={() => setSelected(null)}>
+              Cerrar
+            </Button>
+          }
         >
           <p>Versión {selected.version}</p>
           <LegalTextContent content={selected.content} format={selected.format} />
-          <Button variant="secondary" onClick={() => setSelected(null)}>
-            Cerrar
-          </Button>
-        </PortalSidePeek>
+        </OperationalSidePeek>
       ) : null}
     </div>
   );

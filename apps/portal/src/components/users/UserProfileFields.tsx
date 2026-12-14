@@ -1,9 +1,10 @@
 'use client';
 
 import { DocumentType } from '@iwana/shared';
-import { Select } from '@iwana/ui';
+import { Checkbox, FormField, Input, Select } from '@iwana/ui';
 import type { FieldErrors, FieldValues, Path, UseFormRegister } from 'react-hook-form';
 import { getPortalDocumentTypeLabel } from '@/lib/user-labels';
+import { OptionCheckboxCard } from './OptionCheckboxCard';
 
 type ProfileFieldName =
   | 'jobTitle'
@@ -20,10 +21,13 @@ interface UserProfileFieldsProps<TFieldValues extends FieldValues> {
   register: UseFormRegister<TFieldValues>;
   errors: FieldErrors<TFieldValues>;
   isSubmitting: boolean;
-  inputClassName: string;
-  selectClassName: string;
   /** Texto de ayuda del flag operativo (create/edit difieren a propósito). */
   operationalResourceDescription: string;
+  /**
+   * Valor vigente del tipo de documento. El `Select` del DS no lee el valor que `register` escribe
+   * en el `<select>` oculto: sin esto, el panel de edición mostraría «Selecciona» con un tipo guardado.
+   */
+  documentTypeValue: string;
   /** Create usa ancho completo; edit mantiene 2 columnas con tipo de documento. */
   documentNumberFullWidth?: boolean;
   phonePlaceholder?: string;
@@ -40,108 +44,71 @@ function fieldPath<TFieldValues extends FieldValues>(name: ProfileFieldName): Pa
 
 /**
  * Campos de perfil compartidos por CreateUserModal y EditUserModal.
- * Conserva prefijos de id (`create-` / `edit-`) y tipografía vía className.
+ * Conserva prefijos de id (`create-` / `edit-`).
  */
 export function UserProfileFields<TFieldValues extends FieldValues>({
   idPrefix,
   register,
   errors,
   isSubmitting,
-  inputClassName,
-  selectClassName,
   operationalResourceDescription,
+  documentTypeValue,
   documentNumberFullWidth = false,
   phonePlaceholder,
   showGovernanceFields = true,
 }: UserProfileFieldsProps<TFieldValues>) {
-  const phoneError = errors[fieldPath<TFieldValues>('phone')];
-  const documentNumberError = errors[fieldPath<TFieldValues>('documentNumber')];
+  const phoneMessage = errors[fieldPath<TFieldValues>('phone')]?.message;
+  const documentNumberMessage = errors[fieldPath<TFieldValues>('documentNumber')]?.message;
 
   return (
     <>
-      <div>
-        <label
-          htmlFor={`${idPrefix}-jobTitle`}
-          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-        >
-          Cargo
-        </label>
-        <input
+      <FormField label="Cargo">
+        <Input
           id={`${idPrefix}-jobTitle`}
           type="text"
           disabled={isSubmitting}
           {...register(fieldPath<TFieldValues>('jobTitle'))}
-          className={inputClassName}
         />
-      </div>
+      </FormField>
 
-      <div>
-        <label
-          htmlFor={`${idPrefix}-firstName`}
-          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-        >
-          Nombre
-        </label>
-        <input
+      <FormField label="Nombre">
+        <Input
           id={`${idPrefix}-firstName`}
           type="text"
           disabled={isSubmitting}
           {...register(fieldPath<TFieldValues>('firstName'))}
-          className={inputClassName}
         />
-      </div>
+      </FormField>
 
-      <div>
-        <label
-          htmlFor={`${idPrefix}-lastName`}
-          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-        >
-          Apellido
-        </label>
-        <input
+      <FormField label="Apellido">
+        <Input
           id={`${idPrefix}-lastName`}
           type="text"
           disabled={isSubmitting}
           {...register(fieldPath<TFieldValues>('lastName'))}
-          className={inputClassName}
         />
-      </div>
+      </FormField>
 
-      <div>
-        <label
-          htmlFor={`${idPrefix}-phone`}
-          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-        >
-          Teléfono
-        </label>
-        <input
+      <FormField
+        label="Teléfono"
+        errorOrigin="submit"
+        {...(phoneMessage ? { error: String(phoneMessage) } : {})}
+      >
+        <Input
           id={`${idPrefix}-phone`}
           type="tel"
           placeholder={phonePlaceholder}
           disabled={isSubmitting}
           {...register(fieldPath<TFieldValues>('phone'))}
-          className={inputClassName}
         />
-        {phoneError?.message ? (
-          <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-            {String(phoneError.message)}
-          </p>
-        ) : null}
-      </div>
+      </FormField>
 
-      <div>
-        <label
-          htmlFor={`${idPrefix}-documentType`}
-          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-        >
-          Tipo de documento
-        </label>
+      <FormField label="Tipo de documento">
         <Select
           id={`${idPrefix}-documentType`}
           disabled={isSubmitting}
+          value={documentTypeValue}
           {...register(fieldPath<TFieldValues>('documentType'))}
-          aria-label="Tipo de documento"
-          className={selectClassName}
         >
           <option value="">Selecciona</option>
           {Object.values(DocumentType).map((dt) => (
@@ -150,63 +117,40 @@ export function UserProfileFields<TFieldValues extends FieldValues>({
             </option>
           ))}
         </Select>
-      </div>
+      </FormField>
 
-      <div className={documentNumberFullWidth ? 'col-span-full' : undefined}>
-        <label
-          htmlFor={`${idPrefix}-documentNumber`}
-          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-        >
-          Número de documento
-        </label>
-        <input
+      <FormField
+        label="Número de documento"
+        errorOrigin="submit"
+        {...(documentNumberFullWidth ? { className: 'col-span-full' } : {})}
+        {...(documentNumberMessage ? { error: String(documentNumberMessage) } : {})}
+      >
+        <Input
           id={`${idPrefix}-documentNumber`}
           type="text"
           placeholder="123456789"
           disabled={isSubmitting}
           {...register(fieldPath<TFieldValues>('documentNumber'))}
-          className={inputClassName}
         />
-        {documentNumberError?.message ? (
-          <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-            {String(documentNumberError.message)}
-          </p>
-        ) : null}
-      </div>
+      </FormField>
 
       {showGovernanceFields && (
         <>
           <div className="col-span-full">
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                disabled={isSubmitting}
-                {...register(fieldPath<TFieldValues>('mfaRequired'))}
-                className="h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-3 dark:focus:ring-iwana-primary"
-              />
-              <span className="text-sm text-gray-700 dark:text-gray-300">
-                Requerir verificación en dos pasos
-              </span>
-            </label>
+            <Checkbox
+              label="Requerir verificación en dos pasos"
+              disabled={isSubmitting}
+              {...register(fieldPath<TFieldValues>('mfaRequired'))}
+            />
           </div>
 
-          <div className="col-span-full rounded-2xl border border-gray-200 bg-gray-50/80 p-4 dark:border-dark-border dark:bg-dark-surface-3/70">
-            <label className="flex cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                disabled={isSubmitting}
-                {...register(fieldPath<TFieldValues>('isOperationalResource'))}
-                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-iwana-primary focus:ring-iwana-primary dark:border-dark-border dark:bg-dark-surface-3 dark:focus:ring-iwana-primary"
-              />
-              <span className="space-y-1">
-                <span className="block text-sm font-medium text-gray-800 dark:text-gray-100">
-                  Disponible para despacho operativo
-                </span>
-                <span className="block text-sm text-gray-600 dark:text-gray-300">
-                  {operationalResourceDescription}
-                </span>
-              </span>
-            </label>
+          <div className="col-span-full">
+            <OptionCheckboxCard
+              label="Disponible para despacho operativo"
+              description={operationalResourceDescription}
+              disabled={isSubmitting}
+              {...register(fieldPath<TFieldValues>('isOperationalResource'))}
+            />
           </div>
         </>
       )}

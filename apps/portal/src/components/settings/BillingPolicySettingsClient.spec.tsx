@@ -124,7 +124,10 @@ describe('BillingPolicySettingsClient', () => {
 
     await screen.findByText('Ciclo día 1 · corte día 10', {}, { timeout: 5000 });
     mockPreviewPolicy.mockClear();
-    await user.selectOptions(screen.getByLabelText('Momento del cobro'), 'VENCIDO');
+    // `Select` del DS: combobox y opciones de lista, no `<select>` nativo.
+    await user.click(screen.getByRole('combobox', { name: 'Momento del cobro' }));
+    await user.click(screen.getByRole('option', { name: 'Cobro al final del periodo' }));
+    await user.click(screen.getByRole('combobox', { name: 'Modo de fecha de corte' }));
 
     expect(screen.getByRole('option', { name: 'Corte en día fijo del ciclo' })).toBeDisabled();
     expect(screen.getByText(/El corte en día fijo solo es compatible/)).toBeInTheDocument();

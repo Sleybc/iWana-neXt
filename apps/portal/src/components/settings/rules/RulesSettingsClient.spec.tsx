@@ -125,20 +125,17 @@ describe('RulesSettingsClient', () => {
     render(<RulesSettingsClient />);
 
     expect(screen.getByRole('heading', { name: 'Reglas' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reemplazos' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Impuestos' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    expect(screen.getByRole('button', { name: 'Aplicación de impuestos' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Simulador' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Reemplazos' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Impuestos' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Aplicación de impuestos' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Simulador' })).toBeInTheDocument();
     expect(await screen.findByTestId('tax-catalog-panel')).toBeInTheDocument();
   });
 
   it('navega a Aplicación de impuestos', async () => {
     render(<RulesSettingsClient />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicación de impuestos' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Aplicación de impuestos' }));
 
     expect(replaceMock).toHaveBeenCalledWith('/dashboard/settings/rules?tab=tax-rules-app', {
       scroll: false,
@@ -149,8 +146,8 @@ describe('RulesSettingsClient', () => {
     setPermissions(ACCOUNTANT_KEYS);
     render(<RulesSettingsClient />);
 
-    expect(screen.queryByRole('button', { name: 'Reemplazos' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Simulador' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Reemplazos' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Simulador' })).toBeInTheDocument();
     expect(await screen.findByTestId('tax-catalog-panel')).toHaveAttribute('data-can-edit', 'true');
   });
 
@@ -161,12 +158,10 @@ describe('RulesSettingsClient', () => {
     ]);
     render(<RulesSettingsClient />);
 
-    expect(screen.getByRole('button', { name: 'Simulador' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reemplazos' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Impuestos' })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Aplicación de impuestos' }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Simulador' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Reemplazos' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Impuestos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Aplicación de impuestos' })).not.toBeInTheDocument();
     // Sin lectura de impuestos, aterriza en la primera pestaña visible y sin edición.
     expect(await screen.findByTestId('compatibility-panel')).toHaveAttribute(
       'data-can-edit',
@@ -179,11 +174,11 @@ describe('RulesSettingsClient', () => {
     setPermissions([AccessPermissionKey.COMMERCIAL_COMPATIBILITY_READ]);
     render(<RulesSettingsClient />);
 
-    expect(screen.getByRole('button', { name: 'Reemplazos' })).toHaveAttribute(
-      'aria-current',
-      'page',
+    expect(screen.getByRole('tab', { name: 'Reemplazos' })).toHaveAttribute(
+      'aria-selected',
+      'true',
     );
-    expect(screen.queryByRole('button', { name: 'Simulador' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Simulador' })).not.toBeInTheDocument();
     expect(await screen.findByTestId('compatibility-panel')).toHaveAttribute(
       'data-can-edit',
       'false',
@@ -194,7 +189,7 @@ describe('RulesSettingsClient', () => {
     setPermissions([AccessPermissionKey.COMMERCIAL_CATALOG_READ]);
     render(<RulesSettingsClient />);
 
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tax-catalog-panel')).not.toBeInTheDocument();
   });
 

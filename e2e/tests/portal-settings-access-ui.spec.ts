@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { expectDataListSingleCopy } from './helpers/datalist-r3';
 import { ACCESS_SETTINGS_ADMIN_PERMISSIONS } from './helpers/effective-permissions';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -478,7 +479,7 @@ test.describe('Portal settings access UI', () => {
 
     const customProfilesPanel = page
       .getByRole('heading', { name: 'Perfiles personalizados' })
-      .locator('xpath=ancestor::section[1]');
+      .locator('xpath=ancestor::*[@role="region"][1]');
     await expect(customProfilesPanel.getByRole('button', { name: 'Crear perfil' })).toBeVisible();
     await expect(
       pageTitle
@@ -515,12 +516,27 @@ test.describe('Portal settings access UI', () => {
     await deleteButton.scrollIntoViewIfNeeded();
     await deleteButton.click();
 
-    const deleteDialog = page.getByRole('dialog', { name: /¿Eliminar el perfil/ });
+    const deleteDialog = page.getByRole('alertdialog', { name: /¿Eliminar el perfil/ });
     await expect(deleteDialog).toBeVisible();
     expect(deleteIds).toHaveLength(0);
     await deleteDialog.getByRole('button', { name: 'Cancelar' }).click();
     await expect(deleteDialog).toHaveCount(0);
     expect(deleteIds).toHaveLength(0);
+  });
+
+  test('R3 · «Perfiles personalizados»: una sola copia expuesta (tabla a 1280 px, lista a 390 px) y sin nombres duplicados', async ({
+    page,
+  }) => {
+    await setupAccessUiMocks(page);
+    await seedAdminSession(page);
+    await openAccessSettings(page);
+
+    await expectDataListSingleCopy(page, {
+      table: 'Perfiles personalizados',
+      list: 'Perfiles personalizados',
+      sample: 'Perfil noc lectura',
+      rowButton: 'Eliminar perfil Perfil noc lectura',
+    });
   });
 
   test('con 0 perfiles personalizados el empty y Crear perfil caben en el primer viewport desktop', async ({
@@ -621,7 +637,7 @@ test.describe('Portal settings access UI', () => {
 
     const mfaPanel = page
       .getByRole('heading', { name: 'Verificación en dos pasos global' })
-      .locator('xpath=ancestor::section[1]');
+      .locator('xpath=ancestor::*[@role="region"][1]');
     const hint = mfaPanel.getByText(
       'Este ajuste aplica a toda la empresa y requiere el acceso para cambiar la política de autenticación.',
     );

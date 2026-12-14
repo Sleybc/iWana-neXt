@@ -350,6 +350,19 @@ describe('AuditLogsPage', () => {
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
+  it('audit-ux §7:277: las pestañas de ámbito miden 44 px por size="lg", sin min-h-11 literal', async () => {
+    mockHappyPath();
+    render(<AuditLogsPage />);
+    await screen.findByText('Tabla de plataforma');
+
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(2);
+    tabs.forEach((tab) => {
+      expect(tab).toHaveClass('h-11');
+      expect(tab).not.toHaveClass('min-h-11');
+    });
+  });
+
   it('CA-AUD-06: un H1 y sin párrafos de subtítulo de sección bajo tabs', async () => {
     mockHappyPath();
     render(<AuditLogsPage />);
@@ -359,7 +372,7 @@ describe('AuditLogsPage', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Historial de cambios');
     expect(screen.queryByText('Cambios globales')).not.toBeInTheDocument();
-    expect(screen.queryByText('Cambios por empresa')).toBeInTheDocument(); // tab label
+    expect(screen.getByRole('tab', { name: 'Cambios por empresa' })).toBeInTheDocument(); // tab label (la pestaña subrayada duplica su texto oculto para reservar el semibold)
   });
 
   it('CA-AUD-03: list rechazado muestra loadError en Alert', async () => {

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MfaVerifyForm } from './MfaVerifyForm';
 import { ApiError } from '@/lib/api-client';
 
@@ -6,18 +6,9 @@ const completeMfaLogin = jest.fn();
 const push = jest.fn();
 const mockRouter = { push };
 const mockAuth = { completeMfaLogin };
-let typeCode: (code: string) => void = () => undefined;
 
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
 jest.mock('./AuthProvider', () => ({ useAuth: () => mockAuth }));
-jest.mock('@iwana/ui', () => ({
-  OtpInput: ({ onChange }: { onChange: (code: string) => void }) => {
-    typeCode = onChange;
-    return null;
-  },
-  Button: () => null,
-  FormStatus: ({ message }: { message?: string }) => <p>{message}</p>,
-}));
 jest.mock('@/lib/api-client', () => ({
   ApiError: class extends Error {
     constructor(
@@ -32,7 +23,11 @@ jest.mock('@/lib/api-client', () => ({
 
 async function verify(): Promise<void> {
   render(<MfaVerifyForm />);
-  await act(async () => typeCode('123456'));
+  await act(async () =>
+    fireEvent.change(screen.getByLabelText('Código de verificación'), {
+      target: { value: '123456' },
+    }),
+  );
 }
 
 describe('MfaVerifyForm', () => {
@@ -67,5 +62,17 @@ describe('MfaVerifyForm', () => {
     await verify();
 
     expect(push).toHaveBeenCalledWith(path);
+  });
+
+  it('limpia un código pegado con espacios antes de verificarlo', async () => {
+    completeMfaLogin.mockResolvedValue('authenticated');
+    render(<MfaVerifyForm />);
+    await act(async () =>
+      fireEvent.paste(screen.getByLabelText('Código de verificación'), {
+        clipboardData: { getData: () => '123 456' },
+      }),
+    );
+
+    expect(completeMfaLogin).toHaveBeenCalledWith('123456');
   });
 });

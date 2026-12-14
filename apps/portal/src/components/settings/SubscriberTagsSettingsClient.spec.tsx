@@ -65,6 +65,7 @@ describe('SubscriberTagsSettingsClient', () => {
     const hex = within(form).getByLabelText('Código de color');
     await userEvent.clear(hex);
     await userEvent.type(hex, '#16a34a');
+    expect(within(form).getByRole('button', { name: 'Crear etiqueta' })).toHaveClass('h-11');
     await userEvent.click(within(form).getByRole('button', { name: 'Crear etiqueta' }));
 
     expect(create).toHaveBeenCalledWith({ name: 'Empresarial', color: '#16A34A' });
@@ -109,6 +110,8 @@ describe('SubscriberTagsSettingsClient', () => {
     const name = within(form).getByLabelText('Nombre');
     await userEvent.clear(name);
     await userEvent.type(name, 'Cliente VIP');
+    expect(within(form).getByRole('button', { name: 'Guardar' })).toHaveClass('h-11');
+    expect(within(form).getByRole('button', { name: 'Cancelar' })).toHaveClass('h-11');
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }));
 
     expect(update).toHaveBeenCalledWith(VIP.id, { name: 'Cliente VIP' });
@@ -120,13 +123,16 @@ describe('SubscriberTagsSettingsClient', () => {
     render(<SubscriberTagsSettingsClient />);
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar etiqueta VIP' }));
 
-    const dialog = await screen.findByRole('dialog');
+    // ConfirmDialog (§3.16): la confirmación destructiva es un `alertdialog`.
+    const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('La etiqueta «VIP» se quitará de 12 suscriptores.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar etiqueta' }));
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith(VIP.id));
     expect(await screen.findByText('Etiqueta «VIP» eliminada.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Eliminar etiqueta VIP' })).not.toBeInTheDocument();
+    // La fila ya no existe: el foco vuelve al título del panel «Etiquetas».
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Etiquetas' })).toHaveFocus());
   });
 
   it('con solo tags.read, sin tags.manage, queda en solo lectura (decide el permiso, no el rol)', async () => {

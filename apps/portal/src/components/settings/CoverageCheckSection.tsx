@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CheckCircle2, CircleAlert, MapPinned } from 'lucide-react';
-import { Button, Input } from '@iwana/ui';
+import { Alert, Button, Card, FormSectionTitle, Input } from '@iwana/ui';
 import type { CoverageCheckResponse } from '@/lib/api-client';
 
 interface CoverageCheckSectionProps {
@@ -57,22 +57,21 @@ export function CoverageCheckSection({ canEdit, onCheck }: CoverageCheckSectionP
 
   return (
     <section className="space-y-4" data-testid="coverage-check-section">
-      <div className="rounded-2xl border border-gray-100 bg-iwana-surface-soft p-4 shadow-sm dark:border-dark-border dark:bg-dark-surface-3">
+      <Card variant="soft" density="compact">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-iwana-primary/8 text-iwana-primary dark:bg-iwana-primary-400/20 dark:text-iwana-primary-300">
-            <MapPinned className="h-5 w-5" aria-hidden="true" />
-          </div>
+          <MapPinned
+            className="size-5 shrink-0 text-iwana-primary dark:text-iwana-primary-300"
+            aria-hidden="true"
+          />
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-              Factibilidad inicial
-            </p>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+            <FormSectionTitle>Factibilidad inicial</FormSectionTitle>
+            <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
               Usa dirección y coordenadas opcionales para una validación comercial rápida antes del
               flujo técnico detallado.
             </p>
           </div>
         </div>
-      </div>
+      </Card>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_180px_180px_auto]">
         <Input
@@ -113,26 +112,28 @@ export function CoverageCheckSection({ canEdit, onCheck }: CoverageCheckSectionP
       </div>
 
       {error && (
-        <div className="flex items-start gap-3 rounded-2xl border border-red-200/80 bg-red-50/90 px-4 py-3 text-sm text-red-700 shadow-sm dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
-          <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <p>{error}</p>
-        </div>
+        <Alert variant="error" icon={<CircleAlert />}>
+          {error}
+        </Alert>
       )}
 
       {result && (
-        <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 text-sm shadow-sm dark:border-dark-border dark:bg-dark-surface-3">
+        <Card variant="soft" density="compact">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
-              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold text-gray-900 dark:text-white">
+            <CheckCircle2
+              className="size-5 shrink-0 text-success-700 dark:text-success-400"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1 text-sm">
+              <p className="font-semibold text-iwana-primary dark:text-white/90">
                 {result.available ? 'Cobertura disponible' : 'Cobertura no disponible'}
               </p>
-              <p className="mt-1 text-gray-600 dark:text-gray-300">{result.reason}</p>
+              <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                {result.reason}
+              </p>
 
               {result.matches.length > 0 && (
-                <ul className="mt-3 space-y-1 text-xs text-gray-600 dark:text-gray-300">
+                <ul className="mt-3 space-y-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   {result.matches.map((match) => (
                     <li key={match.id}>
                       {match.type}: {match.name}
@@ -142,7 +143,7 @@ export function CoverageCheckSection({ canEdit, onCheck }: CoverageCheckSectionP
               )}
             </div>
           </div>
-        </div>
+        </Card>
       )}
     </section>
   );

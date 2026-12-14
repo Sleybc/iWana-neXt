@@ -475,7 +475,9 @@ test.describe('Bootstrap operativo admin', () => {
       .first();
     await selectCustomOption(operationalSettingsForm, 'Zona horaria', 'America/Lima (Perú)');
     await selectCustomOption(operationalSettingsForm, 'Moneda', 'USD — Dólar estadounidense');
-    await operationalSettingsForm.getByLabel('Requerir MFA a todos los usuarios').check();
+    await operationalSettingsForm
+      .getByLabel('Requerir verificación en dos pasos a todos los usuarios')
+      .check();
     await operationalSettingsForm.getByRole('button', { name: 'Guardar configuración' }).click();
     await expect(page.getByText('Configuración operativa actualizada.')).toBeVisible();
 
@@ -487,7 +489,7 @@ test.describe('Bootstrap operativo admin', () => {
     const createUserDialog = page.getByRole('dialog', { name: 'Crear usuario' });
     await createUserDialog.locator('#uc-email').fill('noc@empresa-demo.test');
     await selectCustomOption(createUserDialog, 'Rol', 'Soporte');
-    await createUserDialog.getByRole('button', { name: 'Crear' }).click();
+    await createUserDialog.getByRole('button', { name: 'Crear usuario', exact: true }).click();
     await expect(page.getByText('Usuario creado exitosamente')).toBeVisible();
     await expect(page.getByLabel('Contraseña temporal')).toContainText('TempUser123!');
     await createUserDialog.getByRole('button', { name: 'Entendido, cerrar' }).click();

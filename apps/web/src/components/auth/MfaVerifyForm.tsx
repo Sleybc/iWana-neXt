@@ -4,21 +4,12 @@
 import { CircleAlert, ShieldCheck } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { OtpInput, Button } from '@iwana/ui';
+import { Alert, Button, Card, CardContent, CardDescription, CardTitle, CodeField } from '@iwana/ui';
 import { ApiError, getPendingPlatformMfaLogin } from '@/lib/api-client';
-import {
-  FORM_ALERT_ERROR_CLASS,
-  FORM_HELP_CLASS,
-  FORM_SECTION_CARD_CLASS,
-} from '@/lib/form-styles';
 import { useAuth } from './AuthProvider';
 
-/**
- * Formulario de verificación MFA (TOTP 6 dígitos).
- * Incluye countdown timer de 30 segundos para el código TOTP.
- */
+/** Verificación en dos pasos (TOTP de 6 dígitos). Sin cuenta atrás (contrato DS §3.31). */
 
-const TOTP_INTERVAL = 30;
 const CONTEXT_MISSING_MESSAGE =
   'La página se recargó y debes volver a ingresar tu contraseña. Vuelve al login para continuar.';
 
@@ -30,7 +21,6 @@ export function MfaVerifyForm() {
   const [error, setError] = useState<string | null>(null);
   const [hasError, setHasError] = useState(false);
   const [contextMissing, setContextMissing] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(TOTP_INTERVAL);
 
   // El primer paso vive solo en memoria: una recarga completa (p. ej. tras un
   // despliegue) lo pierde y ningún código podría enviarse.
@@ -40,18 +30,6 @@ export function MfaVerifyForm() {
       setError(CONTEXT_MISSING_MESSAGE);
     }
   }, []);
-
-  useEffect(() => {
-    const update = () => {
-      const now = Math.floor(Date.now() / 1000);
-      setSecondsLeft(TOTP_INTERVAL - (now % TOTP_INTERVAL));
-    };
-    update();
-    const interval = setInterval(update, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const isUrgent = secondsLeft <= 5;
 
   const handleVerify = async (codeToVerify: string) => {
     if (codeToVerify.length !== 6) return;
@@ -105,44 +83,19 @@ export function MfaVerifyForm() {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col items-center gap-6" noValidate>
-      <OtpInput
+      <CodeField
+        label="Código de verificación"
         value={code}
-        onChange={handleCodeChange}
-        error={hasError}
+        onValueChange={handleCodeChange}
+        aria-invalid={hasError ? true : undefined}
         disabled={loading || contextMissing}
-        className="justify-center"
+        containerClassName="w-full"
       />
 
-      {/* Barra de progreso TOTP */}
-      <div className="w-full flex flex-col gap-1.5">
-        <progress
-          className={`h-1.5 w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-gray-100 [&::-webkit-progress-value]:transition-all [&::-webkit-progress-value]:duration-1000 ${
-            isUrgent
-              ? '[&::-webkit-progress-value]:bg-red-500 [&::-moz-progress-bar]:bg-red-500'
-              : secondsLeft <= 10
-                ? '[&::-webkit-progress-value]:bg-amber-500 [&::-moz-progress-bar]:bg-amber-500'
-                : '[&::-webkit-progress-value]:bg-iwana-secondary-700 [&::-moz-progress-bar]:bg-iwana-secondary-700 dark:[&::-webkit-progress-value]:bg-iwana-secondary dark:[&::-moz-progress-bar]:bg-iwana-secondary'
-          }`}
-          value={secondsLeft}
-          max={TOTP_INTERVAL}
-          aria-label="Tiempo restante del código"
-        />
-        <p
-          className={`text-center text-xs ${
-            isUrgent ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'
-          }`}
-        >
-          {isUrgent
-            ? `El código expira en ${secondsLeft}s. Genera uno nuevo si vence.`
-            : `El código expira en ${secondsLeft}s`}
-        </p>
-      </div>
-
       {error && (
-        <div role="alert" className={`${FORM_ALERT_ERROR_CLASS} w-full`}>
-          <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+        <Alert variant="error" icon={<CircleAlert />} className="w-full">
           <p>{error}</p>
-        </div>
+        </Alert>
       )}
 
       <Button
@@ -154,22 +107,24 @@ export function MfaVerifyForm() {
         {loading ? 'Verificando...' : 'Verificar código'}
       </Button>
 
-      <div className={`${FORM_SECTION_CARD_CLASS} w-full`}>
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-gray-600 dark:text-gray-400">
-          <ShieldCheck
-            className="h-4 w-4 text-iwana-secondary-700 dark:text-iwana-secondary-400"
-            aria-hidden="true"
-          />
-          <span>Verificación segura</span>
-        </div>
-        <p className={`mt-2 ${FORM_HELP_CLASS}`}>
-          El código se valida en tiempo real y respeta la misma política de acceso segura de la
-          plataforma.
-        </p>
-      </div>
+      <Card variant="soft" density="compact" className="w-full">
+        <CardContent>
+          <CardTitle as="h3" className="flex items-center gap-2">
+            <ShieldCheck
+              className="size-4 text-iwana-secondary-700 dark:text-iwana-secondary-400"
+              aria-hidden="true"
+            />
+            <span>Verificación segura</span>
+          </CardTitle>
+          <CardDescription>
+            El código se valida en tiempo real y respeta la misma política de acceso segura de la
+            plataforma.
+          </CardDescription>
+        </CardContent>
+      </Card>
 
       <Button type="button" variant="link" onClick={() => router.push('/auth/login')}>
-        Volver al login
+        Volver al inicio de sesión
       </Button>
     </form>
   );

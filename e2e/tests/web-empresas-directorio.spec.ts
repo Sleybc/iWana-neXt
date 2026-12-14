@@ -92,7 +92,11 @@ test.describe('Web Empresas — directorio', () => {
   test('D-4: centro → En configuración → heading, filtro y búsqueda', async ({ page }) => {
     await openEmpresasDirectory(page);
 
-    await expect(page.getByLabel('Filtrar por estado')).toHaveText(/En configuración/);
+    // Desde B11 el filtro son chips: el grupo contiene todos los nombres, así que se comprueba el chip activo.
+    await expect(
+      page.getByRole('button', { name: 'En configuración', pressed: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Todas', pressed: false })).toBeVisible();
     await expect(
       page
         .getByRole('region', { name: PULSE_LABEL })

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ChevronDown, LogOut, Settings, User as UserIcon } from 'lucide-react';
 import {
   Avatar,
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -14,7 +15,6 @@ import {
   DropdownMenuTrigger,
   Tooltip,
   cn,
-  interactiveFocusClassName,
 } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { guardLeave } from '@/lib/leave-guard';
@@ -55,16 +55,8 @@ export const DropdownUser = () => {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip label={'Menú de usuario'} side="bottom">
-        <DropdownMenuTrigger
-          asChild
-          aria-label="Menú de usuario"
-          aria-controls={menuId}
-          className={cn(
-            'flex items-center gap-2 rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11',
-            interactiveFocusClassName,
-          )}
-        >
-          <button type="button">
+        <DropdownMenuTrigger asChild aria-label="Menú de usuario" aria-controls={menuId}>
+          <Button variant="bare" className="pointer-coarse:min-w-11">
             <span className="hidden text-right lg:block">
               <span
                 id={nameId}
@@ -86,27 +78,21 @@ export const DropdownUser = () => {
                 open && 'rotate-180',
               )}
             />
-          </button>
+          </Button>
         </DropdownMenuTrigger>
       </Tooltip>
 
-      <DropdownMenuContent id={menuId} width="w-64" align="end" sideOffset={12}>
+      <DropdownMenuContent id={menuId} width="w-64" align="end" sideOffset={12} size="lg">
         <DropdownMenuHeader title={displayName} subtitle={subtitle} />
 
-        <DropdownMenuItem
-          asChild
-          className={cn('gap-3 rounded-lg px-3 py-2', interactiveFocusClassName)}
-        >
+        <DropdownMenuItem asChild>
           <Link href="/profile">
             <UserIcon className="w-4 h-4" aria-hidden="true" />
             Editar perfil
           </Link>
         </DropdownMenuItem>
 
-        <DropdownMenuItem
-          asChild
-          className={cn('gap-3 rounded-lg px-3 py-2', interactiveFocusClassName)}
-        >
+        <DropdownMenuItem asChild>
           <Link href="/settings">
             <Settings className="w-4 h-4" aria-hidden="true" />
             Configuración
@@ -122,7 +108,6 @@ export const DropdownUser = () => {
             // Con cambios sin guardar se cierra el menú para dejar paso al diálogo de confirmación.
             if (guardLeave(() => void handleLogout())) setOpen(false);
           }}
-          className={cn('gap-3 rounded-lg px-3 py-2', interactiveFocusClassName)}
         >
           <LogOut className="w-4 h-4" aria-hidden="true" />
           {isLoggingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}

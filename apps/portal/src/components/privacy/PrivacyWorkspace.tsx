@@ -1,29 +1,42 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey, LEGAL_APPROVAL_DECLARATION } from '@iwana/shared';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
   Button,
+  Card,
+  CardContent,
+  Checkbox,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
+  Input,
+  ListRow,
+  OperationalSidePeek,
+  Panel,
   SectionAccordion,
-  interactiveFocusClassName,
+  Select,
+  SkeletonBlock,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
 } from '@iwana/ui';
-import { Check } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react';
 import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalPanel,
-  PortalSidePeek,
-  PortalSkeletonBlock,
-} from '@/components/shared/portal-ui';
 import { ApiError, privacyApi } from '@/lib/api-client';
 import type {
   LegalText,
@@ -103,12 +116,57 @@ export function buildLegalTextVersionSections(
   };
 }
 
-const selectClass =
-  'portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white';
-const inputClass =
-  'portal-input-surface min-h-11 w-full px-3 py-2 text-sm text-gray-900 dark:text-white';
-const textareaClass = `${inputClass} min-h-28`;
-const legalTextRowClass = `grid min-h-14 w-full grid-cols-1 items-center gap-3 rounded-xl border border-gray-200 p-3 text-left sm:grid-cols-[minmax(0,1fr)_auto] dark:border-dark-border ${interactiveFocusClassName}`;
+const secondaryTextClass = 'text-iwana-neutral-800 dark:text-iwana-neutral-300';
+const strongTextClass = 'text-iwana-primary dark:text-white/90';
+const noticeIcons = {
+  success: CheckCircle2,
+  error: CircleAlert,
+  warning: TriangleAlert,
+  primary: Info,
+} as const;
+
+function Notice({
+  variant,
+  title,
+  description,
+  action,
+}: {
+  variant: keyof typeof noticeIcons;
+  title: string;
+  description?: ReactNode;
+  action?: ReactNode;
+}) {
+  const Icon = noticeIcons[variant];
+  return (
+    <Alert variant={variant} icon={<Icon />} action={action}>
+      <AlertTitle>{title}</AlertTitle>
+      {description ? <AlertDescription>{description}</AlertDescription> : null}
+    </Alert>
+  );
+}
+
+function LegalTextRow({
+  onOpen,
+  ariaLabel,
+  trailing,
+  children,
+}: {
+  onOpen: () => void;
+  ariaLabel?: string;
+  trailing: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Card variant="soft">
+      <ListRow size="lg" onClick={onOpen} {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}>
+        <span className="flex flex-wrap items-center justify-between gap-3">
+          <span className="min-w-0 break-words">{children}</span>
+          {trailing}
+        </span>
+      </ListRow>
+    </Card>
+  );
+}
 const surfaceLabels: Record<Surface, string> = {
   requests: 'Solicitudes',
   legal: 'Textos legales',
@@ -132,47 +190,36 @@ function RequestSummaryCard({ item, onOpen }: { item: RequestSummary; onOpen: ()
   const due = getDueLabel(item);
   const dueIcon = due.tone === 'error' ? '⚠' : due.tone === 'warning' ? '◷' : '✓';
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-left shadow-[var(--shadow-sm)] transition hover:border-iwana-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iwana-primary dark:border-dark-border dark:bg-dark-surface-2"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold text-gray-900 dark:text-white">
-            {getLabel(PRIVACY_REQUEST_KINDS, item.kind)} ·{' '}
-            {getLabel(PRIVACY_REQUEST_RIGHTS, item.right)}
-          </p>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-            Recibida {formatLocalDateTime(item.receivedAt)}
-          </p>
-        </div>
-        <span className="rounded-full border border-gray-200 px-3 py-1 text-sm dark:border-dark-border">
-          {getLabel(PRIVACY_REQUEST_STATUSES, item.status)}
+    <Card>
+      <ListRow size="lg" onClick={onOpen}>
+        <span className="flex flex-wrap items-start justify-between gap-3">
+          <span>
+            <span className={`block font-semibold ${strongTextClass}`}>
+              {getLabel(PRIVACY_REQUEST_KINDS, item.kind)} ·{' '}
+              {getLabel(PRIVACY_REQUEST_RIGHTS, item.right)}
+            </span>
+            <span className={`mt-1 block text-sm ${secondaryTextClass}`}>
+              Recibida {formatLocalDateTime(item.receivedAt)}
+            </span>
+          </span>
+          <Badge size="md">{getLabel(PRIVACY_REQUEST_STATUSES, item.status)}</Badge>
         </span>
-      </div>
-      {item.purpose ? (
-        <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
-          Finalidad: {getPurposeLabel(item.purpose)}
-        </p>
-      ) : null}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span
-          aria-label={`Vencimiento: ${due.label}`}
-          className={
-            due.tone === 'error'
-              ? 'font-semibold text-red-700 dark:text-red-300'
-              : due.tone === 'warning'
-                ? 'font-semibold text-amber-800 dark:text-amber-200'
-                : 'text-gray-700 dark:text-gray-200'
-          }
-        >
-          <span aria-hidden="true">{dueIcon} </span>
-          {due.label}
+        {item.purpose ? (
+          <span className={`mt-2 block text-sm ${secondaryTextClass}`}>
+            Finalidad: {getPurposeLabel(item.purpose)}
+          </span>
+        ) : null}
+        <span className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <Badge size="md" variant={due.tone} aria-label={`Vencimiento: ${due.label}`}>
+            <span aria-hidden="true">{dueIcon} </span>
+            {due.label}
+          </Badge>
+          <span className={secondaryTextClass}>
+            Fecha límite: {formatCivilDate(item.extendedUntil ?? item.dueAt)}
+          </span>
         </span>
-        <span>Fecha límite: {formatCivilDate(item.extendedUntil ?? item.dueAt)}</span>
-      </div>
-    </button>
+      </ListRow>
+    </Card>
   );
 }
 
@@ -265,7 +312,7 @@ function RequestsSurface({
 
   return (
     <div className="space-y-4">
-      <PortalPanel
+      <Panel
         title="Solicitudes de datos personales"
         description="Revisa plazos, actuaciones y tareas pendientes."
         actions={
@@ -275,65 +322,57 @@ function RequestsSurface({
         }
       >
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="space-y-1 text-sm font-medium">
-            Tipo
-            <select
-              className={selectClass}
-              value={filters.kind}
-              onChange={(event) => changeFilter('kind', event.target.value)}
-            >
-              <option value="">Todos los tipos</option>
-              {PRIVACY_REQUEST_KINDS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-sm font-medium">
-            Estado
-            <select
-              className={selectClass}
-              value={filters.status}
-              onChange={(event) => changeFilter('status', event.target.value)}
-            >
-              <option value="">Todos los estados</option>
-              {PRIVACY_REQUEST_STATUSES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-sm font-medium">
-            Vencimiento
-            <select
-              className={selectClass}
-              value={filters.dueWithinDays}
-              onChange={(event) => changeFilter('dueWithinDays', event.target.value)}
-            >
-              <option value="">Cualquier fecha</option>
-              <option value="2">En los próximos 2 días hábiles</option>
-            </select>
-          </label>
+          <Select
+            size="lg"
+            label="Tipo"
+            value={filters.kind}
+            onChange={(event) => changeFilter('kind', event.target.value)}
+            options={[
+              { value: '', label: 'Todos los tipos' },
+              ...PRIVACY_REQUEST_KINDS.map((item) => ({ value: item.value, label: item.label })),
+            ]}
+          />
+          <Select
+            size="lg"
+            label="Estado"
+            value={filters.status}
+            onChange={(event) => changeFilter('status', event.target.value)}
+            options={[
+              { value: '', label: 'Todos los estados' },
+              ...PRIVACY_REQUEST_STATUSES.map((item) => ({
+                value: item.value,
+                label: item.label,
+              })),
+            ]}
+          />
+          <Select
+            size="lg"
+            label="Vencimiento"
+            value={filters.dueWithinDays}
+            onChange={(event) => changeFilter('dueWithinDays', event.target.value)}
+            options={[
+              { value: '', label: 'Cualquier fecha' },
+              { value: '2', label: 'En los próximos 2 días hábiles' },
+            ]}
+          />
         </div>
-      </PortalPanel>
+      </Panel>
 
       {creationNotice ? (
-        <PortalAlert variant="success" title="Solicitud registrada" description={creationNotice} />
+        <Notice variant="success" title="Solicitud registrada" description={creationNotice} />
       ) : null}
 
       <div className="space-y-3" aria-busy={loading}>
         {loading && items.length === 0 ? (
           <div className="space-y-3" role="status">
             <span className="sr-only">Cargando solicitudes</span>
-            <PortalSkeletonBlock className="h-32" />
-            <PortalSkeletonBlock className="h-32" />
-            <PortalSkeletonBlock className="h-32" />
+            <SkeletonBlock className="h-32" />
+            <SkeletonBlock className="h-32" />
+            <SkeletonBlock className="h-32" />
           </div>
         ) : null}
         {error ? (
-          <PortalAlert
+          <Notice
             variant="error"
             title="No fue posible cargar las solicitudes"
             description={error}
@@ -345,13 +384,14 @@ function RequestsSurface({
           />
         ) : null}
         {!loading && !error && items.length === 0 ? (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
             title={
               kind || status || dueWithinDays
                 ? 'No hay solicitudes con estos filtros'
                 : 'Aún no hay solicitudes'
             }
-            description={
+            message={
               kind || status || dueWithinDays
                 ? 'Limpia los filtros para revisar todas las solicitudes.'
                 : 'Las solicitudes radicadas aparecerán aquí con su fecha límite.'
@@ -381,34 +421,36 @@ function RequestsSurface({
           <RequestSummaryCard key={item.id} item={item} onOpen={() => openRequest(item.id)} />
         ))}
         {items.length ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-white px-4 py-3 text-sm dark:bg-dark-surface-2">
-            <p role="status">
-              Página {page} · {total} solicitudes en total
-            </p>
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                disabled={page <= 1 || loading}
-                onClick={() => {
-                  const previous = previousCursors.current.pop() ?? null;
-                  replaceQuery({ cursor: previous, page: page > 2 ? String(page - 1) : null });
-                }}
-              >
-                Anterior
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={!nextCursor || loading}
-                onClick={() => {
-                  if (!nextCursor) return;
-                  previousCursors.current.push(cursor || '');
-                  replaceQuery({ cursor: nextCursor, page: String(page + 1) });
-                }}
-              >
-                Siguiente
-              </Button>
-            </div>
-          </div>
+          <Card variant="soft">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3">
+              <p role="status" className={`text-sm ${secondaryTextClass}`}>
+                Página {page} · {total} solicitudes en total
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  disabled={page <= 1 || loading}
+                  onClick={() => {
+                    const previous = previousCursors.current.pop() ?? null;
+                    replaceQuery({ cursor: previous, page: page > 2 ? String(page - 1) : null });
+                  }}
+                >
+                  Anterior
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={!nextCursor || loading}
+                  onClick={() => {
+                    if (!nextCursor) return;
+                    previousCursors.current.push(cursor || '');
+                    replaceQuery({ cursor: nextCursor, page: String(page + 1) });
+                  }}
+                >
+                  Siguiente
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         ) : null}
       </div>
 
@@ -534,7 +576,7 @@ function LegalTextsSurface({ canManage }: { canManage: boolean }) {
   return (
     <div className="space-y-4">
       {confirmation}
-      <PortalPanel
+      <Panel
         title="Textos legales"
         description="Las versiones publicadas son inmutables. Para corregir una, publica otra versión."
         actions={
@@ -545,182 +587,170 @@ function LegalTextsSurface({ canManage }: { canManage: boolean }) {
           ) : undefined
         }
       >
-        {error ? (
-          <PortalAlert variant="error" title="No se completó la operación" description={error} />
-        ) : null}
-        {creating ? (
-          <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-            <label className="block space-y-1 text-sm font-medium">
-              Tipo
-              <select
-                className={selectClass}
-                value={type}
-                onChange={(event) => selectType(event.target.value as LegalTextType)}
-              >
-                {Object.entries(LEGAL_TEXT_TYPE_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1 text-sm font-medium">
-              Versión
-              <input
-                className={inputClass}
-                maxLength={32}
-                value={version}
-                onChange={(event) => setVersion(event.target.value)}
-              />
-            </label>
-            <label className="block space-y-1 text-sm font-medium">
-              Contenido
-              <textarea
-                className={textareaClass}
-                maxLength={200000}
-                value={content}
-                onChange={(event) => setContent(event.target.value)}
-              />
-            </label>
-            <label className="block space-y-1 text-sm font-medium">
-              Formato
-              <select
-                className={selectClass}
-                value={format}
-                onChange={(event) => setFormat(event.target.value as LegalTextFormat)}
-              >
-                {isContractTemplate ? (
-                  <option value="HTML">HTML</option>
-                ) : (
-                  <>
-                    <option value="MARKDOWN">Texto con formato</option>
-                    <option value="PLAIN">Texto simple</option>
-                  </>
-                )}
-              </select>
-            </label>
-            <div>
-              <h3 className="font-semibold">Vista previa</h3>
-              <LegalTextContent content={content} format={format} />
-            </div>
-            <label className="block space-y-1 text-sm font-medium">
-              Enlace opcional
-              <input
-                className={inputClass}
-                type="url"
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-              />
-            </label>
-            {isContractTemplate ? (
-              <label className="flex items-start gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  className="mt-1 h-4 w-4"
-                  checked={legalApproved}
-                  onChange={(event) => setLegalApproved(event.target.checked)}
+        <div className="space-y-4">
+          {error ? (
+            <Notice variant="error" title="No se completó la operación" description={error} />
+          ) : null}
+          {creating ? (
+            <Card variant="soft">
+              <CardContent className="space-y-3">
+                <Select
+                  size="lg"
+                  label="Tipo"
+                  value={type}
+                  onChange={(event) => selectType(event.target.value as LegalTextType)}
+                  options={Object.entries(LEGAL_TEXT_TYPE_LABELS).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
                 />
-                <span>
-                  Aprobado por asesoría jurídica
-                  <span className="block font-normal text-gray-600 dark:text-gray-300">
-                    Declaro que esta plantilla de contrato fue revisada y aprobada por asesoría
-                    jurídica. Sin esta declaración no se puede publicar.
-                  </span>
-                </span>
-              </label>
-            ) : null}
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              Al publicar, el tipo, la versión y el contenido quedan inmutables.
-            </p>
-            <Button
-              disabled={
-                saving ||
-                !version.trim() ||
-                !content.trim() ||
-                (isContractTemplate && !legalApproved)
-              }
-              onClick={() => void save()}
-            >
-              {saving ? 'Publicando…' : 'Publicar versión'}
-            </Button>
-          </div>
-        ) : null}
-        {loading ? (
-          <PortalSkeletonBlock className="h-40" />
-        ) : (
-          <div className="space-y-4">
-            <section aria-labelledby="current-legal-texts-heading" className="space-y-2">
-              <h3
-                id="current-legal-texts-heading"
-                className="text-sm font-semibold text-iwana-primary dark:text-white"
-              >
-                Versiones vigentes
-              </h3>
-              {versionSections.current.length ? (
-                <div className="space-y-2">
-                  {versionSections.current.map((text) => (
-                    <button
-                      key={text.id}
-                      type="button"
-                      onClick={() => setSelected(text)}
-                      className={legalTextRowClass}
-                    >
-                      <span className="min-w-0 break-words">
+                <Input
+                  size="lg"
+                  label="Versión"
+                  maxLength={32}
+                  value={version}
+                  onChange={(event) => setVersion(event.target.value)}
+                />
+                <Textarea
+                  label="Contenido"
+                  rows={5}
+                  maxLength={200000}
+                  value={content}
+                  onChange={(event) => setContent(event.target.value)}
+                />
+                <Select
+                  size="lg"
+                  label="Formato"
+                  value={format}
+                  onChange={(event) => setFormat(event.target.value as LegalTextFormat)}
+                  options={
+                    isContractTemplate
+                      ? [{ value: 'HTML', label: 'HTML' }]
+                      : [
+                          { value: 'MARKDOWN', label: 'Texto con formato' },
+                          { value: 'PLAIN', label: 'Texto simple' },
+                        ]
+                  }
+                />
+                <div>
+                  <h3 className={`font-semibold ${strongTextClass}`}>Vista previa</h3>
+                  <LegalTextContent content={content} format={format} />
+                </div>
+                <Input
+                  size="lg"
+                  label="Enlace opcional"
+                  type="url"
+                  value={url}
+                  onChange={(event) => setUrl(event.target.value)}
+                />
+                {isContractTemplate ? (
+                  <Checkbox
+                    size="lg"
+                    checked={legalApproved}
+                    onChange={(event) => setLegalApproved(event.target.checked)}
+                    label={
+                      <span className="text-sm font-medium">
+                        Aprobado por asesoría jurídica
+                        <span className={`block font-normal ${secondaryTextClass}`}>
+                          Declaro que esta plantilla de contrato fue revisada y aprobada por
+                          asesoría jurídica. Sin esta declaración no se puede publicar.
+                        </span>
+                      </span>
+                    }
+                  />
+                ) : null}
+                <p className={`text-sm ${secondaryTextClass}`}>
+                  Al publicar, el tipo, la versión y el contenido quedan inmutables.
+                </p>
+                <Button
+                  disabled={
+                    saving ||
+                    !version.trim() ||
+                    !content.trim() ||
+                    (isContractTemplate && !legalApproved)
+                  }
+                  onClick={() => void save()}
+                >
+                  {saving ? 'Publicando…' : 'Publicar versión'}
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+          {loading ? (
+            <SkeletonBlock className="h-40" />
+          ) : (
+            <div className="space-y-4">
+              <section aria-labelledby="current-legal-texts-heading" className="space-y-2">
+                <h3
+                  id="current-legal-texts-heading"
+                  className={`text-sm font-semibold ${strongTextClass}`}
+                >
+                  Versiones vigentes
+                </h3>
+                {versionSections.current.length ? (
+                  <div className="space-y-2">
+                    {versionSections.current.map((text) => (
+                      <LegalTextRow
+                        key={text.id}
+                        onOpen={() => setSelected(text)}
+                        trailing={
+                          <span className="flex items-center justify-end gap-2 whitespace-nowrap">
+                            <Badge variant="lime" size="md">
+                              Vigente
+                            </Badge>
+                            <Badge mono>{text.sha256.slice(0, 12)}…</Badge>
+                          </span>
+                        }
+                      >
                         <strong>{LEGAL_TEXT_TYPE_LABELS[text.type]}</strong> · versión{' '}
                         {text.version}
-                        <span className="mt-1 block text-sm tabular-nums text-gray-600 dark:text-gray-300">
+                        <span className={`mt-1 block text-sm tabular-nums ${secondaryTextClass}`}>
                           {formatLocalDateTime(text.publishedAt)}
                         </span>
-                      </span>
-                      <span className="flex items-center justify-end gap-2 whitespace-nowrap">
-                        <span className="rounded-full bg-iwana-secondary/10 px-3 py-1 text-sm font-semibold text-iwana-secondary-700 dark:text-iwana-secondary-300">
-                          Vigente
-                        </span>
-                        <code className="text-xs">{text.sha256.slice(0, 12)}…</code>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <PortalEmptyState
-                  title="No hay textos publicados"
-                  description="Publica una versión para habilitar la captura de autorizaciones."
-                />
-              )}
-            </section>
-            {versionSections.historyCount > 0 ? (
-              <SectionAccordion
-                items={[
-                  {
-                    id: 'legal-text-history',
-                    label: `Historial de versiones (${versionSections.historyCount})`,
-                    children: (
-                      <div className="space-y-5">
-                        {versionSections.history.map((group) => (
-                          <section
-                            key={group.type}
-                            aria-labelledby={`legal-text-history-${group.type}`}
-                            className="space-y-2"
-                          >
-                            <h4
-                              id={`legal-text-history-${group.type}`}
-                              className="text-sm font-semibold text-iwana-primary dark:text-white"
+                      </LegalTextRow>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState
+                    variant="block"
+                    title="No hay textos publicados"
+                    message="Publica una versión para habilitar la captura de autorizaciones."
+                  />
+                )}
+              </section>
+              {versionSections.historyCount > 0 ? (
+                <SectionAccordion
+                  items={[
+                    {
+                      id: 'legal-text-history',
+                      label: `Historial de versiones (${versionSections.historyCount})`,
+                      children: (
+                        <div className="space-y-5">
+                          {versionSections.history.map((group) => (
+                            <section
+                              key={group.type}
+                              aria-labelledby={`legal-text-history-${group.type}`}
+                              className="space-y-2"
                             >
-                              {LEGAL_TEXT_TYPE_LABELS[group.type]}
-                            </h4>
-                            <ul className="space-y-2">
-                              {group.entries.map(({ text, replacedAt }) => (
-                                <li key={text.id}>
-                                  <button
-                                    type="button"
-                                    aria-label={`${LEGAL_TEXT_TYPE_LABELS[text.type]} · versión ${text.version} · reemplazada`}
-                                    onClick={() => setSelected(text)}
-                                    className={legalTextRowClass}
-                                  >
-                                    <span className="min-w-0 break-words">
+                              <h4
+                                id={`legal-text-history-${group.type}`}
+                                className={`text-sm font-semibold ${strongTextClass}`}
+                              >
+                                {LEGAL_TEXT_TYPE_LABELS[group.type]}
+                              </h4>
+                              <ul className="space-y-2">
+                                {group.entries.map(({ text, replacedAt }) => (
+                                  <li key={text.id}>
+                                    <LegalTextRow
+                                      ariaLabel={`${LEGAL_TEXT_TYPE_LABELS[text.type]} · versión ${text.version} · reemplazada`}
+                                      onOpen={() => setSelected(text)}
+                                      trailing={<Badge mono>{text.sha256.slice(0, 12)}…</Badge>}
+                                    >
                                       <strong>{LEGAL_TEXT_TYPE_LABELS[text.type]}</strong> · versión{' '}
                                       {text.version}
-                                      <span className="mt-1 flex flex-wrap gap-x-3 text-sm text-gray-600 dark:text-gray-300">
+                                      <span
+                                        className={`mt-1 flex flex-wrap gap-x-3 text-sm ${secondaryTextClass}`}
+                                      >
                                         <span>
                                           Publicada el {formatLocalDateTime(text.publishedAt)}
                                         </span>
@@ -728,90 +758,86 @@ function LegalTextsSurface({ canManage }: { canManage: boolean }) {
                                           Reemplazada el {formatLocalDateTime(replacedAt)}
                                         </span>
                                       </span>
-                                    </span>
-                                    <code className="justify-self-end whitespace-nowrap text-xs">
-                                      {text.sha256.slice(0, 12)}…
-                                    </code>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          </section>
-                        ))}
-                      </div>
-                    ),
-                  },
-                ]}
-              />
-            ) : null}
-          </div>
-        )}
-      </PortalPanel>
+                                    </LegalTextRow>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                          ))}
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              ) : null}
+            </div>
+          )}
+        </div>
+      </Panel>
       {canManage ? (
-        <PortalPanel title="Finalidades que declara tu política">
-          <div className="space-y-3">
+        <Panel title="Finalidades que declara tu política">
+          <div className="space-y-1">
             {purposes.map((item) => (
-              <label key={item.purpose} className="flex items-center gap-3">
-                <span className="relative flex h-5 w-5 shrink-0">
-                  <input
-                    type="checkbox"
-                    className={`peer h-5 w-5 appearance-none rounded border border-gray-400 bg-white checked:border-iwana-primary checked:bg-iwana-primary dark:border-gray-500 dark:bg-dark-surface-3 dark:checked:border-iwana-secondary dark:checked:bg-iwana-secondary forced-colors:appearance-auto ${interactiveFocusClassName}`}
-                    checked={item.enabled}
-                    disabled={savingPurposes || item.purpose === 'TRATAMIENTO_CONTRACTUAL'}
-                    onChange={(event) => {
-                      setSavingPurposes(true);
-                      void privacyApi
-                        .updatePurposes({ items: [{ ...item, enabled: event.target.checked }] })
-                        .then(setPurposes)
-                        .catch(() => setError('No fue posible guardar las finalidades.'))
-                        .finally(() => setSavingPurposes(false));
-                    }}
-                  />
-                  <Check
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 hidden h-5 w-5 p-0.5 text-white peer-checked:block dark:text-iwana-primary forced-colors:hidden"
-                  />
-                </span>
-                <span>
-                  {getPurposeLabel(item.purpose)}
-                  {item.purpose === 'TRATAMIENTO_CONTRACTUAL' ? ' · Siempre requerida' : ''}
-                </span>
-              </label>
+              <Checkbox
+                size="lg"
+                key={item.purpose}
+                checked={item.enabled}
+                disabled={savingPurposes || item.purpose === 'TRATAMIENTO_CONTRACTUAL'}
+                onChange={(event) => {
+                  setSavingPurposes(true);
+                  void privacyApi
+                    .updatePurposes({ items: [{ ...item, enabled: event.target.checked }] })
+                    .then(setPurposes)
+                    .catch(() => setError('No fue posible guardar las finalidades.'))
+                    .finally(() => setSavingPurposes(false));
+                }}
+                label={`${getPurposeLabel(item.purpose)}${
+                  item.purpose === 'TRATAMIENTO_CONTRACTUAL' ? ' · Siempre requerida' : ''
+                }`}
+              />
             ))}
           </div>
-        </PortalPanel>
+        </Panel>
       ) : null}
-      {selected ? (
-        <PortalSidePeek
-          open
-          onClose={() => setSelected(null)}
-          title={`${LEGAL_TEXT_TYPE_LABELS[selected.type]} · versión ${selected.version}`}
-        >
-          {selectedHistory ? (
-            <PortalAlert
-              variant="info"
-              title="Versión reemplazada"
-              description={`Esta versión fue reemplazada el ${formatLocalDateTime(selectedHistory.replacedAt)}. Ya no se usa para nuevas autorizaciones; se conserva como evidencia de lo que aceptaron los titulares`}
-            />
-          ) : null}
-          <p>{formatLocalDateTime(selected.publishedAt)}</p>
-          <p className="text-sm">
-            Huella: <code className="break-all">{selected.sha256}</code>
-          </p>
-          <Button
-            variant="secondary"
-            onClick={() => void navigator.clipboard.writeText(selected.sha256)}
-          >
-            Copiar huella
-          </Button>
-          <LegalTextContent content={selected.content} format={selected.format} />
-          {selected.url ? (
-            <a href={selected.url} target="_blank" rel="noreferrer" className="text-sm underline">
-              Abrir enlace del texto
-            </a>
-          ) : null}
-        </PortalSidePeek>
-      ) : null}
+      <OperationalSidePeek
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelected(null);
+        }}
+        title={
+          selected ? `${LEGAL_TEXT_TYPE_LABELS[selected.type]} · versión ${selected.version}` : ''
+        }
+      >
+        {selected ? (
+          <div className="space-y-4">
+            {selectedHistory ? (
+              <Notice
+                variant="primary"
+                title="Versión reemplazada"
+                description={`Esta versión fue reemplazada el ${formatLocalDateTime(selectedHistory.replacedAt)}. Ya no se usa para nuevas autorizaciones; se conserva como evidencia de lo que aceptaron los titulares`}
+              />
+            ) : null}
+            <p>{formatLocalDateTime(selected.publishedAt)}</p>
+            <p className="text-sm">
+              Huella: <code className="break-all">{selected.sha256}</code>
+            </p>
+            <Button
+              variant="secondary"
+              onClick={() => void navigator.clipboard.writeText(selected.sha256)}
+            >
+              Copiar huella
+            </Button>
+            <LegalTextContent content={selected.content} format={selected.format} />
+            {selected.url ? (
+              <Button size="lg" asChild variant="link">
+                <a href={selected.url} target="_blank" rel="noreferrer">
+                  Abrir enlace del texto
+                </a>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </OperationalSidePeek>
     </div>
   );
 }
@@ -892,32 +918,27 @@ function IncidentsSurface() {
 
   return (
     <div className="space-y-4">
-      <PortalPanel
+      <Panel
         title="Incidentes de datos personales"
         description="Registra incidentes y controla el plazo para informar a la SIC."
       >
-        {error && !reported ? (
-          <PortalAlert variant="error" title="No se completó la operación" description={error} />
-        ) : null}
         <div className="grid gap-3">
-          <label className="block space-y-1 text-sm font-medium">
-            Descripción
-            <textarea
-              className={textareaClass}
-              maxLength={4000}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </label>
-          <label className="block space-y-1 text-sm font-medium">
-            Categorías afectadas{' '}
-            <span className="font-normal text-gray-600">(separadas por coma)</span>
-            <input
-              className={inputClass}
-              value={categories}
-              onChange={(event) => setCategories(event.target.value)}
-            />
-          </label>
+          {error && !reported ? (
+            <Notice variant="error" title="No se completó la operación" description={error} />
+          ) : null}
+          <Textarea
+            label="Descripción"
+            rows={5}
+            maxLength={4000}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          <Input
+            size="lg"
+            label="Categorías afectadas (separadas por coma)"
+            value={categories}
+            onChange={(event) => setCategories(event.target.value)}
+          />
           <Button
             className="justify-self-start"
             disabled={saving || !description.trim() || !categories.trim()}
@@ -926,70 +947,71 @@ function IncidentsSurface() {
             {saving ? 'Registrando…' : 'Registrar incidente'}
           </Button>
         </div>
-      </PortalPanel>
-      <PortalPanel title="Incidentes registrados">
+      </Panel>
+      <Panel title="Incidentes registrados">
         {loading ? (
-          <PortalSkeletonBlock className="h-40" />
+          <SkeletonBlock className="h-40" />
         ) : items.length ? (
           <div className="space-y-3">
             {items.map((incident) => (
-              <article
-                key={incident.id}
-                className="rounded-xl border border-gray-200 p-4 dark:border-dark-border"
-              >
-                <div className="flex flex-wrap justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold">
-                      Incidente detectado {formatLocalDateTime(incident.detectedAt)}
-                    </h3>
-                    <p className="mt-1 text-sm">
-                      Vencimiento para informar a la SIC: {formatCivilDate(incident.sicReportDueAt)}
-                    </p>
-                    <p className="mt-1 text-sm">
-                      Categorías: {incident.affectedCategories.join(', ')}
-                    </p>
+              <Card key={incident.id} variant="soft" role="article">
+                <CardContent>
+                  <div className="flex flex-wrap justify-between gap-3">
+                    <div>
+                      <h3 className={`font-semibold ${strongTextClass}`}>
+                        Incidente detectado {formatLocalDateTime(incident.detectedAt)}
+                      </h3>
+                      <p className={`mt-1 text-sm ${secondaryTextClass}`}>
+                        Vencimiento para informar a la SIC:{' '}
+                        {formatCivilDate(incident.sicReportDueAt)}
+                      </p>
+                      <p className={`mt-1 text-sm ${secondaryTextClass}`}>
+                        Categorías: {incident.affectedCategories.join(', ')}
+                      </p>
+                    </div>
+                    <Badge size="md" variant={incident.reportedAt ? 'success' : 'warning'}>
+                      {incident.reportedAt
+                        ? `Reportado el ${formatCivilDate(incident.reportedAt)}`
+                        : 'Pendiente de reporte'}
+                    </Badge>
                   </div>
-                  <span className="text-sm font-medium">
-                    {incident.reportedAt
-                      ? `Reportado el ${formatCivilDate(incident.reportedAt)}`
-                      : 'Pendiente de reporte'}
-                  </span>
-                </div>
-                <p className="mt-3 whitespace-pre-wrap text-sm text-gray-600 dark:text-gray-300">
-                  {incident.description}
-                </p>
-                {!incident.reportedAt ? (
-                  <Button
-                    className="mt-3"
-                    variant="secondary"
-                    onClick={() => {
-                      setError(null);
-                      setReported(incident);
-                      setReportedAt(
-                        new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }),
-                      );
-                    }}
-                  >
-                    Marcar como reportado
-                  </Button>
-                ) : null}
-              </article>
+                  <p className={`mt-3 whitespace-pre-wrap text-sm ${secondaryTextClass}`}>
+                    {incident.description}
+                  </p>
+                  {!incident.reportedAt ? (
+                    <Button
+                      className="mt-3"
+                      variant="secondary"
+                      onClick={() => {
+                        setError(null);
+                        setReported(incident);
+                        setReportedAt(
+                          new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }),
+                        );
+                      }}
+                    >
+                      Marcar como reportado
+                    </Button>
+                  ) : null}
+                </CardContent>
+              </Card>
             ))}
           </div>
         ) : (
-          <PortalEmptyState
+          <EmptyState
+            variant="block"
             title="No hay incidentes registrados"
-            description="Los incidentes aparecerán aquí para dar seguimiento a su reporte."
+            message="Los incidentes aparecerán aquí para dar seguimiento a su reporte."
           />
         )}
-      </PortalPanel>
+      </Panel>
       <Dialog
         open={Boolean(reported)}
         onOpenChange={(nextOpen) => {
           if (!nextOpen && !saving) setReported(null);
         }}
       >
-        <DialogContent className="max-w-lg space-y-4" initialFocusRef={cancelReportRef}>
+        <DialogContent size="md" busy={saving} initialFocusRef={cancelReportRef}>
           <DialogHeader>
             <DialogTitle>Marcar como reportado</DialogTitle>
             <DialogDescription>
@@ -997,28 +1019,28 @@ function IncidentsSurface() {
               iWana y no se puede repetir.
             </DialogDescription>
           </DialogHeader>
-          {error ? (
-            <PortalAlert variant="error" title="No se completó la operación" description={error} />
-          ) : null}
-          <label className="block space-y-1 text-sm font-medium">
-            Fecha del reporte
-            <input
-              className={inputClass}
-              type="date"
-              value={reportedAt}
-              onChange={(event) => setReportedAt(event.target.value)}
-            />
-          </label>
-          <label className="block space-y-1 text-sm font-medium">
-            Referencia externa
-            <input
-              className={inputClass}
-              maxLength={100}
-              value={externalReference}
-              onChange={(event) => setExternalReference(event.target.value)}
-            />
-          </label>
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <DialogBody>
+            <div className="space-y-4">
+              {error ? (
+                <Notice variant="error" title="No se completó la operación" description={error} />
+              ) : null}
+              <Input
+                size="lg"
+                label="Fecha del reporte"
+                type="date"
+                value={reportedAt}
+                onChange={(event) => setReportedAt(event.target.value)}
+              />
+              <Input
+                size="lg"
+                label="Referencia externa"
+                maxLength={100}
+                value={externalReference}
+                onChange={(event) => setExternalReference(event.target.value)}
+              />
+            </div>
+          </DialogBody>
+          <DialogFooter>
             <Button
               ref={cancelReportRef}
               variant="secondary"
@@ -1033,7 +1055,7 @@ function IncidentsSurface() {
             >
               {saving ? 'Guardando…' : 'Confirmar reporte'}
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
@@ -1065,21 +1087,21 @@ function InventorySurface() {
     void load();
   }, []);
   return (
-    <PortalPanel
+    <Panel
       title="Inventario de bases de datos"
       description="Declaración de las bases, finalidades, retención y medidas de seguridad."
       actions={
         inventory ? (
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <p className={`text-sm ${secondaryTextClass}`}>
             Generado {formatLocalDateTime(inventory.generatedAt)}
           </p>
         ) : null
       }
     >
       {loading ? (
-        <PortalSkeletonBlock className="h-60" />
+        <SkeletonBlock className="h-60" />
       ) : error ? (
-        <PortalAlert
+        <Notice
           variant="error"
           title="No fue posible cargar el inventario"
           description={error}
@@ -1092,56 +1114,60 @@ function InventorySurface() {
       ) : inventory?.databases.length ? (
         <div className="grid gap-4 lg:grid-cols-2">
           {inventory.databases.map((database) => (
-            <article
-              key={database.key}
-              className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border"
-            >
-              <h3 className="text-base font-semibold">{INVENTORY_LABELS[database.key]}</h3>
-              <div>
-                <h4 className="text-sm font-medium">Categorías de datos</h4>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  {database.categories.join(', ') || 'Sin categorías declaradas'}
+            <Card key={database.key} variant="soft" role="article">
+              <CardContent className="space-y-3">
+                <h3 className={`text-base font-semibold ${strongTextClass}`}>
+                  {INVENTORY_LABELS[database.key]}
+                </h3>
+                <div>
+                  <h4 className={`text-sm font-medium ${strongTextClass}`}>Categorías de datos</h4>
+                  <p className={`text-sm ${secondaryTextClass}`}>
+                    {database.categories.join(', ') || 'Sin categorías declaradas'}
+                  </p>
+                </div>
+                <div>
+                  <h4 className={`text-sm font-medium ${strongTextClass}`}>Finalidades</h4>
+                  <p className={`text-sm ${secondaryTextClass}`}>
+                    {database.purposes.map(getPurposeLabel).join(', ') ||
+                      'Sin finalidades declaradas'}
+                  </p>
+                </div>
+                <div>
+                  <h4 className={`text-sm font-medium ${strongTextClass}`}>Retención</h4>
+                  <ul className={`text-sm ${secondaryTextClass}`}>
+                    {database.retention.map((retention) => (
+                      <li key={retention.category}>
+                        {retention.category}: {retention.years} años
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <p className={`text-sm ${secondaryTextClass}`}>
+                  Datos sensibles: {database.hasSensitiveData ? 'Sí' : 'No declarados'}
                 </p>
-              </div>
-              <div>
-                <h4 className="text-sm font-medium">Finalidades</h4>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  {database.purposes.map(getPurposeLabel).join(', ') ||
-                    'Sin finalidades declaradas'}
+                <p className={`text-sm ${secondaryTextClass}`}>
+                  Transferencias internacionales: Sin declaración registrada
                 </p>
-              </div>
-              <div>
-                <h4 className="text-sm font-medium">Retención</h4>
-                <ul className="text-sm text-gray-600 dark:text-gray-300">
-                  {database.retention.map((retention) => (
-                    <li key={retention.category}>
-                      {retention.category}: {retention.years} años
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <p className="text-sm">
-                Datos sensibles: {database.hasSensitiveData ? 'Sí' : 'No declarados'}
-              </p>
-              <p className="text-sm">Transferencias internacionales: Sin declaración registrada</p>
-              <div>
-                <h4 className="text-sm font-medium">Medidas de seguridad</h4>
-                <ul className="list-inside list-disc text-sm text-gray-600 dark:text-gray-300">
-                  {database.securityMeasures.map((measure) => (
-                    <li key={measure}>{measure}</li>
-                  ))}
-                </ul>
-              </div>
-            </article>
+                <div>
+                  <h4 className={`text-sm font-medium ${strongTextClass}`}>Medidas de seguridad</h4>
+                  <ul className={`list-inside list-disc text-sm ${secondaryTextClass}`}>
+                    {database.securityMeasures.map((measure) => (
+                      <li key={measure}>{measure}</li>
+                    ))}
+                  </ul>
+                </div>
+              </CardContent>
+            </Card>
           ))}
         </div>
       ) : (
-        <PortalEmptyState
+        <EmptyState
+          variant="block"
           title="No hay declaración disponible"
-          description="El inventario aparecerá aquí cuando la API publique su declaración."
+          message="El inventario aparecerá aquí cuando la API publique su declaración."
         />
       )}
-    </PortalPanel>
+    </Panel>
   );
 }
 
@@ -1175,13 +1201,13 @@ export function PrivacyWorkspace() {
   if (permissionsStatus === 'loading')
     return (
       <div className="space-y-4" aria-busy="true">
-        <PortalSkeletonBlock className="h-20" />
-        <PortalSkeletonBlock className="h-72" />
+        <SkeletonBlock className="h-20" />
+        <SkeletonBlock className="h-72" />
       </div>
     );
   if (!canRead)
     return (
-      <PortalAlert
+      <Notice
         variant="warning"
         title="No tienes acceso a privacidad"
         description="Solicita a una persona administradora el acceso a las solicitudes de datos personales."
@@ -1194,27 +1220,28 @@ export function PrivacyWorkspace() {
         title="Privacidad"
         subtitle="Atiende solicitudes de datos personales y administra el cumplimiento."
       />
-      {canRead ? (
-        <nav aria-label="Secciones de privacidad" className="flex flex-wrap gap-2">
+      <Tabs
+        size="lg"
+        variant="underline"
+        value={surface}
+        onValueChange={(next) => setSurface(readSurface(next))}
+      >
+        <TabsList aria-label="Secciones de privacidad">
           {tabs.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={surface === id ? 'page' : undefined}
-              onClick={() => setSurface(id)}
-              className={`min-h-11 rounded-xl px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iwana-primary ${surface === id ? 'bg-iwana-primary text-white' : 'border border-gray-200 bg-white text-gray-700 dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-100'}`}
-            >
+            <TabsTrigger key={id} value={id}>
               {label}
-            </button>
+            </TabsTrigger>
           ))}
-        </nav>
-      ) : null}
-      {surface === 'requests' ? (
-        <RequestsSurface canManage={canManage} canViewSensitive={canViewSensitive} />
-      ) : null}
-      {surface === 'legal' ? <LegalTextsSurface canManage={canManage} /> : null}
-      {surface === 'incidents' && canManage ? <IncidentsSurface /> : null}
-      {surface === 'inventory' && canManage ? <InventorySurface /> : null}
+        </TabsList>
+        <TabsContent value={surface}>
+          {surface === 'requests' ? (
+            <RequestsSurface canManage={canManage} canViewSensitive={canViewSensitive} />
+          ) : null}
+          {surface === 'legal' ? <LegalTextsSurface canManage={canManage} /> : null}
+          {surface === 'incidents' && canManage ? <IncidentsSurface /> : null}
+          {surface === 'inventory' && canManage ? <InventorySurface /> : null}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

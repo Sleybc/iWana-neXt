@@ -5,8 +5,10 @@ import {
   Alert,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -79,6 +81,7 @@ export function AdminRecoveryDialog({
   const idempotencyKeyRef = useRef<string | null>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const reasonId = useId();
+  const formId = useId();
 
   useEffect(() => {
     if (!open) {
@@ -136,7 +139,7 @@ export function AdminRecoveryDialog({
         if (!next && !isSubmitting) onClose();
       }}
     >
-      <DialogContent className="max-w-md" initialFocusRef={reasonRef}>
+      <DialogContent size="md" busy={isSubmitting} initialFocusRef={reasonRef}>
         <DialogHeader>
           <DialogTitle>Recuperar acceso del administrador</DialogTitle>
           <DialogDescription>
@@ -147,67 +150,70 @@ export function AdminRecoveryDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form
-          noValidate
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          {error && <Alert variant="error">{error}</Alert>}
+        <DialogBody>
+          <form
+            id={formId}
+            noValidate
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            {error && <Alert variant="error">{error}</Alert>}
 
-          <Textarea
-            ref={reasonRef}
-            id={reasonId}
-            label="Motivo de la recuperación"
-            rows={4}
-            value={reason}
-            maxLength={ADMIN_RECOVERY_REASON_MAX}
-            onChange={(event) => setReason(event.target.value)}
-            disabled={isSubmitting}
-            autoComplete="off"
-            helperText={
-              <span aria-live="polite">
-                Entre {ADMIN_RECOVERY_REASON_MIN} y {ADMIN_RECOVERY_REASON_MAX} caracteres. Queda en
-                la auditoría de la plataforma y de la empresa. Ahora: {trimmedReason.length}.
-              </span>
-            }
-          />
-
-          <Input
-            label="Código de verificación en dos pasos"
-            helperText="El código vigente de tu aplicación de autenticación."
-            value={totpCode}
-            onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            spellCheck={false}
-            disabled={isSubmitting}
-          />
-
-          {needsEmail && (
-            <Input
-              label="Correo del administrador nuevo"
-              helperText="La empresa no tiene ningún administrador activo: se creará uno con este correo."
-              type="email"
-              value={adminEmail}
-              onChange={(event) => setAdminEmail(event.target.value)}
+            <Textarea
+              ref={reasonRef}
+              id={reasonId}
+              label="Motivo de la recuperación"
+              rows={4}
+              value={reason}
+              maxLength={ADMIN_RECOVERY_REASON_MAX}
+              onChange={(event) => setReason(event.target.value)}
+              disabled={isSubmitting}
               autoComplete="off"
+              helperText={
+                <span aria-live="polite">
+                  Entre {ADMIN_RECOVERY_REASON_MIN} y {ADMIN_RECOVERY_REASON_MAX} caracteres. Queda
+                  en la auditoría de la plataforma y de la empresa. Ahora: {trimmedReason.length}.
+                </span>
+              }
+            />
+
+            <Input
+              label="Código de verificación en dos pasos"
+              helperText="El código vigente de tu aplicación de autenticación."
+              value={totpCode}
+              onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              spellCheck={false}
               disabled={isSubmitting}
             />
-          )}
 
-          <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={!canSubmit} loading={isSubmitting}>
-              Recuperar acceso
-            </Button>
-          </div>
-        </form>
+            {needsEmail && (
+              <Input
+                label="Correo del administrador nuevo"
+                helperText="La empresa no tiene ningún administrador activo: se creará uno con este correo."
+                type="email"
+                value={adminEmail}
+                onChange={(event) => setAdminEmail(event.target.value)}
+                autoComplete="off"
+                disabled={isSubmitting}
+              />
+            )}
+          </form>
+        </DialogBody>
+
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
+            Cancelar
+          </Button>
+          <Button type="submit" form={formId} disabled={!canSubmit} loading={isSubmitting}>
+            Recuperar acceso
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

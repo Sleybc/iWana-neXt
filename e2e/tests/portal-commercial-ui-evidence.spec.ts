@@ -391,7 +391,7 @@ test.describe('Portal Comercial — evidencia visual UI alineada', () => {
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveURL(/\/dashboard\/settings\/rules\?tab=tax-simulator/);
     await expect(page.getByRole('heading', { name: 'Reglas', exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Secciones de reglas' })).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Secciones de reglas' })).toBeVisible();
 
     await page.goto('/dashboard/commercial?tab=compatibility');
     await page.waitForLoadState('networkidle');

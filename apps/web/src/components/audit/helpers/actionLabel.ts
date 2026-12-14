@@ -42,3 +42,14 @@ export const TENANT_ACTIONS = new Set([
   'TENANT_SUSPENDED',
   'TENANT_ACTIVATED',
 ]);
+
+/** Variante de `Badge` de una acción: una sola fuente para las filas de Lectura y de Detalle. */
+export function actionBadgeVariant(
+  action: string,
+): 'success' | 'warning' | 'error' | 'primary' | 'neutral' {
+  if (action === 'CREATE') return 'success';
+  if (action === 'UPDATE') return 'warning';
+  if (action === 'DELETE') return 'error';
+  if (AUTH_ACTIONS.has(action)) return 'primary';
+  return 'neutral';
+}

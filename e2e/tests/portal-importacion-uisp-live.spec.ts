@@ -10,6 +10,7 @@ import ts from 'typescript';
 import { platformAccessToken } from '../../scripts/lib/platform-session.mjs';
 import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recovery.mjs';
 import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
+import { chooseSelectOption } from './helpers/select-option';
 
 // Se reutiliza el fixture sintético del módulo (apps/api, CommonJS con `jszip` propio). El
 // cargador ESM de Playwright no lo transpila fuera de este paquete, así que se transpila aquí y se
@@ -414,10 +415,12 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
       if ((await pendingList.count()) === 0 || (await rows.count()) === 0) break;
       const row = rows.first();
       const heading = (await row.locator('p').first().innerText()).trim();
-      const target = row.getByLabel('Equivale en iWana a');
-      if (heading.startsWith('Plan:')) await target.selectOption({ label: PLAN_NAME });
-      else if (heading.startsWith('Etiqueta:')) await target.selectOption({ label: TAG_NAME });
-      else await target.selectOption({ index: 1 });
+      // `Select` del DS, no nativo (contrato v2.37 §3.2): combobox y opción en lugar de `selectOption`.
+      const choose = (option: string | { index: number }) =>
+        chooseSelectOption(page, row, 'Equivale en iWana a', option);
+      if (heading.startsWith('Plan:')) await choose(PLAN_NAME);
+      else if (heading.startsWith('Etiqueta:')) await choose(TAG_NAME);
+      else await choose({ index: 1 });
       const saved = page.waitForResponse(
         (r) => r.url().includes('/migration/mappings') && r.request().method() === 'POST',
       );
@@ -445,7 +448,7 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     // ── Promoción (CA-6) ──
     await page.goto(`/dashboard/settings/imports/${batchId}`);
     await page.getByRole('button', { name: 'Promover' }).click();
-    const promoteDialog = page.getByRole('dialog', { name: 'Promover el lote' });
+    const promoteDialog = page.getByRole('alertdialog', { name: 'Promover el lote' });
     await promoteDialog.getByRole('button', { name: 'Promover', exact: true }).click();
     const promoted = await waitBatch(
       batchId,
@@ -564,7 +567,7 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     // ── Reversión por lote (CA-6) ──
     await page.goto(`/dashboard/settings/imports/${batchId}`);
     await page.getByRole('button', { name: 'Revertir' }).click();
-    const revertDialog = page.getByRole('dialog', { name: 'Revertir el lote' });
+    const revertDialog = page.getByRole('alertdialog', { name: 'Revertir el lote' });
     await revertDialog.getByRole('button', { name: 'Revertir', exact: true }).click();
     await expect(
       page.getByText('Lote revertido. Lo que trajo ya no está en iWana.', { exact: true }),
@@ -680,7 +683,7 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     await expect(page.getByRole('button', { name: 'Promover' })).toBeVisible();
     await page.getByRole('button', { name: 'Promover' }).click();
     await page
-      .getByRole('dialog', { name: 'Promover el lote' })
+      .getByRole('alertdialog', { name: 'Promover el lote' })
       .getByRole('button', { name: 'Promover', exact: true })
       .click();
     const promoted = await waitBatch(
@@ -710,7 +713,7 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     await page.goto(`/dashboard/settings/imports/${batchId}`);
     await page.getByRole('button', { name: 'Revertir' }).click();
     await page
-      .getByRole('dialog', { name: 'Revertir el lote' })
+      .getByRole('alertdialog', { name: 'Revertir el lote' })
       .getByRole('button', { name: 'Revertir', exact: true })
       .click();
     await expect(
@@ -770,7 +773,7 @@ test.describe('Importación desde UISP — ADR-110 contra Portal, API y worker r
     await page.reload();
     await page.getByRole('button', { name: 'Promover' }).click();
     await page
-      .getByRole('dialog', { name: 'Promover el lote' })
+      .getByRole('alertdialog', { name: 'Promover el lote' })
       .getByRole('button', { name: 'Promover', exact: true })
       .click();
     const promoted = await waitBatch(

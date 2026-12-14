@@ -1,12 +1,5 @@
 import Link from 'next/link';
-import {
-  Card,
-  cn,
-  EmptyState,
-  ErrorState,
-  interactiveFocusClassName,
-  SkeletonBlock,
-} from '@iwana/ui';
+import { Button, cn, EmptyState, ErrorState, Panel, SkeletonBlock } from '@iwana/ui';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
 export interface RecentActivityItem {
@@ -30,31 +23,33 @@ export function RecentActivityPanel({
   onRetry,
 }: RecentActivityPanelProps) {
   return (
-    <Card role="region" aria-labelledby="actividad-reciente" className="w-full p-5">
-      <h2
-        id="actividad-reciente"
-        className="text-base font-semibold text-iwana-primary dark:text-white"
-      >
-        {PLATFORM_UI_COPY.dashboard.activityTitle}
-      </h2>
-
+    <Panel
+      title={PLATFORM_UI_COPY.dashboard.activityTitle}
+      className="w-full"
+      footer={
+        !isLoading && !error ? (
+          <Button size="lg" asChild variant="link">
+            <Link href="/audit-logs">{PLATFORM_UI_COPY.dashboard.activityFooter}</Link>
+          </Button>
+        ) : null
+      }
+    >
       {isLoading ? (
-        <div className="mt-4 space-y-3" aria-hidden="true">
+        <div className="space-y-3" aria-hidden="true">
           {Array.from({ length: 5 }).map((_, index) => (
             <SkeletonBlock key={`activity-skeleton-${index}`} className="h-4 w-full rounded" />
           ))}
         </div>
       ) : error ? (
         <ErrorState
-          className="mt-4"
           message={error}
           onRetry={onRetry}
           retryLabel={PLATFORM_UI_COPY.dashboard.retry}
         />
       ) : items.length === 0 ? (
-        <EmptyState className="mt-4" message={PLATFORM_UI_COPY.dashboard.activityEmpty} />
+        <EmptyState message={PLATFORM_UI_COPY.dashboard.activityEmpty} />
       ) : (
-        <ol className="relative mt-4 border-l border-gray-200 dark:border-dark-border">
+        <ol className="relative border-l border-line">
           {items.map((item, index) => (
             <li key={item.id} className="relative ml-4 pb-4 last:pb-0">
               <span
@@ -64,10 +59,12 @@ export function RecentActivityPanel({
                 )}
                 aria-hidden="true"
               />
-              <p className="text-sm text-gray-700 dark:text-gray-200">{item.label}</p>
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                {item.label}
+              </p>
               <time
                 dateTime={item.dateTime}
-                className="mt-1 block font-mono text-xs tabular-nums text-gray-600 dark:text-gray-300"
+                className="mt-1 block font-mono text-xs tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400"
               >
                 {item.relative}
               </time>
@@ -75,20 +72,6 @@ export function RecentActivityPanel({
           ))}
         </ol>
       )}
-
-      {!isLoading && !error ? (
-        <div className="mt-4">
-          <Link
-            href="/audit-logs"
-            className={cn(
-              'inline-flex min-h-11 items-center text-sm font-medium text-iwana-primary dark:text-white',
-              interactiveFocusClassName,
-            )}
-          >
-            {PLATFORM_UI_COPY.dashboard.activityFooter}
-          </Link>
-        </div>
-      ) : null}
-    </Card>
+    </Panel>
   );
 }

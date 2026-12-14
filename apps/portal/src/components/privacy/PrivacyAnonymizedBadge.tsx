@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Badge } from '@iwana/ui';
-import { interactiveFocusClassName } from '@/components/shared/portal-ui';
+import { Badge, Button } from '@iwana/ui';
 import { formatPrivacyDate } from './privacy-display';
 
 interface PrivacyAnonymizedBadgeProps {
@@ -22,7 +21,7 @@ export function PrivacyAnonymizedBadge({
 
   const label = `Titular anonimizado · ${formatPrivacyDate(anonymizedAt)}`;
   const badge = (
-    <Badge variant="neutral" className="rounded-full px-3 py-1 text-xs font-semibold">
+    <Badge variant="neutral" size="md">
       {label}
     </Badge>
   );
@@ -32,12 +31,13 @@ export function PrivacyAnonymizedBadge({
   }
 
   return (
-    <Link
-      href={`/dashboard/privacy?requestId=${encodeURIComponent(anonymizedRequestId)}`}
-      className={`inline-flex rounded-full ${interactiveFocusClassName}`}
-      aria-label={`Ver solicitud de privacidad: ${label}`}
-    >
-      {badge}
-    </Link>
+    <Button variant="bare" asChild>
+      <Link
+        href={`/dashboard/privacy?requestId=${encodeURIComponent(anonymizedRequestId)}`}
+        aria-label={`Ver solicitud de privacidad: ${label}`}
+      >
+        {badge}
+      </Link>
+    </Button>
   );
 }

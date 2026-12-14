@@ -1,4 +1,4 @@
-import type { ChangeEvent } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OrganizationSiteType } from '@iwana/shared';
@@ -60,6 +60,7 @@ jest.mock('@iwana/ui', () => {
       onChange,
       options = [],
       disabled,
+      label,
       'aria-label': ariaLabel,
     }: {
       id?: string;
@@ -68,22 +69,26 @@ jest.mock('@iwana/ui', () => {
       onChange?: (event: ChangeEvent<HTMLSelectElement>) => void;
       options?: Array<{ value: string; label: string }>;
       disabled?: boolean;
+      label?: string;
       'aria-label'?: string;
     }) => (
-      <select
-        id={id}
-        name={name}
-        aria-label={ariaLabel}
-        value={value}
-        onChange={onChange}
-        disabled={disabled}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <>
+        {label ? <label htmlFor={id}>{label}</label> : null}
+        <select
+          id={id}
+          name={name}
+          aria-label={ariaLabel}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </>
     ),
     DatePicker: ({
       id,
@@ -343,11 +348,12 @@ describe('CalendarExceptionsPanel', () => {
     );
 
     const mobileList = screen.getByTestId('exceptions-mobile-list');
-    const mobileCard = within(mobileList).getByTestId('exception-mobile-card-exc-mobile-1');
+    const mobileCard = within(mobileList).getByRole('article');
     expect(mobileCard).toHaveTextContent('Año nuevo');
     expect(mobileCard).toHaveTextContent('Todas las sedes');
     expect(mobileCard).toHaveTextContent('Abierto');
-    expect(within(mobileCard).getByRole('button', { name: 'Eliminar' })).toHaveClass('min-h-11');
+    // CA de la spec 2026-08-16: la acción de la lista móvil mide 44 px (`Button size="lg"` = `h-11`).
+    expect(within(mobileCard).getByRole('button', { name: 'Eliminar' })).toHaveClass('h-11');
     expect(screen.getByTestId('exceptions-desktop-table')).toBeInTheDocument();
   });
 
@@ -460,13 +466,62 @@ describe('CalendarExceptionsPanel', () => {
 
     expect(screen.getByText('¿Eliminar este festivo o cierre especial?')).toBeInTheDocument();
 
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }),
+    );
 
     await waitFor(() => {
       expect(deleteExceptionMock).toHaveBeenCalledWith('exc-1');
       expect(onDeleted).toHaveBeenCalledWith('exc-1');
     });
     expect(screen.getByText('Festivo o cierre especial eliminado.')).toBeInTheDocument();
+  });
+
+  it('devuelve el foco al título del panel cuando la fila eliminada ya no existe', async () => {
+    deleteExceptionMock.mockResolvedValue(undefined);
+    const base = {
+      id: 'exc-1',
+      exceptionDate: '2026-01-01',
+      name: 'Año nuevo',
+      description: null,
+      isOpen: false,
+      isRecurring: false,
+      opensAt: null,
+      closesAt: null,
+      organizationSiteId: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    function Harness() {
+      const [rows, setRows] = useState([base, { ...base, id: 'exc-2', name: 'Navidad' }]);
+      return (
+        <CalendarExceptionsPanel
+          exceptions={rows}
+          sites={sites}
+          canEdit={true}
+          onCreated={jest.fn()}
+          onDeleted={(id) => setRows((current) => current.filter((row) => row.id !== id))}
+        />
+      );
+    }
+    render(<Harness />);
+
+    fireEvent.click(
+      within(screen.getByTestId('exceptions-desktop-table')).getAllByRole('button', {
+        name: 'Eliminar',
+      })[0] as HTMLElement,
+    );
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText('Año nuevo')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: CALENDAR_SETTINGS_COPY.exceptionsTitle }),
+      ).toHaveFocus();
+    });
   });
 
   it('cancela la eliminación sin borrar la excepción', async () => {
@@ -501,10 +556,12 @@ describe('CalendarExceptionsPanel', () => {
         name: 'Eliminar',
       }),
     );
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }),
+    );
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
     expect(deleteExceptionMock).not.toHaveBeenCalled();
     expect(onDeleted).not.toHaveBeenCalled();

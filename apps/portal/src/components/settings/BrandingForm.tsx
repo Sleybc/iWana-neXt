@@ -5,7 +5,6 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
-  AlertTriangle,
   Camera,
   ExternalLink,
   ImageOff,
@@ -16,13 +15,16 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
   Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
+  Card,
+  CardContent,
+  Checkbox,
+  ConfirmDialog,
+  FormField,
   FormStatus,
   Input,
   SectionAccordion,
@@ -40,7 +42,6 @@ import {
 } from '@/lib/api-client';
 import { BRANDING_SLOT_RULES, validateBrandingFileForUpload } from '@/lib/branding-validation';
 import { TenantSeal } from '@/components/layout/TenantSeal';
-import { PortalAlert, portalCheckboxClassName } from '@/components/shared/portal-ui';
 import { SettingsSectionPanel } from './SettingsSectionPanel';
 import { BRANDING_SETTINGS_COPY } from './mod00-settings-labels';
 
@@ -589,11 +590,10 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
       />
 
       {!canEdit && (
-        <PortalAlert
-          variant="info"
-          title={BRANDING_SETTINGS_COPY.readOnlyNoticeTitle}
-          description={BRANDING_SETTINGS_COPY.readOnlyNoticeDescription}
-        />
+        <Alert variant="neutral" icon={<Info />}>
+          <AlertTitle>{BRANDING_SETTINGS_COPY.readOnlyNoticeTitle}</AlertTitle>
+          <AlertDescription>{BRANDING_SETTINGS_COPY.readOnlyNoticeDescription}</AlertDescription>
+        </Alert>
       )}
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-8">
@@ -605,7 +605,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   onClick={() => setRestoreDialogOpen(true)}
                   disabled={!canEdit || isSubmitting || isResettingBase}
@@ -619,7 +619,6 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                   size="sm"
                   loading={isSubmitting}
                   disabled={isSubmitting || !isDirty}
-                  className="dark:hover:bg-iwana-primary-500"
                 >
                   <Save className="h-4 w-4" aria-hidden="true" />
                   Guardar marca
@@ -631,15 +630,15 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
           <div className="space-y-6">
             <section className="space-y-3">
               <div>
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                   Activos visuales
                 </h3>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Define las imágenes que verá tu empresa en el portal.
                 </p>
                 <p
                   id="branding-source-precedence"
-                  className="mt-2 text-xs text-gray-500 dark:text-gray-400"
+                  className="mt-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
                 >
                   {BRANDING_SETTINGS_COPY.slotPrecedenceHint}
                 </p>
@@ -650,289 +649,272 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                 className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
               >
                 {BRANDING_GROUPS.map((group) => (
-                  <section
+                  <Card
                     key={group.usage}
-                    className="flex h-full flex-col gap-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3"
+                    variant="soft"
+                    density="compact"
+                    className="flex h-full flex-col"
                   >
-                    <div className="min-h-24 space-y-2">
-                      <div>
-                        <h4 className="text-sm font-semibold text-gray-900 dark:text-white">
-                          {group.title}
-                        </h4>
-                        <p
-                          id={`${group.usage}-description`}
-                          className="mt-1 text-sm text-gray-600 dark:text-gray-300"
+                    <CardContent className="flex flex-1 flex-col gap-4">
+                      <div className="min-h-24 space-y-2">
+                        <div>
+                          <h4 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                            {group.title}
+                          </h4>
+                          <p
+                            id={`${group.usage}-description`}
+                            className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                          >
+                            {group.description}
+                          </p>
+                        </div>
+
+                        {/* [BLOQUEO-DS] `<details>` con caja: el DS no tiene `Disclosure` (ola 6). */}
+                        <details
+                          id={`${group.usage}-guidance`}
+                          className="rounded-xl border border-line bg-white text-xs text-iwana-neutral-800 dark:bg-dark-surface-2 dark:text-iwana-neutral-300"
                         >
-                          {group.description}
-                        </p>
+                          <summary
+                            className={cn(
+                              'cursor-pointer px-3 py-2 font-medium text-iwana-primary dark:text-white/90',
+                              interactiveFocusClassName,
+                            )}
+                          >
+                            Requisitos
+                          </summary>
+                          <p className="px-3 pb-2">{group.guidance}</p>
+                        </details>
                       </div>
 
-                      <details
-                        id={`${group.usage}-guidance`}
-                        className="rounded-xl border border-gray-200 bg-white text-xs text-gray-600 dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-300"
-                      >
-                        <summary
-                          className={cn(
-                            'cursor-pointer px-3 py-2 font-medium text-gray-900 dark:text-white',
-                            interactiveFocusClassName,
-                          )}
-                        >
-                          Requisitos
-                        </summary>
-                        <p className="px-3 pb-2">{group.guidance}</p>
-                      </details>
-                    </div>
+                      <div className="space-y-4">
+                        {group.variants.map((variant) => {
+                          const slotKey = `${group.usage}-${variant.themeVariant}`;
+                          const fieldError = errors[variant.urlField];
+                          const previewUrl =
+                            watchedValues[variant.urlField]?.trim() ||
+                            profile[variant.resolvedUrlField] ||
+                            '';
+                          const isSlotUploading = uploadingSlot === slotKey;
+                          const isSlotClearing = clearingSlot === `${variant.urlField}-clear`;
+                          const hasConfiguredValue = Boolean(
+                            previewUrl ||
+                            profile[variant.assetField] ||
+                            profile[variant.resolvedUrlField],
+                          );
+                          const assetDirectory =
+                            previewUrl.substring(0, previewUrl.lastIndexOf('/') + 1) || '/';
+                          const slotSourceId = `${slotKey}-source`;
+                          const slotStatusId = `${slotKey}-status`;
+                          const slotGuidanceId = `${group.usage}-guidance`;
+                          const slotDescriptionId = `${group.usage}-description`;
 
-                    <div className="space-y-4">
-                      {group.variants.map((variant) => {
-                        const slotKey = `${group.usage}-${variant.themeVariant}`;
-                        const fieldError = errors[variant.urlField];
-                        const previewUrl =
-                          watchedValues[variant.urlField]?.trim() ||
-                          profile[variant.resolvedUrlField] ||
-                          '';
-                        const isSlotUploading = uploadingSlot === slotKey;
-                        const isSlotClearing = clearingSlot === `${variant.urlField}-clear`;
-                        const hasConfiguredValue = Boolean(
-                          previewUrl ||
-                          profile[variant.assetField] ||
-                          profile[variant.resolvedUrlField],
-                        );
-                        const assetDirectory =
-                          previewUrl.substring(0, previewUrl.lastIndexOf('/') + 1) || '/';
-                        const slotSourceId = `${slotKey}-source`;
-                        const slotStatusId = `${slotKey}-status`;
-                        const slotGuidanceId = `${group.usage}-guidance`;
-                        const slotDescriptionId = `${group.usage}-description`;
-
-                        return (
-                          <div
-                            key={slotKey}
-                            aria-busy={isSlotUploading}
-                            className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2"
-                          >
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                                  {variant.label}
-                                </p>
-                                <span
-                                  className="inline-flex shrink-0 rounded-full bg-iwana-surface-soft px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-dark-surface-3 dark:text-gray-300"
-                                  aria-label={`${BRANDING_SETTINGS_COPY.slotSourcePrefix}${resolveSourceLabel(profile, variant)}`}
-                                >
-                                  {resolveSourceLabel(profile, variant)}
-                                </span>
-                              </div>
-                              <p id={slotSourceId} className="sr-only">
-                                {BRANDING_SETTINGS_COPY.slotSourcePrefix}
-                                {resolveSourceLabel(profile, variant)}
-                              </p>
-                              <p id={slotStatusId} className="sr-only">
-                                {isSlotUploading
-                                  ? `Subiendo ${group.title.toLowerCase()} en ${variant.label.toLowerCase()}.`
-                                  : `Estado actual: ${resolveSourceLabel(profile, variant)}.`}
-                              </p>
-                            </div>
-
-                            <label
-                              htmlFor={`${slotKey}-file`}
-                              tabIndex={canEdit ? 0 : -1}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                  event.preventDefault();
-                                  document.getElementById(`${slotKey}-file`)?.click();
-                                }
-                              }}
-                              className={cn(
-                                'group relative block cursor-pointer overflow-hidden rounded-2xl border-2 border-dashed border-gray-200 bg-white transition-colors hover:border-iwana-primary/40 dark:border-dark-border dark:bg-dark-surface-3',
-                                interactiveFocusClassName,
-                              )}
+                          return (
+                            <Card
+                              key={slotKey}
+                              variant="outline"
+                              density="compact"
+                              busy={isSlotUploading}
                             >
-                              {previewUrl && !failedImageUrls.has(previewUrl) ? (
-                                <div className={group.widePreview ? 'h-32 p-2' : 'h-32 p-4'}>
-                                  <img
-                                    src={previewUrl}
-                                    alt={`${group.title} ${variant.label}`}
-                                    className="h-full w-full object-contain"
-                                    onError={() => handleImageLoadError(previewUrl)}
-                                  />
-                                </div>
-                              ) : previewUrl && failedImageUrls.has(previewUrl) ? (
-                                <div className="flex h-32 flex-col items-center justify-center gap-1 px-4 text-center">
-                                  <ImageOff
-                                    className="h-8 w-8 text-gray-500 dark:text-gray-400"
-                                    aria-hidden="true"
-                                  />
-                                  <p className="text-xs font-medium text-gray-700 dark:text-gray-200">
-                                    {BRANDING_SETTINGS_COPY.slotImageLoadErrorTitle}
+                              <CardContent className="space-y-3">
+                                <div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <p className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                                      {variant.label}
+                                    </p>
+                                    <Badge
+                                      className="shrink-0"
+                                      aria-label={`${BRANDING_SETTINGS_COPY.slotSourcePrefix}${resolveSourceLabel(profile, variant)}`}
+                                    >
+                                      {resolveSourceLabel(profile, variant)}
+                                    </Badge>
+                                  </div>
+                                  <p id={slotSourceId} className="sr-only">
+                                    {BRANDING_SETTINGS_COPY.slotSourcePrefix}
+                                    {resolveSourceLabel(profile, variant)}
                                   </p>
-                                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                                    {BRANDING_SETTINGS_COPY.slotImageLoadErrorDescription}
+                                  <p id={slotStatusId} className="sr-only">
+                                    {isSlotUploading
+                                      ? `Subiendo ${group.title.toLowerCase()} en ${variant.label.toLowerCase()}.`
+                                      : `Estado actual: ${resolveSourceLabel(profile, variant)}.`}
                                   </p>
                                 </div>
-                              ) : (
-                                <div className="flex h-32 flex-col items-center justify-center gap-2 text-gray-500 dark:text-gray-400">
-                                  <ImageUp className="h-8 w-8" aria-hidden="true" />
-                                  <span className="text-xs">Subir imagen</span>
-                                </div>
-                              )}
 
-                              {canEdit && (
-                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-black/45 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:hidden">
-                                  <Camera className="h-5 w-5 text-white" aria-hidden="true" />
-                                  <span className="text-xs font-medium text-white">
-                                    {previewUrl ? 'Cambiar imagen' : 'Seleccionar archivo'}
-                                  </span>
-                                </div>
-                              )}
-
-                              {canEdit && previewUrl && !isSlotUploading && (
-                                <span className="hidden min-h-11 items-center justify-center gap-2 border-t border-gray-200 px-3 text-sm font-semibold text-iwana-primary dark:border-dark-border dark:text-iwana-primary-200 [@media(hover:none)]:flex">
-                                  <Camera className="h-4 w-4" aria-hidden="true" />
-                                  Cambiar imagen
-                                </span>
-                              )}
-
-                              {isSlotUploading && (
-                                <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-white/80 text-sm text-gray-500 dark:bg-dark-surface-2/80 dark:text-gray-300">
-                                  Subiendo…
-                                </div>
-                              )}
-                            </label>
-
-                            <input
-                              id={`${slotKey}-file`}
-                              type="file"
-                              accept={BRANDING_SLOT_RULES[group.usage].allowedMimes.join(',')}
-                              disabled={
-                                !canEdit || isSubmitting || isSlotUploading || isSlotClearing
-                              }
-                              className="sr-only"
-                              aria-label={`Subir archivo para ${group.title}, ${variant.label.toLowerCase()}`}
-                              aria-describedby={`${slotDescriptionId} ${slotGuidanceId} ${slotSourceId} ${slotStatusId} branding-source-precedence`}
-                              onChange={(event) => {
-                                const selectedFile = event.target.files?.[0];
-                                void handleUpload(group.usage, variant.themeVariant, selectedFile);
-                                event.currentTarget.value = '';
-                              }}
-                            />
-
-                            {previewUrl ? (
-                              <Tooltip label="Abrir el enlace en el navegador" side="top">
-                                <a
-                                  href={assetDirectory}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`Abrir el enlace en el navegador para ${group.title}, ${variant.label.toLowerCase()}`}
-                                  className="flex min-h-11 items-center gap-1.5 overflow-hidden rounded-md border border-gray-100 bg-white px-3 py-2 text-xs text-gray-500 transition-colors hover:text-iwana-primary dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-400 dark:hover:text-iwana-primary-300"
+                                <label
+                                  htmlFor={`${slotKey}-file`}
+                                  tabIndex={canEdit ? 0 : -1}
+                                  onKeyDown={(event) => {
+                                    if (event.key === 'Enter' || event.key === ' ') {
+                                      event.preventDefault();
+                                      document.getElementById(`${slotKey}-file`)?.click();
+                                    }
+                                  }}
+                                  className={cn(
+                                    'group relative block cursor-pointer overflow-hidden rounded-2xl border-2 border-dashed border-line-control bg-white transition-colors hover:border-iwana-primary/40 dark:bg-dark-surface-3',
+                                    interactiveFocusClassName,
+                                  )}
                                 >
-                                  <ExternalLink
-                                    className="h-3.5 w-3.5 shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                  <span
-                                    aria-hidden="true"
-                                    className="hidden shrink-0 [@media(hover:none)]:inline"
+                                  {previewUrl && !failedImageUrls.has(previewUrl) ? (
+                                    <div className={group.widePreview ? 'h-32 p-2' : 'h-32 p-4'}>
+                                      <img
+                                        src={previewUrl}
+                                        alt={`${group.title} ${variant.label}`}
+                                        className="h-full w-full object-contain"
+                                        onError={() => handleImageLoadError(previewUrl)}
+                                      />
+                                    </div>
+                                  ) : previewUrl && failedImageUrls.has(previewUrl) ? (
+                                    <div className="flex h-32 flex-col items-center justify-center gap-1 px-4 text-center">
+                                      <ImageOff
+                                        className="h-8 w-8 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                                        aria-hidden="true"
+                                      />
+                                      <p className="text-xs font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                        {BRANDING_SETTINGS_COPY.slotImageLoadErrorTitle}
+                                      </p>
+                                      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                        {BRANDING_SETTINGS_COPY.slotImageLoadErrorDescription}
+                                      </p>
+                                    </div>
+                                  ) : (
+                                    <div className="flex h-32 flex-col items-center justify-center gap-2 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                      <ImageUp className="h-8 w-8" aria-hidden="true" />
+                                      <span className="text-xs">Subir imagen</span>
+                                    </div>
+                                  )}
+
+                                  {canEdit && (
+                                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-black/45 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:hidden">
+                                      <Camera className="h-5 w-5 text-white" aria-hidden="true" />
+                                      <span className="text-xs font-medium text-white">
+                                        {previewUrl ? 'Cambiar imagen' : 'Seleccionar archivo'}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {canEdit && previewUrl && !isSlotUploading && (
+                                    <span className="hidden min-h-11 items-center justify-center gap-2 border-t border-line px-3 text-sm font-semibold text-iwana-primary dark:text-iwana-primary-200 [@media(hover:none)]:flex">
+                                      <Camera className="h-4 w-4" aria-hidden="true" />
+                                      Cambiar imagen
+                                    </span>
+                                  )}
+
+                                  {isSlotUploading && (
+                                    <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-white/80 text-sm text-iwana-neutral-700 dark:bg-dark-surface-2/80 dark:text-iwana-neutral-300">
+                                      Subiendo…
+                                    </div>
+                                  )}
+                                </label>
+
+                                <input
+                                  id={`${slotKey}-file`}
+                                  type="file"
+                                  accept={BRANDING_SLOT_RULES[group.usage].allowedMimes.join(',')}
+                                  disabled={
+                                    !canEdit || isSubmitting || isSlotUploading || isSlotClearing
+                                  }
+                                  className="sr-only"
+                                  aria-label={`Subir archivo para ${group.title}, ${variant.label.toLowerCase()}`}
+                                  aria-describedby={`${slotDescriptionId} ${slotGuidanceId} ${slotSourceId} ${slotStatusId} branding-source-precedence`}
+                                  onChange={(event) => {
+                                    const selectedFile = event.target.files?.[0];
+                                    void handleUpload(
+                                      group.usage,
+                                      variant.themeVariant,
+                                      selectedFile,
+                                    );
+                                    event.currentTarget.value = '';
+                                  }}
+                                />
+
+                                {previewUrl ? (
+                                  <Tooltip label="Abrir el enlace en el navegador" side="top">
+                                    <a
+                                      href={assetDirectory}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-label={`Abrir el enlace en el navegador para ${group.title}, ${variant.label.toLowerCase()}`}
+                                      className="flex min-h-11 items-center gap-1.5 overflow-hidden rounded-md border border-line-subtle bg-white px-3 py-2 text-xs text-iwana-neutral-700 transition-colors hover:text-iwana-primary dark:bg-dark-surface-2 dark:text-iwana-neutral-400 dark:hover:text-iwana-primary-300"
+                                    >
+                                      <ExternalLink
+                                        className="h-3.5 w-3.5 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                      <span
+                                        aria-hidden="true"
+                                        className="hidden shrink-0 [@media(hover:none)]:inline"
+                                      >
+                                        Abrir enlace
+                                      </span>
+                                      <span className="min-w-0 truncate font-mono">
+                                        {assetDirectory}
+                                      </span>
+                                    </a>
+                                  </Tooltip>
+                                ) : null}
+
+                                <Input
+                                  id={variant.urlField}
+                                  label={`URL HTTPS para ${group.title.toLowerCase()} · ${variant.label.toLowerCase()}`}
+                                  placeholder={variant.placeholder}
+                                  // [BLOQUEO-DS] reserva dos líneas de etiqueta para alinear los campos entre tarjetas (CA de alineación); sin receta en el contrato.
+                                  containerClassName="[&>label]:flex [&>label]:min-h-10 [&>label]:items-start"
+                                  disabled={!canEdit || isSubmitting || isSlotUploading}
+                                  error={
+                                    typeof fieldError?.message === 'string'
+                                      ? fieldError.message
+                                      : undefined
+                                  }
+                                  aria-describedby={`${variant.urlField}-error ${slotDescriptionId} ${slotGuidanceId} branding-source-precedence`}
+                                  {...register(variant.urlField)}
+                                />
+
+                                <div className="flex justify-end">
+                                  <Button
+                                    type="button"
+                                    variant="softDestructive"
+                                    size="sm"
+                                    onClick={() => void handleClearSlot(variant)}
+                                    disabled={
+                                      !canEdit ||
+                                      !hasConfiguredValue ||
+                                      isSlotClearing ||
+                                      isSubmitting
+                                    }
+                                    loading={isSlotClearing}
                                   >
-                                    Abrir enlace
-                                  </span>
-                                  <span className="min-w-0 truncate font-mono">
-                                    {assetDirectory}
-                                  </span>
-                                </a>
-                              </Tooltip>
-                            ) : null}
-
-                            <Input
-                              id={variant.urlField}
-                              label={`URL HTTPS para ${group.title.toLowerCase()} · ${variant.label.toLowerCase()}`}
-                              placeholder={variant.placeholder}
-                              disabled={!canEdit || isSubmitting || isSlotUploading}
-                              error={
-                                typeof fieldError?.message === 'string'
-                                  ? fieldError.message
-                                  : undefined
-                              }
-                              containerClassName="[&>label]:flex [&>label]:min-h-10 [&>label]:items-start"
-                              aria-describedby={`${variant.urlField}-error ${slotDescriptionId} ${slotGuidanceId} branding-source-precedence`}
-                              {...register(variant.urlField)}
-                            />
-
-                            <div className="flex justify-end">
-                              <Button
-                                type="button"
-                                variant="softDestructive"
-                                size="sm"
-                                className="text-iwana-error-700 disabled:text-iwana-error-700"
-                                onClick={() => void handleClearSlot(variant)}
-                                disabled={
-                                  !canEdit || !hasConfiguredValue || isSlotClearing || isSubmitting
-                                }
-                                loading={isSlotClearing}
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                Eliminar imagen
-                              </Button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
+                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                    Eliminar imagen
+                                  </Button>
+                                </div>
+                              </CardContent>
+                            </Card>
+                          );
+                        })}
+                      </div>
+                    </CardContent>
+                  </Card>
                 ))}
               </div>
             </section>
 
-            <section className="space-y-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
-              <div>
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-                  Vista previa de navegación y pestaña
-                </h3>
-                <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                  Revisa cómo se verá la marca en el menú lateral y en la pestaña del navegador.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="flex h-full flex-col rounded-2xl border border-gray-200 bg-white px-4 py-4 dark:border-dark-border dark:bg-dark-surface-2">
-                  <p className="mb-3 portal-eyebrow-muted">Vista previa de navegación</p>
-                  <div className="flex min-h-[88px] flex-1 items-center rounded-2xl border border-gray-200 bg-iwana-surface-soft px-3 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                    <div className="flex min-h-12 w-fit items-center gap-3 rounded-2xl border border-gray-200 bg-white px-3 py-2 dark:border-dark-border dark:bg-dark-surface-2">
-                      <TenantSeal
-                        sealLightUrl={watchedValues.sealLightUrl?.trim() || profile.sealLightUrl}
-                        sealDarkUrl={watchedValues.sealDarkUrl?.trim() || profile.sealDarkUrl}
-                        name={identityPreview.productName}
-                        size="sm"
-                      />
-                      {watchedShowTenantName && (
-                        <span className="max-w-[180px] truncate text-sm font-bold text-iwana-primary dark:text-white">
-                          {identityPreview.productName}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+            <Card variant="soft" density="compact">
+              <CardContent className="space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
+                    Vista previa de navegación y pestaña
+                  </h3>
+                  <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    Revisa cómo se verá la marca en el menú lateral y en la pestaña del navegador.
+                  </p>
                 </div>
 
-                <div className="flex h-full flex-col rounded-2xl border border-gray-200 bg-white px-4 py-4 dark:border-dark-border dark:bg-dark-surface-2">
-                  <p className="mb-3 portal-eyebrow-muted">Vista previa de pestaña</p>
-                  <div className="flex min-h-[88px] flex-1 items-center rounded-2xl border border-gray-200 bg-iwana-surface-soft px-3 py-3 dark:border-dark-border dark:bg-dark-surface-3">
-                    <div className="flex min-h-12 min-w-0 max-w-full items-center gap-2 rounded-2xl border border-gray-200 bg-white px-3 py-2 dark:border-dark-border dark:bg-dark-surface-2">
-                      <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md bg-white dark:bg-dark-surface-2">
-                        {faviconPreviewUrl ? (
-                          failedImageUrls.has(faviconPreviewUrl) ? (
-                            <ImageOff
-                              className="h-full w-full p-1 text-gray-500 dark:text-gray-400"
-                              aria-label={BRANDING_SETTINGS_COPY.slotImageLoadErrorTitle}
-                            />
-                          ) : (
-                            <img
-                              src={faviconPreviewUrl}
-                              alt={BRANDING_SETTINGS_COPY.faviconAlt}
-                              className="h-full w-full object-contain"
-                              onError={() => handleImageLoadError(faviconPreviewUrl)}
-                            />
-                          )
-                        ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <Card variant="outline" density="compact" className="flex h-full flex-col">
+                    <CardContent className="flex flex-1 flex-col">
+                      <p className="mb-3 portal-eyebrow-muted">Vista previa de navegación</p>
+                      {/* [BLOQUEO-DS] `min-h-[88px]`: alto mínimo de la maqueta de vista previa, sin token. */}
+                      <div className="flex min-h-[88px] flex-1 items-center rounded-2xl border border-line bg-iwana-surface-soft px-3 py-3 dark:bg-dark-surface-3">
+                        <div className="flex min-h-12 w-fit items-center gap-3 rounded-2xl border border-line bg-white px-3 py-2 dark:bg-dark-surface-2">
                           <TenantSeal
                             sealLightUrl={
                               watchedValues.sealLightUrl?.trim() || profile.sealLightUrl
@@ -941,48 +923,93 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                             name={identityPreview.productName}
                             size="sm"
                           />
-                        )}
-                      </div>
-                      <PortalInfoHint
-                        label="Consultar título completo de la pestaña"
-                        trigger={
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            className="min-h-11 min-w-0 px-2 text-left"
-                          >
-                            <span className="min-w-0 max-w-[180px] truncate">
-                              {identityPreview.metadataTitle}
+                          {watchedShowTenantName && (
+                            <span className="max-w-[180px] truncate text-sm font-bold text-iwana-primary dark:text-white">
+                              {identityPreview.productName}
                             </span>
-                            <Info className="h-4 w-4" aria-hidden="true" />
-                          </Button>
-                        }
-                      >
-                        <p className="font-semibold">Título de la pestaña</p>
-                        <p>{identityPreview.metadataTitle}</p>
-                      </PortalInfoHint>
-                    </div>
-                  </div>
-                </div>
-              </div>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
 
-              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
-                <input
-                  type="checkbox"
-                  disabled={!canEdit}
-                  className={cn(portalCheckboxClassName, 'mt-0.5 disabled:cursor-not-allowed')}
-                  {...register('showTenantName')}
-                />
-                <div>
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">
-                    Mostrar nombre comercial junto al sello en el menú lateral
-                  </p>
-                  <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                    {BRANDING_SETTINGS_COPY.showCompanyNameDescription}
-                  </p>
+                  <Card variant="outline" density="compact" className="flex h-full flex-col">
+                    <CardContent className="flex flex-1 flex-col">
+                      <p className="mb-3 portal-eyebrow-muted">Vista previa de pestaña</p>
+                      {/* [BLOQUEO-DS] `min-h-[88px]`: alto mínimo de la maqueta de vista previa, sin token. */}
+                      <div className="flex min-h-[88px] flex-1 items-center rounded-2xl border border-line bg-iwana-surface-soft px-3 py-3 dark:bg-dark-surface-3">
+                        <div className="flex min-h-12 min-w-0 max-w-full items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2 dark:bg-dark-surface-2">
+                          <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md bg-white dark:bg-dark-surface-2">
+                            {faviconPreviewUrl ? (
+                              failedImageUrls.has(faviconPreviewUrl) ? (
+                                <ImageOff
+                                  className="h-full w-full p-1 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                                  aria-label={BRANDING_SETTINGS_COPY.slotImageLoadErrorTitle}
+                                />
+                              ) : (
+                                <img
+                                  src={faviconPreviewUrl}
+                                  alt={BRANDING_SETTINGS_COPY.faviconAlt}
+                                  className="h-full w-full object-contain"
+                                  onError={() => handleImageLoadError(faviconPreviewUrl)}
+                                />
+                              )
+                            ) : (
+                              <TenantSeal
+                                sealLightUrl={
+                                  watchedValues.sealLightUrl?.trim() || profile.sealLightUrl
+                                }
+                                sealDarkUrl={
+                                  watchedValues.sealDarkUrl?.trim() || profile.sealDarkUrl
+                                }
+                                name={identityPreview.productName}
+                                size="sm"
+                              />
+                            )}
+                          </div>
+                          <PortalInfoHint
+                            label="Consultar título completo de la pestaña"
+                            trigger={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="lg"
+                                className="min-w-0 text-left"
+                              >
+                                <span className="min-w-0 max-w-[180px] truncate">
+                                  {identityPreview.metadataTitle}
+                                </span>
+                                <Info className="h-4 w-4" aria-hidden="true" />
+                              </Button>
+                            }
+                          >
+                            <p className="font-semibold">Título de la pestaña</p>
+                            <p>{identityPreview.metadataTitle}</p>
+                          </PortalInfoHint>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
                 </div>
-              </label>
-            </section>
+
+                <Card variant="outline" density="compact">
+                  <CardContent>
+                    <Checkbox
+                      disabled={!canEdit}
+                      label="Mostrar nombre comercial junto al sello en el menú lateral"
+                      aria-describedby="branding-show-name-description"
+                      {...register('showTenantName')}
+                    />
+                    <p
+                      id="branding-show-name-description"
+                      className="mt-0.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                    >
+                      {BRANDING_SETTINGS_COPY.showCompanyNameDescription}
+                    </p>
+                  </CardContent>
+                </Card>
+              </CardContent>
+            </Card>
 
             <SectionAccordion
               variant="card"
@@ -996,82 +1023,92 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                   children: (
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                        <Input
+                        <FormField
                           label="Nombre comercial"
-                          placeholder="Ej: ISP Demo"
-                          disabled={!canEdit || isSubmitting}
-                          error={
-                            typeof errors.brandingProductName?.message === 'string'
-                              ? errors.brandingProductName.message
-                              : undefined
-                          }
-                          helperText={BRANDING_SETTINGS_COPY.productHelperText}
-                          {...register('brandingProductName')}
-                        />
-                        <Input
+                          hint={BRANDING_SETTINGS_COPY.productHelperText}
+                          {...(typeof errors.brandingProductName?.message === 'string'
+                            ? { error: errors.brandingProductName.message }
+                            : {})}
+                        >
+                          <Input
+                            placeholder="Ej: ISP Demo"
+                            disabled={!canEdit || isSubmitting}
+                            {...register('brandingProductName')}
+                          />
+                        </FormField>
+                        <FormField
                           label="Nombre del portal"
-                          placeholder="Ej: Portal empresarial"
-                          disabled={!canEdit || isSubmitting}
-                          error={
-                            typeof errors.brandingSurfaceName?.message === 'string'
-                              ? errors.brandingSurfaceName.message
-                              : undefined
-                          }
-                          helperText="Se muestra en el acceso público como nombre del portal."
-                          {...register('brandingSurfaceName')}
-                        />
-                        <Input
+                          hint={'Se muestra en el acceso público como nombre del portal.'}
+                          {...(typeof errors.brandingSurfaceName?.message === 'string'
+                            ? { error: errors.brandingSurfaceName.message }
+                            : {})}
+                        >
+                          <Input
+                            placeholder="Ej: Portal empresarial"
+                            disabled={!canEdit || isSubmitting}
+                            {...register('brandingSurfaceName')}
+                          />
+                        </FormField>
+                        <FormField
                           label="Título en navegador"
-                          placeholder="Ej: ISP Demo — Portal empresarial"
-                          disabled={!canEdit || isSubmitting}
-                          error={
-                            typeof errors.brandingMetadataTitle?.message === 'string'
-                              ? errors.brandingMetadataTitle.message
-                              : undefined
+                          hint={
+                            'Se muestra como título en la pestaña del navegador y en el inicio de sesión.'
                           }
-                          helperText="Se muestra como título en la pestaña del navegador y en el inicio de sesión."
-                          {...register('brandingMetadataTitle')}
-                        />
-                        <Input
+                          {...(typeof errors.brandingMetadataTitle?.message === 'string'
+                            ? { error: errors.brandingMetadataTitle.message }
+                            : {})}
+                        >
+                          <Input
+                            placeholder="Ej: ISP Demo — Portal empresarial"
+                            disabled={!canEdit || isSubmitting}
+                            {...register('brandingMetadataTitle')}
+                          />
+                        </FormField>
+                        <FormField
                           label="Descripción pública"
-                          placeholder="Ej: Portal empresarial para la operación de ISP Demo en iWana neXt."
-                          disabled={!canEdit || isSubmitting}
-                          error={
-                            typeof errors.brandingMetadataDescription?.message === 'string'
-                              ? errors.brandingMetadataDescription.message
-                              : undefined
-                          }
-                          helperText="Se muestra en el inicio de sesión del portal."
-                          {...register('brandingMetadataDescription')}
-                        />
+                          hint={'Se muestra en el inicio de sesión del portal.'}
+                          {...(typeof errors.brandingMetadataDescription?.message === 'string'
+                            ? { error: errors.brandingMetadataDescription.message }
+                            : {})}
+                        >
+                          <Input
+                            placeholder="Ej: Portal empresarial para la operación de ISP Demo en iWana neXt."
+                            disabled={!canEdit || isSubmitting}
+                            {...register('brandingMetadataDescription')}
+                          />
+                        </FormField>
                       </div>
 
-                      <dl className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200 bg-white p-4 text-sm dark:border-dark-border dark:bg-dark-surface-2 md:grid-cols-2">
-                        <div>
-                          <dt className="portal-eyebrow-muted">Nombre comercial</dt>
-                          <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
-                            {identityPreview.productName}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="portal-eyebrow-muted">Nombre del portal</dt>
-                          <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
-                            {identityPreview.surfaceName}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="portal-eyebrow-muted">Título en navegador</dt>
-                          <dd className="mt-1 font-medium text-gray-900 dark:text-white">
-                            {identityPreview.metadataTitle}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="portal-eyebrow-muted">Descripción</dt>
-                          <dd className="mt-1 text-gray-600 dark:text-gray-300">
-                            {identityPreview.metadataDescription}
-                          </dd>
-                        </div>
-                      </dl>
+                      <Card variant="soft" density="compact">
+                        <CardContent>
+                          <dl className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
+                            <div>
+                              <dt className="portal-eyebrow-muted">Nombre comercial</dt>
+                              <dd className="mt-1 font-semibold text-iwana-primary dark:text-white/90">
+                                {identityPreview.productName}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="portal-eyebrow-muted">Nombre del portal</dt>
+                              <dd className="mt-1 font-semibold text-iwana-primary dark:text-white/90">
+                                {identityPreview.surfaceName}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="portal-eyebrow-muted">Título en navegador</dt>
+                              <dd className="mt-1 font-medium text-iwana-primary dark:text-white/90">
+                                {identityPreview.metadataTitle}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="portal-eyebrow-muted">Descripción</dt>
+                              <dd className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                                {identityPreview.metadataDescription}
+                              </dd>
+                            </div>
+                          </dl>
+                        </CardContent>
+                      </Card>
                     </div>
                   ),
                 },
@@ -1081,54 +1118,35 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
         </SettingsSectionPanel>
       </form>
 
-      <Dialog open={restoreDialogOpen} onOpenChange={setRestoreDialogOpen}>
-        <DialogContent className="sm:max-w-lg" aria-labelledby="branding-restore-title">
-          <DialogHeader>
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300">
-              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <DialogTitle id="branding-restore-title">Restaurar marca base</DialogTitle>
-            <DialogDescription>
-              Esta acción eliminará logos, sellos, favicons, fondos y textos públicos para volver a
-              la identidad base del portal.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-red-200 bg-red-50/80 p-4 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-100">
+      <ConfirmDialog
+        open={restoreDialogOpen}
+        onOpenChange={setRestoreDialogOpen}
+        title="Restaurar marca base"
+        description="Esta acción eliminará logos, sellos, favicons, fondos y textos públicos para volver a la identidad base del portal."
+        confirmLabel="Restaurar marca base"
+        tone="destructive"
+        loading={isResettingBase}
+        onConfirm={() => void handleRestoreBaseBranding()}
+      >
+        <div className="space-y-4">
+          <Alert variant="warning" density="compact" live="off">
+            <AlertDescription className="mt-0">
               {BRANDING_SETTINGS_COPY.restoreDialogConfirmMessage}
-            </div>
+            </AlertDescription>
+          </Alert>
 
-            <FormStatus
-              status={serverError && isResettingBase === false ? 'error' : 'idle'}
-              message={
-                serverError && isResettingBase === false ? (
-                  <>
-                    <span>No fue posible restaurar la marca.</span> <span>{serverError}</span>
-                  </>
-                ) : undefined
-              }
-            />
-
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <DialogClose asChild>
-                <Button type="button" variant="secondary" disabled={isResettingBase}>
-                  Cancelar
-                </Button>
-              </DialogClose>
-              <Button
-                type="button"
-                variant="softDestructive"
-                loading={isResettingBase}
-                disabled={isResettingBase}
-                onClick={() => void handleRestoreBaseBranding()}
-              >
-                Restaurar marca base
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+          <FormStatus
+            status={serverError && isResettingBase === false ? 'error' : 'idle'}
+            message={
+              serverError && isResettingBase === false ? (
+                <>
+                  <span>No fue posible restaurar la marca.</span> <span>{serverError}</span>
+                </>
+              ) : undefined
+            }
+          />
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

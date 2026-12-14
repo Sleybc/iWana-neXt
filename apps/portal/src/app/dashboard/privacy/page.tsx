@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { PortalSkeletonBlock } from '@/components/shared/portal-ui';
+import { SkeletonBlock } from '@iwana/ui';
 import { PrivacyWorkspace } from '@/components/privacy/PrivacyWorkspace';
 
 export const metadata = {
@@ -12,8 +12,8 @@ export default function PrivacyPage() {
     <Suspense
       fallback={
         <div className="space-y-4">
-          <PortalSkeletonBlock className="h-20" />
-          <PortalSkeletonBlock className="h-72" />
+          <SkeletonBlock className="h-20" />
+          <SkeletonBlock className="h-72" />
         </div>
       }
     >
