@@ -26,21 +26,18 @@ describe('tecnologías del catálogo por empresa (B-2)', () => {
     expect(loadPersistedTechnologies()).toContain('Radio Enlace A');
   });
 
-  it('la clave anterior pasa a la empresa que la lee y nadie más la hereda', () => {
-    window.localStorage.setItem(
-      TECHNOLOGY_OPTIONS_STORAGE_KEY,
-      JSON.stringify(['Etiqueta previa']),
-    );
+  it('la clave anterior, sin empresa, se descarta: ninguna empresa hereda sus etiquetas', () => {
+    window.localStorage.setItem(TECHNOLOGY_OPTIONS_STORAGE_KEY, JSON.stringify(['Sin dueño']));
 
     selectTenant('empresa-a');
-    expect(loadPersistedTechnologies()).toContain('Etiqueta previa');
+    expect(loadPersistedTechnologies()).not.toContain('Sin dueño');
     expect(window.localStorage.getItem(TECHNOLOGY_OPTIONS_STORAGE_KEY)).toBeNull();
 
     selectTenant('empresa-b');
-    expect(loadPersistedTechnologies()).not.toContain('Etiqueta previa');
+    expect(loadPersistedTechnologies()).not.toContain('Sin dueño');
   });
 
-  it('la clave anterior no pisa lo que la empresa ya tenía guardado', () => {
+  it('descartar la clave anterior no toca lo que la empresa ya tenía guardado', () => {
     selectTenant('empresa-a');
     persistTechnologies(['Propia']);
     window.localStorage.setItem(TECHNOLOGY_OPTIONS_STORAGE_KEY, JSON.stringify(['Ajena']));

@@ -62,15 +62,10 @@ function technologyOptionsStorageKey(): string | null {
 }
 
 /**
- * La clave anterior, sin empresa, pasa una sola vez a la empresa que la lee primero y se borra: en
- * un navegador de una sola empresa no se pierde nada y ninguna otra la vuelve a heredar.
+ * La clave anterior no dice de qué empresa son sus etiquetas, así que no se puede asignar a
+ * ninguna: se borra en lugar de migrarla. Solo se pierden sugerencias locales de este navegador.
  */
-function migrateLegacyTechnologyOptions(key: string): void {
-  const legacy = window.localStorage.getItem(TECHNOLOGY_OPTIONS_STORAGE_KEY);
-  if (legacy === null) return;
-  if (window.localStorage.getItem(key) === null) {
-    window.localStorage.setItem(key, legacy);
-  }
+function discardUnscopedTechnologyOptions(): void {
   window.localStorage.removeItem(TECHNOLOGY_OPTIONS_STORAGE_KEY);
 }
 
@@ -84,7 +79,7 @@ export function loadPersistedTechnologies(): string[] {
     if (!key) {
       return mergeTechnologyOptions([], TECHNOLOGY_SUGGESTIONS);
     }
-    migrateLegacyTechnologyOptions(key);
+    discardUnscopedTechnologyOptions();
     const stored = window.localStorage.getItem(key);
     if (stored) {
       const parsed: unknown = JSON.parse(stored);
