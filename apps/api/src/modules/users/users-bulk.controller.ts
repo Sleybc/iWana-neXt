@@ -109,13 +109,19 @@ export class UsersBulkController {
   @ApiHeader({
     name: 'Idempotency-Key',
     required: true,
-    description: 'Clave de idempotencia del lote (reintento seguro).',
+    description:
+      'Clave de idempotencia del lote (reintento seguro): hasta 128 caracteres entre letras sin tilde, números, guion y guion bajo; por ejemplo, un UUID.',
+    schema: { type: 'string', maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' },
   })
   @ApiResponse({
     status: 202,
     description: 'Lote aceptado; consultar estado con GET /users/bulk/jobs/:jobId.',
   })
-  @ApiResponse({ status: 400, description: 'Payload inválido o Idempotency-Key faltante.' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Payload inválido o Idempotency-Key faltante, de más de 128 caracteres o con caracteres no admitidos.',
+  })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({
     status: 403,
@@ -130,6 +136,16 @@ export class UsersBulkController {
   ): Promise<UsersBulkCreateAcceptedResponse> {
     if (!idempotencyKey?.trim()) {
       throw new BadRequestException('El header Idempotency-Key es obligatorio.');
+    }
+    // Mismo tope que el resto de `users`; el juego cerrado impide texto libre en el jobId y en
+    // `audit_logs.entity_id`, que el borrado de datos trata como código.
+    if (idempotencyKey.trim().length > 128) {
+      throw new BadRequestException('El header Idempotency-Key no puede exceder 128 caracteres.');
+    }
+    if (!/^[A-Za-z0-9_-]+$/.test(idempotencyKey.trim())) {
+      throw new BadRequestException(
+        'El header Idempotency-Key solo admite letras sin tilde, números, guion y guion bajo.',
+      );
     }
     const ipAddress = req.ip ?? req.socket?.remoteAddress;
     return this.usersService.bulkCreate(

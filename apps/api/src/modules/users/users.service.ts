@@ -1246,7 +1246,7 @@ export class UsersService {
       {
         action: AuditAction.RECORD_ACCESS,
         entityType: 'UserBulkImportCredentials',
-        // `entity_id` admite 100 caracteres y la Idempotency-Key del lote no tiene tope.
+        // `entity_id` admite 100 caracteres y el jobId llega a 176 (clave de hasta 128).
         entityId:
           jobId.length <= 100
             ? jobId

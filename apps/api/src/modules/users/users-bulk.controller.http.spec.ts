@@ -229,6 +229,38 @@ describe('UsersBulkController HTTP', () => {
       expect(usersServiceMock.bulkCreate).not.toHaveBeenCalled();
     });
 
+    it('acepta la clave que envía el portal (UUID) y una de 128 caracteres', async () => {
+      for (const clave of ['3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b', 'a'.repeat(128)]) {
+        await request(app.getHttpServer())
+          .post(RUTA_BULK)
+          .set('Authorization', 'Bearer admin-token')
+          .set('Idempotency-Key', clave)
+          .send(loteValido)
+          .expect(202);
+      }
+      expect(usersServiceMock.bulkCreate).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['de más de 128 caracteres', 'a'.repeat(129), 'no puede exceder 128 caracteres'],
+      ['con espacios internos', 'lote 001', 'solo admite'],
+      ['con arroba', 'persona@correo.test', 'solo admite'],
+      ['con tilde', 'importación-001', 'solo admite'],
+      ['con barra', 'lote/001', 'solo admite'],
+    ])('INVARIANTE: un Idempotency-Key %s es 400 y no se encola', async (_caso, clave, mensaje) => {
+      await request(app.getHttpServer())
+        .post(RUTA_BULK)
+        .set('Authorization', 'Bearer admin-token')
+        .set('Idempotency-Key', clave)
+        .send(loteValido)
+        .expect(400)
+        .expect(({ body }) => {
+          expect(JSON.stringify(body)).toContain(mensaje);
+        });
+
+      expect(usersServiceMock.bulkCreate).not.toHaveBeenCalled();
+    });
+
     it.each([PlatformRole.SYSTEM_ADMIN, PlatformRole.IWANA_SUPPORT])(
       'INVARIANTE: un lote con el rol de plataforma %s es 400 y no se encola',
       async (role) => {
@@ -448,5 +480,20 @@ describe('UsersBulkController HTTP', () => {
     expect(JSON.stringify(document.paths['/api/v1/users/bulk']?.post?.responses['403'])).toContain(
       'USER_ROLE_ADMIN_WRITE_FORBIDDEN',
     );
+  });
+
+  it('OpenAPI: el alta masiva documenta el formato de Idempotency-Key', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('users-bulk').setVersion('1').build(),
+    );
+    const header = document.paths['/api/v1/users/bulk']?.post?.parameters?.find(
+      (param) => 'name' in param && param.name === 'Idempotency-Key',
+    );
+    expect(header).toMatchObject({
+      in: 'header',
+      required: true,
+      schema: { type: 'string', maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' },
+    });
   });
 });
