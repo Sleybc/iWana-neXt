@@ -81,6 +81,12 @@ git stash list
   **completa** del paquete.
 - **Documentos:** `pnpm audit:adr-citations` y `pnpm audit:doc-locations` con `BLOQUEANTE: 0`. En el caso B, sobre el índice exportado.
 - **Dependencias:** `pnpm install --frozen-lockfile` sobre el índice.
+- **Antes de cada push:** `pnpm prepush` sobre el commit que se publica (`--head <sha>` si no es HEAD). Corre en una
+  copia exportada del commit, en serie y acotado a lo que cambió frente a `origin/main`: reparto R4.1, manifiesto
+  D-BT-10, `selectOption` sobre el `Select` del DS, patrones inestables, `sync:*:check`, auditorías documentales,
+  lint, typecheck y unit de los paquetes tocados, `test:tooling` y los E2E afectados. Si la ola trae specs o
+  pruebas de integración nuevas o cambiadas, `pnpm prepush --stress`. Los `*-live` y lo que sale como «necesita
+  CI» solo los verifica CI. El hook `pre-push` corre `pnpm prepush --quick`: nunca se salta con `--no-verify`.
 
 Conserva las líneas `Test Suites:`/`Tests:` y los `BLOQUEANTE:` para el informe.
 
@@ -116,7 +122,9 @@ Se publica cuando alguien o algo necesita el código: otra sesión o máquina, e
   mismo push que el código que la satisface (2026-10-17: `main` quedó rojo unas 3,5 h).
 - `git fetch` primero. Si `origin/main` avanzó: `[BLOQUEO]`, sin rebase ni merge por tu cuenta.
 - Mira `git log origin/main..HEAD`. Si hay commits ajenos que el usuario no autorizó, publica solo hasta el SHA autorizado, en avance rápido: `git push origin <sha>:refs/heads/main`. Si no, `git push origin main`. Si hay un tag de versión nuevo (paso 6-bis), agrega `--follow-tags`. Nunca con `--force`.
-- No publiques con `main` en rojo, salvo la corrección (D5), ni con una corrida en curso y otra en espera: GitHub cancelaría la que espera.
+- **Un push por tren, y su verde antes del siguiente.** No publiques con `main` en rojo, salvo la corrección (D5),
+  ni mientras la corrida del push anterior siga en curso: GitHub cancela la corrida en espera y el tren se queda
+  sin evidencia (2026-12-14: ocho rojos y corridas canceladas por pushes encadenados).
 - **G6.5:** localiza la corrida con `gh run list --commit <sha>` y vigílala **en segundo plano** con `gh run watch <id> --exit-status`. Informa al usuario cuando termine, sin esperar a que pregunte. Revisa la corrida de **cada** push. Si falla, `gh run view <id> --log-failed`. Con CI en rojo no corrijas ni reviertas: clasifica el job y el primer error, y emite `[BLOQUEO]`. Puedes relanzar solo los jobs fallidos (`gh run rerun <id> --failed`) si se cumplen dos condiciones:
   - el fallo es una prueba inestable con evidencia (el commit no toca la prueba y esa misma prueba pasó en la corrida anterior);
   - el usuario lo ordena.

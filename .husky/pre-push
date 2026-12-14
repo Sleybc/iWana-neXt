@@ -1,0 +1,3 @@
+#!/bin/sh
+# Subconjunto estático del gate local (< 1 min); el completo es `pnpm prepush`.
+pnpm prepush --quick
