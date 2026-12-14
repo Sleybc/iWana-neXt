@@ -3112,20 +3112,44 @@ Sin caché, en serie, sobre `HEAD` `a4dbd69a` con 5b sin commitear.
 - Ningún agente de 5b detuvo procesos ajenos.
 - Los `next-server` 4167144 y 4167354 (usuario 1001) no se tocaron.
 - En B7b, el puerto 3002 estaba ocupado por un servidor de otra sesión (PID 2905729). No se tocó: el agente esperó a que quedara libre.
+- Al corregir el rojo de CI del tren de 5b, `sr-qa` compiló el portal en producción sobre `apps/portal/.next`. No ejecutó `next start` ni detuvo procesos. El dueño confirma que los `next-server` del usuario 1001 son suyos y que no importa. Regla desde ahora: toda compilación del portal va a un `distDir` aparte en el scratchpad, nunca a `apps/*/.next`.
+
+**Rojo de CI del tren de 5b (49193066088):**
+
+- `portal-billing-flow.spec.ts:538` seguía usando `selectOption` sobre «Momento del cobro», que B9 pasó al `Select` del DS. Se corrigió en `6a7068fa` con `chooseSelectOption`. Las aserciones son las mismas; el nombre y las opciones no cambian frente a `3e6f85a8`.
+- El barrido de `e2e/tests/**` no encontró otro selector obsoleto.
+- El fallo de Integration fue un 403 del repositorio apt de Microsoft. Es infraestructura, no código, y no se repitió en la corrida siguiente.
+
+**G6.5 de 5b (2026-12-13):**
+
+| Corrida     | Commit     | Resultado                                                                        |
+| ----------- | ---------- | -------------------------------------------------------------------------------- |
+| 49193066088 | `05ab49de` | 1 rojo real (`portal-billing-flow:538`) y 1 de entorno (Integration, 403 de apt) |
+| 49201549683 | `6a7068fa` | 12/12 en verde, con las dos partes de R4.1 (live reescritas) e Integration       |
+| 49201549723 | `6a7068fa` | E2E Web Admin Smoke en verde                                                     |
+
+**La ola 5 queda cerrada:**
+
+- 5a: `67778ae4` y `e2638683`.
+- 5b: `1f4bfa82`, `05ab49de` y `6a7068fa`.
+- Correcciones del tren de 5a: `3e6f85a8`, `0e8241bc` y `a4dbd69a`.
+- El contrato queda en v2.39.
+- Las specs live reescritas en B5b pasan en el CI.
+- Lo pendiente está en el plan de la ola 6 y en la tabla de deuda de arriba.
 
 **Deuda por severidad:**
 
-| Severidad | Deuda                                                                                                                                                                                | Destino                |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
-| Media     | `[BLOQUEO-DS]` B y C de la tabla de B7b (atajos y piezas sin CA) y los 44 px sin CA de B9, B13 y B7b                                                                                 | Ola 6 (plan)           |
-| Media     | INFO-5: al recuperar la sesión con otra empresa, en pantalla siguen los datos de la anterior                                                                                         | Tarea aparte del dueño |
-| Baja      | Vocabulario de la API: «MFA ya está activo en esta cuenta.» (`auth.service.ts:1555`) y «Debe indicar una dirección IPv4…» (`packages/shared`, en «usted»)                            | Sesión de API aparte   |
-| Baja      | INFO-3: el aviso de cambio de contraseña del modal de recuperación nunca se ve                                                                                                       | Ola 6                  |
-| Baja      | Fixtures con `@demo.co` fuera de B11                                                                                                                                                 | Limpieza posterior     |
-| Baja      | Pulido de vocabulario P3 (ejemplos de «Empresa», «Lat/Lng centro», «...» frente a «…», «NIST SP 800-63B», «(E.164)», «Credenciales» frente a «Credenciales de acceso»)               | Ola 6                  |
-| Baja      | Pestañas de «Nueva empresa», «¿Necesitas ayuda con tu acceso?» y `summary` de la web, por debajo de 44 ya en HEAD. Sin fuente que lo exija; cumplen el mínimo de 24 px de WCAG 2.5.8 | Ola 6                  |
-| Baja      | `UsersTable` oculta la franja de conteo cuando todo está cargado (ADR-064 §3 pide «{total} usuarios»)                                                                                | Ola 6                  |
-| Nota      | Una finalidad marcada como «necesaria para continuar» se puede desmarcar y entonces no se registra, igual que en HEAD                                                                | Producto o jurídico    |
+| Severidad | Deuda                                                                                                                                                                                | Destino              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- |
+| Media     | `[BLOQUEO-DS]` B y C de la tabla de B7b (atajos y piezas sin CA) y los 44 px sin CA de B9, B13 y B7b                                                                                 | Ola 6 (plan)         |
+| Media     | INFO-5: al recuperar la sesión con otra empresa, en pantalla siguen los datos de la anterior                                                                                         | Cerrada (`98010f93`) |
+| Baja      | Vocabulario de la API: «MFA ya está activo en esta cuenta.» (`auth.service.ts:1555`) y «Debe indicar una dirección IPv4…» (`packages/shared`, en «usted»)                            | Sesión de API aparte |
+| Baja      | INFO-3: el aviso de cambio de contraseña del modal de recuperación nunca se ve                                                                                                       | Ola 6                |
+| Baja      | Fixtures con `@demo.co` fuera de B11                                                                                                                                                 | Limpieza posterior   |
+| Baja      | Pulido de vocabulario P3 (ejemplos de «Empresa», «Lat/Lng centro», «...» frente a «…», «NIST SP 800-63B», «(E.164)», «Credenciales» frente a «Credenciales de acceso»)               | Ola 6                |
+| Baja      | Pestañas de «Nueva empresa», «¿Necesitas ayuda con tu acceso?» y `summary` de la web, por debajo de 44 ya en HEAD. Sin fuente que lo exija; cumplen el mínimo de 24 px de WCAG 2.5.8 | Ola 6                |
+| Baja      | `UsersTable` oculta la franja de conteo cuando todo está cargado (ADR-064 §3 pide «{total} usuarios»)                                                                                | Ola 6                |
+| Nota      | Una finalidad marcada como «necesaria para continuar» se puede desmarcar y entonces no se registra, igual que en HEAD                                                                | Producto o jurídico  |
 
 **Commits de 5b:** se separan en código y documentos, y en PNG. El mensaje cita la G6.5 de 5a (CI 49166656456 y 49166656424) y la correspondencia de los rojos de CI con sus correcciones: R4.1 en `3e6f85a8`, cortesías en `0e8241bc` y #418 en `a4dbd69a`.
 
@@ -3151,3 +3175,27 @@ Sin caché, en serie, sobre `HEAD` `a4dbd69a` con 5b sin commitear.
   - `tenant-history` con `E2E_WEB_PORT`;
   - cobertura ≥80 % y `pnpm audit`, sin dependencias nuevas.
 - **Riesgo:** que una live falle en el CI por markup que solo se revisó leyéndolo.
+
+## Seguridad, deuda y estable (2026-12-14)
+
+Trabajo fuera de las olas, en sesiones aparte, con el visto bueno del dueño en cada commit. Cada arreglo lleva una spec que falla sin él (mutación) y la revisión de `sec-eng`.
+
+**Arreglos:**
+
+- `075c3b6b`: XSS almacenado en los popups de `CoverageMap` (alta). Los nombres de zona y nodo van como texto.
+- `98010f93`: INFO-5. Si la sesión se recupera con otra persona u otra empresa, el portal recarga el inicio.
+- `271b3f72`: M-1 y M-2. `AuthProvider` vacía las cachés del cliente al cambiar de identidad y al cerrar sesión. El job de importación masiva se guarda con su dueño.
+- `13a30b92`: la API entrega el estado y el resultado de una importación masiva solo a quien la lanzó (mismo 404 para lo ajeno).
+- `3ba9a622`: el reclamo de las contraseñas temporales se audita, solo con conteos.
+- `8839f6e9`: `POST /users/bulk` valida la `Idempotency-Key` (≤128, `[A-Za-z0-9_-]`).
+- `f885f7f1` y `3d15e154`: deuda del portal (contadores del menú, bloqueo hasta conocer la identidad, etiquetas por empresa, login en dos pasos pendiente, aviso entre pestañas y descargas de compras por el cliente).
+- `3cbac1ff`: el job Integration quita la fuente apt de Microsoft antes de instalar `postgresql-client` (403 en dos corridas).
+- Locales, sin push: `8cd68bbc` (arch spec contra `fetch` directo; la clave antigua de etiquetas se descarta), `f9c4b9fd` (los accesos denegados a una importación se auditan, patrón SR-03, sin migración) y `ed95725c` (U5 del Inicio vuelve a 8, commit de la sesión «UI/UX polish»).
+
+**CI:** verde en 49263173525 (`271b3f72`), 49264552918 (`3cbac1ff`), 49273551256 (`13a30b92`), 49288790002 (`3ba9a622`), 49291284933 (`8839f6e9`) y 49293035640 (`3d15e154`). El rojo de 49257699044 (`075c3b6b`) fue `portal-importacion-uisp-live:374`, inestable: pasó en las corridas siguientes sin cambios.
+
+**Estable (runbook §1.3):** de `7fba572e` a `ed95725c`, desde el commit local. Respaldo en `/var/backups/iwana/release-ed95725c/` con checksum. Migración tenant 239 aplicada en `tenant_iwana`; `check-config` y migrador en 0; salud 200 y CA-11 93/93. Las imágenes se reconstruyeron una vez por permisos del clon (`umask 077`); api, worker, web y portal se reiniciaron dos veces. El dueño agregó `TASK_IDEMPOTENCY_SECRET` a `stable.env`.
+
+**Deuda que queda:** contratos `DropPlatformUsersEmailHash` y `DropPiiSha256HashColumns` diferidos; la API anterior no está probada contra el esquema con la 239; sin copia fuera del host.
+
+**No verificado:** acceso desde otro equipo de la LAN; reversión del estable; descargas PDF/ZIP de compras en E2E; CI de los tres commits locales.
