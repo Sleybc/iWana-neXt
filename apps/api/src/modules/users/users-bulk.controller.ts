@@ -149,9 +149,15 @@ export class UsersBulkController {
     description:
       'Estado del job. Incluye summary (total/succeeded/failed), failed[], y credentialsClaimed.',
   })
-  @ApiResponse({ status: 404, description: 'Job no encontrado en este tenant.' })
-  async getBulkJobStatus(@Param('jobId') jobId: string): Promise<UsersBulkJobStatusResponse> {
-    return this.usersService.getBulkJobStatus(jobId);
+  @ApiResponse({
+    status: 404,
+    description: 'Job no encontrado en este tenant o lanzado por otro usuario.',
+  })
+  async getBulkJobStatus(
+    @Param('jobId') jobId: string,
+    @CurrentUser() actor: JwtPayload,
+  ): Promise<UsersBulkJobStatusResponse> {
+    return this.usersService.getBulkJobStatus(jobId, actor.sub);
   }
 
   @Post('bulk/jobs/:jobId/result')
@@ -168,8 +174,14 @@ export class UsersBulkController {
       'Resultado del lote con summary (total/succeeded/failed), succeeded[] (incluye temporaryPassword en primera reclamación), failed[]. Las contraseñas solo en la primera reclamación.',
   })
   @ApiResponse({ status: 400, description: 'El job aún no terminó.' })
-  @ApiResponse({ status: 404, description: 'Job o resultado no disponible.' })
-  async claimBulkJobResult(@Param('jobId') jobId: string): Promise<UsersBulkJobResultResponse> {
-    return this.usersService.claimBulkJobResult(jobId);
+  @ApiResponse({
+    status: 404,
+    description: 'Job o resultado no disponible, o lanzado por otro usuario.',
+  })
+  async claimBulkJobResult(
+    @Param('jobId') jobId: string,
+    @CurrentUser() actor: JwtPayload,
+  ): Promise<UsersBulkJobResultResponse> {
+    return this.usersService.claimBulkJobResult(jobId, actor.sub);
   }
 }

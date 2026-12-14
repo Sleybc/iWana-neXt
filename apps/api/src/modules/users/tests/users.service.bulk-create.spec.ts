@@ -78,6 +78,8 @@ const ACTOR_ID = 'usr-00000000-0000-4000-a000-000000000099';
 /** Actor del lote: `bulkCreate` recibe el sub y el rol del JWT (spec 2026-11-28 §3.2). */
 const ACTOR = { sub: ACTOR_ID, role: UserRole.ADMIN };
 const IDEMPOTENCY_KEY = 'lote-2026-07-22-001';
+/** Otro administrador de la misma empresa: no lanzó el lote. */
+const OTRO_ADMIN_ID = 'usr-00000000-0000-4000-a000-000000000077';
 
 type JobState = 'waiting' | 'active' | 'delayed' | 'completed' | 'failed' | 'paused';
 
@@ -108,7 +110,10 @@ class FakeRedis {
   });
 }
 
-/** Doble de la cola BullMQ: `add` deduplica por `jobId`, como el real. */
+/**
+ * Doble de la cola BullMQ: `add` deduplica por `jobId`, como el real, y ante un duplicado
+ * devuelve un job con los `data` de quien llama (bullmq `Job.create`), no los guardados.
+ */
 class FakeQueue {
   readonly jobs = new Map<string, FakeJob>();
 
@@ -119,7 +124,7 @@ class FakeQueue {
       opts: { jobId: string },
     ): Promise<FakeJob> => {
       const existing = this.jobs.get(opts.jobId);
-      if (existing) return existing;
+      if (existing) return { ...existing, data };
       const job: FakeJob = {
         id: opts.jobId,
         name,
@@ -375,6 +380,43 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       expect(queue.add).toHaveBeenCalledTimes(1);
     });
 
+    it('invariante: otro admin que repite la clave y el lote no recibe el job ajeno', async () => {
+      await TenantContext.run(TENANT_A, () =>
+        service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
+      );
+
+      await expect(
+        TenantContext.run(TENANT_A, () =>
+          service.bulkCreate(
+            [buildItem()],
+            { sub: OTRO_ADMIN_ID, role: UserRole.ADMIN },
+            '10.0.0.1',
+            IDEMPOTENCY_KEY,
+          ),
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(queue.add).toHaveBeenCalledTimes(1);
+    });
+
+    it('invariante: sin rastro de idempotencia, otro admin con la clave de un job vivo tampoco lo recibe', async () => {
+      queue.seed(
+        `users-bulk-${TENANT_A.tenantId}-${IDEMPOTENCY_KEY}`,
+        buildPayload(TENANT_A, ['a@empresa-demo.test']),
+        'completed',
+      );
+
+      await expect(
+        TenantContext.run(TENANT_A, () =>
+          service.bulkCreate(
+            [buildItem()],
+            { sub: OTRO_ADMIN_ID, role: UserRole.ADMIN },
+            '10.0.0.1',
+            IDEMPOTENCY_KEY,
+          ),
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
     it('invariante: la misma clave con un lote distinto es conflicto, no un alta silenciosa', async () => {
       await TenantContext.run(TENANT_A, () =>
         service.bulkCreate([buildItem()], ACTOR, '10.0.0.1', IDEMPOTENCY_KEY),
@@ -562,7 +604,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
 
     it('invariante: un jobId inexistente es 404, no un estado vacio', async () => {
       await expect(
-        TenantContext.run(TENANT_A, () => service.getBulkJobStatus('no-existe')),
+        TenantContext.run(TENANT_A, () => service.getBulkJobStatus('no-existe', ACTOR_ID)),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -570,7 +612,29 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       queue.seed(JOB_ID, buildPayload(TENANT_B, ['ajeno@empresa-demo.test']), 'completed');
 
       await expect(
-        TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID)),
+        TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID, ACTOR_ID)),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('invariante: el job de otro usuario de la misma empresa responde igual que uno inexistente', async () => {
+      queue.seed(JOB_ID, buildPayload(TENANT_A, ['a@empresa-demo.test']), 'completed');
+
+      const ajeno = TenantContext.run(TENANT_A, () =>
+        service.getBulkJobStatus(JOB_ID, OTRO_ADMIN_ID),
+      );
+      await expect(ajeno).rejects.toThrow(NotFoundException);
+      await expect(ajeno).rejects.toThrow('Importación no encontrada.');
+      await expect(
+        TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID, ACTOR_ID)),
+      ).resolves.toMatchObject({ jobId: JOB_ID, status: 'completed' });
+    });
+
+    it('un job encolado sin actorUserId no se entrega a nadie', async () => {
+      const { actorUserId: _sinDueno, ...legado } = buildPayload(TENANT_A, ['a@empresa-demo.test']);
+      queue.seed(JOB_ID, legado as UsersBulkCreateJobPayload, 'completed');
+
+      await expect(
+        TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID, ACTOR_ID)),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -582,7 +646,9 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
     ])('mapea el estado %s de la cola a %s', async (state, esperado) => {
       queue.seed(JOB_ID, buildPayload(TENANT_A, ['a@empresa-demo.test']), state);
 
-      const respuesta = await TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID));
+      const respuesta = await TenantContext.run(TENANT_A, () =>
+        service.getBulkJobStatus(JOB_ID, ACTOR_ID),
+      );
 
       expect(respuesta.status).toBe(esperado);
       expect(respuesta.jobId).toBe(JOB_ID);
@@ -596,7 +662,9 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
         'driver detail CENTINELA-FAILED-REASON-0001',
       );
 
-      const respuesta = await TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID));
+      const respuesta = await TenantContext.run(TENANT_A, () =>
+        service.getBulkJobStatus(JOB_ID, ACTOR_ID),
+      );
 
       expect(respuesta.status).toBe('failed');
       expect(respuesta.errorMessage).toBe('Error en la importación');
@@ -607,7 +675,9 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
     it('un job fallido sin motivo declarado recibe un mensaje generico', async () => {
       queue.seed(JOB_ID, buildPayload(TENANT_A, ['a@empresa-demo.test']), 'failed');
 
-      const respuesta = await TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID));
+      const respuesta = await TenantContext.run(TENANT_A, () =>
+        service.getBulkJobStatus(JOB_ID, ACTOR_ID),
+      );
 
       expect(respuesta.errorMessage).toBe('Error en la importación');
     });
@@ -615,7 +685,9 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
     it('un estado de cola no contemplado se reporta como desconocido', async () => {
       queue.seed(JOB_ID, buildPayload(TENANT_A, ['a@empresa-demo.test']), 'paused');
 
-      const respuesta = await TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID));
+      const respuesta = await TenantContext.run(TENANT_A, () =>
+        service.getBulkJobStatus(JOB_ID, ACTOR_ID),
+      );
 
       expect(respuesta.status).toBe('unknown');
       expect(respuesta.failed).toEqual([]);
@@ -626,7 +698,9 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       queue.seed(JOB_ID, payload, 'completed');
       await service.executeBulkCreateJob(payload, JOB_ID);
 
-      const respuesta = await TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID));
+      const respuesta = await TenantContext.run(TENANT_A, () =>
+        service.getBulkJobStatus(JOB_ID, ACTOR_ID),
+      );
 
       expect(respuesta.summary).toEqual({ total: 1, succeeded: 1, failed: 0 });
       expect(respuesta.credentialsClaimed).toBe(false);
@@ -650,7 +724,7 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       queue.seed(JOB_ID, buildPayload(TENANT_A, ['a@empresa-demo.test']), 'active');
 
       await expect(
-        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID)),
+        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -660,7 +734,32 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       await service.executeBulkCreateJob(payload, JOB_ID);
 
       await expect(
-        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID)),
+        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('invariante: otro admin de la empresa no reclama las contrasenas ni consume el reclamo del dueño', async () => {
+      await prepararLoteCompletado(['a@empresa-demo.test']);
+
+      const ajeno = TenantContext.run(TENANT_A, () =>
+        service.claimBulkJobResult(JOB_ID, OTRO_ADMIN_ID),
+      );
+      await expect(ajeno).rejects.toThrow(NotFoundException);
+      await expect(ajeno).rejects.toThrow('Importación no encontrada.');
+
+      const delDueno = await TenantContext.run(TENANT_A, () =>
+        service.claimBulkJobResult(JOB_ID, ACTOR_ID),
+      );
+      expect(delDueno.succeeded[0]?.temporaryPassword).toEqual(expect.any(String));
+    });
+
+    it('un job encolado sin actorUserId no entrega contrasenas', async () => {
+      const { actorUserId: _sinDueno, ...legado } = buildPayload(TENANT_A, ['a@empresa-demo.test']);
+      queue.seed(JOB_ID, legado as UsersBulkCreateJobPayload, 'completed');
+      await service.executeBulkCreateJob(buildPayload(TENANT_A, ['a@empresa-demo.test']), JOB_ID);
+
+      await expect(
+        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -668,14 +767,16 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       queue.seed(JOB_ID, buildPayload(TENANT_A, ['a@empresa-demo.test']), 'completed');
 
       await expect(
-        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID)),
+        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
       ).rejects.toThrow(NotFoundException);
     });
 
     it('el primer reclamo entrega las contrasenas temporales', async () => {
       await prepararLoteCompletado(['a@empresa-demo.test', 'b@empresa-demo.test']);
 
-      const primero = await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
+      const primero = await TenantContext.run(TENANT_A, () =>
+        service.claimBulkJobResult(JOB_ID, ACTOR_ID),
+      );
 
       expect(primero.status).toBe('completed');
       expect(primero.summary).toEqual({ total: 2, succeeded: 2, failed: 0 });
@@ -690,8 +791,12 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
     it('INVARIANTE DE SEGURIDAD: un segundo reclamo NO vuelve a entregar las contrasenas', async () => {
       await prepararLoteCompletado(['a@empresa-demo.test', 'b@empresa-demo.test']);
 
-      const primero = await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
-      const segundo = await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
+      const primero = await TenantContext.run(TENANT_A, () =>
+        service.claimBulkJobResult(JOB_ID, ACTOR_ID),
+      );
+      const segundo = await TenantContext.run(TENANT_A, () =>
+        service.claimBulkJobResult(JOB_ID, ACTOR_ID),
+      );
 
       // El primero si las entrego — el contraste es lo que da valor a la asercion.
       expect(primero.succeeded.every((s) => Boolean(s.temporaryPassword))).toBe(true);
@@ -708,9 +813,11 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
     it('INVARIANTE DE SEGURIDAD: el tercer reclamo tampoco las recupera', async () => {
       await prepararLoteCompletado(['a@empresa-demo.test']);
 
-      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
-      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
-      const tercero = await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
+      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID));
+      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID));
+      const tercero = await TenantContext.run(TENANT_A, () =>
+        service.claimBulkJobResult(JOB_ID, ACTOR_ID),
+      );
 
       expect(tercero.succeeded[0]!.temporaryPassword).toBeUndefined();
     });
@@ -718,8 +825,10 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
     it('tras el reclamo, el estado del job lo declara consumido', async () => {
       await prepararLoteCompletado(['a@empresa-demo.test']);
 
-      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
-      const estado = await TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID));
+      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID));
+      const estado = await TenantContext.run(TENANT_A, () =>
+        service.getBulkJobStatus(JOB_ID, ACTOR_ID),
+      );
 
       expect(estado.credentialsClaimed).toBe(true);
     });
@@ -733,7 +842,9 @@ describe('UsersService — flujo asincrono de bulkCreate (Ola E)', () => {
       queue.seed(JOB_ID, payload, 'completed');
       await service.executeBulkCreateJob(payload, JOB_ID);
 
-      const resultado = await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
+      const resultado = await TenantContext.run(TENANT_A, () =>
+        service.claimBulkJobResult(JOB_ID, ACTOR_ID),
+      );
 
       expect(resultado.summary).toEqual({ total: 2, succeeded: 1, failed: 1 });
       expect(resultado.failed[0]!.rowIndex).toBe(2);

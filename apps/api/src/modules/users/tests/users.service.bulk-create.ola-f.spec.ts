@@ -320,10 +320,10 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       // exactamente la ventana que abria el read-modify-write anterior.
       redis.demoraLectura = true;
       const respuestas = await Promise.all([
-        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID)),
-        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID)),
-        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID)),
-        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID)),
+        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
+        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
+        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
+        TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
       ]);
       redis.demoraLectura = false;
 
@@ -351,7 +351,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       redis.demoraLectura = true;
       const respuestas = await Promise.all(
         Array.from({ length: 10 }, () =>
-          TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID)),
+          TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID)),
         ),
       );
       redis.demoraLectura = false;
@@ -364,7 +364,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
 
     it('la marca de reclamo vive en su propia clave, no solo en el store', async () => {
       await prepararLoteCompletado(['marca@empresa-demo.test']);
-      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
+      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID));
 
       expect([...redis.store.keys()]).toContain(`users:bulk-claim:${TENANT_A.tenantId}:${JOB_ID}`);
     });
@@ -373,15 +373,19 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
       const payload = buildPayload(TENANT_A, ['reintento.tras.claim@empresa-demo.test']);
       queue.seed(JOB_ID, payload, 'completed');
       await service.executeBulkCreateJob(payload, JOB_ID);
-      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
+      await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID, ACTOR_ID));
 
       // El reintento reescribe el store; la marca no puede perderse con el.
       await service.executeBulkCreateJob(payload, JOB_ID);
 
-      const posterior = await TenantContext.run(TENANT_A, () => service.claimBulkJobResult(JOB_ID));
+      const posterior = await TenantContext.run(TENANT_A, () =>
+        service.claimBulkJobResult(JOB_ID, ACTOR_ID),
+      );
       expect(posterior.succeeded.every((s) => s.temporaryPassword === undefined)).toBe(true);
 
-      const estado = await TenantContext.run(TENANT_A, () => service.getBulkJobStatus(JOB_ID));
+      const estado = await TenantContext.run(TENANT_A, () =>
+        service.getBulkJobStatus(JOB_ID, ACTOR_ID),
+      );
       expect(estado.credentialsClaimed).toBe(true);
     });
   });
@@ -553,7 +557,7 @@ describe('UsersService — regresiones de la Ola F (bulkCreate async)', () => {
         ),
       );
       const estado = await TenantContext.run(TENANT_A, () =>
-        service.getBulkJobStatus(aceptado.jobId),
+        service.getBulkJobStatus(aceptado.jobId, ACTOR_ID),
       );
 
       expect(reenvio.status).toBe(estado.status);

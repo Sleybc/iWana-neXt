@@ -116,6 +116,8 @@ const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
 
 /** TTL del resultado one-time de bulk (credenciales temporales). */
 const BULK_RESULT_TTL_SECONDS = 24 * 60 * 60;
+const IDEMPOTENCY_KEY_REUSED_MESSAGE =
+  'La Idempotency-Key ya se uso con un payload distinto. Use una clave nueva.';
 
 /** Umbral de similitud trigram (typos leves; p. ej. lilina↔liliana). */
 const TRGM_SIMILARITY_THRESHOLD = 0.35;
@@ -328,9 +330,7 @@ export class UsersService {
 
   private assertSameIdempotencyFingerprint(record: IdempotencyRecord, fingerprint: string): void {
     if (record.fingerprint !== fingerprint) {
-      throw new ConflictException(
-        'La Idempotency-Key ya se uso con un payload distinto. Use una clave nueva.',
-      );
+      throw new ConflictException(IDEMPOTENCY_KEY_REUSED_MESSAGE);
     }
   }
 
@@ -1104,6 +1104,10 @@ export class UsersService {
       if (lookup.record.jobId) {
         const existing = await this.usersBulkCreateQueue.getJob(lookup.record.jobId);
         if (existing) {
+          // La clave es de la empresa: otro usuario que la repite no recibe el job ajeno ni su estado.
+          if (existing.data.payload?.actorUserId !== actorUserId) {
+            throw new ConflictException(IDEMPOTENCY_KEY_REUSED_MESSAGE);
+          }
           const state = await existing.getState();
           return {
             jobId: lookup.record.jobId,
@@ -1158,6 +1162,12 @@ export class UsersService {
     );
 
     const jobId = String(job.id);
+    // Con el rastro ya expirado, BullMQ no duplica el jobId y `add` devuelve los datos de quien
+    // llama, no los guardados: el dueño real se relee de la cola.
+    const stored = await this.usersBulkCreateQueue.getJob(jobId);
+    if (stored && stored.data.payload?.actorUserId !== actorUserId) {
+      throw new ConflictException(IDEMPOTENCY_KEY_REUSED_MESSAGE);
+    }
     await this.writeIdempotencyRecord(lookup.cacheKey, { fingerprint, jobId });
 
     return { jobId, status: 'queued' };
@@ -1166,12 +1176,12 @@ export class UsersService {
   /**
    * Estado del job de bulk sin secretos (UX: progreso / resumen).
    */
-  async getBulkJobStatus(jobId: string): Promise<UsersBulkJobStatusResponse> {
+  async getBulkJobStatus(
+    jobId: string,
+    requesterUserId: string,
+  ): Promise<UsersBulkJobStatusResponse> {
     const { tenantId } = TenantContext.getOrThrow();
-    const job = await this.usersBulkCreateQueue.getJob(jobId);
-    if (!job || job.data.payload?.tenantId !== tenantId) {
-      throw new NotFoundException('Importación no encontrada.');
-    }
+    const job = await this.findOwnBulkJob(jobId, tenantId, requesterUserId);
 
     const state = await job.getState();
     const store = await this.readBulkResultStore(tenantId, jobId);
@@ -1206,12 +1216,12 @@ export class UsersService {
    * Reclama el resultado one-time con contraseñas temporales (UX §2).
    * Una sola revelación; reintentos posteriores omiten `temporaryPassword`.
    */
-  async claimBulkJobResult(jobId: string): Promise<UsersBulkJobResultResponse> {
+  async claimBulkJobResult(
+    jobId: string,
+    requesterUserId: string,
+  ): Promise<UsersBulkJobResultResponse> {
     const { tenantId } = TenantContext.getOrThrow();
-    const job = await this.usersBulkCreateQueue.getJob(jobId);
-    if (!job || job.data.payload?.tenantId !== tenantId) {
-      throw new NotFoundException('Importación no encontrada.');
-    }
+    const job = await this.findOwnBulkJob(jobId, tenantId, requesterUserId);
 
     const state = await job.getState();
     if (state !== 'completed') {
@@ -1250,6 +1260,24 @@ export class UsersService {
       failed: store.failed,
       credentialsClaimed: true,
     };
+  }
+
+  /**
+   * Job del lote solo si es de este tenant y lo lanzó quien consulta. Lo ajeno responde
+   * igual que lo inexistente (sin oráculo); un job sin `actorUserId` tampoco se entrega.
+   */
+  private async findOwnBulkJob(jobId: string, tenantId: string, requesterUserId: string) {
+    const job = await this.usersBulkCreateQueue.getJob(jobId);
+    const payload = job?.data.payload;
+    if (
+      !job ||
+      !payload?.actorUserId ||
+      payload.tenantId !== tenantId ||
+      payload.actorUserId !== requesterUserId
+    ) {
+      throw new NotFoundException('Importación no encontrada.');
+    }
+    return job;
   }
 
   /**

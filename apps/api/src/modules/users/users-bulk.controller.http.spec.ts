@@ -322,6 +322,8 @@ describe('UsersBulkController HTTP', () => {
           expect(body.status).toBe('completed');
           expect(JSON.stringify(body)).not.toContain('temporaryPassword');
         });
+
+      expect(usersServiceMock.getBulkJobStatus).toHaveBeenCalledWith(JOB_ID, 'usr-admin');
     });
 
     it('un job de otro tenant se resuelve como 404', async () => {
@@ -374,7 +376,8 @@ describe('UsersBulkController HTTP', () => {
           expect(body.succeeded[0].temporaryPassword).toBe('clave-sintetica-de-prueba');
         });
 
-      expect(usersServiceMock.claimBulkJobResult).toHaveBeenCalledWith(JOB_ID);
+      // El dueño del lote sale del token, nunca del cliente.
+      expect(usersServiceMock.claimBulkJobResult).toHaveBeenCalledWith(JOB_ID, 'usr-admin');
     });
 
     it('INVARIANTE: el segundo reclamo sigue siendo 200 pero sin contrasenas', async () => {
