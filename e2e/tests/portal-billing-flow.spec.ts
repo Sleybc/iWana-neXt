@@ -566,9 +566,14 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
     await expect(page.getByText('Vista previa de fechas')).toBeVisible();
     await expect(page.getByText('Vista previa actualizada para')).toBeVisible();
     // CA-UX-FAC-01: la combinación incompatible se deshabilita con explicación.
-    await page.getByLabel('Momento del cobro').selectOption('VENCIDO');
-    const fixedOption = page.locator('option[value="DIA_FIJO_CICLO"]');
-    await expect(fixedOption).toBeDisabled();
+    // Select del DS no es nativo (v2.37 §3.2): combobox + opción por su texto visible (VENCIDO = «Cobro al final del periodo»).
+    await chooseSelectOption(page, page, 'Momento del cobro', 'Cobro al final del periodo');
+    // La opción deshabilitada vive en la lista del combobox (rol `option`), no en un `<option>` nativo (el nativo queda `hidden`).
+    await page.getByRole('combobox', { name: 'Modo de fecha de corte' }).click();
+    await expect(
+      page.getByRole('option', { name: 'Corte en día fijo del ciclo', exact: true }),
+    ).toBeDisabled();
+    await page.keyboard.press('Escape');
     await expect(
       page.getByText(
         'El corte en día fijo solo es compatible con cobro anticipado, porque en cobro vencido el corte ocurriría antes de emitir la factura. Usa el corte por plazo de pago más gracia.',
@@ -577,7 +582,8 @@ test.describe('MOD14 Facturación — flujo E2E en navegador (V1-R)', () => {
     // Punto 4: guardar un cambio desde el portal y comprobar que persiste.
     // (El plazo solo es editable en modo plazo-más-gracia; la gracia no
     // afecta al corte en día fijo, así que el flujo posterior no cambia.)
-    await page.getByLabel('Momento del cobro').selectOption('ANTICIPADO');
+    // ANTICIPADO = «Cobro anticipado» (Select del DS, ver arriba).
+    await chooseSelectOption(page, page, 'Momento del cobro', 'Cobro anticipado');
     await page.getByLabel('Días de gracia tras vencimiento').fill('1');
     await page.getByRole('button', { name: 'Guardar cambios' }).click();
     await expect(page.getByText('Cambios guardados')).toBeVisible();
