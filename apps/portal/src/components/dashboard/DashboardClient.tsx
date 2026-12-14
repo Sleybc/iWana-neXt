@@ -455,12 +455,9 @@ function metricHint(
 /** Mini visual de la celda; solo con dato real de la misma fuente. */
 function metricVisual(metricId: DashboardMetricId, sources: DashboardSourcesState): ReactNode {
   const history = currentData(sources['subscribers-summary'])?.series;
-  if (metricId === 'P-1' && history && history.length > 1) {
-    return (
-      <PortalMetricSparkline
-        values={history.map(({ activations, cancellations }) => activations - cancellations)}
-      />
-    );
+  const netSeries = history?.map(({ activations, cancellations }) => activations - cancellations);
+  if (metricId === 'P-1' && netSeries && netSeries.length > 1 && new Set(netSeries).size > 1) {
+    return <PortalMetricSparkline values={netSeries} />;
   }
   if (metricId === 'P-1' && sources.subscribers.data) {
     return (

@@ -504,7 +504,8 @@ const defaultPortalDashboardMetricFormat = (value: number) =>
   new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(value);
 
 export function PortalMetricSparkline({ values }: { values: readonly number[] }) {
-  if (values.length < 2) return null;
+  // Una serie plana (incluso en cero) no dice nada: no se dibuja.
+  if (values.length < 2 || new Set(values).size < 2) return null;
   const max = Math.max(...values);
   const min = Math.min(...values);
   const range = max - min || 1;

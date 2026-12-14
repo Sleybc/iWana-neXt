@@ -1452,6 +1452,28 @@ describe('DashboardClient · Fase 2 (recaudo, cartera, neto y tendencia)', () =>
     expect(badge.className).not.toMatch(/iwana-secondary|lime/);
   });
 
+  it('serie de altas menos retiros sin variación: no dibuja línea y cae a la composición', async () => {
+    const flat = subscribersSummaryFixture({ activations: 0, cancellations: 0 });
+    subscribersSummary.mockResolvedValue({
+      ...flat,
+      series: flat.series.map((month) => ({ ...month, activations: 0, cancellations: 0 })),
+    });
+    render(<DashboardClient />);
+
+    const cell = await screen.findByRole('link', { name: /^Suscriptores activos: / });
+    expect(
+      await within(cell).findByRole('img', { name: /^Base de suscriptores/ }),
+    ).toBeInTheDocument();
+    expect(within(cell).queryByTestId('portal-metric-sparkline')).not.toBeInTheDocument();
+  });
+
+  it('serie con variación: dibuja la línea en la celda de suscriptores', async () => {
+    render(<DashboardClient />);
+
+    const cell = await screen.findByRole('link', { name: /^Suscriptores activos: / });
+    expect(await within(cell).findByTestId('portal-metric-sparkline')).toBeInTheDocument();
+  });
+
   it('recaudo por encima de lo facturado: lo dice la señal y no se pinta una barra llena', async () => {
     const base = billingSummaryFixture();
     billingSummary.mockResolvedValue(
