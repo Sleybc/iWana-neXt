@@ -97,6 +97,18 @@ function clearSessionScopedClientState(): void {
   clearPendingTenantMfaLogin();
 }
 
+/**
+ * Sesión nueva cuya persona no se pudo leer (`/auth/me` falló tras un login correcto): no coincide
+ * con ninguna identidad, así que las demás pestañas recargan y leen la sesión que tiene la cookie.
+ */
+const UNKNOWN_SESSION_IDENTITY = 'desconocida';
+
+/** La cookie ya cambió: si la lectura de identidad falla, las otras pestañas igual se enteran. */
+function announceUnknownIdentity(error: unknown): never {
+  broadcastSessionIdentity(UNKNOWN_SESSION_IDENTITY);
+  throw error;
+}
+
 function identityOf(user: Pick<AuthUser, 'id' | 'tenantId'>): string {
   return `${user.tenantId ?? ''}:${user.id}`;
 }
@@ -291,13 +303,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'mfa_required';
       }
 
-      const profile = await authApi.me(resolvedTenantSlug, { identityProbe: true });
+      const profile = await authApi
+        .me(resolvedTenantSlug, { identityProbe: true })
+        .catch(announceUnknownIdentity);
       clearPendingTenantMfaLogin();
 
       // Si el backend indica que se debe cambiar la contrasena, informar al formulario
       // Y no popular el estado de usuario para mantener 'user' en null en estados intermedios.
       if (profile.passwordResetRequired) {
         setUser(null);
+        // La cookie ya cambió sin una persona adoptable: las otras pestañas también lo saben.
+        broadcastSessionIdentity(UNKNOWN_SESSION_IDENTITY);
         return 'password_reset_required';
       }
 
@@ -347,11 +363,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'password_reset_required';
       }
 
-      const profile = await authApi.me(pendingLogin.tenantSlug, { identityProbe: true });
+      const profile = await authApi
+        .me(pendingLogin.tenantSlug, { identityProbe: true })
+        .catch(announceUnknownIdentity);
 
       if (profile.passwordResetRequired) {
         setUser(null);
         clearPendingTenantMfaLogin();
+        broadcastSessionIdentity(UNKNOWN_SESSION_IDENTITY);
         return 'password_reset_required';
       }
 

@@ -1215,6 +1215,147 @@ describe('api-client cambio de sesión entre pestañas (I-1)', () => {
   });
 });
 
+describe('purchasingApi descargas por la vía de sesión', () => {
+  beforeEach(() => {
+    jest.resetModules();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  const SERVER_BLOB = new Blob(['%PDF-prueba']);
+
+  function fileResponse(disposition: string | null) {
+    const headers = new Headers({ 'content-type': 'application/pdf' });
+    if (disposition) headers.set('Content-Disposition', disposition);
+    return {
+      ok: true,
+      status: 200,
+      headers,
+      blob: async () => SERVER_BLOB,
+      json: async () => ({}),
+    };
+  }
+
+  type Purchasing = Awaited<typeof import('./api-client')>['purchasingApi'];
+  const DOWNLOADS: Array<
+    [string, (api: Purchasing) => Promise<{ blob: Blob; filename: string }>, string, string]
+  > = [
+    [
+      'RFQ zip',
+      (api) => api.downloadRfqInvitationsZip('r-1', 'isp-demo'),
+      '/purchasing/rfqs/r-1/invitations/pdf.zip',
+      'RFQ-r-1-cotizaciones.zip',
+    ],
+    [
+      'RFQ pdf',
+      (api) => api.downloadRfqInvitationPdf('r-1', 'i-1', 'isp-demo'),
+      '/purchasing/rfqs/r-1/invitations/i-1/pdf',
+      'RFQ-r-1-i-1.pdf',
+    ],
+    [
+      'orden pdf',
+      (api) => api.downloadPurchaseOrderPdf('o-1', 'isp-demo'),
+      '/purchasing/orders/o-1/pdf',
+      'orden-o-1.pdf',
+    ],
+    [
+      'órdenes zip',
+      (api) => api.downloadRequestOrdersZip('s-1', 'isp-demo'),
+      '/purchasing/requests/s-1/orders/pdf.zip',
+      'solicitud-s-1-ordenes.zip',
+    ],
+  ];
+
+  it.each(DOWNLOADS)(
+    '%s: mismo blob, nombre del servidor o el de respaldo',
+    async (_, call, path, fallback) => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce(fileResponse('attachment; filename="del-servidor.pdf"'))
+        .mockResolvedValueOnce(fileResponse(null));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { purchasingApi } = await import('./api-client');
+
+      const named = await call(purchasingApi);
+      expect(named.blob).toBe(SERVER_BLOB);
+      expect(named.filename).toBe('del-servidor.pdf');
+      expect((await call(purchasingApi)).filename).toBe(fallback);
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url.endsWith(path)).toBe(true);
+      expect(init.credentials).toBe('include');
+      expect(new Headers(init.headers).get('X-Tenant-Slug')).toBe('isp-demo');
+    },
+  );
+
+  it('un error del servidor llega con el mismo estado, código y mensaje', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue(
+        createJsonResponse(404, { code: 'PURCHASE_ORDER_NOT_FOUND', message: 'No existe' }),
+      ) as unknown as typeof fetch;
+    const { purchasingApi } = await import('./api-client');
+
+    await expect(purchasingApi.downloadPurchaseOrderPdf('o-1', 'isp-demo')).rejects.toEqual(
+      expect.objectContaining({
+        status: 404,
+        code: 'PURCHASE_ORDER_NOT_FOUND',
+        message: 'No existe',
+      }),
+    );
+  });
+
+  it('respeta el bloqueo de sesión y, con un 401, renueva y reintenta', async () => {
+    let refreshCalls = 0;
+    let downloadAttempts = 0;
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/refresh')) {
+        refreshCalls += 1;
+        return refreshCalls === 1
+          ? createJsonResponse(401, { message: 'Unauthorized' })
+          : createJsonResponse(200, {
+              data: { accessToken: makeAccessToken(Math.floor(Date.now() / 1000) + 15 * 60) },
+            });
+      }
+      if (url.endsWith('/purchasing/orders/o-1/pdf')) {
+        downloadAttempts += 1;
+        return downloadAttempts === 1 || downloadAttempts === 2
+          ? createJsonResponse(401, { message: 'Unauthorized' })
+          : fileResponse('attachment; filename="orden.pdf"');
+      }
+      throw new Error(`Unexpected fetch call: ${url}`);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const { clearTerminalSessionError, persistAccessToken, purchasingApi } =
+      await import('./api-client');
+    persistAccessToken('expired-token');
+
+    // Sesión muerta: queda el estado terminal.
+    await expect(purchasingApi.downloadPurchaseOrderPdf('o-1', 'isp-demo')).rejects.toEqual(
+      expect.objectContaining({ code: 'SESSION_EXPIRED' }),
+    );
+
+    // Bloqueada: no sale a red.
+    const callsBefore = fetchMock.mock.calls.length;
+    await expect(purchasingApi.downloadPurchaseOrderPdf('o-1', 'isp-demo')).rejects.toEqual(
+      expect.objectContaining({ code: 'SESSION_EXPIRED' }),
+    );
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+
+    // Liberada: el 401 renueva y el reintento descarga.
+    clearTerminalSessionError();
+    await expect(purchasingApi.downloadPurchaseOrderPdf('o-1', 'isp-demo')).resolves.toEqual(
+      expect.objectContaining({ filename: 'orden.pdf' }),
+    );
+    expect(refreshCalls).toBe(2);
+  });
+});
+
 describe('privacyApi response envelopes', () => {
   beforeEach(() => {
     jest.resetModules();

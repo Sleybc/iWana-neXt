@@ -615,7 +615,8 @@ interface RequestOptions extends RequestInit {
   /** Lectura de identidad justo tras el login: sale aunque la pantalla siga bloqueada. */
   identityProbe?: boolean;
   returnFullResponse?: boolean;
-  responseType?: 'blob';
+  /** `response`: el llamador lee el cuerpo y las cabeceras (descargas con nombre de archivo). */
+  responseType?: 'blob' | 'response';
 }
 
 function getTenantSlug(tenantSlugOverride?: string): string {
@@ -1003,6 +1004,8 @@ async function request<T>(
     );
   }
 
+  if (options?.responseType === 'response') return res as T;
+
   if (res.status === 204 || res.headers.get('content-length') === '0') {
     return undefined as T;
   }
@@ -1021,6 +1024,26 @@ async function request<T>(
     return (body as ApiEnvelope<T>).data;
   }
   return body as T;
+}
+
+/**
+ * Descarga binaria por la misma vía de sesión que el resto del cliente: respeta el bloqueo
+ * terminal, renueva ante un 401 y reintenta. El nombre sale de `Content-Disposition`.
+ */
+async function requestFile(
+  path: string,
+  fallbackFilename: string,
+  tenantSlug?: string,
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await request<Response>(
+    path,
+    // Sin el tope de 12 s de `request`: un ZIP grande puede tardar más, como antes.
+    { responseType: 'response', signal: new AbortController().signal },
+    tenantSlug,
+  );
+  const blob = await res.blob();
+  const filenameMatch = (res.headers.get('Content-Disposition') ?? '').match(/filename="([^"]+)"/);
+  return { blob, filename: filenameMatch?.[1] ?? fallbackFilename };
 }
 
 export interface NetworkCatalogListParams {
@@ -11031,132 +11054,41 @@ export const purchasingApi = {
       tenantSlug,
     ),
 
-  downloadRfqInvitationsZip: async (rfqId: string, tenantSlug?: string) => {
-    const resolvedTenantSlug = getTenantSlug(tenantSlug);
-    const headers = new Headers();
-    headers.set('X-Tenant-Slug', resolvedTenantSlug);
+  downloadRfqInvitationsZip: (rfqId: string, tenantSlug?: string) =>
+    requestFile(
+      `/purchasing/rfqs/${rfqId}/invitations/pdf.zip`,
+      `RFQ-${rfqId}-cotizaciones.zip`,
+      tenantSlug,
+    ),
 
-    const res = await fetch(`${resolveApiBase()}/purchasing/rfqs/${rfqId}/invitations/pdf.zip`, {
-      headers,
-      credentials: 'include',
-    });
-
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      throw new ApiError(
-        res.status,
-        typeof body['code'] === 'string' ? body['code'] : 'UNKNOWN',
-        typeof body['message'] === 'string' ? body['message'] : 'Error del servidor',
-        body['details'],
-      );
-    }
-
-    const blob = await res.blob();
-    const disposition = res.headers.get('Content-Disposition') ?? '';
-    const filenameMatch = disposition.match(/filename="([^"]+)"/);
-    return {
-      blob,
-      filename: filenameMatch?.[1] ?? `RFQ-${rfqId}-cotizaciones.zip`,
-    };
-  },
-
-  downloadRfqInvitationPdf: async (rfqId: string, invitationId: string, tenantSlug?: string) => {
-    const resolvedTenantSlug = getTenantSlug(tenantSlug);
-    const headers = new Headers();
-    headers.set('X-Tenant-Slug', resolvedTenantSlug);
-
-    const res = await fetch(
-      `${resolveApiBase()}/purchasing/rfqs/${rfqId}/invitations/${invitationId}/pdf`,
-      {
-        headers,
-        credentials: 'include',
-      },
-    );
-
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      throw new ApiError(
-        res.status,
-        typeof body['code'] === 'string' ? body['code'] : 'UNKNOWN',
-        typeof body['message'] === 'string' ? body['message'] : 'Error del servidor',
-        body['details'],
-      );
-    }
-
-    const blob = await res.blob();
-    const disposition = res.headers.get('Content-Disposition') ?? '';
-    const filenameMatch = disposition.match(/filename="([^"]+)"/);
-    return {
-      blob,
-      filename: filenameMatch?.[1] ?? `RFQ-${rfqId}-${invitationId}.pdf`,
-    };
-  },
+  downloadRfqInvitationPdf: (rfqId: string, invitationId: string, tenantSlug?: string) =>
+    requestFile(
+      `/purchasing/rfqs/${rfqId}/invitations/${invitationId}/pdf`,
+      `RFQ-${rfqId}-${invitationId}.pdf`,
+      tenantSlug,
+    ),
 
   /**
    * PDF de una orden de compra (Fase 31): documento para enviar al proveedor
    * por el canal habitual. Mismo contrato binario que las descargas de RFQ.
    */
-  downloadPurchaseOrderPdf: async (purchaseOrderId: string, tenantSlug?: string) => {
-    const resolvedTenantSlug = getTenantSlug(tenantSlug);
-    const headers = new Headers();
-    headers.set('X-Tenant-Slug', resolvedTenantSlug);
-
-    const res = await fetch(`${resolveApiBase()}/purchasing/orders/${purchaseOrderId}/pdf`, {
-      headers,
-      credentials: 'include',
-    });
-
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      throw new ApiError(
-        res.status,
-        typeof body['code'] === 'string' ? body['code'] : 'UNKNOWN',
-        typeof body['message'] === 'string' ? body['message'] : 'Error del servidor',
-        body['details'],
-      );
-    }
-
-    const blob = await res.blob();
-    const disposition = res.headers.get('Content-Disposition') ?? '';
-    const filenameMatch = disposition.match(/filename="([^"]+)"/);
-    return {
-      blob,
-      filename: filenameMatch?.[1] ?? `orden-${purchaseOrderId}.pdf`,
-    };
-  },
+  downloadPurchaseOrderPdf: (purchaseOrderId: string, tenantSlug?: string) =>
+    requestFile(
+      `/purchasing/orders/${purchaseOrderId}/pdf`,
+      `orden-${purchaseOrderId}.pdf`,
+      tenantSlug,
+    ),
 
   /**
    * ZIP con el PDF de cada orden viva de la solicitud (Fase 31): una descarga
    * cuando la adjudicación generó N órdenes (una por proveedor).
    */
-  downloadRequestOrdersZip: async (requestId: string, tenantSlug?: string) => {
-    const resolvedTenantSlug = getTenantSlug(tenantSlug);
-    const headers = new Headers();
-    headers.set('X-Tenant-Slug', resolvedTenantSlug);
-
-    const res = await fetch(`${resolveApiBase()}/purchasing/requests/${requestId}/orders/pdf.zip`, {
-      headers,
-      credentials: 'include',
-    });
-
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      throw new ApiError(
-        res.status,
-        typeof body['code'] === 'string' ? body['code'] : 'UNKNOWN',
-        typeof body['message'] === 'string' ? body['message'] : 'Error del servidor',
-        body['details'],
-      );
-    }
-
-    const blob = await res.blob();
-    const disposition = res.headers.get('Content-Disposition') ?? '';
-    const filenameMatch = disposition.match(/filename="([^"]+)"/);
-    return {
-      blob,
-      filename: filenameMatch?.[1] ?? `solicitud-${requestId}-ordenes.zip`,
-    };
-  },
+  downloadRequestOrdersZip: (requestId: string, tenantSlug?: string) =>
+    requestFile(
+      `/purchasing/requests/${requestId}/orders/pdf.zip`,
+      `solicitud-${requestId}-ordenes.zip`,
+      tenantSlug,
+    ),
 };
 
 // Cliente tipado de Habeas Data. Las respuestas de detalle se validan contra el

@@ -21,6 +21,7 @@ const tenantLogin = jest.fn();
 const logoutApi = jest.fn();
 const auditList = jest.fn();
 const getMe = jest.fn();
+const getPending = jest.fn();
 const broadcastSessionIdentity = jest.fn();
 const reloadPortalAt = jest.fn();
 let otherTabListener: ((identity: string | null) => void) | null = null;
@@ -37,7 +38,7 @@ jest.mock('@/lib/api-client', () => ({
   auditApi: { list: (...args: unknown[]) => auditList(...args) },
   userApi: { getMe: (...args: unknown[]) => getMe(...args) },
   clearPendingTenantMfaLogin: () => clearPendingTenantMfaLogin(),
-  getPendingTenantMfaLogin: jest.fn(),
+  getPendingTenantMfaLogin: () => getPending(),
   persistAccessToken: jest.fn(),
   setPendingTenantMfaLogin: jest.fn(),
   broadcastSessionIdentity: (identity: string | null) => broadcastSessionIdentity(identity),
@@ -206,6 +207,65 @@ describe('AuthProvider · lo guardado de una sesión no pasa a otra (INFO-5, M-1
   });
 
   describe('otras pestañas (I-1)', () => {
+    it('si la identidad no se puede leer tras el login, anuncia una sesión desconocida (I-a)', async () => {
+      await startSessionWithCachedData();
+      tenantLogin.mockResolvedValue({ accessToken: 'token-sintetico' });
+      me.mockRejectedValue(new Error('caída'));
+
+      await act(async () => {
+        await expect(
+          auth!.login('persona@example.com', 'Clave-123', 'empresa', { keepTerminalLock: true }),
+        ).rejects.toThrow('caída');
+      });
+
+      expect(broadcastSessionIdentity).toHaveBeenLastCalledWith('desconocida');
+      // Esta pestaña no adopta a nadie: sigue con la sesión anterior y el modal pide reintentar.
+      expect(screen.getByText('con sesión u-a')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['al iniciar sesión', false],
+      ['tras la verificación en dos pasos', true],
+    ])(
+      'si /auth/me pide cambiar la contraseña %s, también anuncia una sesión desconocida',
+      async (_, withMfa) => {
+        await startSessionWithCachedData();
+        getPending.mockReturnValue({
+          email: 'persona@example.com',
+          password: 'Clave-123',
+          tenantSlug: 'empresa',
+        });
+        tenantLogin.mockResolvedValue({ accessToken: 'token-sintetico' });
+        me.mockResolvedValue({ ...profile(PERSON_A), passwordResetRequired: true });
+
+        await act(async () => {
+          const result = withMfa
+            ? await auth!.completeMfaLogin('123456')
+            : await auth!.login('persona@example.com', 'Clave-123', 'empresa');
+          expect(result).toBe('password_reset_required');
+        });
+
+        expect(broadcastSessionIdentity).toHaveBeenLastCalledWith('desconocida');
+      },
+    );
+
+    it('igual tras la verificación en dos pasos (I-a)', async () => {
+      await startSessionWithCachedData();
+      getPending.mockReturnValue({
+        email: 'persona@example.com',
+        password: 'Clave-123',
+        tenantSlug: 'empresa',
+      });
+      tenantLogin.mockResolvedValue({ accessToken: 'token-sintetico' });
+      me.mockRejectedValue(new Error('caída'));
+
+      await act(async () => {
+        await expect(auth!.completeMfaLogin('123456')).rejects.toThrow('caída');
+      });
+
+      expect(broadcastSessionIdentity).toHaveBeenLastCalledWith('desconocida');
+    });
+
     it('anuncia la identidad al iniciar sesión y null al cerrarla', async () => {
       logoutApi.mockResolvedValue(undefined);
       await startSessionWithCachedData();
