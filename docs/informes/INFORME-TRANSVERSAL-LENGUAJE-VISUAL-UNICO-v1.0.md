@@ -3784,7 +3784,7 @@ En todas las opciones el cierre de fin de día se conserva: el `max` (23:59) es 
 
 ### B2 a B9 — Construcción, pruebas y cierre (2026-12-15)
 
-Estado: construido, revisado y con gates en verde; pendiente del commit y de G6.5. Detalle con `archivo:línea` en las notas `ola6b-*.md` de la carpeta de la ola.
+Estado: commit local `5b072e81` (2026-12-15), sin push; G6.5 pendiente hasta el push del cierre de 6b2. `pnpm prepush --stress` sobre ese commit, en verde: 22 comprobaciones, 0 fallos y 2 avisos que solo cubre CI; Jest 1613 suites y 20965 pruebas (12 omitidas); E2E portal 463 (17 omitidas) y web 108; estrés ×5 portal 1020/1020 y web 290/290. Detalle con `archivo:línea` en las notas `ola6b-*.md` de la carpeta de la ola.
 
 | Bloque | Qué quedó                                                                                                                                                                                                                                                            |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -3869,7 +3869,9 @@ Estado: construido, revisado y con gates en verde; pendiente del commit y de G6.
 | Foco de `Stepper`                                                 | «Registrar lo real (Recomendado)»     | Sustituye a la quinta aclaración, que partía de un dato equivocado                      |
 | Defecto de Compras (abajo)                                        | «Tras el commit de 6b1 (Recomendado)» | Cambio y commit propios, antes de 6b2                                                   |
 
-**Defecto anterior a la ola (P1):** Compras > «Nueva solicitud» a 1280 px con el menú abierto. Medido sobre la captura de `bef07f66` (±1 px): «Título» 56 px, «Área solicitante» 69 px y «Fecha requerida» termina en x = 906, 22 px dentro de la columna del resumen (x = 884). En el árbol de la ola se ve igual. No se toca en 6b1.
+**Defecto anterior a la ola (P1):** Compras > «Nueva solicitud» a 1280 px con el menú abierto. Medido sobre la captura de `bef07f66` (±1 px): «Título» 56 px, «Área solicitante» 69 px y «Fecha requerida» termina en x = 906, 22 px dentro de la columna del resumen (x = 884). En el árbol de la ola se ve igual. No se tocó en 6b1.
+
+**Corregido el 2026-12-15, en un cambio propio.** La rejilla de cinco columnas de `PurchaseRequestComposer` se activaba por el ancho de la ventana y su columna mide 527 px. Ahora usa dos columnas según el ancho de la sección (`md:@xs:grid-cols-2`); las cinco columnas se retiran porque ningún ancho las alcanza (834 px como máximo, a 1920 px). A 1280 px con el menú abierto los cinco campos miden 257 px; con texto al 150 % pasan a una columna de 294 px. El número de columnas al 100 % no cambia por debajo de 1280 px. Caso E2E nuevo a 100 % y 150 %: los dos fallan con el composer de `5b072e81` y pasan con el arreglo, también 10/10 con CPU ×4. `portal-inventory-scm` 72/72; Jest de Inventario 93 suites, 855 pruebas y 1 omitida; lint y tipos del portal sin errores. Quedan, anteriores al arreglo: a 1024 px con el menú abierto «Tipo de compra» se recorta 4 px, y con texto al 150 % a 1280 px «Agregar línea manual» tapa «Buscar producto». Sin verificar: tema oscuro con la versión final y API real.
 
 **Otros defectos anteriores a la ola (B8), sin corregir:** «Más opciones» blanco en tema oscuro en Mesa de ayuda y Soporte (`SectionAccordion.tsx:297`); error visible al abrir (`AssuranceCreateTicketForm.tsx:257`, `SubscriberLifecycleDialog.tsx:482`); «ejecucion» y «accion» sin tilde (`TaskCoreFields.tsx:197`); «1 archivo seleccionados» (`MigrationImportsClient.tsx:87`); submenú de Inventario cortado a 1280 px sin indicio.
 

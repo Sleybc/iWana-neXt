@@ -3829,6 +3829,67 @@ test.describe('Portal Inventario / SCM', () => {
     await expect(main.getByText('PR-0002').filter({ visible: true })).toBeVisible();
   });
 
+  // Defecto P1 de Compras: la rejilla de «Datos de la solicitud» se partía por la ventana y no por su columna.
+  for (const zoom of [1, 1.5]) {
+    test(`Nueva solicitud a 1280 px con el menú abierto y texto al ${zoom * 100} %: los campos se leen y no entran en el resumen ni entre sí`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.addInitScript((px) => {
+        document.addEventListener('DOMContentLoaded', () => {
+          document.documentElement.style.fontSize = `${px}px`;
+        });
+      }, 16 * zoom);
+      await page.goto('/dashboard/inventory');
+      const main = page.locator('main');
+      await expect(main.getByRole('heading', { name: 'Inventario', level: 1 })).toBeVisible();
+      await openPurchaseComposer(main);
+
+      const campos = [
+        ['Título', '#purchase-title'],
+        ['Tipo de compra', '#purchase-type'],
+        ['Prioridad', '#purchase-priority'],
+        ['Área solicitante', '#purchase-area'],
+        ['Fecha requerida', '#purchase-needed-by'],
+      ];
+      const cajas = (
+        await Promise.all(campos.map(([, s]) => main.locator(s!).boundingBox()))
+      ).filter((c) => c !== null);
+      const resumen = await main
+        .getByRole('complementary', { name: 'Resumen de la solicitud' })
+        .boundingBox();
+      const fecha = await main
+        .locator('#purchase-needed-by')
+        .getByText('Seleccionar fecha')
+        .boundingBox();
+      if (cajas.length !== campos.length || !resumen || !fecha) throw new Error('Falta una caja');
+
+      // 140 px ≈ 12 caracteres de 14 px más 24 px de relleno, y crece con el texto; el defecto dejaba 56 px.
+      const problems: string[] = [];
+      cajas.forEach((a, i) => {
+        const nombre = campos[i]![0];
+        if (a.width < 140 * zoom)
+          problems.push(`«${nombre}» mide ${Math.round(a.width)} px: no se lee`);
+        if (a.x + a.width > resumen.x) {
+          problems.push(
+            `«${nombre}» termina en x=${Math.round(a.x + a.width)} y el resumen empieza en x=${Math.round(resumen.x)}`,
+          );
+        }
+        for (const [j, b] of cajas.entries()) {
+          const dx = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+          const dy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+          if (j > i && dx > 1 && dy > 1)
+            problems.push(`«${nombre}» y «${campos[j]![0]}» se solapan`);
+        }
+      });
+      const campoFecha = cajas[4]!;
+      if (fecha.x + fecha.width > campoFecha.x + campoFecha.width + 1) {
+        problems.push('El texto de «Fecha requerida» sale de su campo');
+      }
+      expect(problems).toEqual([]);
+    });
+  }
+
   test('navega entre pestañas de bodegas y activos', async ({ page }) => {
     await page.goto('/dashboard/inventory');
     const main = page.locator('main');

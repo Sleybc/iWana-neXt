@@ -286,13 +286,14 @@ export function PurchaseRequestComposer({
   }
 
   const requestContextSection = (
-    <section className="space-y-3">
+    <section className="@container space-y-3">
       <PurchaseSectionHeader
         eyebrow="Solicitud"
         title="Datos de la solicitud"
         description="Contexto minimo para capturar la compra sin convertir esta vista en un formulario largo."
       />
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[2fr_1fr_0.5fr_1fr_1fr]">
+      {/* Las dos columnas miran el ancho de la sección (resumen al lado), no el de la ventana. */}
+      <div className="grid gap-3 md:@xs:grid-cols-2">
         <Input
           id="purchase-title"
           label="Título"
