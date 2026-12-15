@@ -15,8 +15,8 @@ import {
   DialogTitle,
   Input,
   Select,
+  ConfirmDialog,
 } from '@iwana/ui';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { ApiError, platformUsersApi } from '@/lib/api-client';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 import { getWebUserRoleLabel } from '@/lib/user-labels';
@@ -172,7 +172,10 @@ export function PlatformUserCreateDialog({
           description={COPY.confirmCloseDescription}
           cancelLabel={COPY.continueViewing}
           confirmLabel={COPY.confirmClose}
-          onCancel={() => setConfirmingClose(false)}
+          tone="destructive"
+          onOpenChange={(next) => {
+            if (!next) setConfirmingClose(false);
+          }}
           onConfirm={onClose}
         />
       )}

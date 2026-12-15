@@ -67,7 +67,14 @@ export function WorkQueuesArea({
   } else if (error) {
     body = <ErrorState message={COPY.queuesError} onRetry={onRetry} retryLabel={COPY.retry} />;
   } else if (all.length === 0) {
-    body = <EmptyState message={COPY.queuesEmpty} />;
+    body = (
+      <EmptyState
+        variant="block"
+        size="compact"
+        title={COPY.queuesEmptyTitle}
+        message={COPY.queuesEmpty}
+      />
+    );
   } else {
     const toggle =
       work.quietCount > 0 ? (

@@ -1,0 +1,626 @@
+/** @jest-environment jsdom */
+import { act, useState, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { pressKey, typeText } from '../lib/keyboard-testing';
+import {
+  Combobox,
+  ComboboxMulti,
+  type ComboboxMultiProps,
+  type ComboboxProps,
+  type ComboboxResult,
+} from './Combobox';
+import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from './Dialog';
+import { FormField } from './FormField';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+interface Supplier {
+  id: string;
+  name: string;
+}
+
+const ITEMS: Supplier[] = [
+  { id: '1', name: 'Alfa' },
+  { id: '2', name: 'Beta' },
+  { id: '3', name: 'Gamma' },
+];
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  jest.useRealTimers();
+});
+
+const render = (node: ReactNode) => act(() => root.render(node));
+const input = () => document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+const listbox = () => document.querySelector<HTMLElement>('[role="listbox"]');
+const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
+const flush = (ms: number) =>
+  act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+const focusField = () => act(() => input().focus());
+
+function search(result: ComboboxResult<Supplier> | Error = { items: ITEMS }) {
+  return jest.fn(async (_query: string, _signal: AbortSignal) => {
+    if (result instanceof Error) throw result;
+    return result;
+  });
+}
+
+const base = {
+  getKey: (item: Supplier) => item.id,
+  getLabel: (item: Supplier) => item.name,
+};
+
+function Single(
+  props: Partial<ComboboxProps<Supplier>> & Pick<ComboboxProps<Supplier>, 'onSearch'>,
+) {
+  const [value, setValue] = useState<Supplier | null>(props.value ?? null);
+  return (
+    <Combobox<Supplier>
+      {...base}
+      label="Proveedor"
+      {...props}
+      value={value}
+      onValueChange={(next) => {
+        setValue(next);
+        props.onValueChange?.(next);
+      }}
+    />
+  );
+}
+
+function Multi(
+  props: Partial<ComboboxMultiProps<Supplier>> & Pick<ComboboxMultiProps<Supplier>, 'onSearch'>,
+) {
+  const [value, setValue] = useState<Supplier[]>(props.value ?? []);
+  return (
+    <ComboboxMulti<Supplier>
+      {...base}
+      label="Proveedores"
+      {...props}
+      value={value}
+      onValueChange={(next) => {
+        setValue(next);
+        props.onValueChange?.(next);
+      }}
+    />
+  );
+}
+
+/** Escribe y deja pasar el debounce y la respuesta. */
+async function typeAndSettle(text: string, ms = 300) {
+  focusField();
+  typeText(input(), text);
+  await flush(ms);
+}
+
+describe('Combobox: búsqueda (§3.41.1, CA 1, 2 y 6)', () => {
+  it('CA 1: «abc» escrito sin pausa lanza una sola búsqueda tras debounceMs', async () => {
+    const onSearch = search();
+    render(<Single onSearch={onSearch} />);
+    focusField();
+
+    typeText(input(), 'a');
+    typeText(input(), 'ab');
+    typeText(input(), 'abc');
+    await flush(299);
+    expect(onSearch).not.toHaveBeenCalled();
+    await flush(1);
+
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onSearch).toHaveBeenCalledWith('abc', expect.any(AbortSignal));
+  });
+
+  it('CA 1: una consulta nueva cancela la anterior con AbortSignal', async () => {
+    const signals: AbortSignal[] = [];
+    const onSearch = jest.fn((_query: string, signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<ComboboxResult<Supplier>>(() => undefined);
+    });
+    render(<Single onSearch={onSearch} />);
+
+    await typeAndSettle('al');
+    await typeAndSettle('alf');
+
+    expect(onSearch).toHaveBeenCalledTimes(2);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+  });
+
+  it('CA 1: sin debounce, la consulta nueva también cancela la anterior', async () => {
+    const signals: AbortSignal[] = [];
+    const onSearch = jest.fn((_query: string, signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<ComboboxResult<Supplier>>(() => undefined);
+    });
+    render(<Single onSearch={onSearch} debounceMs={0} />);
+    focusField();
+
+    typeText(input(), 'al');
+    await flush(0);
+    typeText(input(), 'alf');
+    await flush(0);
+
+    expect(onSearch).toHaveBeenCalledTimes(2);
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('CA 2: bajo minChars no consulta y muestra la pista del mínimo', async () => {
+    const onSearch = search();
+    render(<Single onSearch={onSearch} />);
+
+    await typeAndSettle('a', 600);
+
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(listbox()?.textContent).toContain('Escribe al menos 2 caracteres');
+  });
+
+  it('minChars y debounceMs se pueden cambiar (defectos 2 y 300)', async () => {
+    const onSearch = search();
+    render(<Single onSearch={onSearch} minChars={1} debounceMs={0} />);
+    focusField();
+
+    typeText(input(), 'a');
+    await flush(0);
+
+    expect(onSearch).toHaveBeenCalledWith('a', expect.any(AbortSignal));
+  });
+
+  it('muestra filas de carga (aria-busy) mientras espera, nunca solo un spinner', async () => {
+    const onSearch = jest.fn(() => new Promise<ComboboxResult<Supplier>>(() => undefined));
+    render(<Single onSearch={onSearch} />);
+
+    await typeAndSettle('al');
+
+    expect(listbox()?.getAttribute('aria-busy')).toBe('true');
+    expect(listbox()?.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
+  });
+
+  it('sin coincidencias muestra «Sin resultados»', async () => {
+    render(<Single onSearch={search({ items: [] })} />);
+
+    await typeAndSettle('zz');
+
+    expect(listbox()?.textContent).toContain('Sin resultados');
+  });
+
+  it('con hasMore, la banda «Afina la búsqueda» no sustituye la lista', async () => {
+    render(<Single onSearch={search({ items: ITEMS.slice(0, 2), hasMore: true })} />);
+
+    await typeAndSettle('al');
+
+    expect(options()).toHaveLength(2);
+    expect(listbox()?.textContent).toContain('Mostrando los 2 más relevantes. Afina la búsqueda.');
+  });
+
+  it('CA 6: un error deja el campo editable y ofrece «Reintentar»', async () => {
+    const onSearch = jest
+      .fn<(query: string, signal: AbortSignal) => Promise<ComboboxResult<Supplier>>>()
+      .mockRejectedValueOnce(new Error('red'))
+      .mockResolvedValue({ items: ITEMS });
+    render(<Single onSearch={onSearch} />);
+
+    await typeAndSettle('al');
+
+    expect(listbox()?.textContent).toContain('No fue posible buscar.');
+    expect(input().disabled).toBe(false);
+    expect(input().readOnly).toBe(false);
+    expect(document.activeElement).toBe(input());
+    const retry = Array.from(listbox()!.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Reintentar',
+    )!;
+    await act(async () => retry.click());
+    await flush(0);
+
+    expect(onSearch).toHaveBeenCalledTimes(2);
+    expect(onSearch).toHaveBeenLastCalledWith('al', expect.any(AbortSignal));
+    expect(options()).toHaveLength(3);
+  });
+
+  it('CA 6: si el reintento también falla, el foco pasa a «Reintentar»', async () => {
+    render(<Single onSearch={search(new Error('red'))} />);
+
+    await typeAndSettle('al');
+    const retry = () =>
+      Array.from(listbox()!.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Reintentar',
+      )!;
+    expect(document.activeElement).toBe(input());
+    await act(async () => retry().click());
+    await flush(0);
+
+    expect(document.activeElement).toBe(retry());
+  });
+});
+
+describe('Combobox: teclado y ARIA (§3.41.1, CA 3, 4 y 5)', () => {
+  it('CA 3: ↓ mueve la opción activa y el foco real no sale del input', async () => {
+    render(<Single onSearch={search()} />);
+    await typeAndSettle('al');
+
+    expect(input().getAttribute('role')).toBe('combobox');
+    expect(input().getAttribute('aria-expanded')).toBe('true');
+    expect(input().getAttribute('aria-autocomplete')).toBe('list');
+    expect(input().getAttribute('aria-controls')).toBe(listbox()?.id);
+    expect(input().getAttribute('aria-activedescendant')).toBe(options()[0]?.id);
+
+    pressKey('ArrowDown');
+    expect(input().getAttribute('aria-activedescendant')).toBe(options()[1]?.id);
+    pressKey('End');
+    expect(input().getAttribute('aria-activedescendant')).toBe(options()[2]?.id);
+    pressKey('Home');
+    pressKey('ArrowUp');
+    expect(input().getAttribute('aria-activedescendant')).toBe(options()[2]?.id);
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('CA 3: ↓ con la lista cerrada la abre', async () => {
+    render(<Single onSearch={search()} minChars={0} debounceMs={0} />);
+    await flush(0);
+    focusField();
+    pressKey('Escape');
+    expect(listbox()).toBeNull();
+
+    pressKey('ArrowDown');
+
+    expect(listbox()).not.toBeNull();
+  });
+
+  it('Enter elige la opción activa, cierra y deja el foco en el campo', async () => {
+    const onValueChange = jest.fn();
+    render(<Single onSearch={search()} onValueChange={onValueChange} />);
+    await typeAndSettle('al');
+
+    pressKey('ArrowDown');
+    pressKey('Enter');
+
+    expect(onValueChange).toHaveBeenCalledWith(ITEMS[1]);
+    expect(listbox()).toBeNull();
+    expect(input().value).toBe('Beta');
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('CA 4: Escape cierra sin llamar a onValueChange', async () => {
+    const onValueChange = jest.fn();
+    render(<Single onSearch={search()} value={ITEMS[0]!} onValueChange={onValueChange} />);
+    focusField();
+    typeText(input(), 'be');
+    onValueChange.mockClear();
+    await flush(300);
+
+    pressKey('Escape');
+
+    expect(listbox()).toBeNull();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('CA 4: Tab cierra sin elegir', async () => {
+    const onValueChange = jest.fn();
+    render(<Single onSearch={search()} onValueChange={onValueChange} />);
+    await typeAndSettle('al');
+
+    pressKey('Tab');
+
+    expect(listbox()).toBeNull();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('con la lista cerrada, Escape no se cancela: sigue hacia la capa que contiene al campo', async () => {
+    render(<Single onSearch={search()} />);
+    focusField();
+    pressKey('Escape');
+
+    const canceled = pressKey('Escape');
+
+    expect(canceled).toBe(false);
+  });
+
+  it('CA 5: el recuento se anuncia una vez por búsqueda en una sola región viva', async () => {
+    render(<Single onSearch={search()} />);
+    await typeAndSettle('al');
+
+    const live = document.querySelectorAll('[aria-live="polite"]');
+    expect(live).toHaveLength(1);
+    expect(live[0]?.textContent).toBe('3 resultados');
+    expect(input().getAttribute('aria-describedby')).toContain(live[0]!.id);
+  });
+
+  it('el anuncio usa labels.count y la lista, labels.listbox', async () => {
+    render(
+      <Single
+        onSearch={search()}
+        labels={{
+          count: ({ items }) => `${items.length} proveedores`,
+          listbox: 'Resultados de proveedores',
+        }}
+      />,
+    );
+    await typeAndSettle('al');
+
+    expect(document.querySelector('[aria-live]')?.textContent).toBe('3 proveedores');
+    expect(listbox()?.getAttribute('aria-label')).toBe('Resultados de proveedores');
+  });
+
+  it('pulsar una opción la elige sin quitarle el foco al campo', async () => {
+    const onValueChange = jest.fn();
+    render(<Single onSearch={search()} onValueChange={onValueChange} />);
+    await typeAndSettle('al');
+
+    const mouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    act(() => void options()[2]!.dispatchEvent(mouseDown));
+    expect(mouseDown.defaultPrevented).toBe(true);
+    // Pulsar dentro de la lista (en su portal) no cuenta como pulsar fuera.
+    expect(listbox()).not.toBeNull();
+    act(() => options()[2]!.click());
+
+    expect(onValueChange).toHaveBeenCalledWith(ITEMS[2]);
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('pulsar fuera cierra la lista', async () => {
+    render(<Single onSearch={search()} />);
+    await typeAndSettle('al');
+
+    act(() => void document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+
+    expect(listbox()).toBeNull();
+  });
+
+  it('renderOption pinta el contenido de la opción', async () => {
+    render(
+      <Single
+        onSearch={search()}
+        renderOption={({ item, selected }) => (
+          <span>
+            {item.name}
+            <em>{selected ? ' (elegido)' : ' · NIT'}</em>
+          </span>
+        )}
+      />,
+    );
+    await typeAndSettle('al');
+
+    expect(options()[0]?.textContent).toBe('Alfa · NIT');
+  });
+});
+
+describe('Combobox: estados y campo (§3.41.1, CA 7 y 8)', () => {
+  it('muestra el texto de la selección y «Limpiar selección» la quita', async () => {
+    const onValueChange = jest.fn();
+    render(<Single onSearch={search()} value={ITEMS[0]!} onValueChange={onValueChange} />);
+
+    expect(input().value).toBe('Alfa');
+    const clear = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Limpiar selección"]',
+    )!;
+    act(() => clear.click());
+
+    expect(onValueChange).toHaveBeenCalledWith(null);
+    expect(input().value).toBe('');
+  });
+
+  it('CA 7: con invalid, aria-invalid y el borde de error de §3.2', () => {
+    render(<Single onSearch={search()} invalid />);
+
+    expect(input().getAttribute('aria-invalid')).toBe('true');
+    expect(input().className).toContain('border-error-600');
+  });
+
+  it('el FormField le pone id, aria-describedby y aria-invalid', () => {
+    render(
+      <FormField label="Proveedor" error="Elige un proveedor">
+        <Combobox<Supplier>
+          {...base}
+          value={null}
+          onValueChange={() => undefined}
+          onSearch={search()}
+        />
+      </FormField>,
+    );
+
+    expect(input().getAttribute('aria-invalid')).toBe('true');
+    expect(input().getAttribute('aria-describedby')).toContain('-error');
+    expect(document.querySelector('label')?.getAttribute('for')).toBe(input().id);
+  });
+
+  it('disabled no abre la lista ni consulta', async () => {
+    const onSearch = search();
+    render(<Single onSearch={onSearch} disabled />);
+
+    await typeAndSettle('al', 600);
+
+    expect(input().disabled).toBe(true);
+    expect(listbox()).toBeNull();
+    expect(onSearch).not.toHaveBeenCalled();
+  });
+
+  it('readOnly muestra el valor sin abrir la lista ni ofrecer limpiar', async () => {
+    const onSearch = search();
+    render(<Single onSearch={onSearch} value={ITEMS[1]!} readOnly />);
+    focusField();
+    pressKey('ArrowDown');
+    await flush(600);
+
+    expect(input().readOnly).toBe(true);
+    expect(input().value).toBe('Beta');
+    expect(listbox()).toBeNull();
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(document.querySelector('button[aria-label="Limpiar selección"]')).toBeNull();
+  });
+
+  it('CA 8: la lista no pasa del viewport (390 px) aunque el campo sea más ancho', async () => {
+    window.innerWidth = 390;
+    jest.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 8,
+      y: 100,
+      left: 8,
+      top: 100,
+      right: 608,
+      bottom: 140,
+      width: 600,
+      height: 40,
+      toJSON: () => ({}),
+    });
+    render(<Single onSearch={search()} />);
+    await typeAndSettle('al');
+
+    const style = listbox()!.style;
+    expect(parseFloat(style.width)).toBeLessThanOrEqual(390 - 16);
+    expect(parseFloat(style.left) + parseFloat(style.width)).toBeLessThanOrEqual(390);
+  });
+
+  // ADR-075: la lista pinta sobre los modales (`--z-modal`) que la contienen; con `--z-modal` pasaba todo.
+  it('la lista usa la capa popover, por encima de la del modal', async () => {
+    render(<Single onSearch={search()} />);
+    await typeAndSettle('al');
+
+    expect(listbox()!.getAttribute('style')).toContain('z-index: var(--z-popover)');
+    expect(listbox()!.getAttribute('style')).not.toContain('--z-modal');
+  });
+
+  it('minChars 0 precarga al montar y conserva la lista al enfocar con una selección', async () => {
+    const onSearch = search();
+    render(<Single onSearch={onSearch} minChars={0} value={ITEMS[0]!} />);
+    await flush(0);
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onSearch).toHaveBeenCalledWith('', expect.any(AbortSignal));
+
+    focusField();
+    await flush(600);
+
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(options()).toHaveLength(3);
+  });
+
+  it('dentro de un Dialog, la lista va en la capa y la trampa de Tab la ve', async () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent size="md">
+          <DialogHeader>
+            <DialogTitle>Despacho</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <Single onSearch={search()} />
+          </DialogBody>
+        </DialogContent>
+      </Dialog>,
+    );
+    await typeAndSettle('al');
+
+    expect(listbox()?.closest('[aria-modal="true"]')).not.toBeNull();
+  });
+});
+
+describe('ComboboxMulti', () => {
+  it('elegir añade, cierra la lista y vacía el campo; escribir la reabre (CA-PICK-16)', async () => {
+    const onValueChange = jest.fn();
+    render(<Multi onSearch={search()} onValueChange={onValueChange} />);
+    await typeAndSettle('al');
+    expect(listbox()?.getAttribute('aria-multiselectable')).toBe('true');
+
+    act(() => options()[0]!.click());
+
+    expect(onValueChange).toHaveBeenCalledWith([ITEMS[0]]);
+    expect(listbox()).toBeNull();
+    expect(input().value).toBe('');
+    expect(document.querySelector('button[aria-label="Quitar Alfa"]')).not.toBeNull();
+
+    typeText(input(), 'be');
+    await flush(300);
+    expect(options().length).toBeGreaterThan(0);
+  });
+
+  it('elegir uno ya elegido lo quita', async () => {
+    const onValueChange = jest.fn();
+    render(<Multi onSearch={search()} value={[ITEMS[0]!]} onValueChange={onValueChange} />);
+    await typeAndSettle('al');
+
+    expect(options()[0]?.getAttribute('aria-selected')).toBe('true');
+    act(() => options()[0]!.click());
+
+    expect(onValueChange).toHaveBeenCalledWith([]);
+  });
+
+  it('enfocar el campo vacío no abre la lista ni consulta', async () => {
+    const onSearch = search();
+    render(<Multi onSearch={onSearch} />);
+    focusField();
+    await flush(600);
+
+    expect(listbox()).toBeNull();
+    expect(onSearch).not.toHaveBeenCalled();
+  });
+
+  it('Backspace con el campo vacío quita el último elemento', () => {
+    const onValueChange = jest.fn();
+    render(
+      <Multi onSearch={search()} value={[ITEMS[0]!, ITEMS[1]!]} onValueChange={onValueChange} />,
+    );
+    focusField();
+
+    pressKey('Backspace');
+
+    expect(onValueChange).toHaveBeenCalledWith([ITEMS[0]]);
+  });
+
+  it('backspaceRemovesLast={false} no quita nada', () => {
+    const onValueChange = jest.fn();
+    render(
+      <Multi
+        onSearch={search()}
+        value={[ITEMS[0]!]}
+        onValueChange={onValueChange}
+        backspaceRemovesLast={false}
+      />,
+    );
+    focusField();
+
+    pressKey('Backspace');
+
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('«Quitar {nombre}» quita ese elemento', () => {
+    const onValueChange = jest.fn();
+    render(
+      <Multi onSearch={search()} value={[ITEMS[0]!, ITEMS[1]!]} onValueChange={onValueChange} />,
+    );
+
+    act(() =>
+      document.querySelector<HTMLButtonElement>('button[aria-label="Quitar Alfa"]')!.click(),
+    );
+
+    expect(onValueChange).toHaveBeenCalledWith([ITEMS[1]]);
+  });
+
+  it('disabled y readOnly no ofrecen quitar', () => {
+    render(<Multi onSearch={search()} value={[ITEMS[0]!]} readOnly />);
+
+    expect(document.querySelector('button[aria-label="Quitar Alfa"]')).toBeNull();
+    expect(input().readOnly).toBe(true);
+  });
+
+  it('Escape cierra la lista sin cambiar la selección', async () => {
+    const onValueChange = jest.fn();
+    render(<Multi onSearch={search()} onValueChange={onValueChange} />);
+    await typeAndSettle('al');
+
+    pressKey('Escape');
+
+    expect(listbox()).toBeNull();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+});

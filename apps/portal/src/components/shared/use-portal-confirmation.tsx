@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { PortalConfirmationDialog } from './PortalConfirmationDialog';
+import { ConfirmDialog } from '@iwana/ui';
 
 interface ConfirmationOptions {
   title: string;
@@ -41,10 +41,16 @@ export function usePortalConfirmation() {
   }
 
   const confirmation = options && (
-    <PortalConfirmationDialog
-      {...options}
+    <ConfirmDialog
       open
-      onCancel={() => settle(false)}
+      title={options.title}
+      description={options.description}
+      confirmLabel={options.confirmLabel}
+      {...(options.cancelLabel ? { cancelLabel: options.cancelLabel } : {})}
+      tone={options.confirmVariant ?? 'destructive'}
+      onOpenChange={(next) => {
+        if (!next) settle(false);
+      }}
       onConfirm={() => settle(true)}
     />
   );

@@ -10,8 +10,10 @@ import {
   Input,
   Select,
   SkeletonBlock,
+  Stepper,
   TablePager,
   TablePageSizeSelect,
+  useMediaQuery,
 } from '@iwana/ui';
 import {
   StockBalanceCondition,
@@ -28,9 +30,9 @@ import {
   type UpdateStockIssueDto,
 } from '@/lib/api-client';
 import { listPageWindow, normalizeListMeta } from '@/lib/list-meta';
-import { useMinWidth } from '@/lib/useMinWidth';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
+  INVENTORY_CAPTURE_REVIEW_STEPS,
   STOCK_COMMITTED_NEXT_STEP_TEXT,
   formatInventoryQuantity,
   getStockBalanceConditionLabel,
@@ -45,7 +47,6 @@ import {
 import { StockIssueSearchResults } from './StockIssueSearchResults';
 import {
   CreateModeMobileCaptureFooter,
-  CreateModeMobileStepIndicator,
   CreateModeSummaryFooter,
   StockIssueSectionHeader,
 } from './StockIssueCreateModeParts';
@@ -324,7 +325,7 @@ export function StockIssueComposer({
     return draft.lines.find((line) => line.id === peek.lineId) ?? null;
   }, [peek, provisionalLine, draft.lines]);
 
-  const isDesktopLayout = useMinWidth(768);
+  const isDesktopLayout = useMediaQuery('(min-width: 768px)', true);
   const showDestination = showDestinationForIssueType(type);
   const activeScopeState = pickablesByScope[activeScope];
   const showListSkeleton = useDelayedFlag(activeScopeState.loading, LIST_SKELETON_DELAY_MS);
@@ -1326,7 +1327,11 @@ export function StockIssueComposer({
 
       {!isDesktopLayout ? (
         <div className="space-y-6">
-          <CreateModeMobileStepIndicator currentStep={mobileStep === 'capture' ? 1 : 2} />
+          <Stepper
+            steps={INVENTORY_CAPTURE_REVIEW_STEPS}
+            current={mobileStep}
+            aria-label="Pasos de la salida"
+          />
           {issueContextSection}
           {mobileStep === 'capture' ? (
             <>

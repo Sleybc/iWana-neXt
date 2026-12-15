@@ -1,6 +1,6 @@
 # Plan — Lenguaje visual único en portal y consola
 
-**Versión:** 1.7 · **Fecha:** 2026-12-14 (v1.6, v1.5, v1.4, v1.3, v1.2, v1.1 y v1.0: 2026-12-13, 2026-12-12, 2026-12-12, 2026-12-12, 2026-12-11, 2026-12-11 y 2026-12-08; v1.3 agrega la ola 2; v1.4, la ola 3; v1.5, la ola 4; v1.6, la ola 5; v1.7 parte la ola 6 en 6a y 6b y agrega 6a) · **Emitido por:** AI-EM-ARCH (modo Orquestador)
+**Versión:** 1.8 · **Fecha:** 2026-12-14 (v1.7, v1.6, v1.5, v1.4, v1.3, v1.2, v1.1 y v1.0: 2026-12-14, 2026-12-13, 2026-12-12, 2026-12-12, 2026-12-12, 2026-12-11, 2026-12-11 y 2026-12-08; v1.3 agrega la ola 2; v1.4, la ola 3; v1.5, la ola 4; v1.6, la ola 5; v1.7 parte la ola 6 en 6a y 6b y agrega 6a; v1.8 agrega 6b y saca los flujos a la fase «Adopción de flujos») · **Emitido por:** AI-EM-ARCH (modo Orquestador)
 **Contrato:** [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) **v2.35** (Aprobado, dueño/CTO el 2026-12-12; recetas §3.1-§3.40; v2.32 incorpora la enmienda de B5 y v2.35 la del B7 de la ola 3, ver el contrato; riesgos §7 1-300). v1.1 alinea alcance y secciones por ola con v2.29 (el contrato vigente para las olas siguientes es v2.35); no cambia orden ni bloques
 **Dirección:** [Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md), enmendada el 2026-12-08 · [ADR-023](../adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md) · [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md)
 **Lámina aprobada:** [`docs/prototipo/prototipo_lenguaje_visual_unico.html`](../prototipo/prototipo_lenguaje_visual_unico.html) · **Radios:** escala «Actual unificada» (superficies 24 px, controles 16 px, píldora en filtros, badges y chips), elegida por el dueño el 2026-12-08 contra el dashboard desplegado; reemplaza 12/8
@@ -259,6 +259,33 @@ Descartadas: `prod-ux` (6a no cambia flujos; entra en 6b) y `regulatory-reviewer
 
 Modelos (informe de roles §19): `fe-platform` en high en B1 (primitive nuevo) y B3 (retiro con capas y foco), medium en B2, B4 y B5; `ds-owner` en medium; el resto, el de su frontmatter.
 
+## Bloques y dispatch de la ola 6b
+
+Decisiones del dueño (2026-12-14): «6b = primitives + Agenda (Recomendado)» y «Borrador primero, apruebo yo (Recomendado)». Los flujos como página de «Agregado a la ola 6» (Red 2, 3 y 5, tareas, OC, Ajustes, Usuarios, Perfil, Incidentes, Importación, consola web, tablero de Inventario, Comercial, P2-5, P2-8 y los 44 px sin CA) **salen de esta fase** a una fase propia, «Adopción de flujos». Encargo: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6B-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6B-v1.0.md).
+
+- **6b1, primitives y retiro final:** B0 → B1 (borrador v2.41, espera al dueño) → B2 → B3 → B4 → B5 → B6 → B7 → B8 → B9.
+- **6b2, Agenda (§3.19):** B0b → B10 → B11 → B6b → B7b → B8b → B9b.
+
+Skills verificadas en disco el 2026-12-14.
+
+| Bloque                        | Subagente              | Entrega                                                                                          | Skills obligatorias                                               | De apoyo                   |
+| ----------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | -------------------------- |
+| B0 / B0b, B9 / B9b            | `gate-verifier`        | Línea base y gates con las patas de `pnpm prepush --stress`                                      | `iwana-test-evidence`                                             | —                          |
+| B1 Borrador v2.41             | `ds-owner`             | Primitives y variantes con consumidor hoy, piezas del calendario; aditivo o no; aprueba el dueño | `iwana-identity-ui-review`, `core-components`                     | —                          |
+| B2 Formulario y selección     | `fe-platform`          | `Combobox`, `Radio`, `Disclosure`, `Stepper`, `FormPage`, `EmptyState compact` y su adopción     | `frontend-dev-guidelines`, `core-components`, `tailwind-patterns` | `wcag-audit-patterns`      |
+| B3 Visualización y navegación | `fe-platform`          | `Sparkline`, `ModuleSubnav`, `DropZone`, `InfoHint`, `ListGroup`, `ProgressMeter` y variantes    | ídem B2                                                           | `wcag-audit-patterns`      |
+| B4 Consolidación              | `fe-platform`          | `PageHeader` y `ConfirmDialog` únicos, `EmptyState` de la web, U4 y U5 a 0                       | ídem B2                                                           | `system-vocabulary-review` |
+| B5 ESLint                     | `fe-platform`          | U1/U2 en `error` en el portal, excepción de `scheduling/` hasta 6b2                              | ídem B2                                                           | —                          |
+| B10 Piezas del calendario     | `fe-platform`          | `CalendarGrid`, `EventBlock`, `DragHandle`, `TimePicker`, celda del mes                          | ídem B2                                                           | `wcag-audit-patterns`      |
+| B11 Adopción en la Agenda     | `fe-platform`          | `components/scheduling/` a 0; A1; sin excepción de ESLint                                        | ídem B2                                                           | —                          |
+| B6 / B6b Gate y E2E           | `sr-qa`                | La base baja; E2E; teclado, foco, 44 px y contraste; PNG                                         | `testing-patterns`, `e2e-testing-patterns`                        | `wcag-audit-patterns`      |
+| B7 / B7b Revisión de pruebas  | `test-change-reviewer` | Veredicto por spec modificada                                                                    | — (su perfil)                                                     | —                          |
+| B8 / B8b Veredicto visual     | `ds-owner`             | P0-P3 con capturas en pantallas reales                                                           | `iwana-identity-ui-review`                                        | —                          |
+
+Descartadas: `prod-ux` (6b no cambia flujos) y `regulatory-reviewer` (ningún valor regulado cambia).
+
+Modelos (informe de roles §19): `fe-platform` en high en B2, B3 y B10 (primitives nuevos con teclado y foco), medium en B4, B5 y B11; `ds-owner` en high en B1 (contrato de muchas piezas) y medium en B8; el resto, el de su frontmatter.
+
 ## Restricciones
 
 - Ningún valor visual fuera de tokens o variantes (contrato §4.2-§4.3). Si una pantalla rompe con el cambio, se arregla con una variante del primitive o queda en la línea base; nunca con un estilo local.
@@ -288,10 +315,10 @@ Llenada por B0 el 2026-12-11 sobre `4b5d3278` con cambios ajenos sin commitear (
 
 ## Cierre de la fase
 
-Ola 6 en G6, revisión `docs-governance` una vez, informe con comparación antes → después por paquete y líneas agregadas/quitadas, `pnpm release patch` (ADR-121) y push con `--follow-tags`.
+Ola 6b2 en G6, revisión `docs-governance` una vez, informe con comparación antes → después por paquete y líneas agregadas/quitadas, `pnpm release patch` (ADR-121) y push con `--follow-tags`.
 
 ## Lanzamiento
 
-Ola 6a: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-LAUNCH-v1.0.md) (prevalece si diverge). Ola 5: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-LAUNCH-v1.0.md) (prevalece si diverge). Ola 4: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-LAUNCH-v1.0.md) (prevalece si diverge). Ola 3: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-LAUNCH-v1.0.md) (prevalece si diverge). Ola 2: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-LAUNCH-v1.0.md) (prevalece si diverge). Ola 1: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md). Ola 0, fuente: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md); prevalece si diverge con esta sección.
+Ola 6b: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6B-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6B-LAUNCH-v1.0.md) (prevalece si diverge). Ola 6a: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-LAUNCH-v1.0.md) (prevalece si diverge). Ola 5: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-LAUNCH-v1.0.md) (prevalece si diverge). Ola 4: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-LAUNCH-v1.0.md) (prevalece si diverge). Ola 3: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-LAUNCH-v1.0.md) (prevalece si diverge). Ola 2: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-LAUNCH-v1.0.md) (prevalece si diverge). Ola 1: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md). Ola 0, fuente: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md); prevalece si diverge con esta sección.
 
 > Actúa como `fe-platform`. Lee `AGENTS.md`, este plan, el contrato y tu encargo `docs/prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-v1.0.md` §B1. Antes de escribir código lee los `SKILL.md` de `core-components`, `tailwind-patterns` e `iwana-identity-ui-review`. Confirma que B0 anotó la línea base. El contrato está congelado: si un valor no compila o rompe AA, emite `[BLOQUEO]` y para.

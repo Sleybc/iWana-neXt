@@ -264,13 +264,11 @@ export function AssuranceDashboard() {
   return (
     <ModuleDashboard
       title="Mesa de ayuda"
-      description={
-        <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span>{`Casos del equipo · Situación de hoy${readText}`}</span>
-          <Button asChild variant="secondary" size="sm">
-            <Link href={getAssuranceQueuePath('all')}>Ver todos los casos</Link>
-          </Button>
-        </span>
+      description={`Casos del equipo · Situación de hoy${readText}`}
+      actions={
+        <Button asChild variant="secondary" size="sm">
+          <Link href={getAssuranceQueuePath('all')}>Ver todos los casos</Link>
+        </Button>
       }
       metricsLabel="Indicadores de Mesa de ayuda"
       metrics={metrics}

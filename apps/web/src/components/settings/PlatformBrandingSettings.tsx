@@ -23,6 +23,8 @@ import {
   Panel,
   SkeletonBlock,
   cn,
+  useLeaveGuard,
+  ConfirmDialog,
 } from '@iwana/ui';
 import { usePlatformBrandingAssets } from '@/components/branding/PlatformBrandingProvider';
 import {
@@ -33,9 +35,7 @@ import {
   type PlatformBrandingUsage,
   type UpdatePlatformBrandingPayload,
 } from '@/lib/api-client';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
-import { useLeaveGuard } from './useLeaveGuard';
 import { useRetryFocus } from '@/lib/use-retry-focus';
 
 const copy = PLATFORM_UI_COPY.settings.identity;
@@ -438,7 +438,7 @@ export function PlatformBrandingSettings({ onDirtyChange }: PlatformBrandingSett
     },
   });
 
-  const leaveGuard = useLeaveGuard(isDirty);
+  const { dialog: leaveDialog } = useLeaveGuard(isDirty);
   const retryFocus = useRetryFocus<HTMLHeadingElement, HTMLDivElement>(
     isLoadingData,
     loadError !== null,
@@ -859,20 +859,13 @@ export function PlatformBrandingSettings({ onDirtyChange }: PlatformBrandingSett
         description={copy.resetConfirmBody}
         confirmLabel={copy.resetDefaults}
         onConfirm={() => void onResetDefaults()}
-        onCancel={() => {
-          if (!isResetting) setConfirmReset(false);
+        tone="destructive"
+        onOpenChange={(next) => {
+          if (!next && !isResetting) setConfirmReset(false);
         }}
-        isConfirming={isResetting}
+        loading={isResetting}
       />
-      <ConfirmDialog
-        open={leaveGuard.open}
-        title={copy.leaveTitle}
-        description={copy.leaveBody}
-        cancelLabel={copy.leaveStay}
-        confirmLabel={copy.leaveConfirm}
-        onConfirm={leaveGuard.confirm}
-        onCancel={leaveGuard.stay}
-      />
+      {leaveDialog}
     </div>
   );
 }

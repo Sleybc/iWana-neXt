@@ -145,36 +145,34 @@ jest.mock('@iwana/ui', () => {
         {error ? <p id={`${id}-error`}>{error}</p> : null}
       </div>
     ),
+    // `TimePicker` se prueba en `@iwana/ui`; aquí se reemplaza por un campo de texto, como el DatePicker.
+    TimePicker: ({
+      id,
+      value,
+      onValueChange,
+      disabled,
+      'aria-label': ariaLabel,
+      'data-testid': dataTestId,
+    }: {
+      id?: string;
+      value: string;
+      onValueChange: (next: string) => void;
+      disabled?: boolean;
+      'aria-label'?: string;
+      'data-testid'?: string;
+    }) => (
+      <input
+        id={id}
+        type="text"
+        aria-label={ariaLabel}
+        value={value}
+        disabled={disabled}
+        data-testid={dataTestId}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => onValueChange(event.target.value)}
+      />
+    ),
   };
 });
-
-jest.mock('@/components/shared/TimeFieldSelect', () => ({
-  TimeFieldSelect: ({
-    id,
-    value,
-    onChange,
-    ariaLabel,
-    disabled,
-    dataTestId,
-  }: {
-    id?: string;
-    value: string;
-    onChange: (nextValue: string) => void;
-    ariaLabel: string;
-    disabled: boolean;
-    dataTestId?: string;
-  }) => (
-    <input
-      id={id}
-      type="text"
-      aria-label={ariaLabel}
-      value={value}
-      disabled={disabled}
-      data-testid={dataTestId}
-      onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
-    />
-  ),
-}));
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 

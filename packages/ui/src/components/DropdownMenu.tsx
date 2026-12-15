@@ -8,6 +8,7 @@ import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { buttonVariants } from './Button';
 import { cn } from '../lib/utils';
+import { usePortalContainer } from '../lib/portal-container';
 
 interface DropdownMenuContextValue {
   open: boolean;
@@ -196,6 +197,7 @@ const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContent
     const { open, setOpen, triggerRef, contentRef } = useDropdownMenuContext('DropdownMenuContent');
     const [style, setStyle] = React.useState<React.CSSProperties>({});
     const [mounted, setMounted] = React.useState(false);
+    const portalContainer = usePortalContainer();
 
     React.useEffect(() => {
       setMounted(true);
@@ -333,7 +335,7 @@ const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContent
       >
         {children}
       </div>,
-      document.body,
+      portalContainer ?? document.body,
     );
   },
 );

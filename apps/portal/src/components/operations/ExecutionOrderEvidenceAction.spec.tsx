@@ -181,7 +181,7 @@ async function openSheet(trigger: RegExp) {
 }
 
 function fileInput(): HTMLInputElement {
-  return screen.getByLabelText('Archivo de evidencia') as HTMLInputElement;
+  return screen.getByLabelText('Seleccionar archivo: evidencia') as HTMLInputElement;
 }
 
 let canvasMocks: CanvasMocks;
@@ -192,7 +192,7 @@ beforeEach(() => {
 });
 
 describe('Slot de evidencia — foto y documento', () => {
-  it('muestra el selector de archivo asociado a su requisito y no ofrece arrastre', async () => {
+  it('muestra la zona de carga asociada a su requisito, con selector y arrastre', async () => {
     renderDrawer();
     await openSheet(TRIGGERS.serviceTest);
 
@@ -200,9 +200,11 @@ describe('Slot de evidencia — foto y documento', () => {
       'Añadir foto de la prueba de servicio',
     );
     expect(screen.getByText('Selecciona una foto.')).toBeInTheDocument();
-    expect(fileInput()).toHaveAccessibleDescription('Selecciona una foto.');
-    expect(screen.getByRole('button', { name: 'Seleccionar foto' })).toBeInTheDocument();
-    expect(screen.queryByText(/arrastra/i)).toBeNull();
+    // §3.41.10: el nombre lo compone la zona y la pista de la pantalla sigue en la descripción.
+    expect(fileInput()).toHaveAccessibleName('Seleccionar archivo: evidencia');
+    expect(fileInput()).toHaveAccessibleDescription(/Selecciona una foto\./);
+    expect(screen.getByText('o arrástralo aquí')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Seleccionar foto' })).toBeNull();
     expect(document.querySelector('canvas')).toBeNull();
   });
 
@@ -213,10 +215,44 @@ describe('Slot de evidencia — foto y documento', () => {
     expect(fileInput().accept).not.toContain('pdf');
 
     await openSheet(TRIGGERS.plan);
-    expect(screen.getAllByLabelText('Archivo de evidencia')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Seleccionar archivo: evidencia')).toHaveLength(1);
     expect(screen.getByText('Selecciona un documento en PDF o una imagen.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Seleccionar documento' })).toBeInTheDocument();
+    expect(screen.getByText('o arrástralo aquí')).toBeInTheDocument();
     expect(fileInput().accept).toBe('image/jpeg,image/png,image/webp,image/gif,application/pdf');
+  });
+
+  it('entrega al manejador el archivo que se suelta en la zona, con su clave y su tipo', async () => {
+    const onUploadEvidence = jest.fn().mockResolvedValue(undefined);
+    renderDrawer({ onUploadEvidence });
+    await openSheet(TRIGGERS.serviceTest);
+
+    const photo = new File(['x'], 'arrastrada.jpg', { type: 'image/jpeg' });
+    const zone = fileInput().closest('label')!;
+    fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [photo] } });
+
+    await waitFor(() =>
+      expect(onUploadEvidence).toHaveBeenCalledWith(
+        photo,
+        'service-test',
+        expect.objectContaining({ evidenceType: 'PHOTO' }),
+      ),
+    );
+  });
+
+  it('con la hoja bloqueada, soltar un archivo no llama al manejador', async () => {
+    const onUploadEvidence = jest.fn().mockResolvedValue(undefined);
+    renderDrawer({ onUploadEvidence, isSubmitting: true });
+    await openSheet(TRIGGERS.serviceTest);
+
+    const zone = fileInput().closest('label')!;
+    fireEvent.drop(zone, {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })],
+      },
+    });
+
+    expect(onUploadEvidence).not.toHaveBeenCalled();
   });
 
   it('conserva el requirementKey real y el evidenceType del requisito, con un solo archivo', async () => {
@@ -251,7 +287,7 @@ describe('Slot de evidencia — foto y documento', () => {
     selectRequirementLine(TRIGGER_LINES.get(TRIGGERS.workPhoto)!);
 
     await user.click(screen.getByRole('button', { name: TRIGGERS.workPhoto }));
-    expect(screen.getAllByLabelText('Archivo de evidencia')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Seleccionar archivo: evidencia')).toHaveLength(1);
     await user.upload(fileInput(), photo);
     expect(onUploadEvidence).toHaveBeenLastCalledWith(
       photo,
@@ -324,7 +360,8 @@ describe('Slot de evidencia — foto y documento', () => {
     await user.upload(fileInput(), file);
 
     expect(await screen.findByText(error)).toBeInTheDocument();
-    expect(fileInput().files?.[0]).toBe(file);
+    // La zona vacía su input al entregar el archivo (§3.41.10); el retenido vive en el estado.
+    expect(fileInput().files).toHaveLength(0);
     expect(screen.getByText('Archivo seleccionado: instalacion.jpg')).toBeInTheDocument();
     expect(onUploadEvidence).toHaveBeenCalledWith(
       file,
@@ -343,7 +380,7 @@ describe('Slot de evidencia — foto y documento', () => {
     await waitFor(() => expect(fileInput().files).toHaveLength(0));
     expect(screen.queryByText(/Archivo seleccionado/)).toBeNull();
     // La hoja sigue abierta: «Añadir fotos del trabajo» admite varias, una por vez.
-    expect(screen.getByRole('button', { name: 'Seleccionar foto' })).toBeInTheDocument();
+    expect(fileInput()).toBeEnabled();
   });
 
   describe('reanudación cuando el análisis no terminó', () => {
@@ -401,13 +438,13 @@ describe('Slot de evidencia — foto y documento', () => {
   it('bloquea el selector mientras se envía y sin conexión', async () => {
     const { rerenderDrawer } = renderDrawer();
     await openSheet(TRIGGERS.serviceTest);
-    expect(screen.getByRole('button', { name: 'Seleccionar foto' })).toBeEnabled();
+    expect(fileInput()).toBeEnabled();
 
     rerenderDrawer({ isSubmitting: true });
-    expect(screen.getByRole('button', { name: 'Seleccionar foto' })).toBeDisabled();
+    expect(fileInput()).toBeDisabled();
 
     rerenderDrawer({ offline: true });
-    expect(screen.getByRole('button', { name: 'Seleccionar foto' })).toBeDisabled();
+    expect(fileInput()).toBeDisabled();
   });
 
   it('sin permiso de registro, o fuera de progreso, no monta ningún selector', () => {

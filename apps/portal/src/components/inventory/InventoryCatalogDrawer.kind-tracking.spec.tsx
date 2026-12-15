@@ -193,7 +193,9 @@ describe('InventoryCatalogDrawer · Fase S2 coherencia del maestro (CA-S2-01/02)
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
 
     // El cambio guiado cuenta como edición: no se descarta en silencio.
-    expect(await screen.findByRole('dialog', { name: 'Descartar cambios' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('alertdialog', { name: '¿Salir sin guardar?' }),
+    ).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
 

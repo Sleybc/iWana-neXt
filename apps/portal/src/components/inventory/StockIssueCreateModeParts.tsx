@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import { Button, Card, CardContent, CardDescription, CardTitle, cn } from '@iwana/ui';
 
 // atajo: composición de transición del flujo «Salidas» en modo crear; se retira cuando ese flujo
-// pase a `FormPage`/`FormActionBar` (ola 6b). Sin variante del DS para un encabezado de sección
-// sin icono (eyebrow, título, descripción y acciones): caso para ds-owner.
+// pase a `FormPage`/`FormActionBar` («Adopción de flujos»). Sin variante del DS para un encabezado
+// de sección sin icono (eyebrow, título, descripción y acciones): caso para ds-owner.
 
 interface StockIssueSectionHeaderProps {
   eyebrow?: string;
@@ -84,24 +84,6 @@ export function CreateModeSummaryFooter({
         </div>
       </div>
     </StickyFooter>
-  );
-}
-
-interface CreateModeMobileStepIndicatorProps {
-  currentStep: number;
-  totalSteps?: number;
-}
-
-export function CreateModeMobileStepIndicator({
-  currentStep,
-  totalSteps = 2,
-}: CreateModeMobileStepIndicatorProps) {
-  return (
-    <Card variant="soft" density="compact">
-      <CardContent className="py-3 text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
-        Paso {currentStep} de {totalSteps}
-      </CardContent>
-    </Card>
   );
 }
 

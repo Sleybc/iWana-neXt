@@ -184,17 +184,19 @@ export interface TableRowProps extends React.HTMLAttributes<HTMLTableRowElement>
   inactive?: boolean;
   /**
    * Fila clicable (un solo patrón, §3.12): el clic del ratón fuera de `a, button, input, label,
-   * select` abre el detalle. La fila no es focusable ni lleva `role`: el teclado usa el enlace
-   * real de la primera celda.
+   * select` abre el detalle. La fila no lleva `role` ni es un tab stop: el teclado usa el enlace
+   * real de la primera celda. Si la pantalla la enfoca por código (`tabIndex`, p. ej. `-1` con
+   * flechas entre filas), lleva el contorno `focus-visible` del token `focus` (v2.41, §3.41.12).
    */
   onActivate?: () => void;
 }
 
 const TableRow = React.forwardRef<HTMLTableRowElement, TableRowProps>(
-  ({ selected, inactive, onActivate, onClick, className, ...props }, ref) => (
+  ({ selected, inactive, onActivate, onClick, className, tabIndex, ...props }, ref) => (
     <tr
       ref={ref}
       aria-selected={selected}
+      tabIndex={tabIndex}
       onClick={(event) => {
         onClick?.(event);
         if (!onActivate || event.defaultPrevented) return;
@@ -209,6 +211,7 @@ const TableRow = React.forwardRef<HTMLTableRowElement, TableRowProps>(
           : 'bg-white hover:bg-iwana-surface-soft focus-within:bg-iwana-surface-soft dark:bg-dark-surface-2 dark:hover:bg-dark-surface-3 dark:focus-within:bg-dark-surface-3',
         inactive && '[&_td]:text-iwana-neutral-700 dark:[&_td]:text-iwana-neutral-400',
         onActivate && 'cursor-pointer',
+        onActivate && tabIndex !== undefined && focusInsetClassName,
         className,
       )}
       {...props}

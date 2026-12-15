@@ -7,6 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expectControlHeights } from './helpers/datalist-r3';
 import { evidenceDir } from './helpers/evidence';
+import { measurePaintedFocusContour, resolveColorToken } from './helpers/painted-contour';
 import { loginAsPlatformAdmin, setupWebApiMocks } from './helpers/web-api-mocks';
 
 const EVIDENCE_DIR = evidenceDir('quality/evidence-web-audit-logs');
@@ -130,6 +131,53 @@ test.describe('Web Historial — audit-logs alineación', () => {
     await summary.getByRole('button', { name: 'Reintentar' }).click();
     await expect(summary.getByText('Cambios críticos')).toBeVisible();
   });
+
+  // Contrato DS v2.42 §3.41.12 y §3.41.15: `AuditSummary` conserva `interactiveFocusClassName` (sin cambio respecto de
+  // `bef07f66`) para pintar el color de foco del sistema; sin ella Chromium dibuja su contorno nativo. Ese contorno también
+  // pasa 3:1 (en píxeles: 17,76:1 en oscuro y 18,07:1 en claro; el 1,07:1 anotado era el `outline-color` declarado, no
+  // el pintado), pero no es el color del DS, y `Panel titleRef` quita el contorno y `ErrorState` no tiene `ref`.
+  // Se mide el contorno pintado (píxeles con y sin foco), no la clase ni el color declarado: WCAG 1.4.11 pide ≥ 3:1.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`el contorno de foco del resumen fallido se pinta con ≥ 3:1 contra su fondo (${theme})`, async ({
+      page,
+    }) => {
+      await page.addInitScript((value: string) => {
+        window.localStorage.setItem('iwana-theme', value);
+      }, theme);
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.route('**/api/v1/platform-audit-logs?limit=100', (route) =>
+        route.fulfill({ status: 503, json: {} }),
+      );
+      await openHistorialViaSidebar(page);
+      await expect(page.locator('html')).toHaveClass(
+        theme === 'dark' ? /(^|\s)dark(\s|$)/ : /^((?!\bdark\b).)*$/,
+      );
+
+      const summary = page.getByRole('region', { name: 'Resumen' });
+      await expect(summary.getByText('No pudimos cargar el resumen de cambios.')).toBeVisible();
+      // «Reintentar» por teclado: el reintento vuelve a fallar y el foco programático cae en el aviso.
+      const retry = summary.getByRole('button', { name: 'Reintentar' });
+      await retry.focus();
+      await page.keyboard.press('Enter');
+      const notice = summary.locator('[tabindex="-1"]');
+      await expect(notice).toBeFocused();
+      expect(await notice.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+
+      const focusToken = await resolveColorToken(page, '--color-focus');
+      const contour = await measurePaintedFocusContour(page, notice);
+      expect(contour.changedPixels, 'no se pinta ningún contorno de foco').toBeGreaterThan(50);
+      expect(contour.ratio, `contraste del contorno en ${theme}`).toBeGreaterThanOrEqual(3);
+      // Chromium pinta un anillo propio, con filo blanco, aunque el componente no declare ninguno: ese
+      // contorno también pasa 3:1 y taparía la pérdida del anillo del sistema. El trazo debe ser el del DS.
+      contour.stroke.forEach((channel, index) => {
+        expect(
+          Math.abs(channel - (focusToken[index] ?? 0)),
+          'el trazo no es el color de foco del sistema (¿se pinta el contorno nativo?)',
+        ).toBeLessThanOrEqual(3);
+      });
+    });
+  }
 
   test('FR smoke: chip lote del resumen + Quitar filtro (CA-FR-12/13)', async ({ page }) => {
     await loginAsPlatformAdmin(page);

@@ -24,6 +24,8 @@ interface ModuleDashboardBaseProps {
   title: string;
   /** «{qué} · Última lectura a las {hora}». */
   description?: React.ReactNode;
+  /** Acciones del encabezado, junto al selector de periodo (v2.41, §3.41.12); p. ej. un enlace a la bandeja. */
+  actions?: React.ReactNode;
   /** `aria-label` del grupo de tarjetas: «Indicadores de {módulo}». */
   metricsLabel: string;
   /** Exactamente cuatro; la rejilla de seis tarjetas se retiró en v2.25. */
@@ -51,6 +53,7 @@ const cellClassName = 'min-w-0 *:h-full';
 export function ModuleDashboard({
   title,
   description,
+  actions,
   period,
   onPeriodChange,
   metricsLabel,
@@ -67,15 +70,20 @@ export function ModuleDashboard({
         title={title}
         description={description}
         actions={
-          period ? (
-            <SegmentedControl
-              shape="pill"
-              size="sm"
-              aria-label={period.label ?? 'Periodo del tablero'}
-              options={period.options}
-              value={period.value}
-              onValueChange={onPeriodChange}
-            />
+          period || actions ? (
+            <>
+              {actions}
+              {period ? (
+                <SegmentedControl
+                  shape="pill"
+                  size="sm"
+                  aria-label={period.label ?? 'Periodo del tablero'}
+                  options={period.options}
+                  value={period.value}
+                  onValueChange={onPeriodChange}
+                />
+              ) : null}
+            </>
           ) : null
         }
       />

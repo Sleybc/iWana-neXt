@@ -19,6 +19,8 @@ import {
   DialogFooter,
   DialogTitle,
   Input,
+  Radio,
+  RadioGroup,
   Select,
   SkeletonBlock,
   Textarea,
@@ -755,30 +757,17 @@ export function ExecutionOrderProvisioningBody({
                     disabled={saving || availableNetworks.length === 0}
                     onChange={(event) => setNetworkId(event.target.value)}
                   />
-                  <fieldset className="space-y-2 sm:col-span-2">
-                    <legend className="text-sm font-medium text-iwana-primary dark:text-white/90">
-                      Dirección IP
-                    </legend>
-                    <label className="flex min-h-11 items-center gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                      <input
-                        type="radio"
-                        name="provisioning-ip-mode"
-                        checked={!manualIp}
-                        disabled={saving}
-                        onChange={() => setManualIp(false)}
-                      />
-                      Asignar automáticamente
-                    </label>
-                    <label className="flex min-h-11 items-center gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                      <input
-                        type="radio"
-                        name="provisioning-ip-mode"
-                        checked={manualIp}
-                        disabled={saving}
-                        onChange={() => setManualIp(true)}
-                      />
-                      Elegir dirección manual
-                    </label>
+                  <div className="space-y-2 sm:col-span-2">
+                    <RadioGroup
+                      legend="Dirección IP"
+                      name="provisioning-ip-mode"
+                      value={manualIp ? 'manual' : 'auto'}
+                      onValueChange={(next) => setManualIp(next === 'manual')}
+                      disabled={saving}
+                    >
+                      <Radio value="auto" label="Asignar automáticamente" />
+                      <Radio value="manual" label="Elegir dirección manual" />
+                    </RadioGroup>
                     {manualIp ? (
                       <Input
                         id="provisioning-requested-ip"
@@ -791,7 +780,7 @@ export function ExecutionOrderProvisioningBody({
                         spellCheck={false}
                       />
                     ) : null}
-                  </fieldset>
+                  </div>
                   <Select
                     id="provisioning-control-method"
                     label="Método de control"

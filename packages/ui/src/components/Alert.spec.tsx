@@ -90,10 +90,9 @@ describe('Alert placement="shell" (§3.4)', () => {
 });
 
 describe('EmptyState variant (§3.17)', () => {
-  it('sin variant conserva el modo heredado', () => {
-    render(<EmptyState message="Sin datos" className="x" />);
-    expect(first().className).toBe('x');
-    expect(first().querySelector('p')?.className).toContain('text-gray-600');
+  it('sin modo heredado: ninguna clase gray-* (§3.41.7 CA-3)', () => {
+    render(<EmptyState variant="block" message="Sin datos" title="Sin datos" className="x" />);
+    expect(first().outerHTML).not.toMatch(/gray-/);
   });
 
   it('block: icono de 40 px decorativo, título, frase y una acción', () => {
@@ -112,6 +111,33 @@ describe('EmptyState variant (§3.17)', () => {
     expect(first().querySelector('p')?.textContent).toBe('Aún no hay contactos');
     expect(first().querySelector('button')?.textContent).toBe('Agregar contacto');
     expect(first().hasAttribute('role')).toBe(false);
+  });
+
+  it('compact (§3.41.7): en block baja a py-5, gap-2 e icono de 32 px sin cambiar la jerarquía', () => {
+    render(
+      <EmptyState
+        variant="block"
+        size="compact"
+        icon={<svg />}
+        title="Sin actividad"
+        message="No hay movimientos."
+      />,
+    );
+    expect(first().className).toContain('py-5');
+    expect(first().className).toContain('gap-2');
+    expect(first().className).not.toContain('py-10');
+    expect(first().querySelector('[aria-hidden="true"]')?.className).toContain('[&_svg]:size-8');
+    expect(first().querySelector('[aria-hidden="true"]')?.className).not.toContain('size-10');
+    expect(Array.from(first().querySelectorAll('p')).map((p) => p.textContent)).toEqual([
+      'Sin actividad',
+      'No hay movimientos.',
+    ]);
+  });
+
+  it('size por defecto no cambia el block', () => {
+    render(<EmptyState variant="block" message="Vacío" />);
+    expect(first().className).toContain('py-10');
+    expect(first().className).toContain('gap-3');
   });
 
   it('embedded: baldosa de 48 px bajo una franja, sin borde propio de tarjeta', () => {

@@ -47,13 +47,6 @@ const ERROR_COPY = {
 
 const CHECKING_ANNOUNCEMENT = 'Verificando acceso';
 
-/**
- * Shell visual del estado restringido en gates de pestaña (spec subnav Inventario v1.3 §2.4),
- * con la superficie de `Card`. Exportado solo para `InventoryClient`; el gate de página usa `Card`.
- */
-export const restrictedShellClassName =
-  'flex flex-col items-start gap-4 rounded-2xl border border-line bg-white p-6 shadow-iwana-rest dark:bg-dark-surface-2 md:p-8';
-
 interface PagePermissionGateProps {
   /**
    * Permiso de lectura efectivo requerido (mapeo congelado, plan §2). Un arreglo exige cualquiera

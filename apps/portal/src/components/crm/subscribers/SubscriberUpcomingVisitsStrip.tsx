@@ -11,15 +11,7 @@ import {
   VisitRequestStatus,
 } from '@iwana/shared';
 import type { SubscriberUpcomingVisitItem, SubscriberUpcomingVisitsResponse } from '@iwana/shared';
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  cn,
-  interactiveFocusClassName,
-  ListRow,
-} from '@iwana/ui';
+import { Badge, Button, Card, CardContent, cn, ListRow } from '@iwana/ui';
 import { wfmApi } from '@/lib/api-client';
 import {
   formatWfmDateTime,
@@ -210,11 +202,8 @@ function VisitItem({
         aria-label={`Ver detalle de visita: ${workType}, ${status.label}`}
         hint="Ver detalle"
         variant="ghost"
-        className={cn(
-          // Desde sm la altura visible es 36 px (como la fila); el área táctil sigue en 44 px con ::before.
-          'relative shrink-0 rounded-xl hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3 sm:h-9 sm:min-h-9 before:absolute before:inset-x-0 before:-inset-y-1 before:content-[""]',
-          interactiveFocusClassName,
-        )}
+        // Desde sm la altura visible es 36 px (como la fila); el área táctil sigue en 44 px con ::before.
+        className='relative shrink-0 rounded-xl hover:bg-iwana-surface-soft dark:hover:bg-dark-surface-3 sm:h-9 sm:min-h-9 before:absolute before:inset-x-0 before:-inset-y-1 before:content-[""]'
         onClick={(event) => {
           // OperationalSidePeek devuelve el foco al elemento activo; Safari no enfoca al hacer clic.
           event.currentTarget.focus();

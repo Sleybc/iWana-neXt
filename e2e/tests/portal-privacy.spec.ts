@@ -522,7 +522,7 @@ test.describe('Privacidad en el portal', () => {
 
     const publish = page.getByRole('button', { name: 'Publicar versión', exact: true });
     await publish.click();
-    const confirmation = page.getByRole('dialog', { name: 'Publicar versión' });
+    const confirmation = page.getByRole('alertdialog', { name: 'Publicar versión' });
     await expect(confirmation).toHaveAccessibleDescription(
       /No se puede editar ni eliminar después/,
     );

@@ -84,7 +84,8 @@ describe('CreateTaskSchedulingDialog', () => {
 
     render(<CreateTaskSchedulingDialog {...defaultProps} onSubmit={onSubmit} />);
 
-    expect(screen.getByText('Paso 1 de 2')).toBeInTheDocument();
+    // §3.41.5 CA-1: el indicador dice el número y el nombre del paso, no solo «Paso N de M».
+    expect(screen.getByText('Paso 1 de 2 · Información de la tarea')).toBeInTheDocument();
     expect(screen.queryByLabelText('Fecha de visita')).not.toBeInTheDocument();
 
     // Completar Paso 1
@@ -97,7 +98,7 @@ describe('CreateTaskSchedulingDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Continuar' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Paso 2 de 2')).toBeInTheDocument();
+      expect(screen.getByText('Paso 2 de 2 · Agenda')).toBeInTheDocument();
     });
 
     expect(screen.getByLabelText('Fecha de visita')).toBeInTheDocument();
@@ -111,7 +112,7 @@ describe('CreateTaskSchedulingDialog', () => {
       />,
     );
 
-    expect(screen.getByText('Paso 1 de 1')).toBeInTheDocument();
+    expect(screen.getByText(/^Paso 1 de 1/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Fecha de visita')).not.toBeInTheDocument();
     expect(screen.queryByText('Continuidad operativa')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crear tarea' })).toBeInTheDocument();
@@ -136,12 +137,12 @@ describe('CreateTaskSchedulingDialog', () => {
       />,
     );
 
-    expect(screen.getByText('Paso 1 de 3')).toBeInTheDocument();
+    expect(screen.getByText(/^Paso 1 de 3/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Continuar' }));
-    await screen.findByText('Paso 2 de 3');
+    await screen.findByText(/^Paso 2 de 3/);
     await user.click(screen.getByRole('button', { name: 'Continuar' }));
-    await screen.findByText('Paso 3 de 3');
-    expect(screen.getByText('Continuidad operativa')).toBeInTheDocument();
+    await screen.findByText(/^Paso 3 de 3/);
+    expect(screen.getByRole('heading', { name: 'Continuidad operativa' })).toBeInTheDocument();
 
     rerender(
       <CreateTaskSchedulingDialog
@@ -149,7 +150,7 @@ describe('CreateTaskSchedulingDialog', () => {
         initialValues={{ executionMode: TaskExecutionMode.SCHEDULED }}
       />,
     );
-    expect(screen.getByText('Paso 1 de 2')).toBeInTheDocument();
+    expect(screen.getByText(/^Paso 1 de 2/)).toBeInTheDocument();
     expect(screen.queryByText('Continuidad operativa')).not.toBeInTheDocument();
   });
 
@@ -161,7 +162,7 @@ describe('CreateTaskSchedulingDialog', () => {
       />,
     );
 
-    expect(screen.getByText('Paso 1 de 3')).toBeInTheDocument();
+    expect(screen.getByText(/^Paso 1 de 3/)).toBeInTheDocument();
   });
 
   // Ola 4 · B1 (remate): diálogo estructurado; el velo respeta el campo tocado (§3.16 req. 5).
@@ -198,7 +199,7 @@ describe('CreateTaskSchedulingDialog', () => {
           />,
         );
         await user.click(screen.getByRole('button', { name: 'Continuar' }));
-        await screen.findByText('Paso 2 de 2');
+        await screen.findByText(/^Paso 2 de 2/);
 
         fireEvent.click(screen.getByRole('button', { name: buttonName }));
         pressVeil();

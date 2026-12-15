@@ -206,22 +206,17 @@ async function selectDateFromPicker(
 }
 
 async function selectTimeFromPicker(page: Page, trigger: Locator, value: string) {
-  const match = /^(\d{2}):(\d{2})$/.exec(value);
-  if (!match) {
-    throw new Error(`Hora inválida para TimeFieldSelect: ${value}`);
+  if (!/^\d{2}:\d{2}$/.test(value)) {
+    throw new Error(`Hora inválida para TimePicker: ${value}`);
   }
 
-  const [, hour, minute] = match;
+  // v2.41 §3.41.2: una sola lista con una opción «HH:mm» cada `step` minutos.
   await trigger.click();
 
-  const dialog = page.getByRole('dialog', { name: 'Selecciona una hora' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('listbox', { name: 'Hora' }).getByRole('option', { name: hour }).click();
-  await dialog
-    .getByRole('listbox', { name: 'Minutos' })
-    .getByRole('option', { name: minute })
-    .click();
-  await expect(dialog).toBeHidden();
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+  await listbox.getByRole('option', { name: value, exact: true }).click();
+  await expect(listbox).toBeHidden();
 }
 
 async function setupCalendarMocks(page: Page) {
@@ -861,10 +856,14 @@ test.describe('portal-settings-calendar', () => {
     expect(triggerBox?.width ?? 0).toBeLessThanOrEqual(96);
 
     await mondayStart.click();
-    const dialog = page.getByRole('dialog', { name: 'Selecciona una hora' });
-    await expect(dialog).toBeVisible();
+    // v2.41 §3.41.2: la lista de horas ya no es un diálogo; se mide la superficie
+    // del popover que contiene el único `listbox` (cotas del criterio original).
+    const listbox = page.getByRole('listbox');
+    await expect(listbox).toBeVisible();
+    const surface = page.getByRole('dialog').filter({ has: listbox });
+    await expect(surface).toBeVisible();
 
-    const dialogBox = await dialog.boundingBox();
+    const dialogBox = await surface.boundingBox();
     expect(dialogBox).not.toBeNull();
     expect(dialogBox?.width ?? 0).toBeLessThanOrEqual(192);
     expect(dialogBox?.height ?? 0).toBeLessThanOrEqual(200);

@@ -565,6 +565,12 @@ describe('captura del medio de autorización', () => {
     // El registro vive en un diálogo: su botón es el de enviar (el disparador queda detrás).
     const dialog = screen.getByRole('dialog', { name: 'Registrar autorización' });
     expect(within(dialog).getByRole('button', { name: 'Registrar autorización' })).toBeDisabled();
+    // §3.41.13 fila 16: los botones van en el pie fijo, fuera del cuerpo que se desplaza.
+    for (const name of ['Cancelar', 'Registrar autorización']) {
+      const button = within(dialog).getByRole('button', { name });
+      expect(button.closest('.overflow-y-auto')).toBeNull();
+      expect(channelSelect.closest('.overflow-y-auto')).not.toBeNull();
+    }
 
     fireEvent.change(channelSelect, { target: { value: ConsentChannel.TELEFONO } });
     await user.click(within(dialog).getByRole('button', { name: 'Registrar autorización' }));

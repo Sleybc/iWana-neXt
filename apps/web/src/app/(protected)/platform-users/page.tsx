@@ -11,6 +11,7 @@ import {
   Input,
   Select,
   SkeletonBlock,
+  PageHeader,
 } from '@iwana/ui';
 import {
   PlatformRole,
@@ -19,7 +20,6 @@ import {
   type PlatformUserDirectoryEntry,
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { PlatformUserActivationPanel } from '@/components/platform-users/PlatformUserActivationPanel';
 import { PlatformUserCreateDialog } from '@/components/platform-users/PlatformUserCreateDialog';
 import { PlatformUserNameDialog } from '@/components/platform-users/PlatformUserNameDialog';
@@ -109,7 +109,7 @@ export default function PlatformUsersPage() {
     <div className="space-y-4">
       <PageHeader
         title={PLATFORM_UI_COPY.navigation.users}
-        subtitle={COPY.description}
+        description={COPY.description}
         actions={
           canEdit ? (
             <Button type="button" onClick={() => setCreating(true)}>
@@ -224,7 +224,11 @@ export default function PlatformUsersPage() {
                 tabIndex={-1}
                 className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
-                <EmptyState message={filtered ? COPY.emptyFiltered : COPY.empty} />
+                <EmptyState
+                  variant="block"
+                  title={filtered ? COPY.emptyFilteredTitle : COPY.emptyTitle}
+                  message={filtered ? COPY.emptyFiltered : COPY.empty}
+                />
               </div>
             </CardContent>
           </Card>

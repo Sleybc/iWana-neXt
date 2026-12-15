@@ -182,8 +182,9 @@ describe('BusinessHoursWeekEditor', () => {
 
       // 2.5.3: el nombre accesible contiene el texto visible de la casilla («Sí»).
       expect(screen.getByRole('checkbox', { name: 'Lunes, abierto: Sí' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Lunes, desde' })).toHaveTextContent('07:00');
-      expect(screen.getByRole('button', { name: 'Lunes, hasta' })).toHaveTextContent('17:00');
+      // v2.41 §3.41.2: el disparador de `TimePicker` es `role="combobox"` (antes, un botón); el nombre no cambia.
+      expect(screen.getByRole('combobox', { name: 'Lunes, desde' })).toHaveTextContent('07:00');
+      expect(screen.getByRole('combobox', { name: 'Lunes, hasta' })).toHaveTextContent('17:00');
     });
 
     it('muestra correctamente los límites 00:00 y 23:59', () => {
@@ -200,48 +201,73 @@ describe('BusinessHoursWeekEditor', () => {
   });
 
   describe('interacción', () => {
-    it('permite seleccionar hora y minuto por click', async () => {
+    // v2.41 §3.41.2 y §3.41.16: una sola lista «HH:mm» con una opción cada 5 min (Decisión 1); ya no
+    // hay el diálogo «Selecciona una hora» ni las listas «Hora» y «Minutos».
+    it('permite elegir una hora de la lista por click', async () => {
       const user = userEvent.setup();
       const { onChange } = renderEditor();
 
       await user.click(screen.getByTestId('bh-opens-monday'));
-
-      const dialog = await screen.findByRole('dialog', { name: 'Selecciona una hora' });
-      await user.click(
-        within(within(dialog).getByRole('listbox', { name: 'Hora' })).getByRole('option', {
-          name: '08',
-        }),
-      );
-      await user.click(
-        within(within(dialog).getByRole('listbox', { name: 'Minutos' })).getByRole('option', {
-          name: '37',
-        }),
-      );
+      expect(screen.getAllByRole('listbox')).toHaveLength(1);
+      await user.click(screen.getByRole('option', { name: '08:35' }));
 
       expect(onChange).toHaveBeenCalledTimes(1);
       const result = onChange.mock.calls[0][0] as BusinessHourDay[];
       const monday = result.find((d) => d.weekday === BusinessHoursWeekday.MONDAY);
-      expect(monday?.opensAt).toBe('08:37');
+      expect(monday?.opensAt).toBe('08:35');
     });
 
-    it('permite confirmar un minuto con el teclado', async () => {
+    it('permite confirmar la hora siguiente (5 min) con el teclado', async () => {
       const user = userEvent.setup();
       const { onChange } = renderEditor();
 
       await user.click(screen.getByTestId('bh-opens-monday'));
-      const dialog = await screen.findByRole('dialog', { name: 'Selecciona una hora' });
-      const minute00 = within(within(dialog).getByRole('listbox', { name: 'Minutos' })).getByRole(
-        'option',
-        { name: '00' },
-      );
-
-      await waitFor(() => expect(minute00).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole('option', { name: '07:00' })).toHaveFocus());
       await user.keyboard('{ArrowDown}{Enter}');
 
       expect(onChange).toHaveBeenCalledTimes(1);
       const result = onChange.mock.calls[0][0] as BusinessHourDay[];
       const monday = result.find((d) => d.weekday === BusinessHoursWeekday.MONDAY);
-      expect(monday?.opensAt).toBe('07:01');
+      expect(monday?.opensAt).toBe('07:05');
+    });
+
+    it('conserva el cierre de fin de día: 23:59 se puede elegir aunque no caiga en paso', async () => {
+      const user = userEvent.setup();
+      const { onChange } = renderEditor();
+
+      await user.click(screen.getByTestId('bh-closes-monday'));
+      await user.click(screen.getByRole('option', { name: '23:59' }));
+
+      const result = onChange.mock.calls[0][0] as BusinessHourDay[];
+      const monday = result.find((d) => d.weekday === BusinessHoursWeekday.MONDAY);
+      expect(monday?.closesAt).toBe('23:59');
+    });
+
+    it('un valor guardado fuera de paso (08:37) se muestra, se ofrece marcado y se puede elegir', async () => {
+      const user = userEvent.setup();
+      const days = FULL_WEEK.map((day) =>
+        day.weekday === BusinessHoursWeekday.MONDAY ? { ...day, opensAt: '08:37' } : day,
+      );
+      const { onChange } = renderEditor({ days });
+
+      // §3.41.2 CA-4: no se redondea al paso de 5 min: el disparador sigue diciendo 08:37.
+      expect(screen.getByTestId('bh-opens-monday')).toHaveTextContent('08:37');
+      await user.click(screen.getByTestId('bh-opens-monday'));
+      expect(screen.getByRole('option', { name: '08:37' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      expect(screen.getByRole('option', { name: '08:35' })).toHaveAttribute(
+        'aria-selected',
+        'false',
+      );
+      expect(screen.getByRole('option', { name: '08:40' })).toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('option', { name: '08:37' }));
+      const result = onChange.mock.calls[0][0] as BusinessHourDay[];
+      const monday = result.find((d) => d.weekday === BusinessHoursWeekday.MONDAY);
+      expect(monday?.opensAt).toBe('08:37');
     });
 
     it('cierra con Escape sin cambiar el horario', async () => {
@@ -249,19 +275,12 @@ describe('BusinessHoursWeekEditor', () => {
       const { onChange } = renderEditor();
 
       await user.click(screen.getByTestId('bh-opens-monday'));
-      const dialog = await screen.findByRole('dialog', { name: 'Selecciona una hora' });
-      await user.click(
-        within(within(dialog).getByRole('listbox', { name: 'Hora' })).getByRole('option', {
-          name: '22',
-        }),
-      );
-      await user.keyboard('{Escape}');
+      await user.keyboard('{ArrowDown}{ArrowDown}{Escape}');
 
       await waitFor(() => {
-        expect(
-          screen.queryByRole('dialog', { name: 'Selecciona una hora' }),
-        ).not.toBeInTheDocument();
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       });
+      expect(screen.getByTestId('bh-opens-monday')).toHaveFocus();
       expect(onChange).not.toHaveBeenCalled();
       expect(screen.getByTestId('bh-opens-monday')).toHaveTextContent('07:00');
     });

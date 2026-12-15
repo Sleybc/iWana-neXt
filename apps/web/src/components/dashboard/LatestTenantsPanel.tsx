@@ -57,7 +57,12 @@ export function LatestTenantsPanel({
       ) : error ? (
         <ErrorState message={error} onRetry={onRetry} retryLabel={COPY.retry} />
       ) : tenants.length === 0 ? (
-        <EmptyState message={COPY.latestEmpty} />
+        <EmptyState
+          variant="block"
+          size="compact"
+          title={COPY.latestEmptyTitle}
+          message={COPY.latestEmpty}
+        />
       ) : (
         <Table caption={COPY.latestTitle} density="compact">
           <TableHeader>

@@ -25,6 +25,7 @@ import {
   Input,
   Select,
   SkeletonBlock,
+  ConfirmDialog,
 } from '@iwana/ui';
 import { formatFullName } from '@iwana/shared';
 import {
@@ -45,7 +46,6 @@ import {
   WEB_USER_STATUSES,
 } from '@/lib/user-labels';
 import { CheckCircle2, CircleAlert, KeyRound, ShieldCheck, Trash2 } from 'lucide-react';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 /** Alineado a USER_PHONE_E164_PATTERN del backend. */
 const USER_PHONE_E164_PATTERN = /^\+\d{7,15}$/;
 
@@ -759,11 +759,14 @@ export function UserManagementModal({
           </>
         }
         confirmLabel="Sí, eliminar usuario"
-        isConfirming={isDeleting}
+        tone="destructive"
+        loading={isDeleting}
         onConfirm={() => {
           void handleDelete();
         }}
-        onCancel={() => setPendingConfirm(null)}
+        onOpenChange={(next) => {
+          if (!next) setPendingConfirm(null);
+        }}
       />
 
       <ConfirmDialog
@@ -776,11 +779,14 @@ export function UserManagementModal({
           </>
         }
         confirmLabel="Sí, generar contraseña"
-        isConfirming={isResettingPassword}
+        tone="destructive"
+        loading={isResettingPassword}
         onConfirm={() => {
           void handleResetPassword();
         }}
-        onCancel={() => setPendingConfirm(null)}
+        onOpenChange={(next) => {
+          if (!next) setPendingConfirm(null);
+        }}
       />
     </>
   );

@@ -10,6 +10,8 @@ import { useLayerStack } from '../lib/layer-stack';
 import { TouchedFieldsContext, useTouchedFields } from '../lib/touched-fields';
 import { useShellContentInert } from './ShellLayout';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
+import { tabbableIn } from '../lib/focus-trap';
+import { PortalContainerProvider } from '../lib/portal-container';
 
 interface DialogContextValue {
   open: boolean;
@@ -157,6 +159,8 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
     const { open, setOpen } = useDialogContext('DialogContent');
     const { touchedRef, touchedProps, markTouched } = useTouchedFields(open);
     const contentRef = React.useRef<HTMLDivElement | null>(null);
+    // En estado, no solo en ref: los desplegables hijos montan su portal aquí y deben re-renderizar.
+    const [panel, setPanel] = React.useState<HTMLDivElement | null>(null);
     const [mounted, setMounted] = React.useState(false);
     const [titleId, setTitleId] = React.useState<string | undefined>(undefined);
     const [descriptionId, setDescriptionId] = React.useState<string | undefined>(undefined);
@@ -185,18 +189,10 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       [busy, descriptionId, setOpen, titleId],
     );
 
+    // Solo lo que Tab alcanza de verdad: sin el `<select>` nativo oculto de `Select`.
     const getFocusableElements = React.useCallback(() => {
       const container = contentRef.current;
-
-      if (!container) {
-        return [] as HTMLElement[];
-      }
-
-      return Array.from(
-        container.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((element) => !element.hasAttribute('disabled') && element.tabIndex !== -1);
+      return container ? tabbableIn(container) : ([] as HTMLElement[]);
     }, []);
 
     React.useEffect(() => {
@@ -211,8 +207,9 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
 
       // §3.16: el foco inicial es el primer campo editable; en una lectura sin campos, el primer
       // enfocable (el × de la cabecera).
-      const firstField = contentRef.current?.querySelector<HTMLElement>(
-        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+      // Un `Select` es campo por su botón `combobox`; su `<select>` nativo va oculto y no recibe foco.
+      const firstField = getFocusableElements().find((element) =>
+        element.matches('input, select, textarea, [role="combobox"]'),
       );
       const focusTarget =
         initialFocusRef?.current ?? firstField ?? getFocusableElements()[0] ?? contentRef.current;
@@ -282,6 +279,21 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       return () => document.removeEventListener('keydown', handleKeyDown);
     }, [enableFocusTrap, getFocusableElements, layer, open]);
 
+    const setPanelRef = React.useCallback(
+      (node: HTMLDivElement | null) => {
+        contentRef.current = node;
+        setPanel(node);
+        if (typeof ref === 'function') {
+          ref(node);
+          return;
+        }
+        if (ref) {
+          ref.current = node;
+        }
+      },
+      [ref],
+    );
+
     const sheet = size === 'md' || size === 'lg';
 
     if (!open || !mounted || typeof document === 'undefined') {
@@ -323,16 +335,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       >
         <DialogContentContext.Provider value={contentContextValue}>
           <div
-            ref={(node) => {
-              contentRef.current = node;
-              if (typeof ref === 'function') {
-                ref(node);
-                return;
-              }
-              if (ref) {
-                ref.current = node;
-              }
-            }}
+            ref={setPanelRef}
             role="dialog"
             aria-modal="true"
             {...(titleId ? { 'aria-labelledby': titleId } : {})}
@@ -368,9 +371,11 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
                 className="mx-auto mt-2 -mb-1 h-1 w-10 shrink-0 rounded-full bg-iwana-neutral-300 sm:hidden dark:bg-iwana-neutral-600"
               />
             ) : null}
-            <TouchedFieldsContext.Provider value={markTouched}>
-              {children}
-            </TouchedFieldsContext.Provider>
+            <PortalContainerProvider value={panel}>
+              <TouchedFieldsContext.Provider value={markTouched}>
+                {children}
+              </TouchedFieldsContext.Provider>
+            </PortalContainerProvider>
           </div>
         </DialogContentContext.Provider>
       </ModalLayer>

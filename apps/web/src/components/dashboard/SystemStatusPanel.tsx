@@ -112,7 +112,14 @@ export function SystemStatusPanel({
       </div>
     );
   } else if (!error && indicators.length === 0) {
-    body = <EmptyState message={emptyMessage} />;
+    body = (
+      <EmptyState
+        variant="block"
+        size="compact"
+        title={COPY.healthEmptyTitle}
+        message={emptyMessage}
+      />
+    );
   } else {
     body = (
       <div className={groupLayout}>

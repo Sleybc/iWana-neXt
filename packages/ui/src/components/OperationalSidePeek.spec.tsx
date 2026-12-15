@@ -50,8 +50,8 @@ describe('OperationalSidePeek: contenedor accesible', () => {
     expect(dialog?.querySelector('header, footer')).toBeNull();
   });
 
-  it('size: sin valor 32 rem; wide y lg (v2.39, borrador) 48 rem', () => {
-    const panelClass = (size?: 'default' | 'wide' | 'lg') => {
+  it('size: sin valor 32 rem; wide y lg (v2.39) 48 rem; xl (v2.42, §3.41.12) 48 rem desde md y 56 rem desde lg', () => {
+    const panelClass = (size?: 'default' | 'wide' | 'lg' | 'xl') => {
       act(() =>
         root.render(
           <OperationalSidePeek
@@ -70,6 +70,12 @@ describe('OperationalSidePeek: contenedor accesible', () => {
     expect(panelClass('default')).not.toContain('max-w-[48rem]');
     expect(panelClass('wide')).toContain('md:max-w-[48rem]');
     expect(panelClass('lg')).toContain('md:max-w-[48rem]');
+    // §3.41.12 y CA 4 de la ficha (mod05, :220): 768 px bajo `lg`, 896 px desde `lg`.
+    expect(panelClass('xl')).toContain('md:max-w-[48rem]');
+    expect(panelClass('xl')).toContain('lg:max-w-[56rem]');
+    expect(panelClass('xl')).not.toContain('md:max-w-[56rem]');
+    expect(panelClass('lg')).not.toContain('lg:max-w-[56rem]');
+    expect(panelClass('wide')).not.toContain('lg:max-w-[56rem]');
   });
 });
 

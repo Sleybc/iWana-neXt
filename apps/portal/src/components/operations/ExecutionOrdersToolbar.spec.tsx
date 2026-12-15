@@ -64,11 +64,18 @@ describe('ExecutionOrdersToolbar', () => {
     expect(screen.getByRole('button', { name: 'Actualizar' })).toBeInTheDocument();
   });
 
-  it('C: los seis filtros van en una fila compacta y la ayuda del rango sigue asociada a sus campos (spec 2026-11-19 §3 C)', () => {
+  it('C: una sola fila desde 1440 px y envoltura con ancho mínimo por debajo; la ayuda del rango sigue asociada a sus campos (spec 2026-11-19 §3 C, v2.41 §3.41.13 fila 23)', () => {
     const { container } = renderToolbar();
 
     const row = container.firstElementChild as HTMLElement;
-    expect(row.className).toMatch(/xl:flex-nowrap/);
+    // Bajo 1440 px (`90rem`) envuelve con el mínimo de cada campo; desde ahí, sin salto de línea.
+    expect(row.className).toMatch(/(^|\s)flex-wrap(\s|$)/);
+    expect(row.className).toContain('min-[90rem]:flex-nowrap');
+    const field = document
+      .getElementById('execution-orders-status-filter')!
+      .closest('div[class*="min-w-50"]')!;
+    expect(field.className).toMatch(/(^|\s)min-w-50(\s|$)/);
+    expect(field.className).toContain('min-[90rem]:min-w-0');
     for (const id of ['execution-orders-window-from', 'execution-orders-window-to']) {
       expect(document.getElementById(id)).toHaveAccessibleDescription(
         'Filtra por la fecha de inicio planificada.',

@@ -15,7 +15,7 @@ import {
   usersGroup,
 } from './search-test-fixtures';
 import { ApiError, globalSearchApi } from '@/lib/api-client';
-import { setLeaveInterceptor } from '@/lib/leave-guard';
+import { setLeaveInterceptor } from '@iwana/ui';
 
 const pushMock = jest.fn();
 let pathnameMock = '/dashboard';

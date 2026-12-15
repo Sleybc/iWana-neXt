@@ -1,38 +1,13 @@
 {
   "U1:button": {
-    "components/layout/DropdownUser.tsx": 1,
     "components/scheduling/ScheduleCalendar.tsx": 4,
-    "components/scheduling/WeeklyTechnicianMatrix.tsx": 1,
-    "components/shared/CatalogPicker.tsx": 2,
-    "components/shared/SearchablePicker.tsx": 4,
-    "components/shared/TimeFieldSelect.tsx": 1
-  },
-  "U1:input": {
-    "components/settings/SubscriberTagsSettingsClient.tsx": 1,
-    "components/shared/CatalogPicker.tsx": 2
+    "components/scheduling/WeeklyTechnicianMatrix.tsx": 1
   },
   "U1:table": {
     "components/scheduling/ScheduleCalendar.tsx": 2,
     "components/scheduling/WeeklyTechnicianMatrix.tsx": 1
   },
-  "U2": {
-    "components/inventory/PurchaseProductSearch.tsx": 2,
-    "components/shared/CatalogPicker.tsx": 3,
-    "components/shared/SearchablePicker.tsx": 3,
-    "components/shared/TimeFieldSelect.tsx": 2
-  },
-  "U4:hex": {
-    "components/crm/subscribers/tags/subscriber-tag-ui.ts": 1,
-    "components/settings/CoverageMap.tsx": 4
-  },
-  "U4:h-arbitrary": {
-    "components/assurance/AssuranceClient.tsx": 1,
-    "components/operations/ExecutionOrderContractStep.tsx": 1,
-    "components/settings/BrandingForm.tsx": 2,
-    "components/shared/CatalogPicker.tsx": 1
-  },
   "U4:gray": {
-    "components/scheduling/CreateTaskSchedulingDialog.tsx": 3,
     "components/scheduling/ExhaustedAttemptsDecisionDialog.tsx": 4,
     "components/scheduling/MoveEventToPendingDialog.tsx": 6,
     "components/scheduling/PendingVisitRailCard.tsx": 6,
@@ -54,23 +29,7 @@
     "components/scheduling/VisitRequestRecommendationPanel.tsx": 93,
     "components/scheduling/WeeklyTechnicianMatrix.tsx": 26
   },
-  "U5:classname-declared": {
-    "components/access-control/PagePermissionGate.tsx": 1,
-    "components/shared/SearchablePicker.tsx": 1
-  },
   "U5:classname-imported": {
-    "components/commercial/catalog/AdditionalProductsPanel.tsx": 1,
-    "components/commercial/catalog/PlanCatalogFormPeek.tsx": 1,
-    "components/crm/subscribers/SubscribersListClient.tsx": 1,
-    "components/crm/subscribers/SubscriberTicketsSection.tsx": 1,
-    "components/crm/subscribers/SubscriberUpcomingVisitsStrip.tsx": 1,
-    "components/inventory/AwardMatrixTable.tsx": 1,
-    "components/inventory/InventoryClient.tsx": 1,
-    "components/inventory/PurchaseRequestWorkbenchDrawer.tsx": 1,
-    "components/layout/DropdownUser.tsx": 1,
-    "components/layout/Sidebar.tsx": 1,
-    "components/settings/BrandingForm.tsx": 1,
-    "components/shared/SearchablePicker.tsx": 1,
-    "components/shared/TimeFieldSelect.tsx": 1
+    "components/settings/BrandingForm.tsx": 1
   }
 }

@@ -7,6 +7,7 @@ import { Button } from './Button';
 import { Tooltip, TooltipProvider } from './Tooltip';
 import { SkeletonBlock } from '../skeleton';
 import { interactiveFocusClassName } from '../focus';
+import { useMediaQuery } from '../hooks/use-media-query';
 import { trapTab } from '../lib/focus-trap';
 import { useLayerStack, useModalLayerCount } from '../lib/layer-stack';
 import { useShellContentInert } from './ShellLayout';
@@ -56,27 +57,10 @@ export function useSidebarCollapsed(): boolean {
   );
 }
 
-function useMediaQuery(query: string): boolean {
-  const subscribe = React.useCallback(
-    (onChange: () => void) => {
-      if (typeof window.matchMedia !== 'function') return () => undefined;
-      const list = window.matchMedia(query);
-      list.addEventListener('change', onChange);
-      return () => list.removeEventListener('change', onChange);
-    },
-    [query],
-  );
-  return React.useSyncExternalStore(
-    subscribe,
-    () => typeof window.matchMedia === 'function' && window.matchMedia(query).matches,
-    () => false,
-  );
-}
-
 /** Contraído **y** desde `lg`: lo único que cambia el comportamiento (tooltip, flyout). */
 function useCollapsedDesktop(): boolean {
   const collapsed = useSidebarCollapsed();
-  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const desktop = useMediaQuery(DESKTOP_QUERY, false);
   return collapsed && desktop;
 }
 
@@ -889,8 +873,8 @@ function SidebarNav({
   closeLabel = 'Cerrar menú de navegación',
   children,
 }: SidebarNavProps) {
-  const desktop = useMediaQuery(DESKTOP_QUERY);
-  const belowLg = useMediaQuery(DRAWER_QUERY);
+  const desktop = useMediaQuery(DESKTOP_QUERY, false);
+  const belowLg = useMediaQuery(DRAWER_QUERY, false);
   const drawerOpen = open && belowLg;
   const closeRef = React.useRef<HTMLButtonElement>(null);
   const asideRef = React.useRef<HTMLElement>(null);

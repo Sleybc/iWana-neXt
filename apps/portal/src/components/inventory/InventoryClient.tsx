@@ -15,6 +15,7 @@ import {
   EmptyState,
   Input,
   ListRow,
+  ModuleSubnav,
   Panel,
   SkeletonBlock,
   Tabs,
@@ -39,7 +40,6 @@ import { mapContractAwardsToApiDto } from './purchase-award-submit';
 import { Lock, Package, Tags } from 'lucide-react';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { restrictedShellClassName } from '@/components/access-control/PagePermissionGate';
 import {
   ApiError,
   type AddSupplierQuoteDto,
@@ -93,7 +93,6 @@ import {
 import { triggerBlobDownload } from '@/lib/blob-download';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { buildUserLabelMap, loadTenantUsers } from '@/lib/portal-user-options';
-import { ModuleSubnav } from '@/components/shared/ModuleSubnav';
 import { InventoryDashboard } from './InventoryDashboard';
 import { InventoryCreateProductDialog } from './InventoryCreateProductDialog';
 import { InventoryCatalogDrawer } from './InventoryCatalogDrawer';
@@ -1154,8 +1153,12 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     setSupplierLabels((previous) => ({ ...previous, ...Object.fromEntries(entries) }));
   }, []);
 
+  /**
+   * Devuelve lo que encontró. La búsqueda vigente fija el catálogo compartido y, si falla, rechaza
+   * (el buscador muestra «Reintentar»); una búsqueda que otra ya reemplazó no lo pisa ni rechaza.
+   */
   const loadCatalogOptions = useCallback(
-    async (search?: string) => {
+    async (search?: string): Promise<InventoryCatalogOptionRecord[]> => {
       const optionsLoad = catalogOptionsRequest.begin();
       setCatalogOptionsError(null);
       setIsCatalogSearching(Boolean(search?.trim()));
@@ -1165,8 +1168,11 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
           search?.trim() ? { search: search.trim() } : undefined,
         );
         if (optionsLoad.isCurrent()) setCatalogOptions(options);
+        return options;
       } catch (loadError) {
-        if (optionsLoad.isCurrent()) setCatalogOptionsError(mapInventoryError(loadError));
+        if (!optionsLoad.isCurrent()) return [];
+        setCatalogOptionsError(mapInventoryError(loadError));
+        throw loadError;
       } finally {
         if (optionsLoad.end()) setIsCatalogSearching(false);
       }
@@ -1174,12 +1180,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     [catalogOptionsRequest],
   );
 
-  const handleCatalogSearch = useCallback(
-    (search: string) => {
-      void loadCatalogOptions(search);
-    },
-    [loadCatalogOptions],
-  );
+  const handleCatalogSearch = loadCatalogOptions;
 
   // El cursor llega por argumento: si fuera dependencia, cada página relanzaría el
   // efecto de filtros y la primera página pisaría lo recién agregado.
@@ -1404,7 +1405,8 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       return;
     }
 
-    void loadCatalogOptions();
+    // El error ya queda en `catalogOptionsError`.
+    loadCatalogOptions().catch(() => undefined);
   }, [activeTab, loadCatalogOptions, showTabRestrictedGate]);
 
   // F1 drawer de catálogo (spec §7): el fetch de proveedores solo se dispara
@@ -1564,7 +1566,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         loadData(true),
         loadCatalogItems(catalogFilters, { silent: true }),
         loadCategories({ silent: true }),
-        loadCatalogOptions(),
+        loadCatalogOptions().catch(() => undefined),
       ]);
     } catch (deleteError) {
       setDeleteConfirmError(mapInventoryError(deleteError));
@@ -2468,30 +2470,29 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
       />
 
       {showTabRestrictedGate ? (
-        <section
-          className={restrictedShellClassName}
-          aria-labelledby="inventory-tab-restricted-title"
-        >
-          <Badge variant="warning" className="gap-1.5">
-            <Lock className="h-3.5 w-3.5" aria-hidden={true} />
-            Acceso restringido
-          </Badge>
-          <h2
-            id="inventory-tab-restricted-title"
-            className="text-xl font-semibold text-iwana-primary dark:text-white/90 md:text-2xl"
-          >
-            No tienes acceso a esta sección
-          </h2>
-          <p className="max-w-2xl text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
-            Tu tipo de usuario y sus perfiles asignados no incluyen el acceso necesario para usar
-            esta sección.
-          </p>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Button type="button" variant="primary" onClick={() => handleTabChange('overview')}>
-              Volver a Vista general
-            </Button>
-          </div>
-        </section>
+        <Card role="region" aria-labelledby="inventory-tab-restricted-title">
+          <CardContent className="flex flex-col items-start gap-4">
+            <Badge variant="warning" className="gap-1.5">
+              <Lock className="h-3.5 w-3.5" aria-hidden={true} />
+              Acceso restringido
+            </Badge>
+            <h2
+              id="inventory-tab-restricted-title"
+              className="text-xl font-semibold text-iwana-primary dark:text-white/90 md:text-2xl"
+            >
+              No tienes acceso a esta sección
+            </h2>
+            <p className="max-w-2xl text-sm leading-6 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              Tu tipo de usuario y sus perfiles asignados no incluyen el acceso necesario para usar
+              esta sección.
+            </p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button type="button" variant="primary" onClick={() => handleTabChange('overview')}>
+                Volver a Vista general
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
 
       {activeTab === 'overview' && !federatedMode ? (

@@ -24,13 +24,13 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TimePicker,
   type SelectOption,
 } from '@iwana/ui';
 import { organizationApi, type OrganizationBusinessHoursExceptionSnapshot } from '@/lib/api-client';
 import { formatDateOnlyEsCo } from '@/lib/format-date';
 import type { CalendarSiteOption } from './CalendarSiteHoursPanel';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
-import { TimeFieldSelect } from '@/components/shared/TimeFieldSelect';
 
 function normalizeTime(value: string | null): string {
   if (!value) return '';
@@ -79,7 +79,7 @@ function getExceptionSiteName(
 }
 
 /**
- * Hora de apertura o cierre con su etiqueta y error. `FormField` no sirve aquí: `TimeFieldSelect`
+ * Hora de apertura o cierre con su etiqueta y error. `FormField` no sirve aquí: `TimePicker`
  * no recibe `aria-describedby` del envoltorio, así que el error se enlaza con `ariaDescribedBy`.
  */
 function ExceptionTimeField({
@@ -105,15 +105,15 @@ function ExceptionTimeField({
       >
         {label}
       </label>
-      <TimeFieldSelect
+      <TimePicker
         id={id}
         value={value}
-        disabled={false}
-        ariaLabel={label}
-        ariaInvalid={Boolean(error)}
-        ariaDescribedBy={error ? `${id}-error` : undefined}
-        onChange={onChange}
-        dataTestId={testId}
+        step={5}
+        aria-label={label}
+        invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onValueChange={onChange}
+        data-testid={testId}
       />
       {error ? (
         <p

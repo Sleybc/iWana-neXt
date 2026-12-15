@@ -1,6 +1,5 @@
 'use client';
 
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, CheckCircle2, CircleAlert, Columns3, Pencil, Plus } from 'lucide-react';
 import {
@@ -13,6 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   EmptyState,
+  InfoHint,
   ListToolbar,
   Money,
   Table,
@@ -127,9 +127,9 @@ function renderPlanDataValue(plan: PlanCatalogItem, column: PlanCatalogColumnId)
       return (
         <div className="flex min-w-0 items-center gap-1">
           <span className="line-clamp-2 min-w-0">{description}</span>
-          <PortalInfoHint label={`Consultar descripción de ${plan.name}`}>
+          <InfoHint label={`Consultar descripción de ${plan.name}`}>
             <p className="whitespace-pre-wrap">{description}</p>
-          </PortalInfoHint>
+          </InfoHint>
         </div>
       );
     }

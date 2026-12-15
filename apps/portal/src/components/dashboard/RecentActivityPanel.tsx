@@ -12,6 +12,7 @@ import {
   Button,
   EmptyState,
 } from '@iwana/ui';
+import { History } from 'lucide-react';
 import type { AuditLogEntry } from '@/lib/api-client';
 import { toActivityEvent } from '@/lib/audit-activity-event';
 
@@ -61,7 +62,7 @@ export function RecentActivityPanel({
       busy={isLoading}
       actions={
         dashboardPreview && (status === 'success' || status === 'updating') ? (
-          <Button asChild variant="ghost" size="sm">
+          <Button asChild variant="link">
             <Link href="/dashboard/actividad">Ver historial</Link>
           </Button>
         ) : null
@@ -103,6 +104,7 @@ export function RecentActivityPanel({
       {!isLoading && !showError && list.length === 0 ? (
         <EmptyState
           variant="block"
+          icon={<History />}
           title="Sin cambios recientes"
           message="Cuando tu equipo cree o actualice registros, verás los movimientos recientes aquí."
         />

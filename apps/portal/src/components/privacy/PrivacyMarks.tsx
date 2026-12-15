@@ -1,7 +1,6 @@
-import { Badge, Button } from '@iwana/ui';
+import { Badge, Button, InfoHint } from '@iwana/ui';
 import { ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import type { PrivacyMark } from '@iwana/shared';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { MARK_LABELS } from './privacy-labels';
 
 const MARK_ICONS: Record<PrivacyMark, typeof ShieldCheck> = {
@@ -30,7 +29,7 @@ export function PrivacyMarks({
         const Icon = MARK_ICONS[mark];
         return (
           <li key={mark}>
-            <PortalInfoHint
+            <InfoHint
               label={`Consultar marca: ${MARK_LABELS[mark]}`}
               trigger={
                 <Button size="lg" type="button" variant="bare">
@@ -43,7 +42,7 @@ export function PrivacyMarks({
             >
               <p className="font-semibold">{MARK_LABELS[mark]}</p>
               <p className="mt-1">{MARK_DESCRIPTIONS[mark]}</p>
-            </PortalInfoHint>
+            </InfoHint>
           </li>
         );
       })}

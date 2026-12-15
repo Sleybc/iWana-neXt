@@ -17,6 +17,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  InfoHint,
   ProgressMeter,
   Table,
   TableBody,
@@ -53,8 +54,6 @@ import {
 } from './users-import-rules';
 
 export type { CompanyRolesAccess } from './users-import-rules';
-
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 
 const MAX_FILE_SIZE_BYTES = 1_048_576; // 1MB
 const MAX_USERS = 100;
@@ -976,7 +975,7 @@ export function BulkImportUsersModal({
                               <div className="flex items-center gap-1">
                                 {row.rowIndex}
                                 {!row.isValid && row.errors.length > 0 && (
-                                  <PortalInfoHint
+                                  <InfoHint
                                     label={`Ver errores de la fila ${row.rowIndex}`}
                                     text="Errores"
                                   >
@@ -985,7 +984,7 @@ export function BulkImportUsersModal({
                                         <li key={`${index}-${error}`}>{error}</li>
                                       ))}
                                     </ul>
-                                  </PortalInfoHint>
+                                  </InfoHint>
                                 )}
                               </div>
                             </TableCell>

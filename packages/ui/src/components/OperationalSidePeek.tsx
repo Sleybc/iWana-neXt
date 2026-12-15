@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -17,6 +18,8 @@ import { useLayerStack } from '../lib/layer-stack';
 import { TouchedFieldsContext, useTouchedFields } from '../lib/touched-fields';
 import { useShellContentInert } from './ShellLayout';
 import { useDeferredInitialFocus } from '../hooks/use-deferred-initial-focus';
+import { tabbableIn } from '../lib/focus-trap';
+import { PortalContainerProvider } from '../lib/portal-container';
 
 export interface OperationalSidePeekProps {
   open: boolean;
@@ -24,8 +27,11 @@ export interface OperationalSidePeekProps {
   title: string;
   description?: ReactNode;
   eyebrow?: string;
-  /** `lg` (v2.39, borrador): 48 rem, el ancho del detalle de solo lectura (§3.16). Sin `size` conserva 32 rem. */
-  size?: 'default' | 'wide' | 'lg';
+  /**
+   * `lg` (v2.39): 48 rem, el ancho del detalle de solo lectura (§3.16); `xl` (v2.42, §3.41.12): 48 rem desde `md` y 56 rem desde
+   * `lg`, el detalle con rieles laterales. Sin `size` conserva 32 rem.
+   */
+  size?: 'default' | 'wide' | 'lg' | 'xl';
   busy?: boolean;
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Expone el `h2` del título (v2.39, D) para `initialFocusRef`; solo con él el `h2` lleva `tabIndex={-1}`. */
@@ -61,7 +67,13 @@ export function OperationalSidePeek({
   const titleId = useId();
   const closeId = useId();
   const descriptionId = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // En estado, no solo en ref: los desplegables hijos montan su portal aquí y deben re-renderizar.
+  const [panelNode, setPanelNode] = useState<HTMLDivElement | null>(null);
+  const setPanelRef = useCallback((node: HTMLDivElement | null) => {
+    panelRef.current = node;
+    setPanelNode(node);
+  }, []);
   const onOpenChangeRef = useRef(onOpenChange);
   const onBeforeCloseRef = useRef(onBeforeClose);
   const scheduleInitialFocus = useDeferredInitialFocus();
@@ -72,15 +84,11 @@ export function OperationalSidePeek({
     onBeforeCloseRef.current = onBeforeClose;
   }, [onBeforeClose, onOpenChange]);
 
-  const focusables = useCallback(() => {
-    const panel = panelRef.current;
-    if (!panel) return [] as HTMLElement[];
-    return Array.from(
-      panel.querySelectorAll<HTMLElement>(
-        'button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
-      ),
-    ).filter((element) => element.tabIndex >= 0 && !element.hasAttribute('disabled'));
-  }, []);
+  // Solo lo que Tab alcanza de verdad: sin el `<select>` nativo oculto de `Select`.
+  const focusables = useCallback(
+    () => (panelRef.current ? tabbableIn(panelRef.current) : ([] as HTMLElement[])),
+    [],
+  );
 
   const requestClose = useCallback(async () => {
     if (busy) return;
@@ -149,7 +157,7 @@ export function OperationalSidePeek({
       {/* `div` y no `aside`: axe `aria-allowed-role` rechaza `role="dialog"` sobre `aside`; `header` y
           `footer` también pasan a `div` para no convertirse en landmarks banner y contentinfo. */}
       <div
-        ref={panelRef}
+        ref={setPanelRef}
         role="dialog"
         aria-modal="true"
         aria-busy={busy}
@@ -162,7 +170,8 @@ export function OperationalSidePeek({
         className={cn(
           overlayEdgeClassName,
           'relative flex h-full w-full flex-col border-l bg-white shadow-iwana-soft dark:bg-dark-surface-2 md:max-w-[32rem]',
-          (size === 'wide' || size === 'lg') && 'md:max-w-[48rem]',
+          (size === 'wide' || size === 'lg' || size === 'xl') && 'md:max-w-[48rem]',
+          size === 'xl' && 'lg:max-w-[56rem]',
           className,
         )}
       >
@@ -215,9 +224,11 @@ export function OperationalSidePeek({
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <TouchedFieldsContext.Provider value={markTouched}>
-            {children}
-          </TouchedFieldsContext.Provider>
+          <PortalContainerProvider value={panelNode}>
+            <TouchedFieldsContext.Provider value={markTouched}>
+              {children}
+            </TouchedFieldsContext.Provider>
+          </PortalContainerProvider>
         </div>
         {footer ? (
           <div className="shrink-0 border-t border-gray-100 px-5 py-4 dark:border-dark-border">

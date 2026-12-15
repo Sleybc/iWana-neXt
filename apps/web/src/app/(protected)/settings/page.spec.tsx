@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import SettingsPage from './page';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
-import { guardLeave } from '@/lib/leave-guard';
+import { guardLeave } from '@iwana/ui';
 
 /** El foco está dentro de `element` y no se perdió en `body`. */
 const expectFocusIn = (element: HTMLElement) => {
@@ -13,6 +13,13 @@ const expectFocusIn = (element: HTMLElement) => {
 
 const copy = PLATFORM_UI_COPY.settings;
 const identity = copy.identity;
+/** Texto fijo de la guardia de `@iwana/ui` (contrato DS §3.13 y §3.41.6). */
+const leave = {
+  title: '¿Salir sin guardar?',
+  body: 'Los cambios de este formulario se perderán.',
+  stay: 'Seguir editando',
+  confirm: 'Salir sin guardar',
+};
 
 const mockBranding = {
   productName: 'iWana neXt',
@@ -67,15 +74,6 @@ jest.mock('next/navigation', () => ({
       window.dispatchEvent(new Event('test:urlchange'));
     },
   }),
-}));
-
-jest.mock('@/components/layout/PageHeader', () => ({
-  PageHeader: ({ title, subtitle }: { title: string; subtitle?: string }) => (
-    <div>
-      <h1>{title}</h1>
-      {subtitle ? <p>{subtitle}</p> : null}
-    </div>
-  ),
 }));
 
 jest.mock('@/components/branding/PlatformBrandingProvider', () => ({
@@ -172,7 +170,7 @@ describe('SettingsPage', () => {
     expect(mockReplace).not.toHaveBeenCalled();
     await user.keyboard('{Enter}');
     expect(window.location.search).toBe('?seccion=seguridad');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: new RegExp(`^${copy.tabIdentity}`) }));
     expect(name).toHaveValue('Nombre en borrador');
   });
@@ -182,6 +180,9 @@ describe('SettingsPage', () => {
     let link: HTMLAnchorElement;
 
     beforeEach(() => {
+      // Un recorrido de historial de la prueba anterior deja entradas hacia adelante; una nueva
+      // entrada las descarta y la prueba mide `history.length` sobre la cima.
+      window.history.pushState(null, '', '/settings');
       link = document.createElement('a');
       link.href = '/tenants';
       link.textContent = 'Empresas';
@@ -212,14 +213,14 @@ describe('SettingsPage', () => {
       const name = await editName(user);
 
       expect(fireEvent.click(link)).toBe(false);
-      const dialog = await screen.findByRole('dialog', { name: identity.leaveTitle });
-      expect(dialog).toHaveTextContent(identity.leaveBody);
+      const dialog = await screen.findByRole('alertdialog', { name: leave.title });
+      expect(dialog).toHaveTextContent(leave.body);
       await waitFor(() =>
-        expect(within(dialog).getByRole('button', { name: identity.leaveStay })).toHaveFocus(),
+        expect(within(dialog).getByRole('button', { name: leave.stay })).toHaveFocus(),
       );
 
-      await user.click(within(dialog).getByRole('button', { name: identity.leaveStay }));
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: leave.stay }));
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(mockPush).not.toHaveBeenCalled();
       expect(mockReplace).not.toHaveBeenCalled();
       expect(name).toHaveValue('iWana neXt borrador');
@@ -230,9 +231,13 @@ describe('SettingsPage', () => {
       render(<SettingsPage />);
       await editName(user);
 
+      // La guardia no usa el router: tras confirmar repite el clic del enlace para que lo resuelva la app.
+      const followed = jest.fn((event: Event) => event.preventDefault());
+      link.addEventListener('click', followed);
       fireEvent.click(link);
-      await user.click(await screen.findByRole('button', { name: identity.leaveConfirm }));
-      expect(mockReplace).toHaveBeenCalledWith('/tenants', undefined);
+      expect(followed).not.toHaveBeenCalled();
+      await user.click(await screen.findByRole('button', { name: leave.confirm }));
+      await waitFor(() => expect(followed).toHaveBeenCalledTimes(1));
     });
 
     it('Atrás con cambios pide confirmación y deja la página donde está', async () => {
@@ -244,14 +249,14 @@ describe('SettingsPage', () => {
       await waitFor(() => expect(window.history.length).toBe(before + 1));
 
       window.history.back();
-      expect(await screen.findByRole('dialog', { name: identity.leaveTitle })).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: identity.leaveStay }));
+      expect(await screen.findByRole('alertdialog', { name: leave.title })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: leave.stay }));
       expect(window.location.pathname).toBe('/settings');
       // Se repuso la centinela: un segundo Atrás vuelve a preguntar.
       window.history.back();
-      expect(await screen.findByRole('dialog', { name: identity.leaveTitle })).toBeInTheDocument();
+      expect(await screen.findByRole('alertdialog', { name: leave.title })).toBeInTheDocument();
       const go = jest.spyOn(window.history, 'go');
-      await user.click(screen.getByRole('button', { name: identity.leaveConfirm }));
+      await user.click(screen.getByRole('button', { name: leave.confirm }));
       expect(go).toHaveBeenCalledWith(-2);
       go.mockRestore();
     });
@@ -268,14 +273,14 @@ describe('SettingsPage', () => {
       });
       expect(held).toBe(true);
       expect(proceed).not.toHaveBeenCalled();
-      const dialog = await screen.findByRole('dialog', { name: identity.leaveTitle });
-      await user.click(within(dialog).getByRole('button', { name: identity.leaveStay }));
+      const dialog = await screen.findByRole('alertdialog', { name: leave.title });
+      await user.click(within(dialog).getByRole('button', { name: leave.stay }));
       expect(proceed).not.toHaveBeenCalled();
 
       act(() => {
         guardLeave(proceed);
       });
-      await user.click(await screen.findByRole('button', { name: identity.leaveConfirm }));
+      await user.click(await screen.findByRole('button', { name: leave.confirm }));
       expect(proceed).toHaveBeenCalledTimes(1);
     });
 
@@ -285,7 +290,7 @@ describe('SettingsPage', () => {
       const proceed = jest.fn();
       expect(guardLeave(proceed)).toBe(false);
       expect(proceed).toHaveBeenCalledTimes(1);
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
 
     it('no intercepta una ruta que el router leería como otro sitio («//host»)', async () => {
@@ -295,7 +300,7 @@ describe('SettingsPage', () => {
       link.setAttribute('href', '/.//otro.example/ruta');
 
       expect(fireEvent.click(link)).toBe(true);
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(mockPush).not.toHaveBeenCalled();
       expect(mockReplace).not.toHaveBeenCalled();
     });
@@ -306,7 +311,7 @@ describe('SettingsPage', () => {
 
       const notPrevented = fireEvent.click(link);
       expect(notPrevented).toBe(true);
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
   });
 
@@ -468,12 +473,13 @@ describe('SettingsPage', () => {
 
       const resetButton = screen.getByRole('button', { name: identity.resetDefaults });
       await user.click(resetButton);
-      let confirm = screen.getByRole('dialog', { name: identity.resetConfirmTitle });
+      // v2.41 §3.41.13 fila 18: el ConfirmDialog de @iwana/ui es un alertdialog (antes, dialog).
+      let confirm = screen.getByRole('alertdialog', { name: identity.resetConfirmTitle });
       expect(mockPlatformBrandingApi.reset).not.toHaveBeenCalled();
       await user.click(within(confirm).getByRole('button', { name: 'Cancelar' }));
       expect(mockPlatformBrandingApi.reset).not.toHaveBeenCalled();
       await user.click(resetButton);
-      confirm = screen.getByRole('dialog', { name: identity.resetConfirmTitle });
+      confirm = screen.getByRole('alertdialog', { name: identity.resetConfirmTitle });
       await user.click(within(confirm).getByRole('button', { name: identity.resetDefaults }));
 
       await waitFor(() => {

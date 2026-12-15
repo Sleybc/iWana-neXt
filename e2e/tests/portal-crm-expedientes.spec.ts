@@ -1782,7 +1782,7 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
       name: 'Eliminar versión actual de Cédula de ciudadanía',
     });
     await deleteCurrent.click();
-    const confirmation = page.getByRole('dialog', { name: 'Eliminar versión' });
+    const confirmation = page.getByRole('alertdialog', { name: 'Eliminar versión' });
     await expect(confirmation).toHaveAccessibleDescription(/documento-vigente\.pdf/);
     await confirmation.getByRole('button', { name: 'Volver' }).click();
     await expect(page.getByText('documento-vigente.pdf')).toBeVisible();

@@ -22,6 +22,8 @@ export {
   type LayerOptions,
 } from './lib/layer-stack';
 export { useMarkTouched } from './lib/touched-fields';
+export { guardLeave, setLeaveInterceptor, useLeaveGuard } from './hooks/use-leave-guard';
+export { useMediaQuery } from './hooks/use-media-query';
 export { SkeletonBlock } from './skeleton';
 export type { SkeletonBlockProps } from './skeleton';
 export {
@@ -42,6 +44,12 @@ export * from './components/SegmentedControl';
 export * from './components/FilterChip';
 export * from './components/CodeField';
 export * from './components/RadioCardGroup';
+export * from './components/Radio';
+export * from './components/Disclosure';
+export * from './components/Stepper';
+export * from './components/FileDropzone';
+export * from './components/InfoHint';
+export * from './components/ModuleSubnav';
 export * from './components/Select';
 export * from './components/FormField';
 export * from './components/FormSection';
@@ -107,6 +115,8 @@ export * from './components/ActivityBell';
 export * from './components/Calendar';
 export * from './components/DatePicker';
 export * from './components/MultiSelect';
+export * from './components/Combobox';
+export * from './components/TimePicker';
 export * from './components/SearchHighlight';
 export * from './components/ListboxOption';
 export * from './components/GlobalSearch';
@@ -125,6 +135,8 @@ export type {
   ChartToken,
   LineSeries,
 } from './components/Chart';
+export { Sparkline, hasSeriesVariation } from './components/Sparkline';
+export type { SparklinePlotProps, SparklineProps } from './components/Sparkline';
 
 // Providers
 export * from './theme-bootstrap';

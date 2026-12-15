@@ -368,7 +368,9 @@ describe('InventoryCreateProductDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('alertdialog', { name: '¿Salir sin guardar?' }),
+    ).not.toBeInTheDocument();
   });
 
   it('pide confirmación antes de descartar cambios sin guardar', async () => {
@@ -381,7 +383,9 @@ describe('InventoryCreateProductDialog', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
 
-    expect(await screen.findByRole('dialog', { name: 'Descartar cambios' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('alertdialog', { name: '¿Salir sin guardar?' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Seguir editando' })).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -395,8 +399,8 @@ describe('InventoryCreateProductDialog', () => {
       target: { value: 'Router GPON' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    await screen.findByRole('dialog', { name: 'Descartar cambios' });
-    fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('alertdialog', { name: '¿Salir sin guardar?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Salir sin guardar' }));
 
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
@@ -443,8 +447,10 @@ describe('InventoryCreateProductDialog', () => {
 
     const details = dialog.querySelector('details');
     expect(details).not.toBeNull();
-    expect(details?.className).toMatch(/md:col-span-2/);
-    expect(details?.parentElement).toBe(grid);
+    // §3.41.4: `Disclosure` no admite `className`; el span de dos columnas vive en su envoltorio.
+    const wrapper = details?.parentElement;
+    expect(wrapper?.className).toMatch(/md:col-span-2/);
+    expect(wrapper?.parentElement).toBe(grid);
   });
 
   it('empareja Marca|Modelo y Código|Formato en la misma fila sin reordenar el DOM (MOD12 dos columnas)', async () => {

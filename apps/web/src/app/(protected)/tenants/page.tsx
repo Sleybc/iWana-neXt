@@ -2,7 +2,14 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AlertDescription, Button, ConfirmDialog, type PulseCellData } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  ConfirmDialog,
+  type PulseCellData,
+  PageHeader,
+} from '@iwana/ui';
 import { X } from 'lucide-react';
 import { TenantDirectoryPulse } from '@/components/tenants/TenantDirectoryPulse';
 import {
@@ -11,7 +18,6 @@ import {
   type SortField,
   type StatusFilterValue,
 } from '@/components/tenants/TenantsTable';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { TENANT_ATTENTION_STATUSES, type TenantStatusSummary } from '@iwana/shared';
 import { ApiError, tenantApi, type TenantListItem } from '@/lib/api-client';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
@@ -487,7 +493,7 @@ export default function TenantsPage() {
 
       <PageHeader
         title={PLATFORM_UI_COPY.navigation.tenants}
-        subtitle={PLATFORM_UI_COPY.tenants.subtitle}
+        description={PLATFORM_UI_COPY.tenants.subtitle}
       />
 
       {isLoading ? <span className="sr-only">{PLATFORM_UI_COPY.tenants.loading}</span> : null}

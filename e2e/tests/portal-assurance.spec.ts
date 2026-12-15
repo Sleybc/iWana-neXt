@@ -923,6 +923,43 @@ test('Soporte §3.16: con el panel del ticket abierto el menú y la cabecera que
   await expect(rowButton).toBeFocused();
 });
 
+// Contrato DS v2.42 §3.41.12 (dueño, 2026-12-15: «Respetar la regla»): el panel del ticket (`OperationalSidePeek
+// size="xl"`) mide 48 rem (768 px) desde `md` y 56 rem (896 px) desde `lg` (1024 px), para cumplir el CA 4 de
+// la spec MOD05 de la ficha (`2026-11-10-mod05-ficha…ux.md:220`). Antes medía 56 rem ya desde `md`.
+test('Soporte §3.41.12: el panel del ticket mide 768 px a 1023 px de ventana y 896 px a 1024 px', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1023, height: 900 });
+  await setupAssuranceMocks(page);
+  await seedPortalSession(page);
+  await page.goto('/dashboard/assurance', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Mesa de ayuda' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Nuevo ticket' }).first().click();
+  await page.getByRole('combobox', { name: 'Suscriptor' }).fill('Ada');
+  await page.getByRole('option', { name: 'Ada Sintética — Bogotá' }).click();
+  await page.getByLabel('Asunto', { exact: true }).fill('Ancho del panel');
+  await page.getByRole('button', { name: 'Crear ticket' }).click();
+  await expect(page.getByText(/El ticket TK-20260509-00\d fue creado\./)).toBeVisible();
+  await page
+    .getByRole('group', { name: 'Colas de trabajo' })
+    .getByRole('button', { name: /^Todos/ })
+    .click();
+  await page.getByRole('button', { name: /^TK-20260509-00\d$/ }).click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const panelWidth = async () => {
+    await page.waitForFunction(() => document.getAnimations().length === 0);
+    return Math.round((await dialog.boundingBox())!.width);
+  };
+
+  expect(await panelWidth(), 'a 1023 px').toBe(768);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  expect(await panelWidth(), 'a 1024 px').toBe(896);
+});
+
 // El foco de retorno (`layer-stack.ts`, reintento en microtask) vale para cualquier forma de cerrar el
 // panel: Escape, la × y «Atrás» del historial (que cierra el panel por la URL, CA-11).
 const PEEK_CLOSE_MODES: ReadonlyArray<{

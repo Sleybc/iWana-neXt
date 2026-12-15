@@ -178,6 +178,9 @@ jest.mock('@/components/shared/portal-chart', () => ({
   PortalChart: ({ summary, tableCaption }: { summary: string; tableCaption: string }) => (
     <div role="img" aria-label={summary} data-caption={tableCaption} />
   ),
+  PortalSparkline: ({ data }: { data: readonly number[] }) => (
+    <div aria-hidden="true" data-testid="portal-metric-sparkline" data-points={data.length} />
+  ),
 }));
 
 jest.mock('./RecentActivityPanel', () => ({
@@ -473,11 +476,16 @@ describe('DashboardClient', () => {
     expect(screen.queryByRole('toolbar', { name: 'Acciones del inicio' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Nueva oportunidad/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Actualizar$/ })).toBeEnabled();
-    const periods = within(screen.getByRole('group', { name: 'Periodo de tendencia' }));
-    expect(periods.getByRole('button', { name: 'Este mes' })).toHaveAttribute(
-      'aria-pressed',
+    // v2.41 §3.41.13 (fila 2) y §3.9: el selector de periodo es un `radiogroup` de `SegmentedControl`.
+    const periodGroup = screen.getByRole('radiogroup', { name: 'Periodo de tendencia' });
+    const periods = within(periodGroup);
+    expect(periods.getByRole('radio', { name: 'Este mes' })).toHaveAttribute(
+      'aria-checked',
       'true',
     );
+    // v2.42 §3.9: bajo `sm` queda en una fila con desplazamiento, no apilada (sin el salto de 52 px a 390 px).
+    expect(periodGroup).toHaveClass('max-sm:overflow-x-auto');
+    expect(periodGroup).not.toHaveClass('max-sm:flex-col');
     expect(
       screen.queryByRole('button', { name: 'Más acciones del inicio' }),
     ).not.toBeInTheDocument();
@@ -1473,7 +1481,13 @@ describe('DashboardClient · Fase 2 (recaudo, cartera, neto y tendencia)', () =>
     render(<DashboardClient />);
 
     const cell = await screen.findByRole('link', { name: /^Suscriptores activos: / });
-    expect(await within(cell).findByTestId('portal-metric-sparkline')).toBeInTheDocument();
+    const sparkline = await within(cell).findByTestId('portal-metric-sparkline');
+    expect(sparkline).toBeInTheDocument();
+    // §3.41.8: la minigráfica recibe la serie de altas menos retiros, un punto por mes.
+    expect(sparkline).toHaveAttribute(
+      'data-points',
+      String(subscribersSummaryFixture().series.length),
+    );
   });
 
   it('recaudo por encima de lo facturado: lo dice la señal y no se pinta una barra llena', async () => {

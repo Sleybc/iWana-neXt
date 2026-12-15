@@ -12,6 +12,7 @@ import {
   AlertTitle,
   AlertDescription,
   EmptyState,
+  FileDropzone,
 } from '@iwana/ui';
 import { collectionCountLabel } from './execution-order-collections';
 import { templateRequirementLabel } from './execution-order-requirements';
@@ -31,8 +32,8 @@ import {
 // SLOT R2 — evidencia por requisito.
 //
 // La acción nace del requisito: publica la `requirementKey` y el `evidenceType` de
-// su descriptor, sin claves globales. Foto y documento usan el selector de archivo
-// (sin arrastre); la firma usa el lienzo de `ExecutionOrderSignatureCapture`.
+// su descriptor, sin claves globales. Foto y documento usan la zona de carga `FileDropzone`
+// (selector y arrastre); la firma usa el lienzo de `ExecutionOrderSignatureCapture`.
 // La captura nunca ejecuta el cierre: el registro de conformidad sigue siendo de
 // `close()`. Del drawer toma, vía `context`: `onUploadEvidence`, `isSubmitting`,
 // `isAnalyzingEvidence`, `offline`, `evidence*` y `onRefreshDetail`.
@@ -60,11 +61,8 @@ function EvidenceTypeIcon({ evidenceType }: { evidenceType: string }) {
 }
 
 const FILE_COPY = {
-  PHOTO: { hint: 'Selecciona una foto.', button: 'Seleccionar foto' },
-  DOCUMENT: {
-    hint: 'Selecciona un documento en PDF o una imagen.',
-    button: 'Seleccionar documento',
-  },
+  PHOTO: { hint: 'Selecciona una foto.' },
+  DOCUMENT: { hint: 'Selecciona un documento en PDF o una imagen.' },
 } as const;
 
 type EvidenceAction = ExecutionOrderActionOf<'evidence'>;
@@ -138,7 +136,6 @@ function FileEvidenceCapture({
 }) {
   const { isSubmitting, isAnalyzingEvidence = false, offline } = context;
   const { upload, outcome } = useEvidenceUpload(context, action);
-  const fileRef = useRef<HTMLInputElement>(null);
   const hintId = `eo-evidence-${action.requirementKey}-hint`;
   /** Archivo que no llegó a registrarse: se conserva para reanudar sin volver a subir. */
   const [retained, setRetained] = useState<File | null>(null);
@@ -149,31 +146,23 @@ function FileEvidenceCapture({
     const result = await upload(file);
     if (result === false) return;
     setRetained(null);
-    // Reset para permitir elegir de nuevo el mismo archivo tras un registro exitoso.
-    if (fileRef.current) {
-      fileRef.current.value = '';
-    }
   }
 
   const canResume = retained !== null && (outcome === 'pending-review' || outcome === 'failed');
 
   return (
-    <div className="space-y-3 rounded-xl border border-dashed border-line p-4">
+    <div className="space-y-3">
       <p id={hintId} className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
         {copy.hint}
       </p>
       <AnalyzingStatus active={isAnalyzingEvidence} />
-      <input
-        ref={fileRef}
-        type="file"
-        aria-label="Archivo de evidencia"
-        aria-describedby={hintId}
+      <FileDropzone
+        aria-label="evidencia"
         accept={EVIDENCE_ACCEPTED_MIMES[action.evidenceType].join(',')}
-        className="hidden"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (!file) return;
-          void submitFile(file);
+        describedBy={hintId}
+        disabled={isSubmitting || offline}
+        onFiles={([file]) => {
+          if (file) void submitFile(file);
         }}
       />
       {retained ? (
@@ -181,27 +170,16 @@ function FileEvidenceCapture({
           Archivo seleccionado: {retained.name}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      {canResume ? (
         <Button
           type="button"
-          variant="ghost"
           className="min-h-11"
           disabled={isSubmitting || offline}
-          onClick={() => fileRef.current?.click()}
+          onClick={() => void submitFile(retained)}
         >
-          {copy.button}
+          Reintentar registro
         </Button>
-        {canResume ? (
-          <Button
-            type="button"
-            className="min-h-11"
-            disabled={isSubmitting || offline}
-            onClick={() => void submitFile(retained)}
-          >
-            Reintentar registro
-          </Button>
-        ) : null}
-      </div>
+      ) : null}
     </div>
   );
 }

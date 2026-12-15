@@ -86,24 +86,6 @@ export function PurchaseSummaryFooter({
   );
 }
 
-export function PurchaseStepIndicator({
-  currentStep,
-  totalSteps = 2,
-}: {
-  currentStep: number;
-  totalSteps?: number;
-}) {
-  return (
-    <Card variant="soft" density="compact">
-      <CardContent>
-        <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
-          Paso {currentStep} de {totalSteps}
-        </p>
-      </CardContent>
-    </Card>
-  );
-}
-
 interface PurchaseCaptureFooterProps {
   summary: string;
   reviewLabel?: string;

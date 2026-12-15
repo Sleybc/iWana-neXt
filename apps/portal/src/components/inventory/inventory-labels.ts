@@ -1177,3 +1177,9 @@ export const INVENTORY_CATALOG_ITEM_KIND_HELP_TEXT =
 /** helperText del Select «Control de material» (dirección inversa, ajuste G1 de AI-PROD-UX). */
 export const INVENTORY_CATALOG_TRACKING_MODE_HELP_TEXT =
   'Al elegir "Con serial" o "Activo fijo", Tipo de producto se ajusta a "Con serial".';
+
+/** Pasos del flujo de captura en celular de Compras y Salidas (`Stepper`, §3.41.5). */
+export const INVENTORY_CAPTURE_REVIEW_STEPS = [
+  { id: 'capture', label: 'Productos' },
+  { id: 'review', label: 'Revisión' },
+] as const;

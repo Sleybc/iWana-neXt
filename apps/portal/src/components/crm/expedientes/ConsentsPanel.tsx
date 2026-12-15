@@ -13,6 +13,7 @@ import {
   DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   FormStatus,
@@ -644,36 +645,38 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
                         <AlertTitle>{error}</AlertTitle>
                       </Alert>
                     ) : null}
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={submitting}
-                        onClick={() => setShowForm(false)}
-                      >
-                        Cancelar
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={() => void handleCreateConsent()}
-                        loading={submitting}
-                        disabled={
-                          submitting ||
-                          !channel ||
-                          !purposes.enabled.includes(
-                            consentType === 'COMMERCIAL_CONTACT'
-                              ? 'CONTACTO_COMERCIAL'
-                              : 'TRATAMIENTO_CONTRACTUAL',
-                          )
-                        }
-                      >
-                        Registrar autorización
-                      </Button>
-                    </div>
                   </section>
                 </div>
               ) : null}
             </DialogBody>
+            {authorizationText ? (
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={submitting}
+                  onClick={() => setShowForm(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => void handleCreateConsent()}
+                  loading={submitting}
+                  disabled={
+                    submitting ||
+                    !channel ||
+                    !purposes.enabled.includes(
+                      consentType === 'COMMERCIAL_CONTACT'
+                        ? 'CONTACTO_COMERCIAL'
+                        : 'TRATAMIENTO_CONTRACTUAL',
+                    )
+                  }
+                >
+                  Registrar autorización
+                </Button>
+              </DialogFooter>
+            ) : null}
           </DialogContent>
         </Dialog>
       </div>

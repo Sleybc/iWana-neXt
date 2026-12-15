@@ -43,8 +43,18 @@ describe('PageHeader (contrato DS §3.5ter, E9)', () => {
       'mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400',
     );
     expect(container.querySelector('button')!.parentElement!.className).toBe(
-      'flex flex-wrap items-center gap-2',
+      'flex min-w-0 max-w-full flex-wrap items-center gap-2',
     );
+  });
+
+  // v2.42 §3.9 / WCAG 1.4.4 y 1.4.10: con texto ampliado el bloque de acciones cede al ancho del
+  // encabezado (si no, el shell recorta lo que sobra sin dejar desplazarlo).
+  it('el bloque de acciones puede encogerse al ancho del encabezado', () => {
+    render({ actions: <button type="button">Actualizar</button> });
+
+    const actions = container.querySelector('header > div:last-child')!;
+    expect(actions.classList.contains('min-w-0')).toBe(true);
+    expect(actions.classList.contains('max-w-full')).toBe(true);
   });
 
   it('sin tarjeta: ni borde, ni fondo, ni sombra (la heredada del portal los traía)', () => {

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Panel, Alert, AlertTitle, Badge, Button, EmptyState, SkeletonBlock } from '@iwana/ui';
+import { CalendarX } from 'lucide-react';
 import {
   getScheduleEventStatusLabel,
   getScheduleEventStatusVariant,
@@ -59,6 +60,7 @@ export function DashboardTodayAgenda({
       {unavailable.length > 0 ? (
         <Alert
           variant="error"
+          density="compact"
           live="polite"
           action={
             <Button variant="ghost" size="sm" onClick={onRetry}>
@@ -101,6 +103,7 @@ export function DashboardTodayAgenda({
       ) : !loading && unavailable.length === 0 ? (
         <EmptyState
           variant="block"
+          icon={<CalendarX />}
           title="Sin eventos para hoy"
           message="Consulta la agenda completa para ver otras fechas."
         />

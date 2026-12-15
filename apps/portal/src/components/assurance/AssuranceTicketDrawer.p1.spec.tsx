@@ -144,12 +144,16 @@ const EVENTS = [
 ] as unknown as DrawerEvent[];
 
 describe('AssuranceTicketDrawer P1 — contenedor (§3 A, CA-5)', () => {
-  it('es un diálogo modal con nombre (número), descripción (asunto) y el ancho de hoy', () => {
+  it('es un diálogo modal con nombre (número), descripción (asunto) y el ancho xl (48 rem desde md, 56 rem desde lg)', () => {
     render(<AssuranceTicketDrawer {...drawerProps()} />);
     const dialog = screen.getByRole('dialog', { name: 'TK-2026-0101' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAccessibleDescription('Sin conexión sintética');
+    // v2.42 §3.41.12: `size="xl"` sin `className`; CA 4 de la ficha (mod05 :220): 768 px bajo `lg`, 896 px desde `lg`.
     expect(dialog.className).toContain('md:max-w-[48rem]');
+    expect(dialog.className).toContain('lg:max-w-[56rem]');
+    expect(dialog.className).not.toContain('md:max-w-[56rem]');
+    expect(dialog.className).not.toContain('lg:max-w-4xl');
   });
 
   it('pone el foco dentro del panel y lo devuelve al disparador al cerrar con Escape', async () => {

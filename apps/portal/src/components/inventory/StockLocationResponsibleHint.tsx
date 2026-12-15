@@ -1,5 +1,5 @@
+import { InfoHint } from '@iwana/ui';
 import type { StockLocationRecord } from '@/lib/api-client';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 
 export function StockLocationResponsibleHint({
   location,
@@ -19,11 +19,11 @@ export function StockLocationResponsibleHint({
   return (
     <div className="flex min-w-0 items-center gap-1">
       <span className="max-w-40 truncate">{label}</span>
-      <PortalInfoHint label={`Consultar responsable de ${location.name} (${location.code})`}>
+      <InfoHint label={`Consultar responsable de ${location.name} (${location.code})`}>
         <p className="font-semibold">Responsable</p>
         {name && name !== reference && <p>{name}</p>}
         <p>{reference}</p>
-      </PortalInfoHint>
+      </InfoHint>
     </div>
   );
 }

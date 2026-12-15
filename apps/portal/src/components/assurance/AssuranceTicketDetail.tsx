@@ -834,7 +834,7 @@ export function AssuranceTicketDetail({
           aria-describedby={
             composerExpanded && !canMarkInternal ? `${idPrefix}-comment-audience` : undefined
           }
-          placeholder="Escribe un comentario: diagnóstico, conversación o siguiente paso."
+          placeholder="Escribe un comentario"
           containerClassName={composerExpanded ? 'basis-full' : 'min-w-0 flex-1 basis-0'}
           className={composerExpanded ? undefined : 'min-h-11 resize-none py-2.5'}
         />

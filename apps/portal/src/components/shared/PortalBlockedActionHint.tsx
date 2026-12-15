@@ -1,7 +1,7 @@
 'use client';
 
-import { PortalInfoHint } from './PortalInfoHint';
+import { InfoHint } from '@iwana/ui';
 
 export function PortalBlockedActionHint({ label, reason }: { label: string; reason: string }) {
-  return <PortalInfoHint label={label}>{reason}</PortalInfoHint>;
+  return <InfoHint label={label}>{reason}</InfoHint>;
 }

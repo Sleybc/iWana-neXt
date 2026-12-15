@@ -169,7 +169,7 @@ interface PurchaseWorkspaceProps {
   onPrepareOrderDrawer: (requestId: string) => Promise<void>;
   onSelectOrder: (orderId: string) => Promise<void>;
   onRefresh: () => Promise<void>;
-  onCatalogSearch?: (search: string) => void;
+  onCatalogSearch?: (search: string) => Promise<InventoryCatalogOptionRecord[]>;
   createInitialValues?: PurchaseComposerInitialValues | null;
   onCreateInitialValuesConsumed?: () => void;
   /**

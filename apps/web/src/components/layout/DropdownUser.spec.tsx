@@ -12,7 +12,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { TooltipProvider } from '@iwana/ui';
 import userEvent from '@testing-library/user-event';
 import { DropdownUser, platformRoleToLabel } from './DropdownUser';
-import { setLeaveInterceptor } from '@/lib/leave-guard';
+import { setLeaveInterceptor } from '@iwana/ui';
 
 const logoutMock = jest.fn().mockResolvedValue(undefined);
 const pushMock = jest.fn();

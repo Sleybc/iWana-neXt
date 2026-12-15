@@ -5702,7 +5702,7 @@ test.describe('Portal Inventario / Conteos', () => {
     ).toBeVisible();
 
     await main.getByRole('button', { name: 'Cerrar conteo' }).click();
-    const confirmation = page.getByRole('dialog', { name: 'Cerrar conteo' });
+    const confirmation = page.getByRole('alertdialog', { name: 'Cerrar conteo' });
     await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
     await confirmation.getByRole('button', { name: 'Cerrar conteo' }).click();
 
@@ -5740,7 +5740,7 @@ test.describe('Portal Inventario / Conteos', () => {
 
     await expect(main.getByRole('button', { name: 'Cerrar conteo' })).toHaveCount(0);
     await main.getByRole('button', { name: 'Cancelar conteo' }).click();
-    const confirmation = page.getByRole('dialog', { name: 'Cancelar conteo' });
+    const confirmation = page.getByRole('alertdialog', { name: 'Cancelar conteo' });
     await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
     await confirmation.getByRole('button', { name: 'Cancelar conteo' }).click();
 
@@ -5865,7 +5865,7 @@ test.describe('Portal Inventario / Reservas (Fase 03B)', () => {
     const detail = page.getByRole('dialog', { name: 'Detalle de salida' });
     const cancelIssue = detail.getByRole('button', { name: 'Cancelar salida' });
     await cancelIssue.click();
-    const confirmation = page.getByRole('dialog', { name: 'Cancelar salida' });
+    const confirmation = page.getByRole('alertdialog', { name: 'Cancelar salida' });
     await expect(confirmation.getByRole('button', { name: 'Volver' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(confirmation).toHaveCount(0);

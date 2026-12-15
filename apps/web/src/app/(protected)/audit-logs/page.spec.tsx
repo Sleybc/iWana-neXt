@@ -38,15 +38,6 @@ function createDeferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-jest.mock('@/components/layout/PageHeader', () => ({
-  PageHeader: ({ title, subtitle }: { title: string; subtitle?: string }) => (
-    <header>
-      <h1>{title}</h1>
-      {subtitle ? <p>{subtitle}</p> : null}
-    </header>
-  ),
-}));
-
 jest.mock('@/components/shared/PlatformTenantPicker', () => ({
   PlatformTenantPicker: ({
     tenants,

@@ -17,6 +17,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Stepper,
   useMarkTouched,
 } from '@iwana/ui';
 import {
@@ -278,7 +279,12 @@ export function CreateTaskSchedulingDialog({
   );
   const allowsWorkOrder = executionMode === TaskExecutionMode.FIELD_SERVICE;
   // Pasos: datos de la tarea, agenda (si la exige) y orden de trabajo (solo trabajo de campo).
-  const totalSteps = 1 + (requiresAgenda ? 1 : 0) + (allowsWorkOrder ? 1 : 0);
+  const taskSteps = [
+    { id: 'task', label: 'Información de la tarea' },
+    ...(requiresAgenda ? [{ id: 'agenda', label: 'Agenda' }] : []),
+    ...(allowsWorkOrder ? [{ id: 'follow-up', label: 'Continuidad operativa' }] : []),
+  ];
+  const totalSteps = taskSteps.length;
 
   useEffect(() => {
     if (!allowsWorkOrder && form.getValues('createWorkOrder')) {
@@ -347,21 +353,11 @@ export function CreateTaskSchedulingDialog({
             </Alert>
           )}
 
-          <div className="flex items-center justify-between border-b border-gray-100 pb-3 dark:border-dark-border">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-              Paso {step} de {totalSteps}
-            </p>
-            <div className="flex gap-1">
-              {Array.from({ length: totalSteps }).map((_, index) => (
-                <div
-                  key={index}
-                  className={`h-1.5 w-6 rounded-full transition-colors ${
-                    index + 1 === step ? 'bg-iwana-primary' : 'bg-gray-200 dark:bg-dark-surface-3'
-                  }`}
-                />
-              ))}
-            </div>
-          </div>
+          <Stepper
+            steps={taskSteps}
+            current={taskSteps[step - 1]?.id ?? 'task'}
+            aria-label="Pasos de la tarea"
+          />
 
           <div>
             <TouchedOnDirty dirty={isDirty} />

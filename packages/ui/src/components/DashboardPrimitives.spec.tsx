@@ -286,7 +286,11 @@ describe('ErrorState', () => {
 
 describe('EmptyState', () => {
   it('muestra el mensaje y la acción opcional sin rol vivo', () => {
-    act(() => root.render(<EmptyState message="Sin actividad." action={<a href="/x">Ver</a>} />));
+    act(() =>
+      root.render(
+        <EmptyState variant="block" message="Sin actividad." action={<a href="/x">Ver</a>} />,
+      ),
+    );
     expect(container.querySelector('p')?.textContent).toBe('Sin actividad.');
     expect(container.querySelector('a')).not.toBeNull();
     expect(container.querySelector('[role]')).toBeNull();

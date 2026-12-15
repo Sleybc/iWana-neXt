@@ -3,8 +3,7 @@
 import { Suspense, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@iwana/ui';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { Tabs, TabsContent, TabsList, TabsTrigger, PageHeader } from '@iwana/ui';
 import { PlatformBrandingSettings } from '@/components/settings/PlatformBrandingSettings';
 import { SecuritySettings } from '@/components/settings/SecuritySettings';
 import { TeamVisibilitySettings } from '@/components/settings/TeamVisibilitySettings';
@@ -32,7 +31,7 @@ function SettingsSections() {
     <div className="space-y-6">
       <PageHeader
         title={PLATFORM_UI_COPY.navigation.settings}
-        subtitle={`${copy.subtitle} ${copy.tenantsBoundary}`}
+        description={`${copy.subtitle} ${copy.tenantsBoundary}`}
       />
 
       <Tabs

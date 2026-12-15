@@ -18,6 +18,7 @@ import {
   DialogTitle,
   Select,
   SkeletonBlock,
+  Stepper,
   Textarea,
   useDeferredInitialFocus,
 } from '@iwana/ui';
@@ -59,6 +60,11 @@ interface LifecycleFeedback {
   goToServices?: boolean;
   closeOnly?: boolean;
 }
+
+const LIFECYCLE_STEPS = [
+  { id: 'services', label: 'Servicios y motivo' },
+  { id: 'preview', label: 'Vista previa' },
+] as const;
 
 const ACTION_COPY: Record<LifecycleAction, { title: string; description: string }> = {
   SUSPEND: {
@@ -376,9 +382,11 @@ export function SubscriberLifecycleDialog({
         </DialogHeader>
 
         <DialogBody className="space-y-4">
-          <p className="sr-only" aria-live="polite">
-            Paso {step} de 2 · {step === 1 ? 'Servicios y motivo' : 'Vista previa'}
-          </p>
+          <Stepper
+            steps={LIFECYCLE_STEPS}
+            current={step === 1 ? 'services' : 'preview'}
+            aria-label="Pasos del cambio de estado"
+          />
 
           {feedback && (
             <Alert

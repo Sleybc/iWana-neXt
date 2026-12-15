@@ -15,9 +15,9 @@ import {
   DropdownMenuTrigger,
   Tooltip,
   cn,
+  guardLeave,
 } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { guardLeave } from '@/lib/leave-guard';
 
 export function platformRoleToLabel(role: string): string {
   const labels: Record<string, string> = {

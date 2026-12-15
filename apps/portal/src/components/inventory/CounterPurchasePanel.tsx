@@ -60,7 +60,7 @@ interface CounterPurchasePanelProps {
   lastResult: StockMovementResultRecord | null;
   isCatalogSearching?: boolean;
   supplierLabels?: Record<string, string>;
-  onCatalogSearch?: (search: string) => void;
+  onCatalogSearch?: (search: string) => Promise<InventoryCatalogOptionRecord[]>;
   onSubmit: (payload: CreateCounterPurchaseDto) => Promise<void>;
   onBack?: () => void;
   onDismissSuccess?: () => void;
@@ -502,7 +502,7 @@ export function CounterPurchasePanel({
                 catalogOptions={catalogOptions}
                 supplierLabels={supplierLabels}
                 isSearching={isCatalogSearching}
-                {...(onCatalogSearch ? { onSearchChange: onCatalogSearch } : {})}
+                {...(onCatalogSearch ? { onSearch: onCatalogSearch } : {})}
                 onSelect={handleAddProduct}
               />
 

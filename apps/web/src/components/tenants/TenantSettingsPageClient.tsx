@@ -1,8 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import { Panel } from '@iwana/ui';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { Panel, PageHeader } from '@iwana/ui';
 import { tenantApi } from '@/lib/api-client';
 import { TenantAdminAccess } from './TenantAdminAccess';
 import { TenantSettingsForm } from './TenantSettingsForm';
@@ -37,7 +36,7 @@ export function TenantSettingsPageClient({ tenantId }: TenantSettingsPageClientP
     <div className="space-y-5">
       <PageHeader
         title="Configuración de empresa"
-        subtitle={
+        description={
           tenantName
             ? `Administra identidad, parámetros y seguridad base de ${tenantName}.`
             : 'Administra identidad, parámetros y seguridad base de la empresa.'

@@ -23,8 +23,8 @@ import {
   type AttentionQueueProps,
   type AttentionRow,
   type PulseCellData,
+  PageHeader,
 } from '@iwana/ui';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { RecentActivityPanel } from '@/components/dashboard/RecentActivityPanel';
 import { LatestTenantsPanel } from '@/components/dashboard/LatestTenantsPanel';
 import {
@@ -522,7 +522,7 @@ export function DashboardClient() {
     <div className="space-y-5">
       <PageHeader
         title={COPY.title}
-        subtitle={
+        description={
           generatedAt ? COPY.lastReading(formatRelativeTime(generatedAt)) : COPY.lastReadingPending
         }
         actions={

@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
   Button,
+  DialogBody,
+  DialogFooter,
   FormStatus,
   Input,
   SectionAccordion,
@@ -189,6 +191,7 @@ export function AssuranceCreateTicketForm({
   isSubmitting,
   error,
 }: AssuranceCreateTicketFormProps) {
+  const formId = useId();
   const assigneeOptions = useMemo(
     () =>
       assignees.map((user) => ({
@@ -451,229 +454,243 @@ export function AssuranceCreateTicketForm({
   );
 
   return (
-    <form
-      className="space-y-5"
-      noValidate
-      onSubmit={handleSubmit(async (values) => {
-        // Normalizamos opcionales vacíos para que el backend reciba solo el contrato necesario.
-        const payload: CreateAssuranceTicketDto = {
-          type: values.type,
-          priority: values.priority,
-          source: values.source,
-          subject: values.subject.trim(),
-          requesterType: subscriber ? TicketRequesterType.SUBSCRIBER : values.requesterType,
-          fieldDecision: values.fieldDecision,
-        };
+    <>
+      <DialogBody>
+        <form
+          id={formId}
+          className="space-y-5"
+          noValidate
+          onSubmit={handleSubmit(async (values) => {
+            // Normalizamos opcionales vacíos para que el backend reciba solo el contrato necesario.
+            const payload: CreateAssuranceTicketDto = {
+              type: values.type,
+              priority: values.priority,
+              source: values.source,
+              subject: values.subject.trim(),
+              requesterType: subscriber ? TicketRequesterType.SUBSCRIBER : values.requesterType,
+              fieldDecision: values.fieldDecision,
+            };
 
-        if (values.description?.trim()) payload.description = values.description.trim();
-        const requesterRefId =
-          values.requesterType === TicketRequesterType.SUBSCRIBER
-            ? (subscriber?.id ?? values.requesterRefId?.trim())
-            : values.requesterRefId?.trim();
-        if (requesterRefId) payload.requesterRefId = requesterRefId;
-        if (values.subjectType)
-          payload.subjectType = values.subjectType as CreateAssuranceTicketDto['subjectType'];
-        if (values.subjectRefId?.trim()) payload.subjectRefId = values.subjectRefId.trim();
-        if (values.assignedUserId) payload.assignedUserId = values.assignedUserId;
-        if (values.queueName)
-          payload.queueName = values.queueName as CreateAssuranceTicketDto['queueName'];
-        if (values.slaPolicyId) payload.slaPolicyId = values.slaPolicyId;
-        // Sin cambio, la API toma la creación como fecha de presentación.
-        if (values.type === TicketType.PQR && values.pqrReceivedAt !== defaultReceivedAt) {
-          payload.pqrReceivedAt = bogotaDateTimeInputToIso(values.pqrReceivedAt);
-          payload.pqrReceivedAtReason = values.pqrReceivedAtReason.trim();
-        }
+            if (values.description?.trim()) payload.description = values.description.trim();
+            const requesterRefId =
+              values.requesterType === TicketRequesterType.SUBSCRIBER
+                ? (subscriber?.id ?? values.requesterRefId?.trim())
+                : values.requesterRefId?.trim();
+            if (requesterRefId) payload.requesterRefId = requesterRefId;
+            if (values.subjectType)
+              payload.subjectType = values.subjectType as CreateAssuranceTicketDto['subjectType'];
+            if (values.subjectRefId?.trim()) payload.subjectRefId = values.subjectRefId.trim();
+            if (values.assignedUserId) payload.assignedUserId = values.assignedUserId;
+            if (values.queueName)
+              payload.queueName = values.queueName as CreateAssuranceTicketDto['queueName'];
+            if (values.slaPolicyId) payload.slaPolicyId = values.slaPolicyId;
+            // Sin cambio, la API toma la creación como fecha de presentación.
+            if (values.type === TicketType.PQR && values.pqrReceivedAt !== defaultReceivedAt) {
+              payload.pqrReceivedAt = bogotaDateTimeInputToIso(values.pqrReceivedAt);
+              payload.pqrReceivedAtReason = values.pqrReceivedAtReason.trim();
+            }
 
-        await onSubmit({
-          ticket: payload,
-          followUpAction: values.followUpAction,
-        });
-      })}
-    >
-      <FormStatus
-        status={error ? 'error' : 'idle'}
-        message={
-          error ? (
+            await onSubmit({
+              ticket: payload,
+              followUpAction: values.followUpAction,
+            });
+          })}
+        >
+          <FormStatus
+            status={error ? 'error' : 'idle'}
+            message={
+              error ? (
+                <>
+                  <span>No fue posible crear el ticket.</span> <span>{error}</span>
+                </>
+              ) : undefined
+            }
+          />
+
+          {fromSubscriber ? (
             <>
-              <span>No fue posible crear el ticket.</span> <span>{error}</span>
-            </>
-          ) : undefined
-        }
-      />
-
-      {fromSubscriber ? (
-        <>
-          {typeAndPriorityFields}
-          {pqrReceivedAtFields}
-          {subjectField}
-          {descriptionField}
-          {fieldDecisionField}
-          {followUpField}
-          <SectionAccordion
-            keepMounted
-            items={[
-              {
-                id: 'assurance-ticket-more-options',
-                label: 'Más opciones',
-                children: (
-                  <div className="space-y-4">
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <Controller
-                        name="subjectRefId"
-                        control={control}
-                        render={({ field }) => (
-                          <Select
-                            id="assurance-ticket-related-to"
-                            label="Relacionado con"
-                            value={field.value || RELATED_TO_SUBSCRIBER}
-                            options={subscriberServiceOptions}
-                            onChange={(event) => {
-                              const serviceId =
-                                event.target.value === RELATED_TO_SUBSCRIBER
-                                  ? ''
-                                  : event.target.value;
-                              field.onChange(serviceId);
-                              setValue('subjectType', serviceId ? TicketSubjectType.CONTRACT : '');
-                            }}
+              {typeAndPriorityFields}
+              {pqrReceivedAtFields}
+              {subjectField}
+              {descriptionField}
+              {fieldDecisionField}
+              {followUpField}
+              <SectionAccordion
+                keepMounted
+                items={[
+                  {
+                    id: 'assurance-ticket-more-options',
+                    label: 'Más opciones',
+                    children: (
+                      <div className="space-y-4">
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <Controller
+                            name="subjectRefId"
+                            control={control}
+                            render={({ field }) => (
+                              <Select
+                                id="assurance-ticket-related-to"
+                                label="Relacionado con"
+                                value={field.value || RELATED_TO_SUBSCRIBER}
+                                options={subscriberServiceOptions}
+                                onChange={(event) => {
+                                  const serviceId =
+                                    event.target.value === RELATED_TO_SUBSCRIBER
+                                      ? ''
+                                      : event.target.value;
+                                  field.onChange(serviceId);
+                                  setValue(
+                                    'subjectType',
+                                    serviceId ? TicketSubjectType.CONTRACT : '',
+                                  );
+                                }}
+                              />
+                            )}
                           />
+                          {sourceField}
+                        </div>
+                        <div className="grid gap-4 md:grid-cols-2">
+                          {assigneeField}
+                          {queueField}
+                        </div>
+                        {slaOptions.length ? (
+                          slaField
+                        ) : (
+                          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                            {NO_SLA_POLICIES_LABEL}
+                          </p>
                         )}
-                      />
-                      {sourceField}
-                    </div>
-                    <div className="grid gap-4 md:grid-cols-2">
-                      {assigneeField}
-                      {queueField}
-                    </div>
-                    {slaOptions.length ? (
-                      slaField
-                    ) : (
-                      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                        {NO_SLA_POLICIES_LABEL}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </>
+          ) : (
+            <>
+              {typeAndPriorityFields}
+              {pqrReceivedAtFields}
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <Controller
+                  name="requesterType"
+                  control={control}
+                  render={({ field }) => (
+                    <Select
+                      id="assurance-ticket-requester-type"
+                      label="Tipo de solicitante"
+                      value={field.value}
+                      options={ASSURANCE_REQUESTER_TYPE_OPTIONS}
+                      onChange={(event) => {
+                        const nextType = event.target.value as TicketRequesterType;
+                        field.onChange(nextType);
+                        setValue('requesterRefId', '', {
+                          shouldDirty: true,
+                          shouldValidate: false,
+                        });
+                        setSelectedSubscriberItem(null);
+                        clearErrors('requesterRefId');
+                      }}
+                      error={errors.requesterType?.message ?? ''}
+                    />
+                  )}
+                />
+                {requesterType === TicketRequesterType.SUBSCRIBER ? (
+                  <div className="space-y-1">
+                    <SearchablePicker
+                      id="assurance-ticket-subscriber"
+                      label="Suscriptor"
+                      resource={{ singular: 'suscriptor', plural: 'suscriptores' }}
+                      value={watch('requesterRefId') || null}
+                      selectedItem={selectedSubscriberItem}
+                      onChange={(item) => {
+                        setValue('requesterRefId', item?.id ?? '', {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        });
+                        setSelectedSubscriberItem(item);
+                      }}
+                      onSearch={searchSubscribers}
+                      placeholder="Nombre, razón social o NIT"
+                      labels={{
+                        empty: () => 'No hay suscriptores que coincidan',
+                        error: () => 'No fue posible cargar suscriptores',
+                      }}
+                    />
+                    <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                      Busca y selecciona el suscriptor al que quedará vinculado este ticket
+                    </p>
+                    {errors.requesterRefId?.message && (
+                      <p
+                        className={cn('text-xs', toneTextVariants({ tone: 'error' }))}
+                        role="alert"
+                      >
+                        {errors.requesterRefId.message}
                       </p>
                     )}
                   </div>
-                ),
-              },
-            ]}
-          />
-        </>
-      ) : (
-        <>
-          {typeAndPriorityFields}
-          {pqrReceivedAtFields}
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <Controller
-              name="requesterType"
-              control={control}
-              render={({ field }) => (
-                <Select
-                  id="assurance-ticket-requester-type"
-                  label="Tipo de solicitante"
-                  value={field.value}
-                  options={ASSURANCE_REQUESTER_TYPE_OPTIONS}
-                  onChange={(event) => {
-                    const nextType = event.target.value as TicketRequesterType;
-                    field.onChange(nextType);
-                    setValue('requesterRefId', '', { shouldDirty: true, shouldValidate: false });
-                    setSelectedSubscriberItem(null);
-                    clearErrors('requesterRefId');
-                  }}
-                  error={errors.requesterType?.message ?? ''}
-                />
-              )}
-            />
-            {requesterType === TicketRequesterType.SUBSCRIBER ? (
-              <div className="space-y-1">
-                <SearchablePicker
-                  id="assurance-ticket-subscriber"
-                  label="Suscriptor"
-                  resource={{ singular: 'suscriptor', plural: 'suscriptores' }}
-                  value={watch('requesterRefId') || null}
-                  selectedItem={selectedSubscriberItem}
-                  onChange={(item) => {
-                    setValue('requesterRefId', item?.id ?? '', {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    });
-                    setSelectedSubscriberItem(item);
-                  }}
-                  onSearch={searchSubscribers}
-                  placeholder="Nombre, razón social o NIT"
-                  labels={{
-                    empty: () => 'No hay suscriptores que coincidan',
-                    error: () => 'No fue posible cargar suscriptores',
-                  }}
-                />
-                <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                  Busca y selecciona el suscriptor al que quedará vinculado este ticket
-                </p>
-                {errors.requesterRefId?.message && (
-                  <p className={cn('text-xs', toneTextVariants({ tone: 'error' }))} role="alert">
-                    {errors.requesterRefId.message}
-                  </p>
+                ) : (
+                  <Input
+                    label="Referencia del solicitante"
+                    placeholder="Ej. subscriber-001"
+                    error={errors.requesterRefId?.message}
+                    {...register('requesterRefId')}
+                  />
                 )}
               </div>
-            ) : (
-              <Input
-                label="Referencia del solicitante"
-                placeholder="Ej. subscriber-001"
-                error={errors.requesterRefId?.message}
-                {...register('requesterRefId')}
-              />
-            )}
-          </div>
 
-          {subjectField}
+              {subjectField}
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Controller
-              name="subjectType"
-              control={control}
-              render={({ field }) => (
-                <Select
-                  id="assurance-ticket-subject-type"
-                  label="Relacionado con"
-                  value={field.value}
-                  placeholder="Opcional"
-                  options={ASSURANCE_SUBJECT_TYPE_OPTIONS}
-                  onChange={(event) => field.onChange(event.target.value)}
-                  error={errors.subjectType?.message ?? ''}
+              <div className="grid gap-4 md:grid-cols-2">
+                <Controller
+                  name="subjectType"
+                  control={control}
+                  render={({ field }) => (
+                    <Select
+                      id="assurance-ticket-subject-type"
+                      label="Relacionado con"
+                      value={field.value}
+                      placeholder="Opcional"
+                      options={ASSURANCE_SUBJECT_TYPE_OPTIONS}
+                      onChange={(event) => field.onChange(event.target.value)}
+                      error={errors.subjectType?.message ?? ''}
+                    />
+                  )}
                 />
-              )}
-            />
-            <Input
-              label="Referencia"
-              helperText="Número de servicio o equipo"
-              error={errors.subjectRefId?.message}
-              {...register('subjectRefId')}
-            />
-          </div>
+                <Input
+                  label="Referencia"
+                  helperText="Número de servicio o equipo"
+                  error={errors.subjectRefId?.message}
+                  {...register('subjectRefId')}
+                />
+              </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            {sourceField}
-            {fieldDecisionField}
-          </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {sourceField}
+                {fieldDecisionField}
+              </div>
 
-          {followUpField}
-          {descriptionField}
+              {followUpField}
+              {descriptionField}
 
-          <div className="grid gap-4 md:grid-cols-3">
-            {assigneeField}
-            {queueField}
-            {slaField}
-          </div>
-        </>
-      )}
-
-      <div className="flex flex-wrap justify-end gap-3 border-t border-line-subtle pt-4">
+              <div className="grid gap-4 md:grid-cols-3">
+                {assigneeField}
+                {queueField}
+                {slaField}
+              </div>
+            </>
+          )}
+        </form>
+      </DialogBody>
+      {/* Fuera de `DialogBody`: el pie no se desplaza y los botones siguen a la vista (§3.41.13 fila 16). */}
+      <DialogFooter>
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancelar
         </Button>
-        <Button type="submit" loading={isSubmitting}>
+        <Button type="submit" form={formId} loading={isSubmitting}>
           Crear ticket
         </Button>
-      </div>
-    </form>
+      </DialogFooter>
+    </>
   );
 }

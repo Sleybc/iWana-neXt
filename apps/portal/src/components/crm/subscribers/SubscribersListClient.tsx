@@ -24,7 +24,6 @@ import {
   TableRow,
   TableSkeletonRows,
   TableSortableHead,
-  interactiveFocusClassName,
   PageHeader,
 } from '@iwana/ui';
 import type {
@@ -926,7 +925,6 @@ function SubscribersListClientInner() {
                             row.focus();
                             openPeek(subscriber.id, index, row);
                           }}
-                          className={interactiveFocusClassName}
                         >
                           <TableCell>
                             <Button asChild variant="bare">

@@ -37,7 +37,7 @@ async function draftLogo(page: Page) {
 }
 
 const identityTab = (page: Page) => page.getByRole('tab', { name: /^Identidad/ });
-const leaveDialog = (page: Page) => page.getByRole('dialog', { name: '¿Salir sin guardar?' });
+const leaveDialog = (page: Page) => page.getByRole('alertdialog', { name: '¿Salir sin guardar?' });
 const sidebarCompanies = (page: Page) =>
   page.getByRole('navigation').getByRole('link', { name: 'Empresas', exact: true }).first();
 

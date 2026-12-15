@@ -27,7 +27,11 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
           </p>
         ) : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        // `min-w-0 max-w-full`: el bloque cede al ancho del encabezado y sus controles se ajustan
+        // dentro (con texto ampliado un `SegmentedControl wrap="scroll"` desplaza en vez de recortarse).
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>
+      ) : null}
     </header>
   );
 }

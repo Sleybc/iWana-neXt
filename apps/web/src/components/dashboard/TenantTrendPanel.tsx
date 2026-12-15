@@ -126,7 +126,12 @@ export function TenantTrendPanel({
     body = (
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {allEmpty ? (
-          <EmptyState className="xl:col-span-2" message={COPY.trendAllEmpty(months)} />
+          <EmptyState
+            variant="block"
+            className="xl:col-span-2"
+            title={COPY.trendAllEmptyTitle}
+            message={COPY.trendAllEmpty(months)}
+          />
         ) : (
           <>
             <div className="min-w-0">

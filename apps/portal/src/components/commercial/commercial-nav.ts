@@ -1,5 +1,5 @@
 import { Boxes, Layers, Package, Sparkles, Tag } from 'lucide-react';
-import type { ModuleSubnavGroup } from '@/components/shared/ModuleSubnav';
+import type { ModuleSubnavGroup } from '@iwana/ui';
 import type { CommercialTab, TaxationSubTab } from '@/components/commercial/commercial-tab-params';
 
 export type CommercialNavId = 'plans' | 'products' | 'services' | 'bundles' | 'promotions';

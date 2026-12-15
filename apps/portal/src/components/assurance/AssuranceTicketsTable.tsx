@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   EmptyState,
+  InfoHint,
   ListToolbar,
   Select,
   Table,
@@ -50,8 +51,6 @@ import { AssigneeMark } from './AssigneeMark';
 import { AssigneeReassignControl, type ReassignPayload } from './AssigneeReassignControl';
 import { formatTicketAttachmentCount } from './ticket-attachments';
 import { TicketPriorityBadge, TicketStatusBadge } from './ticket-badges';
-
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 
 export const TICKETS_RESOURCE = { singular: 'ticket', plural: 'tickets' } as const;
 const TABLE_COLUMNS = ['Ticket', 'Estado', 'Responsable y área', 'Vence', 'Actualizado'] as const;
@@ -403,7 +402,7 @@ export function AssuranceTicketsTable({
                         >
                           {ticket.ticketNumber}
                         </Button>
-                        <PortalInfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
+                        <InfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
                           <div className="space-y-2">
                             <p className="font-semibold">{ticket.subject}</p>
                             {ticket.requesterDisplayName && (
@@ -414,7 +413,7 @@ export function AssuranceTicketsTable({
                             {fieldWork && <p>{fieldWork.label}</p>}
                             {due?.exactDate && <p>Vence: {due.exactDate}</p>}
                           </div>
-                        </PortalInfoHint>
+                        </InfoHint>
                         {ticket.pqrCun ? (
                           <span className="shrink-0 font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                             {`CUN ${ticket.pqrCun}`}

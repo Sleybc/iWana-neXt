@@ -2,8 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button } from '@iwana/ui';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { Alert, Button, PageHeader } from '@iwana/ui';
 import { PlatformTenantPicker } from '@/components/shared/PlatformTenantPicker';
 import { UserCreateModal } from '@/components/users/UserCreateModal';
 import { UserManagementModal } from '@/components/users/UserManagementModal';
@@ -260,7 +259,7 @@ export default function UsersPage() {
     <div className="space-y-6">
       <PageHeader
         title={PLATFORM_UI_COPY.users.title}
-        subtitle={getPlatformUsersSubtitle(tenantSlug ? selectedTenantName : null)}
+        description={getPlatformUsersSubtitle(tenantSlug ? selectedTenantName : null)}
       />
 
       <div className="flex flex-wrap items-center gap-2">

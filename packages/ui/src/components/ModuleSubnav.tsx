@@ -2,16 +2,10 @@
 
 import { Fragment, useCallback, useId, useState } from 'react';
 import { ChevronDown, type LucideIcon } from 'lucide-react';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  cn,
-} from '@iwana/ui';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useMediaQuery } from '../hooks/use-media-query';
+import { cn } from '../lib/utils';
+import { Button } from './Button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from './Dialog';
 
 export interface ModuleSubnavItem {
   id: string;
@@ -154,10 +148,10 @@ function resolveSubnavItem(
 }
 
 /**
- * Subnavegación interna de módulo: barra horizontal desde `lg`; selector + diálogo bajo `lg`.
- * El `Dialog`/`OperationalSidePeek` que se abra sobre la pantalla vuelve inerte el contenido del
- * shell (donde vive este raíl), así que no necesita estado propio.
- * // atajo: composición de transición hasta el primitive de subnav agrupado de la ola 6b.
+ * Subnavegación interna de módulo (contrato DS §3.41.9): barra horizontal con grupos desde `lg`;
+ * bajo `lg`, un botón «Sección: …» que abre un `Dialog`. El `Dialog`/`OperationalSidePeek` que se
+ * abra sobre la pantalla vuelve inerte el contenido del shell (donde vive este raíl), así que no
+ * necesita estado propio.
  */
 export function ModuleSubnav({ groups, value, onValueChange, ariaLabel }: ModuleSubnavProps) {
   // El servidor asume escritorio para no pintar el selector en el primer render.

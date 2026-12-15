@@ -11,7 +11,7 @@ import {
   Truck,
   Warehouse,
 } from 'lucide-react';
-import type { ModuleSubnavGroup } from '@/components/shared/ModuleSubnav';
+import type { ModuleSubnavGroup } from '@iwana/ui';
 import type { InventoryTab } from '@/components/inventory/inventory-tab-params';
 
 export const INVENTORY_NAV_GROUPS: ModuleSubnavGroup[] = [

@@ -17,6 +17,7 @@ import {
   Card,
   CardContent,
   EmptyState,
+  InfoHint,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -30,7 +31,6 @@ import type {
   WfmVisitRequest,
   WfmWorkOrder,
 } from '@/lib/api-client';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { filterActionablePendingVisitRequests } from './pending-visits-ui';
 import type { SchedulingCalendarDay, SchedulingView } from './scheduling-ui';
 import {
@@ -1287,7 +1287,7 @@ function DailyAgenda({
                             <div className="flex min-w-0 items-center gap-1">
                               <DailyResponsibleIdentity technician={technician} />
                               {(timelineItems.length > 0 || rowDraft) && (
-                                <PortalInfoHint
+                                <InfoHint
                                   label={`Consultar detalles de la agenda de ${getTechnicianDisplayName(technician)}`}
                                 >
                                   <ul className="space-y-3">
@@ -1304,7 +1304,7 @@ function DailyAgenda({
                                       </li>
                                     )}
                                   </ul>
-                                </PortalInfoHint>
+                                </InfoHint>
                               )}
                             </div>
                             <p className="mt-0.5 truncate pl-10 text-xs text-gray-500 dark:text-gray-400">

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { seedSession, selectRequirementLine, setupMocks } from './helpers/consola-ot-fixtures';
+import { dragFiles } from './helpers/drag-files';
 
 // R2 (Ola 2b) — evidencia y firma de la consola de OT en el navegador.
 //
@@ -92,6 +93,12 @@ async function sign(page: Page) {
 }
 
 const SIGNATURE_TRIGGER = /^Capturar firma del cliente para /;
+const PHOTO_FILE = {
+  name: 'trabajo.jpg',
+  mimeType: 'image/jpeg',
+  buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]),
+};
+const DROPPED_PHOTO = { name: 'trabajo.jpg', type: 'image/jpeg' };
 
 test.describe('R2 evidencia y firma (backend simulado, navegador real)', () => {
   test('firma: lienzo, análisis y registro SIGNATURE con la clave del requisito', async ({
@@ -225,7 +232,12 @@ test.describe('R2 evidencia y firma (backend simulado, navegador real)', () => {
     });
   });
 
-  test('foto: publica la clave y el tipo del requisito y no ofrece arrastre', async ({ page }) => {
+  // Decisión del dueño (2026-12-15, vía el orquestador): «Permitir arrastrar (Recomendado)». La evidencia usa
+  // `FileDropzone` (contrato DS v2.42 §3.35 y §3.41.10); la spec MOD11 `2026-10-05-mod11-consola-ot-requisito-ux`
+  // (:107 y :215) se enmienda en consecuencia. Antes este caso exigía lo contrario («no ofrece arrastre»).
+  test('foto: publica la clave y el tipo del requisito y ofrece selector y arrastre', async ({
+    page,
+  }) => {
     await openConsole(page);
     const backend = await mockEvidenceBackend(page, { pendingPolls: 1 });
     await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-audit');
@@ -233,21 +245,193 @@ test.describe('R2 evidencia y firma (backend simulado, navegador real)', () => {
 
     await drawer.getByRole('button', { name: /^Añadir fotos del trabajo para / }).click();
     await expect(drawer.getByText('Selecciona una foto.')).toBeVisible();
-    await expect(drawer.getByText(/arrastra/i)).toHaveCount(0);
-    await expect(drawer.getByRole('button', { name: 'Seleccionar foto' })).toBeVisible();
+    await expect(drawer.getByText('Seleccionar archivo', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('o arrástralo aquí')).toBeVisible();
     await expect(drawer.locator('canvas')).toHaveCount(0);
 
-    await drawer.getByLabel('Archivo de evidencia').setInputFiles({
-      name: 'trabajo.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]),
-    });
+    await drawer.getByLabel('Seleccionar archivo: evidencia').setInputFiles(PHOTO_FILE);
     await expect.poll(() => backend.registers.length, { timeout: 15_000 }).toBe(1);
     expect(backend.registers[0]).toMatchObject({
       mediaAssetId: 'asset-r2',
       evidenceType: 'PHOTO',
       requirementKey: 'work-photo',
     });
+  });
+
+  test('foto: soltar un archivo real lo sube una vez y lo registra con la clave y el tipo del requisito', async ({
+    page,
+  }) => {
+    await openConsole(page);
+    const backend = await mockEvidenceBackend(page, { pendingPolls: 1 });
+    await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-audit');
+    const drawer = page.getByRole('dialog');
+    await drawer.getByRole('button', { name: /^Añadir fotos del trabajo para / }).click();
+    const zone = drawer.locator('label:has(input[type="file"])');
+
+    const [enter, over] = await dragFiles(zone, [DROPPED_PHOTO], ['dragenter', 'dragover']);
+    expect(enter && over, 'el navegador abriría el archivo al pasar por encima').toBe(true);
+    await expect(zone).toHaveAttribute('data-drag', 'true');
+    const [dropped] = await dragFiles(zone, [DROPPED_PHOTO], ['drop']);
+    expect(dropped, 'el navegador abriría el archivo soltado').toBe(true);
+
+    await expect.poll(() => backend.registers.length, { timeout: 15_000 }).toBe(1);
+    expect(backend.uploads).toHaveLength(1);
+    expect(backend.uploads[0]!.toString('latin1')).toContain('filename="trabajo.jpg"');
+    expect(backend.registers[0]).toMatchObject({
+      mediaAssetId: 'asset-r2',
+      evidenceType: 'PHOTO',
+      requirementKey: 'work-photo',
+    });
+    await expect(zone).not.toHaveAttribute('data-drag', 'true');
+  });
+
+  test('foto: un tipo que el requisito no admite se rechaza al soltarlo, con aviso y sin enviar nada', async ({
+    page,
+  }) => {
+    await openConsole(page);
+    const backend = await mockEvidenceBackend(page, { pendingPolls: 0 });
+    await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-audit');
+    const drawer = page.getByRole('dialog');
+    await drawer.getByRole('button', { name: /^Añadir fotos del trabajo para / }).click();
+    const zone = drawer.locator('label:has(input[type="file"])');
+
+    await dragFiles(zone, [{ name: 'acta.pdf', type: 'application/pdf' }], ['dragover', 'drop']);
+    await expect(
+      drawer.getByRole('alert').filter({ hasText: '«acta.pdf» no es un formato admitido.' }),
+    ).toBeVisible();
+    await expect(drawer.getByLabel('Seleccionar archivo: evidencia')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await expect(drawer.getByText(/Archivo seleccionado:/)).toHaveCount(0);
+    expect(backend.uploads).toHaveLength(0);
+    expect(backend.registers).toHaveLength(0);
+  });
+
+  test('foto: sin conexión la zona queda deshabilitada y soltar un archivo no envía nada ni lo abre el navegador', async ({
+    page,
+  }) => {
+    await openConsole(page);
+    const backend = await mockEvidenceBackend(page, { pendingPolls: 0 });
+    await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-audit');
+    const drawer = page.getByRole('dialog');
+    await drawer.getByRole('button', { name: /^Añadir fotos del trabajo para / }).click();
+    const zone = drawer.locator('label:has(input[type="file"])');
+    const input = drawer.getByLabel('Seleccionar archivo: evidencia');
+    await expect(input).toBeEnabled();
+
+    await page.context().setOffline(true);
+    await expect(input).toBeDisabled();
+    await expect(zone).toHaveAttribute('data-disabled', 'true');
+    const [enter, over, dropped] = await dragFiles(
+      zone,
+      [DROPPED_PHOTO],
+      ['dragenter', 'dragover', 'drop'],
+    );
+    expect(enter && over && dropped, 'el navegador abriría el archivo soltado').toBe(true);
+    await expect(zone).not.toHaveAttribute('data-drag', 'true');
+    await expect(drawer.getByText(/Archivo seleccionado:/)).toHaveCount(0);
+    await expect(drawer.getByRole('alert').filter({ hasText: /formato admitido/ })).toHaveCount(0);
+    expect(backend.uploads).toHaveLength(0);
+    expect(backend.registers).toHaveLength(0);
+
+    await page.context().setOffline(false);
+    await expect(input).toBeEnabled();
+  });
+
+  test('foto: mientras se analiza un archivo la zona queda deshabilitada y un segundo archivo soltado no se envía', async ({
+    page,
+  }) => {
+    await openConsole(page);
+    const backend = await mockEvidenceBackend(page, { pendingPolls: 2, pollDelayMs: 800 });
+    await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-audit');
+    const drawer = page.getByRole('dialog');
+    await drawer.getByRole('button', { name: /^Añadir fotos del trabajo para / }).click();
+    const zone = drawer.locator('label:has(input[type="file"])');
+
+    await dragFiles(zone, [DROPPED_PHOTO], ['drop']);
+    await expect(drawer.getByText('Analizando archivo')).toBeVisible();
+    await expect(drawer.getByLabel('Seleccionar archivo: evidencia')).toBeDisabled();
+    const [dropped] = await dragFiles(zone, [{ name: 'otra.jpg', type: 'image/jpeg' }], ['drop']);
+    expect(dropped, 'el navegador abriría el archivo soltado').toBe(true);
+
+    await expect.poll(() => backend.registers.length, { timeout: 15_000 }).toBe(1);
+    expect(backend.uploads).toHaveLength(1);
+    expect(backend.uploads[0]!.toString('latin1')).toContain('filename="trabajo.jpg"');
+  });
+});
+
+test.describe('R2 foto en teléfono con táctil (390 px)', () => {
+  test.use({ hasTouch: true });
+
+  test('tocar «Seleccionar archivo» abre el selector y registra la foto; el texto de la zona se lee sin cortes', async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    await seedSession(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const backend = await mockEvidenceBackend(page, { pendingPolls: 1 });
+    await page.goto('/dashboard/operations/execution-orders?executionOrderId=eo-audit');
+    const drawer = page.getByRole('dialog');
+    await drawer.getByRole('button', { name: /^Añadir fotos del trabajo para / }).click();
+    const zone = drawer.locator('label:has(input[type="file"])');
+    await zone.scrollIntoViewIfNeeded();
+    await shot(page, 'r2-foto-zona-390-tactil.png');
+
+    // Texto visible: cada línea dentro de la zona y de la pantalla, sin recorte ni puntos suspensivos.
+    const lines = await zone.evaluate((label) => {
+      const zoneBox = label.getBoundingClientRect();
+      return Array.from(label.querySelectorAll('span')).map((span) => {
+        const box = span.getBoundingClientRect();
+        const style = getComputedStyle(span);
+        return {
+          text: span.textContent?.trim() ?? '',
+          clipped: span.scrollWidth > span.clientWidth + 1,
+          ellipsis: style.textOverflow === 'ellipsis',
+          inside: box.left >= zoneBox.left - 1 && box.right <= zoneBox.right + 1,
+          inViewport: box.left >= 0 && box.right <= window.innerWidth,
+          fontPx: parseFloat(style.fontSize),
+        };
+      });
+    });
+    // Botón, invitación y ayuda con los formatos que admite una foto (sale de `accept`).
+    expect(lines.map((line) => line.text)).toEqual([
+      'Seleccionar archivo',
+      'o arrástralo aquí',
+      'JPG, PNG, WEBP o GIF',
+    ]);
+    for (const line of lines) {
+      expect(line, line.text).toMatchObject({
+        clipped: false,
+        ellipsis: false,
+        inside: true,
+        inViewport: true,
+      });
+      // La ayuda es `text-xs` (12 px) por contrato; botón e invitación, 14 px.
+      expect(line.fontPx, line.text).toBeGreaterThanOrEqual(line.text.startsWith('JPG') ? 12 : 14);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+
+    // El botón mide al menos 44 px de alto con puntero grueso y un toque abre el selector del sistema.
+    const button = zone.getByText('Seleccionar archivo', { exact: true });
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button.tap()]);
+    expect(chooser.isMultiple()).toBe(false);
+    await chooser.setFiles(PHOTO_FILE);
+
+    await expect.poll(() => backend.registers.length, { timeout: 15_000 }).toBe(1);
+    expect(backend.registers[0]).toMatchObject({
+      evidenceType: 'PHOTO',
+      requirementKey: 'work-photo',
+    });
+
+    // Lo que anuncia un lector de pantalla: el nombre es el del campo y la invitación a arrastrar no se lee.
+    await expect(drawer.getByLabel('Seleccionar archivo: evidencia')).toHaveAccessibleName(
+      'Seleccionar archivo: evidencia',
+    );
+    await expect(zone.getByText('o arrástralo aquí')).toHaveAttribute('aria-hidden', 'true');
   });
 });
 

@@ -1,6 +1,14 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
-import { Panel, Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
+import {
+  Panel,
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Disclosure,
+  SkeletonBlock,
+} from '@iwana/ui';
 import type { DashboardAlert } from '@/lib/api-client';
 
 export type OnboardingOperationState = 'unknown' | 'not-started' | 'active';
@@ -140,20 +148,21 @@ export function OnboardingAlerts({
         </div>
 
         {rest.length > 0 ? (
-          <details className="rounded-xl border border-line-subtle px-3 py-2">
-            <summary className="cursor-pointer text-sm font-medium text-iwana-primary dark:text-iwana-primary-300">
-              {rest.length === 1
+          <Disclosure
+            summary={
+              rest.length === 1
                 ? 'Ver el pendiente restante'
-                : `Ver los ${rest.length} pendientes restantes`}
-            </summary>
-            <div className="mt-3 space-y-3">
+                : `Ver los ${rest.length} pendientes restantes`
+            }
+          >
+            <div className="space-y-3">
               {rest.map((alert) => (
                 <div key={alert.id} role="listitem">
                   <PendingStep alert={alert} live="off" />
                 </div>
               ))}
             </div>
-          </details>
+          </Disclosure>
         ) : null}
       </div>
     </Panel>

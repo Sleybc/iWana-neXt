@@ -58,7 +58,12 @@ export function PlatformUsersArea({ summary, isLoading, error, onRetry }: Platfo
       ) : error || !summary ? (
         <ErrorState message={COPY.usersError} onRetry={onRetry} retryLabel={COPY.retry} />
       ) : summary.total === 0 ? (
-        <EmptyState message={COPY.usersEmpty} />
+        <EmptyState
+          variant="block"
+          size="compact"
+          title={COPY.usersEmptyTitle}
+          message={COPY.usersEmpty}
+        />
       ) : (
         <>
           <StackedBar

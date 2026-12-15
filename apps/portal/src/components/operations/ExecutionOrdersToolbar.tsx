@@ -77,8 +77,9 @@ const WORK_TYPE_OPTIONS = Object.values(WfmWorkType).map((value) => ({
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const WINDOW_HELP_ID = 'execution-orders-window-help';
-const FIELD_CLASS_NAME = 'min-w-[200px] xl:min-w-0 xl:flex-1';
-const WIDE_FIELD_CLASS_NAME = 'min-w-[240px] xl:min-w-0 xl:flex-[1.3]';
+// Desde 1440 px (`90rem`) los campos ceden ancho en una sola fila; por debajo conservan su mínimo y envuelven.
+const FIELD_CLASS_NAME = 'min-w-50 min-[90rem]:min-w-0 flex-1';
+const WIDE_FIELD_CLASS_NAME = 'min-w-60 min-[90rem]:min-w-0 flex-[1.3]';
 
 export function ExecutionOrdersToolbar({
   filters,
@@ -135,12 +136,13 @@ export function ExecutionOrdersToolbar({
   const hasActiveFilters = EXECUTION_ORDER_FILTER_KEYS.some((key) => Boolean(filters[key]));
 
   return (
-    // C · Una fila desde 1280 px (spec 2026-11-19 §3 C): los campos ceden ancho
-    // en vez de saltar de línea; por debajo conservan su mínimo y envuelven.
+    // Una sola fila desde 1440 px (CA-2: ≥6 filas visibles a 1440×900); por debajo cada campo
+    // conserva su ancho mínimo y la fila envuelve, así a 1280 px no se aprietan hasta cortar los
+    // rótulos y los marcadores (contrato v2.41 §3.41.13, fila 23).
     // P-4: alineación arriba para que la ayuda visible del rango crezca hacia
     // abajo sin desalinear los demás campos; las acciones bajan con `pt-6`
     // (alto del rótulo) para quedar a la altura de los controles.
-    <div className="flex flex-wrap items-start gap-3 xl:flex-nowrap xl:gap-2">
+    <div className="flex flex-wrap items-start gap-3 min-[90rem]:flex-nowrap min-[90rem]:gap-2">
       <div className={FIELD_CLASS_NAME}>
         <Input
           id="execution-orders-number-search"
@@ -225,7 +227,7 @@ export function ExecutionOrdersToolbar({
         />
       </div>
 
-      <div className="min-w-[240px] xl:min-w-0 xl:shrink-0">
+      <div className="min-w-60 min-[90rem]:min-w-0 min-[90rem]:shrink-0">
         <span className="mb-1 block text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Ventana planificada
         </span>

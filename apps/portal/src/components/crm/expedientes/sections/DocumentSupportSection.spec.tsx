@@ -3,7 +3,7 @@ import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips'
 import { DocumentSupportSection } from './DocumentSupportSection';
 
 async function confirmDelete() {
-  const dialog = await screen.findByRole('dialog', { name: 'Eliminar versión' });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Eliminar versión' });
   await act(async () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar versión' }));
   });
@@ -219,7 +219,7 @@ describe('DocumentSupportSection', () => {
       screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
     );
 
-    const dialog = await screen.findByRole('dialog', { name: 'Eliminar versión' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Eliminar versión' });
     expect(dialog).toHaveAccessibleDescription(
       'Archivo "documento-vigente.pdf" de Cédula de ciudadanía. Si existe una versión previa, quedará activa de nuevo.',
     );

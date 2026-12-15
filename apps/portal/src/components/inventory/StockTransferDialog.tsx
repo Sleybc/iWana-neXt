@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import {
   InventoryItemKind,
   InventoryTrackingMode,
@@ -20,6 +20,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Disclosure,
   Input,
   Select,
   Textarea,
@@ -485,23 +486,11 @@ export function StockTransferDialog({
             />
           </section>
 
-          <details className="group rounded-2xl border border-line p-4">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
-                  Agregar observaciones opcionales
-                </p>
-                <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  Notas de entrega o comentarios internos para la salida.
-                </p>
-              </div>
-              <ChevronDown
-                className="h-4 w-4 shrink-0 text-iwana-neutral-700 transition-transform dark:text-iwana-neutral-400 group-open:rotate-180"
-                aria-hidden
-              />
-            </summary>
-
-            <div className="mt-4 space-y-4">
+          <Disclosure
+            summary="Agregar observaciones opcionales"
+            description="Notas de entrega o comentarios internos para la salida."
+          >
+            <div className="space-y-4">
               <Textarea
                 id="stock-transfer-handoff-notes"
                 label="Observaciones de entrega"
@@ -518,7 +507,7 @@ export function StockTransferDialog({
                 onChange={(event) => setNotes(event.target.value)}
               />
             </div>
-          </details>
+          </Disclosure>
 
           {productOptions.length === 0 ? (
             <Alert variant="warning">

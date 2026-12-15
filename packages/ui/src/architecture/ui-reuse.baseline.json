@@ -20,7 +20,6 @@
     "components/auth/auth-form-styles.ts": 6,
     "components/Chart.tsx": 15,
     "components/CheckboxCard.tsx": 6,
-    "components/EmptyState.tsx": 2,
     "components/FormSection.tsx": 5,
     "components/OperationalSidePeek.tsx": 7,
     "components/OtpInput.tsx": 5,

@@ -10,11 +10,11 @@ import {
   Button,
   Card,
   CardContent,
+  InfoHint,
   cn,
   EmptyState,
   FilterChip,
   Input,
-  interactiveFocusClassName,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -23,7 +23,6 @@ import {
 } from '@iwana/ui';
 import type { AssuranceTicket, InternalUser, SubscriberRecord } from '@/lib/api-client';
 import { assuranceApi } from '@/lib/api-client';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   ASSURANCE_TICKET_PRIORITY_LABELS,
   ASSURANCE_TICKET_TYPE_OPTIONS,
@@ -715,9 +714,9 @@ export function SubscriberTicketsSection({
                   </span>
                 ) : null}
                 {showNoDeadlineNote ? (
-                  <PortalInfoHint label="Consultar el orden de los tickets sin plazo">
+                  <InfoHint label="Consultar el orden de los tickets sin plazo">
                     Estos tickets no tienen plazo de atención; se ordenan por prioridad.
-                  </PortalInfoHint>
+                  </InfoHint>
                 ) : null}
                 <span className="flex-1" />
                 {showSummary ? (

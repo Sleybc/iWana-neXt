@@ -1,5 +1,4 @@
-import { Badge, cn } from '@iwana/ui';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
+import { Badge, InfoHint, cn } from '@iwana/ui';
 import type { SubscriberTagChip as SubscriberTagChipData } from '@iwana/shared';
 import { SUBSCRIBER_TAG_VISIBLE_MAX } from './subscriber-tag-ui';
 
@@ -49,7 +48,7 @@ export function SubscriberTagChips({
       ))}
       {hidden.length > 0 ? (
         <li className="shrink-0">
-          <PortalInfoHint
+          <InfoHint
             label={`Consultar ${hidden.length} ${hidden.length === 1 ? 'etiqueta oculta' : 'etiquetas ocultas'}`}
             text={`+${hidden.length}`}
           >
@@ -58,7 +57,7 @@ export function SubscriberTagChips({
                 <li key={tag.id}>{tag.name}</li>
               ))}
             </ul>
-          </PortalInfoHint>
+          </InfoHint>
         </li>
       ) : null}
     </ul>

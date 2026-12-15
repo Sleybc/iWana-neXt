@@ -75,6 +75,29 @@ describe('ModuleDashboard (contrato DS §3.33 y §3.37)', () => {
     expect(onPeriodChange).toHaveBeenCalledWith('week');
   });
 
+  it('v2.41 §3.41.12: actions entra en el encabezado antes del periodo y sin él no deja contenedor', () => {
+    mount({
+      actions: <a href="/casos">Ver todos los casos</a>,
+      period: { value: 'month', options: [{ value: 'month', label: 'Este mes' }] },
+      onPeriodChange: jest.fn(),
+    });
+    const bar = container.querySelector('header > div:last-child') as HTMLElement;
+    expect(bar.firstElementChild?.textContent).toBe('Ver todos los casos');
+    expect(bar.lastElementChild?.getAttribute('role')).toBe('radiogroup');
+    expect(container.querySelector('header p')?.textContent).not.toContain('Ver todos');
+
+    mount();
+    expect(container.querySelector('header > div:last-child')).toBe(
+      container.querySelector('header > div:first-child'),
+    );
+  });
+
+  it('v2.41 §3.41.12: actions sin periodo se dibuja sola', () => {
+    mount({ actions: <a href="/casos">Ver todos los casos</a> });
+    expect(container.querySelector('header a')?.textContent).toBe('Ver todos los casos');
+    expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+  });
+
   it('sin periodo no pinta selector', () => {
     mount();
     expect(container.querySelector('[role="radiogroup"]')).toBeNull();

@@ -24,6 +24,7 @@ import {
   OperationalSidePeek,
   Select,
   Textarea,
+  TimePicker,
   useMarkTouched,
 } from '@iwana/ui';
 import type {
@@ -32,7 +33,6 @@ import type {
   WfmScheduleRecommendation,
   WfmVisitRequest,
 } from '@/lib/api-client';
-import { TimeFieldSelect } from '@/components/shared/TimeFieldSelect';
 import {
   filterRecommendationCandidateUsers,
   formatWfmDateTime,
@@ -1208,12 +1208,13 @@ export function VisitRequestRecommendationPanel({
                   >
                     Hora de inicio
                   </label>
-                  <TimeFieldSelect
+                  <TimePicker
                     id="visit-request-manual-start-time"
                     value={manualStartTime}
+                    step={15}
                     disabled={isTerminalVisitRequest}
-                    ariaLabel="Hora de inicio"
-                    onChange={(value) => {
+                    aria-label="Hora de inicio"
+                    onValueChange={(value) => {
                       setManualStartTime(value);
                       setManualErrors([]);
                     }}

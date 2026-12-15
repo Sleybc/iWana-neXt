@@ -438,19 +438,23 @@ describe('PrivacyWorkspace', () => {
     });
     fireEvent.change(screen.getByLabelText('Formato'), { target: { value: 'MARKDOWN' } });
     expect(screen.getByRole('heading', { name: 'Texto sintético de prueba' })).toBeInTheDocument();
+    // v2.41 §3.41.13 fila 18: la confirmación es el ConfirmDialog de @iwana/ui (alertdialog; antes, dialog).
     fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Publicar versión' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publicar versión' });
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining('1.0-prueba'));
     expect(mockPrivacyApi.createLegalText).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
-    expect(screen.queryByRole('dialog', { name: 'Publicar versión' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog', { name: 'Publicar versión' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Versión')).toHaveValue('1.0-prueba');
     expect(mockPrivacyApi.createLegalText).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }));
     fireEvent.click(
-      within(await screen.findByRole('dialog', { name: 'Publicar versión' })).getByRole('button', {
-        name: 'Publicar versión',
-      }),
+      within(await screen.findByRole('alertdialog', { name: 'Publicar versión' })).getByRole(
+        'button',
+        {
+          name: 'Publicar versión',
+        },
+      ),
     );
     await waitFor(() =>
       expect(mockPrivacyApi.createLegalText).toHaveBeenCalledWith({
@@ -509,7 +513,7 @@ describe('PrivacyWorkspace', () => {
     expect(publish).toBeEnabled();
     fireEvent.click(publish);
 
-    const dialog = await screen.findByRole('dialog', { name: 'Publicar versión' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publicar versión' });
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining('Los nuevos contratos'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Publicar versión' }));
     await waitFor(() =>

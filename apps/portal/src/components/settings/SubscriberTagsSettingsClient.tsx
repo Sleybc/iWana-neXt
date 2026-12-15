@@ -85,7 +85,7 @@ function TagFields({ idPrefix, draft, disabled, onChange }: TagFieldsProps) {
         />
       </FormField>
       <FormField label="Color">
-        {/* [BLOQUEO-DS] selector de color nativo: el DS no tiene primitive de color. */}
+        {/* eslint-disable-next-line no-restricted-syntax -- U1: selector de color nativo; excepción permanente §3.41.15 */}
         <input
           id={`${idPrefix}-color`}
           type="color"

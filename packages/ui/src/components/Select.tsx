@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { overlayEdgeClassName } from './ModalLayer';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import {
   fieldBoxClassName,
@@ -19,6 +19,9 @@ import {
 } from '../lib/field-parts';
 import { cn } from '../lib/utils';
 import { useMarkTouched } from '../lib/touched-fields';
+import { usePortalContainer } from '../lib/portal-container';
+import { useAnchoredMenuStyle } from '../lib/anchored-menu';
+import { listboxOptionClassName, listboxSurfaceClassName } from '../lib/listbox';
 
 export interface SelectOption {
   value: string;
@@ -135,6 +138,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     ref,
   ) => {
     const markTouched = useMarkTouched();
+    const portalContainer = usePortalContainer();
     const generatedId = React.useId();
     const selectId = id ?? generatedId;
     const nativeSelectId = `${selectId}-native`;
@@ -171,7 +175,6 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       resolveInitialValue(value, defaultValue),
     );
     const [open, setOpen] = React.useState(false);
-    const [menuStyle, setMenuStyle] = React.useState<React.CSSProperties | null>(null);
     const expandedState = open
       ? ({ 'aria-expanded': 'true' } as const)
       : ({ 'aria-expanded': 'false' } as const);
@@ -179,6 +182,14 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
 
     const wrapperRef = React.useRef<HTMLDivElement>(null);
     const triggerRef = React.useRef<HTMLButtonElement>(null);
+    const menuStyle = useAnchoredMenuStyle({
+      open,
+      anchorRef: triggerRef,
+      width: menuWidth,
+      align: menuHorizontalAlign,
+      maxHeight: menuMaxHeight,
+      recomputeKey: normalizedOptions.length,
+    });
     const hiddenSelectRef = React.useRef<HTMLSelectElement>(null);
     const menuRef = React.useRef<HTMLDivElement>(null);
     const optionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
@@ -292,73 +303,16 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       return () => document.removeEventListener('mousedown', onPointerDown);
     }, [open]);
 
-    React.useLayoutEffect(() => {
-      if (!open) {
-        setMenuStyle(null);
-        return;
-      }
-
-      const updateMenuPosition = () => {
-        const trigger = triggerRef.current;
-        if (!trigger) {
-          return;
-        }
-
-        const rect = trigger.getBoundingClientRect();
-        const gap = 8;
-        const viewportWidth = window.innerWidth;
-        const viewportHeight = window.innerHeight;
-        const resolvedWidth = Math.max(
-          menuWidth ?? 160,
-          Math.min(menuWidth ?? rect.width, viewportWidth - 16),
-        );
-        const preferredLeft =
-          menuHorizontalAlign === 'center'
-            ? rect.left + (rect.width - resolvedWidth) / 2
-            : menuHorizontalAlign === 'end'
-              ? rect.right - resolvedWidth
-              : rect.left;
-        const left = Math.min(
-          Math.max(preferredLeft, 8),
-          Math.max(8, viewportWidth - resolvedWidth - 8),
-        );
-        const spaceBelow = viewportHeight - rect.bottom - gap;
-        const spaceAbove = rect.top - gap;
-        const placeAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
-
-        setMenuStyle({
-          position: 'fixed',
-          left,
-          width: resolvedWidth,
-          // Capa popover (ADR-075): debe pintar sobre overlays/modales (--z-modal).
-          zIndex: 'var(--z-popover)',
-          maxHeight: menuMaxHeight ?? '38vh',
-          ...(placeAbove
-            ? {
-                bottom: Math.max(gap, viewportHeight - rect.top + gap),
-              }
-            : {
-                top: rect.bottom + gap,
-              }),
-        });
-      };
-
-      updateMenuPosition();
-      window.addEventListener('resize', updateMenuPosition);
-      window.addEventListener('scroll', updateMenuPosition, true);
-      return () => {
-        window.removeEventListener('resize', updateMenuPosition);
-        window.removeEventListener('scroll', updateMenuPosition, true);
-      };
-    }, [open, normalizedOptions.length, menuHorizontalAlign, menuMaxHeight, menuWidth]);
-
+    // La lista existe cuando hay posición (`menuStyle`), no cuando `open` pasa a `true`: enfocar antes
+    // dejaba el foco en el disparador y, con una sola opción, ya nunca cambiaba `highlightedIndex`.
+    const menuMounted = open && normalizedOptions.length > 0 && menuStyle !== null;
     React.useEffect(() => {
-      if (!open) {
+      if (!menuMounted) {
         return;
       }
 
       optionRefs.current[highlightedIndex]?.focus();
-    }, [highlightedIndex, open]);
+    }, [highlightedIndex, menuMounted]);
 
     const emitChange = React.useCallback(
       (nextValue: string) => {
@@ -587,11 +541,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                   role="listbox"
                   aria-labelledby={label ? labelId : ariaLabelledBy}
                   aria-label={label ?? placeholder ?? 'Opciones'}
-                  className={cn(
-                    overlayEdgeClassName,
-                    'max-h-[38vh] overflow-y-auto overscroll-contain rounded-2xl border bg-white p-1 shadow-iwana-overlay outline-none sm:max-h-72 dark:bg-dark-surface-3',
-                    menuClassName,
-                  )}
+                  className={cn(listboxSurfaceClassName, menuClassName)}
                   style={menuStyle}
                   onMouseDown={(event) => {
                     event.stopPropagation();
@@ -615,15 +565,11 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                         role="option"
                         disabled={option.disabled}
                         {...optionState}
-                        className={cn(
-                          'flex min-h-8 w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-sm font-medium transition-colors pointer-coarse:min-h-11',
-                          'text-iwana-neutral-800 dark:text-iwana-neutral-300',
-                          option.disabled && 'cursor-not-allowed opacity-50',
-                          !option.disabled &&
-                            isHighlighted &&
-                            'bg-iwana-neutral-100 text-iwana-primary dark:bg-dark-surface-4 dark:text-white',
-                          isSelected && 'font-semibold text-iwana-primary dark:text-white',
-                        )}
+                        className={listboxOptionClassName({
+                          highlighted: isHighlighted,
+                          selected: isSelected,
+                          disabled: Boolean(option.disabled),
+                        })}
                         onClick={() => {
                           if (!option.disabled) {
                             commitValue(option.value);
@@ -657,6 +603,13 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                             setOpen(false);
                             triggerRef.current?.focus();
                           }
+                          // Tab cierra sin elegir: el foco vuelve al disparador y la acción por defecto
+                          // de Tab sigue desde ahí. La lista se monta al final de la capa, no junto al campo:
+                          // `flushSync` la quita antes de que la trampa de Tab de la capa mida sus extremos.
+                          if (event.key === 'Tab') {
+                            flushSync(() => setOpen(false));
+                            triggerRef.current?.focus();
+                          }
                         }}
                         onMouseEnter={() => {
                           if (!option.disabled) {
@@ -675,7 +628,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                     );
                   })}
                 </div>,
-                document.body,
+                portalContainer ?? document.body,
               )
             : null}
 

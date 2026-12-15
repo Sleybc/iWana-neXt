@@ -4,3 +4,4 @@
  * prohibido por ESLint salvo `import type`. Marco, tipos y skeleton: barril `@iwana/ui`.
  */
 export { ChartPlot } from './ChartPlot';
+export { SparklinePlot } from './SparklinePlot';

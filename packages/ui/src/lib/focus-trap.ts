@@ -1,10 +1,11 @@
 const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
+  'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
 
 /**
  * Controles a los que Tab llega de verdad. Las filas `<a role="option" tabindex="-1">` reciben el foco
  * por `aria-activedescendant` y nunca por Tab: contarlas como «último» dejaba escapar el Tab desde el
- * último control real. Fuera quedan lo `hidden`, lo `inert` y lo que el CSS oculta (`display: none`).
+ * último control real. Fuera quedan lo `hidden` (el `<select>` nativo que `Select` deja oculto bajo su
+ * botón), lo `inert` y lo que el CSS oculta (`display: none`).
  */
 export function tabbableIn(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(

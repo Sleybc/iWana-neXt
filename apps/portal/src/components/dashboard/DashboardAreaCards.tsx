@@ -448,7 +448,7 @@ export function DashboardAreaCards(props: DashboardAreaCardsProps) {
               <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 La disponibilidad de los routers aún no se mide.
               </p>
-              <Button asChild variant="ghost" size="sm" className="mt-auto self-start">
+              <Button asChild variant="link" className="mt-auto self-start">
                 <Link href="/dashboard/network/routers">Ver routers</Link>
               </Button>
             </div>

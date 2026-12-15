@@ -4,7 +4,12 @@ import { isBatchInProgress } from './migration-labels';
  */
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AccessPermissionKey, UserRole, type MigrationBatchSummary } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  MIGRATION_IMPORT_LIMITS,
+  UserRole,
+  type MigrationBatchSummary,
+} from '@iwana/shared';
 import { ApiError, migrationApi } from '@/lib/api-client';
 import { MigrationImportsClient } from './MigrationImportsClient';
 
@@ -181,12 +186,21 @@ describe('MigrationImportsClient', () => {
     const user = userEvent.setup({ applyAccept: false });
     render(<MigrationImportsClient />);
     const input = await screen.findByLabelText('Archivos ZIP de clientes de UISP');
+    // Un archivo que no es ZIP lo rechaza la propia zona (§3.41.10) y no llega a la lista.
     await user.upload(input, new File(['x'], 'clientes.csv', { type: 'text/csv' }));
     expect(screen.getByRole('button', { name: 'Subir y simular' })).toHaveClass('h-11');
-    await user.click(screen.getByRole('button', { name: 'Subir y simular' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '«clientes.csv» no es un archivo ZIP.',
+      '«clientes.csv» no es un formato admitido.',
     );
+    expect(screen.getByRole('button', { name: 'Subir y simular' })).toBeDisabled();
+    expect(createSpy).not.toHaveBeenCalled();
+
+    // El tope por archivo lo valida el envío, con el mensaje de siempre.
+    const grande = new File(['x'], 'grande.zip', { type: 'application/zip' });
+    Object.defineProperty(grande, 'size', { value: MIGRATION_IMPORT_LIMITS.maxZipBytes + 1 });
+    await user.upload(input, grande);
+    await user.click(screen.getByRole('button', { name: 'Subir y simular' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('«grande.zip» supera');
     expect(createSpy).not.toHaveBeenCalled();
 
     const zip = new File(['x'], 'cliente.zip', { type: 'application/zip' });

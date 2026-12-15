@@ -12,6 +12,7 @@ import {
 } from '../lib/field-parts';
 import { cn } from '../lib/utils';
 import { useMarkTouched } from '../lib/touched-fields';
+import { usePortalContainer } from '../lib/portal-container';
 import { overlayEdgeClassName } from './ModalLayer';
 
 export interface MultiSelectOption {
@@ -56,6 +57,7 @@ export function MultiSelect({
     markTouched();
     onChangeProp(next);
   };
+  const portalContainer = usePortalContainer();
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const searchRef = React.useRef<HTMLInputElement>(null);
@@ -182,7 +184,7 @@ export function MultiSelect({
           </button>
         </PopoverPrimitive.Trigger>
 
-        <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Portal container={portalContainer}>
           <PopoverPrimitive.Content
             align="start"
             sideOffset={4}

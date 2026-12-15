@@ -35,7 +35,6 @@ import {
   TableRow,
   Textarea,
   Tooltip,
-  interactiveFocusClassName,
 } from '@iwana/ui';
 import {
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -529,22 +528,26 @@ export function AdditionalProductsPanel({
   function renderInventoryLink(product: AdditionalProduct) {
     return product.requiresInventory ? (
       <Tooltip label="Ver artículos de inventario vinculados" side="top">
-        <Link
-          href={`/dashboard/inventory?tab=catalog&commercialRef=${product.id}`}
-          className={`inline-flex min-h-11 flex-wrap items-center gap-1 rounded-full ${interactiveFocusClassName}`}
+        <Button
+          asChild
+          variant="link"
+          size="lg"
+          className="flex-wrap gap-1"
           aria-label="Ver artículos de inventario vinculados"
         >
-          <Badge variant="lime">
-            Requiere inventario
-            <ExternalLink className="size-3" aria-hidden="true" />
-          </Badge>
-          <span
-            aria-hidden="true"
-            className="hidden text-xs font-medium [@media(hover:none)]:inline"
-          >
-            Ver artículos
-          </span>
-        </Link>
+          <Link href={`/dashboard/inventory?tab=catalog&commercialRef=${product.id}`}>
+            <Badge variant="lime">
+              Requiere inventario
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </Badge>
+            <span
+              aria-hidden="true"
+              className="hidden text-xs font-medium [@media(hover:none)]:inline"
+            >
+              Ver artículos
+            </span>
+          </Link>
+        </Button>
       </Tooltip>
     ) : (
       <Badge variant="neutral">Sin control de inventario</Badge>

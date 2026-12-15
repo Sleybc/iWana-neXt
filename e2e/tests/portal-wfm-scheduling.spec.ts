@@ -1962,25 +1962,17 @@ function getQuickDurationButton(page: import('@playwright/test').Page, duration:
 }
 
 async function selectManualStartTime(page: import('@playwright/test').Page, value: string) {
-  const [hour, minute] = value.split(':');
-  if (!hour || !minute) {
+  if (!/^\d{2}:\d{2}$/.test(value)) {
     throw new Error(`Hora manual inválida en el test: ${value}`);
   }
 
-  await page.getByRole('button', { name: 'Hora de inicio', exact: true }).click();
-  const timePicker = page.getByRole('dialog', { name: 'Selecciona una hora' });
-  await expect(timePicker).toBeVisible();
-  await timePicker
-    .getByRole('listbox', { name: 'Hora' })
-    .getByRole('option', { name: hour, exact: true })
-    .click();
-  await timePicker
-    .getByRole('listbox', { name: 'Minutos' })
-    .getByRole('option', { name: minute, exact: true })
-    .click();
-  await expect(page.getByRole('button', { name: 'Hora de inicio', exact: true })).toContainText(
-    value,
-  );
+  // v2.41 §3.41.2: el disparador es un `combobox` y la lista es única («HH:mm»).
+  const trigger = page.getByRole('combobox', { name: 'Hora de inicio', exact: true });
+  await trigger.click();
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+  await listbox.getByRole('option', { name: value, exact: true }).click();
+  await expect(trigger).toContainText(value);
 }
 
 test('admin arranca en vista Día al abrir control de agenda', async ({ page }) => {

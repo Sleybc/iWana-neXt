@@ -63,7 +63,7 @@ function TicketNavigationBar({ position, total, onPrevious, onNext }: AssuranceT
 /**
  * Panel lateral del ticket: contenedor (`OperationalSidePeek`: diálogo, foco, Escape, velo, capa
  * y bloqueo de desplazamiento del DS) alrededor del contenido compartido con la página.
- * Ancho del panel con riel, paso 2 (spec MOD05 §8.6, D5): 768 px (`size="lg"`) y 896 px desde `lg`.
+ * Ancho del panel con riel, paso 2 (spec MOD05 §8.6, D5): `size="xl"`: 768 px desde `md` y 896 px desde `lg` (v2.42, §3.41.12).
  */
 export function AssuranceTicketDrawer({
   open,
@@ -86,8 +86,7 @@ export function AssuranceTicketDrawer({
           }}
           title={ticket?.ticketNumber ?? 'Detalle del ticket'}
           description={ticket?.subject ?? 'Consulta comentarios, historial y acciones del caso.'}
-          size="lg"
-          className="lg:max-w-4xl"
+          size="xl"
           footer={composer}
         >
           {navigation ? <TicketNavigationBar {...navigation} /> : null}

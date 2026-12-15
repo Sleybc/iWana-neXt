@@ -26,7 +26,7 @@ export interface PurchaseLinesEditorProps {
   catalogOptions: InventoryCatalogOptionRecord[];
   supplierLabels?: Record<string, string>;
   isCatalogSearching?: boolean;
-  onCatalogSearch?: (search: string) => void;
+  onCatalogSearch?: (search: string) => Promise<InventoryCatalogOptionRecord[]>;
   isSubmitting?: boolean;
   /** Id estable del buscador de productos (foco ante error de validación). */
   searchInputId?: string;
@@ -157,10 +157,6 @@ export function usePurchaseLinesEditorSections({
     setSelectedDraftLineIds([]);
   }
 
-  function handleSearchChange(search: string) {
-    onCatalogSearch?.(search);
-  }
-
   const unitCostByItemId = useMemo(() => buildCatalogUnitCostMap(catalogOptions), [catalogOptions]);
   const draftEstimate = useMemo(
     () => estimatePurchaseDraftTotal(draft.lines, unitCostByItemId),
@@ -199,7 +195,7 @@ export function usePurchaseLinesEditorSections({
             supplierLabels={supplierLabels}
             isSearching={isCatalogSearching}
             disabled={isSubmitting}
-            {...(onCatalogSearch ? { onSearchChange: handleSearchChange } : {})}
+            {...(onCatalogSearch ? { onSearch: onCatalogSearch } : {})}
             onSelect={handleSelectProduct}
           />
         </div>

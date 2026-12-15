@@ -320,7 +320,7 @@ export function RequirementChecklist({
               <ol className="space-y-0.5">{lines}</ol>
             </nav>
           ) : (
-            <ul className="divide-y divide-line" aria-label="Requisitos de la orden">
+            <ul className="divide-y divide-line-subtle" aria-label="Requisitos de la orden">
               {lines}
             </ul>
           )}

@@ -41,10 +41,12 @@ function Listado({
   onActivate,
   selected,
   inactive = false,
+  tabIndex,
 }: {
   onActivate?: () => void;
   selected?: boolean | undefined;
   inactive?: boolean;
+  tabIndex?: number;
 }) {
   const [sort, setSort] = useState<TableSort | null>(null);
   return (
@@ -63,7 +65,12 @@ function Listado({
         </tr>
       </TableHeader>
       <TableBody>
-        <TableRow selected={selected} inactive={inactive} {...(onActivate ? { onActivate } : {})}>
+        <TableRow
+          selected={selected}
+          inactive={inactive}
+          {...(onActivate ? { onActivate } : {})}
+          {...(tabIndex !== undefined ? { tabIndex } : {})}
+        >
           <TableCell rowHeader fixed>
             <a href="/ana">Ana Pérez</a>
           </TableCell>
@@ -379,6 +386,31 @@ describe('TableRow (§3.12 «Estados de fila»)', () => {
   it('una fila sin detalle no es clicable', () => {
     act(() => root.render(<Listado />));
     expect(q('tbody tr').className).not.toContain('cursor-pointer');
+  });
+
+  it('v2.41 §3.41.12: con onActivate y foco por código lleva el contorno del token focus y no es tab stop', () => {
+    act(() => root.render(<Listado onActivate={jest.fn()} tabIndex={-1} />));
+    const row = q<HTMLElement>('tbody tr');
+
+    expect(row.getAttribute('tabindex')).toBe('-1');
+    expect(row.className).toContain('focus-visible:ring-2');
+    expect(row.className).toContain('focus-visible:ring-focus');
+    expect(row.className).toContain('focus-visible:outline-none');
+    // Hacia dentro (v2.42): fuera de la fila el contenedor recorta los lados y la fila siguiente tapa el inferior.
+    expect(row.className).toContain('focus-visible:ring-inset');
+
+    // La fila activa de un recorrido con flechas (tabIndex 0) conserva el mismo contorno.
+    act(() => root.render(<Listado onActivate={jest.fn()} tabIndex={0} />));
+    expect(q('tbody tr').className).toContain('focus-visible:ring-focus');
+  });
+
+  it('v2.41 §3.41.12: sin onActivate o sin tabIndex no añade contorno', () => {
+    act(() => root.render(<Listado tabIndex={-1} />));
+    expect(q('tbody tr').className).not.toContain('focus-visible:ring');
+
+    act(() => root.render(<Listado onActivate={jest.fn()} />));
+    expect(q('tbody tr').className).not.toContain('focus-visible:ring');
+    expect(q('tbody tr').hasAttribute('tabindex')).toBe(false);
   });
 });
 

@@ -1,1 +1,30 @@
-[]
+[
+  {
+    "path": "components/crm/subscribers/tags/subscriber-tag-ui.ts",
+    "rule": "U4:hex",
+    "reason": "Color por defecto de una etiqueta que la persona elige: dato de usuario, no color de marca (análogo a `Badge dataColor`, el único hex permitido). El texto del chip lo calcula `Badge dataColor` con su regla de contraste.",
+    "verdict": "DS-OWNER: aprobada (contrato DS v2.41 §3.41.15, dueño 2026-12-15)",
+    "expires": "2027-06-30"
+  },
+  {
+    "path": "components/settings/CoverageMap.tsx",
+    "rule": "U4:hex",
+    "reason": "Trazo del mapa sobre teselas siempre claras en ambos temas: un token por tema rompería el contraste del trazo. El contraste del trazo contra la tesela no se calculó (varía); sr-qa lo mide en navegador.",
+    "verdict": "DS-OWNER: aprobada (contrato DS v2.41 §3.41.15, dueño 2026-12-15)",
+    "expires": "2027-06-30"
+  },
+  {
+    "path": "components/settings/SubscriberTagsSettingsClient.tsx",
+    "rule": "U1:input",
+    "reason": "`<input type=\"color\">` sin primitive y con un solo consumidor; no se crea `ColorField` por un consumidor.",
+    "verdict": "DS-OWNER: aprobada (contrato DS v2.41 §3.41.15, dueño 2026-12-15)",
+    "expires": "2027-06-30"
+  },
+  {
+    "path": "components/operations/ExecutionOrderContractStep.tsx",
+    "rule": "U4:h-arbitrary",
+    "reason": "Alto del visor del PDF (`h-[70vh]`) en `vh`, que no está en la escala de espaciado. Vigente hasta `AttachmentPreview` (§3.22, «Adopción de flujos»).",
+    "verdict": "DS-OWNER: aprobada (contrato DS v2.41 §3.41.15, dueño 2026-12-15)",
+    "expires": "2027-06-30"
+  }
+]

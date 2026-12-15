@@ -27,6 +27,7 @@ import {
   TablePageSizeSelect,
   TablePager,
   TableRow,
+  TimePicker,
   type SelectOption,
 } from '@iwana/ui';
 import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react';
@@ -50,7 +51,6 @@ import {
   OPERATIONAL_EVENTUALITY_STATUS_LABELS,
   OPERATIONAL_EVENTUALITY_TYPE_LABELS,
 } from './mod00-settings-labels';
-import { TimeFieldSelect } from '@/components/shared/TimeFieldSelect';
 
 const EVENTUALITIES_RESOURCE = { singular: 'eventualidad', plural: 'eventualidades' } as const;
 const EVENTUALITIES_NAMESPACE = 'eventualities';
@@ -556,15 +556,15 @@ function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>)
           onChange={(date) => updateDraftDateTimeField(field, 'date', date)}
           className="w-full"
         />
-        <TimeFieldSelect
+        <TimePicker
           id={`${ids.date}-time`}
           value={getLocalTimePart(draft[field])}
-          disabled={false}
-          ariaLabel={`${labels.label} · hora`}
-          ariaInvalid={Boolean(fieldError)}
-          ariaDescribedBy={fieldError ? `${ids.date}-error` : undefined}
-          onChange={(nextValue) => updateDraftDateTimeField(field, 'time', nextValue)}
-          dataTestId={labels.timeTestId}
+          step={5}
+          aria-label={`${labels.label} · hora`}
+          invalid={Boolean(fieldError)}
+          aria-describedby={fieldError ? `${ids.date}-error` : undefined}
+          onValueChange={(nextValue) => updateDraftDateTimeField(field, 'time', nextValue)}
+          data-testid={labels.timeTestId}
         />
       </div>
     );

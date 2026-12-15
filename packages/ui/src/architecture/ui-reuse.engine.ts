@@ -23,7 +23,7 @@
  *       `@iwana/ui`. Solo MEDIDA (aún no entra en la línea base).
  * - U4  Valores fuera de token (hex, `h-[..]`, `rounded-[..]`, `shadow-[..]`,
  *       paleta cruda de estado, `gray-N`, `dark:bg-gray`), incluido `packages/ui`.
- * - U5  Declarar o importar `*ClassName`, o importar de `portal-ui`.
+ * - U5  Declarar o importar `*ClassName`.
  * - U6  Componente local con nombre o forma de primitive. Solo MEDIDA.
  *
  * Límite conocido (§4.5): no ve clases armadas con variables ni `cva()` locales;
@@ -69,7 +69,6 @@ export const ENABLED_RULES: Readonly<Record<Scope, readonly string[]>> = {
     ...U4_RULES,
     'U5:classname-declared',
     'U5:classname-imported',
-    'U5:portal-ui-import',
   ],
   // En `packages/ui` los primitives SON la implementación nativa: U1/U2/U5 no
   // aplican; solo los valores fuera de token (§4.5, «incluido packages/ui»).
@@ -226,9 +225,6 @@ export interface AnalyzeContext {
   uiExports: ReadonlySet<string>;
 }
 
-const isPortalUiModule = (specifier: string): boolean =>
-  /(^|\/)portal-ui(\.tsx?)?$/.test(specifier);
-
 function literalTextOf(node: ts.Node): string | null {
   if (ts.isStringLiteralLike(node)) return node.text;
   if (
@@ -331,22 +327,14 @@ export function analyzeSource(source: string, fileName: string, ctx: AnalyzeCont
   const visitImportLike = (node: ts.ImportDeclaration | ts.ExportDeclaration): void => {
     const spec = node.moduleSpecifier;
     if (!spec || !ts.isStringLiteral(spec)) return;
-    const fromPortalUi = isPortalUiModule(spec.text);
     const countName = (importedName: string, at: ts.Node): void => {
-      if (importedName.endsWith('ClassName')) {
-        push('U5:classname-imported', at, importedName);
-      } else if (fromPortalUi) {
-        push('U5:portal-ui-import', at, importedName);
-      }
+      if (importedName.endsWith('ClassName')) push('U5:classname-imported', at, importedName);
     };
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause;
       if (!clause) return;
       if (clause.name) countName(clause.name.text, clause.name);
       const bindings = clause.namedBindings;
-      if (bindings && ts.isNamespaceImport(bindings) && fromPortalUi) {
-        push('U5:portal-ui-import', bindings, `* as ${bindings.name.text}`);
-      }
       if (bindings && ts.isNamedImports(bindings)) {
         for (const el of bindings.elements) countName((el.propertyName ?? el.name).text, el);
       }
@@ -354,8 +342,6 @@ export function analyzeSource(source: string, fileName: string, ctx: AnalyzeCont
     }
     if (node.exportClause && ts.isNamedExports(node.exportClause)) {
       for (const el of node.exportClause.elements) countName((el.propertyName ?? el.name).text, el);
-    } else if (fromPortalUi) {
-      push('U5:portal-ui-import', node, 'export *');
     }
   };
 

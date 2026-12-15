@@ -46,7 +46,7 @@ afterEach(() => {
 
 function render(
   bar: Partial<FormActionBarProps> = {},
-  page: { busy?: boolean; onSubmit?: () => void } = {},
+  page: { busy?: boolean; dirty?: boolean; onSubmit?: () => void } = {},
 ) {
   act(() =>
     root.render(
@@ -55,6 +55,7 @@ function render(
         <FormPage
           labelledBy="titulo"
           busy={page.busy ?? false}
+          dirty={page.dirty ?? false}
           {...(page.onSubmit ? { onSubmit: page.onSubmit } : {})}
           actions={
             <FormActionBar
@@ -185,5 +186,18 @@ describe('FormPage, FormPageSection y FormActionBar (§3.13)', () => {
 
     expect(document.activeElement).toBe(bar().querySelector('[type="submit"]'));
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('dirty (§3.41.6): activa la guardia de salida y sin dirty no hay aviso ni diálogo', () => {
+    render({}, { dirty: false });
+    const calm = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(calm);
+    expect(calm.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+
+    render({}, { dirty: true });
+    const guarded = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(guarded);
+    expect(guarded.defaultPrevented).toBe(true);
   });
 });

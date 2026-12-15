@@ -436,7 +436,8 @@ describe('shared ui primitives', () => {
 
     // Sin la guarda: el foco saltaba al botón «Cancelar» y las opciones
     // portaladas caían de 2 a 0 — el menú se cerraba solo.
-    expect(combobox).toHaveFocus();
+    // Con el `Select` abierto el foco vive en su lista (B2a, causa 1: antes se quedaba en el disparador).
+    expect(document.activeElement?.closest('[role="listbox"]')).not.toBeNull();
     expect(document.querySelectorAll('[role="listbox"] [role="option"]')).toHaveLength(2);
     jest.restoreAllMocks();
   });

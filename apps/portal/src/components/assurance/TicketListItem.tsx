@@ -1,7 +1,7 @@
 'use client';
 
 import { CalendarClock, ClipboardList, MessageSquare, Paperclip } from 'lucide-react';
-import { cn, ListRow, toneTextVariants } from '@iwana/ui';
+import { InfoHint, cn, ListRow, toneTextVariants } from '@iwana/ui';
 import type { AssuranceTicket } from '@/lib/api-client';
 import {
   formatAssuranceDate,
@@ -17,7 +17,6 @@ import {
   type TicketFieldWork,
 } from './assurance-ticket-model';
 import { formatElapsed } from '@/lib/format-relative-time';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { AssigneeMark } from './AssigneeMark';
 import { formatTicketAttachmentCount } from './ticket-attachments';
 import { TicketPriorityBadge, TicketStatusBadge } from './ticket-badges';
@@ -120,7 +119,7 @@ export function TicketListItem({
   const openedLabel = `Abierto ${formatAssuranceDate(ticket.createdAt)}`;
   const typeLabel = ticket.type ? getAssuranceTicketTypeLabel(ticket.type) : null;
   const details = (
-    <PortalInfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
+    <InfoHint label={`Consultar detalles de ${ticket.ticketNumber}`}>
       <div className="space-y-2">
         <p className="font-semibold">{ticket.subject}</p>
         {story && <p className="whitespace-pre-wrap">{story}</p>}
@@ -132,7 +131,7 @@ export function TicketListItem({
         {commentsLabel && <p>Con {commentsLabel}</p>}
         <p>{openedLabel}</p>
       </div>
-    </PortalInfoHint>
+    </InfoHint>
   );
 
   const FieldWorkIcon = fieldWork?.kind === 'order' ? ClipboardList : CalendarClock;

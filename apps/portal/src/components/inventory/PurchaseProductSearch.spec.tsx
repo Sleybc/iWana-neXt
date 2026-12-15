@@ -92,46 +92,150 @@ describe('PurchaseProductSearch', () => {
     expect(screen.getByText(/No hay productos que coincidan/i)).toBeInTheDocument();
   });
 
-  it('no entra en bucle infinito cuando el padre recrea onSearchChange en cada render (regresión)', async () => {
-    jest.useFakeTimers();
-    const onSearchChange = jest.fn();
+  describe('con onSearch (catálogo del servidor)', () => {
+    const extra: InventoryCatalogOptionRecord = {
+      ...catalogOptions[1]!,
+      id: 'item-router-pro',
+      sku: 'RTR-003',
+      name: 'Router WiFi 7',
+    };
+    const box = () => screen.getByRole('combobox', { name: /Buscar producto/i });
+    const advance = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
 
-    // Simula un padre real (como InventoryClient antes de memoizar onCatalogSearch):
-    // cada vez que se dispara la búsqueda, el padre actualiza su propio estado y
-    // vuelve a renderizar, recreando la prop onSearchChange con una nueva identidad.
-    // Con el bug (efecto dependiente de la identidad del callback), esto reinicia el
-    // debounce indefinidamente. Con el fix (ref), el efecto solo depende del texto.
-    function Harness() {
-      const [renderCount, setRenderCount] = useState(0);
-      return (
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('una respuesta lenta (más de 1,5 s) no muestra «No hay productos» en falso', async () => {
+      const onSearch = jest.fn(
+        (search: string) =>
+          new Promise<InventoryCatalogOptionRecord[]>((resolve) => {
+            setTimeout(() => resolve(search ? [...catalogOptions, extra] : catalogOptions), 3000);
+          }),
+      );
+      const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime });
+      render(
+        <PurchaseProductSearch catalogOptions={[]} onSelect={jest.fn()} onSearch={onSearch} />,
+      );
+
+      await user.type(box(), 'router');
+      await advance(300);
+      await advance(2500);
+
+      expect(screen.queryByText(/No hay productos que coincidan/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'true');
+
+      await advance(600);
+
+      expect(screen.getByRole('option', { name: /RTR-003 - Router WiFi 7/i })).toBeInTheDocument();
+      expect(onSearch).toHaveBeenCalledTimes(1);
+      expect(onSearch).toHaveBeenCalledWith('router');
+    });
+
+    it('al vaciar el texto y al elegir, pide el catálogo completo', async () => {
+      const onSearch = jest.fn().mockResolvedValue(catalogOptions);
+      const onSelect = jest.fn();
+      const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime });
+      render(
         <PurchaseProductSearch
           catalogOptions={catalogOptions}
-          onSelect={jest.fn()}
-          onSearchChange={(search) => {
-            onSearchChange(search, renderCount);
-            setRenderCount((value) => value + 1);
-          }}
-        />
+          onSelect={onSelect}
+          onSearch={onSearch}
+        />,
       );
-    }
 
-    const user = userEvent.setup({ delay: null });
-    render(<Harness />);
+      await user.type(box(), 'ont');
+      await advance(300);
+      expect(onSearch).toHaveBeenLastCalledWith('ont');
+      expect(onSearch).not.toHaveBeenCalledWith('');
 
-    await user.type(screen.getByRole('combobox', { name: /Buscar producto/i }), 'router');
+      await user.clear(box());
+      expect(onSearch).toHaveBeenLastCalledWith('');
 
-    act(() => {
-      jest.advanceTimersByTime(300);
+      onSearch.mockClear();
+      await user.type(box(), 'ont');
+      await advance(300);
+      await user.click(screen.getByRole('option', { name: /ONT-001 - ONT WiFi 6/i }));
+
+      expect(onSelect).toHaveBeenCalledWith(catalogOptions[0]);
+      expect(onSearch).toHaveBeenLastCalledWith('');
     });
-    expect(onSearchChange).toHaveBeenCalledTimes(1);
 
-    // Si el efecto dependiera de la identidad de onSearchChange, el re-render disparado
-    // por setRenderCount reiniciaría el timer y produciría una nueva llamada aquí.
-    act(() => {
-      jest.advanceTimersByTime(1000);
+    it('la respuesta de una búsqueda anterior no pisa la de la nueva', async () => {
+      const pending: Record<string, (options: InventoryCatalogOptionRecord[]) => void> = {};
+      const onSearch = jest.fn(
+        (search: string) =>
+          new Promise<InventoryCatalogOptionRecord[]>((resolve) => {
+            pending[search] = resolve;
+          }),
+      );
+      const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime });
+      render(
+        <PurchaseProductSearch catalogOptions={[]} onSelect={jest.fn()} onSearch={onSearch} />,
+      );
+
+      await user.type(box(), 'ro');
+      await advance(300);
+      await user.type(box(), 'u');
+      await advance(300);
+      expect(Object.keys(pending)).toEqual(['ro', 'rou']);
+
+      await act(async () => pending['rou']!([extra]));
+      await act(async () => pending['ro']!(catalogOptions));
+
+      expect(screen.getAllByRole('option')).toHaveLength(1);
+      expect(screen.getByRole('option', { name: /RTR-003/i })).toBeInTheDocument();
     });
-    expect(onSearchChange).toHaveBeenCalledTimes(1);
 
-    jest.useRealTimers();
+    it('si la búsqueda falla muestra el error y «Reintentar» vuelve a pedirla', async () => {
+      const onSearch = jest
+        .fn<Promise<InventoryCatalogOptionRecord[]>, [string]>()
+        .mockRejectedValueOnce(new Error('red'))
+        .mockResolvedValue(catalogOptions);
+      const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime });
+      render(
+        <PurchaseProductSearch catalogOptions={[]} onSelect={jest.fn()} onSearch={onSearch} />,
+      );
+
+      await user.type(box(), 'router');
+      await advance(300);
+
+      expect(screen.getByText('No fue posible buscar en el catálogo.')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+      await advance(0);
+
+      expect(onSearch).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('option', { name: /RTR-002 - Router WiFi 6/i })).toBeInTheDocument();
+    });
+
+    it('no relanza la búsqueda cuando el padre recrea onSearch en cada render (regresión)', async () => {
+      const onSearch = jest.fn();
+
+      // Padre real: cada búsqueda actualiza su estado y recrea la prop.
+      function Harness() {
+        const [renders, setRenders] = useState(0);
+        return (
+          <PurchaseProductSearch
+            catalogOptions={catalogOptions}
+            onSelect={jest.fn()}
+            onSearch={async (search) => {
+              onSearch(search, renders);
+              setRenders((value) => value + 1);
+              return catalogOptions;
+            }}
+          />
+        );
+      }
+      const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime });
+      render(<Harness />);
+
+      await user.type(box(), 'router');
+      await advance(300);
+      await advance(2000);
+
+      expect(onSearch).toHaveBeenCalledTimes(1);
+    });
   });
 });

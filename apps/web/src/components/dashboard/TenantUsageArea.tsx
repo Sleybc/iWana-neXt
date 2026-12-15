@@ -64,7 +64,14 @@ export function TenantUsageArea({
   } else if (error || !items) {
     body = <ErrorState message={COPY.usageError} onRetry={onRetry} retryLabel={COPY.retry} />;
   } else if (rows.length === 0) {
-    body = <EmptyState message={COPY.usageEmpty} />;
+    body = (
+      <EmptyState
+        variant="block"
+        size="compact"
+        title={COPY.usageEmptyTitle}
+        message={COPY.usageEmpty}
+      />
+    );
   } else {
     body = (
       <>

@@ -12,7 +12,9 @@ import {
   Input,
   OperationalSidePeek,
   Select,
+  Stepper,
   Textarea,
+  useLeaveGuard,
 } from '@iwana/ui';
 import {
   calculateNitVerificationDigit,
@@ -31,14 +33,16 @@ import type {
   UpdateSupplierDto,
 } from '@/lib/api-client';
 import { purchasingApi } from '@/lib/api-client';
-import { PortalDiscardChangesDialog } from '@/components/shared/PortalDiscardChangesDialog';
-import { useDiscardChangesGuard } from '@/components/shared/use-discard-changes-guard';
 import { openSessionRecovery } from '@/components/auth/SessionRecoveryModal';
 import { getSupplierProfileStatusLabel } from './inventory-labels';
-import { PurchaseStepIndicator } from './PurchaseCreateParts';
 import { SupplierSummaryCard } from './SupplierSummaryCard';
 
 type CreateStep = 'identity' | 'commercial';
+
+const SUPPLIER_CREATE_STEPS = [
+  { id: 'identity', label: 'Identidad' },
+  { id: 'commercial', label: 'Condiciones comerciales' },
+] as const satisfies readonly { id: CreateStep; label: string }[];
 
 interface IdentityFormState {
   partyType: PartyType;
@@ -327,11 +331,8 @@ export function SupplierFormDrawer({
     : JSON.stringify(identityForm) !== JSON.stringify(defaultIdentityForm()) ||
       JSON.stringify(commercialForm) !== JSON.stringify(defaultCommercialForm());
 
-  const { discardOpen, requestClose, confirmDiscard, cancelDiscard } = useDiscardChangesGuard({
-    open,
-    isDirty,
-    onClose,
-  });
+  const { guarded, dialog: discardDialog } = useLeaveGuard(open && isDirty);
+  const requestClose = () => guarded(onClose);
 
   const partySummary = useMemo(() => (supplier ? mapPartyToSummary(supplier) : null), [supplier]);
 
@@ -636,11 +637,7 @@ export function SupplierFormDrawer({
         </div>
       </OperationalSidePeek>
 
-      <PortalDiscardChangesDialog
-        open={discardOpen}
-        onConfirm={confirmDiscard}
-        onCancel={cancelDiscard}
-      />
+      {discardDialog}
     </>
   );
 
@@ -649,7 +646,11 @@ export function SupplierFormDrawer({
 
     return (
       <div className="space-y-4">
-        <PurchaseStepIndicator currentStep={1} />
+        <Stepper
+          steps={SUPPLIER_CREATE_STEPS}
+          current="identity"
+          aria-label="Pasos del proveedor"
+        />
 
         {identityReuseNotice ? (
           <Alert variant={reusedHasProfile ? 'warning' : 'info'}>
@@ -802,7 +803,13 @@ export function SupplierFormDrawer({
   function renderCommercialFields() {
     return (
       <div className="space-y-4">
-        {!isEditing ? <PurchaseStepIndicator currentStep={2} /> : null}
+        {!isEditing ? (
+          <Stepper
+            steps={SUPPLIER_CREATE_STEPS}
+            current="commercial"
+            aria-label="Pasos del proveedor"
+          />
+        ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Input

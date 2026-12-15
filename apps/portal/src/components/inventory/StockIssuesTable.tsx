@@ -7,6 +7,7 @@ import {
   DataList,
   DataListItem,
   EmptyState,
+  InfoHint,
   SkeletonBlock,
   Table,
   TableBody,
@@ -17,7 +18,6 @@ import {
 } from '@iwana/ui';
 import { StockIssueStatus } from '@iwana/shared';
 import type { StockIssueRecord, StockLocationRecord } from '@/lib/api-client';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   formatInventoryDateTime,
   getStockIssueStatusBadgeVariant,
@@ -113,14 +113,14 @@ export function StockIssuesTable({
     const sourceHint = (
       <div className="flex min-w-0 items-center gap-1">
         <span className="max-w-40 truncate">{sourceLabel}</span>
-        <PortalInfoHint label={`Consultar origen de salida ${issue.id.slice(0, 8).toUpperCase()}`}>
+        <InfoHint label={`Consultar origen de salida ${issue.id.slice(0, 8).toUpperCase()}`}>
           <p className="font-semibold">Origen</p>
           <p>
             {sourceCode || sourceName
               ? sourceLabel
               : `Ubicación no disponible · Código ${issue.sourceLocationId}`}
           </p>
-        </PortalInfoHint>
+        </InfoHint>
       </div>
     );
     const destCode = issue.destinationLocationCode?.trim() || destination?.code?.trim() || '';

@@ -10,6 +10,7 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
+  FileDropzone,
   FormField,
   Panel,
   SkeletonBlock,
@@ -38,7 +39,6 @@ function filesCopy(count: number): string {
 }
 
 function UploadBatchForm({ onCreated }: { onCreated: (batch: MigrationBatchSummary) => void }) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -56,7 +56,6 @@ function UploadBatchForm({ onCreated }: { onCreated: (batch: MigrationBatchSumma
     try {
       const batch = await migrationApi.createBatch(files);
       setFiles([]);
-      if (inputRef.current) inputRef.current.value = '';
       onCreated(batch);
     } catch (uploadError) {
       setError(
@@ -73,17 +72,13 @@ function UploadBatchForm({ onCreated }: { onCreated: (batch: MigrationBatchSumma
         label="Archivos ZIP de clientes de UISP"
         hint={`Hasta ${MIGRATION_IMPORT_LIMITS.maxZipsPerBatch} archivos de ${MIGRATION_MAX_ZIP_LABEL} cada uno. Los archivos se conservan ${MIGRATION_IMPORT_LIMITS.retentionDays} días.`}
       >
-        {/* [BLOQUEO-DS] `FileDropzone` (§3.35) aún no existe en `@iwana/ui`: se conserva el input nativo con tokens. */}
-        <input
-          ref={inputRef}
-          type="file"
+        <FileDropzone
           multiple
           accept=".zip,application/zip"
           disabled={saving}
-          className="block w-full text-sm text-iwana-primary file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-iwana-neutral-100 file:px-3 file:text-sm file:font-medium file:text-iwana-primary dark:text-white/90 dark:file:bg-dark-surface-3 dark:file:text-white"
-          onChange={(event) => {
+          onFiles={(next) => {
             setError(null);
-            setFiles(Array.from(event.target.files ?? []));
+            setFiles(next);
           }}
         />
       </FormField>

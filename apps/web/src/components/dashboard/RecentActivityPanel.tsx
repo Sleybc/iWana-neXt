@@ -47,7 +47,12 @@ export function RecentActivityPanel({
           retryLabel={PLATFORM_UI_COPY.dashboard.retry}
         />
       ) : items.length === 0 ? (
-        <EmptyState message={PLATFORM_UI_COPY.dashboard.activityEmpty} />
+        <EmptyState
+          variant="block"
+          size="compact"
+          title={PLATFORM_UI_COPY.dashboard.activityEmptyTitle}
+          message={PLATFORM_UI_COPY.dashboard.activityEmpty}
+        />
       ) : (
         <ol className="relative border-l border-line">
           {items.map((item, index) => (

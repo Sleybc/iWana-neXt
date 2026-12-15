@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { ChevronDown } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -13,6 +12,7 @@ import {
   ConfirmDialog,
   DescriptionItem,
   DescriptionList,
+  Disclosure,
   EmptyState,
   Input,
   OperationalSidePeek,
@@ -23,8 +23,6 @@ import {
   TabsList,
   TabsTrigger,
   Textarea,
-  cn,
-  interactiveFocusClassName,
 } from '@iwana/ui';
 import {
   PurchaseOrderStatus,
@@ -126,7 +124,7 @@ interface PurchaseRequestWorkbenchDrawerProps {
   items: InventoryItemRecord[];
   catalogOptions: InventoryCatalogOptionRecord[];
   isCatalogSearching?: boolean;
-  onCatalogSearch?: (search: string) => void;
+  onCatalogSearch?: (search: string) => Promise<InventoryCatalogOptionRecord[]>;
   isSubmittingUpdateLines: boolean;
   updateLinesError: string | null;
   onUpdateLines: (payload: { lines: CreatePurchaseRequestLineDto[] }) => Promise<{ ok: boolean }>;
@@ -235,30 +233,9 @@ function CotizarDisclosureSection({
   }
 
   return (
-    <details className="group rounded-2xl border border-line p-4">
-      <summary
-        className={cn(
-          'flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg',
-          interactiveFocusClassName,
-        )}
-      >
-        <div>
-          <p className="text-sm font-medium text-iwana-primary dark:text-white/90">{title}</p>
-          {description ? (
-            <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              {description}
-            </p>
-          ) : null}
-        </div>
-        <ChevronDown
-          className="h-4 w-4 shrink-0 text-iwana-primary transition-transform group-open:rotate-180"
-          aria-hidden
-        />
-      </summary>
-      <div className="mt-4 space-y-4" aria-label={ariaLabel}>
-        {children}
-      </div>
-    </details>
+    <Disclosure summary={title} {...(description ? { description } : {})}>
+      <div className="space-y-4">{children}</div>
+    </Disclosure>
   );
 }
 

@@ -21,11 +21,13 @@ import {
   Badge,
   Button,
   EmptyState,
+  InfoHint,
   ListRow,
   PageHeader,
   Panel,
   ProgressMeter,
   PulseStrip,
+  SegmentedControl,
   SkeletonBlock,
   StackedBar,
   Table,
@@ -35,12 +37,13 @@ import {
   TableHeader,
   TableRow,
   cn,
+  hasSeriesVariation,
   toneTextVariants,
   type PulseCellData,
   type PulseDeltaTone,
 } from '@iwana/ui';
-import { CircleAlert, RefreshCw } from 'lucide-react';
-import { hasSeriesVariation, MetricSparkline } from '@/components/shared/metric-sparkline';
+import { CircleAlert, CircleCheck, PackageOpen, RefreshCw } from 'lucide-react';
+import { PortalSparkline } from '@/components/shared/portal-chart';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
@@ -119,7 +122,6 @@ import {
   DASHBOARD_PULSE_ARIA_LABEL,
   DASHBOARD_PULSE_LABELS,
 } from './dashboard-copy';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { formatDashboardMoneyCompact, formatDashboardNumber } from './dashboard-visuals';
 import { DashboardTrend } from './DashboardTrend';
 import {
@@ -451,12 +453,14 @@ function metricHint(
   }
 }
 
+const DASHBOARD_PERIOD_OPTIONS = DASHBOARD_PERIODS.map(({ id, label }) => ({ value: id, label }));
+
 /** Mini visual de la celda; solo con dato real de la misma fuente. */
 function metricVisual(metricId: DashboardMetricId, sources: DashboardSourcesState): ReactNode {
   const history = currentData(sources['subscribers-summary'])?.series;
   const netSeries = history?.map(({ activations, cancellations }) => activations - cancellations);
   if (metricId === 'P-1' && netSeries && hasSeriesVariation(netSeries)) {
-    return <MetricSparkline values={netSeries} />;
+    return <PortalSparkline data={netSeries} />;
   }
   if (metricId === 'P-1' && sources.subscribers.data) {
     return (
@@ -722,6 +726,7 @@ function BlockError({
     <Panel density="compact" title={title}>
       <Alert
         variant="error"
+        density="compact"
         live="polite"
         icon={<CircleAlert />}
         action={
@@ -749,10 +754,12 @@ function BlockLoading({ title, rows = 3 }: { title: string; rows?: number }) {
 }
 
 function BlockEmpty({
+  icon,
   title,
   description,
   action,
 }: {
+  icon: ReactNode;
   title?: string;
   description: string;
   action: ReactNode;
@@ -760,6 +767,7 @@ function BlockEmpty({
   return (
     <EmptyState
       variant="block"
+      icon={icon}
       title={title ?? 'Sin pendientes'}
       message={description}
       action={action}
@@ -842,6 +850,7 @@ function FieldAttentionBlock({
       {state.status === 'updating' ? <UpdatingNotice /> : null}
       {alerts.length === 0 ? (
         <BlockEmpty
+          icon={<CircleCheck />}
           title="Sin avisos de campo"
           description="No hay avisos pendientes en operaciones de campo. Revisa la agenda si necesitas programar visitas."
           action={
@@ -946,6 +955,7 @@ function CommercialAttentionBlock({
       {items.length === 0 ? (
         (state.data?.catalogActiveCount ?? 0) === 0 ? (
           <BlockEmpty
+            icon={<PackageOpen />}
             title="Aún no has creado tu catálogo"
             description="Crea el primer plan para empezar a vender y facturar sin huecos."
             action={
@@ -956,6 +966,7 @@ function CommercialAttentionBlock({
           />
         ) : (
           <BlockEmpty
+            icon={<CircleCheck />}
             title="Tu catálogo está completo"
             description="No hay ofertas que requieran atención ahora. Puedes revisar el catálogo cuando quieras."
             action={
@@ -1122,6 +1133,7 @@ function ModuleHealthBand({
       {failedSources.size > 0 ? (
         <Alert
           variant="error"
+          density="compact"
           live="polite"
           icon={<CircleAlert />}
           action={
@@ -1703,10 +1715,10 @@ export function DashboardClient() {
     !firstLoadPending &&
     pulseCells.some(({ id, state }) => id === 'P-1' && state === 'idle') &&
     (currentData(sources['subscribers-summary'])?.series.length ?? 0) > 1 ? (
-      <PortalInfoHint label="Consultar el gráfico de altas y retiros" text="Altas y retiros">
+      <InfoHint label="Consultar el gráfico de altas y retiros" text="Altas y retiros">
         El gráfico muestra las altas menos los retiros de suscriptores de cada mes, durante los
         últimos 12 meses.
-      </PortalInfoHint>
+      </InfoHint>
     ) : null;
 
   return (
@@ -1716,25 +1728,14 @@ export function DashboardClient() {
         title={companyTitle}
         actions={
           showDashboardControls ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+              <SegmentedControl
                 aria-label="Periodo de tendencia"
-                className="flex flex-wrap gap-1 rounded-xl bg-iwana-neutral-100 p-1 dark:bg-dark-surface-3"
-              >
-                {DASHBOARD_PERIODS.map(({ id, label }) => (
-                  <Button
-                    key={id}
-                    type="button"
-                    variant={period === id ? 'primary' : 'ghost'}
-                    size="lg"
-                    aria-pressed={period === id}
-                    onClick={() => selectPeriod(id)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
+                options={DASHBOARD_PERIOD_OPTIONS}
+                value={period}
+                wrap="scroll"
+                onValueChange={(next) => selectPeriod(next as DashboardPeriod)}
+              />
               <Button
                 type="button"
                 variant="secondary"
@@ -1867,18 +1868,22 @@ export function DashboardClient() {
       {composition.dominantBlockId || hasSupport ? (
         <div
           className={cn(
-            'grid grid-cols-1 items-start gap-3',
+            'grid grid-cols-1 gap-3',
             composition.dominantBlockId && hasSupport && 'xl:grid-cols-12',
           )}
         >
+          {/* Las dos columnas miden lo mismo: el último panel de cada una crece hasta el borde de la fila. */}
           {composition.dominantBlockId ? (
-            <div className={hasSupport ? 'xl:col-span-7' : undefined}>
+            <div className={cn('flex flex-col [&>*]:grow', hasSupport && 'xl:col-span-7')}>
               {renderBlock(composition.dominantBlockId)}
             </div>
           ) : null}
           {hasSupport ? (
             <div
-              className={cn('flex flex-col gap-3', composition.dominantBlockId && 'xl:col-span-5')}
+              className={cn(
+                'flex flex-col gap-3 [&>:last-child]:grow',
+                composition.dominantBlockId && 'xl:col-span-5',
+              )}
             >
               {composition.supportBlockIds.map(renderBlock)}
             </div>

@@ -442,7 +442,9 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
 
       frames.flush();
 
-      expect(reason).toHaveFocus();
+      // Con el `Select` abierto el foco vive en su lista (B2a, causa 1: antes se quedaba en el disparador);
+      // lo que la guarda impide es que el frame diferido lo lleve a otro control.
+      expect(document.activeElement?.closest('[role="listbox"]')).not.toBeNull();
       expect(reason).toHaveAttribute('aria-expanded', 'true');
       expect(screen.getByRole('option', { name: 'Mora en el pago' })).toBeInTheDocument();
       frames.restore();
@@ -465,7 +467,9 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
 
       frames.flush();
 
-      expect(reason).toHaveFocus();
+      // Con el `Select` abierto el foco vive en su lista (B2a, causa 1: antes se quedaba en el disparador);
+      // lo que la guarda impide es que el frame diferido lo lleve a otro control.
+      expect(document.activeElement?.closest('[role="listbox"]')).not.toBeNull();
       expect(reason).toHaveAttribute('aria-expanded', 'true');
       frames.restore();
     });

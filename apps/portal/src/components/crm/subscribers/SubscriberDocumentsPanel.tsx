@@ -1,6 +1,5 @@
 'use client';
 
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   Alert,
@@ -18,6 +17,7 @@ import {
   EmptyState,
   FilterChip,
   FormField,
+  InfoHint,
   Select,
   Table,
   TableBody,
@@ -751,12 +751,12 @@ function DocumentsTable({
                   {row.type}
                 </span>
                 {(row.fileName || row.author) && (
-                  <PortalInfoHint label={`Consultar datos de ${row.type}, ${row.version}`}>
+                  <InfoHint label={`Consultar datos de ${row.type}, ${row.version}`}>
                     <div className="space-y-2">
                       {row.fileName && <p>Archivo: {row.fileName}</p>}
                       {row.author && <p>Autor: {row.author}</p>}
                     </div>
-                  </PortalInfoHint>
+                  </InfoHint>
                 )}
                 {review ? <Badge variant={review.variant}>{review.label}</Badge> : null}
               </div>

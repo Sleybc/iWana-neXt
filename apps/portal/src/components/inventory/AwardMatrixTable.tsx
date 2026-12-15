@@ -7,6 +7,7 @@ import {
   Card,
   Checkbox,
   Input,
+  Radio,
   Table,
   TableBody,
   TableCell,
@@ -14,8 +15,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  cn,
-  interactiveFocusClassName,
 } from '@iwana/ui';
 import type { AwardMatrixQuoteColumn, AwardMatrixRow } from '@iwana/shared';
 import { formatInventoryMoney, formatInventoryQuantity } from './inventory-labels';
@@ -76,9 +75,6 @@ function resolveColumnCheckState(
     freeCount,
   };
 }
-
-/** Radio de celda: foco visible del DS (el DS no tiene radio suelto). */
-const CELL_RADIO_CLASS_NAME = `size-4 shrink-0 accent-iwana-primary ${interactiveFocusClassName}`;
 
 interface AwardMatrixRowViewProps {
   row: AwardMatrixRow;
@@ -158,35 +154,31 @@ const AwardMatrixRowView = memo(function AwardMatrixRowView({
         const selected = state === 'seleccionado';
         return (
           <TableCell key={column.quoteId}>
-            <label
-              className={cn(
-                'flex min-h-6 min-w-6 items-start gap-2',
-                canEdit ? 'cursor-pointer' : 'cursor-not-allowed',
-              )}
-            >
-              <input
-                type="radio"
-                name={groupName}
-                className={CELL_RADIO_CLASS_NAME}
-                aria-label={`Adjudicar ${productLabel} a ${column.supplierLabel}`}
-                checked={selected}
-                disabled={!canEdit}
-                onChange={() => onToggleCell(lineId, column.quoteId)}
-              />
-              <span className="min-w-0">
-                <span className="block font-medium tabular-nums">
+            <Radio
+              name={groupName}
+              value={column.quoteId}
+              aria-label={`Adjudicar ${productLabel} a ${column.supplierLabel}`}
+              checked={selected}
+              disabled={!canEdit}
+              onChange={() => onToggleCell(lineId, column.quoteId)}
+              label={
+                <span className="font-medium tabular-nums">
                   {formatInventoryMoney(quoteLine.unitCost, column.currency)} / u.
                 </span>
-                <span className="block text-xs tabular-nums text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                  {formatInventoryMoney(quoteLine.lineAmount, column.currency)}
-                </span>
-                {cell?.cheapest === true ? (
-                  <span className="mt-1 inline-block">
-                    <Badge variant="lime">Más barato</Badge>
+              }
+              description={
+                <>
+                  <span className="block tabular-nums">
+                    {formatInventoryMoney(quoteLine.lineAmount, column.currency)}
                   </span>
-                ) : null}
-              </span>
-            </label>
+                  {cell?.cheapest === true ? (
+                    <span className="mt-1 inline-block">
+                      <Badge variant="lime">Más barato</Badge>
+                    </span>
+                  ) : null}
+                </>
+              }
+            />
           </TableCell>
         );
       })}

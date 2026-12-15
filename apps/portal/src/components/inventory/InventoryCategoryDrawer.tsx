@@ -17,6 +17,7 @@ import {
   Input,
   Select,
   Textarea,
+  useLeaveGuard,
 } from '@iwana/ui';
 import { InventoryCategoryStatus } from '@iwana/shared';
 import type {
@@ -25,8 +26,6 @@ import type {
   UpdateInventoryCategoryDto,
 } from '@/lib/api-client';
 import { inventoryApi } from '@/lib/api-client';
-import { PortalDiscardChangesDialog } from '@/components/shared/PortalDiscardChangesDialog';
-import { useDiscardChangesGuard } from '@/components/shared/use-discard-changes-guard';
 import { getInventoryCategoryStatusLabel } from './inventory-category-labels';
 import {
   buildTakenCodePrefixSet,
@@ -190,11 +189,8 @@ export function InventoryCategoryDrawer({
       codePrefixTouched ||
       sortOrderTouched;
 
-  const { discardOpen, requestClose, confirmDiscard, cancelDiscard } = useDiscardChangesGuard({
-    open,
-    isDirty,
-    onClose,
-  });
+  const { guarded, dialog: discardDialog } = useLeaveGuard(open && isDirty);
+  const requestClose = () => guarded(onClose);
 
   function shouldAutoSuggestPrefix(formState: CategoryFormState): boolean {
     return !codePrefixTouched || !formState.codePrefix.trim();
@@ -430,11 +426,7 @@ export function InventoryCategoryDrawer({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <PortalDiscardChangesDialog
-        open={discardOpen}
-        onConfirm={confirmDiscard}
-        onCancel={cancelDiscard}
-      />
+      {discardDialog}
     </>
   );
 }

@@ -367,12 +367,10 @@ describe('analyzeSource — U4', () => {
 });
 
 describe('analyzeSource — U5 y U6', () => {
-  it('cuenta imports de *ClassName, imports de portal-ui y constantes declaradas', () => {
+  it('cuenta imports de *ClassName y constantes declaradas', () => {
     const source = `
       import { interactiveFocusClassName, Card } from '@iwana/ui';
       import { portalFieldClassName, PortalPanel } from '@/components/shared/portal-ui';
-      import type { PortalTone } from './portal-ui';
-      export { PortalAlert } from '../shared/portal-ui';
       const localClassName = 'x';
       function badgeClassName() { return 'y'; }
       export const ok = interactiveFocusClassName + portalFieldClassName + localClassName;`;
@@ -381,9 +379,6 @@ describe('analyzeSource — U5 y U6', () => {
       'U5:classname-declared',
       'U5:classname-imported',
       'U5:classname-imported',
-      'U5:portal-ui-import',
-      'U5:portal-ui-import',
-      'U5:portal-ui-import',
     ]);
   });
 

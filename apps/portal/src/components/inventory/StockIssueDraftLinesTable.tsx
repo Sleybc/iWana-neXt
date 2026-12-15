@@ -1,6 +1,5 @@
 'use client';
 
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { memo } from 'react';
 import { getInventoryUnitOfMeasureLabel } from '@iwana/shared';
 import type { StockIssuePickableItem } from '@iwana/shared';
@@ -8,6 +7,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  InfoHint,
   Input,
   Table,
   TableBody,
@@ -234,7 +234,7 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
           ) : null}
           {!missingSerials && serializedIds.length > 1 ? (
             <span className="inline-flex min-w-0 items-center gap-1">
-              <PortalInfoHint
+              <InfoHint
                 label={`Consultar ${serializedIds.length} seriales de ${line.productLabel}`}
                 text={`${serializedIds.length} seriales`}
               >
@@ -243,7 +243,7 @@ const StockIssueDraftLineRow = memo(function StockIssueDraftLineRow({
                     <li key={serializedIds[index]}>{serial}</li>
                   ))}
                 </ul>
-              </PortalInfoHint>
+              </InfoHint>
               <span
                 aria-hidden="true"
                 className="max-w-40 truncate font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"

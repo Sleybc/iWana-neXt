@@ -79,6 +79,9 @@ export function TenantStatusDistribution({
         <ErrorState message={error} onRetry={onRetry} retryLabel={COPY.retry} />
       ) : total === 0 ? (
         <EmptyState
+          variant="block"
+          size="compact"
+          title={COPY.statusEmptyTitle}
           message={
             <>
               {COPY.statusEmpty}
@@ -88,7 +91,7 @@ export function TenantStatusDistribution({
             </>
           }
           action={
-            <Button asChild variant="secondary" size="sm">
+            <Button asChild variant="primary">
               <Link href="/tenants/new">{COPY.statusEmptyCta}</Link>
             </Button>
           }

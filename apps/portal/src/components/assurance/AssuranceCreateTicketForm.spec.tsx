@@ -160,6 +160,36 @@ describe('AssuranceCreateTicketForm', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('§3.41.13 fila 16: los botones van en el pie fijo, fuera del cuerpo que se desplaza, y siguen asociados al formulario', async () => {
+    const onSubmit = jest.fn();
+    const onCancel = jest.fn();
+    const { container } = render(
+      <AssuranceCreateTicketForm
+        assignees={[buildAssignee()]}
+        slaPolicies={[]}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+        isSubmitting={false}
+        error={null}
+      />,
+    );
+
+    const form = container.querySelector('form') as HTMLFormElement;
+    const submit = screen.getByRole('button', { name: 'Crear ticket' });
+    const cancel = screen.getByRole('button', { name: 'Cancelar' });
+
+    expect(form.contains(submit)).toBe(false);
+    expect((submit as HTMLButtonElement).form).toBe(form);
+    expect(form.closest('.overflow-y-auto')).not.toBeNull();
+    expect(submit.closest('.overflow-y-auto')).toBeNull();
+    expect(cancel.parentElement).toBe(submit.parentElement);
+
+    await userEvent.click(cancel);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    await userEvent.click(submit);
+    expect(await screen.findByText('El asunto es obligatorio.')).toBeInTheDocument();
+  });
+
   it('CA-SO-05 busca el suscriptor existente y envía su id seleccionado', async () => {
     const onSubmit = jest.fn().mockResolvedValue(undefined);
 

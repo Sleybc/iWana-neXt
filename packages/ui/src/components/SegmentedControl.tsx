@@ -10,7 +10,8 @@ import { useMarkTouched } from '../lib/touched-fields';
  * flechas que mueven y seleccionan (también Inicio y Fin), tabulación en un solo ítem y nombre del
  * grupo por `aria-label` o `aria-labelledby` (en un formulario, el del campo, más
  * `aria-describedby` para su ayuda). Con 2 a 5 opciones; más → `Select`. Bajo `sm` se apila
- * (`wrap="stack"`) o queda en una fila desplazable (`wrap="scroll"`, §3.9).
+ * (`wrap="stack"`) o queda en una fila desplazable (`wrap="scroll"`, §3.9): ahí la opción elegida se
+ * trae a la vista al montar y al cambiar el valor, moviendo solo el desplazamiento del grupo.
  */
 export interface SegmentedControlOption {
   value: string;
@@ -57,9 +58,24 @@ function SegmentedControl({
   const selectedEnabled = enabled.some((option) => option.value === value);
   // Sin valor válido, la tabulación entra por el primer ítem operable.
   const tabStop = selectedEnabled ? value : enabled[0]?.value;
+  const groupRef = React.useRef<HTMLDivElement>(null);
+
+  // v2.42 §3.9 CA 2: con la fila desplazable, la elegida queda visible. Se mueve `scrollLeft` del grupo
+  // y no `scrollIntoView`, que también desplazaría la página.
+  React.useEffect(() => {
+    const group = groupRef.current;
+    if (!scroll || !group || group.scrollWidth <= group.clientWidth) return;
+    const checked = group.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+    if (!checked) return;
+    const box = group.getBoundingClientRect();
+    const item = checked.getBoundingClientRect();
+    if (item.left < box.left) group.scrollLeft += item.left - box.left;
+    else if (item.right > box.right) group.scrollLeft += item.right - box.right;
+  }, [scroll, value]);
 
   return (
     <div
+      ref={groupRef}
       role="radiogroup"
       className={cn(
         'inline-flex bg-iwana-neutral-100 p-0.5 dark:bg-dark-surface-3',

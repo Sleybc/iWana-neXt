@@ -156,6 +156,16 @@ describe('AssuranceDashboard · tablero de Mesa de ayuda (contrato §3.36)', () 
     expect(screen.queryByRole('link', { name: /casos sin asignar/ })).toBeNull();
   });
 
+  it('v2.41 §3.41.12: «Ver todos los casos» va en las acciones del encabezado y no dentro de la descripción', async () => {
+    render(<AssuranceDashboard />);
+    const link = await screen.findByRole('link', { name: 'Ver todos los casos' });
+    const header = link.closest('header');
+    expect(header).not.toBeNull();
+    expect(header?.querySelector('p')?.contains(link)).toBe(false);
+    expect(header?.querySelector('p')).toHaveTextContent('Casos del equipo · Situación de hoy');
+    expect(link).toHaveAttribute('href', '/dashboard/assurance?queue=all');
+  });
+
   it('«Requiere atención» lleva cada asunto a la bandeja ya filtrada y omite los de cero', async () => {
     render(<AssuranceDashboard />);
     const overdue = await screen.findByRole('link', {

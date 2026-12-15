@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { CheckCircle2, ChevronDown, Loader2 } from 'lucide-react';
+import { CheckCircle2, Loader2 } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -16,6 +16,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Disclosure,
   EmptyState,
   FilterChip,
   SkeletonBlock,
@@ -108,7 +109,7 @@ function AssuranceSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true">
       <SkeletonBlock className="h-40" />
-      <SkeletonBlock className="h-[540px]" />
+      <SkeletonBlock className="h-135" />
     </div>
   );
 }
@@ -822,15 +823,8 @@ function AssuranceClientInner() {
 
           {canViewSummary ? (
             // F · Resumen plegado al pie, con el mismo alcance de rol que antes.
-            <details className="group rounded-2xl border border-line bg-white dark:bg-dark-surface-2">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-3 text-sm font-semibold text-iwana-primary dark:text-white/90 [&::-webkit-details-marker]:hidden">
-                Resumen de la mesa de ayuda
-                <ChevronDown
-                  className="h-4 w-4 transition-transform group-open:rotate-180"
-                  aria-hidden="true"
-                />
-              </summary>
-              <div className="space-y-4 border-t border-line-subtle px-5 py-4">
+            <Disclosure summary="Resumen de la mesa de ayuda">
+              <div className="space-y-4">
                 {summaryMessage ? (
                   <Alert variant="primary" live="polite">
                     <AlertTitle>Resumen parcial</AlertTitle>
@@ -909,7 +903,7 @@ function AssuranceClientInner() {
                   ))}
                 </div>
               </div>
-            </details>
+            </Disclosure>
           ) : null}
         </>
       )}
@@ -922,102 +916,99 @@ function AssuranceClientInner() {
               Registra el caso de un cliente o un caso interno de la empresa.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody>
-            {canManageAssurance ? (
-              <AssuranceCreateTicketForm
-                // El formulario fija sus valores al montar: otra clave al cambiar de cliente.
-                key={createSubscriber?.id ?? 'sin-cliente'}
-                subscriber={createSubscriber}
-                assignees={assignees}
-                slaPolicies={slaPolicies}
-                allowWfmFollowUp={canManageWfmSchedule}
-                error={createError}
-                isSubmitting={isCreateSubmitting}
-                onCancel={() => setIsCreateOpen(false)}
-                onSubmit={async ({
-                  ticket,
-                  followUpAction,
-                }: AssuranceCreateTicketSubmitPayload) => {
-                  setCreateError(null);
-                  setFeedback(null);
-                  setPqrNotice(null);
-                  setIsCreateSubmitting(true);
-                  let createdTicket: AssuranceTicket | undefined;
-                  // Fuera del try: un fallo al recargar no es un fallo de la creación ni de la visita.
-                  let reload = false;
-                  try {
-                    createdTicket = await assuranceApi.tickets.create(ticket);
-                    const notice = getPqrCreatedNotice(createdTicket);
+          {canManageAssurance ? (
+            <AssuranceCreateTicketForm
+              // El formulario fija sus valores al montar: otra clave al cambiar de cliente.
+              key={createSubscriber?.id ?? 'sin-cliente'}
+              subscriber={createSubscriber}
+              assignees={assignees}
+              slaPolicies={slaPolicies}
+              allowWfmFollowUp={canManageWfmSchedule}
+              error={createError}
+              isSubmitting={isCreateSubmitting}
+              onCancel={() => setIsCreateOpen(false)}
+              onSubmit={async ({ ticket, followUpAction }: AssuranceCreateTicketSubmitPayload) => {
+                setCreateError(null);
+                setFeedback(null);
+                setPqrNotice(null);
+                setIsCreateSubmitting(true);
+                let createdTicket: AssuranceTicket | undefined;
+                // Fuera del try: un fallo al recargar no es un fallo de la creación ni de la visita.
+                let reload = false;
+                try {
+                  createdTicket = await assuranceApi.tickets.create(ticket);
+                  const notice = getPqrCreatedNotice(createdTicket);
 
-                    if (
-                      ticket.fieldDecision !== TicketFieldDecision.FIELD_SERVICE_REQUIRED ||
-                      followUpAction === 'ticket-only' ||
-                      !canManageWfmSchedule
-                    ) {
-                      setIsCreateOpen(false);
-                      if (notice) {
-                        setPqrNotice({
-                          tone: notice.tone,
-                          message: notice.message,
-                          continueHref: null,
-                        });
-                      } else {
-                        setFeedback(
-                          `El ticket ${createdTicket.ticketNumber ?? createdTicket.id} fue creado.`,
-                        );
-                      }
-                      reload = true;
-                      return;
-                    }
-
-                    const result = await createAssuranceVisitRequestAndRoute({
-                      ticketId: createdTicket.id,
-                      subject: createdTicket.subject,
-                      priority: createdTicket.priority,
-                      notes: createdTicket.description,
-                      nextAction: followUpAction,
-                    });
-
+                  if (
+                    ticket.fieldDecision !== TicketFieldDecision.FIELD_SERVICE_REQUIRED ||
+                    followUpAction === 'ticket-only' ||
+                    !canManageWfmSchedule
+                  ) {
                     setIsCreateOpen(false);
-                    if (!notice) {
-                      router.push(result.href);
-                      return;
-                    }
-                    setPqrNotice({
-                      tone: notice.tone,
-                      message: notice.message,
-                      continueHref: result.href,
-                    });
-                    reload = true;
-                  } catch (createTicketError) {
-                    const notice = createdTicket ? getPqrCreatedNotice(createdTicket) : null;
                     if (notice) {
-                      // La PQR ya existe: no se reabre el formulario, que radicaría otra con otro CR.
-                      setIsCreateOpen(false);
                       setPqrNotice({
                         tone: notice.tone,
-                        message: formatPqrCreatedMessage(notice, { visitFailed: true }),
+                        message: notice.message,
                         continueHref: null,
                       });
-                      reload = true;
                     } else {
-                      setCreateError(mapAssuranceError(createTicketError));
+                      setFeedback(
+                        `El ticket ${createdTicket.ticketNumber ?? createdTicket.id} fue creado.`,
+                      );
                     }
-                  } finally {
-                    setIsCreateSubmitting(false);
-                    // En el finally para que el `return` de la rama sin visita no omita la recarga.
-                    if (reload) await loadData();
+                    reload = true;
+                    return;
                   }
-                }}
-              />
-            ) : (
+
+                  const result = await createAssuranceVisitRequestAndRoute({
+                    ticketId: createdTicket.id,
+                    subject: createdTicket.subject,
+                    priority: createdTicket.priority,
+                    notes: createdTicket.description,
+                    nextAction: followUpAction,
+                  });
+
+                  setIsCreateOpen(false);
+                  if (!notice) {
+                    router.push(result.href);
+                    return;
+                  }
+                  setPqrNotice({
+                    tone: notice.tone,
+                    message: notice.message,
+                    continueHref: result.href,
+                  });
+                  reload = true;
+                } catch (createTicketError) {
+                  const notice = createdTicket ? getPqrCreatedNotice(createdTicket) : null;
+                  if (notice) {
+                    // La PQR ya existe: no se reabre el formulario, que radicaría otra con otro CR.
+                    setIsCreateOpen(false);
+                    setPqrNotice({
+                      tone: notice.tone,
+                      message: formatPqrCreatedMessage(notice, { visitFailed: true }),
+                      continueHref: null,
+                    });
+                    reload = true;
+                  } else {
+                    setCreateError(mapAssuranceError(createTicketError));
+                  }
+                } finally {
+                  setIsCreateSubmitting(false);
+                  // En el finally para que el `return` de la rama sin visita no omita la recarga.
+                  if (reload) await loadData();
+                }
+              }}
+            />
+          ) : (
+            <DialogBody>
               <EmptyState
                 variant="block"
                 title="Creación no disponible"
                 message="Tus accesos permiten consultar la mesa de ayuda, pero no crear tickets desde el portal."
               />
-            )}
-          </DialogBody>
+            </DialogBody>
+          )}
         </DialogContent>
       </Dialog>
 

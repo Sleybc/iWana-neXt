@@ -19,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  InfoHint,
   Input,
   Select,
   Table,
@@ -36,7 +37,6 @@ import type {
   StockIssueDetailRecord,
   StockLocationRecord,
 } from '@/lib/api-client';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   formatInventoryDateTime,
   formatInventoryQuantity,
@@ -320,11 +320,11 @@ export function StockIssueDetailDrawer({
                         <span className="min-w-0 [overflow-wrap:anywhere]">
                           {header.sourceLabel}
                         </span>
-                        <PortalInfoHint label="Consultar origen de la salida">
+                        <InfoHint label="Consultar origen de la salida">
                           <p className="font-semibold">Origen</p>
                           <p>{header.sourceLabel}</p>
                           {header.sourceReference && <p>Código {header.sourceReference}</p>}
-                        </PortalInfoHint>
+                        </InfoHint>
                       </span>
                     </DescriptionItem>
                     <DescriptionItem label="Destino">{header.destinationLabel}</DescriptionItem>
@@ -399,7 +399,7 @@ export function StockIssueDetailDrawer({
                                   )}
                                 </div>
                                 {(resolvedName || resolvedBrandModel || resolvedSku) && (
-                                  <PortalInfoHint
+                                  <InfoHint
                                     label={`Consultar producto ${resolvedName || resolvedSku || resolvedBrandModel}`}
                                   >
                                     <p className="font-semibold">
@@ -407,7 +407,7 @@ export function StockIssueDetailDrawer({
                                     </p>
                                     {resolvedBrandModel && <p>{resolvedBrandModel}</p>}
                                     {resolvedSku && <p>Código {resolvedSku}</p>}
-                                  </PortalInfoHint>
+                                  </InfoHint>
                                 )}
                               </div>
                             </TableCell>

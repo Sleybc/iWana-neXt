@@ -14,6 +14,7 @@ import {
   Checkbox,
   DescriptionItem,
   DescriptionList,
+  InfoHint,
   OperationalSidePeek,
 } from '@iwana/ui';
 import { Ban, Download, Eye, Gift, Info, Mail } from 'lucide-react';
@@ -23,7 +24,6 @@ import {
   formatBillingDate,
   formatBillingShortDate,
 } from '@/components/crm/subscribers/billing-cycle-ui';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { BillingCourtesyDialog } from './BillingCourtesyDialog';
@@ -172,7 +172,7 @@ export function BillingDocumentTable({
               shortNumber && shortNumber === officialNumber ? (
                 <span className="font-mono">{shortNumber}</span>
               ) : shortNumber ? (
-                <PortalInfoHint
+                <InfoHint
                   label={`Consultar número oficial de factura ${officialNumber}`}
                   trigger={
                     <Button type="button" variant="ghost" size="lg">
@@ -183,7 +183,7 @@ export function BillingDocumentTable({
                 >
                   <p className="font-semibold">Número oficial de factura</p>
                   <p className="font-mono">{officialNumber}</p>
-                </PortalInfoHint>
+                </InfoHint>
               ) : (
                 <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Sin número

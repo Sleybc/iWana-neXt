@@ -1607,7 +1607,7 @@ describe('InventoryClient', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Compras' }));
     fireEvent.click(screen.getByRole('button', { name: 'Nueva solicitud' }));
 
-    expect(screen.getByText('Paso 1 de 2')).toBeInTheDocument();
+    expect(screen.getByText(/^Paso 1 de 2/)).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /Buscar producto/i })).toBeInTheDocument();
     expect(screen.queryByText('Listado de solicitudes')).not.toBeInTheDocument();
   });
@@ -2616,8 +2616,12 @@ describe('InventoryClient', () => {
         await start();
         await openTab('Compras');
         const calls = hold(inventoryApi.listCatalogOptions);
-        await settle(() => mockProps.purchasing.onCatalogSearch!('a'));
-        await settle(() => mockProps.purchasing.onCatalogSearch!('ab'));
+        await settle(() => {
+          void mockProps.purchasing.onCatalogSearch!('a');
+        });
+        await settle(() => {
+          void mockProps.purchasing.onCatalogSearch!('ab');
+        });
         await settle(() => calls[0]!.reject(new Error('fallo viejo')));
         expect(
           screen.queryByText('No fue posible cargar el catálogo de compras'),
@@ -2627,13 +2631,43 @@ describe('InventoryClient', () => {
         expect(mockProps.purchasing.isCatalogSearching).toBe(false);
       });
 
+      it('la búsqueda vigente devuelve lo que encontró y, si falla, rechaza y muestra el error', async () => {
+        await start();
+        await openTab('Compras');
+        const option = mockProps.purchasing.catalogOptions[0]!;
+        const calls = hold(inventoryApi.listCatalogOptions);
+        let found: Promise<unknown> = Promise.resolve();
+        await settle(() => {
+          found = mockProps.purchasing.onCatalogSearch!('a');
+        });
+        await settle(() => calls[0]!.resolve([{ ...option, id: 'hallada' }]));
+        expect(ids((await found) as Array<{ id: string }>)).toEqual(['hallada']);
+
+        let failed: Promise<unknown> = Promise.resolve();
+        await settle(() => {
+          failed = mockProps.purchasing.onCatalogSearch!('b').then(
+            () => 'resuelve',
+            () => 'rechaza',
+          );
+        });
+        await settle(() => calls[1]!.reject(new Error('fallo')));
+        expect(await failed).toBe('rechaza');
+        expect(
+          screen.getByText('No fue posible cargar el catálogo de compras'),
+        ).toBeInTheDocument();
+      });
+
       it('ignora las opciones de una búsqueda anterior', async () => {
         await start();
         await openTab('Compras');
         const option = mockProps.purchasing.catalogOptions[0]!;
         const calls = hold(inventoryApi.listCatalogOptions);
-        await settle(() => mockProps.purchasing.onCatalogSearch!('a'));
-        await settle(() => mockProps.purchasing.onCatalogSearch!('ab'));
+        await settle(() => {
+          void mockProps.purchasing.onCatalogSearch!('a');
+        });
+        await settle(() => {
+          void mockProps.purchasing.onCatalogSearch!('ab');
+        });
         await settle(() => calls[1]!.resolve([{ ...option, id: 'nueva' }]));
         await settle(() => calls[0]!.resolve([{ ...option, id: 'vieja' }]));
         expect(ids(mockProps.purchasing.catalogOptions)).toEqual(['nueva']);
@@ -3479,6 +3513,11 @@ describe('InventoryClient CA-2Ab — estado restringido inline (grupo Abastecimi
     render(<InventoryClient />);
 
     expect(screen.getByText('Acceso restringido')).toBeInTheDocument();
+    // v2.41 §3.41.15: la superficie es la de `Card` (región con nombre), no un shell con clases propias.
+    expect(screen.getByRole('region', { name: 'No tienes acceso a esta sección' })).toHaveAttribute(
+      'data-variant',
+      'default',
+    );
     expect(
       screen.getByRole('heading', { level: 2, name: 'No tienes acceso a esta sección' }),
     ).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   UserRole,
   VisitRequestStatus,
@@ -416,6 +416,11 @@ describe('VisitRequestRecommendationPanel - agenda manual', () => {
     ).toBeInTheDocument();
   });
 
+  // Radix devuelve el foco al campo de fecha en un `setTimeout(0)` al cerrar el calendario. Con
+  // `fireEvent` (que no enfoca) ese retorno llegaría con la lista de horas ya abierta y su foco
+  // dentro, y la cerraría; una persona abre la lista mucho después. Se espera antes de abrirla.
+  const settleCalendarFocus = () => act(() => jest.advanceTimersByTimeAsync(0));
+
   it('guarda los cambios de fecha y hora de la franja preferida del cliente', async () => {
     const onSaveContext = jest.fn().mockResolvedValue(undefined);
     render(<VisitRequestRecommendationPanel {...buildPanelProps({ onSaveContext })} />);
@@ -424,6 +429,7 @@ describe('VisitRequestRecommendationPanel - agenda manual', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Desde (fecha)' }));
     fireEvent.click(screen.getByRole('gridcell', { name: '16' }).querySelector('button')!);
+    await settleCalendarFocus();
     fireEvent.click(
       screen.getByRole('combobox', { name: 'Desde qué hora puede recibir la visita' }),
     );
@@ -431,6 +437,7 @@ describe('VisitRequestRecommendationPanel - agenda manual', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Hasta (fecha)' }));
     fireEvent.click(screen.getByRole('gridcell', { name: '17' }).querySelector('button')!);
+    await settleCalendarFocus();
     fireEvent.click(
       screen.getByRole('combobox', { name: 'Hasta qué hora puede recibir la visita' }),
     );
@@ -590,7 +597,8 @@ describe('VisitRequestRecommendationPanel - agenda manual', () => {
     fireEvent.click(screen.getByRole('button', { name: /Prefiero agendar manualmente/i }));
 
     expect(await screen.findByRole('button', { name: 'Fecha' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Hora de inicio' })).toBeInTheDocument();
+    // v2.41 §3.41.2: el disparador de `TimePicker` es `role="combobox"` (antes, un botón).
+    expect(screen.getByRole('combobox', { name: 'Hora de inicio' })).toBeInTheDocument();
     expect(container.querySelector('input[type="date"]')).toBeNull();
     expect(container.querySelector('input[type="time"]')).toBeNull();
   });

@@ -338,7 +338,9 @@ describe('InventoryCategoryDrawer', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
 
-    expect(await screen.findByRole('dialog', { name: 'Descartar cambios' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('alertdialog', { name: '¿Salir sin guardar?' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Seguir editando' })).toBeInTheDocument();
   });
 
@@ -356,7 +358,9 @@ describe('InventoryCategoryDrawer', () => {
     fireEvent.mouseDown(veil());
 
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('alertdialog', { name: '¿Salir sin guardar?' }),
+    ).not.toBeInTheDocument();
   });
 
   it('el × se llama «Cerrar Nueva categoría» y no choca con «Cancelar» del pie', async () => {
@@ -373,12 +377,14 @@ describe('InventoryCategoryDrawer', () => {
 
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Consumibles FO' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    await screen.findByRole('alertdialog', { name: '¿Salir sin guardar?' });
 
     fireEvent.keyDown(document, { key: 'Escape' });
 
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole('alertdialog', { name: '¿Salir sin guardar?' }),
+      ).not.toBeInTheDocument(),
     );
     expect(screen.getByRole('dialog', { name: 'Nueva categoría' })).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
@@ -395,7 +401,9 @@ describe('InventoryCategoryDrawer', () => {
     await user.click(await screen.findByRole('button', { name: 'Seguir editando' }));
 
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole('alertdialog', { name: '¿Salir sin guardar?' }),
+      ).not.toBeInTheDocument(),
     );
     expect(screen.getByRole('dialog', { name: 'Nueva categoría' })).toBeInTheDocument();
     expect(cancel).toHaveFocus();

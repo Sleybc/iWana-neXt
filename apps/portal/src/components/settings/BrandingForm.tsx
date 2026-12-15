@@ -24,15 +24,16 @@ import {
   CardContent,
   Checkbox,
   ConfirmDialog,
+  Disclosure,
   FormField,
   FormStatus,
+  InfoHint,
   Input,
   SectionAccordion,
   cn,
   interactiveFocusClassName,
   Tooltip,
 } from '@iwana/ui';
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   tenantSelfApi,
   type BrandingThemeVariant,
@@ -669,21 +670,13 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                           </p>
                         </div>
 
-                        {/* [BLOQUEO-DS] `<details>` con caja: el DS no tiene `Disclosure` (ola 6). */}
-                        <details
-                          id={`${group.usage}-guidance`}
-                          className="rounded-xl border border-line bg-white text-xs text-iwana-neutral-800 dark:bg-dark-surface-2 dark:text-iwana-neutral-300"
-                        >
-                          <summary
-                            className={cn(
-                              'cursor-pointer px-3 py-2 font-medium text-iwana-primary dark:text-white/90',
-                              interactiveFocusClassName,
-                            )}
-                          >
-                            Requisitos
-                          </summary>
-                          <p className="px-3 pb-2">{group.guidance}</p>
-                        </details>
+                        <div id={`${group.usage}-guidance`}>
+                          <Disclosure summary="Requisitos">
+                            <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                              {group.guidance}
+                            </p>
+                          </Disclosure>
+                        </div>
                       </div>
 
                       <div className="space-y-4">
@@ -912,8 +905,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                   <Card variant="outline" density="compact" className="flex h-full flex-col">
                     <CardContent className="flex flex-1 flex-col">
                       <p className="mb-3 portal-eyebrow-muted">Vista previa de navegación</p>
-                      {/* [BLOQUEO-DS] `min-h-[88px]`: alto mínimo de la maqueta de vista previa, sin token. */}
-                      <div className="flex min-h-[88px] flex-1 items-center rounded-2xl border border-line bg-iwana-surface-soft px-3 py-3 dark:bg-dark-surface-3">
+                      <div className="flex min-h-22 flex-1 items-center rounded-2xl border border-line bg-iwana-surface-soft px-3 py-3 dark:bg-dark-surface-3">
                         <div className="flex min-h-12 w-fit items-center gap-3 rounded-2xl border border-line bg-white px-3 py-2 dark:bg-dark-surface-2">
                           <TenantSeal
                             sealLightUrl={
@@ -936,8 +928,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                   <Card variant="outline" density="compact" className="flex h-full flex-col">
                     <CardContent className="flex flex-1 flex-col">
                       <p className="mb-3 portal-eyebrow-muted">Vista previa de pestaña</p>
-                      {/* [BLOQUEO-DS] `min-h-[88px]`: alto mínimo de la maqueta de vista previa, sin token. */}
-                      <div className="flex min-h-[88px] flex-1 items-center rounded-2xl border border-line bg-iwana-surface-soft px-3 py-3 dark:bg-dark-surface-3">
+                      <div className="flex min-h-22 flex-1 items-center rounded-2xl border border-line bg-iwana-surface-soft px-3 py-3 dark:bg-dark-surface-3">
                         <div className="flex min-h-12 min-w-0 max-w-full items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2 dark:bg-dark-surface-2">
                           <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md bg-white dark:bg-dark-surface-2">
                             {faviconPreviewUrl ? (
@@ -967,7 +958,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                               />
                             )}
                           </div>
-                          <PortalInfoHint
+                          <InfoHint
                             label="Consultar título completo de la pestaña"
                             trigger={
                               <Button
@@ -985,7 +976,7 @@ export function BrandingForm({ profile, canEdit, onUpdated }: BrandingFormProps)
                           >
                             <p className="font-semibold">Título de la pestaña</p>
                             <p>{identityPreview.metadataTitle}</p>
-                          </PortalInfoHint>
+                          </InfoHint>
                         </div>
                       </div>
                     </CardContent>

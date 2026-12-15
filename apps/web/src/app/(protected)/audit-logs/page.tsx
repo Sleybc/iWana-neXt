@@ -12,8 +12,8 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  PageHeader,
 } from '@iwana/ui';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { PlatformTenantPicker } from '@/components/shared/PlatformTenantPicker';
 import { AuditLogsTable } from '@/components/audit/AuditLogsTable';
 import { AuditSummary } from '@/components/audit/AuditSummary';
@@ -504,7 +504,10 @@ export default function AuditLogsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={PLATFORM_UI_COPY.audit.title} subtitle={PLATFORM_UI_COPY.audit.subtitle} />
+      <PageHeader
+        title={PLATFORM_UI_COPY.audit.title}
+        description={PLATFORM_UI_COPY.audit.subtitle}
+      />
 
       <Tabs size="lg" variant="underline" value={scope} onValueChange={handleScopeChange}>
         <TabsList aria-label={PLATFORM_UI_COPY.audit.scopeLabel}>

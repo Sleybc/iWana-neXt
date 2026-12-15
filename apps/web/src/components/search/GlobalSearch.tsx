@@ -7,9 +7,9 @@ import {
   sanitizeGlobalSearchInput,
   type GlobalSearchHandle,
   type GlobalSearchRow,
+  guardLeave,
 } from '@iwana/ui';
 import { useVisiblePlatformNavItems } from '@/components/layout/platform-nav';
-import { guardLeave } from '@/lib/leave-guard';
 import { useGlobalSearch } from './useGlobalSearch';
 import { buildGlobalSearchView, PLATFORM_SEARCH_COPY } from './search-view';
 

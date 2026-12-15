@@ -1,8 +1,7 @@
 // apps/portal/src/components/operations/OperationsLandingRedirect.spec.tsx
 // Acreditación de la rama landing de la raíz (F2, spec 2026-09-13 §4.2):
 // primera pestaña permitida (UX spec §4.2, Tareas primero), skeleton mientras
-// los permisos se resuelven y shell restringido reutilizando
-// `restrictedShellClassName` cuando no hay ninguna pestaña permitida (D-A5).
+// los permisos se resuelven y shell restringido cuando no hay ninguna pestaña permitida (D-A5).
 import { render, screen, waitFor } from '@testing-library/react';
 import { AccessPermissionKey } from '@iwana/shared';
 import { OperationsLandingRedirect } from './OperationsLandingRedirect';

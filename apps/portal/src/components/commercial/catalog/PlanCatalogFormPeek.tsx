@@ -9,19 +9,18 @@ import type {
 } from 'react-hook-form';
 import { Controller } from 'react-hook-form';
 import type { RefObject } from 'react';
-import { CheckCircle2, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
   Button,
   Checkbox,
+  Disclosure,
   Input,
   OperationalSidePeek,
   RadioCardGroup,
   Select,
-  cn,
-  interactiveFocusClassName,
   useMarkTouched,
 } from '@iwana/ui';
 import { CatalogVatTreatmentField } from './CatalogVatTreatmentField';
@@ -255,26 +254,11 @@ export function PlanCatalogFormPeek({
             />
           </div>
 
-          <details className="group rounded-2xl border border-line p-4">
-            <summary
-              className={cn(
-                'flex cursor-pointer list-none items-center justify-between gap-3',
-                interactiveFocusClassName,
-              )}
-            >
-              <div>
-                <p className="portal-eyebrow-muted">Gestionar tecnologías</p>
-                <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  {effectiveTechnologyOptions.length} en la lista · opcional
-                </p>
-              </div>
-              <ChevronDown
-                className="h-4 w-4 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400 transition-transform group-open:rotate-180"
-                aria-hidden="true"
-              />
-            </summary>
-
-            <div className="mt-3 space-y-3">
+          <Disclosure
+            summary="Gestionar tecnologías"
+            description={`${effectiveTechnologyOptions.length} en la lista · opcional`}
+          >
+            <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 {effectiveTechnologyOptions.length === 0 && (
                   <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
@@ -392,7 +376,7 @@ export function PlanCatalogFormPeek({
                 </Button>
               </div>
             </div>
-          </details>
+          </Disclosure>
         </section>
 
         <section className="space-y-4" aria-labelledby="plan-section-tax">

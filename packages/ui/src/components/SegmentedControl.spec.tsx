@@ -228,6 +228,69 @@ describe('SegmentedControl', () => {
       expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ inline: 'nearest' }));
     });
 
+    // v2.42 §3.9 CA 2: jsdom no maqueta; se simulan las medidas del grupo y de la opción elegida.
+    const stubLayout = (checked: string, item: { left: number; right: number }) => {
+      const g = group();
+      Object.defineProperty(g, 'scrollWidth', { configurable: true, value: 400 });
+      Object.defineProperty(g, 'clientWidth', { configurable: true, value: 200 });
+      g.getBoundingClientRect = () => ({ left: 0, right: 200 }) as DOMRect;
+      radio(checked).getBoundingClientRect = () => item as DOMRect;
+    };
+
+    it('scroll: al montar con la última elegida no llama a scrollIntoView (no mueve la página)', () => {
+      const scrollIntoView = jest.fn();
+      const proto = Element.prototype as { scrollIntoView?: unknown };
+      const original = proto.scrollIntoView;
+      proto.scrollIntoView = scrollIntoView;
+      try {
+        mount({ wrap: 'scroll', value: 'compacta' });
+        expect(scrollIntoView).not.toHaveBeenCalled();
+      } finally {
+        proto.scrollIntoView = original;
+      }
+    });
+
+    it('scroll: al cambiar el valor desde fuera desplaza el grupo hasta la elegida', () => {
+      function Outside({ value }: { value: string }) {
+        return (
+          <SegmentedControl
+            aria-label="Densidad de filas"
+            options={OPTIONS}
+            wrap="scroll"
+            value={value}
+            onValueChange={() => undefined}
+          />
+        );
+      }
+      act(() => root.render(<Outside value="cómoda" />));
+      stubLayout('Compacta', { left: 300, right: 380 });
+      act(() => root.render(<Outside value="compacta" />));
+      expect(group().scrollLeft).toBe(180);
+    });
+
+    it('scroll: si la elegida ya se ve, el grupo no se mueve; stack nunca lo mueve', () => {
+      function Outside({ value, wrap }: { value: string; wrap: 'scroll' | 'stack' }) {
+        return (
+          <SegmentedControl
+            aria-label="Densidad de filas"
+            options={OPTIONS}
+            wrap={wrap}
+            value={value}
+            onValueChange={() => undefined}
+          />
+        );
+      }
+      act(() => root.render(<Outside value="cómoda" wrap="scroll" />));
+      stubLayout('Compacta', { left: 100, right: 180 });
+      act(() => root.render(<Outside value="compacta" wrap="scroll" />));
+      expect(group().scrollLeft).toBe(0);
+
+      act(() => root.render(<Outside value="cómoda" wrap="stack" />));
+      stubLayout('Compacta', { left: 300, right: 380 });
+      act(() => root.render(<Outside value="compacta" wrap="stack" />));
+      expect(group().scrollLeft).toBe(0);
+    });
+
     it('stack: el foco no desplaza', () => {
       mount();
       const target = radio('Compacta');

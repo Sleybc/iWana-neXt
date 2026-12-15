@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useLeaveGuard } from '../hooks/use-leave-guard';
 import { cn } from '../lib/utils';
 import { Button, type ButtonProps } from './Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './Card';
@@ -24,6 +25,11 @@ export interface FormPageProps extends Omit<
 > {
   /** `id` del título de la página (`h1`). */
   labelledBy: string;
+  /**
+   * Hay cambios sin guardar (§3.41.6): activa la guardia de salida de `useLeaveGuard` (aviso nativo,
+   * enlaces internos y «atrás») y pinta su confirmación. «Cancelar» por código usa `guardLeave`.
+   */
+  dirty?: boolean;
   /** Guardando: `aria-busy`, columna `inert` y reenvíos ignorados (§3.13 «Botón en carga»). */
   busy?: boolean;
   /** Secciones, precedidas por `FormErrorSummary` y el error de servidor si aplican. */
@@ -34,6 +40,7 @@ export interface FormPageProps extends Omit<
 
 export function FormPage({
   labelledBy,
+  dirty = false,
   busy = false,
   children,
   actions,
@@ -45,6 +52,7 @@ export function FormPage({
   const sentinelRef = React.useRef<HTMLDivElement>(null);
   const columnRef = React.useRef<HTMLDivElement>(null);
   const context = React.useMemo(() => ({ formRef, sentinelRef }), []);
+  const { dialog } = useLeaveGuard(dirty);
 
   const handleSubmit: NonNullable<React.ComponentProps<'form'>['onSubmit']> = (event) => {
     if (busy) {
@@ -81,6 +89,7 @@ export function FormPage({
         <div ref={sentinelRef} aria-hidden="true" className="h-px" />
         {actions}
       </form>
+      {dialog}
     </FormPageContext.Provider>
   );
 }

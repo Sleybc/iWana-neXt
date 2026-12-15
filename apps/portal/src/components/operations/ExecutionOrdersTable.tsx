@@ -23,12 +23,12 @@
 // en ese tipo, así que la tabla consume `order.number`.
 'use client';
 
-import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 import {
   Badge,
   Button,
   DataList,
   DataListItem,
+  InfoHint,
   Table,
   TableBody,
   TableCell,
@@ -240,9 +240,7 @@ function WindowValue({ order }: { order: ExecutionOrderListItem }) {
     <span className="inline-flex max-w-full flex-wrap items-center gap-x-1 whitespace-normal font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
       <span>{label}</span>
       {endLabel ? <span className="md:hidden">{endLabel}</span> : null}
-      <PortalInfoHint label={`Consultar ventana de trabajo de ${order.number}`}>
-        {title}
-      </PortalInfoHint>
+      <InfoHint label={`Consultar ventana de trabajo de ${order.number}`}>{title}</InfoHint>
     </span>
   );
 }

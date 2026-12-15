@@ -5,15 +5,7 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { RefreshCw } from 'lucide-react';
 import { APP_VERSION } from '@iwana/shared';
-import {
-  Button,
-  SidebarGroup,
-  SidebarItem,
-  SidebarItemSkeleton,
-  SidebarNav,
-  interactiveFocusClassName,
-  cn,
-} from '@iwana/ui';
+import { Button, SidebarGroup, SidebarItem, SidebarItemSkeleton, SidebarNav } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { trackEvent } from '@/lib/analytics';
 import { TenantSeal } from './TenantSeal';
@@ -210,16 +202,19 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, profile }: SidebarProps) =>
       {...((profile?.showTenantName ?? true) ? { brandName: tenantDisplayName } : {})}
       footer={
         // Versión del sistema, discreta; contraído solo `v{versión}`.
-        <Link
-          href="/dashboard/novedades"
-          aria-label={`iWana neXt versión ${APP_VERSION}, ver novedades`}
-          className={cn(
-            'flex min-h-11 items-center gap-1 rounded-lg px-3 text-xs text-iwana-neutral-700 hover:underline lg:in-data-[nav=collapsed]:justify-center lg:in-data-[nav=collapsed]:px-0 dark:text-iwana-neutral-400 dark:hover:text-white',
-            interactiveFocusClassName,
-          )}
+        <Button
+          asChild
+          variant="bare"
+          size="lg"
+          className="flex gap-1 rounded-lg px-3 text-xs text-iwana-neutral-700 hover:underline lg:in-data-[nav=collapsed]:justify-center lg:in-data-[nav=collapsed]:px-0 dark:text-iwana-neutral-400 dark:hover:text-white"
         >
-          <span className="lg:in-data-[nav=collapsed]:hidden">iWana neXt </span>v{APP_VERSION}
-        </Link>
+          <Link
+            href="/dashboard/novedades"
+            aria-label={`iWana neXt versión ${APP_VERSION}, ver novedades`}
+          >
+            <span className="lg:in-data-[nav=collapsed]:hidden">iWana neXt </span>v{APP_VERSION}
+          </Link>
+        </Button>
       }
     >
       <div aria-busy={status === 'loading' || undefined}>

@@ -11,13 +11,13 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TimePicker,
 } from '@iwana/ui';
 import {
   BUSINESS_HOURS_WEEKDAY_ORDER,
   CALENDAR_SETTINGS_COPY,
   getBusinessHoursWeekdayLabel,
 } from './mod00-settings-labels';
-import { TimeFieldSelect } from '@/components/shared/TimeFieldSelect';
 
 // ─── Tipos públicos ───────────────────────────────────────────────────────────
 
@@ -237,21 +237,25 @@ export function BusinessHoursWeekEditor({
 
     return (
       <div className="min-w-0 space-y-1">
-        <TimeFieldSelect
+        <TimePicker
           id={getBusinessHoursFieldId(idPrefix, entry.weekday, control)}
-          ariaLabel={getBusinessHoursControlLabel(entry.weekday, isOpeningTime ? 'desde' : 'hasta')}
+          aria-label={getBusinessHoursControlLabel(
+            entry.weekday,
+            isOpeningTime ? 'desde' : 'hasta',
+          )}
           value={normalizeBusinessHourTime(isOpeningTime ? entry.opensAt : entry.closesAt)}
+          step={5}
           disabled={!canEdit || !entry.isOpen}
           compact={!isMobileLayout}
-          ariaInvalid={Boolean(error)}
-          ariaDescribedBy={error ? errorId : undefined}
-          onChange={(nextValue) =>
+          invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
+          onValueChange={(nextValue) =>
             updateEntry(entry.weekday, {
               [isOpeningTime ? 'opensAt' : 'closesAt']:
                 normalizeBusinessHourTime(nextValue) || null,
             })
           }
-          dataTestId={`bh-${control}-${getDayTestIdPrefix(entry.weekday)}`}
+          data-testid={`bh-${control}-${getDayTestIdPrefix(entry.weekday)}`}
         />
         {error ? (
           <p id={errorId} role="alert" className="text-xs text-error-700 dark:text-error-400">

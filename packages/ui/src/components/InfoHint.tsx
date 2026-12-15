@@ -1,33 +1,31 @@
 'use client';
 
-import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Info } from 'lucide-react';
-import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@iwana/ui';
+import { cn } from '../lib/utils';
+import { Button } from './Button';
+import { Popover, PopoverContent, PopoverTrigger } from './Popover';
 
-export function PortalInfoHint({
-  label,
-  text,
-  trigger,
-  children,
-}: {
+export interface InfoHintProps {
+  /** Nombre accesible del disparador y del panel. */
   label: string;
+  /** Texto visible junto al icono; sin él, el disparador es solo el icono. */
   text?: string;
+  /** Disparador propio (`asChild`); sin él, un `Button ghost` con el icono de información. */
   trigger?: ReactElement;
   children: ReactNode;
-}) {
-  const [container, setContainer] = useState<HTMLElement | null>(null);
-  const setTrigger = useCallback((trigger: HTMLButtonElement | null) => {
-    setContainer(trigger?.closest<HTMLElement>('[role="dialog"][aria-modal="true"]') ?? null);
-  }, []);
+}
 
+/**
+ * Ayuda contextual que abre con clic o toque (contrato DS §3.41.11, `labelAdornment` de §3.2). No es
+ * `Tooltip`: el tooltip es hover y foco y no interactivo; esto es un `Popover` con foco y
+ * desplazamiento propios. Dentro de una capa modal el contenido se monta en la capa (`Popover` lee
+ * el contenedor de `PortalContainerProvider`), no en `body`.
+ */
+export function InfoHint({ label, text, trigger, children }: InfoHintProps) {
   return (
     <Popover>
-      <PopoverTrigger
-        asChild
-        ref={setTrigger}
-        onClick={(event) => event.stopPropagation()}
-        aria-label={label}
-      >
+      <PopoverTrigger asChild onClick={(event) => event.stopPropagation()} aria-label={label}>
         {trigger ?? (
           <Button
             type="button"
@@ -41,7 +39,6 @@ export function PortalInfoHint({
         )}
       </PopoverTrigger>
       <PopoverContent
-        container={container}
         aria-label={label}
         tabIndex={0}
         onClick={(event) => event.stopPropagation()}

@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Card, Input, ListRow } from '@iwana/ui';
+import { useCallback, useRef } from 'react';
+import { Combobox } from '@iwana/ui';
 import type { InventoryCatalogOptionRecord } from '@/lib/api-client';
 import {
   buildCatalogBulkRowLabel,
@@ -17,12 +17,20 @@ interface PurchaseProductSearchProps {
   supplierLabels?: Record<string, string>;
   isSearching?: boolean;
   disabled?: boolean;
-  onSearchChange?: (search: string) => void;
+  /**
+   * Trae del servidor el catálogo que coincide con el texto y lo devuelve; vacío = catálogo completo.
+   * Si rechaza, el buscador muestra el error con «Reintentar». Sin él, filtra `catalogOptions`.
+   */
+  onSearch?: (search: string) => Promise<InventoryCatalogOptionRecord[]>;
   onSelect: (option: InventoryCatalogOptionRecord) => void;
 }
 
 const RESULT_LIMIT = 8;
 
+const getKey = (option: InventoryCatalogOptionRecord) => option.id;
+const getLabel = (option: InventoryCatalogOptionRecord) => buildCatalogBulkRowLabel(option);
+
+/** Buscador de productos del catálogo de compras, sobre `Combobox` (§3.41.1). */
 export function PurchaseProductSearch({
   id,
   label = 'Buscar producto',
@@ -31,181 +39,69 @@ export function PurchaseProductSearch({
   supplierLabels = {},
   isSearching = false,
   disabled = false,
-  onSearchChange,
+  onSearch,
   onSelect,
 }: PurchaseProductSearchProps) {
-  const generatedId = useId();
-  const inputId = id ?? `purchase-product-search-${generatedId}`;
-  const listboxId = `${inputId}-listbox`;
+  const catalogRef = useRef(catalogOptions);
+  catalogRef.current = catalogOptions;
+  const onSearchRef = useRef(onSearch);
+  onSearchRef.current = onSearch;
 
-  const [search, setSearch] = useState('');
-  const [isOpen, setIsOpen] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const handleSearch = useCallback(async (query: string, signal: AbortSignal) => {
+    const found = onSearchRef.current ? await onSearchRef.current(query) : catalogRef.current;
+    const items = signal.aborted ? [] : filterCatalogOptions(found, query).slice(0, RESULT_LIMIT);
+    return { items };
+  }, []);
 
-  const trimmedSearch = search.trim();
-  const showList = isOpen && trimmedSearch.length > 0 && !disabled;
-
-  const results = useMemo(
-    () => filterCatalogOptions(catalogOptions, trimmedSearch).slice(0, RESULT_LIMIT),
-    [catalogOptions, trimmedSearch],
-  );
-
-  useEffect(() => {
-    setHighlightedIndex(0);
-  }, [results]);
-
-  const onSearchChangeRef = useRef(onSearchChange);
-  useEffect(() => {
-    onSearchChangeRef.current = onSearchChange;
-  }, [onSearchChange]);
-
-  useEffect(() => {
-    if (!onSearchChangeRef.current) {
-      return;
-    }
-
-    const handle = window.setTimeout(
-      () => {
-        onSearchChangeRef.current?.(trimmedSearch);
-      },
-      trimmedSearch ? 300 : 0,
-    );
-
-    return () => window.clearTimeout(handle);
-  }, [trimmedSearch]);
-
-  const selectOption = useCallback(
-    (option: InventoryCatalogOptionRecord) => {
-      onSelect(option);
-      setSearch('');
-      setIsOpen(false);
-    },
-    [onSelect],
-  );
-
-  function moveHighlight(delta: number) {
-    if (results.length === 0) {
-      return;
-    }
-
-    setHighlightedIndex((current) => {
-      const next = (current + delta + results.length) % results.length;
-      optionRefs.current[next]?.scrollIntoView?.({ block: 'nearest' });
-      return next;
-    });
-  }
-
-  const activeDescendant =
-    showList && results[highlightedIndex]
-      ? `${listboxId}-option-${results[highlightedIndex].id}`
-      : undefined;
-
-  const listContent = useMemo(() => {
-    if (!showList) {
-      return null;
-    }
-
-    if (isSearching && results.length === 0) {
-      return (
-        <p className="px-3 py-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-          Buscando en catálogo...
-        </p>
-      );
-    }
-
-    if (results.length === 0) {
-      return (
-        <p className="px-3 py-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-          No hay productos que coincidan.
-        </p>
-      );
-    }
-
-    return results.map((option, index) => (
-      <li key={option.id} role="presentation">
-        <ListRow
-          ref={(node) => {
-            optionRefs.current[index] = node;
-          }}
-          id={`${listboxId}-option-${option.id}`}
-          role="option"
-          aria-selected={highlightedIndex === index}
-          selected={highlightedIndex === index}
-          className="flex-row items-center justify-between gap-3"
-          onMouseEnter={() => setHighlightedIndex(index)}
-          onClick={() => selectOption(option)}
-        >
-          <span className="font-medium text-iwana-primary dark:text-white/90">
-            {buildCatalogBulkRowLabel(option)}
-          </span>
-          <span className="shrink-0 text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
-            {resolveCatalogSupplierLabel(option, supplierLabels)}
-          </span>
-        </ListRow>
-      </li>
-    ));
-  }, [highlightedIndex, isSearching, listboxId, results, selectOption, supplierLabels, showList]);
+  // Al vaciar el texto o elegir, el catálogo del padre vuelve a estar completo.
+  const restoreCatalog = () => {
+    onSearchRef.current?.('').catch(() => undefined);
+  };
 
   return (
-    <div className="space-y-1 text-sm">
-      <Input
-        id={inputId}
+    // El campo es del `Combobox`; este contenedor solo oye lo escrito para detectar que se vació.
+    <div
+      className="text-sm"
+      onInput={(event) => {
+        if ((event.target as HTMLInputElement).value.trim() === '') restoreCatalog();
+      }}
+    >
+      <Combobox<InventoryCatalogOptionRecord>
+        id={id}
         label={label}
-        role="combobox"
-        aria-expanded={showList}
-        aria-controls={listboxId}
-        aria-activedescendant={activeDescendant}
-        aria-autocomplete="list"
-        autoComplete="off"
         placeholder={placeholder}
-        value={search}
         disabled={disabled}
-        onFocus={() => {
-          if (trimmedSearch.length > 0) {
-            setIsOpen(true);
+        value={null}
+        onValueChange={(option) => {
+          if (option) {
+            onSelect(option);
+            restoreCatalog();
           }
         }}
-        onChange={(event) => {
-          const nextValue = event.target.value;
-          setSearch(nextValue);
-          setIsOpen(nextValue.trim().length > 0);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            setIsOpen(true);
-            moveHighlight(1);
-            return;
-          }
-
-          if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            setIsOpen(true);
-            moveHighlight(-1);
-            return;
-          }
-
-          if (event.key === 'Enter' && showList && results[highlightedIndex]) {
-            event.preventDefault();
-            selectOption(results[highlightedIndex]);
-            return;
-          }
-
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            setIsOpen(false);
-          }
+        getKey={getKey}
+        getLabel={getLabel}
+        renderOption={({ item }) => (
+          <span className="flex items-center justify-between gap-3">
+            <span className="font-medium text-iwana-primary dark:text-white/90">
+              {getLabel(item)}
+            </span>
+            <span className="shrink-0 text-xs text-iwana-secondary-700 dark:text-iwana-secondary-400">
+              {resolveCatalogSupplierLabel(item, supplierLabels)}
+            </span>
+          </span>
+        )}
+        onSearch={handleSearch}
+        minChars={1}
+        // Con el servidor de por medio, el debounce evita una petición por tecla; sin él, el filtro es local.
+        debounceMs={onSearch ? 300 : 0}
+        labels={{
+          // atajo: `isSearching` solo decide este texto; la cadena de props cae cuando Compras deje de exponerlo.
+          empty: isSearching ? 'Buscando en catálogo...' : 'No hay productos que coincidan.',
+          error: 'No fue posible buscar en el catálogo.',
+          listbox: `Resultados de ${label}`,
+          minChars: 'Escribe el código o el nombre del producto',
         }}
       />
-
-      {showList ? (
-        <Card padding="none" className="max-h-56 overflow-y-auto">
-          <ul id={listboxId} role="listbox" aria-label={`Resultados de ${label}`}>
-            {listContent}
-          </ul>
-        </Card>
-      ) : null}
     </div>
   );
 }

@@ -490,7 +490,7 @@ test.describe('Centro de control — pulso de plataforma (datos completos)', () 
     const created = page.getByRole('dialog', { name: 'Cuenta creada' });
     const createdHeading = created.getByRole('heading', { name: 'Cuenta creada' });
     const temporaryPassword = created.getByLabel('Contraseña temporal');
-    const confirmClose = page.getByRole('dialog', { name: '¿Cerrar la contraseña temporal?' });
+    const confirmClose = page.getByRole('alertdialog', { name: '¿Cerrar la contraseña temporal?' });
     const keepViewing = confirmClose.getByRole('button', { name: 'Volver a la contraseña' });
     await expect(createdHeading).toBeFocused();
     await expect(temporaryPassword).toHaveValue('clave-temporal-sintetica');

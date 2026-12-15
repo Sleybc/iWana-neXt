@@ -13,6 +13,7 @@ import {
   OperationalSidePeek,
   Select,
   Textarea,
+  useLeaveGuard,
 } from '@iwana/ui';
 import {
   areInventoryUnitsDimensionallyCompatible,
@@ -28,8 +29,6 @@ import type {
   InventoryItemRecord,
   UpdateInventoryItemDto,
 } from '@/lib/api-client';
-import { PortalDiscardChangesDialog } from '@/components/shared/PortalDiscardChangesDialog';
-import { useDiscardChangesGuard } from '@/components/shared/use-discard-changes-guard';
 import { InventoryMetaItem } from './InventoryMetaItem';
 import {
   formatInventoryCostOrNone,
@@ -531,11 +530,8 @@ export function InventoryCatalogDrawer({
   const isDirty =
     baselineForm !== null && catalogFormSignature(form) !== catalogFormSignature(baselineForm);
 
-  const { discardOpen, requestClose, confirmDiscard, cancelDiscard } = useDiscardChangesGuard({
-    open,
-    isDirty,
-    onClose,
-  });
+  const { guarded, dialog: discardDialog } = useLeaveGuard(open && isDirty);
+  const requestClose = () => guarded(onClose);
 
   const canSubmit =
     form.name.trim().length > 0 &&
@@ -1111,11 +1107,7 @@ export function InventoryCatalogDrawer({
           </FormPageSection>
         </div>
       </OperationalSidePeek>
-      <PortalDiscardChangesDialog
-        open={discardOpen}
-        onConfirm={confirmDiscard}
-        onCancel={cancelDiscard}
-      />
+      {discardDialog}
     </>
   );
 }

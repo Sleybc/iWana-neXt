@@ -223,10 +223,14 @@ describe('P2b · J dos columnas con riel', () => {
     expect(aside.className).toContain('@3xl:row-start-1');
   });
 
-  it('el panel usa el ancho con riel de D5', () => {
+  it('el panel usa el ancho xl de OperationalSidePeek (48 rem desde md, 56 rem desde lg)', () => {
     const { dialog } = renderDrawer();
+    // v2.42 §3.41.12: `size="xl"` sustituye a `size="lg"` + `lg:max-w-4xl`; CA 4 de la ficha
+    // (mod05 :220): 768 px bajo `lg` y 896 px desde `lg`.
     expect(dialog.className).toContain('md:max-w-[48rem]');
-    expect(dialog.className).toContain('lg:max-w-4xl');
+    expect(dialog.className).toContain('lg:max-w-[56rem]');
+    expect(dialog.className).not.toContain('md:max-w-[56rem]');
+    expect(dialog.className).not.toContain('lg:max-w-4xl');
   });
 
   it('Estado, Responsable y Área van en «Estado y asignación» con un solo guardado (2026-11-20 §3 B)', async () => {

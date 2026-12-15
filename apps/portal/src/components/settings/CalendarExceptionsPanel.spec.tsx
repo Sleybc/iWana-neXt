@@ -128,24 +128,11 @@ async function selectExceptionTime(label: string, value: string): Promise<void> 
     throw new Error(`Hora inválida en test: ${value}`);
   }
 
-  const hour = match[1];
-  const minute = match[2];
-  if (!hour || !minute) {
-    throw new Error(`Hora inválida en test: ${value}`);
-  }
   const user = userEvent.setup();
   await user.click(screen.getByLabelText(label));
-  const dialog = await screen.findByRole('dialog', { name: 'Selecciona una hora' });
-  await user.click(
-    within(within(dialog).getByRole('listbox', { name: 'Hora' })).getByRole('option', {
-      name: hour,
-    }),
-  );
-  await user.click(
-    within(within(dialog).getByRole('listbox', { name: 'Minutos' })).getByRole('option', {
-      name: minute,
-    }),
-  );
+  // v2.41 §3.41.2 y §3.41.16: una sola lista «HH:mm» con una opción cada 5 min en Ajustes; ya no
+  // hay el diálogo «Selecciona una hora» ni las listas «Hora» y «Minutos».
+  await user.click(await screen.findByRole('option', { name: value }));
 }
 
 describe('CalendarExceptionsPanel', () => {

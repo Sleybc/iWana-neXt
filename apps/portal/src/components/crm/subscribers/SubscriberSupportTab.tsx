@@ -47,7 +47,6 @@ import {
 import type { AssuranceTicketDetailProps } from '@/components/assurance/AssuranceTicketDetail';
 import { getTicketCommentAttachmentError } from '@/components/assurance/ticket-attachments';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
-import { useMediaQuery } from '@/lib/useMediaQuery';
 import {
   getPqrCreatedNotice,
   PQR_CONTINUE_TO_SCHEDULE_LABEL,
@@ -65,6 +64,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  useMediaQuery,
 } from '@iwana/ui';
 
 interface SubscriberSupportTabProps {
@@ -782,8 +782,8 @@ export function SubscriberSupportTab({
               El ticket quedará vinculado a este suscriptor.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody>
-            {canManageTickets && createdWithoutVisit ? (
+          {canManageTickets && createdWithoutVisit ? (
+            <DialogBody>
               <div className="space-y-4">
                 <p role="alert" className="text-sm text-error-700 dark:text-error-400">
                   {createError}
@@ -794,20 +794,20 @@ export function SubscriberSupportTab({
                   </Button>
                 </div>
               </div>
-            ) : canManageTickets ? (
-              <AssuranceCreateTicketForm
-                subscriber={subscriberPickerItem}
-                subscriberServices={subscriberServices}
-                allowWfmFollowUp={canManageWfmSchedule}
-                assignees={assignees}
-                slaPolicies={slaPolicies}
-                error={createError}
-                isSubmitting={createSubmitting}
-                onCancel={closeCreate}
-                onSubmit={onCreateTicket}
-              />
-            ) : null}
-          </DialogBody>
+            </DialogBody>
+          ) : canManageTickets ? (
+            <AssuranceCreateTicketForm
+              subscriber={subscriberPickerItem}
+              subscriberServices={subscriberServices}
+              allowWfmFollowUp={canManageWfmSchedule}
+              assignees={assignees}
+              slaPolicies={slaPolicies}
+              error={createError}
+              isSubmitting={createSubmitting}
+              onCancel={closeCreate}
+              onSubmit={onCreateTicket}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
 

@@ -131,7 +131,8 @@ describe('PurchaseRequestComposer', () => {
       />,
     );
 
-    expect(screen.getByText('Paso 1 de 2')).toBeInTheDocument();
+    // §3.41.5 CA-1: número y nombre del paso, no solo «Paso N de M».
+    expect(screen.getByText('Paso 1 de 2 · Productos')).toBeInTheDocument();
   });
 
   function mockDesktopMatchMedia() {

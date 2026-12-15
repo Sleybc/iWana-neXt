@@ -1317,7 +1317,7 @@ test.describe('Encabezado · Periodo y actualización', () => {
       await expect(heading).toBeVisible();
       await expect(heading.locator('a, button')).toHaveCount(0);
       await expect(page.getByRole('toolbar', { name: 'Acciones del inicio' })).toHaveCount(0);
-      await expect(page.getByRole('group', { name: 'Periodo de tendencia' })).toBeVisible();
+      await expect(page.getByRole('radiogroup', { name: 'Periodo de tendencia' })).toBeVisible();
       await expect(page.getByRole('button', { name: /^Actualizar$/ })).toBeEnabled();
       await expect(page.getByRole('button', { name: 'Más acciones del inicio' })).toHaveCount(0);
     }
@@ -1327,31 +1327,155 @@ test.describe('Encabezado · Periodo y actualización', () => {
     page,
   }) => {
     await openDashboardAs(page, 'ADMIN');
-    const periods = page.getByRole('group', { name: 'Periodo de tendencia' });
-    await expect(periods.getByRole('button', { name: 'Este mes' })).toHaveAttribute(
-      'aria-pressed',
+    const periods = page.getByRole('radiogroup', { name: 'Periodo de tendencia' });
+    await expect(periods.getByRole('radio', { name: 'Este mes' })).toHaveAttribute(
+      'aria-checked',
       'true',
     );
-    await periods.getByRole('button', { name: '7 días' }).click();
+    await periods.getByRole('radio', { name: '7 días' }).click();
     await expect(page).toHaveURL(/periodo=7-dias/);
     await expect(trendBlock(page)).toContainText('últimos 7 días');
     await expect(seriesControl(trendBlock(page), 'Suscriptores')).toHaveCount(0);
 
-    await periods.getByRole('button', { name: '12 meses' }).click();
+    await periods.getByRole('radio', { name: '12 meses' }).click();
     await expect(trendBlock(page)).toContainText('últimos 12 meses');
     await page.reload();
-    await expect(periods.getByRole('button', { name: '12 meses' })).toHaveAttribute(
-      'aria-pressed',
+    await expect(periods.getByRole('radio', { name: '12 meses' })).toHaveAttribute(
+      'aria-checked',
       'true',
     );
     await expect(trendBlock(page)).toContainText('últimos 12 meses');
-    await expect(page.getByTestId('portal-metric-sparkline')).toBeVisible();
+    // v2.41 §3.41.8 CA-6: el SVG propio con testid se borró; el trazo es el de Recharts y vive en la
+    // celda de suscriptores (P-1), la única con serie, no en otra de «Indicadores núcleo».
+    await expect(
+      pulseCell(page, 'Suscriptores activos').locator('.recharts-surface'),
+    ).toBeVisible();
+    await expect(page.getByLabel(PULSE_LABEL).locator('.recharts-surface')).toHaveCount(1);
     await expect(page.getByText('Sin medición', { exact: true })).toBeVisible();
 
     const refreshed = page.waitForResponse((r) => r.url().includes('/wfm/events?') && r.ok());
     await page.getByRole('button', { name: 'Actualizar', exact: true }).click();
     await refreshed;
     await expect(page.getByRole('button', { name: 'Actualizar', exact: true })).toBeEnabled();
+  });
+
+  // Contrato DS v2.42 §3.9 y §3.41.13 fila 2 (`SegmentedControl wrap="scroll"`): a 390 px la pista no se
+  // apila (CA 1), la opción elegida queda visible, también la última (CA 2), y las flechas, Inicio y Fin
+  // mueven y seleccionan (CA 3). `toBeInViewport({ ratio: 1 })` descuenta lo que recorta un ancestro.
+  test('a 390 px el selector de periodo va en una sola fila y la opción elegida se ve, también la última y con teclado', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupDashboardMocks(page);
+    await setAuthSession(page);
+    await page.goto('/dashboard?periodo=12-meses');
+    await expectLoadedDashboard(page);
+
+    const periods = page.getByRole('radiogroup', { name: 'Periodo de tendencia' });
+    const radios = periods.getByRole('radio');
+    await expect(radios).toHaveCount(4);
+
+    // Una sola fila: los cuatro ítems comparten la misma ordenada y la pista mide lo de un ítem (pista = ítem + 4 px).
+    const boxes = await Promise.all((await radios.all()).map((radio) => radio.boundingBox()));
+    const tops = new Set(boxes.map((box) => Math.round(box?.y ?? -1)));
+    expect([...tops], 'ítems en filas distintas').toHaveLength(1);
+    const groupBox = await periods.boundingBox();
+    expect(groupBox?.height ?? 0, 'la pista ocupa más de una fila').toBeLessThan(
+      (boxes[0]?.height ?? 0) * 1.5,
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+
+    // Elegida al cargar desde la URL, y es la última.
+    const last = periods.getByRole('radio', { name: '12 meses' });
+    await expect(last).toHaveAttribute('aria-checked', 'true');
+    await expect(last).toBeInViewport({ ratio: 1 });
+
+    // Teclado: Inicio y Fin seleccionan los extremos; las flechas recorren; la elegida siempre se ve.
+    await last.focus();
+    await page.keyboard.press('Home');
+    await expect(periods.getByRole('radio', { name: 'Hoy' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(periods.getByRole('radio', { name: 'Hoy' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/periodo=hoy/);
+    await page.keyboard.press('ArrowRight');
+    await expect(periods.getByRole('radio', { name: '7 días' })).toBeFocused();
+    await expect(periods.getByRole('radio', { name: '7 días' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.keyboard.press('End');
+    await expect(last).toHaveAttribute('aria-checked', 'true');
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/periodo=12-meses/);
+  });
+
+  // WCAG 1.4.4 y 1.4.10 (defecto P2 de B6): con el texto al 150 % (raíz a 24 px) a 390 px el grupo no se
+  // limitaba a su espacio y el shell recortaba «12 meses» sin dejar desplazarlo (51 % visible; a 320 px, 0 %).
+  // `PageHeader actions` y el envoltorio del Inicio ceden (`min-w-0`) y el grupo desplaza por dentro.
+  test('con el texto al 150 % a 390 px el selector de periodo se desplaza por dentro y llega a las cuatro opciones', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.documentElement.style.fontSize = '24px';
+      });
+    });
+    await setupDashboardMocks(page);
+    await setAuthSession(page);
+    await page.goto('/dashboard?periodo=12-meses');
+    await expectLoadedDashboard(page);
+
+    const periods = page.getByRole('radiogroup', { name: 'Periodo de tendencia' });
+    const radios = periods.getByRole('radio');
+    await expect(radios).toHaveCount(4);
+
+    // El grupo cede al ancho del encabezado y desplaza: no se sale del viewport ni de la página.
+    const box = await periods.boundingBox();
+    expect(box?.x ?? 0).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0), 'el grupo se sale del viewport').toBeLessThanOrEqual(
+      390,
+    );
+    expect(await periods.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+
+    // Elegida al cargar desde la URL (la última): se trae a la vista sin mover la página; «Actualizar» no se recorta.
+    const last = periods.getByRole('radio', { name: '12 meses' });
+    await expect(last).toHaveAttribute('aria-checked', 'true');
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Actualizar', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    // Teclado: Inicio y Fin seleccionan los extremos y los traen a la vista.
+    await last.focus();
+    await page.keyboard.press('Home');
+    await expect(periods.getByRole('radio', { name: 'Hoy' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(periods.getByRole('radio', { name: 'Hoy' })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('End');
+    await expect(last).toBeInViewport({ ratio: 1 });
+
+    // Táctil: las cuatro opciones se alcanzan desplazando el grupo de un extremo al otro.
+    for (const [left, name] of [
+      [0, 'Hoy'],
+      [99999, '12 meses'],
+    ] as const) {
+      await periods.evaluate((el, x) => {
+        el.scrollLeft = x;
+      }, left);
+      await expect(periods.getByRole('radio', { name })).toBeInViewport({ ratio: 1 });
+    }
   });
 });
 
@@ -1556,8 +1680,8 @@ test.describe('Fase 2 · Tendencia montada (contrato DS §7, CA-PA-07)', () => {
 
     for (const name of ['Suscriptores', 'Recaudo', 'Casos'] as const) {
       await page
-        .getByRole('group', { name: 'Periodo de tendencia' })
-        .getByRole('button', { name: name === 'Casos' ? 'Este mes' : '12 meses' })
+        .getByRole('radiogroup', { name: 'Periodo de tendencia' })
+        .getByRole('radio', { name: name === 'Casos' ? 'Este mes' : '12 meses' })
         .click();
       await selectSeriesByKeyboard(page, trend, name);
       const spec = TREND_TABLE[name];

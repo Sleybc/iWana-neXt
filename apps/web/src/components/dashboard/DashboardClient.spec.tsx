@@ -53,24 +53,6 @@ jest.mock('next/navigation', () => ({
   }),
 }));
 
-jest.mock('@/components/layout/PageHeader', () => ({
-  PageHeader: ({
-    title,
-    subtitle,
-    actions,
-  }: {
-    title: string;
-    subtitle?: string;
-    actions?: ReactNode;
-  }) => (
-    <header>
-      <h1>{title}</h1>
-      {subtitle ? <p>{subtitle}</p> : null}
-      {actions}
-    </header>
-  ),
-}));
-
 let mockRole = 'IWANA_SUPPORT';
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { role: mockRole } }),

@@ -24,10 +24,6 @@ jest.mock('@/components/auth/AuthProvider', () => ({
   }),
 }));
 
-jest.mock('@/components/layout/PageHeader', () => ({
-  PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
-}));
-
 const account = (id: string): PlatformUserDirectoryEntry => ({
   id,
   firstName: 'Cuenta',

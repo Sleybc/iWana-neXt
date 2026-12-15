@@ -1,8 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { SkeletonBlock } from '@iwana/ui';
-import { ModuleSubnav } from '@/components/shared/ModuleSubnav';
+import { ModuleSubnav, SkeletonBlock } from '@iwana/ui';
 import {
   getCommercialNavGroups,
   resolveCommercialNavId,

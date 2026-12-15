@@ -12,10 +12,11 @@ import {
   Input,
   Panel,
   Select,
+  Stepper,
   Textarea,
+  useMediaQuery,
 } from '@iwana/ui';
 import { PurchaseRequestPriority, PurchaseRequestType } from '@iwana/shared';
-import { useMinWidth } from '@/lib/useMinWidth';
 import type {
   CreatePurchaseRequestDto,
   InventoryCatalogOptionRecord,
@@ -25,10 +26,10 @@ import type {
 import {
   PurchaseCaptureFooter,
   PurchaseSectionHeader,
-  PurchaseStepIndicator,
   PurchaseSummaryFooter,
 } from './PurchaseCreateParts';
 import {
+  INVENTORY_CAPTURE_REVIEW_STEPS,
   formatInventoryCurrency,
   getPurchaseRequestPriorityLabel,
   getPurchaseRequestTypeHelperLabel,
@@ -71,7 +72,7 @@ interface PurchaseRequestComposerProps {
   presentation?: 'default' | 'create-mode';
   onDirtyChange?: (isDirty: boolean) => void;
   onDraftLineCountChange?: (lineCount: number) => void;
-  onCatalogSearch?: (search: string) => void;
+  onCatalogSearch?: (search: string) => Promise<InventoryCatalogOptionRecord[]>;
   initialValues?: PurchaseComposerInitialValues;
   onUpdate?: (payload: UpdatePurchaseRequestDto) => Promise<{ ok: boolean }>;
   onSubmit: (payload: CreatePurchaseRequestDto) => Promise<PurchaseComposerSubmitResult>;
@@ -127,7 +128,7 @@ export function PurchaseRequestComposer({
   const justificationId = 'purchase-justification';
   /** Justificación colapsable (Fase 27): cerrada por defecto si está vacía. */
   const justificationExpanded = justificationPreference ?? justification.trim().length > 0;
-  const isDesktopLayout = useMinWidth(768);
+  const isDesktopLayout = useMediaQuery('(min-width: 768px)', true);
   const isCreateMode = presentation === 'create-mode';
   const isMobileCreateFlow = isCreateMode && !isDesktopLayout;
   const isEditMode = Boolean(onUpdate);
@@ -396,7 +397,11 @@ export function PurchaseRequestComposer({
 
       {isMobileCreateFlow ? (
         <div className="space-y-6">
-          <PurchaseStepIndicator currentStep={mobileStep === 'capture' ? 1 : 2} />
+          <Stepper
+            steps={INVENTORY_CAPTURE_REVIEW_STEPS}
+            current={mobileStep}
+            aria-label="Pasos de la solicitud de compra"
+          />
           {requestContextSection}
           {mobileStep === 'capture' ? (
             <>

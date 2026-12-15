@@ -3,7 +3,6 @@
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ChevronDown } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -11,10 +10,12 @@ import {
   Button,
   Card,
   CardContent,
+  Disclosure,
   Input,
   OperationalSidePeek,
   Select,
   Textarea,
+  useLeaveGuard,
 } from '@iwana/ui';
 import {
   buildCompositeSkuBase,
@@ -29,8 +30,6 @@ import {
 import { useForm, Controller, type FieldErrors } from 'react-hook-form';
 import { z } from 'zod';
 import type { CreateInventoryItemDto, InventoryCategoryRecord } from '@/lib/api-client';
-import { PortalDiscardChangesDialog } from '@/components/shared/PortalDiscardChangesDialog';
-import { useDiscardChangesGuard } from '@/components/shared/use-discard-changes-guard';
 import {
   getInventoryItemKindLabel,
   getInventoryTrackingModeLabel,
@@ -299,11 +298,8 @@ export function InventoryCreateProductDialog({
     categorySelectRef.current?.focus();
   }, [categorySelectionOverride, open, setValue]);
 
-  const { discardOpen, requestClose, confirmDiscard, cancelDiscard } = useDiscardChangesGuard({
-    open,
-    isDirty,
-    onClose,
-  });
+  const { guarded, dialog: discardDialog } = useLeaveGuard(open && isDirty);
+  const requestClose = () => guarded(onClose);
 
   const validationSummary = buildValidationSummary(errors, submitCount);
   const selectedCategory = useMemo(
@@ -547,40 +543,26 @@ export function InventoryCreateProductDialog({
                 </Alert>
               ) : null}
 
-              <details className="group rounded-2xl border border-line p-4 md:col-span-2 min-w-0">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
-                      Agregar descripción
-                    </p>
-                    <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                      La puedes completar más adelante. No forma parte del código del producto.
-                    </p>
+              <div className="min-w-0 md:col-span-2">
+                <Disclosure
+                  summary="Agregar descripción"
+                  description="La puedes completar más adelante. No forma parte del código del producto."
+                >
+                  <div className="space-y-4">
+                    <Textarea
+                      id="inventory-create-product-description"
+                      label="Descripción"
+                      {...register('description')}
+                    />
                   </div>
-                  <ChevronDown
-                    className="h-4 w-4 shrink-0 text-iwana-neutral-700 transition-transform dark:text-iwana-neutral-400 group-open:rotate-180"
-                    aria-hidden
-                  />
-                </summary>
-
-                <div className="mt-4 space-y-4">
-                  <Textarea
-                    id="inventory-create-product-description"
-                    label="Descripción"
-                    {...register('description')}
-                  />
-                </div>
-              </details>
+                </Disclosure>
+              </div>
             </div>
           </div>
         </form>
       </OperationalSidePeek>
 
-      <PortalDiscardChangesDialog
-        open={discardOpen}
-        onConfirm={confirmDiscard}
-        onCancel={cancelDiscard}
-      />
+      {discardDialog}
     </>
   );
 }
