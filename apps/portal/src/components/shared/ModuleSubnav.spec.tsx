@@ -1,9 +1,8 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { Layers } from 'lucide-react';
-import { PortalModuleSubnav, type PortalModuleSubnavGroup } from './portal-ui';
-import { PORTAL_MODAL_DRAWER_STATE_EVENT } from './portal-side-drawer-layers';
+import { ModuleSubnav, type ModuleSubnavGroup } from './ModuleSubnav';
 
-const groups: PortalModuleSubnavGroup[] = [
+const groups: ModuleSubnavGroup[] = [
   {
     id: 'catalog',
     label: 'Catálogo',
@@ -35,13 +34,13 @@ function mockMatchMediaLg(matches: boolean) {
   });
 }
 
-describe('PortalModuleSubnav', () => {
+describe('ModuleSubnav', () => {
   it('en lg+ marca el destino activo con subrayado lima y aria-current', () => {
     mockMatchMediaLg(true);
     const onValueChange = jest.fn();
 
     render(
-      <PortalModuleSubnav
+      <ModuleSubnav
         groups={groups}
         value="plans"
         onValueChange={onValueChange}
@@ -79,7 +78,7 @@ describe('PortalModuleSubnav', () => {
     const onValueChange = jest.fn();
 
     render(
-      <PortalModuleSubnav
+      <ModuleSubnav
         groups={groups}
         value="products"
         onValueChange={onValueChange}
@@ -101,11 +100,34 @@ describe('PortalModuleSubnav', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('bajo lg el nombre de la sección y el chevron llevan par oscuro legible (P1-1 de la ola 5)', () => {
+    mockMatchMediaLg(false);
+
+    render(
+      <ModuleSubnav
+        groups={groups}
+        value="products"
+        onValueChange={jest.fn()}
+        ariaLabel="Secciones comerciales"
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Sección: Productos' });
+    expect(within(trigger).getByText('Productos')).toHaveClass(
+      'text-iwana-primary',
+      'dark:text-white/90',
+    );
+    expect(trigger.querySelector('svg:last-of-type')).toHaveClass(
+      'text-iwana-neutral-700',
+      'dark:text-iwana-neutral-400',
+    );
+  });
+
   it('en el dialog móvil marca el activo con barra lima vertical', () => {
     mockMatchMediaLg(false);
 
     render(
-      <PortalModuleSubnav
+      <ModuleSubnav
         groups={groups}
         value="plans"
         onValueChange={jest.fn()}
@@ -124,7 +146,7 @@ describe('PortalModuleSubnav', () => {
     mockMatchMediaLg(true);
 
     render(
-      <PortalModuleSubnav
+      <ModuleSubnav
         groups={groups}
         value="plans"
         onValueChange={jest.fn()}
@@ -136,38 +158,10 @@ describe('PortalModuleSubnav', () => {
     expect(screen.getByRole('list', { name: 'Catálogo' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Reglas' })).toBeInTheDocument();
   });
-
-  it('con un drawer modal abierto el rail queda bajo el velo (sticky) e inerte', () => {
-    mockMatchMediaLg(true);
-
-    render(
-      <PortalModuleSubnav
-        groups={groups}
-        value="plans"
-        onValueChange={jest.fn()}
-        ariaLabel="Secciones comerciales"
-      />,
-    );
-
-    // El rail se suscribe al canal del portal: no hay prop que cada pantalla
-    // deba acordarse de cablear para cada uno de sus drawers.
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent(PORTAL_MODAL_DRAWER_STATE_EVENT, { detail: { open: true } }),
-      );
-    });
-
-    const nav = screen.getByRole('navigation', { hidden: true });
-    expect(nav).toHaveClass('lg:z-(--z-sticky)');
-    expect(nav).not.toHaveClass('lg:z-(--z-shell-panel)');
-    expect(nav).toHaveAttribute('inert');
-    expect(nav).toHaveAttribute('aria-hidden', 'true');
-    expect(nav).toHaveAttribute('aria-label', 'Secciones comerciales');
-  });
 });
 
-describe('PortalModuleSubnav — hideLabel (v1.3, spec subnav Inventario §2.2)', () => {
-  const anchoredGroups: PortalModuleSubnavGroup[] = [
+describe('ModuleSubnav — hideLabel (v1.3, spec subnav Inventario §2.2)', () => {
+  const anchoredGroups: ModuleSubnavGroup[] = [
     {
       id: 'overview',
       label: 'Vista general',
@@ -181,7 +175,7 @@ describe('PortalModuleSubnav — hideLabel (v1.3, spec subnav Inventario §2.2)'
     mockMatchMediaLg(true);
 
     render(
-      <PortalModuleSubnav
+      <ModuleSubnav
         groups={anchoredGroups}
         value="overview"
         onValueChange={jest.fn()}
@@ -212,7 +206,7 @@ describe('PortalModuleSubnav — hideLabel (v1.3, spec subnav Inventario §2.2)'
     mockMatchMediaLg(false);
 
     render(
-      <PortalModuleSubnav
+      <ModuleSubnav
         groups={anchoredGroups}
         value="overview"
         onValueChange={jest.fn()}

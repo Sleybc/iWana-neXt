@@ -5,7 +5,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Info, Plus } from 'lucide-react';
 import { WfmWorkType, WorkOrderSourceContext, TaskOriginContext } from '@iwana/shared';
-import { Alert, AlertDescription, AlertTitle, Badge, Button, SkeletonBlock } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  SkeletonBlock,
+  PageHeader,
+} from '@iwana/ui';
 import type {
   EligibleAssignee,
   ListWfmVisitRequestsResponse,
@@ -26,7 +34,6 @@ import {
   INSTALLATION_SCHEDULING_MIN_PROGRESS,
   canScheduleInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { ScheduleCalendar } from './ScheduleCalendar';
 import type { PendingVisitDropPayload, ScheduleCalendarSlotSelection } from './ScheduleCalendar';
 import { SchedulingDashboard } from './SchedulingDashboard';
@@ -1251,7 +1258,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       <div className="space-y-6">
         <PageHeader
           title={pageTitle}
-          subtitle={
+          description={
             isAgendaSurface
               ? 'Cargando la agenda operativa de campo.'
               : 'Cargando el resumen operativo de programación.'
@@ -1265,7 +1272,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   if (!user) {
     return (
       <div className="space-y-6">
-        <PageHeader title={pageTitle} subtitle="Error al cargar el módulo" />
+        <PageHeader title={pageTitle} description="Error al cargar el módulo" />
         <Alert variant="error" icon={<AlertTriangle />} live="polite">
           <AlertTitle>Módulo temporalmente no disponible</AlertTitle>
           <AlertDescription>
@@ -1281,7 +1288,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   if (!canView) {
     return (
       <div className="space-y-6">
-        <PageHeader title={pageTitle} subtitle="Acceso restringido" />
+        <PageHeader title={pageTitle} description="Acceso restringido" />
         <Alert variant="warning" icon={<AlertTriangle />} live="polite">
           <AlertTitle>Vista no autorizada</AlertTitle>
           <AlertDescription>
@@ -1297,7 +1304,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   if (shouldRedirectDashboardToAgenda) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Programación" subtitle="Redirigiendo a la agenda operativa." />
+        <PageHeader title="Programación" description="Redirigiendo a la agenda operativa." />
         <SchedulingSkeleton />
       </div>
     );
@@ -1344,13 +1351,12 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       {isAgendaSurface ? (
         <PageHeader
           title={pageTitle}
-          subtitle={
+          description={
             <span className="tabular-nums">
               {formatSchedulingRangeLabel(filters)} · {agendaEventCount}{' '}
               {agendaEventCount === 1 ? 'evento' : 'eventos'}
             </span>
           }
-          className="py-4"
           actions={
             <>
               <Button asChild variant="link" className="gap-1.5">
@@ -1398,7 +1404,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       ) : loadErrorAlert ? (
         <PageHeader
           title={pageTitle}
-          subtitle={pageSubtitle}
+          description={pageSubtitle}
           actions={<Badge variant="primary">{formatWfmDayLabel(new Date())}</Badge>}
         />
       ) : null}

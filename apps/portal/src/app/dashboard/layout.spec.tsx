@@ -1,8 +1,6 @@
 import React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import PortalDashboardLayout from './layout-client';
-import { PortalSidePeek } from '@/components/shared/portal-ui';
-import { PORTAL_MODAL_DRAWER_STATE_EVENT } from '@/components/shared/portal-side-drawer-layers';
 
 const replaceMock = jest.fn();
 const getMeMock = jest.fn();
@@ -18,11 +16,9 @@ let currentAuth: MockAuthState = { user: { id: 'user-1', role: 'ADMIN' }, isLoad
 let latestSidebarProps: {
   mobileOpen?: boolean;
   setMobileOpen?: (open: boolean) => void;
-  modalDrawerOpen?: boolean;
 } = {};
 let latestTopHeaderProps: {
   mobileOpen?: boolean;
-  modalDrawerOpen?: boolean;
 } = {};
 
 jest.mock('next/navigation', () => ({
@@ -46,11 +42,7 @@ jest.mock('@/lib/api-client', () => ({
 jest.mock('@/components/auth/SessionRecoveryModal', () => ({ SessionRecoveryModal: () => null }));
 
 jest.mock('@/components/layout/Sidebar', () => ({
-  Sidebar: (props: {
-    mobileOpen: boolean;
-    setMobileOpen: (open: boolean) => void;
-    modalDrawerOpen?: boolean;
-  }) => {
+  Sidebar: (props: { mobileOpen: boolean; setMobileOpen: (open: boolean) => void }) => {
     latestSidebarProps = props;
     return <div data-testid="sidebar" />;
   },
@@ -71,7 +63,7 @@ jest.mock('@iwana/ui', () => ({
 }));
 
 jest.mock('@/components/layout/TopHeader', () => ({
-  TopHeader: (props: { mobileOpen?: boolean; modalDrawerOpen?: boolean }) => {
+  TopHeader: (props: { mobileOpen?: boolean }) => {
     latestTopHeaderProps = props;
     return <div data-testid="top-header" />;
   },
@@ -235,125 +227,6 @@ describe('PortalDashboardLayout', () => {
     await waitFor(() => {
       expect(latestSidebarProps.mobileOpen).toBe(true);
       expect(latestTopHeaderProps.mobileOpen).toBe(true);
-    });
-  });
-
-  it('un drawer modal cierra el sidebar mobile y vuelve inerte el Sidebar', async () => {
-    getMeMock.mockResolvedValue({
-      id: 'tenant-1',
-      name: 'iWana',
-      showTenantName: true,
-    });
-
-    render(
-      <PortalDashboardLayout>
-        <div>Contenido protegido</div>
-      </PortalDashboardLayout>,
-    );
-
-    await waitFor(() => {
-      expect(typeof latestSidebarProps.setMobileOpen).toBe('function');
-    });
-
-    // Sidebar mobile abierto
-    act(() => {
-      latestSidebarProps.setMobileOpen?.(true);
-    });
-    await waitFor(() => {
-      expect(latestSidebarProps.mobileOpen).toBe(true);
-    });
-
-    // Un drawer modal del portal abre
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent(PORTAL_MODAL_DRAWER_STATE_EVENT, { detail: { open: true } }),
-      );
-    });
-
-    await waitFor(() => {
-      // El sidebar mobile se cierra (no coexisten dos overlays)
-      expect(latestSidebarProps.mobileOpen).toBe(false);
-      // El layout difunde el estado al chrome: Sidebar y TopHeader quedan
-      // inertes bajo el velo, que los atenua y desenfoca.
-      expect(latestSidebarProps.modalDrawerOpen).toBe(true);
-      expect(latestTopHeaderProps.modalDrawerOpen).toBe(true);
-    });
-
-    // El drawer cierra: el chrome vuelve a estar disponible
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent(PORTAL_MODAL_DRAWER_STATE_EVENT, { detail: { open: false } }),
-      );
-    });
-    await waitFor(() => {
-      expect(latestSidebarProps.modalDrawerOpen).toBe(false);
-      expect(latestTopHeaderProps.modalDrawerOpen).toBe(false);
-    });
-  });
-
-  // M9 del cierre de contrato de capas (ADR-075): PortalSidePeek vive en
-  // `--z-modal` sobre el chrome, así que también debe difundir su estado modal
-  // (velo por encima E inercia del chrome — ambas mitades del contrato).
-  it('un PortalSidePeek abierto difunde el estado modal y vuelve inerte el chrome', async () => {
-    getMeMock.mockResolvedValue({
-      id: 'tenant-1',
-      name: 'iWana',
-      showTenantName: true,
-    });
-
-    function Harness({ peekOpen }: { peekOpen: boolean }) {
-      return (
-        <PortalSidePeek open={peekOpen} onClose={jest.fn()} title="Detalle lateral">
-          Contenido del peek
-        </PortalSidePeek>
-      );
-    }
-
-    const { rerender } = render(
-      <PortalDashboardLayout>
-        <Harness peekOpen={false} />
-      </PortalDashboardLayout>,
-    );
-
-    await waitFor(() => {
-      expect(latestSidebarProps.modalDrawerOpen).toBe(false);
-      expect(latestTopHeaderProps.modalDrawerOpen).toBe(false);
-    });
-
-    // Sidebar mobile abierto: no debe coexistir con el overlay del peek.
-    act(() => {
-      latestSidebarProps.setMobileOpen?.(true);
-    });
-    await waitFor(() => {
-      expect(latestSidebarProps.mobileOpen).toBe(true);
-    });
-
-    // El peek abre DENTRO del layout: el chrome reacciona al estado difundido.
-    rerender(
-      <PortalDashboardLayout>
-        <Harness peekOpen />
-      </PortalDashboardLayout>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: 'Detalle lateral' })).toBeInTheDocument();
-      // El sidebar mobile se cierra (no coexisten dos overlays)
-      expect(latestSidebarProps.mobileOpen).toBe(false);
-      // El chrome queda inerte bajo el velo mientras el peek viva.
-      expect(latestSidebarProps.modalDrawerOpen).toBe(true);
-      expect(latestTopHeaderProps.modalDrawerOpen).toBe(true);
-    });
-
-    // El peek cierra: el chrome vuelve a estar disponible.
-    rerender(
-      <PortalDashboardLayout>
-        <Harness peekOpen={false} />
-      </PortalDashboardLayout>,
-    );
-
-    await waitFor(() => {
-      expect(latestSidebarProps.modalDrawerOpen).toBe(false);
-      expect(latestTopHeaderProps.modalDrawerOpen).toBe(false);
     });
   });
 });

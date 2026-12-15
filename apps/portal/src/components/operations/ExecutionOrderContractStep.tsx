@@ -396,7 +396,7 @@ export function ExecutionOrderContractStep({
     <section
       aria-labelledby={headingId}
       aria-busy={phase.kind === 'loading' || phase.kind === 'requesting' || signing}
-      className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-border"
+      className="space-y-3 rounded-xl border border-line p-4"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 id={headingId} className="text-sm font-semibold text-iwana-primary dark:text-white">
@@ -413,14 +413,18 @@ export function ExecutionOrderContractStep({
           <h4
             ref={signedHeadingRef}
             tabIndex={-1}
-            className="text-sm font-medium text-gray-900 outline-none dark:text-white"
+            className="text-sm font-medium text-iwana-primary outline-none dark:text-white/90"
           >
             {outcome.title}
           </h4>
-          <p className="text-sm text-gray-600 dark:text-gray-300">{outcome.description}</p>
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            {outcome.description}
+          </p>
         </div>
       ) : !enabled ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">{disabledReason}</p>
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          {disabledReason}
+        </p>
       ) : (
         <div className="space-y-3">
           {cycleMissing ? <BillingCycleMissingNotice announce /> : null}
@@ -442,7 +446,9 @@ export function ExecutionOrderContractStep({
           ) : null}
 
           {phase.kind === 'loading' ? (
-            <p className="text-sm text-gray-600 dark:text-gray-300">Consultando el contrato…</p>
+            <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              Consultando el contrato…
+            </p>
           ) : null}
 
           {phase.kind === 'idle' ? (
@@ -458,10 +464,14 @@ export function ExecutionOrderContractStep({
 
           {phase.kind === 'requesting' || phase.kind === 'generating' ? (
             <div className="space-y-2">
-              <p className="text-sm text-gray-700 dark:text-gray-200">{COPY.generating}</p>
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                {COPY.generating}
+              </p>
               {phase.kind === 'generating' && phase.slow ? (
                 <div className="space-y-2">
-                  <p className="text-sm text-gray-600 dark:text-gray-300">{COPY.slowGeneration}</p>
+                  <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                    {COPY.slowGeneration}
+                  </p>
                   <Button type="button" variant="ghost" className="min-h-11" onClick={checkAgain}>
                     {COPY.checkAgain}
                   </Button>
@@ -502,7 +512,7 @@ export function ExecutionOrderContractStep({
               <h4
                 ref={documentHeadingRef}
                 tabIndex={-1}
-                className="text-sm font-medium text-gray-900 outline-none dark:text-white"
+                className="text-sm font-medium text-iwana-primary outline-none dark:text-white/90"
               >
                 {COPY.documentTitle}
               </h4>
@@ -530,17 +540,21 @@ export function ExecutionOrderContractStep({
                 <iframe
                   title={COPY.documentTitle}
                   src={`${documentUrl}#toolbar=0&navpanes=0`}
-                  className="h-[70vh] min-h-96 w-full rounded-lg border border-gray-200 bg-white dark:border-dark-border"
+                  className="h-[70vh] min-h-96 w-full rounded-lg border border-line bg-white"
                 />
               ) : (
-                <p className="text-sm text-gray-600 dark:text-gray-300">Cargando el contrato…</p>
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  Cargando el contrato…
+                </p>
               )}
 
               <fieldset className="space-y-3">
-                <legend className="text-sm font-medium text-gray-900 dark:text-white">
+                <legend className="text-sm font-medium text-iwana-primary dark:text-white/90">
                   {COPY.signerLegend}
                 </legend>
-                <p className="text-xs text-gray-500 dark:text-gray-400">{COPY.signerHint}</p>
+                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {COPY.signerHint}
+                </p>
                 <Input
                   id={`${baseId}-nombre`}
                   label={COPY.signerName}
@@ -584,7 +598,9 @@ export function ExecutionOrderContractStep({
                 </div>
               </fieldset>
 
-              <p className="text-xs text-gray-500 dark:text-gray-400">{COPY.locationNotice}</p>
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {COPY.locationNotice}
+              </p>
               <ExecutionOrderSignatureCapture
                 label="Captura de firma del contrato"
                 instructions={COPY.signatureInstructions}

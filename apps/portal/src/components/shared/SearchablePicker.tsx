@@ -165,7 +165,9 @@ function DefaultItemContent({ item }: { item: SearchablePickerItem }) {
   return (
     <span className="min-w-0">
       <span className="block truncate font-medium">{item.label}</span>
-      <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{sub}</span>
+      <span className="block truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+        {sub}
+      </span>
     </span>
   );
 }
@@ -173,8 +175,8 @@ function DefaultItemContent({ item }: { item: SearchablePickerItem }) {
 type ListboxPhase = 'closed' | 'threshold' | 'loading' | 'results' | 'empty' | 'error';
 
 const listboxSurfaceClassName = cn(
-  'z-(--z-popover) overflow-hidden rounded-xl border border-gray-200 bg-white shadow-iwana-soft',
-  'dark:border-dark-border dark:bg-dark-surface-3 dark:shadow-none',
+  'z-(--z-popover) overflow-hidden rounded-xl border border-line bg-white shadow-iwana-soft',
+  'dark:bg-dark-surface-3 dark:shadow-none',
   // ≥md: dropdown anclado; <md: panel inferior usable con teclado virtual
   'fixed inset-x-0 bottom-0 max-h-[min(70vh,24rem)] md:absolute md:inset-x-auto md:bottom-auto md:left-0 md:right-0 md:top-full md:mt-1 md:max-h-60',
 );
@@ -208,7 +210,10 @@ function ListboxShell({
 
 function ThresholdMessage({ text }: { text: string }) {
   return (
-    <li role="presentation" className="px-3 py-3 text-sm text-gray-500 dark:text-gray-400">
+    <li
+      role="presentation"
+      className="px-3 py-3 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+    >
       {text}
     </li>
   );
@@ -226,7 +231,10 @@ function LoadingRows() {
 
 function EmptyMessage({ text }: { text: string }) {
   return (
-    <li role="presentation" className="px-3 py-3 text-sm text-gray-500 dark:text-gray-400">
+    <li
+      role="presentation"
+      className="px-3 py-3 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+    >
       {text}
     </li>
   );
@@ -236,7 +244,7 @@ function TruncationBand({ text }: { text: string }) {
   return (
     <li
       role="presentation"
-      className="border-t border-gray-100 px-3 py-2 text-xs text-gray-500 dark:border-dark-border dark:text-gray-400"
+      className="border-t border-line-subtle px-3 py-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
     >
       {text}
     </li>
@@ -256,7 +264,7 @@ function ErrorPanel({
 }) {
   return (
     <li role="presentation" className="space-y-2 px-3 py-3">
-      <p className="text-sm text-gray-700 dark:text-gray-200">{message}</p>
+      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">{message}</p>
       <Button
         ref={retryRef}
         type="button"
@@ -638,7 +646,7 @@ export function SearchablePicker({
               type="button"
               aria-label={labels.clear}
               className={cn(
-                'inline-flex min-h-11 min-w-11 items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-300',
+                'inline-flex min-h-11 min-w-11 items-center justify-center text-iwana-neutral-600 dark:text-iwana-neutral-400 hover:text-iwana-neutral-800 dark:hover:text-iwana-neutral-300',
                 interactiveFocusClassName,
               )}
               onClick={handleClear}
@@ -703,7 +711,7 @@ export function SearchablePicker({
                       aria-selected={selected}
                       aria-label={formatItemText(item)}
                       className={cn(
-                        'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200',
+                        'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300',
                         active && 'bg-iwana-primary-50/70 dark:bg-iwana-primary-950/30',
                         selected && 'text-iwana-secondary-700 dark:text-iwana-secondary-400',
                         interactiveFocusClassName,
@@ -1031,7 +1039,10 @@ export function SearchableMultiPicker({
   return (
     <div ref={rootRef} className={cn('relative w-full space-y-2', className)}>
       {label ? (
-        <label htmlFor={inputId} className="text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label
+          htmlFor={inputId}
+          className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300"
+        >
           {label}
         </label>
       ) : null}
@@ -1131,7 +1142,7 @@ export function SearchableMultiPicker({
                       aria-selected={selected}
                       aria-label={formatItemText(item)}
                       className={cn(
-                        'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200',
+                        'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300',
                         active && 'bg-iwana-primary-50/70 dark:bg-iwana-primary-950/30',
                         selected && 'text-iwana-secondary-700 dark:text-iwana-secondary-400',
                         interactiveFocusClassName,

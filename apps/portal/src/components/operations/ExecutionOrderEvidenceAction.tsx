@@ -53,7 +53,7 @@ function evidenceTypeLabel(evidenceType: string): string {
 }
 
 function EvidenceTypeIcon({ evidenceType }: { evidenceType: string }) {
-  const className = 'mt-0.5 h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400';
+  const className = 'mt-0.5 h-4 w-4 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400';
   if (evidenceType === 'PHOTO') return <Camera className={className} />;
   if (evidenceType === 'SIGNATURE') return <CheckCircle2 className={className} />;
   return <FileText className={className} />;
@@ -119,7 +119,9 @@ function useEvidenceUpload(
 function AnalyzingStatus({ active }: { active: boolean }) {
   return (
     <p
-      className={active ? 'text-sm text-iwana-secondary-700 dark:text-gray-300' : 'sr-only'}
+      className={
+        active ? 'text-sm text-iwana-secondary-700 dark:text-iwana-neutral-300' : 'sr-only'
+      }
       role="status"
     >
       {active ? 'Analizando archivo' : null}
@@ -156,8 +158,8 @@ function FileEvidenceCapture({
   const canResume = retained !== null && (outcome === 'pending-review' || outcome === 'failed');
 
   return (
-    <div className="space-y-3 rounded-xl border border-dashed border-gray-300 p-4 dark:border-dark-border">
-      <p id={hintId} className="text-sm text-gray-600 dark:text-gray-300">
+    <div className="space-y-3 rounded-xl border border-dashed border-line p-4">
+      <p id={hintId} className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
         {copy.hint}
       </p>
       <AnalyzingStatus active={isAnalyzingEvidence} />
@@ -175,7 +177,7 @@ function FileEvidenceCapture({
         }}
       />
       {retained ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Archivo seleccionado: {retained.name}
         </p>
       ) : null}
@@ -326,7 +328,7 @@ export function ExecutionOrderEvidenceHistory({
     >
       <h3
         id={`eo-evidence-heading-${requirement.key}-history`}
-        className="text-sm font-semibold text-gray-900 dark:text-white"
+        className="text-sm font-semibold text-iwana-primary dark:text-white/90"
       >
         Evidencia y conformidad
       </h3>
@@ -367,21 +369,24 @@ export function ExecutionOrderEvidenceHistory({
         ) : (
           <>
             {evidenceMeta && evidenceMeta.total > 0 ? (
-              <p className="text-xs text-gray-500 dark:text-gray-400" role="status">
+              <p
+                className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                role="status"
+              >
                 {collectionCountLabel(requirementEvidence.length, evidenceMeta.total, 'evidencias')}
               </p>
             ) : null}
             {requirementEvidence.map((entry) => (
               <article
                 key={entry.id}
-                className="flex items-start gap-3 rounded-xl border border-gray-200 p-3 dark:border-dark-border"
+                className="flex items-start gap-3 rounded-xl border border-line p-3"
               >
                 <EvidenceTypeIcon evidenceType={entry.evidenceType} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">
+                  <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                     {evidenceTypeLabel(entry.evidenceType)} · {requirementLabel}
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     {formatTaskDateTime(entry.capturedAt ?? entry.receivedAt)}
                   </p>
                 </div>
@@ -410,8 +415,8 @@ export function ExecutionOrderEvidenceHistory({
         )}
       </div>
       {order.site.address && (
-        <div className="mt-3 flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-          <MapPin className="h-4 w-4 shrink-0 text-gray-400" />
+        <div className="mt-3 flex items-center gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          <MapPin className="h-4 w-4 shrink-0 text-iwana-neutral-600 dark:text-iwana-neutral-400" />
           <span>{order.site.address}</span>
         </div>
       )}

@@ -58,9 +58,9 @@ export function AssigneeMark({
           'inline-flex shrink-0 items-center justify-center rounded-full font-semibold leading-none',
           sizeClasses[size],
           unassigned
-            ? 'border border-dashed border-gray-400 dark:border-gray-500'
+            ? 'border border-dashed border-line-control'
             : unavailable
-              ? 'bg-gray-100 text-gray-700 dark:bg-dark-surface-3 dark:text-gray-200'
+              ? 'bg-iwana-neutral-100 text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300'
               : 'bg-iwana-primary-100 text-iwana-primary-700 dark:bg-iwana-primary-900 dark:text-iwana-primary-100',
         )}
       >
@@ -69,7 +69,9 @@ export function AssigneeMark({
       {srPrefix ? <span className="sr-only">{srPrefix} </span> : null}
       <span
         className={
-          showName ? 'min-w-0 truncate text-sm text-gray-700 dark:text-gray-200' : 'sr-only'
+          showName
+            ? 'min-w-0 truncate text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300'
+            : 'sr-only'
         }
       >
         {label}

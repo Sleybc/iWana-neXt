@@ -22,6 +22,7 @@ import {
   TabsList,
   TabsTrigger,
   Textarea,
+  PageHeader,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -92,8 +93,7 @@ import {
 import { triggerBlobDownload } from '@/lib/blob-download';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { buildUserLabelMap, loadTenantUsers } from '@/lib/portal-user-options';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { PortalModuleSubnav } from '@/components/shared/portal-ui';
+import { ModuleSubnav } from '@/components/shared/ModuleSubnav';
 import { InventoryDashboard } from './InventoryDashboard';
 import { InventoryCreateProductDialog } from './InventoryCreateProductDialog';
 import { InventoryCatalogDrawer } from './InventoryCatalogDrawer';
@@ -2424,7 +2424,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
     <div className="space-y-6">
       <PageHeader
         title={federatedMode ? 'Inventario — Maestros' : 'Inventario'}
-        subtitle={
+        description={
           federatedMode
             ? 'Catálogo, proveedores y bodegas. Configuración operativa federada en Ajustes.'
             : 'Compras, bodegas, activos y movimientos en un solo lugar.'
@@ -2458,7 +2458,7 @@ export function InventoryClient({ initialTab, federatedMode = false }: Inventory
         </Alert>
       )}
 
-      <PortalModuleSubnav
+      <ModuleSubnav
         groups={navGroups}
         value={activeTab}
         onValueChange={handleTabChange}

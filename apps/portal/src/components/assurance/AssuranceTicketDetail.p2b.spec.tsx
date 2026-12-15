@@ -37,10 +37,6 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => mockPermissions,
 }));
 
-jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
-  usePortalModalDrawerBroadcast: () => undefined,
-}));
-
 jest.mock('@/lib/api-client', () => {
   const actual = jest.requireActual('@/lib/api-client') as typeof import('@/lib/api-client');
   return {
@@ -229,7 +225,7 @@ describe('P2b · J dos columnas con riel', () => {
 
   it('el panel usa el ancho con riel de D5', () => {
     const { dialog } = renderDrawer();
-    expect(dialog.className).toContain('max-w-3xl');
+    expect(dialog.className).toContain('md:max-w-[48rem]');
     expect(dialog.className).toContain('lg:max-w-4xl');
   });
 

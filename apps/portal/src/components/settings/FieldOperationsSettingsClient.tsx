@@ -3,10 +3,18 @@
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 import { AccessPermissionKey } from '@iwana/shared';
-import { Alert, AlertDescription, AlertTitle, Button, Card, Panel, SkeletonBlock } from '@iwana/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  Panel,
+  SkeletonBlock,
+  PageHeader,
+} from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { FIELD_OPERATIONS_SETTINGS_COPY } from './mod00-settings-labels';
 
 function FieldOperationsSkeleton() {
@@ -28,7 +36,7 @@ export function FieldOperationsSettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={FIELD_OPERATIONS_SETTINGS_COPY.pageTitle}
-          subtitle={FIELD_OPERATIONS_SETTINGS_COPY.loadingSubtitle}
+          description={FIELD_OPERATIONS_SETTINGS_COPY.loadingSubtitle}
         />
         <FieldOperationsSkeleton />
       </div>
@@ -40,7 +48,7 @@ export function FieldOperationsSettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={FIELD_OPERATIONS_SETTINGS_COPY.pageTitle}
-          subtitle={FIELD_OPERATIONS_SETTINGS_COPY.authRequiredSubtitle}
+          description={FIELD_OPERATIONS_SETTINGS_COPY.authRequiredSubtitle}
         />
         <Alert variant="error" icon={<AlertTriangle />}>
           <AlertTitle as="p">Vista temporalmente no disponible</AlertTitle>
@@ -59,7 +67,7 @@ export function FieldOperationsSettingsClient() {
     <div className="space-y-6">
       <PageHeader
         title={FIELD_OPERATIONS_SETTINGS_COPY.pageTitle}
-        subtitle={FIELD_OPERATIONS_SETTINGS_COPY.pageSubtitle}
+        description={FIELD_OPERATIONS_SETTINGS_COPY.pageSubtitle}
       />
       <Panel
         title={FIELD_OPERATIONS_SETTINGS_COPY.panelTitle}

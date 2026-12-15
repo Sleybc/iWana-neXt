@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, ClipboardList } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle, SkeletonBlock } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, SkeletonBlock, PageHeader } from '@iwana/ui';
 import {
   AccessPermissionKey,
   formatFullName,
@@ -30,7 +30,6 @@ import {
   INSTALLATION_SCHEDULING_MIN_PROGRESS,
   canScheduleInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
-import { PageHeader } from '@/components/layout/PageHeader';
 import {
   buildDefaultPendingVisitFilters,
   formatVisitRequestLocationLabel,
@@ -1084,7 +1083,7 @@ export function PendingVisitRequestsView() {
       <div className="space-y-6">
         <PageHeader
           title="Visitas pendientes"
-          subtitle="Cargando la bandeja operativa de solicitudes por despachar."
+          description="Cargando la bandeja operativa de solicitudes por despachar."
         />
         <div className="space-y-6">
           <SkeletonBlock className="h-180" />
@@ -1096,7 +1095,7 @@ export function PendingVisitRequestsView() {
   if (!user) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Visitas pendientes" subtitle="Error al cargar la bandeja" />
+        <PageHeader title="Visitas pendientes" description="Error al cargar la bandeja" />
         <Alert variant="error" icon={<AlertTriangle />} live="polite">
           <AlertTitle>Módulo temporalmente no disponible</AlertTitle>
           <AlertDescription>
@@ -1111,7 +1110,7 @@ export function PendingVisitRequestsView() {
   if (!canAccess) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Visitas pendientes" subtitle="Acceso restringido" />
+        <PageHeader title="Visitas pendientes" description="Acceso restringido" />
         <Alert variant="warning" icon={<AlertTriangle />} live="polite">
           <AlertTitle>Vista no autorizada</AlertTitle>
           <AlertDescription>
@@ -1127,7 +1126,7 @@ export function PendingVisitRequestsView() {
     <div className="space-y-6">
       <PageHeader
         title="Visitas pendientes"
-        subtitle="Revisa la bandeja, elige una solicitud y abre el despacho para calcular franjas o confirmar agenda de campo."
+        description="Revisa la bandeja, elige una solicitud y abre el despacho para calcular franjas o confirmar agenda de campo."
       />
 
       {isCrmOnlyAccess && (

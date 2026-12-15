@@ -27,9 +27,11 @@ import {
   DataList,
   DataListItem,
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   EmptyState,
@@ -46,6 +48,7 @@ import {
   TableHeader,
   TableRow,
   Textarea,
+  PageHeader,
 } from '@iwana/ui';
 import {
   ACCESS_CONTROL_ERROR_CODES,
@@ -60,7 +63,6 @@ import {
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PageHeader } from '@/components/layout/PageHeader';
 import {
   accessControlApi,
   ApiError,
@@ -1132,7 +1134,7 @@ export function AccessControlSettingsClient() {
       <div className="space-y-4">
         <PageHeader
           title={ACCESS_SETTINGS_COPY.pageTitle}
-          subtitle={ACCESS_SETTINGS_COPY.loadingSubtitle}
+          description={ACCESS_SETTINGS_COPY.loadingSubtitle}
         />
         <SkeletonBlock className="h-36" />
         <SkeletonBlock className="h-80" />
@@ -1143,7 +1145,7 @@ export function AccessControlSettingsClient() {
   if (!user) {
     return (
       <div className="space-y-4">
-        <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} subtitle="Sesión no disponible" />
+        <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} description="Sesión no disponible" />
         <Alert variant="error">
           <AlertTitle>No fue posible abrir la vista</AlertTitle>
           <AlertDescription>{error ?? 'Inicia sesión nuevamente para continuar.'}</AlertDescription>
@@ -1155,7 +1157,7 @@ export function AccessControlSettingsClient() {
   if (permissionsLoading) {
     return (
       <div className="space-y-4" aria-busy="true">
-        <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} subtitle="Verificando acceso" />
+        <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} description="Verificando acceso" />
         <SkeletonBlock className="h-80" />
       </div>
     );
@@ -1164,7 +1166,7 @@ export function AccessControlSettingsClient() {
   if (!canRead) {
     return (
       <div className="space-y-4">
-        <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} subtitle="Acceso restringido" />
+        <PageHeader title={ACCESS_SETTINGS_COPY.pageTitle} description="Acceso restringido" />
         <Alert variant="neutral">
           <AlertTitle>{ACCESS_SETTINGS_COPY.restrictedTitle}</AlertTitle>
           <AlertDescription>{ACCESS_SETTINGS_COPY.restrictedDescription}</AlertDescription>
@@ -1177,7 +1179,7 @@ export function AccessControlSettingsClient() {
     <div className="space-y-4">
       <PageHeader
         title={ACCESS_SETTINGS_COPY.pageTitle}
-        subtitle={ACCESS_SETTINGS_COPY.pageSubtitle}
+        description={ACCESS_SETTINGS_COPY.pageSubtitle}
       />
 
       {nextStepBanner ? (
@@ -1834,25 +1836,26 @@ export function AccessControlSettingsClient() {
           <DialogContent
             aria-labelledby="access-profile-dialog-title"
             initialFocusRef={profileNameInputRef}
+            size="md"
           >
-            <DialogHeader>
-              <DialogTitle id="access-profile-dialog-title">Editar perfil</DialogTitle>
-              <DialogDescription>{ACCESS_SETTINGS_COPY.editProfileDescription}</DialogDescription>
-            </DialogHeader>
-
-            <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
-              <ProfileIdentityFields
-                register={register}
-                control={control}
-                clearErrors={clearErrors}
-                errors={errors}
-                nameInputRef={profileNameInputRef}
-                purposeRequired={
-                  purposeRequiredFor(editingProfile?.permissions ?? []) && isFormProfileActive
-                }
-              />
-
-              <div className="flex justify-end gap-3">
+            <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit(onSubmit)}>
+              <DialogHeader>
+                <DialogTitle id="access-profile-dialog-title">Editar perfil</DialogTitle>
+                <DialogDescription>{ACCESS_SETTINGS_COPY.editProfileDescription}</DialogDescription>
+              </DialogHeader>
+              <DialogBody>
+                <ProfileIdentityFields
+                  register={register}
+                  control={control}
+                  clearErrors={clearErrors}
+                  errors={errors}
+                  nameInputRef={profileNameInputRef}
+                  purposeRequired={
+                    purposeRequiredFor(editingProfile?.permissions ?? []) && isFormProfileActive
+                  }
+                />
+              </DialogBody>
+              <DialogFooter>
                 <DialogClose asChild>
                   <Button type="button" variant="ghost">
                     {ACCESS_SETTINGS_COPY.cancelAction}
@@ -1861,7 +1864,7 @@ export function AccessControlSettingsClient() {
                 <Button type="submit" loading={isSaving} disabled={isSaving}>
                   {ACCESS_SETTINGS_COPY.saveChangesAction}
                 </Button>
-              </div>
+              </DialogFooter>
             </form>
           </DialogContent>
         </Dialog>

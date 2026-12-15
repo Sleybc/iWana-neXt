@@ -528,7 +528,7 @@ test.describe('MOD05 · pestaña Soporte', () => {
     });
     await ticketRow.click();
     await expect(page.getByRole('heading', { name: 'TK-2026-0701', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await page.getByRole('button', { name: /^Cerrar TK-/u }).click();
 
     // Tras recargar, el historial vuelve plegado.
     await page.getByRole('button', { name: 'Historial de visitas', exact: true }).click();
@@ -594,7 +594,7 @@ test.describe('MOD05 · pestaña Soporte', () => {
     await expect(page).toHaveURL(new RegExp(`ticket=${TICKET_ID}`));
     expect(unknownRequests).toEqual([]);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Cerrar', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Cerrar TK-/u })).toHaveCount(0);
 
     // CA-7: la fila del ticket abierto se anuncia con aria-current y se alcanza con teclado.
     const row = page.getByRole('button', {

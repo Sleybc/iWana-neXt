@@ -20,6 +20,7 @@ import {
   Input,
   Panel,
   SkeletonBlock,
+  PageHeader,
 } from '@iwana/ui';
 import { CircleAlert, Info, Tags, TriangleAlert } from 'lucide-react';
 import {
@@ -30,7 +31,6 @@ import {
   type SubscriberTag,
 } from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { subscriberTagsApi } from '@/lib/api-client';
 import { SubscriberTagChip } from '@/components/crm/subscribers/tags/SubscriberTagChips';
 import {
@@ -407,7 +407,7 @@ export function SubscriberTagsSettingsClient() {
   if (!canRead) {
     return (
       <div className="space-y-6">
-        <PageHeader title={PAGE_TITLE} subtitle={PAGE_SUBTITLE} />
+        <PageHeader title={PAGE_TITLE} description={PAGE_SUBTITLE} />
         <Alert variant="warning" icon={<TriangleAlert />}>
           <AlertTitle>No tienes acceso a esta sección</AlertTitle>
           <AlertDescription>
@@ -423,7 +423,7 @@ export function SubscriberTagsSettingsClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={PAGE_TITLE} subtitle={PAGE_SUBTITLE} />
+      <PageHeader title={PAGE_TITLE} description={PAGE_SUBTITLE} />
 
       {canManage ? (
         <Panel title="Nueva etiqueta">

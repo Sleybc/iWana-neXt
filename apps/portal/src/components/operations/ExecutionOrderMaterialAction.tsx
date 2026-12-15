@@ -16,8 +16,10 @@ import {
   Badge,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -419,7 +421,9 @@ export function ExecutionOrderMaterialAction({
       onSubmit={(event) => event.preventDefault()}
       className="space-y-4"
     >
-      <p className="text-sm text-gray-700 dark:text-gray-200">{destinationContext}</p>
+      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+        {destinationContext}
+      </p>
       {requiredDisposition === undefined ? (
         <Select
           id={`eo-item-disposition-${idSuffix}`}
@@ -436,7 +440,7 @@ export function ExecutionOrderMaterialAction({
         <section aria-labelledby={`eo-material-serial-heading-${idSuffix}`} className="space-y-3">
           <h3
             id={`eo-material-serial-heading-${idSuffix}`}
-            className="text-sm font-semibold text-gray-900 dark:text-white"
+            className="text-sm font-semibold text-iwana-primary dark:text-white/90"
           >
             Selecciona el equipo que instalaste
           </h3>
@@ -446,7 +450,7 @@ export function ExecutionOrderMaterialAction({
               aria-label="Cargando equipos de tu custodia…"
               className="space-y-2"
             >
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Cargando equipos de tu custodia…
               </p>
               <SkeletonBlock className="h-16" />
@@ -488,7 +492,7 @@ export function ExecutionOrderMaterialAction({
               ) : null}
               {visibleAssets.length === 0 ? (
                 <div className="space-y-2" role="status">
-                  <p className="text-sm text-gray-700 dark:text-gray-200">
+                  <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                     No encontramos equipos con ese serial o MAC.
                   </p>
                   <Button type="button" variant="secondary" onClick={() => setSearch('')}>
@@ -540,7 +544,7 @@ export function ExecutionOrderMaterialAction({
                   })}
                 />
               )}
-              <p className="text-xs text-gray-600 dark:text-gray-300">
+              <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 ¿No ves el equipo? Contacta a supervisión para revisar tu custodia.
               </p>
               {serialResult?.status === 'success' ? (
@@ -554,7 +558,7 @@ export function ExecutionOrderMaterialAction({
                     No se pudo registrar el equipo. Intenta de nuevo.
                   </p>
                   {serialResult.message ? (
-                    <p className="text-sm text-gray-700 dark:text-gray-200">
+                    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {serialResult.message}
                     </p>
                   ) : null}
@@ -583,7 +587,7 @@ export function ExecutionOrderMaterialAction({
         >
           <h3
             id={`eo-material-consumables-heading-${idSuffix}`}
-            className="text-sm font-semibold text-gray-900 dark:text-white"
+            className="text-sm font-semibold text-iwana-primary dark:text-white/90"
           >
             Indica cuánto usaste de cada material.
           </h3>
@@ -593,7 +597,7 @@ export function ExecutionOrderMaterialAction({
               aria-label="Cargando materiales de tu custodia…"
               className="space-y-2"
             >
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Cargando materiales de tu custodia…
               </p>
               <SkeletonBlock className="h-16" />
@@ -638,12 +642,12 @@ export function ExecutionOrderMaterialAction({
                 return (
                   <article
                     key={itemId}
-                    className="rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-border dark:bg-dark-surface-2"
+                    className="rounded-xl border border-line bg-white p-3 dark:bg-dark-surface-2"
                   >
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">
+                    <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                       {item.name} · disponible {formatInventoryQuantity(available)} {availableUnit}
                     </p>
-                    <p className="mt-1 font-mono text-xs text-gray-600 dark:text-gray-300">
+                    <p className="mt-1 font-mono text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {item.sku}
                     </p>
                     <div className="mt-3 grid grid-cols-[2.75rem_minmax(5rem,1fr)_2.75rem] items-end gap-2">
@@ -718,7 +722,7 @@ export function ExecutionOrderMaterialAction({
                           No se pudo registrar {item.name}. Intenta de nuevo.
                         </p>
                         {result.message ? (
-                          <p className="text-sm text-gray-700 dark:text-gray-200">
+                          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                             {result.message}
                           </p>
                         ) : null}
@@ -759,11 +763,11 @@ export function ExecutionOrderMaterialAction({
         />
       ) : null}
 
-      <div className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-t border-gray-200 bg-white px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] dark:border-dark-border dark:bg-dark-surface-2">
+      <div className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-t border-line bg-white px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] dark:bg-dark-surface-2">
         {showSerialFlow ? (
           <>
             {selectedAsset?.serialNumber?.trim() ? (
-              <p className="w-full font-mono text-xs font-semibold text-gray-700 dark:text-gray-200">
+              <p className="w-full font-mono text-xs font-semibold text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Serial {selectedAsset.serialNumber.trim()}
                 {selectedAsset.macAddress?.trim()
                   ? ` · MAC ${selectedAsset.macAddress.trim()}`
@@ -847,7 +851,7 @@ export function ExecutionOrderMaterialHistory({
     >
       <h3
         id={`eo-materials-heading-${requirement.key}-history`}
-        className="text-sm font-semibold text-gray-900 dark:text-white"
+        className="text-sm font-semibold text-iwana-primary dark:text-white/90"
       >
         Equipos y materiales
       </h3>
@@ -886,13 +890,13 @@ export function ExecutionOrderMaterialUnattributedHistory({
     >
       <h3
         id="eo-materials-unattributed-heading"
-        className="text-sm font-semibold text-gray-900 dark:text-white"
+        className="text-sm font-semibold text-iwana-primary dark:text-white/90"
       >
         Consumos sin requisito asociado
       </h3>
       <p
         id="eo-materials-unattributed-description"
-        className="text-sm text-gray-500 dark:text-gray-400"
+        className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
       >
         Estos registros no indican a qué requisito corresponden.
       </p>
@@ -932,12 +936,9 @@ export function ExecutionOrderMaterialHistoryFooter({
   }
 
   return (
-    <div
-      aria-busy={isLoadingMoreItemUsage}
-      className="space-y-2 border-t border-gray-100 pt-3 dark:border-dark-border"
-    >
+    <div aria-busy={isLoadingMoreItemUsage} className="space-y-2 border-t border-line-subtle pt-3">
       {usageCountLabel ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400" role="status">
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400" role="status">
           {usageCountLabel}
         </p>
       ) : null}
@@ -970,7 +971,7 @@ export function ExecutionOrderMaterialHistoryFooter({
         resourceLabel="consumos"
       />
       {order.inventoryReconciliation !== 'NOT_REQUIRED' && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {DISPOSITION_LABELS[order.inventoryReconciliation] ?? 'Estado de conciliación'}
         </p>
       )}
@@ -1075,13 +1076,13 @@ function MaterialUsageRecord({
 
   return (
     <li>
-      <article className="rounded-xl border border-gray-200 p-3 dark:border-dark-border">
+      <article className="rounded-xl border border-line p-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-sm font-medium text-gray-900 dark:text-white">
+            <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
               {usage.serial ?? 'Material registrado'}
             </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               {[
                 ITEM_ACTION_LABELS[usage.action] ?? 'Movimiento registrado',
                 `Cantidad: ${usage.quantity}`,
@@ -1197,47 +1198,53 @@ function MaterialUsageRecord({
         ) : null}
 
         <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
-          <DialogContent className="max-w-xl" initialFocusRef={reasonRef}>
-            <DialogHeader>
-              <DialogTitle>Revertir consumo</DialogTitle>
-              <DialogDescription>
-                Se revertirá todo este consumo. Si se trata de un equipo instalado en el cliente,
-                volverá a la custodia móvil del técnico y se cerrará el comodato asociado (préstamo
-                del equipo al cliente). Si es un consumo por cantidad, las unidades volverán a la
-                custodia de origen. El movimiento original permanecerá en el historial y se
-                registrará el movimiento contrario.
-              </DialogDescription>
-            </DialogHeader>
-            <form className="space-y-4" noValidate onSubmit={(event) => void submitReversal(event)}>
-              <div className="space-y-1.5">
-                <Textarea
-                  ref={reasonRef}
-                  id={`eo-reversal-reason-${usage.id}`}
-                  label="Motivo del reverso (obligatorio)"
-                  helperText="Explica por qué solicitas este reverso. No incluyas datos personales."
-                  error={
-                    showReasonError && reason.trim().length === 0
-                      ? 'Escribe un motivo para continuar.'
-                      : undefined
-                  }
-                  errorOrigin="blur"
-                  value={reason}
-                  maxLength={2000}
-                  aria-required="true"
-                  disabled={isReversing}
-                  onChange={(event) => {
-                    setReason(event.target.value);
-                    if (event.target.value.trim()) setShowReasonError(false);
-                  }}
-                />
-                {context.error ? (
-                  <Alert variant="error" icon={<AlertCircle />} live="polite">
-                    <AlertTitle>No se pudo enviar la solicitud de reverso</AlertTitle>
-                    <AlertDescription>{context.error}</AlertDescription>
-                  </Alert>
-                ) : null}
-              </div>
-              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <DialogContent size="md" initialFocusRef={reasonRef}>
+            <form
+              className="flex min-h-0 flex-1 flex-col"
+              noValidate
+              onSubmit={(event) => void submitReversal(event)}
+            >
+              <DialogHeader>
+                <DialogTitle>Revertir consumo</DialogTitle>
+                <DialogDescription>
+                  Se revertirá todo este consumo. Si se trata de un equipo instalado en el cliente,
+                  volverá a la custodia móvil del técnico y se cerrará el comodato asociado
+                  (préstamo del equipo al cliente). Si es un consumo por cantidad, las unidades
+                  volverán a la custodia de origen. El movimiento original permanecerá en el
+                  historial y se registrará el movimiento contrario.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogBody>
+                <div className="space-y-1.5">
+                  <Textarea
+                    ref={reasonRef}
+                    id={`eo-reversal-reason-${usage.id}`}
+                    label="Motivo del reverso (obligatorio)"
+                    helperText="Explica por qué solicitas este reverso. No incluyas datos personales."
+                    error={
+                      showReasonError && reason.trim().length === 0
+                        ? 'Escribe un motivo para continuar.'
+                        : undefined
+                    }
+                    errorOrigin="blur"
+                    value={reason}
+                    maxLength={2000}
+                    aria-required="true"
+                    disabled={isReversing}
+                    onChange={(event) => {
+                      setReason(event.target.value);
+                      if (event.target.value.trim()) setShowReasonError(false);
+                    }}
+                  />
+                  {context.error ? (
+                    <Alert variant="error" icon={<AlertCircle />} live="polite">
+                      <AlertTitle>No se pudo enviar la solicitud de reverso</AlertTitle>
+                      <AlertDescription>{context.error}</AlertDescription>
+                    </Alert>
+                  ) : null}
+                </div>
+              </DialogBody>
+              <DialogFooter>
                 <Button
                   type="button"
                   variant="outline"
@@ -1249,7 +1256,7 @@ function MaterialUsageRecord({
                 <Button type="submit" variant="primary" disabled={isReversing}>
                   {isReversing ? 'Enviando…' : 'Confirmar reverso'}
                 </Button>
-              </div>
+              </DialogFooter>
             </form>
           </DialogContent>
         </Dialog>

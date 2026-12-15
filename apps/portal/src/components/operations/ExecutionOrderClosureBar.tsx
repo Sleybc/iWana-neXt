@@ -62,7 +62,7 @@ export function ExecutionOrderClosureBar({
   return (
     <div className="flex items-center justify-between gap-3 pb-[env(safe-area-inset-bottom)]">
       <div className="min-w-0" role="status" aria-live="polite">
-        <p className="truncate text-sm font-medium text-gray-900 dark:text-white">
+        <p className="truncate text-sm font-medium text-iwana-primary dark:text-white/90">
           {unknown
             ? 'No pudimos consultar el estado de los requisitos'
             : missing.length === 0
@@ -70,7 +70,7 @@ export function ExecutionOrderClosureBar({
               : `${done} de ${states.length} obligatorios cumplidos`}
         </p>
         {!unknown && missing.length > 0 ? (
-          <p className="hidden text-xs text-gray-600 sm:block dark:text-gray-300">
+          <p className="hidden text-xs text-iwana-neutral-800 sm:block dark:text-iwana-neutral-300">
             Falta:{' '}
             {named.map((state, index) => (
               <Fragment key={state.key}>

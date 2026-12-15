@@ -226,7 +226,7 @@ export function ExecutionOrdersToolbar({
       </div>
 
       <div className="min-w-[240px] xl:min-w-0 xl:shrink-0">
-        <span className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+        <span className="mb-1 block text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Ventana planificada
         </span>
         <div className="flex items-center gap-2">
@@ -243,7 +243,7 @@ export function ExecutionOrdersToolbar({
               });
             }}
           />
-          <span aria-hidden="true" className="text-gray-400">
+          <span aria-hidden="true" className="text-iwana-neutral-600 dark:text-iwana-neutral-400">
             –
           </span>
           <Input
@@ -261,7 +261,10 @@ export function ExecutionOrdersToolbar({
           />
         </div>
         {/* P-4: ayuda visible de §7.2 y descripción de ambos campos. */}
-        <p id={WINDOW_HELP_ID} className="mt-1 text-xs text-gray-600 dark:text-gray-400">
+        <p
+          id={WINDOW_HELP_ID}
+          className="mt-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300"
+        >
           Filtra por la fecha de inicio planificada.
         </p>
       </div>

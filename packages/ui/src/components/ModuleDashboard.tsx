@@ -1,12 +1,13 @@
 import * as React from 'react';
 import { cn } from '../lib/utils';
 import { MetricCard, type MetricCardProps } from './MetricCard';
+import { PageHeader } from './PageHeader';
 import { SegmentedControl, type SegmentedControlOption } from './SegmentedControl';
 
 /**
  * Plantilla del tablero de módulo (contrato DS 2026-12-08 §3.33, v2.17; reparto 8 + 4 de v2.20 y
  * cuatro tarjetas de v2.25; fila secundaria 5 + 7 de §3.37). Pone el orden, el `gap-4` único, las
- * rejillas y la región viva única; **no consulta nada**: los datos, textos y acciones son de la
+ * rejillas y la región viva única (el encabezado es `PageHeader`, §3.5ter); **no consulta nada**: los datos, textos y acciones son de la
  * pantalla del módulo, que pasa las tarjetas, la `ChartCard variant="module"` (opcional) y la
  * `AttentionQueue` ya compuestas.
  */
@@ -62,26 +63,22 @@ export function ModuleDashboard({
 }: ModuleDashboardProps) {
   return (
     <div className={cn('flex flex-col gap-4', className)}>
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold text-iwana-primary dark:text-white/90">{title}</h1>
-          {description ? (
-            <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              {description}
-            </p>
-          ) : null}
-        </div>
-        {period ? (
-          <SegmentedControl
-            shape="pill"
-            size="sm"
-            aria-label={period.label ?? 'Periodo del tablero'}
-            options={period.options}
-            value={period.value}
-            onValueChange={onPeriodChange}
-          />
-        ) : null}
-      </header>
+      <PageHeader
+        title={title}
+        description={description}
+        actions={
+          period ? (
+            <SegmentedControl
+              shape="pill"
+              size="sm"
+              aria-label={period.label ?? 'Periodo del tablero'}
+              options={period.options}
+              value={period.value}
+              onValueChange={onPeriodChange}
+            />
+          ) : null
+        }
+      />
 
       <div
         role="group"

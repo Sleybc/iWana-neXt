@@ -7,8 +7,10 @@ import {
   AlertDescription,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -90,58 +92,76 @@ export function PlatformUserCreateDialog({
         if (!open) requestClose();
       }}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle ref={createdTitleRef} tabIndex={-1}>
-            {credential ? COPY.created : COPY.action}
-          </DialogTitle>
-          <DialogDescription>{credential ? COPY.handoff : COPY.description}</DialogDescription>
-        </DialogHeader>
+      {/* `key`: el campo «tocado» del formulario no debe heredarse a la vista de la credencial; sin
+          remontar, el clic en el velo quedaría inerte y no preguntaría «¿Cerrar la contraseña temporal?». */}
+      <DialogContent
+        key={credential ? 'created' : 'form'}
+        size="md"
+        {...(credential ? { initialFocusRef: createdTitleRef } : {})}
+      >
         {credential ? (
-          <div className="space-y-4">
-            <Input label={COPY.email} readOnly value={credential.email} />
-            <Input
-              label={COPY.temporaryPassword}
-              readOnly
-              value={credential.password}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            <Button type="button" onClick={requestClose}>
-              {COPY.done}
-            </Button>
-          </div>
-        ) : (
-          <form className="space-y-4" onSubmit={submit}>
-            <fieldset className="space-y-4" disabled={saving}>
-              <Input label={COPY.email} name="email" type="email" maxLength={255} required />
-              <Input label={COPY.firstName} name="firstName" maxLength={100} required />
-              <Input label={COPY.lastName} name="lastName" maxLength={100} required />
-              <Select
-                label={COPY.role}
-                options={ROLE_OPTIONS}
-                value={role}
-                disabled={saving}
-                onChange={(event) => {
-                  const selected = ROLE_OPTIONS.find(
-                    (option) => option.value === event.target.value,
-                  );
-                  if (selected) setRole(selected.value);
-                }}
+          <>
+            <DialogHeader>
+              <DialogTitle ref={createdTitleRef} tabIndex={-1}>
+                {COPY.created}
+              </DialogTitle>
+              <DialogDescription>{COPY.handoff}</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-4">
+              <Input label={COPY.email} readOnly value={credential.email} />
+              <Input
+                label={COPY.temporaryPassword}
+                readOnly
+                value={credential.password}
+                onFocus={(event) => event.currentTarget.select()}
               />
-            </fieldset>
-            {error && (
-              <Alert variant="error">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            <div className="flex justify-end gap-2">
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" onClick={requestClose}>
+                {COPY.done}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+            <DialogHeader closeLabel="Cerrar formulario de cuenta">
+              <DialogTitle ref={createdTitleRef} tabIndex={-1}>
+                {COPY.action}
+              </DialogTitle>
+              <DialogDescription>{COPY.description}</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-4">
+              <fieldset className="space-y-4" disabled={saving}>
+                <Input label={COPY.email} name="email" type="email" maxLength={255} required />
+                <Input label={COPY.firstName} name="firstName" maxLength={100} required />
+                <Input label={COPY.lastName} name="lastName" maxLength={100} required />
+                <Select
+                  label={COPY.role}
+                  options={ROLE_OPTIONS}
+                  value={role}
+                  disabled={saving}
+                  onChange={(event) => {
+                    const selected = ROLE_OPTIONS.find(
+                      (option) => option.value === event.target.value,
+                    );
+                    if (selected) setRole(selected.value);
+                  }}
+                />
+              </fieldset>
+              {error && (
+                <Alert variant="error">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+            </DialogBody>
+            <DialogFooter>
               <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
                 {COPY.cancel}
               </Button>
               <Button type="submit" disabled={saving}>
                 {saving ? COPY.saving : COPY.action}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         )}
       </DialogContent>

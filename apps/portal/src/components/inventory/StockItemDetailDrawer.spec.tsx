@@ -9,7 +9,6 @@ import {
 } from '@iwana/shared';
 import { inventoryApi, type InventoryItemRecord, type StockBalanceRecord } from '@/lib/api-client';
 import { StockItemDetailDrawer } from './StockItemDetailDrawer';
-import { PORTAL_MODAL_DRAWER_STATE_EVENT } from '@/components/shared/portal-side-drawer-layers';
 import {
   formatInventoryCostOrNone,
   INVENTORY_AVERAGE_COST_LABEL,
@@ -116,25 +115,6 @@ describe('StockItemDetailDrawer · costos F4 / G6 P2', () => {
     await waitFor(() => {
       expect(screen.getAllByText(INVENTORY_NO_COST_LABEL).length).toBeGreaterThanOrEqual(2);
     });
-  });
-
-  it('no emite el evento modal del portal: la inercia del shell la cubre el primitive (ola 5)', async () => {
-    const estados: boolean[] = [];
-    const escucha = (event: Event) => {
-      estados.push((event as CustomEvent<{ open: boolean }>).detail.open);
-    };
-    window.addEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, escucha);
-
-    const { unmount } = render(
-      <StockItemDetailDrawer open item={item} balances={[]} locations={[]} onClose={jest.fn()} />,
-    );
-
-    await screen.findByRole('dialog');
-    unmount();
-
-    expect(estados).toEqual([]);
-
-    window.removeEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, escucha);
   });
 
   it('abrir registra la capa modal y desmontar con el panel abierto la libera: el shell no queda inerte (§3.16, req. 4)', async () => {

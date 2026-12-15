@@ -48,7 +48,7 @@ export function PortalInfoHint({
         side="top"
         sideOffset={8}
         collisionPadding={8}
-        className="max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1rem)] touch-pan-y overflow-y-auto overscroll-y-contain [overflow-wrap:anywhere] border-transparent bg-iwana-primary p-3 text-sm text-white shadow-(--shadow-iwana-lg) dark:bg-gray-50 dark:text-iwana-primary"
+        className="max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1rem)] touch-pan-y overflow-y-auto overscroll-y-contain [overflow-wrap:anywhere] border-transparent bg-iwana-primary p-3 text-sm text-white shadow-(--shadow-iwana-lg) dark:bg-iwana-neutral-50 dark:text-iwana-primary"
       >
         {children}
       </PopoverContent>

@@ -96,10 +96,6 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => mockPermissions,
 }));
 
-jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
-  usePortalModalDrawerBroadcast: () => undefined,
-}));
-
 jest.mock('@/components/scheduling/visit-request-origin-orchestration', () => ({
   createAssuranceVisitRequestAndRoute: jest.fn(),
 }));
@@ -442,7 +438,7 @@ const allowsFieldService = (status: TicketStatus) =>
 const ACTION_INVENTORY: Record<string, ActionSpec> = {
   close: {
     surface: 'thread',
-    locate: (p) => within(p).queryByRole('button', { name: /^Cerrar$/u }),
+    locate: (p) => within(p).queryByRole('button', { name: /^Cerrar /u }),
     expected: () => 'enabled',
   },
   createLinkedTask: {

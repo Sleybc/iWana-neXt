@@ -9,7 +9,7 @@
  * - El timeline refleja los hitos funcionales visibles.
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { crmSubscriberReadKeys } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
@@ -814,7 +814,7 @@ test('support can create, comment, escalate to field service and resolve a ticke
     }),
   ).toBeVisible();
 
-  await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await page.getByRole('button', { name: /^Cerrar TK-/u }).click();
   // §3 H: con `order=urgency` la primera fila no es necesariamente la del ticket; se busca la
   // fila por su número. Cerrar conserva `?queue=all`. P2 (§3 J, D1): «Todos» es solo activos, así
   // que el resuelto sale de esa cola; sin cola (`?status=RESOLVED`, CA-4) se lista como Resuelto.
@@ -874,6 +874,137 @@ test('Soporte CA-11: Anterior/Siguiente recorre la lista de la cola sin cerrar e
   await expect(dialog).toBeVisible();
   expect(await headers.allInnerTexts()).toEqual(columnsBefore);
 });
+
+test('Soporte §3.16: con el panel del ticket abierto el menú y la cabecera quedan inertes y al cerrarlo el foco vuelve a la fila', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await setupAssuranceMocks(page);
+  await seedPortalSession(page);
+  await page.goto('/dashboard/assurance', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Mesa de ayuda' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Nuevo ticket' }).first().click();
+  await page.getByRole('combobox', { name: 'Suscriptor' }).fill('Ada');
+  await page.getByRole('option', { name: 'Ada Sintética — Bogotá' }).click();
+  await page.getByLabel('Asunto', { exact: true }).fill('Inercia del marco');
+  await page.getByRole('button', { name: 'Crear ticket' }).click();
+  await expect(page.getByText(/El ticket TK-20260509-00\d fue creado\./)).toBeVisible();
+  await page
+    .getByRole('group', { name: 'Colas de trabajo' })
+    .getByRole('button', { name: /^Todos/ })
+    .click();
+
+  const rowButton = page.getByRole('button', { name: /^TK-20260509-00\d$/ });
+  const sidebar = page.locator('aside#sidebar');
+  const header = page.locator('header').first();
+  const inertState = () =>
+    page.evaluate(() => ({
+      sidebar: document.querySelector('aside#sidebar')?.closest('[inert]') !== null,
+      header: document.querySelector('header')?.closest('[inert]') !== null,
+    }));
+
+  expect(await inertState()).toEqual({ sidebar: false, header: false });
+  await rowButton.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  // Inertes: ni enfocables ni accionables (Playwright rechaza el clic en un nodo bajo `inert`).
+  await expect(sidebar).toHaveAttribute('inert', '');
+  expect(await inertState()).toEqual({ sidebar: true, header: true });
+  await expect(
+    sidebar.getByRole('link', { name: 'Inicio' }).click({ trial: true, timeout: 1_000 }),
+  ).rejects.toThrow();
+  await expect(
+    header.getByRole('button').first().click({ trial: true, timeout: 1_000 }),
+  ).rejects.toThrow();
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(await inertState()).toEqual({ sidebar: false, header: false });
+  await expect(rowButton).toBeFocused();
+});
+
+// El foco de retorno (`layer-stack.ts`, reintento en microtask) vale para cualquier forma de cerrar el
+// panel: Escape, la × y «Atrás» del historial (que cierra el panel por la URL, CA-11).
+const PEEK_CLOSE_MODES: ReadonlyArray<{
+  via: string;
+  close: (page: Page, closePeek: Locator) => Promise<void>;
+}> = [
+  { via: 'Escape', close: (page) => page.keyboard.press('Escape') },
+  { via: 'la ×', close: (_page, closePeek) => closePeek.click() },
+  { via: '«Atrás» del historial', close: (page) => page.goBack().then(() => undefined) },
+];
+
+for (const { via, close } of PEEK_CLOSE_MODES) {
+  test(`Soporte §3.16 a 390 px: un panel sobre el cajón del menú abierto toma el foco, deja inerte el cajón y al cerrarlo con ${via} lo devuelve`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await setupAssuranceMocks(page);
+    await seedPortalSession(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/dashboard/assurance', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'Mesa de ayuda' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Nuevo ticket' }).first().click();
+    await page.getByRole('combobox', { name: 'Suscriptor' }).fill('Ada');
+    await page.getByRole('option', { name: 'Ada Sintética — Bogotá' }).click();
+    await page.getByLabel('Asunto', { exact: true }).fill('Cajón y panel a 390 px');
+    await page.getByRole('button', { name: 'Crear ticket' }).click();
+    await expect(page.getByText(/El ticket TK-20260509-00\d fue creado\./)).toBeVisible();
+    await page
+      .getByRole('group', { name: 'Colas de trabajo' })
+      .getByRole('button', { name: /^Todos/ })
+      .click();
+
+    // Con el cajón abierto lo de atrás es inerte: el único camino a un panel es la URL (la deep link
+    // `?ticketId=` reabre el panel con «Adelante»; «Atrás» lo cierra, CA-11).
+    await page
+      .getByRole('button', { name: /^TK-20260509-00\d$/ })
+      .first()
+      .click();
+    const closePeek = page.getByRole('button', { name: /^Cerrar TK-/u });
+    await expect(closePeek).toBeVisible();
+    // La URL se escribe tras abrir el panel: sin esperarla, «Atrás» saldría de la pantalla.
+    await expect(page).toHaveURL(/[?&]ticketId=/);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/[?&]ticketId=/);
+    await expect(closePeek).toBeHidden();
+
+    const menuButton = page.getByRole('button', { name: 'Abrir menú de navegación' });
+    await menuButton.click();
+    const drawer = page.getByRole('dialog', { name: 'Navegación principal' });
+    await expect(drawer).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(/[?&]ticketId=/);
+
+    // El panel entra encima: toma el foco, el cajón queda abierto debajo pero inerte y oculto al lector.
+    await expect(closePeek).toBeFocused();
+    const aside = page.locator('aside#sidebar');
+    await expect(aside).toHaveAttribute('inert', '');
+    await expect(aside).toHaveAttribute('aria-hidden', 'true');
+    const insidePeek = () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        return !!active?.closest('[role="dialog"]') && !active.closest('#sidebar');
+      });
+    for (let i = 0; i < 12; i += 1) {
+      await page.keyboard.press('Tab');
+      expect(await insidePeek(), `Tab ${i + 1}`).toBe(true);
+    }
+
+    // Cierra solo el panel; el cajón vuelve a ser interactivo y conserva el foco dentro.
+    await close(page, closePeek);
+    await expect(closePeek).toBeHidden();
+    await expect(page).not.toHaveURL(/[?&]ticketId=/);
+    await expect(aside).not.toHaveAttribute('inert', '');
+    await expect(aside).not.toHaveAttribute('aria-hidden', 'true');
+    expect(await page.evaluate(() => !!document.activeElement?.closest('#sidebar'))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(menuButton).toBeFocused();
+  });
+}
 
 test('R3: a 390 px la tabla de casos conserva los roles table, row, columnheader y cell', async ({
   page,

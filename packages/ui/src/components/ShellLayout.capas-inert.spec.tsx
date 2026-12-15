@@ -81,7 +81,7 @@ describe('ShellLayout · capas del DS aíslan el exterior', () => {
   });
 });
 
-function MenuShell({ dialog }: { dialog: boolean }) {
+function MenuShell({ dialog, peek = false }: { dialog: boolean; peek?: boolean }) {
   const [menu, setMenu] = useState(false);
   return (
     <ShellLayout
@@ -108,6 +108,9 @@ function MenuShell({ dialog }: { dialog: boolean }) {
           </DialogHeader>
         </DialogContent>
       </Dialog>
+      <OperationalSidePeek open={peek} onOpenChange={() => undefined} title="Ficha">
+        detalle
+      </OperationalSidePeek>
     </ShellLayout>
   );
 }
@@ -127,6 +130,20 @@ describe('ShellLayout · el menú y el subnav bajo una capa modal (§3.16 req. 4
     expect(aside().hasAttribute('inert')).toBe(true);
     view.render(<MenuShell dialog={false} />);
     expect(aside().hasAttribute('inert')).toBe(false);
+  });
+
+  it('un OperationalSidePeek vuelve inert el aside y la cabecera de escritorio y los libera al cerrar', () => {
+    view.render(<MenuShell dialog={false} peek={false} />);
+    const header = document.querySelector('header')!;
+    expect(aside().hasAttribute('inert')).toBe(false);
+    expect(header.closest('[inert]')).toBeNull();
+    view.render(<MenuShell dialog={false} peek />);
+    expect(aside().hasAttribute('inert')).toBe(true);
+    expect(aside().getAttribute('aria-hidden')).toBe('true');
+    expect(header.closest('[inert]')).not.toBeNull();
+    view.render(<MenuShell dialog={false} peek={false} />);
+    expect(aside().hasAttribute('inert')).toBe(false);
+    expect(header.closest('[inert]')).toBeNull();
   });
 
   it('el subnav del módulo (dentro del main) queda inert bajo un Dialog', () => {

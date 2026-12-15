@@ -10,16 +10,18 @@ import {
   AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Panel,
   SkeletonBlock,
+  PageHeader,
 } from '@iwana/ui';
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { isUuid } from '@/components/assurance/assurance-ticket-links';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { UsersTable } from './UsersTable';
 import { CreateUserModal } from './CreateUserModal';
 import { BulkImportUsersModal } from './BulkImportUsersModal';
@@ -545,7 +547,7 @@ export function UsersClient() {
     } finally {
       setPreparingEditUserId(null);
     }
-    // PortalSidePeek restaura foco al cerrar; reenfocar el trigger antes de abrir
+    // OperationalSidePeek restaura foco al cerrar; reenfocar el trigger antes de abrir
     // para que capture el elemento correcto tras el await de permisos.
     if (editTrigger?.isConnected) {
       editTrigger.focus();
@@ -634,7 +636,7 @@ export function UsersClient() {
     setPreparingEditUserId(null);
     editIdempotencyKeyRef.current = null;
     resetPasswordIdempotencyKeyRef.current = null;
-    // Edit usa PortalSidePeek (restaura foco solo). Delete/Reset necesitan restore explícito.
+    // Edit usa OperationalSidePeek (restaura foco solo). Delete/Reset necesitan restore explícito.
     if (shouldRestoreFocus) {
       window.requestAnimationFrame(() => {
         restoreActionTriggerFocus();
@@ -688,7 +690,7 @@ export function UsersClient() {
   if (!canRead && permissionsStatus === 'loading') {
     return (
       <div className="space-y-6" aria-busy="true">
-        <PageHeader title="Usuarios" subtitle="Verificando acceso" />
+        <PageHeader title="Usuarios" description="Verificando acceso" />
         <SkeletonBlock className="h-80" />
       </div>
     );
@@ -697,7 +699,7 @@ export function UsersClient() {
   if (!canRead) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Usuarios" subtitle="Acceso restringido" />
+        <PageHeader title="Usuarios" description="Acceso restringido" />
         <Alert variant="warning" icon={<ShieldAlert />}>
           <AlertTitle>Permisos insuficientes</AlertTitle>
           <AlertDescription>
@@ -712,7 +714,7 @@ export function UsersClient() {
     <div className="space-y-6">
       <PageHeader
         title="Usuarios internos"
-        subtitle={`${meta?.total ?? 0} usuario${(meta?.total ?? 0) !== 1 ? 's' : ''} en total`}
+        description={`${meta?.total ?? 0} usuario${(meta?.total ?? 0) !== 1 ? 's' : ''} en total`}
       />
 
       {activeBulkJobId && !isBulkImportOpen && (
@@ -887,7 +889,7 @@ export function UsersClient() {
             }
           }}
         >
-          <DialogContent aria-labelledby="reset-success-title" className="max-w-sm">
+          <DialogContent aria-labelledby="reset-success-title" size="sm">
             <DialogHeader className="space-y-1">
               <DialogTitle id="reset-success-title">Contraseña temporal generada</DialogTitle>
               <DialogDescription>
@@ -898,78 +900,76 @@ export function UsersClient() {
                 . Deberá cambiarla en el próximo inicio de sesión.
               </DialogDescription>
             </DialogHeader>
+            <DialogBody>
+              {tempConfirmClose && (
+                <Alert
+                  variant="warning"
+                  className="mt-4"
+                  action={
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setTempConfirmClose(false)}
+                      >
+                        Seguir aquí
+                      </Button>
+                      <Button type="button" variant="lime" size="sm" onClick={dismissTempPassword}>
+                        Ya la guardé
+                      </Button>
+                    </div>
+                  }
+                >
+                  <AlertTitle>Contraseña temporal</AlertTitle>
+                  <AlertDescription>
+                    ¿Ya guardaste la contraseña temporal? No podrás verla de nuevo.
+                  </AlertDescription>
+                </Alert>
+              )}
 
-            {tempConfirmClose && (
-              <Alert
-                variant="warning"
-                className="mt-4"
-                action={
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setTempConfirmClose(false)}
-                    >
-                      Seguir aquí
-                    </Button>
-                    <Button type="button" variant="lime" size="sm" onClick={dismissTempPassword}>
-                      Ya la guardé
-                    </Button>
-                  </div>
-                }
-              >
-                <AlertTitle>Contraseña temporal</AlertTitle>
+              <Alert variant="warning" className="mt-4">
+                <AlertTitle>Contraseña de un solo uso</AlertTitle>
                 <AlertDescription>
-                  ¿Ya guardaste la contraseña temporal? No podrás verla de nuevo.
+                  Esta contraseña solo se muestra una vez. El usuario deberá cambiarla en el próximo
+                  inicio de sesión.
                 </AlertDescription>
               </Alert>
-            )}
 
-            <Alert variant="warning" className="mt-4">
-              <AlertTitle>Contraseña de un solo uso</AlertTitle>
-              <AlertDescription>
-                Esta contraseña solo se muestra una vez. El usuario deberá cambiarla en el próximo
-                inicio de sesión.
-              </AlertDescription>
-            </Alert>
-
-            <div className="mt-4 flex items-center gap-2 rounded-2xl border border-line bg-iwana-surface-soft px-4 py-3 dark:bg-dark-surface-3">
-              <code className="flex-1 break-all font-mono text-sm text-iwana-primary dark:text-white select-all">
-                {tempPassword}
-              </code>
-              <PortalActionHintButton
-                type="button"
-                variant="ghost"
-                onClick={() => void handleCopyTempPassword()}
-                className="shrink-0"
-                aria-label="Copiar contraseña temporal"
-                hint="Copiar"
-              >
-                <Copy className="h-4 w-4" aria-hidden="true" />
-              </PortalActionHintButton>
-            </div>
-            {copyFeedback === 'ok' && (
-              <p
-                className="mt-2 text-xs text-iwana-secondary-700 dark:text-iwana-secondary-300"
-                role="status"
-              >
-                Contraseña copiada al portapapeles.
-              </p>
-            )}
-            {copyFeedback === 'error' && (
-              <p className="mt-2 text-xs text-error-700 dark:text-error-400" role="alert">
-                No se pudo copiar. Selecciona el texto y cópialo manualmente.
-              </p>
-            )}
-            <Button
-              type="button"
-              variant="primary"
-              className="mt-4 w-full"
-              onClick={requestDismissTempPassword}
-            >
-              Entendido
-            </Button>
+              <div className="mt-4 flex items-center gap-2 rounded-2xl border border-line bg-iwana-surface-soft px-4 py-3 dark:bg-dark-surface-3">
+                <code className="flex-1 break-all font-mono text-sm text-iwana-primary dark:text-white select-all">
+                  {tempPassword}
+                </code>
+                <PortalActionHintButton
+                  type="button"
+                  variant="ghost"
+                  onClick={() => void handleCopyTempPassword()}
+                  className="shrink-0"
+                  aria-label="Copiar contraseña temporal"
+                  hint="Copiar"
+                >
+                  <Copy className="h-4 w-4" aria-hidden="true" />
+                </PortalActionHintButton>
+              </div>
+              {copyFeedback === 'ok' && (
+                <p
+                  className="mt-2 text-xs text-iwana-secondary-700 dark:text-iwana-secondary-300"
+                  role="status"
+                >
+                  Contraseña copiada al portapapeles.
+                </p>
+              )}
+              {copyFeedback === 'error' && (
+                <p className="mt-2 text-xs text-error-700 dark:text-error-400" role="alert">
+                  No se pudo copiar. Selecciona el texto y cópialo manualmente.
+                </p>
+              )}
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="primary" onClick={requestDismissTempPassword}>
+                Entendido
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       )}

@@ -257,18 +257,20 @@ describe('Dialog estructurado (§3.16)', () => {
     scroll.mockRestore();
   });
 
-  it('sin size conserva el modo heredado y sin × en la cabecera', () => {
+  // Modo heredado retirado (ola 6a): sin `size` el diálogo es `sm` estructurado, con ×.
+  it('sin size es sm estructurado: sin relleno propio y con × en la cabecera', () => {
     render(
       <Dialog defaultOpen>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Heredado</DialogTitle>
+            <DialogTitle>Sin tamaño</DialogTitle>
           </DialogHeader>
         </DialogContent>
       </Dialog>,
     );
-    expect(dialogs()[0]?.className).toContain('p-6');
-    expect(dialogs()[0]?.querySelector('button[aria-label="Cerrar"]')).toBeNull();
+    expect(dialogs()[0]?.className).toContain('p-0');
+    expect(dialogs()[0]?.className).not.toContain('p-6');
+    expect(dialogs()[0]?.querySelector('button[aria-label="Cerrar"]')).not.toBeNull();
   });
 });
 

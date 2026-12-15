@@ -13,10 +13,6 @@ import {
 import type { AssuranceTicket } from '@/lib/api-client';
 import { AssuranceTicketDrawer } from './AssuranceTicketDrawer';
 
-jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
-  usePortalModalDrawerBroadcast: () => undefined,
-}));
-
 function ticket(overrides: Partial<AssuranceTicket> = {}): AssuranceTicket {
   return {
     id: 'ticket-1',

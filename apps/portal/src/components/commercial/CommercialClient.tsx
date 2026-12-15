@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock, PageHeader } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useCommercialAccess } from '@/components/commercial/commercial-access';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { CommercialTabLayout } from '@/components/commercial/CommercialTabLayout';
 import { CommercialAlertsStrip } from '@/components/commercial/CommercialAlertsStrip';
 import {
@@ -236,7 +235,7 @@ export function CommercialClient({ initialTab }: CommercialClientProps) {
   if (authLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Comercial" subtitle="Cargando el catálogo comercial de tu empresa." />
+        <PageHeader title="Comercial" description="Cargando el catálogo comercial de tu empresa." />
         <CommercialSkeleton />
       </div>
     );
@@ -245,7 +244,7 @@ export function CommercialClient({ initialTab }: CommercialClientProps) {
   if (!user) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Comercial" subtitle="No pudimos cargar Comercial" />
+        <PageHeader title="Comercial" description="No pudimos cargar Comercial" />
         <Alert variant="error" icon={<AlertTriangle />}>
           <AlertTitle>Sesión no disponible</AlertTitle>
           <AlertDescription>
@@ -260,7 +259,7 @@ export function CommercialClient({ initialTab }: CommercialClientProps) {
     <div className="space-y-6">
       <PageHeader
         title="Comercial"
-        subtitle="Gestiona catálogo, precios vigentes, combos y promociones."
+        description="Gestiona catálogo, precios vigentes, combos y promociones."
       />
 
       {summaryError && (

@@ -241,7 +241,7 @@ describe('SubscriberSupportTab — vista dividida (P1)', () => {
       await waitFor(() => expect(rows()).toHaveLength(2));
       await user.click(row('TK-2026-0801'));
       await screen.findByRole('heading', { name: 'TK-2026-0801' });
-      await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+      await user.click(screen.getByRole('button', { name: 'Cerrar TK-2026-0801' }));
       await waitFor(() => expect(urlParam('ticket')).toBeNull());
       expect(urlParam('tab')).toBe('soporte');
     });

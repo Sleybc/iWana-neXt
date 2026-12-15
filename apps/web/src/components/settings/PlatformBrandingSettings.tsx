@@ -12,10 +12,11 @@ import {
   Card,
   CardContent,
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogHeader,
+  DialogFooter,
   DialogTitle,
   DialogTrigger,
   Input,
@@ -351,14 +352,14 @@ function BrandingSlotCard({
                   {copy.removeCta}
                 </Button>
               </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
+              <DialogContent size="sm">
+                <DialogBody>
                   <DialogTitle>
                     {copy.removeDialogTitle.replace('{label}', label.toLowerCase())}
                   </DialogTitle>
-                  <DialogDescription>{copy.removeDialogBody}</DialogDescription>
-                </DialogHeader>
-                <div className="mt-4 flex justify-end gap-3">
+                  <DialogDescription className="mt-1">{copy.removeDialogBody}</DialogDescription>
+                </DialogBody>
+                <DialogFooter>
                   <DialogClose asChild>
                     <Button type="button" variant="secondary">
                       {copy.cancel}
@@ -376,7 +377,7 @@ function BrandingSlotCard({
                       {copy.removeConfirm}
                     </Button>
                   </DialogClose>
-                </div>
+                </DialogFooter>
               </DialogContent>
             </Dialog>
           </div>

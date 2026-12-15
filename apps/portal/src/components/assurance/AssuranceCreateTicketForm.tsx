@@ -547,7 +547,7 @@ export function AssuranceCreateTicketForm({
                     {slaOptions.length ? (
                       slaField
                     ) : (
-                      <p className="text-sm text-gray-600 dark:text-gray-400">
+                      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                         {NO_SLA_POLICIES_LABEL}
                       </p>
                     )}
@@ -605,7 +605,7 @@ export function AssuranceCreateTicketForm({
                     error: () => 'No fue posible cargar suscriptores',
                   }}
                 />
-                <p className="text-xs text-gray-600 dark:text-gray-400">
+                <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   Busca y selecciona el suscriptor al que quedará vinculado este ticket
                 </p>
                 {errors.requesterRefId?.message && (
@@ -666,7 +666,7 @@ export function AssuranceCreateTicketForm({
         </>
       )}
 
-      <div className="flex flex-wrap justify-end gap-3 border-t border-gray-100 pt-4 dark:border-dark-border">
+      <div className="flex flex-wrap justify-end gap-3 border-t border-line-subtle pt-4">
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancelar
         </Button>

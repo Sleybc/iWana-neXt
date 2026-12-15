@@ -1,8 +1,7 @@
 'use client';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button, Card, cn } from '@iwana/ui';
-import { PortalSidePeek } from '@/components/shared/portal-ui';
+import { Button, Card, OperationalSidePeek, cn } from '@iwana/ui';
 import { AssuranceTicketDetail, type AssuranceTicketDetailProps } from './AssuranceTicketDetail';
 import { getAssuranceTicketPath } from './assurance-routes';
 
@@ -61,12 +60,10 @@ function TicketNavigationBar({ position, total, onPrevious, onNext }: AssuranceT
   );
 }
 
-/** Ancho del panel con riel, paso 2 (spec MOD05 §8.6, D5): 768 px bajo `lg`, 896 px desde `lg`. */
-const TICKET_PANEL_WIDTH_CLASS_NAME = 'max-w-3xl lg:max-w-4xl';
-
 /**
- * Panel lateral del ticket: contenedor (`PortalSidePeek`: diálogo, foco, Escape, velo, bloqueo
- * de desplazamiento y difusión al chrome) alrededor del contenido compartido con la página.
+ * Panel lateral del ticket: contenedor (`OperationalSidePeek`: diálogo, foco, Escape, velo, capa
+ * y bloqueo de desplazamiento del DS) alrededor del contenido compartido con la página.
+ * Ancho del panel con riel, paso 2 (spec MOD05 §8.6, D5): 768 px (`size="lg"`) y 896 px desde `lg`.
  */
 export function AssuranceTicketDrawer({
   open,
@@ -82,17 +79,20 @@ export function AssuranceTicketDrawer({
       openInPageHref={showOpenInPage && ticket ? getAssuranceTicketPath(ticket.id) : undefined}
     >
       {({ content, composer }) => (
-        <PortalSidePeek
+        <OperationalSidePeek
           open={open}
-          onClose={onClose}
+          onOpenChange={(next) => {
+            if (!next) onClose();
+          }}
           title={ticket?.ticketNumber ?? 'Detalle del ticket'}
           description={ticket?.subject ?? 'Consulta comentarios, historial y acciones del caso.'}
-          className={TICKET_PANEL_WIDTH_CLASS_NAME}
+          size="lg"
+          className="lg:max-w-4xl"
           footer={composer}
         >
           {navigation ? <TicketNavigationBar {...navigation} /> : null}
           {content}
-        </PortalSidePeek>
+        </OperationalSidePeek>
       )}
     </AssuranceTicketDetail>
   );

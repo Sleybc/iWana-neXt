@@ -613,7 +613,7 @@ test.describe('MOD09 · adjuntos en comentarios de tickets', () => {
 
     // Termina la cuarentena: al volver a abrir el caso quedan disponibles.
     finishQuarantine();
-    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await page.getByRole('button', { name: /^Cerrar TK-/u }).click();
     await openTicketComments(page);
     const available = page
       .getByRole('article')
@@ -715,7 +715,7 @@ test.describe('MOD09 · adjuntos en comentarios de tickets', () => {
     await page.getByRole('button', { name: 'Agregar comentario' }).click();
     await expect(page.getByText('Comentario registrado.')).toBeVisible();
     finishQuarantine();
-    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await page.getByRole('button', { name: /^Cerrar TK-/u }).click();
     await openTicketComments(page);
 
     await page.getByRole('button', { name: 'Reproducir video: recorrido.mp4' }).click();

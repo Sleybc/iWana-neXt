@@ -29,12 +29,6 @@ import {
 } from '@/lib/api-client';
 import { listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { useMinWidth } from '@/lib/useMinWidth';
-import {
-  PortalSectionHeader,
-  CreateModeSummaryFooter,
-  CreateModeMobileCaptureFooter,
-  CreateModeMobileStepIndicator,
-} from '@/components/shared/portal-ui';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import {
   STOCK_COMMITTED_NEXT_STEP_TEXT,
@@ -49,6 +43,12 @@ import {
   type StockIssueDraftLineError,
 } from './StockIssueDraftLinesTable';
 import { StockIssueSearchResults } from './StockIssueSearchResults';
+import {
+  CreateModeMobileCaptureFooter,
+  CreateModeMobileStepIndicator,
+  CreateModeSummaryFooter,
+  StockIssueSectionHeader,
+} from './StockIssueCreateModeParts';
 import {
   StockIssueLineSidePeek,
   type StockIssueLineSidePeekResult,
@@ -1043,7 +1043,7 @@ export function StockIssueComposer({
 
   const issueContextSection = (
     <section className="space-y-3">
-      <PortalSectionHeader
+      <StockIssueSectionHeader
         eyebrow="Salida"
         title={isEditMode ? 'Contexto de la salida' : 'Datos de la salida'}
         description={
@@ -1190,7 +1190,7 @@ export function StockIssueComposer({
 
   const captureSection = (
     <section className="space-y-4">
-      <PortalSectionHeader
+      <StockIssueSectionHeader
         eyebrow="Productos"
         title={isEditMode ? 'Modificar productos' : 'Buscar y agregar'}
         description={
@@ -1225,7 +1225,7 @@ export function StockIssueComposer({
 
   const draftSection = (
     <section className="space-y-4">
-      <PortalSectionHeader
+      <StockIssueSectionHeader
         eyebrow="Borrador"
         title="Líneas seleccionadas"
         description={

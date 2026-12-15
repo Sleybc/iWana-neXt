@@ -66,10 +66,25 @@ describe('Dialog que nace abierto', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Destino');
   });
 
-  it('sin initialFocusRef enfoca el primer control', () => {
+  // §3.16: con el modo heredado retirado, el foco inicial es siempre el primer campo editable.
+  it('sin initialFocusRef enfoca el primer campo editable', () => {
     act(() => root.render(<BornOpen withRef={false} />));
     runFrames();
-    expect(closeButton()).not.toBeNull();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Destino');
+  });
+
+  it('sin campos editables enfoca el primer control', () => {
+    act(() =>
+      root.render(
+        <Dialog defaultOpen>
+          <DialogContent>
+            <DialogTitle>Lectura</DialogTitle>
+            <DialogClose>Cerrar</DialogClose>
+          </DialogContent>
+        </Dialog>,
+      ),
+    );
+    runFrames();
     expect(document.activeElement).toBe(closeButton());
   });
 

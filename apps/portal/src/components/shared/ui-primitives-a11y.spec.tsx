@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   Button,
@@ -370,17 +371,22 @@ describe('shared ui primitives', () => {
   }
 
   function DialogWithSelectHarness() {
+    // Sin el modo heredado (ola 6a) el foco inicial por defecto es el primer campo editable; el
+    // escenario de la guarda (foco inicial FUERA del Select) se fija con `initialFocusRef`.
+    const cancelRef = useRef<HTMLButtonElement>(null);
     return (
       <Dialog>
         <DialogTrigger>Abrir ajuste</DialogTrigger>
-        <DialogContent>
+        <DialogContent initialFocusRef={cancelRef}>
           <DialogHeader>
             <DialogTitle>Ajuste de existencias</DialogTitle>
           </DialogHeader>
           {/* La acción de cierre precede al cuerpo, así que el primer focusable
               del panel queda FUERA del Select: enfocarlo saca el foco del
               wrapper y su `onBlurCapture` desmonta el menú portalado. */}
-          <button type="button">Cancelar</button>
+          <button ref={cancelRef} type="button">
+            Cancelar
+          </button>
           <Select
             label="Condición"
             options={[

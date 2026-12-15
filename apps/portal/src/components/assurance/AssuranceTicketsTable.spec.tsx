@@ -80,7 +80,6 @@ function renderTable(overrides: Partial<ComponentProps<typeof AssuranceTicketsTa
     onPageSizeChange: jest.fn(),
     onLoadMore: jest.fn(),
     onOpenTicket: jest.fn(),
-    onOpenCreate: jest.fn(),
     canManage: true,
     ...overrides,
   };
@@ -90,8 +89,8 @@ function renderTable(overrides: Partial<ComponentProps<typeof AssuranceTicketsTa
 }
 
 describe('AssuranceTicketsTable ADR-065', () => {
-  it('CA-PAG-08: empty de primera vez con CTA en el contenedor de la cola', () => {
-    const { props } = renderTable({
+  it('CA-PAG-08: empty de primera vez en el contenedor de la cola', () => {
+    renderTable({
       tickets: [],
       total: 0,
     });
@@ -101,20 +100,8 @@ describe('AssuranceTicketsTable ADR-065', () => {
       screen.getByText(/crea el primer ticket para operar la mesa de ayuda/i),
     ).toBeInTheDocument();
     expect(screen.queryByText('Sin resultados')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Nuevo ticket' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Nuevo ticket' }));
-    expect(props.onOpenCreate).toHaveBeenCalledTimes(1);
-  });
-
-  it('CA-PAG-08: empty de primera vez sin CTA de alta si no puede gestionar', () => {
-    renderTable({
-      tickets: [],
-      total: 0,
-      canManage: false,
-    });
-
-    expect(screen.getByText('Aún no hay tickets')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Nuevo ticket' })).not.toBeInTheDocument();
+    // «Nuevo ticket» y «Ver tablero» viven en el `PageHeader` de `AssuranceClient` (E9).
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   });
 
   it('CA-PAG-08: empty con filtros activos y CTA Limpiar filtros', () => {

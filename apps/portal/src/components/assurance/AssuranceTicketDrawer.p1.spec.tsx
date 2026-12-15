@@ -25,10 +25,6 @@ import type { AssuranceTicket } from '@/lib/api-client';
 import { assuranceApi } from '@/lib/api-client';
 import { AssuranceTicketDrawer } from './AssuranceTicketDrawer';
 
-jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
-  usePortalModalDrawerBroadcast: () => undefined,
-}));
-
 // P2b §3 L: el buscador de la orden exige `operations.execution_orders.read`. Como en el portal
 // real (el layout monta `PermissionsProvider`), estas pruebas conceden los permisos de lectura;
 // las guardas por permiso se prueban en `AssuranceTicketDetail.p2b.spec.tsx`.
@@ -153,7 +149,7 @@ describe('AssuranceTicketDrawer P1 — contenedor (§3 A, CA-5)', () => {
     const dialog = screen.getByRole('dialog', { name: 'TK-2026-0101' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAccessibleDescription('Sin conexión sintética');
-    expect(dialog.className).toContain('max-w-3xl');
+    expect(dialog.className).toContain('md:max-w-[48rem]');
   });
 
   it('pone el foco dentro del panel y lo devuelve al disparador al cerrar con Escape', async () => {
@@ -286,7 +282,11 @@ describe('AssuranceTicketDrawer P1 — hilo (§3 F, riesgo R6)', () => {
 describe('AssuranceTicketDrawer P1 — redactor y mensajes (§3 G, H)', () => {
   it('el redactor vive al pie del panel, fuera del área que se desplaza', () => {
     render(<AssuranceTicketDrawer {...drawerProps()} />);
-    expect(screen.getByLabelText('Nuevo comentario').closest('footer')).not.toBeNull();
+    // El pie del DS es un `div` (sin landmark `contentinfo`, §3.16): se mide por estar dentro del
+    // diálogo y fuera del cuerpo con desplazamiento.
+    const composer = screen.getByLabelText('Nuevo comentario');
+    expect(screen.getByRole('dialog')).toContainElement(composer);
+    expect(composer.closest('.overflow-y-auto')).toBeNull();
   });
 
   it('el mensaje de la acción aparece junto al control que la provocó', async () => {

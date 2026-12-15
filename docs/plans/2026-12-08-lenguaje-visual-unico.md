@@ -1,6 +1,6 @@
 # Plan — Lenguaje visual único en portal y consola
 
-**Versión:** 1.6 · **Fecha:** 2026-12-13 (v1.5, v1.4, v1.3, v1.2, v1.1 y v1.0: 2026-12-12, 2026-12-12, 2026-12-12, 2026-12-11, 2026-12-11 y 2026-12-08; v1.3 agrega la ola 2; v1.4, la ola 3; v1.5, la ola 4; v1.6, la ola 5) · **Emitido por:** AI-EM-ARCH (modo Orquestador)
+**Versión:** 1.7 · **Fecha:** 2026-12-14 (v1.6, v1.5, v1.4, v1.3, v1.2, v1.1 y v1.0: 2026-12-13, 2026-12-12, 2026-12-12, 2026-12-12, 2026-12-11, 2026-12-11 y 2026-12-08; v1.3 agrega la ola 2; v1.4, la ola 3; v1.5, la ola 4; v1.6, la ola 5; v1.7 parte la ola 6 en 6a y 6b y agrega 6a) · **Emitido por:** AI-EM-ARCH (modo Orquestador)
 **Contrato:** [`docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) **v2.35** (Aprobado, dueño/CTO el 2026-12-12; recetas §3.1-§3.40; v2.32 incorpora la enmienda de B5 y v2.35 la del B7 de la ola 3, ver el contrato; riesgos §7 1-300). v1.1 alinea alcance y secciones por ola con v2.29 (el contrato vigente para las olas siguientes es v2.35); no cambia orden ni bloques
 **Dirección:** [Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md), enmendada el 2026-12-08 · [ADR-023](../adrs/ADR-023-Referencia-TailAdmin-Shell-Dashboard.md) · [ADR-056](../adrs/ADR-056-Integridad-Base-Normativa-Diseno.md)
 **Lámina aprobada:** [`docs/prototipo/prototipo_lenguaje_visual_unico.html`](../prototipo/prototipo_lenguaje_visual_unico.html) · **Radios:** escala «Actual unificada» (superficies 24 px, controles 16 px, píldora en filtros, badges y chips), elegida por el dueño el 2026-12-08 contra el dashboard desplegado; reemplaza 12/8
@@ -239,6 +239,26 @@ Modelos (informe de roles §19):
 - `prod-ux` y `ds-owner` en medium.
 - El resto, con el de su frontmatter.
 
+## Bloques y dispatch de la ola 6a
+
+Decisión del dueño (2026-12-14, «Definir ola 6 en dos tramos»): la ola 6 se parte en **6a**, retiro de lo que ya tiene primitive y gate encendido, y **6b**, las piezas y flujos de «Agregado a la ola 6», que se define al cerrar 6a. Encargo: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-v1.0.md) (base medida, metas, fuera de alcance y lecciones). Contrato v2.39. Orden B0 → B9, en serie. Skills verificadas en disco el 2026-12-14.
+
+| Bloque                      | Subagente              | Entrega                                                                                    | Skills obligatorias                                               | De apoyo                                   |
+| --------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------ |
+| B0 / B9 Línea base y gates  | `gate-verifier`        | Conteos y E2E de B0; en B9 las patas de `pnpm prepush --stress` contra B0                  | `iwana-test-evidence`                                             | —                                          |
+| B1 `PageHeader`             | `fe-platform`          | Pieza en `@iwana/ui` (E9) y 36 importadores migrados; el del portal se borra               | `frontend-dev-guidelines`, `core-components`, `tailwind-patterns` | —                                          |
+| B2 Inicio (B4b)             | `fe-platform`          | `components/dashboard/` sin `portal-ui`, nativos ni `palette-state`                        | ídem B1                                                           | —                                          |
+| B3 Retiro de `portal-ui`    | `fe-platform`          | §4.4; P1-1; retiro del evento del portal y del `MutationObserver`                          | ídem B1                                                           | —                                          |
+| B4 Grises por rol           | `fe-platform`          | `gray-N` a 0 fuera de `scheduling/`, con contraste en oscuro                               | ídem B1                                                           | `wcag-audit-patterns`                      |
+| B5 Modos heredados y ESLint | `fe-platform`          | `DialogContent size`; propuesta de `EmptyState`; ESLint U1/U2                              | ídem B1                                                           | —                                          |
+| B6 Gate y E2E               | `sr-qa`                | La base baja; E2E de B0 y de `rg`; live declaradas; 44 px; PNG                             | `testing-patterns`, `e2e-testing-patterns`                        | `wcag-audit-patterns`                      |
+| B7 Revisión de pruebas      | `test-change-reviewer` | Veredicto por spec modificada                                                              | — (su perfil)                                                     | —                                          |
+| B8 Veredicto visual         | `ds-owner`             | P0-P3 con capturas; veredicto de `EmptyState`; tabla para 6b; borrador v2.40 si hace falta | `iwana-identity-ui-review`                                        | `system-vocabulary-review` si cambia texto |
+
+Descartadas: `prod-ux` (6a no cambia flujos; entra en 6b) y `regulatory-reviewer` (ningún valor regulado cambia).
+
+Modelos (informe de roles §19): `fe-platform` en high en B1 (primitive nuevo) y B3 (retiro con capas y foco), medium en B2, B4 y B5; `ds-owner` en medium; el resto, el de su frontmatter.
+
 ## Restricciones
 
 - Ningún valor visual fuera de tokens o variantes (contrato §4.2-§4.3). Si una pantalla rompe con el cambio, se arregla con una variante del primitive o queda en la línea base; nunca con un estilo local.
@@ -272,6 +292,6 @@ Ola 6 en G6, revisión `docs-governance` una vez, informe con comparación antes
 
 ## Lanzamiento
 
-Ola 5: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-LAUNCH-v1.0.md) (prevalece si diverge). Ola 4: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-LAUNCH-v1.0.md) (prevalece si diverge). Ola 3: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-LAUNCH-v1.0.md) (prevalece si diverge). Ola 2: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-LAUNCH-v1.0.md) (prevalece si diverge). Ola 1: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md). Ola 0, fuente: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md); prevalece si diverge con esta sección.
+Ola 6a: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-LAUNCH-v1.0.md) (prevalece si diverge). Ola 5: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA5-LAUNCH-v1.0.md) (prevalece si diverge). Ola 4: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA4-LAUNCH-v1.0.md) (prevalece si diverge). Ola 3: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA3-LAUNCH-v1.0.md) (prevalece si diverge). Ola 2: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA2-LAUNCH-v1.0.md) (prevalece si diverge). Ola 1: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA1-LAUNCH-v1.0.md). Ola 0, fuente: [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-LAUNCH-v1.0.md); prevalece si diverge con esta sección.
 
 > Actúa como `fe-platform`. Lee `AGENTS.md`, este plan, el contrato y tu encargo `docs/prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA0-v1.0.md` §B1. Antes de escribir código lee los `SKILL.md` de `core-components`, `tailwind-patterns` e `iwana-identity-ui-review`. Confirma que B0 anotó la línea base. El contrato está congelado: si un valor no compila o rompe AA, emite `[BLOQUEO]` y para.

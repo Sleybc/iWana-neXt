@@ -23,11 +23,11 @@ import {
   TableHeader,
   TablePager,
   TableRow,
+  PageHeader,
 } from '@iwana/ui';
 import type { Contract, CutoffAgendaItem, CutoffAgendaResponse } from '@/lib/api-client';
 import { billingCyclesApi, contractsApi } from '@/lib/api-client';
 import { formatBillingMoney, PAYMENT_STATES } from '@/components/billing/billing-copy';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { SubscriberLifecycleDialog } from './SubscriberLifecycleDialog';
 import { formatBillingDate } from './billing-cycle-ui';
 
@@ -193,7 +193,7 @@ export function CutoffAgendaClient() {
     <div className="space-y-6 pb-6">
       <PageHeader
         title="Agenda de corte"
-        subtitle="Revisa los servicios con fecha de corte programada. La suspensión continúa siendo una decisión manual."
+        description="Revisa los servicios con fecha de corte programada. La suspensión continúa siendo una decisión manual."
         actions={
           <Button asChild variant="secondary">
             <Link href="/dashboard/crm/subscribers">Volver a suscriptores</Link>

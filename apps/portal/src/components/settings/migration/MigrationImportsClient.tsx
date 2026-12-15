@@ -13,11 +13,11 @@ import {
   FormField,
   Panel,
   SkeletonBlock,
+  PageHeader,
 } from '@iwana/ui';
 import { FileArchive, Trash2, Upload } from 'lucide-react';
 import { MIGRATION_IMPORT_LIMITS, type MigrationBatchSummary } from '@iwana/shared';
 import { useRouter } from 'next/navigation';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { migrationApi } from '@/lib/api-client';
 import {
   MIGRATION_COPY,
@@ -157,7 +157,7 @@ export function MigrationImportsClient() {
   if (!access.ready) {
     return (
       <div className="space-y-6" aria-busy="true">
-        <PageHeader title={MIGRATION_COPY.pageTitle} subtitle="Cargando…" />
+        <PageHeader title={MIGRATION_COPY.pageTitle} description="Cargando…" />
         <SkeletonBlock className="h-48" />
       </div>
     );
@@ -166,7 +166,7 @@ export function MigrationImportsClient() {
   if (!access.any) {
     return (
       <div className="space-y-6">
-        <PageHeader title={MIGRATION_COPY.pageTitle} subtitle={MIGRATION_COPY.pageSubtitle} />
+        <PageHeader title={MIGRATION_COPY.pageTitle} description={MIGRATION_COPY.pageSubtitle} />
         <Alert variant="warning">
           <AlertTitle>{MIGRATION_COPY.forbiddenTitle}</AlertTitle>
           <AlertDescription>{MIGRATION_COPY.forbiddenDescription}</AlertDescription>
@@ -177,7 +177,7 @@ export function MigrationImportsClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={MIGRATION_COPY.pageTitle} subtitle={MIGRATION_COPY.pageSubtitle} />
+      <PageHeader title={MIGRATION_COPY.pageTitle} description={MIGRATION_COPY.pageSubtitle} />
 
       {access.clients ? (
         <>

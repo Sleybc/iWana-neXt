@@ -28,6 +28,7 @@ import {
   TableResultsStrip,
   TableRow,
   Textarea,
+  PageHeader,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -44,7 +45,6 @@ import type {
 } from '@/lib/api-client';
 import { ApiError, wfmApi } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PageHeader } from '@/components/layout/PageHeader';
 import {
   formatWfmDateRange,
   formatWfmDateTime,
@@ -378,7 +378,7 @@ export function UnrealizedVisitsView() {
     <div className="space-y-6">
       <PageHeader
         title="Visitas sin realizar"
-        subtitle="Trabajo agendado que no se ejecutó. Revisa la causa y decide si se reprograma o se cierra."
+        description="Trabajo agendado que no se ejecutó. Revisa la causa y decide si se reprograma o se cierra."
       />
 
       {feedback ? (

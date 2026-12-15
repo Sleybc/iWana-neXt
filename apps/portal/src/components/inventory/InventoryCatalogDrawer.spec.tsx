@@ -9,7 +9,6 @@ import {
   InventoryTrackingMode,
 } from '@iwana/shared';
 import type { InventoryCategoryRecord, InventoryItemRecord } from '@/lib/api-client';
-import { PORTAL_MODAL_DRAWER_STATE_EVENT } from '@/components/shared/portal-side-drawer-layers';
 import {
   buildPayload,
   InventoryCatalogDrawer,
@@ -919,8 +918,7 @@ describe('InventoryCatalogDrawer · F4 código de barras (PRD §11)', () => {
 });
 
 describe('InventoryCatalogDrawer · capas ADR-075', () => {
-  it('velo y panel en la capa z-modal sobre el chrome, sin difundir el estado modal por evento', () => {
-    const dispatchSpy = jest.spyOn(window, 'dispatchEvent');
+  it('velo y panel en la capa z-modal sobre el chrome', () => {
     renderDrawer();
 
     // El velo dejó de ser un `<button>` etiquetado: se localiza por
@@ -939,15 +937,6 @@ describe('InventoryCatalogDrawer · capas ADR-075', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveClass('relative');
     expect(dialog.parentElement).toHaveClass('z-(--z-modal)');
-
-    // Ola 5: la capa ya no emite el evento del portal; la inercia del shell la cubre
-    // `useShellContentInert` del primitive (§3.16 req. 4).
-    const modalStateEvents = dispatchSpy.mock.calls
-      .map(([event]) => event as CustomEvent)
-      .filter((event) => event.type === PORTAL_MODAL_DRAWER_STATE_EVENT);
-    expect(modalStateEvents).toHaveLength(0);
-
-    dispatchSpy.mockRestore();
   });
 });
 

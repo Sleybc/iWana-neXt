@@ -2,11 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ApiError, SESSION_EXPIRED_EVENT } from '@/lib/api-client';
 import { ShellLayout } from '@iwana/ui';
 import {
-  PORTAL_MODAL_DRAWER_STATE_EVENT,
-  isPortalModalDrawerOpen,
-  setPortalModalDrawerState,
-} from '@/components/shared/portal-side-drawer-layers';
-import {
   SESSION_RECOVERY_OPEN_EVENT,
   SessionRecoveryModal,
   openSessionRecovery,
@@ -481,26 +476,7 @@ describe('SessionRecoveryModal', () => {
     expect(background).toHaveFocus();
   });
 
-  it.each([true, false])(
-    'al cerrar conserva el bloqueo de desplazamiento solo si queda otro panel (%s)',
-    async (otherOpen) => {
-      loginMock.mockResolvedValue('authenticated');
-      setPortalModalDrawerState('otro-panel', otherOpen);
-      try {
-        render(<SessionRecoveryModal />);
-        openRecoveryModal();
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-        expect(document.body).toHaveClass('overflow-hidden');
-        await submitCredentials();
-        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-        expect(document.body.classList.contains('overflow-hidden')).toBe(otherOpen);
-      } finally {
-        setPortalModalDrawerState('otro-panel', false);
-        document.body.classList.remove('overflow-hidden');
-      }
-    },
-  );
-  describe('capa modal del DS (sin evento del portal)', () => {
+  describe('capa modal del DS', () => {
     function renderInShell() {
       return render(
         <ShellLayout sidebar={<div />} header={<header>Cabecera</header>}>
@@ -510,20 +486,6 @@ describe('SessionRecoveryModal', () => {
       );
     }
     const shellContent = () => screen.getByRole('main').parentElement as HTMLElement;
-
-    it('no emite el evento de drawers del portal ni registra un dueño', async () => {
-      const onEvent = jest.fn();
-      window.addEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, onEvent);
-      try {
-        renderInShell();
-        openRecoveryModal();
-        await screen.findByRole('dialog', { name: 'Vuelve a iniciar sesión' });
-        expect(onEvent).not.toHaveBeenCalled();
-        expect(isPortalModalDrawerOpen()).toBe(false);
-      } finally {
-        window.removeEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, onEvent);
-      }
-    });
 
     it('vuelve inerte el contenido del shell al abrir y lo libera al cerrar', async () => {
       loginMock.mockResolvedValue('authenticated');

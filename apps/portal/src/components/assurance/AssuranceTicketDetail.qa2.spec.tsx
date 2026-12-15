@@ -62,10 +62,6 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => mockPermissions,
 }));
 
-jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
-  usePortalModalDrawerBroadcast: () => undefined,
-}));
-
 jest.mock('@/components/scheduling/visit-request-origin-orchestration', () => ({
   createAssuranceVisitRequestAndRoute: jest.fn(),
 }));

@@ -27,12 +27,6 @@ interface SidebarProps {
   setMobileOpen: (v: boolean) => void;
   /** Datos del tenant autenticado — para mostrar sello y nombre en el header del sidebar */
   profile?: TenantSelf | null;
-  /**
-   * True mientras un drawer modal del portal está abierto (p. ej. el detalle
-   * de producto de Inventario). El sidebar queda inerte + aria-hidden para
-   * confinar el foco al panel del drawer, aunque siga visible sobre el velo.
-   */
-  modalDrawerOpen?: boolean;
 }
 
 const GROUPS_STORAGE_KEY = 'iwana-portal-sidebar-groups';
@@ -192,12 +186,7 @@ const NavItems = () => {
   );
 };
 
-export const Sidebar = ({
-  mobileOpen,
-  setMobileOpen,
-  profile,
-  modalDrawerOpen = false,
-}: SidebarProps) => {
+export const Sidebar = ({ mobileOpen, setMobileOpen, profile }: SidebarProps) => {
   const tenantDisplayName = resolveTenantDisplayName(profile);
   const { status, effectivePermissions, retry } = usePermissions();
   // Sin conjunto confirmado, el menú queda en Inicio y ofrece reintentar (CA-NAV-05).
@@ -208,7 +197,6 @@ export const Sidebar = ({
       open={mobileOpen}
       onOpenChange={setMobileOpen}
       linkComponent={Link}
-      inert={modalDrawerOpen}
       homeHref="/dashboard"
       homeLabel="Ir al inicio"
       logo={

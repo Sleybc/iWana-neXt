@@ -96,24 +96,6 @@ jest.mock('@iwana/ui', () => {
   };
 });
 
-jest.mock('@/components/layout/PageHeader', () => ({
-  PageHeader: ({
-    title,
-    subtitle,
-    actions,
-  }: {
-    title: string;
-    subtitle?: string;
-    actions?: React.ReactNode;
-  }) => (
-    <header>
-      <h1>{title}</h1>
-      {subtitle ? <p>{subtitle}</p> : null}
-      {actions}
-    </header>
-  ),
-}));
-
 jest.mock('@/lib/api-client', () => ({
   ApiError: class ApiError extends Error {
     status: number;

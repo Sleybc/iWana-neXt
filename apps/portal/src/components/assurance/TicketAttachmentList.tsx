@@ -158,7 +158,7 @@ function ImageThumbnail({
         <img
           src={link.url}
           alt={`Vista previa de ${attachment.filename}`}
-          className="h-24 w-24 rounded-xl border border-gray-200 object-cover dark:border-dark-border"
+          className="h-24 w-24 rounded-xl border border-line object-cover"
           onError={() => {
             // El enlace pudo vencer antes de cargar: se pide uno nuevo una sola vez.
             if (retriedRef.current) {
@@ -219,9 +219,7 @@ function TicketAttachmentItem({
       data-testid="ticket-attachment"
       data-attachment-status={status}
       className={
-        compact
-          ? 'py-0.5'
-          : 'rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-border dark:bg-dark-surface-2'
+        compact ? 'py-0.5' : 'rounded-xl border border-line bg-white p-3 dark:bg-dark-surface-2'
       }
     >
       {/* Resumen del caso (`compact`): el nombre puede ocupar varias líneas. */}
@@ -242,7 +240,7 @@ function TicketAttachmentItem({
         <div className={compact ? 'flex min-w-0 flex-1 items-baseline gap-2' : 'min-w-0 flex-1'}>
           <p
             className={cn(
-              'text-sm font-medium text-gray-900 dark:text-white',
+              'text-sm font-medium text-iwana-primary dark:text-white/90',
               compact ? 'min-w-0 [overflow-wrap:anywhere]' : 'break-all',
             )}
           >
@@ -250,7 +248,7 @@ function TicketAttachmentItem({
           </p>
           <p
             className={cn(
-              'text-xs text-gray-600 dark:text-gray-300',
+              'text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300',
               compact ? 'shrink-0 whitespace-nowrap' : 'mt-0.5',
             )}
           >
@@ -307,12 +305,12 @@ function TicketAttachmentItem({
       </div>
 
       {status === 'IN_REVIEW' ? (
-        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+        <p className="mt-2 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Estamos revisando el archivo. Podrás abrirlo cuando termine.
         </p>
       ) : null}
       {status === 'BLOCKED' ? (
-        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+        <p className="mt-2 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
           No se puede abrir ni descargar.
         </p>
       ) : null}

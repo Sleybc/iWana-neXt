@@ -25,6 +25,7 @@ import {
   TableSkeletonRows,
   TableSortableHead,
   interactiveFocusClassName,
+  PageHeader,
 } from '@iwana/ui';
 import type {
   ListMeta,
@@ -54,7 +55,6 @@ import { usePermissions } from '@/components/access-control/permissions-context'
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import {
   CUSTOMER_SEGMENT_OPTIONS,
@@ -695,7 +695,7 @@ function SubscribersListClientInner() {
     <div className="space-y-6 pb-6">
       <PageHeader
         title="Suscriptores"
-        subtitle="Consulta y gestiona el ciclo de vida comercial de los suscriptores de la empresa."
+        description="Consulta y gestiona el ciclo de vida comercial de los suscriptores de la empresa."
         actions={
           canSeeCutoffAgenda || canCreateOpportunity ? (
             <>

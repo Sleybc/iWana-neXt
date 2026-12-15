@@ -14,35 +14,33 @@ import {
 } from 'react';
 import { AccessPermissionKey, ExpedienteStatus, type SubscriberQueueCounts } from '@iwana/shared';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   AttentionQueue,
   Badge,
   Button,
+  EmptyState,
+  ListRow,
+  PageHeader,
+  Panel,
   ProgressMeter,
   PulseStrip,
+  SkeletonBlock,
   StackedBar,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   cn,
+  toneTextVariants,
   type PulseCellData,
   type PulseDeltaTone,
 } from '@iwana/ui';
-import { RefreshCw } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
-import {
-  PortalAlert,
-  PortalEmptyState,
-  PortalModuleHealthChip,
-  PortalMetricSparkline,
-  PortalNavListRow,
-  PortalPanel,
-  PortalSkeletonBlock,
-  PortalDataTableHead,
-  interactiveFocusClassName,
-  portalDataTableBodyClassName,
-  portalDataTableCellClassName,
-  portalDataTableHeadRowClassName,
-  portalDataTableShellClassName,
-  portalInlineTextLinkClassName,
-  portalTableRowHoverClassName,
-} from '@/components/shared/portal-ui';
+import { CircleAlert, RefreshCw } from 'lucide-react';
+import { hasSeriesVariation, MetricSparkline } from '@/components/shared/metric-sparkline';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
@@ -105,6 +103,7 @@ import {
   type DashboardComposition,
 } from './dashboard-composition';
 import { resolveModuleHealthChip, type ModuleHealthSnapshot } from './dashboard-module-health';
+import { ModuleHealthChip } from './ModuleHealthChip';
 import { attentionCounts, resolveAttentionQueue } from './dashboard-attention-queue';
 import {
   DashboardAreaCards,
@@ -456,8 +455,8 @@ function metricHint(
 function metricVisual(metricId: DashboardMetricId, sources: DashboardSourcesState): ReactNode {
   const history = currentData(sources['subscribers-summary'])?.series;
   const netSeries = history?.map(({ activations, cancellations }) => activations - cancellations);
-  if (metricId === 'P-1' && netSeries && netSeries.length > 1 && new Set(netSeries).size > 1) {
-    return <PortalMetricSparkline values={netSeries} />;
+  if (metricId === 'P-1' && netSeries && hasSeriesVariation(netSeries)) {
+    return <MetricSparkline values={netSeries} />;
   }
   if (metricId === 'P-1' && sources.subscribers.data) {
     return (
@@ -693,20 +692,20 @@ async function fetchSource(
 function IdentityOnlyCard({ branding }: { branding: TenantPublicBranding | null }) {
   const name = branding?.displayName ?? branding?.productName ?? 'Tu empresa';
   return (
-    <PortalPanel
-      compact
+    <Panel
+      density="compact"
       title={name}
       description="Identidad visible de tu organización"
       actions={
-        <Link href="/dashboard/profile" className={portalInlineTextLinkClassName}>
-          Ver mi perfil
-        </Link>
+        <Button asChild variant="link" size="lg">
+          <Link href="/dashboard/profile">Ver mi perfil</Link>
+        </Button>
       }
     >
-      <p className="text-sm text-gray-600 dark:text-gray-400">
+      <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
         El detalle operativo vive en Configuración cuando tu perfil lo permita.
       </p>
-    </PortalPanel>
+    </Panel>
   );
 }
 
@@ -720,30 +719,32 @@ function BlockError({
   onRetry: () => void;
 }) {
   return (
-    <PortalPanel compact title={title}>
-      <PortalAlert
+    <Panel density="compact" title={title}>
+      <Alert
         variant="error"
-        title={message}
         live="polite"
+        icon={<CircleAlert />}
         action={
-          <button type="button" onClick={onRetry} className={portalInlineTextLinkClassName}>
+          <Button type="button" variant="link" size="lg" onClick={onRetry}>
             Reintentar
-          </button>
+          </Button>
         }
-      />
-    </PortalPanel>
+      >
+        <AlertTitle as="p">{message}</AlertTitle>
+      </Alert>
+    </Panel>
   );
 }
 
 function BlockLoading({ title, rows = 3 }: { title: string; rows?: number }) {
   return (
-    <PortalPanel compact title={title} busy>
+    <Panel density="compact" title={title} busy>
       <div className="space-y-3">
         {Array.from({ length: rows }).map((_, i) => (
-          <PortalSkeletonBlock key={i} className="h-12 rounded-xl" />
+          <SkeletonBlock key={i} className="h-12 rounded-xl" />
         ))}
       </div>
-    </PortalPanel>
+    </Panel>
   );
 }
 
@@ -757,12 +758,24 @@ function BlockEmpty({
   action: ReactNode;
 }) {
   return (
-    <PortalEmptyState
-      embedded
+    <EmptyState
+      variant="block"
       title={title ?? 'Sin pendientes'}
-      description={description}
+      message={description}
       action={action}
     />
+  );
+}
+
+/** Aviso `aria-live` de una fuente que se vuelve a leer sin perder la última lectura. */
+function UpdatingNotice() {
+  return (
+    <p
+      className="mb-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+      aria-live="polite"
+    >
+      Actualizando
+    </p>
   );
 }
 
@@ -825,59 +838,52 @@ function FieldAttentionBlock({
   }
   const alerts = sortFieldAlertsBySeverity(state.data?.alerts ?? []);
   return (
-    <PortalPanel compact title={title}>
-      {state.status === 'updating' ? (
-        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
-          Actualizando
-        </p>
-      ) : null}
+    <Panel density="compact" title={title}>
+      {state.status === 'updating' ? <UpdatingNotice /> : null}
       {alerts.length === 0 ? (
         <BlockEmpty
           title="Sin avisos de campo"
           description="No hay avisos pendientes en operaciones de campo. Revisa la agenda si necesitas programar visitas."
           action={
-            <Link href="/dashboard/scheduling/agenda" className={portalInlineTextLinkClassName}>
-              Ver la agenda de hoy
-            </Link>
+            <Button asChild variant="link" size="lg">
+              <Link href="/dashboard/scheduling/agenda">Ver la agenda de hoy</Link>
+            </Button>
           }
         />
       ) : (
-        <div className={portalDataTableShellClassName}>
-          <table className="w-full min-w-[20rem] text-left" aria-label="Avisos de campo">
-            <thead>
-              <tr className={portalDataTableHeadRowClassName}>
-                <PortalDataTableHead>Aviso</PortalDataTableHead>
-                <PortalDataTableHead>Estado</PortalDataTableHead>
-              </tr>
-            </thead>
-            <tbody className={portalDataTableBodyClassName}>
-              {alerts.slice(0, maxItems).map((alert) => (
-                <tr key={alert.id} className={portalTableRowHoverClassName}>
-                  <td className={portalDataTableCellClassName}>
-                    <Link
-                      href="/dashboard/scheduling/agenda"
-                      className={`block min-h-11 ${interactiveFocusClassName}`}
-                    >
-                      <span className="text-sm font-medium text-gray-900 dark:text-white">
-                        {alert.title}
-                      </span>
-                      <span className="mt-1 block text-xs text-gray-600 dark:text-gray-400">
-                        {alert.description}
+        <Table caption="Avisos de campo">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Aviso</TableHead>
+              <TableHead>Estado</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {alerts.slice(0, maxItems).map((alert) => (
+              <TableRow key={alert.id}>
+                <TableCell>
+                  <Button asChild variant="bare" size="lg">
+                    <Link href="/dashboard/scheduling/agenda">
+                      <span className="block">
+                        <span className="text-sm font-medium">{alert.title}</span>
+                        <span className="mt-1 block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          {alert.description}
+                        </span>
                       </span>
                     </Link>
-                  </td>
-                  <td className={portalDataTableCellClassName}>
-                    <Badge variant={fieldAlertSeverityVariant(alert.severity)}>
-                      {fieldAlertSeverityLabel(alert.severity)}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </Button>
+                </TableCell>
+                <TableCell>
+                  <Badge variant={fieldAlertSeverityVariant(alert.severity)}>
+                    {fieldAlertSeverityLabel(alert.severity)}
+                  </Badge>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }
 
@@ -898,8 +904,7 @@ function CommercialAttentionBlock({
   const title = resolveDashboardBlock('commercial-attention').title;
   const headingProps = {
     id: 'commercial-attention',
-    titleTabIndex: -1 as const,
-    titleRef: headingRef,
+    ...(headingRef ? { titleRef: headingRef } : {}),
   };
   if (state.status === 'loading' && !state.data) {
     return <BlockLoading title={title} rows={5} />;
@@ -926,34 +931,27 @@ function CommercialAttentionBlock({
   items = items.slice(0, 5);
 
   return (
-    <PortalPanel compact title={title} {...headingProps}>
+    <Panel density="compact" title={title} {...headingProps}>
       {highlight ? (
         <p
           role="status"
           aria-live="polite"
           aria-label="Atención comercial. Revisa las ofertas en riesgo."
-          className="mb-3 text-xs font-medium text-amber-700 dark:text-amber-300"
+          className={cn('mb-3 text-xs font-medium', toneTextVariants({ tone: 'warning' }))}
         >
           Atención comercial. Revisa las ofertas en riesgo.
         </p>
       ) : null}
-      {state.status === 'updating' ? (
-        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
-          Actualizando
-        </p>
-      ) : null}
+      {state.status === 'updating' ? <UpdatingNotice /> : null}
       {items.length === 0 ? (
         (state.data?.catalogActiveCount ?? 0) === 0 ? (
           <BlockEmpty
             title="Aún no has creado tu catálogo"
             description="Crea el primer plan para empezar a vender y facturar sin huecos."
             action={
-              <Link
-                href="/dashboard/commercial?tab=plans"
-                className={portalInlineTextLinkClassName}
-              >
-                Crear el primer plan
-              </Link>
+              <Button asChild variant="link" size="lg">
+                <Link href="/dashboard/commercial?tab=plans">Crear el primer plan</Link>
+              </Button>
             }
           />
         ) : (
@@ -961,9 +959,9 @@ function CommercialAttentionBlock({
             title="Tu catálogo está completo"
             description="No hay ofertas que requieran atención ahora. Puedes revisar el catálogo cuando quieras."
             action={
-              <Link href="/dashboard/commercial" className={portalInlineTextLinkClassName}>
-                Ver el catálogo
-              </Link>
+              <Button asChild variant="link" size="lg">
+                <Link href="/dashboard/commercial">Ver el catálogo</Link>
+              </Button>
             }
           />
         )
@@ -971,16 +969,23 @@ function CommercialAttentionBlock({
         <ul className="space-y-3">
           {items.map((item) => (
             <li key={item.id}>
-              <PortalNavListRow
-                href={`/dashboard/commercial?tab=${encodeURIComponent(item.destinoTab)}&focus=${encodeURIComponent(item.id)}`}
-                title={item.name}
-                meta={commercialAttentionReasonLabel(item.reason)}
-              />
+              <ListRow asChild size="lg">
+                <Link
+                  href={`/dashboard/commercial?tab=${encodeURIComponent(item.destinoTab)}&focus=${encodeURIComponent(item.id)}`}
+                >
+                  <span className="text-sm font-medium text-iwana-primary dark:text-white/90">
+                    {item.name}
+                  </span>
+                  <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    {commercialAttentionReasonLabel(item.reason)}
+                  </span>
+                </Link>
+              </ListRow>
             </li>
           ))}
         </ul>
       )}
-    </PortalPanel>
+    </Panel>
   );
 }
 
@@ -1115,33 +1120,36 @@ function ModuleHealthBand({
     <section aria-label="Salud de la operación" className="space-y-2">
       <p className="portal-eyebrow">Salud de la operación</p>
       {failedSources.size > 0 ? (
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos cargar el estado de algunos módulos. Reintenta."
           live="polite"
+          icon={<CircleAlert />}
           action={
-            <button
+            <Button
               type="button"
-              className={portalInlineTextLinkClassName}
+              variant="link"
+              size="lg"
               onClick={() => {
                 for (const sourceId of failedSources) onRetrySource(sourceId);
               }}
             >
               Reintentar
-            </button>
+            </Button>
           }
-        />
+        >
+          <AlertTitle as="p">No pudimos cargar el estado de algunos módulos. Reintenta.</AlertTitle>
+        </Alert>
       ) : null}
       {firstLoadPending ? (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true">
           {Array.from({ length: Math.min(4, moduleHealthIds.length) || 4 }).map((_, index) => (
-            <PortalSkeletonBlock key={index} className="h-11 rounded-2xl" />
+            <SkeletonBlock key={index} className="h-11 rounded-2xl" />
           ))}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {chips.map((chip) => (
-            <PortalModuleHealthChip
+            <ModuleHealthChip
               key={chip.id}
               label={chip.label}
               status={chip.status}
@@ -1153,14 +1161,15 @@ function ModuleHealthBand({
         </div>
       )}
       {overflowIds.length > 0 ? (
-        <button
+        <Button
           type="button"
-          className={portalInlineTextLinkClassName}
+          variant="link"
+          size="lg"
           aria-expanded={overflowOpen}
           onClick={onToggleOverflow}
         >
           {overflowOpen ? 'Ocultar módulos' : 'Ver más módulos'}
-        </button>
+        </Button>
       ) : null}
     </section>
   );
@@ -1525,7 +1534,7 @@ export function DashboardClient() {
   if (!user) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Inicio" subtitle="No pudimos determinar tu perfil de acceso." />
+        <PageHeader title="Inicio" description="No pudimos determinar tu perfil de acceso." />
       </div>
     );
   }
@@ -1533,9 +1542,9 @@ export function DashboardClient() {
   if (!permissionsResolved) {
     return (
       <div className="space-y-4" aria-busy="true">
-        <PageHeader title="Inicio" subtitle="Verificando tu acceso" />
-        <PortalSkeletonBlock className="h-24" />
-        <PortalSkeletonBlock className="h-64" />
+        <PageHeader title="Inicio" description="Verificando tu acceso" />
+        <SkeletonBlock className="h-24" />
+        <SkeletonBlock className="h-64" />
       </div>
     );
   }
@@ -1545,16 +1554,22 @@ export function DashboardClient() {
     return (
       <div className="space-y-4">
         <PageHeader title="Inicio" />
-        <PortalAlert
+        <Alert
           variant="error"
-          title="No pudimos verificar tu acceso"
-          description="Intenta nuevamente en unos segundos. Si el problema continúa, contacta a un administrador."
+          live="polite"
+          icon={<CircleAlert />}
           action={
             <Button type="button" variant="link" onClick={retry}>
               Reintentar
             </Button>
           }
-        />
+        >
+          <AlertTitle as="p">No pudimos verificar tu acceso</AlertTitle>
+          <AlertDescription>
+            Intenta nuevamente en unos segundos. Si el problema continúa, contacta a un
+            administrador.
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -1705,15 +1720,14 @@ export function DashboardClient() {
               <div
                 role="group"
                 aria-label="Periodo de tendencia"
-                className="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-surface-3"
+                className="flex flex-wrap gap-1 rounded-xl bg-iwana-neutral-100 p-1 dark:bg-dark-surface-3"
               >
                 {DASHBOARD_PERIODS.map(({ id, label }) => (
                   <Button
                     key={id}
                     type="button"
                     variant={period === id ? 'primary' : 'ghost'}
-                    size="sm"
-                    className="min-h-11"
+                    size="lg"
                     aria-pressed={period === id}
                     onClick={() => selectPeriod(id)}
                   >
@@ -1723,8 +1737,8 @@ export function DashboardClient() {
               </div>
               <Button
                 type="button"
-                variant="outline"
-                className="min-h-11"
+                variant="secondary"
+                size="lg"
                 disabled={!initialLoadDone || refreshing}
                 onClick={() => void refresh()}
               >
@@ -1735,10 +1749,7 @@ export function DashboardClient() {
             </div>
           ) : null
         }
-        className={
-          fullView ? 'border-0 bg-transparent px-0 py-1 shadow-none dark:bg-transparent' : ''
-        }
-        subtitle={
+        description={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
             {fullView ? (
               <time dateTime={today} className="first-letter:uppercase">
@@ -1756,7 +1767,7 @@ export function DashboardClient() {
               )}
             </span>
             {partialStale ? (
-              <span role="status" className="text-amber-700 dark:text-amber-300">
+              <span role="status" className={toneTextVariants({ tone: 'warning' })}>
                 Algunos datos no se actualizaron. Revisa los avisos.
               </span>
             ) : null}
@@ -1784,7 +1795,7 @@ export function DashboardClient() {
         <div className="flex justify-end">{trendHint}</div>
       ) : null}
       {showDashboardControls && !hasTrend && period !== 'mes' ? (
-        <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+        <p role="status" className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
           No hay series disponibles para este periodo.
         </p>
       ) : null}

@@ -12,10 +12,10 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  PageHeader,
 } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { useRulesAccess } from '@/components/commercial/commercial-access';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { RULES_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
 import {
   getRulesSettingsNavGroups,
@@ -83,7 +83,7 @@ export function RulesSettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={RULES_SETTINGS_COPY.pageTitle}
-          subtitle={RULES_SETTINGS_COPY.loadingSubtitle}
+          description={RULES_SETTINGS_COPY.loadingSubtitle}
         />
         <TabPanelFallback />
       </div>
@@ -95,7 +95,7 @@ export function RulesSettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={RULES_SETTINGS_COPY.pageTitle}
-          subtitle={RULES_SETTINGS_COPY.restrictedTitle}
+          description={RULES_SETTINGS_COPY.restrictedTitle}
         />
         <Alert variant="warning">
           <AlertTitle>{RULES_SETTINGS_COPY.restrictedTitle}</AlertTitle>
@@ -109,7 +109,7 @@ export function RulesSettingsClient() {
     <div className="space-y-6">
       <PageHeader
         title={RULES_SETTINGS_COPY.pageTitle}
-        subtitle={RULES_SETTINGS_COPY.pageSubtitle}
+        description={RULES_SETTINGS_COPY.pageSubtitle}
       />
 
       <Tabs variant="underline" value={activeTab} onValueChange={handleNavChange}>

@@ -17,6 +17,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  PageHeader,
 } from '@iwana/ui';
 import { ArrowLeft } from 'lucide-react';
 import {
@@ -29,7 +30,6 @@ import {
   type MigrationRevertBlocker,
   type MigrationTicketAttachmentSkipReason,
 } from '@iwana/shared';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { formatBillingMoney } from '@/components/billing/billing-copy';
 import { migrationApi } from '@/lib/api-client';
 import {
@@ -458,7 +458,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
   if (!access.ready || (access.clients && !report && !loadError)) {
     return (
       <div className="space-y-6" aria-busy="true">
-        <PageHeader title="Informe del lote" subtitle="Cargando…" />
+        <PageHeader title="Informe del lote" description="Cargando…" />
         <SkeletonBlock className="h-64" />
       </div>
     );
@@ -467,7 +467,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
   if (!access.clients) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Informe del lote" subtitle={MIGRATION_COPY.pageSubtitle} />
+        <PageHeader title="Informe del lote" description={MIGRATION_COPY.pageSubtitle} />
         <Alert variant="warning">
           <AlertTitle>{MIGRATION_COPY.forbiddenTitle}</AlertTitle>
           <AlertDescription>{MIGRATION_COPY.forbiddenDescription}</AlertDescription>
@@ -489,7 +489,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
     return (
       <div className="space-y-6">
         {backLink}
-        <PageHeader title="Informe del lote" subtitle="" />
+        <PageHeader title="Informe del lote" description="" />
         <Alert
           variant="error"
           action={
@@ -528,7 +528,7 @@ export function MigrationBatchDetailClient({ batchId }: { batchId: string }) {
       {backLink}
       <PageHeader
         title={`Lote del ${formatMigrationDate(report.createdAt)}`}
-        subtitle={`${report.filesReceived === 1 ? '1 archivo' : `${report.filesReceived} archivos`} de UISP`}
+        description={`${report.filesReceived === 1 ? '1 archivo' : `${report.filesReceived} archivos`} de UISP`}
       />
 
       <Panel

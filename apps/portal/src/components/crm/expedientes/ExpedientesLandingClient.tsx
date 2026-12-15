@@ -30,6 +30,7 @@ import {
   TabsList,
   TabsTrigger,
   SkeletonBlock,
+  PageHeader,
 } from '@iwana/ui';
 import type { ListMeta } from '@iwana/shared';
 import { AccessPermissionKey, AcquisitionChannel, CustomerSegment } from '@iwana/shared';
@@ -44,7 +45,6 @@ import {
   RestrictedByRole,
   useSubscriberFieldAccess,
 } from '@/components/crm/subscribers/subscriber-field-access';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { PrivacyMarks } from '@/components/privacy/PrivacyMarks';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import {
@@ -448,8 +448,7 @@ function ExpedientesLandingClientInner() {
     <div className="min-w-0 space-y-3 pb-6">
       <PageHeader
         title="Oportunidades"
-        subtitle="Registra y da seguimiento a tus oportunidades comerciales."
-        className="border-0 bg-transparent px-0 py-1 shadow-none dark:bg-transparent"
+        description="Registra y da seguimiento a tus oportunidades comerciales."
       />
 
       {canRead ? (

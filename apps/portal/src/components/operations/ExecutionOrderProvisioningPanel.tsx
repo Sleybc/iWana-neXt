@@ -13,8 +13,10 @@ import {
   Badge,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   Input,
   Select,
@@ -345,7 +347,7 @@ export function ExecutionOrderProvisioningBody({
     <section
       id="execution-order-provisioning"
       aria-labelledby="execution-order-provisioning-heading"
-      className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-2"
+      className="space-y-4 rounded-2xl border border-line bg-white p-4 shadow-iwana-soft dark:bg-dark-surface-2"
     >
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -353,7 +355,7 @@ export function ExecutionOrderProvisioningBody({
           <h3
             id="execution-order-provisioning-heading"
             tabIndex={-1}
-            className="text-base font-semibold text-gray-900 dark:text-white"
+            className="text-base font-semibold text-iwana-primary dark:text-white/90"
           >
             {heading}
           </h3>
@@ -406,33 +408,39 @@ export function ExecutionOrderProvisioningBody({
         </Alert>
       ) : technicianView ? (
         <div className="space-y-3">
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {technicianView.status === null && technicianView.ip === null
               ? 'Esta orden todavía no tiene una dirección reservada.'
               : 'Consulta el estado del servicio técnico asignado a esta orden.'}
           </p>
           <dl className="grid gap-3 rounded-xl bg-iwana-surface-soft p-4 text-sm dark:bg-dark-surface-3 sm:grid-cols-2">
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">Estado</dt>
-              <dd className="mt-1 font-medium text-gray-900 dark:text-white">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">Estado</dt>
+              <dd className="mt-1 font-medium text-iwana-primary dark:text-white/90">
                 {getProvisioningStatusLabel(technicianView.status)}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">Dirección IP</dt>
-              <dd className="mt-1 font-mono text-gray-900 dark:text-white">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Dirección IP
+              </dt>
+              <dd className="mt-1 font-mono text-iwana-primary dark:text-white/90">
                 {technicianView.ip ?? '—'}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">Certificación</dt>
-              <dd className="mt-1 font-medium text-gray-900 dark:text-white">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Certificación
+              </dt>
+              <dd className="mt-1 font-medium text-iwana-primary dark:text-white/90">
                 {technicianView.certified ? 'Certificado' : 'Pendiente'}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">Actualizado</dt>
-              <dd className="mt-1 text-gray-900 dark:text-white">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Actualizado
+              </dt>
+              <dd className="mt-1 text-iwana-primary dark:text-white/90">
                 {formatNetworkDate(technicianView.updatedAt)}
               </dd>
             </div>
@@ -464,42 +472,52 @@ export function ExecutionOrderProvisioningBody({
             {showOrderFacts ? (
               <>
                 <div>
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">Orden de trabajo</dt>
-                  <dd className="mt-1 font-mono font-medium text-gray-900 dark:text-white">
+                  <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Orden de trabajo
+                  </dt>
+                  <dd className="mt-1 font-mono font-medium text-iwana-primary dark:text-white/90">
                     {context.executionOrder.executionOrderNumber}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">Estado</dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">
+                  <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Estado
+                  </dt>
+                  <dd className="mt-1 text-iwana-primary dark:text-white/90">
                     {EXECUTION_ORDER_STATUS_LABELS[context.executionOrder.status]}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">Técnico asignado</dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">
+                  <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Técnico asignado
+                  </dt>
+                  <dd className="mt-1 text-iwana-primary dark:text-white/90">
                     {context.executionOrder.assignedTechnician?.name ?? 'Sin técnico asignado'}
                   </dd>
                 </div>
               </>
             ) : null}
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">Suscriptor</dt>
-              <dd className="mt-1 text-gray-900 dark:text-white">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Suscriptor
+              </dt>
+              <dd className="mt-1 text-iwana-primary dark:text-white/90">
                 {context.subscriber.displayLabel}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">Plan</dt>
-              <dd className="mt-1 text-gray-900 dark:text-white">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">Plan</dt>
+              <dd className="mt-1 text-iwana-primary dark:text-white/90">
                 {context.plan
                   ? `${context.plan.downloadMbps ?? '—'} / ${context.plan.uploadMbps ?? '—'} Mbps`
                   : 'Sin plan asociado'}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">Contrato</dt>
-              <dd className="mt-1 text-gray-900 dark:text-white">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Contrato
+              </dt>
+              <dd className="mt-1 text-iwana-primary dark:text-white/90">
                 {context.provisioning?.contractId
                   ? (context.contracts.find((item) => item.id === context.provisioning?.contractId)
                       ?.alias ?? 'Contrato asociado')
@@ -507,18 +525,20 @@ export function ExecutionOrderProvisioningBody({
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">Equipo instalado</dt>
-              <dd className="mt-1 font-mono text-gray-900 dark:text-white">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Equipo instalado
+              </dt>
+              <dd className="mt-1 font-mono text-iwana-primary dark:text-white/90">
                 {context.cpe
                   ? `${context.cpe.serialNumber}${context.cpe.macAddress ? ` · ${context.cpe.macAddress}` : ''}`
                   : 'Sin equipo asociado'}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500 dark:text-gray-400">
+              <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Nombre sugerido para la cola
               </dt>
-              <dd className="mt-1 font-mono text-gray-900 dark:text-white">
+              <dd className="mt-1 font-mono text-iwana-primary dark:text-white/90">
                 {context.suggestedQueueName}
               </dd>
             </div>
@@ -535,47 +555,59 @@ export function ExecutionOrderProvisioningBody({
           ) : null}
 
           {provisioning ? (
-            <div className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-border">
+            <div className="space-y-3 rounded-xl border border-line p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <h4 className="font-semibold text-gray-900 dark:text-white">Servicio técnico</h4>
+                <h4 className="font-semibold text-iwana-primary dark:text-white/90">
+                  Servicio técnico
+                </h4>
                 <Badge variant={getProvisioningBadgeVariant(provisioning.status)}>
                   {getProvisioningStatusLabel(provisioning.status)}
                 </Badge>
                 {provisioning.ip ? (
-                  <span className="font-mono text-sm text-gray-700 dark:text-gray-200">
+                  <span className="font-mono text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                     {provisioning.ip}
                   </span>
                 ) : null}
               </div>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <div>
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">Router</dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">{provisioning.router.name}</dd>
+                  <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Router
+                  </dt>
+                  <dd className="mt-1 text-iwana-primary dark:text-white/90">
+                    {provisioning.router.name}
+                  </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">Red</dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">
+                  <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Red
+                  </dt>
+                  <dd className="mt-1 text-iwana-primary dark:text-white/90">
                     {provisioning.network.name}{' '}
                     <span className="font-mono text-xs">({provisioning.network.cidr})</span>
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">Método</dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">
+                  <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Método
+                  </dt>
+                  <dd className="mt-1 text-iwana-primary dark:text-white/90">
                     {getControlMethodProductLabel(provisioning.controlMethod)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">Reservado por</dt>
-                  <dd className="mt-1 text-gray-900 dark:text-white">
+                  <dt className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Reservado por
+                  </dt>
+                  <dd className="mt-1 text-iwana-primary dark:text-white/90">
                     {provisioning.reservedBy?.name ?? 'Nombre no disponible'}
                   </dd>
                 </div>
               </dl>
               {provisioning.routerInstruction?.mode === 'MANUAL' ? (
-                <div className="space-y-2 rounded-xl bg-gray-50 p-3 dark:bg-dark-surface-3">
+                <div className="space-y-2 rounded-xl bg-iwana-neutral-50 p-3 dark:bg-dark-surface-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h5 className="text-sm font-semibold text-gray-900 dark:text-white">
+                    <h5 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
                       Instrucción manual del router
                     </h5>
                     <Button
@@ -588,17 +620,17 @@ export function ExecutionOrderProvisioningBody({
                       Copiar instrucción
                     </Button>
                   </div>
-                  <ol className="list-decimal space-y-1 pl-5 font-mono text-xs leading-5 text-gray-700 dark:text-gray-200">
+                  <ol className="list-decimal space-y-1 pl-5 font-mono text-xs leading-5 text-iwana-neutral-800 dark:text-iwana-neutral-300">
                     {provisioning.routerInstruction.steps.map((step, index) => (
                       <li key={`${index}-${step}`}>{step}</li>
                     ))}
                   </ol>
-                  <p className="text-xs text-gray-600 dark:text-gray-300">
+                  <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
                     La configuración no se aplica automáticamente; revisa y ejecuta estos pasos en
                     el router.
                   </p>
                   <p
-                    className="text-xs text-gray-600 dark:text-gray-300"
+                    className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300"
                     role="status"
                     aria-live="polite"
                   >
@@ -607,7 +639,7 @@ export function ExecutionOrderProvisioningBody({
                 </div>
               ) : null}
               {provisioning.status === 'RESERVED' && canCertify ? (
-                <div className="flex flex-col gap-3 border-t border-gray-100 pt-3 dark:border-dark-border sm:flex-row sm:items-end">
+                <div className="flex flex-col gap-3 border-t border-line-subtle pt-3 sm:flex-row sm:items-end">
                   <Select
                     id="provisioning-evidence"
                     label="Foto o documento para certificar"
@@ -634,7 +666,7 @@ export function ExecutionOrderProvisioningBody({
                       Certificar aprovisionamiento
                     </Button>
                   ) : (
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                    <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {context.executionOrder.assignedTechnician === null
                         ? 'Asigna un técnico antes de certificar.'
                         : context.evidences.length === 0
@@ -645,12 +677,12 @@ export function ExecutionOrderProvisioningBody({
                 </div>
               ) : null}
               {provisioning.status === 'CERTIFIED' && !context.executionOrder.canCertify ? (
-                <p className="text-sm text-gray-600 dark:text-gray-300">
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   El servicio está certificado.
                 </p>
               ) : null}
               {canRelease ? (
-                <div className="border-t border-gray-100 pt-3 dark:border-dark-border">
+                <div className="border-t border-line-subtle pt-3">
                   <Button
                     type="button"
                     variant="ghost"
@@ -666,8 +698,10 @@ export function ExecutionOrderProvisioningBody({
               ) : null}
             </div>
           ) : canReserve ? (
-            <div className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-dark-border">
-              <h4 className="font-semibold text-gray-900 dark:text-white">Reservar dirección IP</h4>
+            <div className="space-y-4 rounded-xl border border-line p-4">
+              <h4 className="font-semibold text-iwana-primary dark:text-white/90">
+                Reservar dirección IP
+              </h4>
               {catalogError ? (
                 <Alert
                   variant="error"
@@ -722,10 +756,10 @@ export function ExecutionOrderProvisioningBody({
                     onChange={(event) => setNetworkId(event.target.value)}
                   />
                   <fieldset className="space-y-2 sm:col-span-2">
-                    <legend className="text-sm font-medium text-gray-800 dark:text-gray-100">
+                    <legend className="text-sm font-medium text-iwana-primary dark:text-white/90">
                       Dirección IP
                     </legend>
-                    <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                    <label className="flex min-h-11 items-center gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       <input
                         type="radio"
                         name="provisioning-ip-mode"
@@ -735,7 +769,7 @@ export function ExecutionOrderProvisioningBody({
                       />
                       Asignar automáticamente
                     </label>
-                    <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                    <label className="flex min-h-11 items-center gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       <input
                         type="radio"
                         name="provisioning-ip-mode"
@@ -808,7 +842,7 @@ export function ExecutionOrderProvisioningBody({
                 </div>
               )}
               {routers.length === 0 && !catalogLoading && !catalogError ? (
-                <p className="text-sm text-gray-600 dark:text-gray-300">
+                <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   No hay routers activos disponibles.
                 </p>
               ) : null}
@@ -856,33 +890,32 @@ export function ExecutionOrderProvisioningBody({
       ) : null}
 
       <Dialog open={releaseOpen} onOpenChange={(open) => !open && !saving && setReleaseOpen(false)}>
-        <DialogContent
-          className="sm:max-w-lg"
-          onInteractOutside={() => !saving && setReleaseOpen(false)}
-        >
-          <DialogTitle>Liberar servicio técnico</DialogTitle>
-          <DialogDescription className="mt-1">
-            Escribe un motivo de 10 a 500 caracteres. Esta acción también libera la dirección
-            asociada.
-          </DialogDescription>
-          {actionError ? (
-            <Alert variant="error" icon={<AlertCircle />} live="polite">
-              <AlertTitle>No fue posible liberar el servicio</AlertTitle>
-              <AlertDescription>{actionError}</AlertDescription>
-            </Alert>
-          ) : null}
-          <Textarea
-            id="provisioning-release-reason"
-            containerClassName="mt-4"
-            label="Motivo"
-            minLength={10}
-            maxLength={500}
-            rows={4}
-            value={releaseReason}
-            disabled={saving}
-            onChange={(event) => setReleaseReason(event.target.value)}
-          />
-          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <DialogContent size="md" onInteractOutside={() => !saving && setReleaseOpen(false)}>
+          <DialogBody>
+            <DialogTitle>Liberar servicio técnico</DialogTitle>
+            <DialogDescription className="mt-1">
+              Escribe un motivo de 10 a 500 caracteres. Esta acción también libera la dirección
+              asociada.
+            </DialogDescription>
+            {actionError ? (
+              <Alert variant="error" icon={<AlertCircle />} live="polite">
+                <AlertTitle>No fue posible liberar el servicio</AlertTitle>
+                <AlertDescription>{actionError}</AlertDescription>
+              </Alert>
+            ) : null}
+            <Textarea
+              id="provisioning-release-reason"
+              containerClassName="mt-4"
+              label="Motivo"
+              minLength={10}
+              maxLength={500}
+              rows={4}
+              value={releaseReason}
+              disabled={saving}
+              onChange={(event) => setReleaseReason(event.target.value)}
+            />
+          </DialogBody>
+          <DialogFooter>
             <Button
               type="button"
               variant="ghost"
@@ -904,7 +937,7 @@ export function ExecutionOrderProvisioningBody({
             >
               Liberar servicio
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </section>

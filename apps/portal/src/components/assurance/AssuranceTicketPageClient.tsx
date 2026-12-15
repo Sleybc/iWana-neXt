@@ -5,11 +5,10 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, SearchX } from 'lucide-react';
 import { AccessPermissionKey } from '@iwana/shared';
-import { Button, Card, EmptyState, SkeletonBlock } from '@iwana/ui';
+import { Button, Card, EmptyState, SkeletonBlock, PageHeader } from '@iwana/ui';
 import type { InternalUser } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { AssuranceTicketDetail } from './AssuranceTicketDetail';
 import { ASSURANCE_PATH, getAssuranceCreateFromTicketPath } from './assurance-routes';
 import { AssuranceAccessState } from './assurance-ui';
@@ -67,7 +66,7 @@ export function AssuranceTicketPageClient() {
   if (authLoading) {
     return (
       <div className="space-y-6" aria-busy="true">
-        <PageHeader title="Detalle del ticket" subtitle="Cargando el caso…" actions={backLink} />
+        <PageHeader title="Detalle del ticket" description="Cargando el caso…" actions={backLink} />
         <SkeletonBlock className="h-96" />
       </div>
     );
@@ -127,7 +126,7 @@ export function AssuranceTicketPageClient() {
         <div className="space-y-6">
           <PageHeader
             title={ticket?.ticketNumber ?? 'Detalle del ticket'}
-            subtitle={ticket?.subject ?? 'Consulta comentarios, historial y acciones del caso.'}
+            description={ticket?.subject ?? 'Consulta comentarios, historial y acciones del caso.'}
             actions={backLink}
           />
           <Card role="region" aria-label="Detalle del ticket">

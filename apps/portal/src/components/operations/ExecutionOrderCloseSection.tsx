@@ -76,12 +76,12 @@ export function ExecutionOrderCloseSection({
   return (
     <section
       aria-labelledby="eo-close-heading"
-      className="rounded-2xl border border-gray-200 bg-white p-3 dark:border-dark-border dark:bg-dark-surface-2"
+      className="rounded-2xl border border-line bg-white p-3 dark:bg-dark-surface-2"
     >
       <h3
         id="eo-close-heading"
         tabIndex={-1}
-        className="text-sm font-semibold text-gray-900 dark:text-white"
+        className="text-sm font-semibold text-iwana-primary dark:text-white/90"
       >
         Cierre
       </h3>
@@ -134,10 +134,10 @@ export function ExecutionOrderCloseSection({
 
       {terminal ? (
         <div className="mt-3">
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             La OT está cerrada y solo puede consultarse.
           </p>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {getTerminalHelp({
               status: order.status,
               allowedActions: order.allowedActions,
@@ -152,7 +152,7 @@ export function ExecutionOrderCloseSection({
             </div>
           )}
           {order.completion.closedAt && (
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Cerrada el {formatTaskDateTime(order.completion.closedAt)}
             </p>
           )}
@@ -176,7 +176,7 @@ export function ExecutionOrderCloseSection({
             }}
           />
           {form.isNotExecuted && nonRealizationCauses && nonRealizationCauses.length > 0 && (
-            <div className="space-y-3 rounded-xl border border-dashed border-gray-300 p-3 dark:border-dark-border">
+            <div className="space-y-3 rounded-xl border border-dashed border-line p-3">
               <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Elige la causa antes de confirmar el cierre. Es obligatoria para conservar la
                 trazabilidad.
@@ -276,12 +276,12 @@ export function ExecutionOrderCloseSection({
             requiredIndicator
           />
 
-          <fieldset className="space-y-3 rounded-xl border border-dashed border-gray-300 p-3 dark:border-dark-border">
-            <legend className="px-1 text-sm font-medium text-gray-700 dark:text-gray-200">
+          <fieldset className="space-y-3 rounded-xl border border-dashed border-line p-3">
+            <legend className="px-1 text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
               Aceptación del cliente{' '}
               {form.customerAcceptanceRequired ? '(obligatoria)' : '(opcional)'}
             </legend>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               Selecciona una firma del cliente disponible y validada en esta orden.
             </p>
             <Select
@@ -402,7 +402,7 @@ export function ExecutionOrderCloseSection({
               </AlertDescription>
             </Alert>
           ) : (
-            <p className="text-sm text-gray-600 dark:text-gray-300">
+            <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {offline ? 'Sin conexión.' : 'No puedes cerrar esta orden.'}
             </p>
           )}

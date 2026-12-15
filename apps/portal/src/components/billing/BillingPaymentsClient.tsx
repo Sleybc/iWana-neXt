@@ -15,6 +15,7 @@ import {
   Input,
   ListToolbar,
   TablePageSizeSelect,
+  PageHeader,
 } from '@iwana/ui';
 import { Ban, Download, Eye, Mail } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -22,7 +23,6 @@ import {
   formatBillingDate,
   formatBillingShortDate,
 } from '@/components/crm/subscribers/billing-cycle-ui';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { billingApi } from '@/lib/api-client';
 import { BillingConfirmation } from './BillingConfirmation';
 import { BillingEmailSendResult, useBillingEmailSend } from './BillingEmailLog';
@@ -107,7 +107,7 @@ export function BillingPaymentsClient() {
     <div className="space-y-6">
       <PageHeader
         title="Pagos"
-        subtitle="Consulta los pagos registrados y su aplicación a facturas."
+        description="Consulta los pagos registrados y su aplicación a facturas."
         actions={registerAction}
       />
       {/* Sin título propio: el encabezado de la página ya dice «Pagos». */}

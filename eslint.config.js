@@ -17,6 +17,60 @@ const rechartsSubpathRestriction = {
   message: 'Recharts solo se importa en packages/ui/src/chart (ADR-112 D2): usa Chart/PortalChart.',
 };
 
+/**
+ * Contrato DS «lenguaje visual único» §4.5, punto 5: aviso en el editor para U1/U2 con los mismos
+ * criterios que el motor `packages/ui/src/architecture/ui-reuse.engine.ts` (el arch-spec sigue
+ * siendo el gate; esta regla no lo sustituye). `<input type="hidden|file|radio">` queda exento.
+ */
+const EXEMPT_INPUT_TYPES = '/^(hidden|file|radio)$/';
+const uiReuseSelectors = [
+  {
+    selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name='button']",
+    message: 'U1: no uses <button> nativo; usa Button (o su variante) de @iwana/ui.',
+  },
+  {
+    selector:
+      "JSXOpeningElement[name.type='JSXIdentifier'][name.name='input']" +
+      `:not(:has(> JSXAttribute[name.name='type'][value.value=${EXEMPT_INPUT_TYPES}]))` +
+      `:not(:has(> JSXAttribute[name.name='type'][value.expression.value=${EXEMPT_INPUT_TYPES}]))`,
+    message:
+      'U1: no uses <input> nativo; usa Input, Checkbox, Switch u otro campo de @iwana/ui (solo hidden, file y radio quedan exentos).',
+  },
+  {
+    selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name='select']",
+    message: 'U1: no uses <select> nativo; usa Select de @iwana/ui.',
+  },
+  {
+    selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name='textarea']",
+    message: 'U1: no uses <textarea> nativo; usa Textarea de @iwana/ui.',
+  },
+  {
+    selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name='table']",
+    message: 'U1: no uses <table> nativo; usa Table de @iwana/ui.',
+  },
+  {
+    selector:
+      "JSXAttribute[name.name='role'][value.value=/^(tablist|dialog|menu|listbox|combobox)$/]," +
+      "JSXAttribute[name.name='role'][value.expression.value=/^(tablist|dialog|menu|listbox|combobox)$/]",
+    message:
+      'U2: no declares este role a mano; usa Tabs, Dialog, DropdownMenu, Select o el primitive de @iwana/ui que ya lo resuelve.',
+  },
+];
+/** Fuera del alcance de U1/U2: specs, fixtures y el propio gate (igual que el motor). */
+const uiReuseIgnores = [
+  '**/*.spec.ts',
+  '**/*.spec.tsx',
+  '**/*.test.ts',
+  '**/*.test.tsx',
+  '**/*.stories.ts',
+  '**/*.stories.tsx',
+  '**/*.d.ts',
+  '**/__mocks__/**',
+  '**/__fixtures__/**',
+  '**/__tests__/**',
+  '**/architecture/**',
+];
+
 /** @type {import('eslint').Linter.Config[]} */
 export default [
   {
@@ -109,5 +163,17 @@ export default [
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-floating-promises': 'warn',
     },
+  },
+  {
+    // §4.5 punto 5: U1/U2 en `error` en la web (su línea base es 0). `packages/ui` queda fuera: ahí viven los primitives.
+    files: ['apps/web/src/**/*.tsx'],
+    ignores: uiReuseIgnores,
+    rules: { 'no-restricted-syntax': ['error', ...uiReuseSelectors] },
+  },
+  {
+    // Portal en `warn` hasta que la línea base U1/U2 del arch-spec llegue a 0 (6b); entonces pasa a `error`.
+    files: ['apps/portal/src/**/*.tsx'],
+    ignores: uiReuseIgnores,
+    rules: { 'no-restricted-syntax': ['warn', ...uiReuseSelectors] },
   },
 ];

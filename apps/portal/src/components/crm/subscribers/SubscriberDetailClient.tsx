@@ -1,13 +1,12 @@
 'use client';
 
-import { Alert, AlertDescription, AlertTitle, SkeletonBlock } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, SkeletonBlock, PageHeader } from '@iwana/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AccessPermissionKey, PersonType } from '@iwana/shared';
 import type { LifecycleAction, TransitionStatusPayload } from '@iwana/shared';
 import type { CreateSubscriberPayload, UpdateSubscriberPayload } from '@iwana/shared';
 import { ApiError, Subscriber360Response, subscribersApi } from '@/lib/api-client';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { SubscriberBillingTab } from '@/components/billing/SubscriberBillingTab';
 import {
@@ -458,7 +457,7 @@ export function SubscriberDetailClient({ mode }: SubscriberDetailClientProps) {
       <div className="space-y-6 pb-6">
         <PageHeader
           title="Nuevo suscriptor"
-          subtitle="Registra un nuevo suscriptor para la empresa autenticada."
+          description="Registra un nuevo suscriptor para la empresa autenticada."
         />
         <SubscriberForm
           onCancel={() => router.push('/dashboard/crm/subscribers')}

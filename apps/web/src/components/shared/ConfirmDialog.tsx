@@ -4,9 +4,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
-  DialogHeader,
+  DialogFooter,
   DialogTitle,
   Input,
 } from '@iwana/ui';
@@ -80,33 +81,33 @@ export function ConfirmDialog({
       }}
     >
       <DialogContent
-        className="max-w-md"
+        size="sm"
         initialFocusRef={requiresTypedConfirmation ? confirmationInputRef : cancelButtonRef}
       >
-        <DialogHeader>
+        <DialogBody>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
+          <DialogDescription className="mt-1">{description}</DialogDescription>
+          {requiresTypedConfirmation && (
+            <Input
+              ref={confirmationInputRef}
+              id={confirmationInputId}
+              containerClassName="mt-4"
+              label={
+                confirmationLabel ?? (
+                  <>
+                    Para confirmar, escribe <strong>{confirmationText}</strong>
+                  </>
+                )
+              }
+              value={typedValue}
+              onChange={(event) => setTypedValue(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          )}
+        </DialogBody>
 
-        {requiresTypedConfirmation && (
-          <Input
-            ref={confirmationInputRef}
-            id={confirmationInputId}
-            label={
-              confirmationLabel ?? (
-                <>
-                  Para confirmar, escribe <strong>{confirmationText}</strong>
-                </>
-              )
-            }
-            value={typedValue}
-            onChange={(event) => setTypedValue(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        )}
-
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <DialogFooter>
           <Button
             ref={cancelButtonRef}
             type="button"
@@ -125,7 +126,7 @@ export function ConfirmDialog({
           >
             {confirmLabel}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

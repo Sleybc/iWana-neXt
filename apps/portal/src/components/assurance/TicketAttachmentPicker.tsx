@@ -58,7 +58,7 @@ export function TicketAttachmentPicker({ files, onChange, disabled }: TicketAtta
           <Paperclip className="h-4 w-4" aria-hidden />
           Adjuntar archivos
         </label>
-        <p id={hintId} className="text-xs text-gray-600 dark:text-gray-300">
+        <p id={hintId} className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
           {TICKET_ATTACHMENT_HINT}
         </p>
       </div>
@@ -86,13 +86,16 @@ export function TicketAttachmentPicker({ files, onChange, disabled }: TicketAtta
             <li
               key={`${file.name}-${file.size}-${file.lastModified}`}
               data-testid="ticket-comment-attachment-selected"
-              className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-1.5 dark:border-dark-border dark:bg-dark-surface-2"
+              className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-1.5 dark:bg-dark-surface-2"
             >
-              <Paperclip className="h-4 w-4 shrink-0 text-gray-500" aria-hidden />
-              <span className="min-w-0 flex-1 break-all text-sm text-gray-800 dark:text-gray-100">
+              <Paperclip
+                className="h-4 w-4 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                aria-hidden
+              />
+              <span className="min-w-0 flex-1 break-all text-sm text-iwana-primary dark:text-white/90">
                 {file.name}
               </span>
-              <span className="shrink-0 text-xs text-gray-600 dark:text-gray-300">
+              <span className="shrink-0 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 {formatTicketAttachmentSize(file.size)}
               </span>
               <Button

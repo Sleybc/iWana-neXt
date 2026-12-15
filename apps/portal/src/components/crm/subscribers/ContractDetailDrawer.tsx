@@ -25,6 +25,7 @@ import {
   OperationalSidePeek,
   Select,
   Textarea,
+  PageHeader,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -38,7 +39,6 @@ import type { BillingCycleOption, Contract } from '@/lib/api-client';
 import { ApiError, contractsApi } from '@/lib/api-client';
 import type { LifecycleAction } from '@iwana/shared';
 import type { ContractUpdateInput } from '@iwana/shared';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { BillingCycleField } from './BillingCycleField';
 import { BillingCycleMissingNotice } from './contract-auto-creation-ui';
 import { formatBillingMoney } from '@/components/billing/billing-copy';
@@ -1310,7 +1310,7 @@ export function ContractDetailView({
         <div ref={pageRef} inert={changingPlan || undefined} className="space-y-4">
           <PageHeader
             title={contractTitle}
-            subtitle={
+            description={
               <span className="flex flex-wrap items-center gap-2">
                 <span>Contrato de servicio</span>
                 <ContractStatusBadge status={contract.status} />

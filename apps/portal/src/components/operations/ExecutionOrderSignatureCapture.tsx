@@ -200,7 +200,10 @@ export function ExecutionOrderSignatureCapture({
   return (
     <div role="group" aria-label={label} aria-describedby={instructionsId}>
       <div className="space-y-3">
-        <p id={instructionsId} className="text-sm text-gray-600 dark:text-gray-300">
+        <p
+          id={instructionsId}
+          className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+        >
           {instructions}
         </p>
         <canvas
@@ -210,7 +213,7 @@ export function ExecutionOrderSignatureCapture({
           aria-describedby={`${instructionsId} ${statusId}`}
           width={CANVAS_WIDTH}
           height={CANVAS_HEIGHT}
-          className="aspect-[5/2] w-full touch-none rounded-xl border border-gray-300 bg-white text-iwana-primary dark:border-dark-border"
+          className="aspect-[5/2] w-full touch-none rounded-xl border border-line-control bg-white text-iwana-primary"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
@@ -220,7 +223,7 @@ export function ExecutionOrderSignatureCapture({
           id={statusId}
           role="status"
           aria-live="polite"
-          className="text-xs text-gray-500 dark:text-gray-400"
+          className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
         >
           {status}
         </p>

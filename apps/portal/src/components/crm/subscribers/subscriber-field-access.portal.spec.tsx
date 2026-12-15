@@ -51,14 +51,6 @@ jest.mock('@/components/access-control/permissions-context', () => ({
     }),
 }));
 
-jest.mock('@/components/shared/portal-ui', () => {
-  const actual = jest.requireActual('@/components/shared/portal-ui');
-  return {
-    ...actual,
-    PortalSidePeek: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
-      open ? <section role="dialog">{children}</section> : null,
-  };
-});
 jest.mock('./LocationPreviewMap', () => ({
   __esModule: true,
   default: () => <div>Mapa sintético</div>,

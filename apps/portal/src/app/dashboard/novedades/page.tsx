@@ -1,6 +1,5 @@
 import { RELEASE_NOTES } from '@iwana/shared';
-import { Badge, Card, CardContent, CardHeader, CardTitle } from '@iwana/ui';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge, Card, CardContent, CardHeader, CardTitle, PageHeader } from '@iwana/ui';
 import { formatDateOnlyLongEsCo } from '@/lib/format-date';
 
 export const metadata = {
@@ -12,7 +11,7 @@ export const metadata = {
 export default function NovedadesPage() {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
-      <PageHeader title="Novedades" subtitle="Lo que cambió en cada versión de iWana neXt." />
+      <PageHeader title="Novedades" description="Lo que cambió en cada versión de iWana neXt." />
       <ul
         aria-label="Versiones publicadas, de la más reciente a la más antigua"
         className="flex flex-col gap-4"

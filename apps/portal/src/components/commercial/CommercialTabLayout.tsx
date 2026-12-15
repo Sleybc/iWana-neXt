@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { SkeletonBlock } from '@iwana/ui';
-import { PortalModuleSubnav } from '@/components/shared/portal-ui';
+import { ModuleSubnav } from '@/components/shared/ModuleSubnav';
 import {
   getCommercialNavGroups,
   resolveCommercialNavId,
@@ -75,7 +75,7 @@ export function CommercialTabLayout({
 
   return (
     <div className="space-y-6">
-      <PortalModuleSubnav
+      <ModuleSubnav
         groups={getCommercialNavGroups(canReadOffers)}
         value={navValue}
         onValueChange={(id) => onTabChange(id as CommercialTab)}

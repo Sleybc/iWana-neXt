@@ -147,7 +147,7 @@ export function RequirementChecklist({
         <h3
           id={headingId}
           tabIndex={-1}
-          className="text-sm font-semibold text-gray-900 dark:text-white"
+          className="text-sm font-semibold text-iwana-primary dark:text-white/90"
         >
           {item.label}
         </h3>
@@ -242,7 +242,10 @@ export function RequirementChecklist({
           <>
             <div className="flex flex-wrap items-center gap-2">{head}</div>
             {notes.map((note) => (
-              <p key={note.id} className="text-sm text-gray-500 dark:text-gray-400">
+              <p
+                key={note.id}
+                className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
                 {note.text}
               </p>
             ))}
@@ -317,17 +320,12 @@ export function RequirementChecklist({
               <ol className="space-y-0.5">{lines}</ol>
             </nav>
           ) : (
-            <ul
-              className="divide-y divide-gray-200 dark:divide-dark-border"
-              aria-label="Requisitos de la orden"
-            >
+            <ul className="divide-y divide-line" aria-label="Requisitos de la orden">
               {lines}
             </ul>
           )}
           {activeItem ? (
-            <div className="rounded-2xl border border-gray-200 p-3 dark:border-dark-border">
-              {renderBody(activeItem)}
-            </div>
+            <div className="rounded-2xl border border-line p-3">{renderBody(activeItem)}</div>
           ) : null}
           {unattributedConsumptionHistory}
           {historyFooter}

@@ -1,11 +1,9 @@
 {
   "U1:button": {
-    "components/dashboard/DashboardClient.tsx": 3,
     "components/layout/DropdownUser.tsx": 1,
     "components/scheduling/ScheduleCalendar.tsx": 4,
     "components/scheduling/WeeklyTechnicianMatrix.tsx": 1,
     "components/shared/CatalogPicker.tsx": 2,
-    "components/shared/portal-ui.tsx": 7,
     "components/shared/SearchablePicker.tsx": 4,
     "components/shared/TimeFieldSelect.tsx": 1
   },
@@ -14,14 +12,12 @@
     "components/shared/CatalogPicker.tsx": 2
   },
   "U1:table": {
-    "components/dashboard/DashboardClient.tsx": 1,
     "components/scheduling/ScheduleCalendar.tsx": 2,
     "components/scheduling/WeeklyTechnicianMatrix.tsx": 1
   },
   "U2": {
     "components/inventory/PurchaseProductSearch.tsx": 2,
     "components/shared/CatalogPicker.tsx": 3,
-    "components/shared/portal-ui.tsx": 1,
     "components/shared/SearchablePicker.tsx": 3,
     "components/shared/TimeFieldSelect.tsx": 2
   },
@@ -35,37 +31,7 @@
     "components/settings/BrandingForm.tsx": 2,
     "components/shared/CatalogPicker.tsx": 1
   },
-  "U4:palette-state": {
-    "components/dashboard/DashboardClient.tsx": 4,
-    "components/shared/portal-row-actions.tsx": 4,
-    "components/shared/portal-ui.tsx": 48
-  },
   "U4:gray": {
-    "components/assurance/AssigneeMark.tsx": 7,
-    "components/assurance/AssuranceClient.tsx": 11,
-    "components/assurance/AssuranceCreateTicketForm.tsx": 5,
-    "components/assurance/TicketAttachmentList.tsx": 9,
-    "components/assurance/TicketAttachmentPicker.tsx": 8,
-    "components/assurance/TicketListItem.tsx": 18,
-    "components/dashboard/DashboardClient.tsx": 12,
-    "components/inventory/StockIssueCreateModeHeader.tsx": 1,
-    "components/layout/PageHeader.tsx": 3,
-    "components/operations/ExecutionOrderActivityAction.tsx": 15,
-    "components/operations/ExecutionOrderCloseSection.tsx": 16,
-    "components/operations/ExecutionOrderClosureBar.tsx": 3,
-    "components/operations/ExecutionOrderCommitmentSection.tsx": 8,
-    "components/operations/ExecutionOrderContractStep.tsx": 21,
-    "components/operations/ExecutionOrderEvidenceAction.tsx": 18,
-    "components/operations/ExecutionOrderMaterialAction.tsx": 36,
-    "components/operations/ExecutionOrderProvisioningPanel.tsx": 80,
-    "components/operations/ExecutionOrderSignatureCapture.tsx": 5,
-    "components/operations/ExecutionOrdersToolbar.tsx": 5,
-    "components/operations/ExecutionOrderSummary.tsx": 30,
-    "components/operations/RequirementActionSheet.tsx": 4,
-    "components/operations/RequirementChecklist.tsx": 5,
-    "components/operations/TaskAssignmentHistory.tsx": 10,
-    "components/operations/TaskDetailDrawer.tsx": 16,
-    "components/operations/TaskTimeline.tsx": 8,
     "components/scheduling/CreateTaskSchedulingDialog.tsx": 3,
     "components/scheduling/ExhaustedAttemptsDecisionDialog.tsx": 4,
     "components/scheduling/MoveEventToPendingDialog.tsx": 6,
@@ -86,20 +52,10 @@
     "components/scheduling/TechnicianWorkList.tsx": 25,
     "components/scheduling/UnrealizedVisitsView.tsx": 4,
     "components/scheduling/VisitRequestRecommendationPanel.tsx": 93,
-    "components/scheduling/WeeklyTechnicianMatrix.tsx": 26,
-    "components/shared/CatalogPicker.tsx": 32,
-    "components/shared/portal-row-actions.tsx": 2,
-    "components/shared/portal-ui.tsx": 127,
-    "components/shared/PortalInfoHint.tsx": 1,
-    "components/shared/SearchablePicker.tsx": 21,
-    "components/shared/TimeFieldSelect.tsx": 11
-  },
-  "U4:dark-bg-gray": {
-    "components/shared/PortalInfoHint.tsx": 1
+    "components/scheduling/WeeklyTechnicianMatrix.tsx": 26
   },
   "U5:classname-declared": {
     "components/access-control/PagePermissionGate.tsx": 1,
-    "components/shared/portal-ui.tsx": 66,
     "components/shared/SearchablePicker.tsx": 1
   },
   "U5:classname-imported": {
@@ -108,27 +64,13 @@
     "components/crm/subscribers/SubscribersListClient.tsx": 1,
     "components/crm/subscribers/SubscriberTicketsSection.tsx": 1,
     "components/crm/subscribers/SubscriberUpcomingVisitsStrip.tsx": 1,
-    "components/dashboard/DashboardClient.tsx": 7,
     "components/inventory/AwardMatrixTable.tsx": 1,
     "components/inventory/InventoryClient.tsx": 1,
     "components/inventory/PurchaseRequestWorkbenchDrawer.tsx": 1,
     "components/layout/DropdownUser.tsx": 1,
     "components/layout/Sidebar.tsx": 1,
     "components/settings/BrandingForm.tsx": 1,
-    "components/shared/portal-ui.tsx": 2,
     "components/shared/SearchablePicker.tsx": 1,
     "components/shared/TimeFieldSelect.tsx": 1
-  },
-  "U5:portal-ui-import": {
-    "components/assurance/AssuranceTicketDrawer.tsx": 1,
-    "components/commercial/commercial-nav.ts": 1,
-    "components/commercial/CommercialTabLayout.tsx": 1,
-    "components/crm/subscribers/SubscriberSupportTab.tsx": 1,
-    "components/dashboard/DashboardClient.tsx": 8,
-    "components/inventory/inventory-nav.ts": 1,
-    "components/inventory/InventoryClient.tsx": 1,
-    "components/inventory/StockIssueBulkEditBar.tsx": 1,
-    "components/inventory/StockIssueComposer.tsx": 4,
-    "components/shared/portal-row-actions.tsx": 1
   }
 }

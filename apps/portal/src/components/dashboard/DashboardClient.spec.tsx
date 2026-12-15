@@ -604,7 +604,7 @@ describe('DashboardClient', () => {
     );
   });
 
-  it('error de fuente anuncia PortalAlert sin gradiente lineal (D-1 backgroundImage)', async () => {
+  it('error de fuente anuncia Alert sin gradiente lineal (D-1 backgroundImage)', async () => {
     useAuthMock.mockReturnValue({
       user: { id: 'u-noc', role: UserRole.NOC, tenantId: 't-1', displayName: 'Monitoreo' },
       isLoading: false,
@@ -624,7 +624,8 @@ describe('DashboardClient', () => {
 
     const alerts = screen.getAllByRole('status');
     expect(alerts.some((alert) => !alert.className.match(/bg-\[linear-gradient/))).toBe(true);
-    expect(alerts.some((alert) => alert.className.match(/dark:bg-red-950/))).toBe(true);
+    // Contrato §3.4: el aviso de error usa el tono `error` (superficie plana), no la paleta cruda `red`.
+    expect(alerts.some((alert) => alert.className.match(/dark:bg-error-500\/15/))).toBe(true);
     expect(container.innerHTML).not.toMatch(/bg-\[linear-gradient/);
     expect(screen.getByRole('link', { name: /Casos abiertos/i })).toBeInTheDocument();
   });
@@ -822,7 +823,8 @@ describe('DashboardClient', () => {
     expect(table.getByRole('columnheader', { name: 'Estado' })).toBeInTheDocument();
     const alertLink = table.getByRole('link', { name: /Aviso de campo 1/i });
     expect(alertLink).toHaveAttribute('href', '/dashboard/scheduling/agenda');
-    expect(alertLink.className).not.toMatch(/rounded-xl|(?:^|\s)border(?:\s|$)/);
+    // `rounded-xl` es la forma del anillo de foco de `Button`; el enlace no es una fila con caja.
+    expect(alertLink.className).not.toMatch(/(?:^|\s)(?:border|bg-\S+)(?:\s|$)/);
     expect(table.queryByText(/OVERDUE|DRAFT_SOON/)).not.toBeInTheDocument();
     expect(table.queryByText('Aviso de campo 6')).not.toBeInTheDocument();
   });

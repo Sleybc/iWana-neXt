@@ -1,6 +1,5 @@
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@iwana/ui';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { Alert, AlertDescription, AlertTitle, PageHeader } from '@iwana/ui';
 
 /**
  * Sesión no resuelta o sin acceso a la mesa de ayuda. Igual en la bandeja y en la página del
@@ -10,7 +9,7 @@ export function AssuranceAccessState({ reason }: { reason: 'session' | 'role' })
   if (reason === 'session') {
     return (
       <div className="space-y-6">
-        <PageHeader title="Mesa de ayuda" subtitle="Error al cargar el módulo" />
+        <PageHeader title="Mesa de ayuda" description="Error al cargar el módulo" />
         <Alert variant="error" icon={<AlertTriangle />} live="polite">
           <AlertTitle>Módulo temporalmente no disponible</AlertTitle>
           <AlertDescription>
@@ -24,7 +23,7 @@ export function AssuranceAccessState({ reason }: { reason: 'session' | 'role' })
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Mesa de ayuda" subtitle="Acceso restringido" />
+      <PageHeader title="Mesa de ayuda" description="Acceso restringido" />
       <Alert variant="warning" icon={<ShieldAlert />}>
         <AlertTitle>No tienes acceso a esta vista</AlertTitle>
         <AlertDescription>

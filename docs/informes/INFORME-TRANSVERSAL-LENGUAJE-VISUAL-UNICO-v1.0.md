@@ -3199,3 +3199,147 @@ Trabajo fuera de las olas, en sesiones aparte, con el visto bueno del dueño en 
 **Deuda que queda:** contratos `DropPlatformUsersEmailHash` y `DropPiiSha256HashColumns` diferidos; la API anterior no está probada contra el esquema con la 239; sin copia fuera del host.
 
 **No verificado:** acceso desde otro equipo de la LAN; reversión del estable; descargas PDF/ZIP de compras en E2E; CI de los tres commits locales.
+
+## Ola 6a — Retiro mecánico y gate encendido (2026-12-14)
+
+Encargo: `docs/prompts/PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-v1.0.md` (plan v1.7). Base `d7bc917d`. Bloques B0 → B9 en serie, más tres rondas de arreglo: B3-fix, la ronda tras B8 y la v2.40. Sin commit hasta el visto bueno del dueño.
+
+**E2E fuera del repo.** Las E2E corrieron en una copia del scratchpad: `git archive` más el árbol de trabajo encima y `pnpm install --prefer-offline`. Es el mismo mecanismo de `pnpm prepush`. En ningún bloque se compiló en `apps/*/.next` del repo.
+
+### Antes (B0) → después (B9)
+
+| Paquete         | B0 (suites / tests)   | B9                    | Diferencia                                                                                                                              |
+| --------------- | --------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `@iwana/ui`     | 80 / 1014             | 81 / 1023             | +9: `PageHeader` +5, `Dialog` +1, `ShellLayout.capas-inert` +1, `Button` +2                                                             |
+| `@iwana/portal` | 519 / 6465, 1 omitido | 515 / 6340, 1 omitido | −125: 8 specs borradas (−132; probaban código retirado o tienen su cobertura en otra spec, según B7), 4 nuevas (+16), 9 casos retirados |
+| `@iwana/web`    | 54 / 503              | 54 / 503              | 0                                                                                                                                       |
+
+E2E en la copia, con `--workers=1 --retries=0`:
+
+- **Portal:** B0 corrió 18 specs con 273 pasados. B9 corre 48 specs: 441 pasados, 0 fallidos y 9 omitidos (los de «API real» de `portal-busqueda-global`).
+- **Web:** B0 corrió 4 specs con 10 pasados y 1 omitido. B9 corre 12 specs: 105 pasados y 1 omitido (`tenant-create-happy-path`).
+- **Estrés:** las 3 specs E2E cambiadas, ×5 con la CPU ×4, dan 95/95 sin flaky.
+- **Lint y typecheck:** 0 errores en ui, portal y web.
+- **Estáticos:** R4.1, `sync:*:check`, `audit-doc-locations` y cuarentena dan exit 0.
+- **Líneas:** en archivos versionados, 1969 agregadas y 7965 quitadas. Los 13 archivos nuevos de código suman 1172 líneas.
+
+**Gate del portal, por regla:**
+
+| Regla                      | B0     | B9     | Meta 6a                              |
+| -------------------------- | ------ | ------ | ------------------------------------ |
+| `PageHeader` del portal    | 36     | 0      | 0 (archivo borrado)                  |
+| `U5:portal-ui-import`      | 20     | 0      | 0 (`portal-ui.tsx` borrado)          |
+| `U4:palette-state`         | 56     | 0      | 0                                    |
+| `U4:gray`                  | 931    | 383    | 0 fuera de `scheduling/` (383 en 6b) |
+| `U4:dark-bg-gray`          | 1      | 0      | —                                    |
+| `U1:button` / `U1:table`   | 23 / 4 | 13 / 3 | bajar donde hay primitive            |
+| `U2`                       | 11     | 10     | ídem                                 |
+| `U5:classname-declared`    | 68     | 2      | solo lo que 6b necesita              |
+| `U5:classname-imported`    | 22     | 13     | ídem                                 |
+| `U3` (medida)              | 59     | 59     | —                                    |
+| `DialogContent` sin `size` | 16     | 0      | 0; modo heredado borrado             |
+
+Notas sobre el gate:
+
+- La línea base del portal solo baja: 0 entradas suben y 52 desaparecen, y el total pasa de 1149 a 437. La web no cambia.
+- U6, que es solo medida, baja en el portal (85 → 60) y sube 1 en la web (7 → 8), porque su `PageHeader` local tiene el mismo nombre que el de `@iwana/ui`. Es la fila 14 de la tabla para 6b.
+- El encargo partía de 22 `DialogContent` sin `size` y 191 `EmptyState` sin `variant`. Medido en B0, son 16 y 9; el portal tiene 0 de 184 `EmptyState` sin `variant`.
+- **ESLint U1/U2** (`no-restricted-syntax` en `eslint.config.js`, con los mismos criterios que el motor): `error` en `apps/web` con 0 hallazgos y `warn` en el portal con 29 (19 U1 y 10 U2, igual que la línea base).
+
+### Qué se hizo
+
+- **B1:** `PageHeader` en `@iwana/ui` con la receta E9, que también usa `ModuleDashboard`. Se migraron 35 importadores y se borró el del portal.
+  - Cambio visual aprobado por E9: sin tarjeta y con el `h1` en `text-2xl`. Se regeneraron 12 PNG `chromium-linux`.
+- **B2:** Inicio limpio.
+  - `ModuleHealthChip` compuesto con primitives.
+  - `hasSeriesVariation` vive solo en `shared/metric-sparkline.tsx`, lo que cierra la deuda de `ed95725c`.
+- **B3:** `portal-ui.tsx` borrado.
+  - `PortalSidePeek` pasa a `OperationalSidePeek`, y su × pasa a llamarse «Cerrar {ticket}».
+  - Se crea `ModuleSubnav` con el ajuste P1-1.
+  - Se retiraron `PORTAL_MODAL_DRAWER_STATE_EVENT`, su listener, sus helpers y el `MutationObserver` de `SessionRecoveryModal`. `portal-session-recovery` sigue en verde.
+- **B3-fix:** no había regresión. El sidebar y el header siguen inertes bajo el panel por `useModalLayerCount` y `useShellContentInert`. Se añadieron pruebas, con mutación.
+  - Se pierde un comportamiento: abrir un panel ya no cierra el cajón móvil. §3.6 no lo exige; el orquestador lo acepta.
+- **B4:** los grises fuera de `scheduling/` pasan a tokens por rol en 27 archivos. Ningún texto baja de 4,5:1 en claro ni en oscuro: el mínimo es 4,74 en claro y 5,06 en oscuro, medido en navegador.
+- **B5:**
+  - `size` en los 15 `DialogContent` que no lo tenían, y se borra el modo `structured`.
+  - Los 5 diálogos que heredaban 42 rem pasan al ancho de §3.16.
+  - Regla ESLint U1/U2.
+- **B6:** corrigió dos regresiones de 6a, cada una con mutación.
+  - **Velo de «Cuenta creada» (web):** se arregló con `key` por vista en `PlatformUserCreateDialog`.
+  - **Foco a `body` al cerrar un panel a 390 px con el cajón abierto:** se arregló en `layer-stack.ts`. La situación se alcanza volviendo por el historial.
+- **Tras B8:**
+  - `closeLabel` en 5 diálogos donde la × chocaba por subcadena con el botón del pie, y se revirtieron los `exact: true`.
+  - Mesa de ayuda tiene un solo `h1` en `PageHeader` en todos los estados. El fallo ya estaba en HEAD.
+  - El foco de retorno se prueba con Escape, con la × y con «Atrás», con mutación.
+- **v2.40 del contrato:** el dueño eligió «A: fondo opaco (Recomendado)».
+  - `softDestructive` en oscuro usa `color-mix` opaco en hover y al pulsar.
+  - Medido por píxel en d2, d3 y d4: 5,34 y 4,62. Antes, al pulsar sobre d4 daba 3,84.
+  - Tiene una prueba con mutación.
+
+### Decisiones del dueño (2026-12-14)
+
+- `softDestructive`: «A: fondo opaco (Recomendado)». Queda en el contrato como v2.40.
+- `EmptyState`: «Pasarlo a 6b (Recomendado)».
+  - El modo heredado sigue.
+  - `compact` no entra en la v2.40.
+  - Los 9 usos de la web van a 6b: `platform-users/page.tsx:227`, `SystemStatusPanel:115`, `LatestTenantsPanel:60`, `RecentActivityPanel:50`, `PlatformUsersArea:61`, `TenantUsageArea:67`, `TenantTrendPanel:129`, `WorkQueuesArea:70` y `TenantStatusDistribution:81`.
+  - Propuesta: `variant="block"` con `title`, y `compact` en 7 de ellos.
+
+### Tabla consolidada para 6b (B1-B8, veredicto de `ds-owner`)
+
+| #   | Dónde                                                                                    | Qué falta                                              | Propuesta                                           | Prioridad |
+| --- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------- | --------- |
+| 1   | `shared/metric-sparkline.tsx`                                                            | `Sparkline` (§3.5bis)                                  | Primitive nuevo; retira el `// atajo`               | P2        |
+| 2   | `DashboardClient`, selector de periodo                                                   | Hecho a mano                                           | `SegmentedControl` (cambia el rol ARIA y 3 E2E)     | P2        |
+| 3   | `DashboardClient`, `Alert` con enlace                                                    | Acción al lado del texto                               | Variante `Alert action`                             | P3        |
+| 4   | Inicio, `EmptyState` sin icono                                                           | `icon` y `title`                                       | Existente, con `compact` si se aprueba              | P3        |
+| 5   | `shared/ModuleSubnav.tsx`                                                                | Subnav agrupado y selector móvil                       | Primitive nuevo; retira el `// atajo`               | P2        |
+| 6-7 | `inventory/StockIssueCreateModeParts.tsx`                                                | Cabecera, pie fijo y encabezado sin icono              | `FormPage` / `FormActionBar`; retira el `// atajo`  | P2        |
+| 8   | `AssuranceTicketDrawer`, `TaskDetailDrawer`, `StockIssueComposer`                        | Peek de 56 rem con `className`                         | `OperationalSidePeek size="xl"`                     | P3        |
+| 9   | `CatalogPicker`, `SearchablePicker`, `TimeFieldSelect`                                   | Selectores con búsqueda                                | `Combobox`                                          | P2        |
+| 10  | Adjuntos, evidencias, equipos                                                            | Cajas con borde punteado                               | `DropZone`                                          | P3        |
+| 11  | `PortalInfoHint`                                                                         | Tooltip invertido                                      | `InfoHint`/`Tooltip`                                | P3        |
+| 12  | `RequirementChecklist`                                                                   | Lista con divisor                                      | `ListGroup` (§3.15)                                 | P3        |
+| 14  | `apps/web` `PageHeader` local                                                            | U6 por nombre duplicado                                | Consolidar en el de `@iwana/ui`                     | P2        |
+| 15  | `AssuranceDashboard`, `SchedulingDashboard`                                              | `ModuleDashboard` sin `actions`                        | Variante aditiva `actions`                          | P2        |
+| 16  | `AssuranceClient`, `SubscriberSupportTab`, `OrganizationSettingsClient`, `ConsentsPanel` | Formulario largo en `Dialog lg`, sin pie fijo a 390 px | `FormPage` + `FormActionBar` (§3.36)                | P2        |
+| 17  | `scheduling/DispatchDrawerPortal`                                                        | `Dialog placement="end"` como panel                    | `OperationalSidePeek`                               | P3        |
+| 18  | `PortalConfirmationDialog`, `ConfirmDialog` local de web                                 | Confirmaciones duplicadas                              | `ConfirmDialog` de `@iwana/ui`                      | P2        |
+| 19  | `portal-row-actions`                                                                     | Perdió la píldora suave                                | `TableRowActions` (decide `prod-ux`)                | P3        |
+| 20  | `lib/useMediaQuery.ts`, `lib/useMinWidth.ts`                                             | Duplicados                                             | Consolidar                                          | P3        |
+| 21  | Paneles del Inicio (P2-2)                                                                | Sin receta de acción de panel                          | Variante `Panel action`                             | P3        |
+| 22  | 9 `EmptyState` de la web                                                                 | Ver «Decisiones del dueño»                             | `block` + `title` (+ `compact`)                     | P2        |
+| 23  | `operations/ExecutionOrdersToolbar` (P2-5)                                               | 7 filtros apretados a 1280 (sin atribuir a 6a)         | `FilterBar` o ancho mínimo por filtro               | P2        |
+| 24  | `restrictedShellClassName`, `interactiveFocusClassName`                                  | 13 importadas y 2 declaradas                           | Variante o primitive que absorba la clase           | P3        |
+| 25  | `components/scheduling/`                                                                 | 383 grises, U1 y calendario                            | Agenda (§3.19)                                      | P2        |
+| 26  | U1/U2 restantes del portal (13 button, 3 input, 3 table, 10 U2)                          | Nativos sin primitive                                  | Primitives de 6b; con base 0, ESLint pasa a `error` | P2        |
+| 27  | `ui-reuse.engine.ts`, regla `U5:portal-ui-import`                                        | Guarda viva con base 0                                 | Retirar o conservar (orquestador)                   | P3        |
+
+La fila 13 de `ds-owner` (el título de la bandeja de Mesa de ayuda) quedó resuelta en la ronda posterior a B8. También van a 6b los P3 de B8:
+
+- alturas desiguales de los paneles del Inicio;
+- el placeholder del compositor cortado a 390 px;
+- la × pequeña;
+- la separación tenue entre cabecera y pie del diálogo en oscuro.
+
+**Atajos nuevos (`// atajo:`):**
+
+- `shared/metric-sparkline.tsx` (filas 1-2);
+- `shared/ModuleSubnav.tsx` (fila 5);
+- `inventory/StockIssueCreateModeParts.tsx` (filas 6-7);
+- el cierre al presionar del contrato de `ModalLayer`, en el código de capas.
+
+**Archivos ajenos:** los 3 de `apps/api/src/modules/crm/**` no se tocaron y no van en el commit.
+
+**Procesos:** ningún agente detuvo procesos ajenos.
+
+**Qué no se verificó y qué riesgo queda:**
+
+- **No verificado:**
+  - las 17 `*-live`, `portal-billing-flow` y los 9 omitidos «API real», que se confirman en el CI del push;
+  - `pnpm prepush` sobre el commit, que se corre tras el commit local;
+  - cobertura ≥ 80 % y `pnpm audit`, sin dependencias nuevas;
+  - `boundary-reviewer`, porque no se tocó backend;
+  - los PNG `win32`, que no se pueden regenerar en Linux;
+  - `softDestructive` medido en un botón inyectado, no dentro de un `Dialog` o una `BulkActionBar` reales.
+- **Riesgo:** una `*-live` que dependa de la × «Cerrar» antigua o de la estructura de diálogo retirada; solo se revisó con `rg`.

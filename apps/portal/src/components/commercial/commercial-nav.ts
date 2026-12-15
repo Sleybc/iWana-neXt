@@ -1,10 +1,10 @@
 import { Boxes, Layers, Package, Sparkles, Tag } from 'lucide-react';
-import type { PortalModuleSubnavGroup } from '@/components/shared/portal-ui';
+import type { ModuleSubnavGroup } from '@/components/shared/ModuleSubnav';
 import type { CommercialTab, TaxationSubTab } from '@/components/commercial/commercial-tab-params';
 
 export type CommercialNavId = 'plans' | 'products' | 'services' | 'bundles' | 'promotions';
 
-export const COMMERCIAL_NAV_GROUPS: PortalModuleSubnavGroup[] = [
+export const COMMERCIAL_NAV_GROUPS: ModuleSubnavGroup[] = [
   {
     id: 'catalog',
     label: 'Catálogo',
@@ -53,6 +53,6 @@ export function findCommercialNavLabel(id: string): string {
 }
 
 /** Ofertas (combos y promociones) solo con `commercial.offers.read`; sin ella no hay pestaña que lleve a un 403. */
-export function getCommercialNavGroups(canReadOffers: boolean): PortalModuleSubnavGroup[] {
+export function getCommercialNavGroups(canReadOffers: boolean): ModuleSubnavGroup[] {
   return COMMERCIAL_NAV_GROUPS.filter((group) => group.id !== 'offers' || canReadOffers);
 }

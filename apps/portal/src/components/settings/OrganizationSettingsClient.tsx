@@ -13,9 +13,11 @@ import {
   Button,
   CheckboxCard,
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   EmptyState,
@@ -36,6 +38,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  PageHeader,
 } from '@iwana/ui';
 import {
   AccessPermissionKey,
@@ -45,7 +48,6 @@ import {
 } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PageHeader } from '@/components/layout/PageHeader';
 import {
   ApiError,
   organizationApi,
@@ -285,7 +287,7 @@ export function OrganizationSettingsClient() {
         <div className="space-y-6">
           <PageHeader
             title="Perfil empresarial y organización"
-            subtitle="Cargando información de la empresa y sus sedes"
+            description="Cargando información de la empresa y sus sedes"
           />
           <SkeletonBlock className="h-36" />
           <SkeletonBlock className="h-80" />
@@ -652,7 +654,7 @@ function OrganizationSettingsClientInner() {
       <div className="space-y-6">
         <PageHeader
           title="Perfil empresarial y organización"
-          subtitle="Cargando información de la empresa y sus sedes"
+          description="Cargando información de la empresa y sus sedes"
         />
         <SkeletonBlock className="h-36" />
         <SkeletonBlock className="h-80" />
@@ -663,7 +665,7 @@ function OrganizationSettingsClientInner() {
   if (!user) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Perfil empresarial y organización" subtitle="Sesión no disponible" />
+        <PageHeader title="Perfil empresarial y organización" description="Sesión no disponible" />
         <Alert variant="error">
           <AlertTitle>No fue posible abrir la vista</AlertTitle>
           <AlertDescription>
@@ -678,7 +680,7 @@ function OrganizationSettingsClientInner() {
     <div className="min-w-0 space-y-6">
       <PageHeader
         title={ORGANIZATION_SETTINGS_COPY.pageTitle}
-        subtitle={ORGANIZATION_SETTINGS_COPY.pageSubtitle}
+        description={ORGANIZATION_SETTINGS_COPY.pageSubtitle}
       />
 
       {feedback ? (
@@ -943,200 +945,205 @@ function OrganizationSettingsClientInner() {
       ) : null}
 
       <Dialog open={isDialogOpen} onOpenChange={handleDialogOpenChange}>
-        <DialogContent aria-labelledby="organization-site-dialog-title" className="max-w-3xl">
-          <DialogHeader>
-            <DialogTitle id="organization-site-dialog-title">
-              {editingSiteId
-                ? ORGANIZATION_SETTINGS_COPY.editDialogTitle
-                : ORGANIZATION_SETTINGS_COPY.createDialogTitle}
-            </DialogTitle>
-            <DialogDescription>
-              {editingSiteId
-                ? ORGANIZATION_SETTINGS_COPY.editDialogDescription
-                : ORGANIZATION_SETTINGS_COPY.createDialogDescription}
-            </DialogDescription>
-          </DialogHeader>
+        <DialogContent aria-labelledby="organization-site-dialog-title" size="lg">
+          <form
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={handleSubmit(onSubmit, onInvalid)}
+            noValidate
+          >
+            <DialogHeader {...(editingSiteId ? {} : { closeLabel: 'Cerrar formulario de sede' })}>
+              <DialogTitle id="organization-site-dialog-title">
+                {editingSiteId
+                  ? ORGANIZATION_SETTINGS_COPY.editDialogTitle
+                  : ORGANIZATION_SETTINGS_COPY.createDialogTitle}
+              </DialogTitle>
+              <DialogDescription>
+                {editingSiteId
+                  ? ORGANIZATION_SETTINGS_COPY.editDialogDescription
+                  : ORGANIZATION_SETTINGS_COPY.createDialogDescription}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-4">
+              {siteDialogError ? (
+                <Alert variant="error" live="assertive">
+                  <AlertTitle>{ORGANIZATION_SETTINGS_COPY.siteDialogErrorTitle}</AlertTitle>
+                  <AlertDescription>{siteDialogError}</AlertDescription>
+                </Alert>
+              ) : null}
+              <Tabs size="lg" value={dialogTab} onValueChange={setDialogTab}>
+                <TabsList className="grid w-full grid-cols-2">
+                  <TabsTrigger value="informacion">
+                    {ORGANIZATION_SETTINGS_COPY.informationTab}
+                  </TabsTrigger>
+                  <TabsTrigger value="servicios">
+                    {ORGANIZATION_SETTINGS_COPY.servicesTab}
+                  </TabsTrigger>
+                </TabsList>
 
-          <form className="space-y-4" onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate>
-            {siteDialogError ? (
-              <Alert variant="error" live="assertive">
-                <AlertTitle>{ORGANIZATION_SETTINGS_COPY.siteDialogErrorTitle}</AlertTitle>
-                <AlertDescription>{siteDialogError}</AlertDescription>
-              </Alert>
-            ) : null}
-            <Tabs size="lg" value={dialogTab} onValueChange={setDialogTab}>
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="informacion">
-                  {ORGANIZATION_SETTINGS_COPY.informationTab}
-                </TabsTrigger>
-                <TabsTrigger value="servicios">
-                  {ORGANIZATION_SETTINGS_COPY.servicesTab}
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="informacion" forceMount className="space-y-6">
-                <section className="space-y-4">
-                  <FormSectionTitle>Datos básicos</FormSectionTitle>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <Input
-                      size="lg"
-                      id="site-name"
-                      label="Nombre"
-                      required
-                      error={errors.name?.message}
-                      containerClassName="md:col-span-2"
-                      {...register('name')}
-                    />
-                    {editingSiteId ? (
+                <TabsContent value="informacion" forceMount className="space-y-6">
+                  <section className="space-y-4">
+                    <FormSectionTitle>Datos básicos</FormSectionTitle>
+                    <div className="grid gap-4 md:grid-cols-2">
                       <Input
                         size="lg"
-                        id="site-code"
-                        label="Código"
-                        readOnly
-                        {...register('code')}
+                        id="site-name"
+                        label="Nombre"
+                        required
+                        error={errors.name?.message}
+                        containerClassName="md:col-span-2"
+                        {...register('name')}
                       />
-                    ) : null}
-                    <Controller
-                      name="siteType"
-                      control={control}
-                      render={({ field }) => (
-                        <Select
+                      {editingSiteId ? (
+                        <Input
                           size="lg"
-                          id="site-type"
-                          label="Tipo de sede"
-                          required
-                          options={siteTypeOptions}
-                          name={field.name}
-                          value={field.value}
-                          onChange={(event) => field.onChange(event.target.value)}
-                          onBlur={field.onBlur}
-                          ref={field.ref}
-                          error={errors.siteType?.message ?? ''}
+                          id="site-code"
+                          label="Código"
+                          readOnly
+                          {...register('code')}
                         />
-                      )}
-                    />
-                  </div>
-                </section>
+                      ) : null}
+                      <Controller
+                        name="siteType"
+                        control={control}
+                        render={({ field }) => (
+                          <Select
+                            size="lg"
+                            id="site-type"
+                            label="Tipo de sede"
+                            required
+                            options={siteTypeOptions}
+                            name={field.name}
+                            value={field.value}
+                            onChange={(event) => field.onChange(event.target.value)}
+                            onBlur={field.onBlur}
+                            ref={field.ref}
+                            error={errors.siteType?.message ?? ''}
+                          />
+                        )}
+                      />
+                    </div>
+                  </section>
 
-                <section className="space-y-4">
-                  <div>
-                    <FormSectionTitle>Ubicación y contacto del sitio</FormSectionTitle>
-                    <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                      Completa estos datos para ubicar la sede y dejar un contacto operativo local.
-                    </p>
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <Controller
-                      name="country"
-                      control={control}
-                      render={({ field }) => (
-                        <Select
-                          size="lg"
-                          id="site-country"
-                          label="País"
-                          required
-                          options={countryOptionsWithCurrent(field.value)}
-                          value={field.value}
-                          onChange={(event) => field.onChange(event.target.value)}
-                          onBlur={field.onBlur}
-                          ref={field.ref}
-                          error={errors.country?.message ?? ''}
-                        />
-                      )}
-                    />
-                    <Input
-                      size="lg"
-                      id="site-address"
-                      label="Dirección"
-                      error={errors.address?.message}
-                      containerClassName="md:col-span-2"
-                      {...register('address')}
-                    />
-                    <Input
-                      size="lg"
-                      id="site-municipality"
-                      label="Municipio"
-                      error={errors.municipality?.message}
-                      {...register('municipality')}
-                    />
-                    <Input
-                      size="lg"
-                      id="site-department"
-                      label="Departamento"
-                      error={errors.department?.message}
-                      {...register('department')}
-                    />
-                    <Input
-                      size="lg"
-                      id="site-coordinates"
-                      type="text"
-                      label="Coordenadas"
-                      required
-                      placeholder="4.5837296, -74.4454695"
-                      helperText="Usa el formato latitud, longitud. Si escribes coma decimal, separa ambos valores con punto y coma."
-                      error={errors.coordinates?.message}
-                      containerClassName="md:col-span-2"
-                      {...register('coordinates')}
-                    />
-                    <Input
-                      size="lg"
-                      id="site-contact-name"
-                      type="text"
-                      label="Nombre de contacto"
-                      required
-                      error={errors.contactName?.message}
-                      {...register('contactName')}
-                    />
-                    <Input
-                      size="lg"
-                      id="site-contact-phone"
-                      type="tel"
-                      label="Teléfono de contacto"
-                      required
-                      error={errors.contactPhone?.message}
-                      {...register('contactPhone')}
-                    />
-                  </div>
-                </section>
+                  <section className="space-y-4">
+                    <div>
+                      <FormSectionTitle>Ubicación y contacto del sitio</FormSectionTitle>
+                      <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        Completa estos datos para ubicar la sede y dejar un contacto operativo
+                        local.
+                      </p>
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <Controller
+                        name="country"
+                        control={control}
+                        render={({ field }) => (
+                          <Select
+                            size="lg"
+                            id="site-country"
+                            label="País"
+                            required
+                            options={countryOptionsWithCurrent(field.value)}
+                            value={field.value}
+                            onChange={(event) => field.onChange(event.target.value)}
+                            onBlur={field.onBlur}
+                            ref={field.ref}
+                            error={errors.country?.message ?? ''}
+                          />
+                        )}
+                      />
+                      <Input
+                        size="lg"
+                        id="site-address"
+                        label="Dirección"
+                        error={errors.address?.message}
+                        containerClassName="md:col-span-2"
+                        {...register('address')}
+                      />
+                      <Input
+                        size="lg"
+                        id="site-municipality"
+                        label="Municipio"
+                        error={errors.municipality?.message}
+                        {...register('municipality')}
+                      />
+                      <Input
+                        size="lg"
+                        id="site-department"
+                        label="Departamento"
+                        error={errors.department?.message}
+                        {...register('department')}
+                      />
+                      <Input
+                        size="lg"
+                        id="site-coordinates"
+                        type="text"
+                        label="Coordenadas"
+                        required
+                        placeholder="4.5837296, -74.4454695"
+                        helperText="Usa el formato latitud, longitud. Si escribes coma decimal, separa ambos valores con punto y coma."
+                        error={errors.coordinates?.message}
+                        containerClassName="md:col-span-2"
+                        {...register('coordinates')}
+                      />
+                      <Input
+                        size="lg"
+                        id="site-contact-name"
+                        type="text"
+                        label="Nombre de contacto"
+                        required
+                        error={errors.contactName?.message}
+                        {...register('contactName')}
+                      />
+                      <Input
+                        size="lg"
+                        id="site-contact-phone"
+                        type="tel"
+                        label="Teléfono de contacto"
+                        required
+                        error={errors.contactPhone?.message}
+                        {...register('contactPhone')}
+                      />
+                    </div>
+                  </section>
 
-                <section className="space-y-3">
-                  <FormSectionTitle>Estado de la sede</FormSectionTitle>
-                  <CheckboxCard
-                    label="Marcar como sede principal"
-                    description="Identifica esta sede como referencia principal de la empresa."
-                    {...register('isPrimary')}
-                  />
-                  <CheckboxCard label="Mantener activa" {...register('isActive')} />
-                </section>
-              </TabsContent>
-
-              <TabsContent value="servicios" className="space-y-4">
-                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  Selecciona los servicios que opera esta sede.
-                </p>
-                <Badge variant="neutral">
-                  {draftCapabilities.length} de {capabilityOptions.length} servicios seleccionados
-                </Badge>
-                {draftCapabilities.length === 0 ? (
-                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                    Aún no has seleccionado servicios para esta sede.
-                  </p>
-                ) : null}
-                <div className="grid gap-3 md:grid-cols-2">
-                  {capabilityOptions.map((capability) => (
+                  <section className="space-y-3">
+                    <FormSectionTitle>Estado de la sede</FormSectionTitle>
                     <CheckboxCard
-                      key={capability}
-                      label={getOrganizationSiteCapabilityLabel(capability)}
-                      checked={draftCapabilities.includes(capability)}
-                      disabled={!canManageSites}
-                      onChange={() => toggleCapability(capability)}
+                      label="Marcar como sede principal"
+                      description="Identifica esta sede como referencia principal de la empresa."
+                      {...register('isPrimary')}
                     />
-                  ))}
-                </div>
-              </TabsContent>
-            </Tabs>
+                    <CheckboxCard label="Mantener activa" {...register('isActive')} />
+                  </section>
+                </TabsContent>
 
-            <div className="flex justify-end gap-3">
+                <TabsContent value="servicios" className="space-y-4">
+                  <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Selecciona los servicios que opera esta sede.
+                  </p>
+                  <Badge variant="neutral">
+                    {draftCapabilities.length} de {capabilityOptions.length} servicios seleccionados
+                  </Badge>
+                  {draftCapabilities.length === 0 ? (
+                    <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      Aún no has seleccionado servicios para esta sede.
+                    </p>
+                  ) : null}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {capabilityOptions.map((capability) => (
+                      <CheckboxCard
+                        key={capability}
+                        label={getOrganizationSiteCapabilityLabel(capability)}
+                        checked={draftCapabilities.includes(capability)}
+                        disabled={!canManageSites}
+                        onChange={() => toggleCapability(capability)}
+                      />
+                    ))}
+                  </div>
+                </TabsContent>
+              </Tabs>
+            </DialogBody>
+            <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant="ghost">
                   Cancelar
@@ -1145,7 +1152,7 @@ function OrganizationSettingsClientInner() {
               <Button type="submit" disabled={isSaving}>
                 {editingSiteId ? 'Guardar cambios' : 'Crear sede'}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -1158,21 +1165,18 @@ function OrganizationSettingsClientInner() {
           }
         }}
       >
-        <DialogContent
-          aria-labelledby="organization-site-deactivate-dialog-title"
-          className="max-w-md"
-        >
-          <DialogHeader>
+        <DialogContent aria-labelledby="organization-site-deactivate-dialog-title" size="sm">
+          <DialogBody>
             <DialogTitle id="organization-site-deactivate-dialog-title">
               {sitePendingDeactivation
                 ? ORGANIZATION_SETTINGS_COPY.deactivateDialogTitle(sitePendingDeactivation.name)
                 : ''}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="mt-1">
               {ORGANIZATION_SETTINGS_COPY.deactivateDialogDescription}
             </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-3">
+          </DialogBody>
+          <DialogFooter>
             <Button
               type="button"
               variant="ghost"
@@ -1190,7 +1194,7 @@ function OrganizationSettingsClientInner() {
             >
               {ORGANIZATION_SETTINGS_COPY.deactivateConfirmAction}
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

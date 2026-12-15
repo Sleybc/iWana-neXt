@@ -168,15 +168,15 @@ export function TicketListItem({
           {/* Un solo hijo: `ListRow` separa sus hijos con `gap-1`; el ritmo de las líneas es el de abajo. */}
           <span className="block">
             <span className="flex items-baseline gap-x-2 leading-5">
-              <span className="shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-gray-300">
+              <span className="shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-iwana-neutral-300">
                 {ticket.ticketNumber}
               </span>
               {ticket.pqrCun ? (
-                <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
+                <span className="shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-iwana-neutral-300">
                   {`CUN ${ticket.pqrCun}`}
                 </span>
               ) : null}
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-white">
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-iwana-primary dark:text-white/90">
                 {ticket.subject}
               </span>
               {deadlineLabel ? (
@@ -187,14 +187,14 @@ export function TicketListItem({
                       ? cn('font-semibold', toneTextVariants({ tone: 'error' }))
                       : atRisk
                         ? toneTextVariants({ tone: 'warning' })
-                        : 'text-gray-600 dark:text-gray-300',
+                        : 'text-iwana-neutral-800 dark:text-iwana-neutral-300',
                   )}
                 >
                   {deadlineLabel}
                 </span>
               ) : null}
             </span>
-            <span className="mt-0.5 flex h-5 min-w-0 items-center gap-x-2 overflow-hidden text-xs text-gray-600 dark:text-gray-300">
+            <span className="mt-0.5 flex h-5 min-w-0 items-center gap-x-2 overflow-hidden text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
               <TicketStatusBadge status={ticket.status} />
               <TicketPriorityBadge priority={ticket.priority} />
               {fieldWork ? (
@@ -229,7 +229,7 @@ export function TicketListItem({
               <span className="shrink-0">{formatAssuranceDate(ticket.createdAt)}</span>
             </span>
             {story ? (
-              <span className="line-clamp-1 text-xs leading-4 text-gray-600 dark:text-gray-300">
+              <span className="line-clamp-1 text-xs leading-4 text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 {story}
               </span>
             ) : null}
@@ -257,15 +257,15 @@ export function TicketListItem({
       >
         <span className="block">
           <span className="flex flex-wrap items-baseline gap-x-2 @lg:flex-nowrap">
-            <span className="order-1 shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-gray-300">
+            <span className="order-1 shrink-0 font-mono text-xs font-semibold text-iwana-secondary-700 dark:text-iwana-neutral-300">
               {ticket.ticketNumber}
             </span>
             {ticket.pqrCun ? (
-              <span className="order-1 shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-gray-300">
+              <span className="order-1 shrink-0 font-mono text-xs text-iwana-secondary-700 dark:text-iwana-neutral-300">
                 {`CUN ${ticket.pqrCun}`}
               </span>
             ) : null}
-            <span className="order-3 block min-w-0 basis-full truncate text-sm font-medium text-gray-900 dark:text-white @lg:order-2 @lg:flex-1 @lg:basis-auto">
+            <span className="order-3 block min-w-0 basis-full truncate text-sm font-medium text-iwana-primary dark:text-white/90 @lg:order-2 @lg:flex-1 @lg:basis-auto">
               {ticket.subject}
             </span>
             {deadlineLabel ? (
@@ -276,7 +276,7 @@ export function TicketListItem({
                     ? cn('font-semibold', toneTextVariants({ tone: 'error' }))
                     : atRisk
                       ? toneTextVariants({ tone: 'warning' })
-                      : 'text-gray-600 dark:text-gray-300',
+                      : 'text-iwana-neutral-800 dark:text-iwana-neutral-300',
                 )}
               >
                 {deadlineLabel}
@@ -285,7 +285,7 @@ export function TicketListItem({
           </span>
           {/* Estrecho: dos líneas fijas sin envolver (≤ 96 px, spec §4/§9). Desde `@lg` los dos
               grupos se disuelven (`contents`) y todo queda en una sola línea. */}
-          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600 dark:text-gray-300 @lg:flex-nowrap">
+          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300 @lg:flex-nowrap">
             <span className="flex min-w-0 basis-full items-center gap-x-2 @lg:contents">
               <TicketStatusBadge status={ticket.status} />
               <TicketPriorityBadge priority={ticket.priority} />
@@ -331,7 +331,7 @@ export function TicketListItem({
             </span>
           </span>
           {story ? (
-            <span className="mt-1 line-clamp-1 text-xs text-gray-600 dark:text-gray-300">
+            <span className="mt-1 line-clamp-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {story}
             </span>
           ) : null}

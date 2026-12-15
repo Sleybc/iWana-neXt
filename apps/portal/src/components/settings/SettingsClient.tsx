@@ -4,9 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { AccessPermissionKey, type SettingsPriorityResponse } from '@iwana/shared';
-import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock, PageHeader } from '@iwana/ui';
 import type { SettingsSection } from '@/lib/api-client';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { accessControlApi, ApiError, configurationApi } from '@/lib/api-client';
 import { SETTINGS_HUB_COPY, getAccessModuleLabel } from './mod00-settings-labels';
@@ -121,7 +120,7 @@ export function SettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={SETTINGS_HUB_COPY.pageTitle}
-          subtitle={SETTINGS_HUB_COPY.loadingSubtitle}
+          description={SETTINGS_HUB_COPY.loadingSubtitle}
         />
         <SettingsSkeleton />
       </div>
@@ -133,7 +132,7 @@ export function SettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={SETTINGS_HUB_COPY.pageTitle}
-          subtitle={SETTINGS_HUB_COPY.errorSubtitle}
+          description={SETTINGS_HUB_COPY.errorSubtitle}
         />
         <Alert
           variant="error"
@@ -156,7 +155,10 @@ export function SettingsClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={SETTINGS_HUB_COPY.pageTitle} subtitle={SETTINGS_HUB_COPY.pageSubtitle} />
+      <PageHeader
+        title={SETTINGS_HUB_COPY.pageTitle}
+        description={SETTINGS_HUB_COPY.pageSubtitle}
+      />
 
       {actionablePriority && priorityCopy ? (
         <SettingsSectionPanel

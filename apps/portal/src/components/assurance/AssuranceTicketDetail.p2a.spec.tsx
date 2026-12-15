@@ -52,10 +52,6 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => mockPermissions,
 }));
 
-jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
-  usePortalModalDrawerBroadcast: () => undefined,
-}));
-
 jest.mock('@/components/scheduling/visit-request-origin-orchestration', () => ({
   createAssuranceVisitRequestAndRoute: jest.fn(),
 }));
@@ -205,7 +201,7 @@ describe('P2a · bandeja con ?ticketId= (CA-11)', () => {
     render(<AssuranceClient />);
 
     const dialog = await screen.findByRole('dialog', { name: 'TK-2026-0777' });
-    await user.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cerrar TK-2026-0777' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(mockRouter.replace).toHaveBeenCalledWith('/dashboard/assurance?status=OPEN', {

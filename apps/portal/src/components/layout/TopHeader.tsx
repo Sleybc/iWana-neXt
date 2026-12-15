@@ -18,13 +18,6 @@ interface TopHeaderProps {
   /** Cajón del menú bajo `lg` (§3.6): el botón de menú de la cabecera lo abre. */
   mobileOpen: boolean;
   setMobileOpen: (v: boolean) => void;
-  /**
-   * True mientras un drawer modal del portal está abierto (p. ej. el detalle
-   * de producto de Inventario). El header se mantiene en z-(--z-sticky), por
-   * debajo del velo (z-overlay), para atenuarse y desenfocarse con el resto
-   * del chrome, y queda inerte + aria-hidden para confinar el foco al panel.
-   */
-  modalDrawerOpen?: boolean;
 }
 
 /**
@@ -32,11 +25,7 @@ interface TopHeaderProps {
  * ranuras. Aquí vive el cableado entre capas (§3.38): abrir la campana cierra la búsqueda y al revés,
  * y la hoja de búsqueda sube la cabecera a `--z-shell-raised`.
  */
-export const TopHeader = ({
-  mobileOpen,
-  setMobileOpen,
-  modalDrawerOpen = false,
-}: TopHeaderProps) => {
+export const TopHeader = ({ mobileOpen, setMobileOpen }: TopHeaderProps) => {
   const searchRef = useRef<GlobalSearchHandle>(null);
   // La caja de búsqueda global se ofrece solo con `portal.search.use` (ADR-120 ola 8, D-8).
   const { status: permissionsStatus, hasPermission } = usePermissions();
@@ -54,7 +43,6 @@ export const TopHeader = ({
       menuOpen={mobileOpen}
       onMenuOpenChange={setMobileOpen}
       raised={sheetOpen}
-      inert={modalDrawerOpen}
       search={
         canSearch ? (
           <Suspense fallback={null}>

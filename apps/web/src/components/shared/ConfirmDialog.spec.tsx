@@ -52,6 +52,9 @@ jest.mock('@iwana/ui', () => {
       </div>
     ),
     DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    // El diálogo pasó a `DialogBody`/`DialogFooter` (§3.16, ola 6a): el mock debe exportarlos.
+    DialogBody: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     DialogTitle: ({ children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
       <h2 {...props}>{children}</h2>
     ),

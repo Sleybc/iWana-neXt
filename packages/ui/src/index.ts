@@ -91,6 +91,7 @@ export * from './components/ProgressMeter';
 export * from './components/ReceiptProgress';
 export * from './components/ChartCard';
 export * from './components/ModuleDashboard';
+export * from './components/PageHeader';
 export * from './components/ModalLayer';
 export * from './components/ShellSearchSheet';
 export * from './components/OperationalSidePeek';

@@ -8,17 +8,19 @@ export interface TaskTimelineProps {
 export function TaskTimeline({ events }: TaskTimelineProps) {
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-semibold text-gray-950 dark:text-white">Timeline</h3>
+      <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">Timeline</h3>
       {events.length === 0 ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">Sin eventos registrados.</p>
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          Sin eventos registrados.
+        </p>
       ) : (
-        <ol className="space-y-2 border-l border-gray-200 pl-4 dark:border-gray-800">
+        <ol className="space-y-2 border-l border-line pl-4">
           {events.map((event) => (
             <li key={event.id} className="text-sm">
-              <p className="font-medium text-gray-950 dark:text-white">
+              <p className="font-medium text-iwana-primary dark:text-white/90">
                 {TASK_TIMELINE_EVENT_LABELS[event.eventType]}
               </p>
-              <p className="text-gray-600 dark:text-gray-300">
+              <p className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 {formatTaskDateTime(event.occurredAt)}
               </p>
             </li>

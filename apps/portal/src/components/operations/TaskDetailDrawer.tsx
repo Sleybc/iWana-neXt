@@ -61,34 +61,36 @@ export function TaskDetailDrawer({
           <Badge variant={TASK_STATUS_VARIANTS[task.status]}>
             {getTaskStatusLabel(task.status)}
           </Badge>
-          <span className="text-sm text-gray-600 dark:text-gray-300">
+          <span className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {getTaskTypeLabel(task.type)}
           </span>
-          <span className="text-sm text-gray-600 dark:text-gray-300">
+          <span className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Prioridad: {getTaskPriorityLabel(task.priority)}
           </span>
         </div>
 
         <dl className="grid gap-3 text-sm md:grid-cols-2">
           <div>
-            <dt className="text-gray-500 dark:text-gray-400">Responsable</dt>
-            <dd className="font-medium text-gray-950 dark:text-white">
+            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Responsable</dt>
+            <dd className="font-medium text-iwana-primary dark:text-white/90">
               {resolveResponsibleLabel?.(task.responsibleRefId) ?? task.responsibleRefId}
             </dd>
           </div>
           <div>
-            <dt className="text-gray-500 dark:text-gray-400">Destinatario</dt>
-            <dd className="font-medium text-gray-950 dark:text-white">
+            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Destinatario</dt>
+            <dd className="font-medium text-iwana-primary dark:text-white/90">
               {task.recipientLabel ?? task.recipientRefId ?? '—'}
             </dd>
           </div>
           <div>
-            <dt className="text-gray-500 dark:text-gray-400">Creada</dt>
+            <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Creada</dt>
             <dd>{formatTaskDateTime(task.createdAt)}</dd>
           </div>
           {task.ticketId && (
             <div>
-              <dt className="text-gray-500 dark:text-gray-400">Ticket vinculado</dt>
+              <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Ticket vinculado
+              </dt>
               <dd>{task.ticketId}</dd>
             </div>
           )}
@@ -97,7 +99,7 @@ export function TaskDetailDrawer({
         <FormStatus status={error ? 'error' : 'idle'} message={error ?? undefined} />
 
         {isLoadingDetails && (
-          <p className="text-sm text-gray-600 dark:text-gray-300">
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             Cargando trazabilidad de la tarea...
           </p>
         )}

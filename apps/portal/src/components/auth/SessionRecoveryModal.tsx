@@ -28,7 +28,6 @@ import {
 } from '@/lib/api-client';
 import { mfaLoginUnauthorizedMessage } from '@/lib/auth-error-codes';
 import { reloadPortalAt, resolveTenantSlug } from '@/lib/tenant-resolution';
-import { isPortalModalDrawerOpen } from '@/components/shared/portal-side-drawer-layers';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -146,31 +145,6 @@ export function SessionRecoveryModal() {
     setTotpCode('');
     setIsSubmitting(false);
     setErrorMessage(null);
-  }, [open]);
-
-  // El candado de desplazamiento lo cuenta la pila de capas del DS. Un panel
-  // lateral del portal (`PortalSidePeek`) lo retira sin contar esa pila al
-  // cerrarse: se reafirma mientras el modal vive y, al cerrarlo, se conserva si
-  // queda un panel abierto.
-  // atajo: se retira cuando `PortalSidePeek` pase a `OperationalSidePeek` (ola 6).
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    const observer = new MutationObserver(() => {
-      if (!document.body.classList.contains('overflow-hidden')) {
-        document.body.classList.add('overflow-hidden');
-      }
-    });
-    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-
-    return () => {
-      observer.disconnect();
-      if (isPortalModalDrawerOpen()) {
-        document.body.classList.add('overflow-hidden');
-      }
-    };
   }, [open]);
 
   // `login` ya fijó el usuario nuevo antes de resolver, así que el render que trae `recovered`

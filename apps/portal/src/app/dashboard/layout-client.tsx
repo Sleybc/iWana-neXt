@@ -16,10 +16,6 @@ import { useAuth } from '@/components/auth/AuthProvider';
 import { AuthReadyGate } from '@/components/auth/AuthReadyGate';
 import { SessionRecoveryModal } from '@/components/auth/SessionRecoveryModal';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
-import {
-  PORTAL_MODAL_DRAWER_STATE_EVENT,
-  type PortalModalDrawerStateDetail,
-} from '@/components/shared/portal-side-drawer-layers';
 
 const BRANDING_EVENT_NAME = 'tenant-branding-updated';
 
@@ -164,11 +160,6 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
 
   // Estado mobile: el drawer arranca cerrado
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
-  // Un drawer modal del portal (p. ej. detalle de producto en Inventario) está
-  // abierto: el chrome (Sidebar y TopHeader) queda bajo el velo —atenuado y
-  // desenfocado— e inerte, y el sidebar mobile se cierra para no coexistir con
-  // el drawer.
-  const [modalDrawerOpen, setModalDrawerOpen] = useState(false);
   // Perfil del tenant — cargado una vez para sidebar y otros consumidores del layout
   const [tenantProfile, setTenantProfile] = useState<TenantSelf | null>(null);
 
@@ -212,28 +203,6 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
     document.title = resolveDashboardTitle(tenantProfile);
   }, [tenantProfile]);
 
-  // Drawer modal del portal (difundido por `usePortalModalDrawerBroadcast`):
-  // vuelve el chrome inerte y cierra el sidebar mobile para no abrir ambos a
-  // la vez. El drawer vive después en el DOM, así que manda él.
-  useEffect(() => {
-    const handleModalDrawerState = (event: Event) => {
-      const detail = (event as CustomEvent<PortalModalDrawerStateDetail>).detail;
-      if (!detail) {
-        return;
-      }
-
-      setModalDrawerOpen(detail.open);
-      if (detail.open) {
-        setSidebarMobileOpen(false);
-      }
-    };
-
-    window.addEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, handleModalDrawerState);
-    return () => {
-      window.removeEventListener(PORTAL_MODAL_DRAWER_STATE_EVENT, handleModalDrawerState);
-    };
-  }, []);
-
   // Gate de sesión: durante la validación no monta el chrome ni los hijos
   // protegidos. El layout server opta por `instant = false` porque el acceso
   // depende de auth cliente. El redirect a /auth/login sigue en el effect.
@@ -249,15 +218,10 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
                   mobileOpen={sidebarMobileOpen}
                   setMobileOpen={setSidebarMobileOpen}
                   profile={tenantProfile}
-                  modalDrawerOpen={modalDrawerOpen}
                 />
               }
               header={
-                <TopHeader
-                  mobileOpen={sidebarMobileOpen}
-                  setMobileOpen={setSidebarMobileOpen}
-                  modalDrawerOpen={modalDrawerOpen}
-                />
+                <TopHeader mobileOpen={sidebarMobileOpen} setMobileOpen={setSidebarMobileOpen} />
               }
             >
               {/* Dentro del marco: así el `Dialog` vuelve inerte el contenido del shell

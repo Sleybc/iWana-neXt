@@ -429,23 +429,12 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Inicio' })).toBeInTheDocument();
   });
 
-  it('con un drawer modal abierto, el sidebar queda inerte y aria-hidden en desktop', () => {
+  it('el sidebar no cambia de escalón con una capa modal: lo cubre la capa del DS', () => {
     mockMatchMedia(false);
 
-    renderSidebar({ mobileOpen: false, modalDrawerOpen: true });
+    renderSidebar({ mobileOpen: false });
 
-    const sidebar = screen.getByRole('complementary', { hidden: true });
-    expect(sidebar).toHaveAttribute('inert');
-    expect(sidebar).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.queryByRole('link', { name: 'Inicio' })).not.toBeInTheDocument();
-  });
-
-  it('el sidebar no cambia de escalón con un drawer modal: lo cubre la capa del drawer', () => {
-    mockMatchMedia(false);
-
-    renderSidebar({ mobileOpen: false, modalDrawerOpen: true });
-
-    const sidebar = screen.getByRole('complementary', { hidden: true });
+    const sidebar = screen.getByRole('complementary');
     // Desde `lg` el aside es columna `sticky` de la rejilla (`lg:z-auto`): el velo del drawer modal
     // viaja DENTRO de su propia capa `--z-modal` (C-DS-04 §2bis) y pinta encima.
     expect(sidebar.className).toMatch(/lg:sticky/);

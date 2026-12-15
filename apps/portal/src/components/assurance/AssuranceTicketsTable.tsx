@@ -1,7 +1,6 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import Link from 'next/link';
 import { CalendarClock, ClipboardList, Paperclip } from 'lucide-react';
 import {
   Badge,
@@ -54,7 +53,7 @@ import { TicketPriorityBadge, TicketStatusBadge } from './ticket-badges';
 
 import { PortalInfoHint } from '@/components/shared/PortalInfoHint';
 
-const TICKETS_RESOURCE = { singular: 'ticket', plural: 'tickets' } as const;
+export const TICKETS_RESOURCE = { singular: 'ticket', plural: 'tickets' } as const;
 const TABLE_COLUMNS = ['Ticket', 'Estado', 'Responsable y área', 'Vence', 'Actualizado'] as const;
 const MUTED_TEXT = 'text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400';
 const BREACHED_STATUSES = new Set<string>([
@@ -136,9 +135,8 @@ interface AssuranceTicketsTableProps {
   onPageSizeChange: (size: number) => void;
   onLoadMore: () => void;
   onOpenTicket: (ticket: AssuranceTicket) => void;
-  onOpenCreate: () => void;
   canManage: boolean;
-  /** Colas de trabajo (spec §3 B), entre la cabecera y los filtros. */
+  /** Colas de trabajo (spec §3 B), sobre los filtros. */
   queues?: ReactNode;
   /** Vacío propio de la cola acotada (p. ej. «Míos»); sustituye al de primera vez. */
   queueEmptyState?: ReactNode;
@@ -151,8 +149,6 @@ interface AssuranceTicketsTableProps {
    */
   assigneeOptions?: ReadonlyArray<{ value: string; label: string }> | undefined;
   onReassign?: ((ticket: AssuranceTicket, payload: ReassignPayload) => void) | undefined;
-  /** Enlace «Ver tablero»; solo con permiso del resumen (contrato §3.36). */
-  dashboardHref?: string | undefined;
   /** Reloj inyectable para pruebas. */
   now?: number | undefined;
 }
@@ -180,7 +176,6 @@ export function AssuranceTicketsTable({
   onPageSizeChange,
   onLoadMore,
   onOpenTicket,
-  onOpenCreate,
   canManage,
   queues,
   queueEmptyState,
@@ -188,7 +183,6 @@ export function AssuranceTicketsTable({
   assigningTicketId = null,
   assigneeOptions = [],
   onReassign,
-  dashboardHref,
   now = Date.now(),
 }: AssuranceTicketsTableProps) {
   const hasActiveFilters = Boolean(
@@ -292,34 +286,7 @@ export function AssuranceTicketsTable({
 
   return (
     <Card padding="none" busy={refreshing} className="overflow-hidden">
-      <div className="space-y-4 px-4 pt-4 md:px-5">
-        {/* A · Cabecera en una línea: título, conteo y acciones. */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex min-w-0 items-baseline gap-3">
-            <h1 className="text-xl font-semibold text-iwana-primary dark:text-white/90">
-              Mesa de ayuda
-            </h1>
-            {showPager ? (
-              <span className="text-sm tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                {total} {total === 1 ? TICKETS_RESOURCE.singular : TICKETS_RESOURCE.plural}
-              </span>
-            ) : null}
-          </div>
-          <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {dashboardHref ? (
-              <Button asChild variant="secondary">
-                <Link href={dashboardHref}>Ver tablero</Link>
-              </Button>
-            ) : null}
-            {canManage ? (
-              <Button type="button" variant="primary" onClick={onOpenCreate}>
-                Nuevo ticket
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        {queues}
-      </div>
+      <div className="space-y-4 px-4 pt-4 md:px-5">{queues}</div>
 
       <ListToolbar
         search={{

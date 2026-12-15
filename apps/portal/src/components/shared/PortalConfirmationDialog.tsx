@@ -4,9 +4,10 @@ import { useRef } from 'react';
 import {
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
-  DialogHeader,
+  DialogFooter,
   DialogTitle,
 } from '@iwana/ui';
 
@@ -42,20 +43,20 @@ export function PortalConfirmationDialog({
         }
       }}
     >
-      <DialogContent initialFocusRef={cancelRef} className="sm:max-w-md">
-        <DialogHeader>
+      <DialogContent initialFocusRef={cancelRef} size="sm">
+        <DialogBody>
           <p className="portal-eyebrow">Confirmación</p>
           <DialogTitle className="mt-1">{title}</DialogTitle>
           <DialogDescription className="break-words">{description}</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:justify-end">
+        </DialogBody>
+        <DialogFooter>
           <Button ref={cancelRef} type="button" variant="secondary" onClick={onCancel}>
             {cancelLabel}
           </Button>
           <Button type="button" variant={confirmVariant} onClick={onConfirm}>
             {confirmLabel}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

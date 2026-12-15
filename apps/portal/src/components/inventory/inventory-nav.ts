@@ -11,10 +11,10 @@ import {
   Truck,
   Warehouse,
 } from 'lucide-react';
-import type { PortalModuleSubnavGroup } from '@/components/shared/portal-ui';
+import type { ModuleSubnavGroup } from '@/components/shared/ModuleSubnav';
 import type { InventoryTab } from '@/components/inventory/inventory-tab-params';
 
-export const INVENTORY_NAV_GROUPS: PortalModuleSubnavGroup[] = [
+export const INVENTORY_NAV_GROUPS: ModuleSubnavGroup[] = [
   {
     // Grupo anclado primero sin eyebrow (spec v1.3 §2.2): un solo ítem y su
     // label accesible viaja en el grupo, no en un heading visible.
@@ -68,7 +68,7 @@ export function isFederatedInventoryTab(id: string): id is InventoryFederatedTab
   return (INVENTORY_FEDERATED_TABS as readonly string[]).includes(id);
 }
 
-export const INVENTORY_FEDERATED_NAV_GROUPS: PortalModuleSubnavGroup[] = [
+export const INVENTORY_FEDERATED_NAV_GROUPS: ModuleSubnavGroup[] = [
   {
     id: 'operation',
     label: 'Operación',
@@ -82,7 +82,7 @@ export const INVENTORY_FEDERATED_NAV_GROUPS: PortalModuleSubnavGroup[] = [
 
 /**
  * Eyebrow "Maestros" del modo federado (ADR-084 D1). Es solo tipográfico
- * dentro del grupo Operación; la pista lime de PortalModuleSubnav no cambia.
+ * dentro del grupo Operación; la pista lime de ModuleSubnav no cambia.
  */
 export const INVENTORY_FEDERATED_EYEBROW = 'Maestros';
 
@@ -96,7 +96,7 @@ export function isInventoryNavId(id: string): id is InventoryTab {
  * (Compras + Proveedores) desaparece del nav; el grupo `overview` jamás se
  * filtra. Mismo mecanismo del contexto de permisos, sin fetch adicional.
  */
-export function filterInventoryNavGroups(canReadPurchasing: boolean): PortalModuleSubnavGroup[] {
+export function filterInventoryNavGroups(canReadPurchasing: boolean): ModuleSubnavGroup[] {
   if (canReadPurchasing) {
     return INVENTORY_NAV_GROUPS;
   }

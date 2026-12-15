@@ -22,7 +22,7 @@ export function StockIssueCreateModeHeader({
   onBack,
 }: StockIssueCreateModeHeaderProps) {
   return (
-    <div className="flex flex-col gap-3 border-b border-gray-200 pb-4 dark:border-dark-border md:flex-row md:items-start md:justify-between">
+    <div className="flex flex-col gap-3 border-b border-line pb-4 md:flex-row md:items-start md:justify-between">
       <div className="min-w-0">
         <p className="portal-eyebrow">{eyebrow}</p>
         <div className="mt-1 flex flex-wrap items-center gap-2">

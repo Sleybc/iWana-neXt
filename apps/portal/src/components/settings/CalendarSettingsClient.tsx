@@ -11,10 +11,10 @@ import {
   FormSectionTitle,
   Panel,
   SkeletonBlock,
+  PageHeader,
 } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PageHeader } from '@/components/layout/PageHeader';
 import {
   organizationApi,
   type OrganizationBusinessHoursExceptionSnapshot,
@@ -185,7 +185,7 @@ export function CalendarSettingsClient() {
         </p>
         <PageHeader
           title={CALENDAR_SETTINGS_COPY.pageTitle}
-          subtitle={CALENDAR_SETTINGS_COPY.loadingSubtitle}
+          description={CALENDAR_SETTINGS_COPY.loadingSubtitle}
         />
         <SkeletonBlock className="h-36" />
         <SkeletonBlock className="h-80" />
@@ -199,7 +199,7 @@ export function CalendarSettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={CALENDAR_SETTINGS_COPY.pageTitle}
-          subtitle={CALENDAR_SETTINGS_COPY.sessionUnavailableSubtitle}
+          description={CALENDAR_SETTINGS_COPY.sessionUnavailableSubtitle}
         />
         <Alert variant="error" live="polite" icon={<CircleAlert />}>
           <AlertTitle as="p">{CALENDAR_SETTINGS_COPY.sessionUnavailableTitle}</AlertTitle>
@@ -216,7 +216,7 @@ export function CalendarSettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={CALENDAR_SETTINGS_COPY.pageTitle}
-          subtitle={CALENDAR_SETTINGS_COPY.restrictedSubtitle}
+          description={CALENDAR_SETTINGS_COPY.restrictedSubtitle}
         />
         <Alert variant="primary" icon={<Info />}>
           <AlertTitle as="p">{CALENDAR_SETTINGS_COPY.restrictedTitle}</AlertTitle>
@@ -263,7 +263,7 @@ export function CalendarSettingsClient() {
     <div className="space-y-8">
       <PageHeader
         title={CALENDAR_SETTINGS_COPY.pageTitle}
-        subtitle={CALENDAR_SETTINGS_COPY.pageSubtitle}
+        description={CALENDAR_SETTINGS_COPY.pageSubtitle}
       />
 
       {refreshNotice ? (

@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { AccessPermissionKey } from '@iwana/shared';
-import { Alert, AlertDescription, AlertTitle, SkeletonBlock } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, SkeletonBlock, PageHeader } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { ApiError, tenantSelfApi, type TenantSelf } from '@/lib/api-client';
 import { BrandingForm } from './BrandingForm';
 import { BRANDING_SETTINGS_COPY } from './mod00-settings-labels';
@@ -60,7 +59,7 @@ export function BrandingSettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={BRANDING_SETTINGS_COPY.pageTitle}
-          subtitle={BRANDING_SETTINGS_COPY.loadingSubtitle}
+          description={BRANDING_SETTINGS_COPY.loadingSubtitle}
         />
         <SkeletonBlock className="h-96" />
       </div>
@@ -72,7 +71,7 @@ export function BrandingSettingsClient() {
       <div className="space-y-6">
         <PageHeader
           title={BRANDING_SETTINGS_COPY.pageTitle}
-          subtitle={BRANDING_SETTINGS_COPY.errorSubtitle}
+          description={BRANDING_SETTINGS_COPY.errorSubtitle}
         />
         <Alert variant="error" icon={<AlertTriangle />}>
           <AlertTitle>Vista temporalmente no disponible</AlertTitle>
@@ -86,7 +85,7 @@ export function BrandingSettingsClient() {
     <div className="space-y-6">
       <PageHeader
         title={BRANDING_SETTINGS_COPY.pageTitle}
-        subtitle={BRANDING_SETTINGS_COPY.pageSubtitle}
+        description={BRANDING_SETTINGS_COPY.pageSubtitle}
       />
       <BrandingForm
         profile={profile}

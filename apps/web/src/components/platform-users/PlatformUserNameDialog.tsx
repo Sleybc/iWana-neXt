@@ -6,8 +6,10 @@ import {
   AlertDescription,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -55,41 +57,43 @@ export function PlatformUserNameDialog({
         if (!open && !saving) onClose();
       }}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{COPY.title}</DialogTitle>
-          <DialogDescription>{COPY.description}</DialogDescription>
-        </DialogHeader>
-        <form className="space-y-4" onSubmit={submit}>
-          <fieldset className="space-y-4" disabled={saving}>
-            <Input
-              label={COPY.firstName}
-              name="firstName"
-              autoComplete="off"
-              maxLength={100}
-              defaultValue={account.firstName ?? ''}
-            />
-            <Input
-              label={COPY.lastName}
-              name="lastName"
-              autoComplete="off"
-              maxLength={100}
-              defaultValue={account.lastName ?? ''}
-            />
-          </fieldset>
-          {error && (
-            <Alert variant="error">
-              <AlertDescription>{COPY.error}</AlertDescription>
-            </Alert>
-          )}
-          <div className="flex justify-end gap-2">
+      <DialogContent size="md">
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>{COPY.title}</DialogTitle>
+            <DialogDescription>{COPY.description}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            <fieldset className="space-y-4" disabled={saving}>
+              <Input
+                label={COPY.firstName}
+                name="firstName"
+                autoComplete="off"
+                maxLength={100}
+                defaultValue={account.firstName ?? ''}
+              />
+              <Input
+                label={COPY.lastName}
+                name="lastName"
+                autoComplete="off"
+                maxLength={100}
+                defaultValue={account.lastName ?? ''}
+              />
+            </fieldset>
+            {error && (
+              <Alert variant="error">
+                <AlertDescription>{COPY.error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
+          <DialogFooter>
             <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
               {COPY.cancel}
             </Button>
             <Button type="submit" disabled={saving}>
               {saving ? COPY.saving : COPY.save}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -32,11 +32,11 @@ import {
   TabsList,
   TabsTrigger,
   Textarea,
+  PageHeader,
 } from '@iwana/ui';
 import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react';
 import { usePortalConfirmation } from '@/components/shared/use-portal-confirmation';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { ApiError, privacyApi } from '@/lib/api-client';
 import type {
   LegalText,
@@ -1218,7 +1218,7 @@ export function PrivacyWorkspace() {
     <div className="space-y-5 pb-6">
       <PageHeader
         title="Privacidad"
-        subtitle="Atiende solicitudes de datos personales y administra el cumplimiento."
+        description="Atiende solicitudes de datos personales y administra el cumplimiento."
       />
       <Tabs
         size="lg"

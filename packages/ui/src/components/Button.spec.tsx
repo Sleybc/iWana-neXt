@@ -139,3 +139,21 @@ describe('Button variant="link" dentro de una fila seleccionada (v2.38, d.1)', (
     );
   });
 });
+
+describe('Button variant="softDestructive" en oscuro (v2.40, §3.1)', () => {
+  const html = renderToStaticMarkup(<Button variant="softDestructive">Descartar</Button>);
+
+  it('hover y pulsado usan fondo opaco mezclado con dark-surface-2', () => {
+    expect(html).toContain(
+      'dark:hover:bg-[color-mix(in_oklab,var(--color-error-500)_10%,var(--color-dark-surface-2))]',
+    );
+    expect(html).toContain(
+      'dark:active:bg-[color-mix(in_oklab,var(--color-error-500)_20%,var(--color-dark-surface-2))]',
+    );
+  });
+
+  it('no queda el fondo translúcido que dependía de la superficie', () => {
+    expect(html).not.toContain('dark:hover:bg-error-500/10');
+    expect(html).not.toContain('dark:active:bg-error-500/20');
+  });
+});

@@ -32,10 +32,10 @@ import {
   Select,
   SkeletonBlock,
   Textarea,
+  PageHeader,
 } from '@iwana/ui';
 import type { PlanCatalogItem } from '@/lib/api-client';
 import { ApiError, commercialApi, contractsApi, mapPickerSearchResponse } from '@/lib/api-client';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { DOCUMENT_RESTRICTED_CREATE_HELP } from './subscriber-document-access';
 import { formatBillingMoney } from '@/components/billing/billing-copy';
@@ -736,7 +736,7 @@ export function CreateContractForm({
       <div className="space-y-4">
         <PageHeader
           title="Nuevo servicio contratado"
-          subtitle={
+          description={
             <>
               Se creará un contrato en estado <strong>Borrador</strong>
             </>

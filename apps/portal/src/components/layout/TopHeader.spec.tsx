@@ -167,13 +167,4 @@ describe('TopHeader', () => {
 
     expect(container.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}/);
   });
-
-  it('con un drawer modal abierto el header queda inerte y aria-hidden', () => {
-    const { container } = renderHeader({ modalDrawerOpen: true });
-
-    const header = container.querySelector('header');
-    expect(header).toHaveAttribute('inert');
-    expect(header).toHaveAttribute('aria-hidden', 'true');
-    expect(header?.className).toMatch(/z-\(--z-sticky\)/);
-  });
 });

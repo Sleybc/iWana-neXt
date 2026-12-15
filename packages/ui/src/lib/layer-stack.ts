@@ -192,7 +192,19 @@ export function useLayerStack(
       if (target) {
         target.focus();
         // Capas anidadas que se cierran juntas: la exterior cierra primero y el marco sigue `inert`.
-        if (!last && document.activeElement !== target) pendingFocus ??= target;
+        if (!last && document.activeElement !== target) {
+          pendingFocus ??= target;
+          // Si la exterior sigue abierta (cajón del menú bajo un panel), su `inert` se retira cuando React
+          // procesa este cambio de capas: se reintenta justo después y solo si el foco se perdió en `body`.
+          queueMicrotask(() => {
+            if (
+              target.isConnected &&
+              !isFocusDestination(document.activeElement as HTMLElement | null)
+            ) {
+              target.focus();
+            }
+          });
+        }
         return;
       }
       // Último recurso: no pisa un foco que otra capa o la pantalla ya colocó. Al desmontar una

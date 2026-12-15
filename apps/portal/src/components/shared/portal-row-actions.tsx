@@ -3,24 +3,18 @@
 import { useId, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button, cn, Tooltip } from '@iwana/ui';
-import { PortalActionToolbar } from './portal-ui';
 
 /**
  * Acciones de fila del portal (tablas y listas de la ficha): botones de ícono con nombre accesible
- * y tooltip, sobre la barra compacta (patrón de la tabla de Usuarios), para que las filas no
- * necesiten desplazamiento horizontal ni dependan de enlaces de texto sueltos.
+ * y tooltip, en la fila de acciones del contrato (§3.12 «RowActions»: sin superficie propia), para
+ * que las filas no necesiten desplazamiento horizontal ni dependan de enlaces de texto sueltos.
  */
 export function PortalRowActions({ children }: { children: ReactNode }) {
-  return (
-    <PortalActionToolbar compact align="end" className="!inline-flex !w-fit !flex-row sm:!w-fit">
-      {children}
-    </PortalActionToolbar>
-  );
+  return <div className="inline-flex items-center justify-end gap-1">{children}</div>;
 }
 
-const ICON_CLASS = 'min-h-11 min-w-11';
 const DANGER_CLASS =
-  'min-h-11 min-w-11 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400';
+  'hover:bg-error-50 hover:text-error-700 dark:hover:bg-error-500/10 dark:hover:text-error-400';
 
 interface RowIconProps {
   /** Nombre accesible: la acción y a qué fila aplica. */
@@ -54,13 +48,11 @@ export function PortalRowIconButton({
     <Button
       type="button"
       variant="ghost"
-      size="icon"
+      size="icon-lg"
       className={cn(
         blockedReason
-          ? 'min-h-11 min-w-11 cursor-not-allowed text-gray-500 dark:text-gray-400'
-          : tone === 'danger'
-            ? DANGER_CLASS
-            : ICON_CLASS,
+          ? 'cursor-not-allowed text-iwana-neutral-700 dark:text-iwana-neutral-400'
+          : tone === 'danger' && DANGER_CLASS,
         !blockedReason && className,
       )}
       aria-label={label}
@@ -104,7 +96,7 @@ export function PortalRowIconLink({
 }: RowIconProps & { href: string }) {
   return (
     <Tooltip label={hint} side="top">
-      <Button asChild variant="ghost" size="icon" className={ICON_CLASS}>
+      <Button asChild variant="ghost" size="icon-lg">
         <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
           {children}
         </a>

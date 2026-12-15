@@ -280,7 +280,8 @@ describe('Dialog con size (§3.16)', () => {
     expect(dialog?.innerHTML).toContain('overflow-y-auto');
   });
 
-  it('sin size conserva el modo heredado (p-6, max-w-2xl)', () => {
+  // Modo heredado retirado (ola 6a): sin `size` el ancho es el defecto `sm` del contrato (§3.16).
+  it('sin size toma sm (28 rem), sin p-6 ni max-w-2xl', () => {
     mount(
       <Dialog defaultOpen>
         <DialogContent>
@@ -289,7 +290,9 @@ describe('Dialog con size (§3.16)', () => {
       </Dialog>,
     );
     const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.className).toContain('p-6');
-    expect(dialog?.className).toContain('max-w-2xl');
+    expect(dialog?.className).toContain('p-0');
+    expect(dialog?.className).toContain('w-[min(28rem,calc(100vw-2rem))]');
+    expect(dialog?.className).not.toContain('p-6');
+    expect(dialog?.className).not.toContain('max-w-2xl');
   });
 });

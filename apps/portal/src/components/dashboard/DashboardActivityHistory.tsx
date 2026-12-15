@@ -2,11 +2,10 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ActivityFeed, Card, StatusPage } from '@iwana/ui';
+import { ActivityFeed, Card, StatusPage, PageHeader } from '@iwana/ui';
 import { AccessPermissionKey } from '@iwana/shared';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { auditApi, type AuditLogEntry } from '@/lib/api-client';
 import { groupActivityByDay } from '@/lib/audit-activity-event';
 
@@ -42,7 +41,7 @@ export function DashboardActivityHistory() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Historial de actividad"
-        subtitle="Quién hizo qué y cuándo en tu empresa. Los eventos no se pueden ocultar, editar ni borrar."
+        description="Quién hizo qué y cuándo en tu empresa. Los eventos no se pueden ocultar, editar ni borrar."
       />
       <Card padding="none" busy={waiting}>
         {waiting || !user ? (

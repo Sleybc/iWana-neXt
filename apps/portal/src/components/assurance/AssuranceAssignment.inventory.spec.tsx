@@ -58,9 +58,6 @@ jest.mock('@/components/auth/AuthProvider', () => ({ useAuth: () => mockAuth }))
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => mockPermissions,
 }));
-jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
-  usePortalModalDrawerBroadcast: () => undefined,
-}));
 jest.mock('@/components/scheduling/visit-request-origin-orchestration', () => ({
   createAssuranceVisitRequestAndRoute: jest.fn(),
 }));
@@ -417,7 +414,6 @@ describe('Inventario W0 · bandeja (AssuranceTicketsTable, bloques B y C)', () =
       onPageSizeChange: jest.fn(),
       onLoadMore: jest.fn(),
       onOpenTicket: jest.fn(),
-      onOpenCreate: jest.fn(),
       canManage: true,
       onAssignToMe,
       assigneeOptions: [

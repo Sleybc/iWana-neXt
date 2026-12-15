@@ -194,7 +194,6 @@ function renderTable(overrides: Partial<TableProps> = {}) {
     onPageSizeChange: jest.fn(),
     onLoadMore: jest.fn(),
     onOpenTicket: jest.fn(),
-    onOpenCreate: jest.fn(),
     canManage: true,
     ...overrides,
   };
@@ -369,15 +368,23 @@ describe('Inventario CA-1 · acciones', () => {
     expect(props.onOpenTicket).toHaveBeenCalledWith(expect.objectContaining({ id: 'tk-1' }));
   });
 
-  it('«Nuevo ticket» existe con permiso de gestión', () => {
-    const props = renderTable({ canManage: true });
-    expect(screen.getByRole('button', { name: 'Nuevo ticket' })).toBeInTheDocument();
-    expect(props.onOpenCreate).not.toHaveBeenCalled();
+  it('«Nuevo ticket» existe con permiso de gestión, en el PageHeader de la pantalla', async () => {
+    render(<AssuranceClient />);
+    expect(await screen.findByRole('button', { name: 'Nuevo ticket' })).toBeInTheDocument();
   });
 
-  it('«Nuevo ticket» no aparece sin permiso de gestión', () => {
-    renderTable({ canManage: false });
-    expect(screen.queryByRole('button', { name: 'Nuevo ticket' })).not.toBeInTheDocument();
+  it('«Nuevo ticket» no aparece sin permiso de gestión', async () => {
+    mockAuth.user.role = UserRole.TECHNICIAN;
+    mockHasPermission.mockImplementation(
+      (key: string) => key === AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED,
+    );
+    try {
+      render(<AssuranceClient />);
+      await waitFor(() => expect(listMock).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name: 'Nuevo ticket' })).not.toBeInTheDocument();
+    } finally {
+      mockAuth.user.role = UserRole.ADMIN;
+    }
   });
 
   it('paginación de servidor: cambiar de página', async () => {

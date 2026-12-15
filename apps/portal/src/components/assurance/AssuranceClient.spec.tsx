@@ -705,6 +705,74 @@ describe('Bandeja paso 1 (spec 2026-11-18 §3 A, B, F, G, H, I)', () => {
     expect(screen.queryByText(/empresa autenticada|backend|\/api\/v1|Cola operativa/)).toBeNull();
   });
 
+  it('E9: un solo h1 «Mesa de ayuda» (PageHeader) en carga, error, vacío y datos', async () => {
+    const onlyTitle = () => {
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(h1s[0]).toHaveTextContent('Mesa de ayuda');
+      expect(h1s[0]).toHaveClass('text-2xl');
+    };
+    // Carga: la lista no responde aún.
+    let resolveList: (value: never) => void = () => {};
+    listTicketsMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveList = resolve;
+      }),
+    );
+    const { unmount } = render(<AssuranceClient />);
+    onlyTitle();
+    // Vacío.
+    resolveList({
+      data: [],
+      total: 0,
+      page: 1,
+      limit: 20,
+      meta: {
+        nextCursor: null,
+        total: 0,
+        totalIsEstimate: false,
+        page: 1,
+        limit: 20,
+        totalPages: 1,
+        hasMore: false,
+        mode: 'page' as const,
+        capabilities: { randomAccess: true, sortableFields: [] as string[] },
+        sort: null,
+      },
+    } as never);
+    await screen.findByText('Aún no hay tickets');
+    onlyTitle();
+    unmount();
+    // Error.
+    listTicketsMock.mockRejectedValueOnce(new Error('sin conexión'));
+    const errored = render(<AssuranceClient />);
+    await screen.findByText('No fue posible cargar la vista');
+    onlyTitle();
+    errored.unmount();
+    // Datos.
+    listTicketsMock.mockResolvedValue({
+      data: [unassignedTicket],
+      total: 1,
+      page: 1,
+      limit: 20,
+      meta: {
+        nextCursor: null,
+        total: 1,
+        totalIsEstimate: false,
+        page: 1,
+        limit: 20,
+        totalPages: 1,
+        hasMore: false,
+        mode: 'page' as const,
+        capabilities: { randomAccess: true, sortableFields: [] as string[] },
+        sort: null,
+      },
+    } as never);
+    render(<AssuranceClient />);
+    await screen.findByText('1 ticket');
+    onlyTitle();
+  });
+
   it('G/CA-6: «Asignarme» asigna a quien consulta y recarga la bandeja', async () => {
     const user = userEvent.setup();
     listTicketsMock.mockResolvedValue({

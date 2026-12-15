@@ -83,12 +83,12 @@ export function RequirementActionSheet({
         message={status === 'error' ? errorMessage : 'Registro guardado'}
       />
       {status === 'offline' && (
-        <p role="status" className="text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Sin conexión; vuelve a intentar cuando recuperes la red.
         </p>
       )}
       {status === 'loading' && (
-        <p role="status" className="text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Guardando registro…
         </p>
       )}

@@ -28,8 +28,6 @@ const dialogSizeClassName: Record<DialogSize, string> = {
 };
 
 interface DialogContentContextValue {
-  /** Con `size` el diálogo es estructurado (cabecera, cuerpo y pie); sin él, el modo heredado. */
-  structured: boolean;
   /** Operación en curso: Escape, velo y × no cierran la capa (§3.16, requisito 7). */
   busy: boolean;
   close: () => void;
@@ -126,10 +124,9 @@ export interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement>
   enableFocusTrap?: boolean;
   placement?: 'center' | 'end';
   /**
-   * Con `size` el contenido es estructurado (`DialogHeader`, `DialogBody`, `DialogFooter`; sin
-   * relleno propio y con el cuerpo como único bloque que desplaza). Sin `size` conserva el modo
-   * heredado (`p-6`, `max-w-2xl`). // atajo: el modo heredado sostiene ~84 usos que aún no migran;
-   * se retira cuando la ola 6 los pase a `size`.
+   * Ancho (§3.16): `sm` 28 rem (defecto), `md` 36 rem, `lg` 48 rem. El contenido es siempre
+   * estructurado (`DialogHeader`, `DialogBody`, `DialogFooter`; sin relleno propio y con el cuerpo
+   * como único bloque que desplaza). El modo heredado (`p-6`, `max-w-2xl`) se retiró en la ola 6a.
    */
   size?: DialogSize;
   /**
@@ -150,7 +147,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       initialFocusRef,
       enableFocusTrap = true,
       placement = 'center',
-      size,
+      size = 'sm',
       busy = false,
       returnFocusFallbackRef,
       ...props
@@ -165,7 +162,6 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
     const [descriptionId, setDescriptionId] = React.useState<string | undefined>(undefined);
     const scheduleInitialFocus = useDeferredInitialFocus();
 
-    const structured = size !== undefined;
     const isAlertDialog = props.role === 'alertdialog';
     // §3.16: el contenido del shell queda inert bajo la capa (antes del registro, para que el foco vuelva).
     useShellContentInert(open);
@@ -179,7 +175,6 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
 
     const contentContextValue = React.useMemo<DialogContentContextValue>(
       () => ({
-        structured,
         busy,
         close: () => setOpen(false),
         titleId,
@@ -187,7 +182,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
         registerTitleId: setTitleId,
         registerDescriptionId: setDescriptionId,
       }),
-      [busy, descriptionId, setOpen, structured, titleId],
+      [busy, descriptionId, setOpen, titleId],
     );
 
     const getFocusableElements = React.useCallback(() => {
@@ -214,13 +209,11 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
         return;
       }
 
-      // Estructurado (§3.16): el foco inicial es el primer campo editable; en una lectura sin
-      // campos, el primer enfocable (el × de la cabecera).
-      const firstField = structured
-        ? contentRef.current?.querySelector<HTMLElement>(
-            'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
-          )
-        : null;
+      // §3.16: el foco inicial es el primer campo editable; en una lectura sin campos, el primer
+      // enfocable (el × de la cabecera).
+      const firstField = contentRef.current?.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+      );
       const focusTarget =
         initialFocusRef?.current ?? firstField ?? getFocusableElements()[0] ?? contentRef.current;
 
@@ -229,7 +222,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       }
 
       return scheduleInitialFocus(focusTarget);
-    }, [getFocusableElements, initialFocusRef, mounted, open, scheduleInitialFocus, structured]);
+    }, [getFocusableElements, initialFocusRef, mounted, open, scheduleInitialFocus]);
 
     React.useEffect(() => {
       if (!open) return;
@@ -316,10 +309,10 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
             return;
           }
 
-          // Estructurado (§3.16, requisito 5): el velo es inerte con `busy`, en un `alertdialog`
-          // o con campos tocados. // atajo: cierra al presionar (contrato de `ModalLayer`), no
+          // §3.16, requisito 5: el velo es inerte con `busy`, en un `alertdialog` o con campos
+          // tocados. // atajo: cierra al presionar (contrato de `ModalLayer`), no
           // exige que la pulsación empiece y termine en el velo; subir si un arrastre cierra.
-          if (structured && (busy || isAlertDialog || touchedRef.current)) {
+          if (busy || isAlertDialog || touchedRef.current) {
             return;
           }
 
@@ -345,7 +338,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
             {...(titleId ? { 'aria-labelledby': titleId } : {})}
             {...(descriptionId ? { 'aria-describedby': descriptionId } : {})}
             tabIndex={-1}
-            {...(structured && busy ? { 'aria-busy': true } : {})}
+            {...(busy ? { 'aria-busy': true } : {})}
             // «Campo tocado» (§3.16, requisito 5): el velo deja de cerrar tras editar un campo.
             {...touchedProps}
             className={cn(
@@ -357,15 +350,13 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
               'relative bg-white shadow-iwana-overlay dark:bg-dark-surface-3',
               placement === 'end'
                 ? 'flex h-dvh w-full max-w-[560px] flex-col overflow-hidden border-l'
-                : size
-                  ? cn(
-                      'flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl border p-0',
-                      dialogSizeClassName[size],
-                      // Hoja desde abajo bajo 640 px (`md` y `lg`); `sm` queda centrado.
-                      sheet &&
-                        'max-sm:max-h-[90dvh] max-sm:w-full max-sm:max-w-none max-sm:self-end max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:border-b-0',
-                    )
-                  : 'max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border p-6',
+                : cn(
+                    'flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl border p-0',
+                    dialogSizeClassName[size],
+                    // Hoja desde abajo bajo 640 px (`md` y `lg`); `sm` queda centrado.
+                    sheet &&
+                      'max-sm:max-h-[90dvh] max-sm:w-full max-sm:max-w-none max-sm:self-end max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:border-b-0',
+                  ),
 
               className,
             )}
@@ -390,7 +381,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
 DialogContent.displayName = 'DialogContent';
 
 export interface DialogHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
-  /** Oculta el × (§3.16). Solo en estructurado; el modo heredado nunca lo pinta. */
+  /** Oculta el × (§3.16). */
   hideClose?: boolean;
   /**
    * Nombre accesible del × si el título es muy largo o no es texto (§3.16, v2.35 E1). Sin él, el
@@ -407,17 +398,8 @@ export function DialogHeader({
   ...props
 }: DialogHeaderProps) {
   const context = React.useContext(DialogContentContext);
-  const structured = context?.structured ?? false;
   const closeId = React.useId();
   const titleId = context?.titleId;
-
-  if (!structured) {
-    return (
-      <div className={cn('mb-4 space-y-1', className)} {...props}>
-        {children}
-      </div>
-    );
-  }
 
   return (
     <div
@@ -505,12 +487,11 @@ export function DialogBody({
  * botones se reparten el ancho y, en la hoja, respetan el área segura del borde inferior.
  */
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  const structured = React.useContext(DialogContentContext)?.structured ?? false;
   return (
     <div
       className={cn(
         'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-subtle px-5 py-3',
-        structured && 'max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:[&>*]:flex-1',
+        'max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:[&>*]:flex-1',
         className,
       )}
       {...props}
@@ -525,7 +506,6 @@ export const DialogTitle = React.forwardRef<
   const dialogContentContext = React.useContext(DialogContentContext);
   const generatedId = React.useId();
   const resolvedId = props.id ?? generatedId;
-  const structured = dialogContentContext?.structured ?? false;
 
   React.useEffect(() => {
     dialogContentContext?.registerTitleId(resolvedId);
@@ -539,11 +519,7 @@ export const DialogTitle = React.forwardRef<
     <h2
       ref={ref}
       id={resolvedId}
-      className={cn(
-        structured ? 'text-base' : 'text-lg',
-        'font-semibold text-iwana-primary dark:text-white/90',
-        className,
-      )}
+      className={cn('text-base font-semibold text-iwana-primary dark:text-white/90', className)}
       {...props}
     />
   );

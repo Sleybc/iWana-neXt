@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, RefreshCcw } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { OnboardingAlerts } from '@/components/dashboard/OnboardingAlerts';
 import { useAuth } from '@/components/auth/AuthProvider';
 import {
@@ -16,7 +15,7 @@ import { getPortalUserRoleLabel } from '@/lib/user-labels';
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { PersonalInfoForm } from './PersonalInfoForm';
 import { ProfileHeader } from './ProfileHeader';
-import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock } from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, SkeletonBlock, PageHeader } from '@iwana/ui';
 
 /**
  * Orquesta la vista de perfil del usuario autenticado.
@@ -78,7 +77,7 @@ export function ProfileClient() {
       <div className="space-y-6">
         <PageHeader
           title="Mi perfil"
-          subtitle="Estamos preparando tus datos personales y tus credenciales de acceso."
+          description="Estamos preparando tus datos personales y tus credenciales de acceso."
         />
         <SkeletonBlock className="h-28" />
         <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] lg:items-start">
@@ -96,7 +95,7 @@ export function ProfileClient() {
   if (error || !profile || !user) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Mi perfil" subtitle="No pudimos consolidar tu vista personal" />
+        <PageHeader title="Mi perfil" description="No pudimos consolidar tu vista personal" />
         <Alert
           variant="error"
           icon={<AlertTriangle />}
@@ -118,7 +117,7 @@ export function ProfileClient() {
     <div className="space-y-6">
       <PageHeader
         title="Mi perfil"
-        subtitle="Gestiona tu información personal y tus credenciales de acceso"
+        description="Gestiona tu información personal y tus credenciales de acceso"
       />
       <div className="w-full space-y-6">
         <ProfileHeader profile={profile} roleLabel={getPortalUserRoleLabel(user.role)} />

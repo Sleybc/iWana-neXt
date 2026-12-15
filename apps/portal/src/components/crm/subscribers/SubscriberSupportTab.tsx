@@ -47,7 +47,7 @@ import {
 import type { AssuranceTicketDetailProps } from '@/components/assurance/AssuranceTicketDetail';
 import { getTicketCommentAttachmentError } from '@/components/assurance/ticket-attachments';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
-import { useMinWidth } from '@/components/shared/portal-ui';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import {
   getPqrCreatedNotice,
   PQR_CONTINUE_TO_SCHEDULE_LABEL,
@@ -60,6 +60,7 @@ import {
   AlertTitle,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -237,7 +238,7 @@ export function SubscriberSupportTab({
   const [timeline, setTimeline] = useState<AssuranceTimelineEvent[]>([]);
   const [ticketOpener, setTicketOpener] = useState<HTMLButtonElement | null>(null);
   const [listedTickets, setListedTickets] = useState<readonly AssuranceTicket[] | null>(null);
-  const isWide = useMinWidth(SPLIT_VIEW_QUERY, false);
+  const isWide = useMediaQuery(SPLIT_VIEW_QUERY, false);
   const splitView = isWide && canReadTickets && listedTickets !== null && listedTickets.length > 0;
   // Id abierto, síncrono: evita una segunda carga del mismo ticket (R2) y el doble efecto.
   const openTicketIdRef = useRef<string | null>(null);
@@ -774,37 +775,39 @@ export function SubscriberSupportTab({
         open={createOpen}
         onOpenChange={(open) => (open ? setCreateOpen(true) : closeCreate())}
       >
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
+        <DialogContent size="lg">
+          <DialogHeader closeLabel="Cerrar formulario de ticket">
             <DialogTitle>Crear ticket para {subscriberPickerItem.label}</DialogTitle>
             <DialogDescription className="sr-only">
               El ticket quedará vinculado a este suscriptor.
             </DialogDescription>
           </DialogHeader>
-          {canManageTickets && createdWithoutVisit ? (
-            <div className="space-y-4">
-              <p role="alert" className="text-sm text-error-700 dark:text-error-400">
-                {createError}
-              </p>
-              <div className="flex justify-end">
-                <Button type="button" variant="secondary" onClick={closeCreate}>
-                  Cerrar
-                </Button>
+          <DialogBody>
+            {canManageTickets && createdWithoutVisit ? (
+              <div className="space-y-4">
+                <p role="alert" className="text-sm text-error-700 dark:text-error-400">
+                  {createError}
+                </p>
+                <div className="flex justify-end">
+                  <Button type="button" variant="secondary" onClick={closeCreate}>
+                    Cerrar
+                  </Button>
+                </div>
               </div>
-            </div>
-          ) : canManageTickets ? (
-            <AssuranceCreateTicketForm
-              subscriber={subscriberPickerItem}
-              subscriberServices={subscriberServices}
-              allowWfmFollowUp={canManageWfmSchedule}
-              assignees={assignees}
-              slaPolicies={slaPolicies}
-              error={createError}
-              isSubmitting={createSubmitting}
-              onCancel={closeCreate}
-              onSubmit={onCreateTicket}
-            />
-          ) : null}
+            ) : canManageTickets ? (
+              <AssuranceCreateTicketForm
+                subscriber={subscriberPickerItem}
+                subscriberServices={subscriberServices}
+                allowWfmFollowUp={canManageWfmSchedule}
+                assignees={assignees}
+                slaPolicies={slaPolicies}
+                error={createError}
+                isSubmitting={createSubmitting}
+                onCancel={closeCreate}
+                onSubmit={onCreateTicket}
+              />
+            ) : null}
+          </DialogBody>
         </DialogContent>
       </Dialog>
 

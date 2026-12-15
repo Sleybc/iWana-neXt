@@ -22,9 +22,9 @@ import {
   Panel,
   Select,
   SkeletonBlock,
+  PageHeader,
 } from '@iwana/ui';
 import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { ApiError, billingApi } from '@/lib/api-client';
 import { AccessPermissionKey } from '@iwana/shared';
@@ -410,7 +410,7 @@ export function BillingPolicySettingsClient() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Facturación" subtitle={PAGE_SUBTITLE} actions={saveButton} />
+      <PageHeader title="Facturación" description={PAGE_SUBTITLE} actions={saveButton} />
 
       {isLoading ? (
         <div

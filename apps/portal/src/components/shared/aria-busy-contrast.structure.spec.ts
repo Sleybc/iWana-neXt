@@ -15,7 +15,8 @@ import { join, relative } from 'node:path';
  * resultado en la ventana; esta regla mide la estructura y no puede ser flaky.
  *
  * Estado tras la corrección E-6 (2026-07-26): las 11 pantallas migraron a
- * `portalDataBusyRegionClassName` (`cursor-progress`, sin opacidad). Si alguien
+ * una región `cursor-progress` sin opacidad (la constante `portalDataBusyRegionClassName` se
+ * retiró con `portal-ui.tsx` en la ola 6a). Si alguien
  * reintroduce `opacity-*` sobre una región busy, este test muere en rojo con
  * la lista de infractores.
  *
@@ -77,14 +78,5 @@ describe('contrato de estados atenuados — regla estructural §7.2', () => {
     // El diff del fallo lista archivo y etiqueta infractora, uno por línea.
     const report = offenses.map(({ file, tag }) => `${file} :: ${tag.slice(0, 140)}`);
     expect(report).toEqual([]);
-  });
-
-  it('portalDataTableInactiveRowClassName no usa opacidad (§4.3: escalón de token)', () => {
-    const portalUi = readFileSync(join(__dirname, 'portal-ui.tsx'), 'utf8');
-    const declaration = portalUi.match(
-      /export const portalDataTableInactiveRowClassName\s*=\s*[^;]+;/,
-    );
-    expect(declaration).not.toBeNull();
-    expect(declaration?.[0]).not.toMatch(/opacity/);
   });
 });

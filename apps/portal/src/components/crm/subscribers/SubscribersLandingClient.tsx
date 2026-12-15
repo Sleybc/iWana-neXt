@@ -1,16 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@iwana/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle, PageHeader } from '@iwana/ui';
 import { ArrowRight, Users } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
 
 export function SubscribersLandingClient() {
   return (
     <div className="space-y-6 pb-6">
       <PageHeader
         title="Suscriptores"
-        subtitle="Gestión de suscriptores activos y su ciclo de vida."
+        description="Gestión de suscriptores activos y su ciclo de vida."
       />
 
       <Card>

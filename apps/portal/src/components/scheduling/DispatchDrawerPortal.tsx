@@ -23,7 +23,8 @@ export function DispatchDrawerPortal({
         if (!nextOpen) onClose();
       }}
     >
-      <DialogContent placement="end" aria-label={title}>
+      {/* atajo: drawer como `Dialog` `placement="end"` (ancho fijo del panel; `sm` no pinta asa); pasa a `OperationalSidePeek` en 6b. */}
+      <DialogContent placement="end" size="sm" aria-label={title}>
         {children}
       </DialogContent>
     </Dialog>

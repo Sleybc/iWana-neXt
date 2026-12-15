@@ -44,7 +44,7 @@ const buttonVariants = cva(
         // `error-*` no tiene escalón 800: active = hover.
         destructive: 'bg-error-600 text-white hover:bg-error-700 active:bg-error-700',
         softDestructive:
-          'border border-error-600/40 bg-white text-error-700 hover:bg-error-50 active:bg-error-50 dark:border-error-400/40 dark:bg-dark-surface-2 dark:text-error-400 dark:hover:bg-error-500/10 dark:active:bg-error-500/20',
+          'border border-error-600/40 bg-white text-error-700 hover:bg-error-50 active:bg-error-50 dark:border-error-400/40 dark:bg-dark-surface-2 dark:text-error-400 dark:hover:bg-[color-mix(in_oklab,var(--color-error-500)_10%,var(--color-dark-surface-2))] dark:active:bg-[color-mix(in_oklab,var(--color-error-500)_20%,var(--color-dark-surface-2))]',
         // Dentro de una fila seleccionada (v2.38, d.1): secondary-800 en claro (6,29:1 sobre primary-50);
         // el par oscuro es obligatorio, o la clase clara pisaría el color oscuro.
         link: 'rounded-sm text-iwana-secondary-700 underline-offset-4 hover:underline group-aria-selected/row:text-iwana-secondary-800 group-data-[selected=true]/row:text-iwana-secondary-800 dark:text-iwana-secondary-400 dark:group-aria-selected/row:text-iwana-secondary-400 dark:group-data-[selected=true]/row:text-iwana-secondary-400',

@@ -60,10 +60,16 @@ export function CatalogPicker<T>({
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex w-full items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left text-sm transition hover:border-iwana-secondary-700 focus:outline-none focus:ring-2 focus:ring-iwana-secondary-700/30 disabled:opacity-50 dark:border-dark-border dark:bg-dark-surface dark:text-white"
+        className="flex w-full items-center gap-2 rounded-xl border border-line bg-white px-3 py-2.5 text-left text-sm transition hover:border-iwana-secondary-700 focus:outline-none focus:ring-2 focus:ring-iwana-secondary-700/30 disabled:opacity-50 dark:bg-dark-surface dark:text-white"
       >
         <span className="flex-1 truncate">
-          {selected ? getLabel(selected) : <span className="text-gray-400">{placeholder}</span>}
+          {selected ? (
+            getLabel(selected)
+          ) : (
+            <span className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {placeholder}
+            </span>
+          )}
         </span>
         {selected && !disabled ? (
           <span
@@ -75,14 +81,14 @@ export function CatalogPicker<T>({
               e.stopPropagation();
               onChange(null);
             }}
-            className="cursor-pointer text-gray-400 hover:text-gray-600"
+            className="cursor-pointer text-iwana-neutral-600 dark:text-iwana-neutral-400 hover:text-iwana-neutral-800 dark:hover:text-iwana-neutral-300"
           >
             <X className="h-3.5 w-3.5" aria-hidden />
           </span>
         ) : (
           <ChevronDown
             className={[
-              'h-4 w-4 shrink-0 text-gray-400 transition-transform',
+              'h-4 w-4 shrink-0 text-iwana-neutral-600 dark:text-iwana-neutral-400 transition-transform',
               open ? 'rotate-180' : '',
             ].join(' ')}
             aria-hidden
@@ -105,18 +111,21 @@ export function CatalogPicker<T>({
             z > 0 y el clic fuera dejaba de cerrar el desplegable.
           */}
           <div className="fixed inset-0 z-(--z-popover)" onClick={close} aria-hidden />
-          <div className="absolute left-0 right-0 top-full z-(--z-popover) mt-1 rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-border dark:bg-dark-surface-2">
+          <div className="absolute left-0 right-0 top-full z-(--z-popover) mt-1 rounded-xl border border-line bg-white shadow-lg dark:bg-dark-surface-2">
             {/* Search */}
-            <div className="border-b border-gray-100 p-2 dark:border-dark-border">
-              <div className="flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-1.5 dark:bg-dark-surface">
-                <Search className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+            <div className="border-b border-line-subtle p-2">
+              <div className="flex items-center gap-2 rounded-lg bg-iwana-neutral-50 px-3 py-1.5 dark:bg-dark-surface">
+                <Search
+                  className="h-3.5 w-3.5 shrink-0 text-iwana-neutral-600 dark:text-iwana-neutral-400"
+                  aria-hidden
+                />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar..."
                   autoFocus
-                  className="flex-1 bg-transparent text-sm outline-none placeholder:text-gray-400 dark:text-white"
+                  className="flex-1 bg-transparent text-sm outline-none placeholder:text-iwana-neutral-700 dark:placeholder:text-iwana-neutral-400 dark:text-white"
                   aria-label="Buscar en catálogo"
                 />
               </div>
@@ -125,7 +134,7 @@ export function CatalogPicker<T>({
             {/* Options */}
             <ul className="max-h-52 overflow-y-auto p-1" role="listbox" aria-label="Opciones">
               {filtered.length === 0 ? (
-                <li className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">
+                <li className="px-3 py-2 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Sin resultados
                 </li>
               ) : (
@@ -145,7 +154,7 @@ export function CatalogPicker<T>({
                         'flex cursor-pointer items-start gap-2 rounded-lg px-3 py-2 text-sm transition',
                         isSelected
                           ? 'bg-iwana-secondary/10 text-iwana-secondary-700 dark:text-iwana-secondary-400'
-                          : 'text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-dark-border',
+                          : 'text-iwana-neutral-800 hover:bg-iwana-neutral-50 dark:text-iwana-neutral-300 dark:hover:bg-dark-border',
                       ].join(' ')}
                     >
                       <Check
@@ -158,7 +167,7 @@ export function CatalogPicker<T>({
                       <div className="min-w-0">
                         <p className="font-medium">{getLabel(item)}</p>
                         {getDescription?.(item) && (
-                          <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+                          <p className="mt-0.5 truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                             {getDescription(item)}
                           </p>
                         )}
@@ -252,15 +261,17 @@ export function MultiCatalogPicker<T>({
           if (e.key === 'Escape') close();
         }}
         className={[
-          'flex min-h-[42px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-left text-sm transition hover:border-iwana-secondary-700 focus:outline-none focus:ring-2 focus:ring-iwana-secondary-700/30',
+          'flex min-h-[42px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-left text-sm transition hover:border-iwana-secondary-700 focus:outline-none focus:ring-2 focus:ring-iwana-secondary-700/30',
           disabled ? 'pointer-events-none opacity-50' : '',
-          'dark:border-dark-border dark:bg-dark-surface dark:text-white',
+          'dark:bg-dark-surface dark:text-white',
         ]
           .join(' ')
           .trim()}
       >
         {selectedItems.length === 0 ? (
-          <span className="flex-1 text-gray-400">{placeholder}</span>
+          <span className="flex-1 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {placeholder}
+          </span>
         ) : (
           selectedItems.map((item) => {
             const key = getKey(item);
@@ -289,7 +300,7 @@ export function MultiCatalogPicker<T>({
         )}
         <ChevronDown
           className={[
-            'ml-auto h-4 w-4 shrink-0 text-gray-400 transition-transform',
+            'ml-auto h-4 w-4 shrink-0 text-iwana-neutral-600 dark:text-iwana-neutral-400 transition-transform',
             open ? 'rotate-180' : '',
           ].join(' ')}
           aria-hidden
@@ -311,17 +322,20 @@ export function MultiCatalogPicker<T>({
             z > 0 y el clic fuera dejaba de cerrar el desplegable.
           */}
           <div className="fixed inset-0 z-(--z-popover)" onClick={close} aria-hidden />
-          <div className="absolute left-0 right-0 top-full z-(--z-popover) mt-1 rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-border dark:bg-dark-surface-2">
-            <div className="border-b border-gray-100 p-2 dark:border-dark-border">
-              <div className="flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-1.5 dark:bg-dark-surface">
-                <Search className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+          <div className="absolute left-0 right-0 top-full z-(--z-popover) mt-1 rounded-xl border border-line bg-white shadow-lg dark:bg-dark-surface-2">
+            <div className="border-b border-line-subtle p-2">
+              <div className="flex items-center gap-2 rounded-lg bg-iwana-neutral-50 px-3 py-1.5 dark:bg-dark-surface">
+                <Search
+                  className="h-3.5 w-3.5 shrink-0 text-iwana-neutral-600 dark:text-iwana-neutral-400"
+                  aria-hidden
+                />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar..."
                   autoFocus
-                  className="flex-1 bg-transparent text-sm outline-none placeholder:text-gray-400 dark:text-white"
+                  className="flex-1 bg-transparent text-sm outline-none placeholder:text-iwana-neutral-700 dark:placeholder:text-iwana-neutral-400 dark:text-white"
                   aria-label="Buscar en catálogo"
                 />
               </div>
@@ -333,7 +347,7 @@ export function MultiCatalogPicker<T>({
               aria-label="Opciones"
             >
               {filtered.length === 0 ? (
-                <li className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">
+                <li className="px-3 py-2 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Sin resultados
                 </li>
               ) : (
@@ -350,7 +364,7 @@ export function MultiCatalogPicker<T>({
                         'flex cursor-pointer items-start gap-2 rounded-lg px-3 py-2 text-sm transition',
                         isSelected
                           ? 'bg-iwana-secondary/10 text-iwana-secondary-700 dark:text-iwana-secondary-400'
-                          : 'text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-dark-border',
+                          : 'text-iwana-neutral-800 hover:bg-iwana-neutral-50 dark:text-iwana-neutral-300 dark:hover:bg-dark-border',
                       ].join(' ')}
                     >
                       <Check
@@ -363,7 +377,7 @@ export function MultiCatalogPicker<T>({
                       <div className="min-w-0">
                         <p className="font-medium">{getLabel(item)}</p>
                         {getDescription?.(item) && (
-                          <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+                          <p className="mt-0.5 truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                             {getDescription(item)}
                           </p>
                         )}

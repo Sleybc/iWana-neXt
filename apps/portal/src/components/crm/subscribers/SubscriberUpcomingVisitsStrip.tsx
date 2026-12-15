@@ -216,7 +216,7 @@ function VisitItem({
           interactiveFocusClassName,
         )}
         onClick={(event) => {
-          // PortalSidePeek devuelve el foco al elemento activo; Safari no enfoca al hacer clic.
+          // OperationalSidePeek devuelve el foco al elemento activo; Safari no enfoca al hacer clic.
           event.currentTarget.focus();
           onShowDetail(detail, event.currentTarget);
         }}

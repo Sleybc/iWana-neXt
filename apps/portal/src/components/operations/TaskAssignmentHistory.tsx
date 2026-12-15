@@ -12,27 +12,30 @@ export function TaskAssignmentHistory({
 }: TaskAssignmentHistoryProps) {
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-semibold text-gray-950 dark:text-white">
+      <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
         Historial de reasignaciones
       </h3>
       {records.length === 0 ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">Sin reasignaciones registradas.</p>
+        <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          Sin reasignaciones registradas.
+        </p>
       ) : (
         <ul className="space-y-2 text-sm">
           {records.map((record) => (
-            <li
-              key={record.id}
-              className="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-            >
-              <p className="font-medium text-gray-950 dark:text-white">
+            <li key={record.id} className="rounded-lg border border-line p-3">
+              <p className="font-medium text-iwana-primary dark:text-white/90">
                 {resolveResponsibleLabel?.(record.previousResponsibleRefId) ??
                   record.previousResponsibleRefId}{' '}
                 →{' '}
                 {resolveResponsibleLabel?.(record.newResponsibleRefId) ??
                   record.newResponsibleRefId}
               </p>
-              {record.reason && <p className="text-gray-600 dark:text-gray-300">{record.reason}</p>}
-              <p className="text-gray-500 dark:text-gray-400">
+              {record.reason && (
+                <p className="text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                  {record.reason}
+                </p>
+              )}
+              <p className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {formatTaskDateTime(record.createdAt)}
               </p>
             </li>

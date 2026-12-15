@@ -71,9 +71,9 @@ export function ExecutionOrderActivityAction({
   return (
     <form
       data-requirement-submit
-      className="mt-4 space-y-3 rounded-xl border border-dashed border-gray-300 p-3 dark:border-dark-border"
+      className="mt-4 space-y-3 rounded-xl border border-dashed border-line p-3"
     >
-      <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+      <p className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
         Registrar nueva actividad
       </p>
       <Select
@@ -186,13 +186,13 @@ export function ExecutionOrderActivityHistory({
     <section aria-label="Trabajo realizado" className="space-y-3">
       <h3
         id={`eo-work-heading-${requirement.key}-history`}
-        className="text-sm font-semibold text-gray-900 dark:text-white"
+        className="text-sm font-semibold text-iwana-primary dark:text-white/90"
       >
         Trabajo realizado
       </h3>
       <div className="mt-3 space-y-2">
         {activitiesMeta && activitiesMeta.total > 0 ? (
-          <p className="text-xs text-gray-500 dark:text-gray-400" role="status">
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400" role="status">
             {collectionCountLabel(
               requirementActivities.length,
               activitiesMeta.total,
@@ -212,10 +212,7 @@ export function ExecutionOrderActivityHistory({
             const isEditing = editingId === activity.id;
             const isDeleting = deletingId === activity.id;
             return (
-              <article
-                key={activity.id}
-                className="rounded-xl border border-gray-200 p-3 dark:border-dark-border"
-              >
+              <article key={activity.id} className="rounded-xl border border-line p-3">
                 {isEditing ? (
                   <form onSubmit={saveEdit} className="space-y-3">
                     <Select
@@ -265,14 +262,14 @@ export function ExecutionOrderActivityHistory({
                 ) : (
                   <>
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-medium text-gray-900 dark:text-white">
+                      <p className="text-sm font-medium text-iwana-primary dark:text-white/90">
                         {activityTypeLabel(activity.activityType)}
                       </p>
-                      <span className="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400">
+                      <span className="shrink-0 font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         {formatTaskDateTime(activity.occurredAt ?? activity.createdAt)}
                       </span>
                     </div>
-                    <p className="mt-1 text-sm text-gray-700 dark:text-gray-200">
+                    <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                       {activity.description}
                     </p>
                     {activity.measurements && activity.measurements.length > 0 && (
@@ -280,7 +277,7 @@ export function ExecutionOrderActivityHistory({
                         {activity.measurements.map((measurement, index) => (
                           <span
                             key={index}
-                            className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-dark-surface-3 dark:text-gray-400"
+                            className="rounded-full bg-iwana-neutral-100 px-2 py-0.5 text-xs text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300"
                           >
                             {measurementLabel(measurement.value, measurement.unit)}
                           </span>

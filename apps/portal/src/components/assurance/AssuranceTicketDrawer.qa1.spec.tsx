@@ -80,10 +80,6 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => mockPermissions,
 }));
 
-jest.mock('@/components/shared/use-portal-modal-drawer-broadcast', () => ({
-  usePortalModalDrawerBroadcast: () => undefined,
-}));
-
 jest.mock('@/components/scheduling/visit-request-origin-orchestration', () => ({
   createAssuranceVisitRequestAndRoute: jest.fn(),
 }));
@@ -697,7 +693,7 @@ describe('QA1 CA-5 · trampa de foco', () => {
     const { dialog } = renderDrawer();
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
     const first = document.activeElement as HTMLElement;
-    expect(first).toHaveAccessibleName('Cerrar');
+    expect(first).toHaveAccessibleName('Cerrar TK-2026-QA01');
 
     // Mayús+Tab desde el primero salta al último, dentro del diálogo.
     await user.tab({ shift: true });

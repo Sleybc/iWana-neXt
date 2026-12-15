@@ -24,10 +24,10 @@ import {
   Panel,
   Select,
   TablePageSizeSelect,
+  PageHeader,
 } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { AccessPermissionKey } from '@iwana/shared';
-import { PageHeader } from '@/components/layout/PageHeader';
 import {
   billingApi,
   billingCyclesApi,
@@ -353,7 +353,7 @@ export function BillingDocumentList({
     <div className="space-y-6">
       <PageHeader
         title="Facturas"
-        subtitle="Consulta, emite y gestiona las facturas de la empresa."
+        description="Consulta, emite y gestiona las facturas de la empresa."
         actions={generateAction}
       />
       {/* Sin título propio: el encabezado de la página ya dice «Facturas» y el pie da el total. */}

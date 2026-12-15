@@ -292,8 +292,10 @@ export function ExecutionOrderSummary({
           {subscriber ? (
             <>
               <div className="flex min-w-0 gap-2">
-                <dt className="shrink-0 text-gray-500 dark:text-gray-400">Cliente</dt>
-                <dd className="min-w-0 [overflow-wrap:anywhere] text-gray-900 dark:text-white">
+                <dt className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Cliente
+                </dt>
+                <dd className="min-w-0 [overflow-wrap:anywhere] text-iwana-primary dark:text-white/90">
                   {subscriberHref ? (
                     <Button asChild variant="link">
                       <Link href={subscriberHref}>
@@ -307,8 +309,10 @@ export function ExecutionOrderSummary({
               </div>
               {serviceAddress ? (
                 <div className="flex min-w-0 gap-2">
-                  <dt className="shrink-0 text-gray-500 dark:text-gray-400">Dirección</dt>
-                  <dd className="min-w-0 [overflow-wrap:anywhere] text-gray-900 dark:text-white">
+                  <dt className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                    Dirección
+                  </dt>
+                  <dd className="min-w-0 [overflow-wrap:anywhere] text-iwana-primary dark:text-white/90">
                     {serviceAddress}
                   </dd>
                 </div>
@@ -326,9 +330,11 @@ export function ExecutionOrderSummary({
             { term: 'Plantilla', value: template },
           ].map((entry) => (
             <div key={entry.term} className="flex min-w-0 flex-wrap gap-x-2">
-              <dt className="shrink-0 text-gray-500 dark:text-gray-400">{entry.term}</dt>
+              <dt className="shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                {entry.term}
+              </dt>
               <dd
-                className="min-w-0 [overflow-wrap:anywhere] text-gray-900 dark:text-white"
+                className="min-w-0 [overflow-wrap:anywhere] text-iwana-primary dark:text-white/90"
                 aria-describedby={entry.help ? windowHelpId : undefined}
               >
                 {entry.value}
@@ -336,7 +342,7 @@ export function ExecutionOrderSummary({
               {entry.help ? (
                 <p
                   id={windowHelpId}
-                  className="basis-full text-xs text-gray-500 dark:text-gray-400"
+                  className="basis-full text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
                 >
                   {entry.help}
                 </p>
@@ -345,24 +351,24 @@ export function ExecutionOrderSummary({
           ))}
         </dl>
       ) : isAgendaCompact ? (
-        <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 text-sm dark:border-dark-border dark:bg-dark-surface-3">
+        <div className="rounded-2xl border border-line bg-iwana-surface-soft p-4 text-sm dark:bg-dark-surface-3">
           <p className="portal-eyebrow-muted">Plantilla</p>
-          <p className="mt-1 text-gray-700 dark:text-gray-200">{template}</p>
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">{template}</p>
+          <p className="mt-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Ventana, sitio y responsable se coordinan en Contexto operativo arriba.
           </p>
         </div>
       ) : (
-        <div className="grid gap-3 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 text-sm dark:border-dark-border dark:bg-dark-surface-3 md:grid-cols-2">
+        <div className="grid gap-3 rounded-2xl border border-line bg-iwana-surface-soft p-4 text-sm dark:bg-dark-surface-3 md:grid-cols-2">
           <div>
             <p className="portal-eyebrow-muted">Sitio</p>
-            <p className="mt-1 font-medium text-gray-900 dark:text-white">
+            <p className="mt-1 font-medium text-iwana-primary dark:text-white/90">
               {site ?? 'Sitio autorizado'}
             </p>
           </div>
           <div>
             <p className="portal-eyebrow-muted">Ventana planificada</p>
-            <p className="mt-1 text-gray-700 dark:text-gray-200">
+            <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {window ? (
                 <>
                   {dateFormatter.format(new Date(window.startAt))} –{' '}
@@ -373,18 +379,20 @@ export function ExecutionOrderSummary({
               )}
             </p>
             {!window && windowAbsence.help ? (
-              <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{windowAbsence.help}</p>
+              <p className="mt-1 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                {windowAbsence.help}
+              </p>
             ) : null}
           </div>
           <div>
             <p className="portal-eyebrow-muted">Responsable</p>
-            <p className="mt-1 text-gray-700 dark:text-gray-200">
+            <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {assignee ?? 'Sin responsable asignado'}
             </p>
           </div>
           <div>
             <p className="portal-eyebrow-muted">Plantilla</p>
-            <p className="mt-1 text-gray-700 dark:text-gray-200">{template}</p>
+            <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">{template}</p>
           </div>
         </div>
       )}
@@ -395,12 +403,12 @@ export function ExecutionOrderSummary({
             label="Requisitos de instalación"
             ariaLabel="Avance de requisitos de instalación"
           />
-          <p className="text-sm text-gray-700 dark:text-gray-200">
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {completion.label} requisitos completados
           </p>
         </>
       )}
-      <p role="status" className="text-xs text-gray-500 dark:text-gray-400">
+      <p role="status" className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
         {syncCopy(resolvedSyncState)}
       </p>
       {canOpen && onOpen ? (

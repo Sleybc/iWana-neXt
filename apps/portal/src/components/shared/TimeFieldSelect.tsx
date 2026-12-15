@@ -2,8 +2,14 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Clock3, ChevronDown } from 'lucide-react';
-import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@iwana/ui';
-import { interactiveFocusClassName } from './portal-ui';
+import {
+  Button,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  cn,
+  interactiveFocusClassName,
+} from '@iwana/ui';
 
 interface TimeFieldSelectProps {
   id?: string;
@@ -171,18 +177,21 @@ export function TimeFieldSelect({
           aria-expanded={open}
           aria-controls={popoverId}
           className={cn(
-            'rounded-xl border-gray-300 text-left font-normal text-gray-900 shadow-none dark:border-dark-border-2 dark:bg-dark-surface-3 dark:text-white',
+            'rounded-xl border-line-control text-left font-normal text-iwana-primary shadow-none dark:bg-dark-surface-3 dark:text-white/90',
             interactiveFocusClassName,
             compact
               ? 'h-8 w-[5.5rem] justify-center gap-1 px-1.5 text-xs'
               : 'h-10 w-full justify-start px-3',
-            !value && 'text-gray-500 dark:text-gray-400',
+            !value && 'text-iwana-neutral-700 dark:text-iwana-neutral-400',
           )}
         >
           {compact ? null : <Clock3 className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />}
           <span className="font-mono tabular-nums">{value || emptyPlaceholder}</span>
           <ChevronDown
-            className={cn('shrink-0 text-gray-400', compact ? 'h-3 w-3' : 'ml-auto h-4 w-4')}
+            className={cn(
+              'shrink-0 text-iwana-neutral-600 dark:text-iwana-neutral-400',
+              compact ? 'h-3 w-3' : 'ml-auto h-4 w-4',
+            )}
             aria-hidden="true"
           />
         </Button>
@@ -193,10 +202,10 @@ export function TimeFieldSelect({
         aria-label="Selecciona una hora"
         align="start"
         sideOffset={4}
-        className="w-44 rounded-xl border border-gray-200 p-1.5 shadow-iwana-active dark:border-dark-border dark:bg-dark-surface-2"
+        className="w-44 rounded-xl border border-line p-1.5 shadow-iwana-active dark:bg-dark-surface-2"
       >
         <div className="mb-1.5 flex justify-end">
-          <span className="font-mono text-xs tabular-nums text-gray-500 dark:text-gray-400">
+          <span className="font-mono text-xs tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {selectedValue || 'HH:mm'}
           </span>
         </div>
@@ -262,7 +271,7 @@ function TimeOptionList({
   return (
     <div>
       <p className="portal-eyebrow-muted mb-1 px-1">{heading}</p>
-      <div className="overflow-hidden rounded-lg border border-gray-100 dark:border-dark-border">
+      <div className="overflow-hidden rounded-lg border border-line-subtle">
         <div
           className="max-h-32 overflow-y-auto bg-white p-0.5 dark:bg-dark-surface-2"
           role="listbox"
@@ -286,7 +295,7 @@ function TimeOptionList({
                   interactiveFocusClassName,
                   isSelected
                     ? 'bg-iwana-primary font-semibold text-white'
-                    : 'text-gray-700 hover:bg-iwana-surface-soft dark:text-gray-200 dark:hover:bg-dark-surface-3',
+                    : 'text-iwana-neutral-800 hover:bg-iwana-surface-soft dark:text-iwana-neutral-300 dark:hover:bg-dark-surface-3',
                 )}
                 onClick={() => onSelect(item)}
                 onKeyDown={(event) => onKeyDown(event, index)}

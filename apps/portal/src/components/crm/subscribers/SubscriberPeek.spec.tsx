@@ -7,32 +7,6 @@ import {
 } from '@/lib/api-client';
 import { SubscriberPeek } from './SubscriberPeek';
 
-jest.mock('@/components/shared/portal-ui', () => {
-  const actual = jest.requireActual('@/components/shared/portal-ui');
-  return {
-    ...actual,
-    PortalSidePeek: ({
-      open,
-      title,
-      children,
-      onClose,
-    }: {
-      open: boolean;
-      title: string;
-      children: React.ReactNode;
-      onClose: () => void;
-    }) =>
-      open ? (
-        <section role="dialog" aria-label={title}>
-          <button type="button" aria-label="Cerrar vista lateral" onClick={onClose}>
-            Cerrar
-          </button>
-          {children}
-        </section>
-      ) : null,
-  };
-});
-
 jest.mock('@/lib/api-client', () => {
   const actual = jest.requireActual('@/lib/api-client');
   return {
