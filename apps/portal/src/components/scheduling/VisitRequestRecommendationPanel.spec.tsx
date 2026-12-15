@@ -12,6 +12,10 @@ import type { MatrixManualScheduleDraft } from './matrix-scheduling-selection';
 import { pressVeil } from '@/test-utils/layer-veil';
 import { VisitRequestRecommendationPanel } from './VisitRequestRecommendationPanel';
 
+import { setTestAgendaTimeZone, TEST_AGENDA_TIME_ZONE } from './agenda-zone.test-double';
+
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const useOperatingWindowMock = jest.fn();
 
 jest.mock('./useOperatingWindow', () => ({
@@ -145,7 +149,8 @@ function buildPanelProps(
 
 // El panel rechaza franjas anteriores al momento actual (isScheduleStartInPast),
 // por lo que la fecha fija de los fixtures debe evaluarse contra un "ahora" determinista.
-const SYSTEM_TIME = new Date('2026-07-10T08:00:00');
+// 08:00 de Bogotá (UTC−5): un instante con Z no cambia con la zona del navegador de la prueba.
+const SYSTEM_TIME = new Date('2026-07-10T13:00:00.000Z');
 
 describe('VisitRequestRecommendationPanel - agenda manual', () => {
   beforeEach(() => {
@@ -421,39 +426,92 @@ describe('VisitRequestRecommendationPanel - agenda manual', () => {
   // dentro, y la cerraría; una persona abre la lista mucho después. Se espera antes de abrirla.
   const settleCalendarFocus = () => act(() => jest.advanceTimersByTimeAsync(0));
 
-  it('guarda los cambios de fecha y hora de la franja preferida del cliente', async () => {
-    const onSaveContext = jest.fn().mockResolvedValue(undefined);
-    render(<VisitRequestRecommendationPanel {...buildPanelProps({ onSaveContext })} />);
+  // La franja preferida del cliente se guarda con la pared de la empresa. Nueva York el
+  // 14-mar-2027 es el día del cambio de horario (UTC−5 → UTC−4).
+  it.each([
+    [
+      'Bogotá',
+      TEST_AGENDA_TIME_ZONE,
+      '2026-07-10T13:00:00.000Z',
+      '2026-07-15T13:00:00.000Z',
+      ['16', '17'],
+      // 10:00 del 16-jul y 16:00 del 17-jul de Bogotá (UTC−5).
+      ['2026-07-16T15:00:00.000Z', '2026-07-17T21:00:00.000Z'],
+    ],
+    [
+      'Nueva York (14-mar-2027)',
+      'America/New_York',
+      '2027-03-10T15:00:00.000Z',
+      '2027-03-12T14:00:00.000Z',
+      ['14', '15'],
+      // 10:00 del 14-mar (UTC−4, ya con horario de verano) y 16:00 del 15-mar.
+      ['2027-03-14T14:00:00.000Z', '2027-03-15T20:00:00.000Z'],
+    ],
+  ])(
+    'guarda los cambios de fecha y hora de la franja preferida del cliente (empresa en %s)',
+    async (
+      _company,
+      companyZone,
+      now,
+      windowStart,
+      [fromDay, toDay],
+      [expectedStart, expectedEnd],
+    ) => {
+      jest.setSystemTime(new Date(now as string));
+      setTestAgendaTimeZone(companyZone as string);
+      try {
+        const onSaveContext = jest.fn().mockResolvedValue(undefined);
+        render(
+          <VisitRequestRecommendationPanel
+            {...buildPanelProps({
+              onSaveContext,
+              selectedVisitRequest: buildVisitRequest({
+                requestedWindowStartAt: windowStart as string,
+                requestedWindowEndAt: new Date(
+                  new Date(windowStart as string).getTime() + 5 * 3_600_000,
+                ).toISOString(),
+              }),
+            })}
+          />,
+        );
 
-    fireEvent.click(screen.getByRole('button', { name: /Ajustes de contexto/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Ajustes de contexto/i }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Desde (fecha)' }));
-    fireEvent.click(screen.getByRole('gridcell', { name: '16' }).querySelector('button')!);
-    await settleCalendarFocus();
-    fireEvent.click(
-      screen.getByRole('combobox', { name: 'Desde qué hora puede recibir la visita' }),
-    );
-    fireEvent.click(await screen.findByRole('option', { name: '10:00' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Desde (fecha)' }));
+        fireEvent.click(
+          screen.getByRole('gridcell', { name: fromDay as string }).querySelector('button')!,
+        );
+        await settleCalendarFocus();
+        fireEvent.click(
+          screen.getByRole('combobox', { name: 'Desde qué hora puede recibir la visita' }),
+        );
+        fireEvent.click(await screen.findByRole('option', { name: '10:00' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hasta (fecha)' }));
-    fireEvent.click(screen.getByRole('gridcell', { name: '17' }).querySelector('button')!);
-    await settleCalendarFocus();
-    fireEvent.click(
-      screen.getByRole('combobox', { name: 'Hasta qué hora puede recibir la visita' }),
-    );
-    fireEvent.click(await screen.findByRole('option', { name: '16:00' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Hasta (fecha)' }));
+        fireEvent.click(
+          screen.getByRole('gridcell', { name: toDay as string }).querySelector('button')!,
+        );
+        await settleCalendarFocus();
+        fireEvent.click(
+          screen.getByRole('combobox', { name: 'Hasta qué hora puede recibir la visita' }),
+        );
+        fireEvent.click(await screen.findByRole('option', { name: '16:00' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar contexto' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar contexto' }));
 
-    await waitFor(() => {
-      expect(onSaveContext).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requestedWindowStartAt: new Date(2026, 6, 16, 10).toISOString(),
-          requestedWindowEndAt: new Date(2026, 6, 17, 16).toISOString(),
-        }),
-      );
-    });
-  });
+        await waitFor(() => {
+          expect(onSaveContext).toHaveBeenCalledWith(
+            expect.objectContaining({
+              requestedWindowStartAt: expectedStart,
+              requestedWindowEndAt: expectedEnd,
+            }),
+          );
+        });
+      } finally {
+        setTestAgendaTimeZone(null);
+      }
+    },
+  );
 
   it('prepara el draft manual y abre la confirmación con técnico, fecha, hora y duración válidas', async () => {
     const onOpenConfirm = jest.fn();

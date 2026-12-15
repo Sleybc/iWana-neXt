@@ -8,6 +8,8 @@ import {
 } from '@iwana/shared';
 import { PendingVisitRailCard } from './PendingVisitRailCard';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const visitRequest = {
   id: 'visit-1',
   tenantId: 'tenant-1',

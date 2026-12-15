@@ -23,6 +23,7 @@ import {
   filterOperationalTechnicians,
   formatWfmDateTime,
 } from './scheduling-ui';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface TechnicianWorkListProps {
   technicians: EligibleAssignee[];
@@ -39,6 +40,7 @@ export function TechnicianWorkList({
   availability,
   selectedTechnicianId,
 }: TechnicianWorkListProps) {
+  const timeZone = useAgendaTimeZone();
   const maxVisibleTechnicians = 8;
   const maxVisibleWorkOrders = 3;
   const maxVisibleAvailability = 2;
@@ -185,8 +187,8 @@ export function TechnicianWorkList({
                                   {getTechnicianAvailabilityLabel(item.type)}
                                 </Badge>
                                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                                  {formatWfmDateTime(item.startsAt)} →{' '}
-                                  {formatWfmDateTime(item.endsAt)}
+                                  {formatWfmDateTime(item.startsAt, timeZone)} →{' '}
+                                  {formatWfmDateTime(item.endsAt, timeZone)}
                                 </span>
                               </div>
                               <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">

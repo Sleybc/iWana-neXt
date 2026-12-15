@@ -12,6 +12,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { runInTenantSchema, ScheduleEvent, TenantContext, VisitRequest } from '@iwana/db';
 import {
   AccessPermissionKey,
+  addCivilDays,
   AuditAction,
   isPlatformOnlyRole,
   ScheduleEventStatus,
@@ -20,6 +21,7 @@ import {
   WorkOrderPriority,
   WorkOrderSourceContext,
   WfmWorkType,
+  zonedInstant,
 } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { UsersService } from '../../users/users.service';
@@ -1764,78 +1766,16 @@ export class VisitRequestsService {
       return null;
     }
 
-    const [yearPart, monthPart, dayPart] = currentLocalDate.split('-');
-    const year = Number(yearPart);
-    const month = Number(monthPart);
-    const day = Number(dayPart);
-
-    if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
-      return null;
-    }
-
-    const targetLocalDate = new Date(Date.UTC(year, month - 1, day + searchHorizonDays - 1));
-    const end = this.toUtcInstantFromLocalDateTime(
+    const end = zonedInstant(
+      addCivilDays(currentLocalDate, searchHorizonDays - 1),
+      '23:59:59.999',
       timezone,
-      targetLocalDate.getUTCFullYear(),
-      targetLocalDate.getUTCMonth() + 1,
-      targetLocalDate.getUTCDate(),
-      23,
-      59,
-      59,
-      999,
     );
 
     return {
       windowStartAt: now.toISOString(),
       windowEndAt: end.toISOString(),
     };
-  }
-
-  private toUtcInstantFromLocalDateTime(
-    timezone: string,
-    year: number,
-    month: number,
-    day: number,
-    hour: number,
-    minute: number,
-    second: number,
-    millisecond: number,
-  ): Date {
-    const localAsUtc = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
-    const firstOffset = this.getTimeZoneOffsetMs(new Date(localAsUtc), timezone);
-    const firstResult = new Date(localAsUtc - firstOffset);
-    const secondOffset = this.getTimeZoneOffsetMs(firstResult, timezone);
-
-    return new Date(localAsUtc - secondOffset);
-  }
-
-  private getTimeZoneOffsetMs(date: Date, timezone: string): number {
-    const formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    });
-    const parts = formatter.formatToParts(date);
-    const values = Object.fromEntries(
-      parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]),
-    );
-
-    const localAsUtc = Date.UTC(
-      Number(values.year),
-      Number(values.month) - 1,
-      Number(values.day),
-      Number(values.hour),
-      Number(values.minute),
-      Number(values.second),
-      date.getUTCMilliseconds(),
-    );
-
-    return localAsUtc - date.getTime();
   }
 }
 

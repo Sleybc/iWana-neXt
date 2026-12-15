@@ -39,6 +39,10 @@ import {
 } from '@/components/assurance/assurance-labels';
 import { SubscriberSupportTab } from './SubscriberSupportTab';
 
+jest.mock('@/components/scheduling/agenda-zone', () =>
+  require('@/components/scheduling/agenda-zone.test-double').agendaZoneDouble(),
+);
+
 const mockPermissions = { current: new Set<AccessPermissionKey>() };
 const mockAuth: { current: { user: { role: string } } | null } = { current: null };
 

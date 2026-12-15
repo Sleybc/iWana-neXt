@@ -11,6 +11,8 @@ import type { WfmVisitRequest } from '@/lib/api-client';
 import { pressVeil } from '@/test-utils/layer-veil';
 import { UnrealizedVisitsView } from './UnrealizedVisitsView';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const listVisitRequestsMock = jest.fn();
 const listEventsMock = jest.fn();
 const listCausesMock = jest.fn();

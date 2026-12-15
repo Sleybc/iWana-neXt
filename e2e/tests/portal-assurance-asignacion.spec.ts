@@ -219,6 +219,16 @@ async function setupMocks(
     const path = url.pathname;
     const method = request.method();
 
+    // BZ2 (riesgo 39): la Agenda y los datos de visitas leen la zona de la empresa.
+    if (path.endsWith('/wfm/agenda-settings') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ timezone: 'America/Bogota' }),
+      });
+      return;
+    }
+
     if (path.endsWith('/tenants/public-branding')) {
       return route.fulfill({
         json: {

@@ -1,8 +1,17 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { TenantContext, runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
-import { ScheduleEventStatus, VisitRequestStatus, WorkOrderPriority } from '@iwana/shared';
+import {
+  ScheduleEventStatus,
+  VisitRequestStatus,
+  WorkOrderPriority,
+  addCivilDays,
+  startOfZonedDay,
+  zonedInstant,
+  zonedParts,
+} from '@iwana/shared';
+import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 
 /** Carga de un tecnico para el resumen del dashboard. */
 export type WfmTechnicianLoadRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
@@ -100,22 +109,30 @@ function buildEffectiveVisitRequestStatusSql(alias: string): string {
   END`;
 }
 
+const pad = (value: number) => String(value).padStart(2, '0');
+
 @Injectable()
 export class WfmDashboardService {
   private readonly logger = new Logger(WfmDashboardService.name);
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    @Inject(WfmTenantSettingsReadPort)
+    private readonly tenantSettingsReadPort: WfmTenantSettingsReadPort,
+  ) {}
 
   /** Devuelve metricas de agenda para el dashboard operativo del tenant. */
   async getSummary(): Promise<WfmDashboardSummary> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
+    // «Hoy» y los próximos 7 días son del día civil de la empresa, no del servidor (riesgo 39).
+    const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const now = new Date();
-      const todayStart = new Date(now);
-      todayStart.setHours(0, 0, 0, 0);
-      const todayEnd = new Date(now);
-      todayEnd.setHours(23, 59, 59, 999);
+      const today = zonedParts(now, timezone).date;
+      const todayStart = startOfZonedDay(today, timezone);
+      const tomorrowStart = startOfZonedDay(addCivilDays(today, 1), timezone);
+      const todayEnd = new Date(tomorrowStart.getTime() - 1);
 
       // Eventos programados para hoy
       const todayResult = await qr.manager
@@ -142,9 +159,13 @@ export class WfmDashboardService {
         .getRawOne();
       const overdueCount = overdueResult?.overdueCount ?? '0';
 
-      // Proximos 7 dias
-      const sevenDaysLater = new Date(now);
-      sevenDaysLater.setDate(sevenDaysLater.getDate() + 7);
+      // Próximos 7 días: la misma hora de pared de la empresa, siete días civiles después.
+      const wall = zonedParts(now, timezone).minutes;
+      const sevenDaysLater = zonedInstant(
+        addCivilDays(today, 7),
+        `${pad(Math.floor(wall / 60))}:${pad(wall % 60)}:${pad(now.getUTCSeconds())}.${String(now.getUTCMilliseconds()).padStart(3, '0')}`,
+        timezone,
+      );
 
       const upcomingResult = await qr.manager
         .createQueryBuilder()

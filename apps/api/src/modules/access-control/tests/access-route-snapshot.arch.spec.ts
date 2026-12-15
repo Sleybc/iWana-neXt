@@ -106,11 +106,14 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // Riesgo 299 (ronda 3): `GET /crm/subscribers/:subscriberId/contracts/plan-price` (tarifa del alta)
     // y `GET /crm/contracts/:id/plan-price` (tarifa del cambio de plan), ambas bajo
     // `crm.contracts.manage`, solo `added`.
+    // BZ1 (riesgo 39): `GET /wfm/agenda-settings`, la zona de la empresa, bajo `wfm.schedule.read`
+    // o `wfm.visit_requests.read` («cualquiera de»: Agenda y Visitas pendientes), solo `added`.
     const admittedDebtDifferences = new Set([
       'route GET /crm/contracts/:id/plan-price :: added',
       'route GET /crm/subscribers/:subscriberId/contracts/plan-price :: added',
       'route GET /organization/business-hours/sites :: added',
       'route GET /organization/business-hours/sites/:id :: added',
+      'route GET /wfm/agenda-settings :: added',
       'route GET /wfm/visit-requests :: allowed[SALES] gained',
       'route GET /wfm/visit-requests :: scope',
     ]);
@@ -299,7 +302,10 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   });
 
   it('la ola 8 solo admite `@Permissions` (B1) y el retiro de `@Roles` y `RolesGuard` (B3) de las 35 rutas, y `allowed` solo en la H-11', () => {
-    const ids = Object.keys(current.routes).filter((id) => OLA8_ROUTE.test(id));
+    // `GET /wfm/agenda-settings` es una ruta nueva (BZ1, `:: added`): no es una de las 35 de la ola 8.
+    const ids = Object.keys(current.routes).filter(
+      (id) => OLA8_ROUTE.test(id) && id !== 'GET /wfm/agenda-settings',
+    );
     expect(ids).toHaveLength(35);
     // 31 sin `@Permissions` hasta hoy más las dos que pasan de `schedule.read` a `dispatch.read` (SR8-06).
     expect(routeDiffs(' :: @Permissions', 'ola8')).toHaveLength(33);

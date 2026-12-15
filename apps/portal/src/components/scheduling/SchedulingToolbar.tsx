@@ -3,12 +3,15 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCcw } from 'lucide-react';
 import { Button, Card, CardContent, DatePicker, SegmentedControl, Select, cn } from '@iwana/ui';
+import { civilDayToPickerDate, pickerDateToCivilDay } from '@/lib/civil-day-picker';
+import { todayKey } from '@/lib/agenda-time';
+import { useAgendaTimeZone } from './agenda-zone';
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import type { SchedulingFilters } from './scheduling-ui';
 import {
   buildSchedulingRangeForView,
   buildSchedulingFiltersForViewSwitch,
-  getSchedulingAnchorDate,
+  getSchedulingAnchorKey,
   shiftSchedulingAnchorDate,
   type SchedulingView,
   SCHEDULE_EVENT_STATUS_OPTIONS,
@@ -49,6 +52,7 @@ export function SchedulingToolbar({
   onRefresh,
   isRefreshing,
 }: SchedulingToolbarProps) {
+  const timeZone = useAgendaTimeZone();
   const [activeMobileTab, setActiveMobileTab] = useState<'agenda' | 'filters'>('agenda');
 
   const update = <TKey extends keyof SchedulingFilters>(
@@ -59,13 +63,13 @@ export function SchedulingToolbar({
   };
 
   const setView = (view: SchedulingView) => {
-    onFiltersChange(buildSchedulingFiltersForViewSwitch(filters, view));
+    onFiltersChange(buildSchedulingFiltersForViewSwitch(filters, view, timeZone));
   };
 
   const shiftRange = (direction: -1 | 1) => {
     const anchorDate = shiftSchedulingAnchorDate(
       filters.view,
-      getSchedulingAnchorDate(filters),
+      getSchedulingAnchorKey(filters, timeZone),
       direction,
     );
 
@@ -78,11 +82,11 @@ export function SchedulingToolbar({
   const resetToToday = () => {
     onFiltersChange({
       ...filters,
-      ...buildSchedulingRangeForView(filters.view, new Date()),
+      ...buildSchedulingRangeForView(filters.view, todayKey(timeZone)),
     });
   };
 
-  const anchorDate = getSchedulingAnchorDate(filters);
+  const anchorDate = getSchedulingAnchorKey(filters, timeZone);
 
   return (
     <Card density="compact">
@@ -160,11 +164,14 @@ export function SchedulingToolbar({
               <DatePicker
                 id="scheduling-anchor-date"
                 label="Fecha base"
-                value={anchorDate}
+                value={civilDayToPickerDate(anchorDate)}
                 onChange={(date) =>
                   onFiltersChange({
                     ...filters,
-                    ...buildSchedulingRangeForView(filters.view, date ?? new Date()),
+                    ...buildSchedulingRangeForView(
+                      filters.view,
+                      date ? pickerDateToCivilDay(date) : todayKey(timeZone),
+                    ),
                   })
                 }
               />

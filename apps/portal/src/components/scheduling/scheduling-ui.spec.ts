@@ -1,6 +1,7 @@
 import { ScheduleEventStatus, WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
 import {
   HIGH_DENSITY_DAY_THRESHOLD,
+  buildDefaultSchedulingFilters,
   buildSchedulingFiltersForViewSwitch,
   buildSchedulingSearchParams,
   formatScheduleEventCoordinates,
@@ -24,6 +25,9 @@ import {
   WORK_ORDER_SOURCE_CONTEXT_OPTIONS,
 } from './scheduling-ui';
 import { formatScheduleEventLocation } from './visit-request-field-access';
+
+const TIME_ZONE = 'America/Bogota';
+const DEFAULT_FILTERS = buildDefaultSchedulingFilters(TIME_ZONE, 'day');
 
 describe('scheduling-ui', () => {
   it('las opciones de origen de entrada no incluyen MIGRATION (solo lo asigna la importación)', () => {
@@ -112,6 +116,7 @@ describe('scheduling-ui', () => {
           view: 'day',
         },
         'list',
+        TIME_ZONE,
       ),
     ).toMatchObject({
       fromDate: '2026-06-19',
@@ -132,6 +137,7 @@ describe('scheduling-ui', () => {
           view: 'week',
         },
         'list',
+        TIME_ZONE,
       ),
     ).toMatchObject({
       fromDate: '2026-06-16',
@@ -186,6 +192,7 @@ describe('scheduling-ui', () => {
 
     const hydrated = hydrateSchedulingFiltersFromSearchParams(
       new URLSearchParams('view=day&fromDate=2026-08-10'),
+      DEFAULT_FILTERS,
     );
     expect(hydrated).toEqual(
       expect.objectContaining({
@@ -230,7 +237,7 @@ describe('scheduling-ui', () => {
       status: ScheduleEventStatus.SCHEDULED,
     });
 
-    expect(hydrateSchedulingFiltersFromSearchParams(written)).toEqual({
+    expect(hydrateSchedulingFiltersFromSearchParams(written, DEFAULT_FILTERS)).toEqual({
       view: 'month',
       fromDate: '2026-11-01',
       toDate: '2026-11-30',
@@ -241,7 +248,10 @@ describe('scheduling-ui', () => {
     expect(written.get('workType')).toBe(WfmWorkType.INSTALLATION);
     expect(written.has('type')).toBe(false);
     expect(
-      hydrateSchedulingFiltersFromSearchParams(new URLSearchParams('workType=BOGUS&status=nada')),
+      hydrateSchedulingFiltersFromSearchParams(
+        new URLSearchParams('workType=BOGUS&status=nada'),
+        DEFAULT_FILTERS,
+      ),
     ).toEqual(expect.objectContaining({ type: '', status: '' }));
   });
 
@@ -249,6 +259,7 @@ describe('scheduling-ui', () => {
     expect(
       hydrateSchedulingFiltersFromSearchParams(
         new URLSearchParams('open=create&type=INSTALLATION&expedienteId=x'),
+        DEFAULT_FILTERS,
       ),
     ).toEqual(expect.objectContaining({ type: '' }));
   });

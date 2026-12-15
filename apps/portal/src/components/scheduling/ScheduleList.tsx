@@ -31,6 +31,7 @@ import {
   formatScheduleEventLocation,
   useVisitRequestFieldAccess,
 } from './visit-request-field-access';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface ScheduleListProps {
   events: WfmScheduleEvent[];
@@ -54,6 +55,7 @@ export function ScheduleList({
   rangeLabel,
   onSelectEvent,
 }: ScheduleListProps) {
+  const timeZone = useAgendaTimeZone();
   const { address: addressAllowed } = useVisitRequestFieldAccess();
   const activeEventsCount = events.filter((event) =>
     actionRequiredStatuses.has(event.status),
@@ -155,7 +157,7 @@ export function ScheduleList({
                       {technician ? getTechnicianDisplayName(technician) : 'No disponible'}
                     </TableCell>
                     <TableCell>
-                      {formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt)}
+                      {formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt, timeZone)}
                     </TableCell>
                     <TableCell>
                       {formatScheduleEventLocation(event, addressAllowed) || 'No disponible'}

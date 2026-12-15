@@ -8,6 +8,7 @@ import {
   getDashboardAlertSeverityLabel,
   getDashboardAlertVariant,
 } from './scheduling-ui';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface SchedulingAlertRailProps {
   alerts: WfmDashboardAlert[];
@@ -24,6 +25,7 @@ export function SchedulingAlertRail({
   title = 'Alertas de agenda',
   description = 'Alertas calculadas con la información disponible sobre horarios, carga y seguimiento.',
 }: SchedulingAlertRailProps) {
+  const timeZone = useAgendaTimeZone();
   return (
     <Panel title={title} description={description}>
       {alerts.length === 0 ? (
@@ -48,7 +50,7 @@ export function SchedulingAlertRail({
                   </p>
                   <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                     {alert.scheduledStartAt
-                      ? formatWfmDateTime(alert.scheduledStartAt)
+                      ? formatWfmDateTime(alert.scheduledStartAt, timeZone)
                       : 'Sin franja asociada'}
                   </p>
                 </div>

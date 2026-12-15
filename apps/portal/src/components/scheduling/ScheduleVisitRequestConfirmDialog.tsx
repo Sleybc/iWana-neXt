@@ -30,6 +30,7 @@ import {
 } from './pending-visits-ui';
 import { toIsoFromLocalDateAndTime } from './schedule-event-time';
 import type { MatrixManualScheduleDraft } from './matrix-scheduling-selection';
+import { useAgendaTimeZone } from './agenda-zone';
 
 /** ADR-076 — información de colisión para la advertencia del diálogo. */
 export interface ScheduleCollisionInfo {
@@ -79,13 +80,14 @@ export function ScheduleVisitRequestConfirmDialog({
   onAdditionalReasonChange,
   onConfirm,
 }: ScheduleVisitRequestConfirmDialogProps) {
+  const timeZone = useAgendaTimeZone();
   const technician = recommendation
     ? (techniciansById.get(recommendation.technicianId) ?? null)
     : manualSelectionDraft
       ? (techniciansById.get(manualSelectionDraft.technicianId) ?? null)
       : null;
   const manualStartAt = manualSelectionDraft
-    ? toIsoFromLocalDateAndTime(manualSelectionDraft.date, manualSelectionDraft.startTime)
+    ? toIsoFromLocalDateAndTime(manualSelectionDraft.date, manualSelectionDraft.startTime, timeZone)
     : null;
   const manualEndAt =
     manualStartAt && manualSelectionDraft?.duration
@@ -136,7 +138,7 @@ export function ScheduleVisitRequestConfirmDialog({
                   </AlertTitle>
                   <AlertDescription>
                     {collisionInfo?.collisionDate
-                      ? `Ya hay trabajo agendado para el ${formatWfmDateTime(collisionInfo.collisionDate ?? '')}${collisionInfo.collisionTechnician ? ` con ${collisionInfo.collisionTechnician}` : ''}. Si necesitas una segunda visita, explica el motivo antes de continuar.`
+                      ? `Ya hay trabajo agendado para el ${formatWfmDateTime(collisionInfo.collisionDate ?? '', timeZone)}${collisionInfo.collisionTechnician ? ` con ${collisionInfo.collisionTechnician}` : ''}. Si necesitas una segunda visita, explica el motivo antes de continuar.`
                       : 'Ya existe trabajo activo para este origen. Si necesitas una segunda visita, explica el motivo antes de continuar.'}
                   </AlertDescription>
                 </Alert>
@@ -176,9 +178,9 @@ export function ScheduleVisitRequestConfirmDialog({
                 <p>
                   <span className="font-semibold text-gray-900 dark:text-white">Franja:</span>{' '}
                   {recommendation
-                    ? `${formatWfmDateTime(recommendation.scheduledStartAt)} - ${formatWfmDateTime(recommendation.scheduledEndAt)}`
+                    ? `${formatWfmDateTime(recommendation.scheduledStartAt, timeZone)} - ${formatWfmDateTime(recommendation.scheduledEndAt, timeZone)}`
                     : manualStartAt && manualEndAt
-                      ? `${formatWfmDateTime(manualStartAt)} - ${formatWfmDateTime(manualEndAt)}`
+                      ? `${formatWfmDateTime(manualStartAt, timeZone)} - ${formatWfmDateTime(manualEndAt, timeZone)}`
                       : 'Sin franja válida'}
                 </p>
                 {recommendation ? (

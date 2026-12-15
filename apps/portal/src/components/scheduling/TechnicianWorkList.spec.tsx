@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/react';
 import { UserRole, WfmWorkType } from '@iwana/shared';
 import { TechnicianWorkList } from './TechnicianWorkList';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 function buildTechnician(id: string, firstName: string, lastName: string) {
   return {
     id,

@@ -1,5 +1,6 @@
 import type { BadgeProps } from '@iwana/ui';
 import {
+  addCivilDays,
   formatFullName,
   PLATFORM_ONLY_ROLES,
   ScheduleEventStatus,
@@ -17,6 +18,24 @@ import type {
   WfmTechnicianAvailability,
   WfmWorkOrder,
 } from '@/lib/api-client';
+import {
+  addCivilMonths,
+  dayKeyOf,
+  dayRangeInstants,
+  endOfCivilMonth,
+  formatCivilDayLong,
+  formatCivilDayMonthYear,
+  formatCivilDayRange,
+  formatCivilDayShort,
+  formatInstantDateTime,
+  formatInstantDayLong,
+  formatInstantTime,
+  isCivilDayKey,
+  listCivilDays,
+  startOfCivilMonth,
+  todayKey,
+  toZonedIso,
+} from '@/lib/agenda-time';
 import { formatExpedienteDisplayRef, formatExpedienteShortLabel } from '@/lib/expediente-labels';
 import { getPortalUserRoleLabel } from '@/lib/user-labels';
 
@@ -43,8 +62,8 @@ export interface SchedulingFilters {
 }
 
 export interface SchedulingCalendarDay {
+  /** Día civil de la empresa, `YYYY-MM-DD`. */
   key: string;
-  date: Date;
   label: string;
   shortLabel: string;
   events: WfmScheduleEvent[];
@@ -108,28 +127,6 @@ const schedulingViewMeta: Record<
     mode: 'analytical',
   },
 };
-
-const dateTimeFormatter = new Intl.DateTimeFormat('es-CO', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-});
-
-const dayFormatter = new Intl.DateTimeFormat('es-CO', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-});
-
-const shortDayFormatter = new Intl.DateTimeFormat('es-CO', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-});
-
-const timeFormatter = new Intl.DateTimeFormat('es-CO', {
-  hour: '2-digit',
-  minute: '2-digit',
-});
 
 const workTypeMeta: Record<
   WfmWorkType,
@@ -306,54 +303,44 @@ export const TECHNICIAN_AVAILABILITY_OPTIONS: SelectOption<TechnicianAvailabilit
     label: meta.label,
   }));
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-function toLocalDayKey(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function startOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
-}
-
-function endOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
-}
-
-function addDays(date: Date, days: number): Date {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
-export function formatWfmDateTime(value: string | Date | null | undefined): string {
+export function formatWfmDateTime(
+  value: string | Date | null | undefined,
+  timeZone: string,
+): string {
   if (!value) {
     return 'No disponible';
   }
 
-  return dateTimeFormatter.format(new Date(value));
+  return formatInstantDateTime(value, timeZone);
 }
 
-export function formatWfmTime(value: string | Date | null | undefined): string {
+export function formatWfmTime(value: string | Date | null | undefined, timeZone: string): string {
   if (!value) {
     return 'No disponible';
   }
 
-  return timeFormatter.format(new Date(value));
+  return formatInstantTime(value, timeZone);
 }
 
-export function formatWfmDateRange(start: string | Date, end: string | Date): string {
-  return `${formatWfmDateTime(start)} · ${formatWfmTime(end)}`;
+export function formatWfmDateRange(
+  start: string | Date,
+  end: string | Date,
+  timeZone: string,
+): string {
+  return `${formatWfmDateTime(start, timeZone)} · ${formatWfmTime(end, timeZone)}`;
 }
 
-export function formatWfmDayLabel(value: string | Date): string {
-  return dayFormatter.format(new Date(value));
+/** Fecha y hora de la empresa, o «Hora no disponible» si la zona aún no llegó o falló. */
+export function formatWfmDateTimeOrUnavailable(
+  value: string | Date | null | undefined,
+  timeZone: string | null,
+): string {
+  return timeZone ? formatWfmDateTime(value, timeZone) : 'Hora no disponible';
 }
 
-export function formatShortWfmDayLabel(value: string | Date): string {
-  return shortDayFormatter.format(new Date(value));
+/** Día de la empresa en que cae el instante, p. ej. «martes, 15 de diciembre». */
+export function formatWfmDayLabel(value: string | Date, timeZone: string): string {
+  return formatInstantDayLong(value, timeZone);
 }
 
 export function getWfmWorkTypeLabel(type: WfmWorkType): string {
@@ -514,63 +501,39 @@ export function isOperationalSchedulingView(view: SchedulingView): boolean {
   return getSchedulingViewMode(view) === 'operational';
 }
 
-function buildMonthRange(anchorDate: Date): { fromDate: string; toDate: string } {
-  const start = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
-  const end = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0);
-
-  return {
-    fromDate: toLocalDayKey(start),
-    toDate: toLocalDayKey(end),
-  };
+function buildMonthRange(anchorKey: string): { fromDate: string; toDate: string } {
+  return { fromDate: startOfCivilMonth(anchorKey), toDate: endOfCivilMonth(anchorKey) };
 }
 
-function buildWeekRange(anchorDate: Date): { fromDate: string; toDate: string } {
-  const start = startOfDay(anchorDate);
-  const end = addDays(start, 6);
-
-  return {
-    fromDate: toLocalDayKey(start),
-    toDate: toLocalDayKey(end),
-  };
-}
-
-function buildDayRange(anchorDate: Date): { fromDate: string; toDate: string } {
-  const start = startOfDay(anchorDate);
-
-  return {
-    fromDate: toLocalDayKey(start),
-    toDate: toLocalDayKey(start),
-  };
-}
-
-export function getSchedulingAnchorDate(
+/** Día base del rango: `fromDate` o, sin él, «hoy» de la empresa. */
+export function getSchedulingAnchorKey(
   filters: Pick<SchedulingFilters, 'fromDate'>,
-  fallback = new Date(),
-): Date {
-  return filters.fromDate ? new Date(`${filters.fromDate}T00:00:00`) : startOfDay(fallback);
+  timeZone: string,
+): string {
+  return filters.fromDate || todayKey(timeZone);
 }
 
 export function buildSchedulingRangeForView(
   view: SchedulingView,
-  anchorValue: string | Date = new Date(),
+  anchorKey: string,
 ): Pick<SchedulingFilters, 'fromDate' | 'toDate'> {
-  const anchorDate =
-    typeof anchorValue === 'string' ? new Date(`${anchorValue}T00:00:00`) : startOfDay(anchorValue);
-
   if (view === 'day' || view === 'list') {
-    return buildDayRange(anchorDate);
+    return { fromDate: anchorKey, toDate: anchorKey };
   }
 
   if (view === 'month') {
-    return buildMonthRange(anchorDate);
+    return buildMonthRange(anchorKey);
   }
 
-  return buildWeekRange(anchorDate);
+  return { fromDate: anchorKey, toDate: addCivilDays(anchorKey, 6) };
 }
 
-export function buildDefaultSchedulingFilters(view: SchedulingView = 'day'): SchedulingFilters {
+export function buildDefaultSchedulingFilters(
+  timeZone: string,
+  view: SchedulingView = 'day',
+): SchedulingFilters {
   return {
-    ...buildSchedulingRangeForView(view, new Date()),
+    ...buildSchedulingRangeForView(view, todayKey(timeZone)),
     technicianId: '',
     type: '',
     status: '',
@@ -579,7 +542,6 @@ export function buildDefaultSchedulingFilters(view: SchedulingView = 'day'): Sch
 }
 
 const SCHEDULING_VIEWS = new Set<SchedulingView>(['day', 'week', 'month', 'list']);
-const LOCAL_DAY_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export function parseSchedulingView(raw: string | null | undefined): SchedulingView | null {
   if (!raw) {
@@ -590,14 +552,7 @@ export function parseSchedulingView(raw: string | null | undefined): SchedulingV
 
 /** Valida `YYYY-MM-DD` local real (rechaza 2026-02-31 y basura). */
 export function parseLocalDayKey(raw: string | null | undefined): string | null {
-  if (!raw || !LOCAL_DAY_KEY_PATTERN.test(raw)) {
-    return null;
-  }
-  const date = new Date(`${raw}T00:00:00`);
-  if (Number.isNaN(date.getTime()) || toLocalDayKey(date) !== raw) {
-    return null;
-  }
-  return raw;
+  return isCivilDayKey(raw) ? raw : null;
 }
 
 /**
@@ -606,7 +561,7 @@ export function parseLocalDayKey(raw: string | null | undefined): string | null 
  */
 export function hydrateSchedulingFiltersFromSearchParams(
   params: URLSearchParams,
-  base: SchedulingFilters = buildDefaultSchedulingFilters(),
+  base: SchedulingFilters,
 ): SchedulingFilters {
   const view = parseSchedulingView(params.get('view'));
   const fromDate = parseLocalDayKey(params.get('fromDate'));
@@ -682,6 +637,7 @@ export function getSchedulingQueryKeyWithoutViewState(params: URLSearchParams): 
 export function buildSchedulingFiltersForViewSwitch(
   filters: SchedulingFilters,
   nextView: SchedulingView,
+  timeZone: string,
 ): SchedulingFilters {
   if (filters.view === nextView) {
     return filters;
@@ -691,7 +647,7 @@ export function buildSchedulingFiltersForViewSwitch(
     if (filters.fromDate !== filters.toDate) {
       return {
         ...filters,
-        ...buildSchedulingRangeForView(nextView, getSchedulingAnchorDate(filters)),
+        ...buildSchedulingRangeForView(nextView, getSchedulingAnchorKey(filters, timeZone)),
         view: nextView,
       };
     }
@@ -704,7 +660,7 @@ export function buildSchedulingFiltersForViewSwitch(
 
   return {
     ...filters,
-    ...buildSchedulingRangeForView(nextView, getSchedulingAnchorDate(filters)),
+    ...buildSchedulingRangeForView(nextView, getSchedulingAnchorKey(filters, timeZone)),
     view: nextView,
   };
 }
@@ -722,76 +678,61 @@ export function getRecommendedSchedulingViewForDensity(
 
 export function shiftSchedulingAnchorDate(
   view: SchedulingView,
-  anchorValue: string | Date,
+  anchorKey: string,
   direction: -1 | 1,
-): Date {
-  const anchorDate =
-    typeof anchorValue === 'string' ? new Date(`${anchorValue}T00:00:00`) : startOfDay(anchorValue);
-
+): string {
   if (view === 'day' || view === 'list') {
-    return addDays(anchorDate, direction);
+    return addCivilDays(anchorKey, direction);
   }
 
   if (view === 'month') {
-    return new Date(anchorDate.getFullYear(), anchorDate.getMonth() + direction, 1);
+    return addCivilMonths(anchorKey, direction);
   }
 
-  return addDays(anchorDate, direction * 7);
+  return addCivilDays(anchorKey, direction * 7);
 }
-
-const monthFormatter = new Intl.DateTimeFormat('es-CO', {
-  month: 'long',
-  year: 'numeric',
-});
-
-const shortRangeFormatter = new Intl.DateTimeFormat('es-CO', {
-  day: 'numeric',
-  month: 'short',
-});
 
 export function formatSchedulingRangeLabel(
   filters: Pick<SchedulingFilters, 'fromDate' | 'toDate' | 'view'>,
+  timeZone: string,
 ): string {
-  const fromDate = filters.fromDate ? new Date(`${filters.fromDate}T00:00:00`) : new Date();
-  const toDate = filters.toDate ? new Date(`${filters.toDate}T00:00:00`) : fromDate;
+  const fromKey = filters.fromDate || todayKey(timeZone);
+  const toKey = filters.toDate || fromKey;
 
   if (filters.view === 'month') {
-    return monthFormatter.format(fromDate);
+    return formatCivilDayMonthYear(fromKey);
   }
 
   if (filters.view === 'day' || filters.view === 'list') {
-    return formatWfmDayLabel(fromDate);
+    return formatCivilDayLong(fromKey);
   }
 
-  return `${shortRangeFormatter.format(fromDate)} - ${shortRangeFormatter.format(toDate)}`;
+  return `${formatCivilDayRange(fromKey)} - ${formatCivilDayRange(toKey)}`;
 }
 
-export function toApiDateRange(filters: Pick<SchedulingFilters, 'fromDate' | 'toDate'>): {
+/** Instantes que la API recibe para el rango de días de la empresa. */
+export function toApiDateRange(
+  filters: Pick<SchedulingFilters, 'fromDate' | 'toDate'>,
+  timeZone: string,
+): {
   from: string;
   to: string;
 } {
-  const fromDate = filters.fromDate
-    ? new Date(`${filters.fromDate}T00:00:00`)
-    : startOfDay(new Date());
-  const toDateSource = filters.toDate
-    ? new Date(`${filters.toDate}T00:00:00`)
-    : addDays(fromDate, 6);
-  const toDate = toDateSource < fromDate ? fromDate : toDateSource;
+  const fromKey = filters.fromDate || todayKey(timeZone);
+  const toSource = filters.toDate || addCivilDays(fromKey, 6);
+  const range = dayRangeInstants(fromKey, toSource < fromKey ? fromKey : toSource, timeZone);
 
-  return {
-    from: startOfDay(fromDate).toISOString(),
-    to: endOfDay(toDate).toISOString(),
-  };
+  return { from: range.from.toISOString(), to: range.to.toISOString() };
 }
 
 export function buildCalendarDays(
   events: WfmScheduleEvent[],
   filters: Pick<SchedulingFilters, 'fromDate' | 'toDate'>,
+  timeZone: string,
 ): SchedulingCalendarDay[] {
-  const { fromDate, toDate } = filters;
-  const range = toApiDateRange({ fromDate, toDate });
-  const start = new Date(range.from);
-  const end = new Date(range.to);
+  const fromKey = filters.fromDate || todayKey(timeZone);
+  const toSource = filters.toDate || addCivilDays(fromKey, 6);
+  const toKey = toSource < fromKey ? fromKey : toSource;
 
   const grouped = new Map<string, WfmScheduleEvent[]>();
   events
@@ -801,35 +742,27 @@ export function buildCalendarDays(
         new Date(left.scheduledStartAt).getTime() - new Date(right.scheduledStartAt).getTime(),
     )
     .forEach((event) => {
-      const key = toLocalDayKey(new Date(event.scheduledStartAt));
+      const key = dayKeyOf(event.scheduledStartAt, timeZone);
       const bucket = grouped.get(key) ?? [];
       bucket.push(event);
       grouped.set(key, bucket);
     });
 
-  const days: SchedulingCalendarDay[] = [];
-  let cursor = startOfDay(start);
-  while (cursor <= end) {
-    const key = toLocalDayKey(cursor);
-    days.push({
-      key,
-      date: new Date(cursor),
-      label: formatWfmDayLabel(cursor),
-      shortLabel: formatShortWfmDayLabel(cursor),
-      events: grouped.get(key) ?? [],
-    });
-    cursor = addDays(cursor, 1);
-  }
-
-  return days;
+  return listCivilDays(fromKey, toKey).map((key) => ({
+    key,
+    label: formatCivilDayLong(key),
+    shortLabel: formatCivilDayShort(key),
+    events: grouped.get(key) ?? [],
+  }));
 }
 
 export function getEventsForLocalDay(
   events: WfmScheduleEvent[],
   dayKey: string,
+  timeZone: string,
 ): WfmScheduleEvent[] {
   return events
-    .filter((event) => toLocalDayKey(new Date(event.scheduledStartAt)) === dayKey)
+    .filter((event) => dayKeyOf(event.scheduledStartAt, timeZone) === dayKey)
     .sort(
       (left, right) =>
         new Date(left.scheduledStartAt).getTime() - new Date(right.scheduledStartAt).getTime(),
@@ -840,10 +773,11 @@ export function buildTimelineGroups(
   events: WfmScheduleEvent[],
   techniciansById: Map<string, EligibleAssignee>,
   dayKey: string,
+  timeZone: string,
 ): SchedulingTimelineGroup[] {
   const grouped = new Map<string, WfmScheduleEvent[]>();
 
-  getEventsForLocalDay(events, dayKey).forEach((event) => {
+  getEventsForLocalDay(events, dayKey, timeZone).forEach((event) => {
     const bucket = grouped.get(event.assignedUserId) ?? [];
     bucket.push(event);
     grouped.set(event.assignedUserId, bucket);
@@ -863,13 +797,12 @@ export function buildTimelineGroups(
     .sort((left, right) => left.technicianName.localeCompare(right.technicianName, 'es'));
 }
 
-export function toDatetimeLocalValue(value: string | Date): string {
-  const date = new Date(value);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-export function toIsoFromDatetimeLocal(value: string): string {
-  return new Date(value).toISOString();
+/** `YYYY-MM-DDTHH:mm` de la pared de la empresa → instante ISO. */
+export function toIsoFromDatetimeLocal(value: string, timeZone: string): string {
+  const [date = '', time = ''] = value.split('T');
+  const iso = toZonedIso(date, time, timeZone);
+  if (!iso) throw new RangeError('La fecha y hora no son válidas.');
+  return iso;
 }
 
 export function getTechnicianLoadCount(

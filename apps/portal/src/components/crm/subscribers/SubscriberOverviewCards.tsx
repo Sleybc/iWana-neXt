@@ -23,7 +23,8 @@ import {
   getAssuranceTicketStatusLabel,
   getAssuranceTicketStatusVariant,
 } from '@/components/assurance/assurance-labels';
-import { formatWfmDateTime } from '@/components/scheduling/scheduling-ui';
+import { useOptionalAgendaTimeZone } from '@/components/scheduling/agenda-zone';
+import { formatWfmDateTimeOrUnavailable } from '@/components/scheduling/scheduling-ui';
 import { formatBillingMoney } from '@/components/billing/billing-copy';
 import {
   getSerializedAssetStatusBadgeVariant,
@@ -326,6 +327,7 @@ export function SubscriberOpenVisitsCard({
     [subscriberId],
   );
   const load = useCardLoad(loadVisits, true);
+  const timeZone = useOptionalAgendaTimeZone();
   return (
     <RemoteCard
       title="Visitas abiertas"
@@ -347,7 +349,9 @@ export function SubscriberOpenVisitsCard({
             rows={visits.slice(0, MAX_ROWS).map((visit) => ({
               key: visit.key,
               title: visit.workType,
-              detail: visit.date ? formatWfmDateTime(visit.date) : 'Sin fecha agendada',
+              detail: visit.date
+                ? formatWfmDateTimeOrUnavailable(visit.date, timeZone)
+                : 'Sin fecha agendada',
               badge: <Badge variant={visit.statusVariant}>{visit.statusLabel}</Badge>,
             }))}
             moreLabel={(count) =>

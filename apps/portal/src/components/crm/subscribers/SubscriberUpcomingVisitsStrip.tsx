@@ -13,8 +13,9 @@ import {
 import type { SubscriberUpcomingVisitItem, SubscriberUpcomingVisitsResponse } from '@iwana/shared';
 import { Badge, Button, Card, CardContent, cn, ListRow } from '@iwana/ui';
 import { wfmApi } from '@/lib/api-client';
+import { useOptionalAgendaTimeZone } from '@/components/scheduling/agenda-zone';
 import {
-  formatWfmDateTime,
+  formatWfmDateTimeOrUnavailable,
   getScheduleEventStatusLabel,
   getScheduleEventStatusVariant,
   getWfmWorkTypeLabel,
@@ -93,21 +94,24 @@ function getOriginLabel(item: SubscriberUpcomingVisitItem): string {
   }
 }
 
-function getDateLabel(item: SubscriberUpcomingVisitItem): string {
-  if (item.scheduledAt) return formatWfmDateTime(item.scheduledAt);
+function getDateLabel(item: SubscriberUpcomingVisitItem, timeZone: string | null): string {
+  if (item.scheduledAt) return formatWfmDateTimeOrUnavailable(item.scheduledAt, timeZone);
   // Sin fecha firme, la ventana preferida que antes se mostraba como fecha (R9).
   return item.requestedWindowStartAt
-    ? `Por agendar · ventana ${formatWfmDateTime(item.requestedWindowStartAt)}`
+    ? `Por agendar · ventana ${formatWfmDateTimeOrUnavailable(item.requestedWindowStartAt, timeZone)}`
     : 'Por agendar';
 }
 
 function VisitItem({
   item,
+  timeZone,
   onOpenTicket,
   ticketFallbackHref,
   onShowDetail,
 }: {
   item: SubscriberUpcomingVisitItem;
+  /** Zona de la empresa; `null` mientras llega o si no se pudo leer. */
+  timeZone: string | null;
   onOpenTicket?: SubscriberUpcomingVisitsStripProps['onOpenTicket'];
   ticketFallbackHref?: SubscriberUpcomingVisitsStripProps['ticketFallbackHref'];
   onShowDetail: (detail: VisitDetail, opener: HTMLButtonElement) => void;
@@ -116,7 +120,7 @@ function VisitItem({
   const workType = getWfmWorkTypeLabel(item.workType);
   const status = getStatus(item);
   const origin = getOriginLabel(item);
-  const dateLabel = getDateLabel(item);
+  const dateLabel = getDateLabel(item, timeZone);
   const description = [workType, status.label.toLowerCase(), dateLabel.toLowerCase(), item.address]
     .filter(Boolean)
     .join(', ');
@@ -139,11 +143,14 @@ function VisitItem({
   const ticketId = item.origin.type === 'TICKET' ? item.origin.ticketId : null;
   const ticketName = item.origin.ticketNumber ?? 'de la visita';
   const fallback = ticketId ? (ticketFallbackHref?.(ticketId) ?? null) : null;
-  const agendaHref = buildVisitAgendaHref({
-    visitRequestId: item.visitRequestId,
-    scheduleEventId: item.scheduleEventId,
-    date: item.scheduledAt ?? item.requestedWindowStartAt,
-  });
+  const agendaHref = buildVisitAgendaHref(
+    {
+      visitRequestId: item.visitRequestId,
+      scheduleEventId: item.scheduleEventId,
+      date: item.scheduledAt ?? item.requestedWindowStartAt,
+    },
+    timeZone,
+  );
   const ticketLabel = `Ver ticket ${ticketName}: visita ${description}`;
 
   let main: ReactNode;
@@ -227,6 +234,7 @@ export function SubscriberUpcomingVisitsStrip({
   onOpenTicket,
   ticketFallbackHref,
 }: SubscriberUpcomingVisitsStripProps) {
+  const timeZone = useOptionalAgendaTimeZone();
   const [data, setData] = useState<SubscriberUpcomingVisitsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -310,6 +318,7 @@ export function SubscriberUpcomingVisitsStrip({
               <VisitItem
                 key={item.key}
                 item={item}
+                timeZone={timeZone}
                 onOpenTicket={onOpenTicket}
                 ticketFallbackHref={ticketFallbackHref}
                 onShowDetail={setDetail}

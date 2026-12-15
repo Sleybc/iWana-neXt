@@ -31,10 +31,11 @@ import type {
   WfmVisitRequest,
   WfmWorkOrder,
 } from '@/lib/api-client';
+import { civilDayOfMonth, civilWeekday, dayKeyOf, minutesOfDay, todayKey } from '@/lib/agenda-time';
+import { useAgendaTimeZone } from './agenda-zone';
 import { filterActionablePendingVisitRequests } from './pending-visits-ui';
 import type { SchedulingCalendarDay, SchedulingView } from './scheduling-ui';
 import {
-  formatWfmDayLabel,
   formatWfmTime,
   getEventReferenceLabel,
   getScheduleEventStatusLabel,
@@ -64,7 +65,7 @@ import {
   type DailyDisplayWindow,
   type PendingVisitDragPayload,
 } from './daily-schedule-draft';
-import { isScheduleDaySlotInPast } from './schedule-event-time';
+import { buildScheduleWindow, isScheduleDaySlotInPast } from './schedule-event-time';
 
 interface ScheduleCalendarProps {
   days: SchedulingCalendarDay[];
@@ -105,28 +106,31 @@ export interface ScheduleCalendarSlotSelection {
 
 const weekdayLabels = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const DEFAULT_SLOT_DURATION_MINUTES = 60;
+const MINUTES_PER_DAY = 24 * 60;
 const DEFAULT_DISPLAY_WINDOW = buildDisplayWindowFromOperatingWindow(null);
 
+/** Franja de una celda de la rejilla: la hora es la de la pared de la empresa. */
 function buildSlotSelection(
   dayKey: string,
   assignedUserId: string,
   timeValue: string,
+  timeZone: string,
   durationMinutes = DEFAULT_SLOT_DURATION_MINUTES,
-) {
-  const [hourPart = '00', minutePart = '00'] = timeValue.split(':');
-  const startAt = new Date(`${dayKey}T${hourPart}:${minutePart}:00`);
-  const endAt = new Date(startAt.getTime() + durationMinutes * 60 * 1000);
+): ScheduleCalendarSlotSelection | null {
+  const window = buildScheduleWindow(dayKey, timeValue, durationMinutes, timeZone);
+  if (!window) return null;
 
   return {
     assignedUserId,
     dayKey,
-    scheduledStartAt: startAt.toISOString(),
-    scheduledEndAt: endAt.toISOString(),
-  } satisfies ScheduleCalendarSlotSelection;
+    scheduledStartAt: window.startAt.toISOString(),
+    scheduledEndAt: window.endAt.toISOString(),
+  };
 }
 
-function getMonthGridOffset(date: Date): number {
-  return (date.getDay() + 6) % 7;
+/** Lunes = 0 … domingo = 6, del primer día del mes civil. */
+function getMonthGridOffset(dayKey: string): number {
+  return (civilWeekday(dayKey) + 6) % 7;
 }
 
 function getDraftValidationMessage(validationState: DailyDraftEvent['validationState']): string {
@@ -279,15 +283,18 @@ function buildDailyPositionedEvents(
   events: WfmScheduleEvent[],
   startMinutes: number,
   totalMinutes: number,
+  timeZone: string,
 ): { items: DailyPositionedEvent[]; laneCount: number } {
   const laneEndMinutes: number[] = [];
   const items: DailyPositionedEvent[] = [];
 
   events.forEach((event) => {
-    const eventStart = new Date(event.scheduledStartAt);
-    const eventEnd = new Date(event.scheduledEndAt);
-    const eventStartMinutes = eventStart.getHours() * 60 + eventStart.getMinutes();
-    const eventEndMinutes = eventEnd.getHours() * 60 + eventEnd.getMinutes();
+    const eventStartMinutes = minutesOfDay(event.scheduledStartAt, timeZone);
+    // Una visita que cruza la medianoche de la empresa se corta al final del día.
+    const eventEndMinutes =
+      dayKeyOf(event.scheduledEndAt, timeZone) === dayKeyOf(event.scheduledStartAt, timeZone)
+        ? minutesOfDay(event.scheduledEndAt, timeZone)
+        : MINUTES_PER_DAY;
     let lane = laneEndMinutes.findIndex((laneEnd) => laneEnd <= eventStartMinutes);
 
     if (lane === -1) {
@@ -353,7 +360,7 @@ function chunkMonthDays(days: SchedulingCalendarDay[]): Array<Array<SchedulingCa
     return [];
   }
 
-  const offset = getMonthGridOffset(firstDay.date);
+  const offset = getMonthGridOffset(firstDay.key);
   const cells: Array<SchedulingCalendarDay | null> = [
     ...Array.from({ length: offset }, () => null),
     ...days,
@@ -371,14 +378,6 @@ function chunkMonthDays(days: SchedulingCalendarDay[]): Array<Array<SchedulingCa
   return weeks;
 }
 
-function isSameLocalDay(left: Date, right: Date): boolean {
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  );
-}
-
 function getDayAssignedCount(day: SchedulingCalendarDay): number {
   return new Set(day.events.map((event) => event.assignedUserId).filter(Boolean)).size;
 }
@@ -387,7 +386,7 @@ function getDayUnassignedCount(day: SchedulingCalendarDay): number {
   return day.events.filter((event) => !event.assignedUserId).length;
 }
 
-function getDayTimeCoverageLabel(day: SchedulingCalendarDay): string {
+function getDayTimeCoverageLabel(day: SchedulingCalendarDay, timeZone: string): string {
   if (day.events.length === 0) {
     return 'Sin franja';
   }
@@ -403,7 +402,7 @@ function getDayTimeCoverageLabel(day: SchedulingCalendarDay): string {
     return 'Sin franja';
   }
 
-  return `${formatWfmTime(firstEvent.scheduledStartAt)} - ${formatWfmTime(lastEvent.scheduledEndAt)}`;
+  return `${formatWfmTime(firstEvent.scheduledStartAt, timeZone)} - ${formatWfmTime(lastEvent.scheduledEndAt, timeZone)}`;
 }
 
 function getOperationalLoadVariant(eventCount: number): 'neutral' | 'info' | 'warning' | 'error' {
@@ -460,10 +459,9 @@ function getMonthDayLoadPercent(day: SchedulingCalendarDay): number {
   return Math.max(18, Math.round(ratio * 100));
 }
 
-function getMonthDayOperationalLabel(day: SchedulingCalendarDay, today: Date): string {
-  const isWeekend = day.date.getDay() === 0 || day.date.getDay() === 6;
-  const isPast =
-    day.date.getTime() < new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+function getMonthDayOperationalLabel(day: SchedulingCalendarDay, today: string): string {
+  const isWeekend = [0, 6].includes(civilWeekday(day.key));
+  const isPast = day.key < today;
 
   if (day.events.length >= HIGH_DENSITY_DAY_THRESHOLD) {
     return 'Alta densidad';
@@ -487,8 +485,9 @@ function getMonthDayOperationalLabel(day: SchedulingCalendarDay, today: Date): s
 }
 
 function MonthAgenda({ days, onOpenDay }: Pick<ScheduleCalendarProps, 'days' | 'onOpenDay'>) {
+  const timeZone = useAgendaTimeZone();
   const weeks = useMemo(() => chunkMonthDays(days), [days]);
-  const today = useMemo(() => new Date(), []);
+  const today = useMemo(() => todayKey(timeZone), [timeZone]);
   const scheduledDays = days.filter((day) => day.events.length > 0).length;
   const freeDays = days.filter((day) => day.events.length === 0).length;
   const demandingDays = days.filter((day) => day.events.length >= 12).length;
@@ -535,9 +534,9 @@ function MonthAgenda({ days, onOpenDay }: Pick<ScheduleCalendarProps, 'days' | '
                         className={cn(
                           'flex flex-col border-b border-r border-gray-100 px-2 py-2 dark:border-dark-border',
                           dayIndex === 0 && 'border-l',
-                          isSameLocalDay(day.date, today)
+                          day.key === today
                             ? 'bg-iwana-primary-50 dark:bg-iwana-primary-900/15'
-                            : day.events.length === 0 && [0, 6].includes(day.date.getDay())
+                            : day.events.length === 0 && [0, 6].includes(civilWeekday(day.key))
                               ? 'bg-iwana-surface-soft dark:bg-dark-surface-3/80'
                               : 'bg-white dark:bg-dark-surface-2',
                         )}
@@ -546,21 +545,21 @@ function MonthAgenda({ days, onOpenDay }: Pick<ScheduleCalendarProps, 'days' | '
                           {onOpenDay ? (
                             <Button
                               type="button"
-                              variant={isSameLocalDay(day.date, today) ? 'primary' : 'ghost'}
+                              variant={day.key === today ? 'primary' : 'ghost'}
                               size="icon"
                               className="tabular-nums"
                               onClick={() => onOpenDay(day.key)}
                               aria-label={`Abrir el detalle del ${day.label}`}
                             >
-                              {day.date.getDate()}
+                              {civilDayOfMonth(day.key)}
                             </Button>
                           ) : (
                             <Badge
-                              variant={isSameLocalDay(day.date, today) ? 'primary' : 'neutral'}
+                              variant={day.key === today ? 'primary' : 'neutral'}
                               size="md"
                               className="tabular-nums"
                             >
-                              {day.date.getDate()}
+                              {civilDayOfMonth(day.key)}
                             </Badge>
                           )}
                           {day.events.length > 0 ? (
@@ -607,7 +606,7 @@ function MonthAgenda({ days, onOpenDay }: Pick<ScheduleCalendarProps, 'days' | '
                                     Ventana operativa
                                   </p>
                                   <p className="mt-1 text-sm font-semibold tabular-nums text-gray-900 dark:text-white">
-                                    {getDayTimeCoverageLabel(day)}
+                                    {getDayTimeCoverageLabel(day, timeZone)}
                                   </p>
                                 </div>
                               </div>
@@ -660,6 +659,7 @@ function OpenDayButton({
 
 /** Semana compacta (spec MOD09 agenda §3 D): un día sin carga ocupa una línea. */
 function WeekAgenda({ days, onOpenDay }: Pick<ScheduleCalendarProps, 'days' | 'onOpenDay'>) {
+  const timeZone = useAgendaTimeZone();
   return (
     <ul className="space-y-2">
       {days.map((day) => {
@@ -727,7 +727,7 @@ function WeekAgenda({ days, onOpenDay }: Pick<ScheduleCalendarProps, 'days' | 'o
                     Ventana operativa
                   </p>
                   <p className="mt-1 text-sm font-semibold tabular-nums text-gray-900 dark:text-white">
-                    {getDayTimeCoverageLabel(day)}
+                    {getDayTimeCoverageLabel(day, timeZone)}
                   </p>
                 </div>
               </div>
@@ -866,7 +866,8 @@ function resolveSlotFromPointer(
 
 function getDraftTimelineDetails(
   draft: DailyDraftEvent,
-  timeRange = `${formatWfmTime(draft.scheduledStartAt)} - ${formatWfmTime(draft.scheduledEndAt)}`,
+  timeZone: string,
+  timeRange = `${formatWfmTime(draft.scheduledStartAt, timeZone)} - ${formatWfmTime(draft.scheduledEndAt, timeZone)}`,
 ): DailyTimelineHoverDetails {
   return {
     eyebrow: 'Borrador',
@@ -893,6 +894,7 @@ function DailyDraftBlock({
   onDailyDraftConfirm?: (() => void) | undefined;
   onDailyDraftDiscard?: (() => void) | undefined;
 }) {
+  const timeZone = useAgendaTimeZone();
   const draftRef = useRef(draft);
   const gestureCleanupRef = useRef<(() => void) | null>(null);
   const [interaction, setInteraction] = useState<'move' | 'resize-start' | 'resize-end' | null>(
@@ -901,15 +903,13 @@ function DailyDraftBlock({
 
   draftRef.current = draft;
 
-  const draftStart = new Date(draft.scheduledStartAt);
-  const draftEnd = new Date(draft.scheduledEndAt);
-  const draftStartMinutes = draftStart.getHours() * 60 + draftStart.getMinutes();
-  const draftEndMinutes = draftEnd.getHours() * 60 + draftEnd.getMinutes();
+  const draftStartMinutes = minutesOfDay(draft.scheduledStartAt, timeZone);
+  const draftEndMinutes = minutesOfDay(draft.scheduledEndAt, timeZone);
   const left = Math.max(0, ((draftStartMinutes - startMinutes) / totalMinutes) * 100);
   const width = getDailyTimelineWidthPercent(draftEndMinutes - draftStartMinutes, totalMinutes);
   const isInvalid = draft.validationState !== 'valid';
-  const timeRange = `${formatWfmTime(draft.scheduledStartAt)} - ${formatWfmTime(draft.scheduledEndAt)}`;
-  const draftHoverDetails = getDraftTimelineDetails(draft, timeRange);
+  const timeRange = `${formatWfmTime(draft.scheduledStartAt, timeZone)} - ${formatWfmTime(draft.scheduledEndAt, timeZone)}`;
+  const draftHoverDetails = getDraftTimelineDetails(draft, timeZone, timeRange);
 
   const applyPointerSlot = useCallback(
     (clientX: number, clientY: number, mode: 'move' | 'resize-start' | 'resize-end') => {
@@ -931,19 +931,20 @@ function DailyDraftBlock({
             currentDraft.dayKey,
             slot.technicianId,
             slot.timeValue,
+            timeZone,
           ),
         );
         return;
       }
 
       if (mode === 'resize-start') {
-        onDailyDraftChange(resizeDailyDraftStart(currentDraft, slot.timeValue));
+        onDailyDraftChange(resizeDailyDraftStart(currentDraft, slot.timeValue, timeZone));
         return;
       }
 
-      onDailyDraftChange(resizeDailyDraftEnd(currentDraft, slot.timeValue));
+      onDailyDraftChange(resizeDailyDraftEnd(currentDraft, slot.timeValue, timeZone));
     },
-    [onDailyDraftChange, startMinutes, totalMinutes],
+    [onDailyDraftChange, startMinutes, timeZone, totalMinutes],
   );
 
   const handlePointerUp = useCallback(() => {
@@ -1000,7 +1001,7 @@ function DailyDraftBlock({
         height: `${DAILY_TIMELINE_BLOCK_HEIGHT}px`,
       }}
       aria-invalid={isInvalid}
-      aria-label={`${draft.title}, ${formatWfmTime(draft.scheduledStartAt)} a ${formatWfmTime(draft.scheduledEndAt)}`}
+      aria-label={`${draft.title}, ${formatWfmTime(draft.scheduledStartAt, timeZone)} a ${formatWfmTime(draft.scheduledEndAt, timeZone)}`}
     >
       <DailyTimelineHoverHint
         details={draftHoverDetails}
@@ -1123,6 +1124,7 @@ function DailyAgenda({
   | 'onDailyDraftConfirm'
   | 'onDailyDraftDiscard'
 >) {
+  const timeZone = useAgendaTimeZone();
   const selectedDay = days[0] ?? null;
   const hourLabels = useMemo(() => buildHourLabelsForDisplayWindow(displayWindow), [displayWindow]);
   const timelineSlots = useMemo(
@@ -1151,11 +1153,8 @@ function DailyAgenda({
     [days, technicians],
   );
   const now = new Date();
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
-    now.getDate(),
-  ).padStart(2, '0')}`;
-  const isToday = selectedDay?.key === todayKey;
-  const nowMinutesOfDay = now.getHours() * 60 + now.getMinutes();
+  const isToday = selectedDay?.key === dayKeyOf(now, timeZone);
+  const nowMinutesOfDay = minutesOfDay(now, timeZone);
   const nowIndicatorPosition =
     isToday && nowMinutesOfDay >= startMinutes && nowMinutesOfDay <= startMinutes + totalMinutes
       ? ((nowMinutesOfDay - startMinutes) / totalMinutes) * 100
@@ -1255,6 +1254,7 @@ function DailyAgenda({
                       events,
                       startMinutes,
                       totalMinutes,
+                      timeZone,
                     );
                     const laneCount = positioned.laneCount;
                     const rowDraft =
@@ -1272,7 +1272,7 @@ function DailyAgenda({
                       const details = {
                         eyebrow: getScheduleEventStatusLabel(event.status),
                         title: event.title,
-                        timeRange: `${formatWfmTime(event.scheduledStartAt)} - ${formatWfmTime(event.scheduledEndAt)}`,
+                        timeRange: `${formatWfmTime(event.scheduledStartAt, timeZone)} - ${formatWfmTime(event.scheduledEndAt, timeZone)}`,
                         referenceLabel: formatTimelineReferenceLabel(
                           getEventReferenceLabel(event, linkedWorkOrder),
                         ),
@@ -1299,7 +1299,7 @@ function DailyAgenda({
                                     {rowDraft && (
                                       <li>
                                         <DailyTimelineHoverDetailsContent
-                                          {...getDraftTimelineDetails(rowDraft)}
+                                          {...getDraftTimelineDetails(rowDraft, timeZone)}
                                         />
                                       </li>
                                     )}
@@ -1327,6 +1327,7 @@ function DailyAgenda({
                                 const isPastSlot = isScheduleDaySlotInPast(
                                   selectedDay.key,
                                   timeValue,
+                                  timeZone,
                                 );
 
                                 return (
@@ -1348,13 +1349,13 @@ function DailyAgenda({
                                         return;
                                       }
 
-                                      onCreateEventSlot?.(
-                                        buildSlotSelection(
-                                          selectedDay.key,
-                                          technician.id,
-                                          timeValue,
-                                        ),
+                                      const selection = buildSlotSelection(
+                                        selectedDay.key,
+                                        technician.id,
+                                        timeValue,
+                                        timeZone,
                                       );
+                                      if (selection) onCreateEventSlot?.(selection);
                                     }}
                                     onDragOver={(event) => {
                                       if (!onPendingVisitDrop || isPastSlot) {
@@ -1380,8 +1381,12 @@ function DailyAgenda({
                                         selectedDay.key,
                                         technician.id,
                                         timeValue,
+                                        timeZone,
                                         payload.durationMinutes,
                                       );
+                                      if (!selection) {
+                                        return;
+                                      }
                                       onPendingVisitDrop({
                                         ...payload,
                                         ...selection,
@@ -1450,7 +1455,7 @@ function DailyAgenda({
                                     height: `${DAILY_TIMELINE_BLOCK_HEIGHT}px`,
                                   }}
                                   onClick={() => onSelectEvent(event)}
-                                  aria-label={`Evento ${event.title} de ${formatWfmTime(event.scheduledStartAt)} a ${formatWfmTime(event.scheduledEndAt)}`}
+                                  aria-label={`Evento ${event.title} de ${formatWfmTime(event.scheduledStartAt, timeZone)} a ${formatWfmTime(event.scheduledEndAt, timeZone)}`}
                                 >
                                   <DailyTimelineBlockBody
                                     timeRange={details.timeRange}

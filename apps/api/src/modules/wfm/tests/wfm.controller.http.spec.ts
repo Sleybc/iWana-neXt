@@ -1051,8 +1051,8 @@ describe('WfmController HTTP', () => {
         return [`${verb.toUpperCase()} /wfm/${path}`, verb, `/api/v1/wfm/${path}`] as const;
       });
 
-    it('cubre las 33 rutas del controlador', () => {
-      expect(routes).toHaveLength(33);
+    it('cubre las 34 rutas del controlador', () => {
+      expect(routes).toHaveLength(34);
     });
 
     it.each(routes)(

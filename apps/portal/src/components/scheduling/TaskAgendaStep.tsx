@@ -32,10 +32,11 @@ import {
   isScheduleStartInPast,
   isScheduleWindowAllowedForWorkType,
   SCHEDULE_PAST_NOT_ALLOWED_MESSAGE,
-  toDateFromLocalDateValue,
   toLocalDateValue,
   toLocalTimeValue,
 } from './schedule-event-time';
+import { civilDayToPickerDate, pickerDateToCivilDay } from '@/lib/civil-day-picker';
+import { useAgendaTimeZone } from './agenda-zone';
 import { getOperatingWindowMessage, useOperatingWindow } from './useOperatingWindow';
 
 export interface TaskAgendaStepProps {
@@ -44,6 +45,7 @@ export interface TaskAgendaStepProps {
 }
 
 export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
+  const timeZone = useAgendaTimeZone();
   const markTouched = useMarkTouched();
   const {
     register,
@@ -78,8 +80,9 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
 
   const durationInputId = useId();
   const scheduleWindow = useMemo(
-    () => buildScheduleWindow(scheduledDateLocal, scheduledStartTimeLocal, durationMinutes),
-    [scheduledDateLocal, scheduledStartTimeLocal, durationMinutes],
+    () =>
+      buildScheduleWindow(scheduledDateLocal, scheduledStartTimeLocal, durationMinutes, timeZone),
+    [scheduledDateLocal, scheduledStartTimeLocal, durationMinutes, timeZone],
   );
 
   const { operatingWindow, isLoadingOperatingWindow, operatingWindowError } = useOperatingWindow({
@@ -164,8 +167,8 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
                 id="schedule-event-date"
                 label="Fecha de visita"
                 requiredIndicator
-                value={toDateFromLocalDateValue(field.value)}
-                onChange={(date) => field.onChange(date ? toLocalDateValue(date) : '')}
+                value={civilDayToPickerDate(field.value)}
+                onChange={(date) => field.onChange(date ? pickerDateToCivilDay(date) : '')}
                 onBlur={field.onBlur}
                 {...(errors.scheduledDateLocal?.message
                   ? { error: String(errors.scheduledDateLocal.message) }
@@ -299,7 +302,7 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
           label="Termina"
           value={
             scheduleWindow
-              ? `${toLocalDateValue(scheduleWindow.endAt)} ${toLocalTimeValue(scheduleWindow.endAt)}`
+              ? `${toLocalDateValue(scheduleWindow.endAt, timeZone)} ${toLocalTimeValue(scheduleWindow.endAt, timeZone)}`
               : 'No disponible'
           }
           readOnly

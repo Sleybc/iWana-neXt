@@ -101,6 +101,8 @@ beforeAll(() => {
 
 // ——— Suite ———
 
+const TIME_ZONE = 'America/Bogota';
+
 describe('createTaskWithOptionalScheduling', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -113,7 +115,7 @@ describe('createTaskWithOptionalScheduling', () => {
   describe('flujo SCHEDULED', () => {
     it('crea la tarea primero y luego el evento de agenda', async () => {
       const values = makeScheduledValues();
-      const result = await createTaskWithOptionalScheduling({ values });
+      const result = await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       expect(tasksApi.create).toHaveBeenCalledTimes(1);
       expect(wfmApi.events.create).toHaveBeenCalledTimes(1);
@@ -123,7 +125,7 @@ describe('createTaskWithOptionalScheduling', () => {
 
     it('vincula el evento a la tarea con linkScheduleEvent', async () => {
       const values = makeScheduledValues();
-      await createTaskWithOptionalScheduling({ values });
+      await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       expect(tasksApi.linkScheduleEvent).toHaveBeenCalledWith('task-001', {
         scheduleEventId: 'evt-001',
@@ -132,7 +134,7 @@ describe('createTaskWithOptionalScheduling', () => {
 
     it('vincula la OT a la tarea cuando el evento la incluye', async () => {
       const values = makeScheduledValues({ executionMode: TaskExecutionMode.FIELD_SERVICE });
-      await createTaskWithOptionalScheduling({ values });
+      await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       expect(tasksApi.linkWorkOrder).toHaveBeenCalledWith('task-001', {
         workOrderId: 'wo-001',
@@ -142,14 +144,47 @@ describe('createTaskWithOptionalScheduling', () => {
     it('NO vincula OT cuando el evento no genera workOrderId', async () => {
       (wfmApi.events.create as jest.Mock).mockResolvedValue(MOCK_EVENT_NO_WO);
       const values = makeScheduledValues({ createWorkOrder: false });
-      await createTaskWithOptionalScheduling({ values });
+      await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       expect(tasksApi.linkWorkOrder).not.toHaveBeenCalled();
     });
 
+    // El navegador de la prueba (Bogotá, Los Ángeles, Madrid) no entra: la agenda es de la empresa.
+    it('el evento de agenda lleva inicio y fin en la hora de la empresa (09:00 a 11:00 de Bogotá)', async () => {
+      await createTaskWithOptionalScheduling({
+        values: makeScheduledValues(),
+        timeZone: TIME_ZONE,
+      });
+
+      expect(wfmApi.events.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scheduledStartAt: '2026-06-24T14:00:00.000Z',
+          scheduledEndAt: '2026-06-24T16:00:00.000Z',
+        }),
+      );
+    });
+
+    it('en Nueva York el 14-mar-2027 (cambio de hora) las 09:00 son las 13:00 UTC y la duración no se corre', async () => {
+      await createTaskWithOptionalScheduling({
+        values: makeScheduledValues({
+          scheduledDateLocal: '2027-03-14',
+          scheduledStartTimeLocal: '09:00',
+          durationMinutes: 120,
+        }),
+        timeZone: 'America/New_York',
+      });
+
+      expect(wfmApi.events.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scheduledStartAt: '2027-03-14T13:00:00.000Z',
+          scheduledEndAt: '2027-03-14T15:00:00.000Z',
+        }),
+      );
+    });
+
     it('usa el agendaResponsibleRefId como assignedUserId cuando se especifica', async () => {
       const values = makeScheduledValues({ agendaResponsibleRefId: 'tech-456' });
-      await createTaskWithOptionalScheduling({ values });
+      await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       const eventDto = (wfmApi.events.create as jest.Mock).mock.calls[0][0];
       expect(eventDto.assignedUserId).toBe('tech-456');
@@ -157,7 +192,7 @@ describe('createTaskWithOptionalScheduling', () => {
 
     it('usa el responsibleRefId de la tarea como fallback de assignedUserId', async () => {
       const values = makeScheduledValues({ agendaResponsibleRefId: '' });
-      await createTaskWithOptionalScheduling({ values });
+      await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       const eventDto = (wfmApi.events.create as jest.Mock).mock.calls[0][0];
       expect(eventDto.assignedUserId).toBe('user-123');
@@ -167,7 +202,7 @@ describe('createTaskWithOptionalScheduling', () => {
   describe('flujo IMMEDIATE (sin agenda)', () => {
     it('crea la tarea y NO crea evento ni vinculaciones', async () => {
       const values = makeManualValues();
-      const result = await createTaskWithOptionalScheduling({ values });
+      const result = await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       expect(tasksApi.create).toHaveBeenCalledTimes(1);
       expect(wfmApi.events.create).not.toHaveBeenCalled();
@@ -180,7 +215,7 @@ describe('createTaskWithOptionalScheduling', () => {
   describe('flujo FIELD_SERVICE', () => {
     it('crea tarea + evento porque FIELD_SERVICE exige agenda', async () => {
       const values = makeScheduledValues({ executionMode: TaskExecutionMode.FIELD_SERVICE });
-      const result = await createTaskWithOptionalScheduling({ values });
+      const result = await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       expect(wfmApi.events.create).toHaveBeenCalledTimes(1);
       expect(tasksApi.linkScheduleEvent).toHaveBeenCalledTimes(1);
@@ -194,7 +229,7 @@ describe('createTaskWithOptionalScheduling', () => {
         executionMode: TaskExecutionMode.DUE_DATE,
         dueAt: '2026-07-01T10:00',
       });
-      const result = await createTaskWithOptionalScheduling({ values });
+      const result = await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       const taskDto = (tasksApi.create as jest.Mock).mock.calls[0][0];
       expect(taskDto.dueAt).toBeTruthy();
@@ -206,7 +241,11 @@ describe('createTaskWithOptionalScheduling', () => {
   describe('contextos vinculados', () => {
     it('propaga linkedTicketId al task DTO y al event DTO', async () => {
       const values = makeScheduledValues();
-      await createTaskWithOptionalScheduling({ values, linkedTicketId: 'ticket-999' });
+      await createTaskWithOptionalScheduling({
+        values,
+        timeZone: TIME_ZONE,
+        linkedTicketId: 'ticket-999',
+      });
 
       const taskDto = (tasksApi.create as jest.Mock).mock.calls[0][0];
       const eventDto = (wfmApi.events.create as jest.Mock).mock.calls[0][0];
@@ -217,7 +256,11 @@ describe('createTaskWithOptionalScheduling', () => {
 
     it('propaga linkedExpedienteId al task DTO y al event DTO', async () => {
       const values = makeScheduledValues();
-      await createTaskWithOptionalScheduling({ values, linkedExpedienteId: 'exp-xyz' });
+      await createTaskWithOptionalScheduling({
+        values,
+        timeZone: TIME_ZONE,
+        linkedExpedienteId: 'exp-xyz',
+      });
 
       const taskDto = (tasksApi.create as jest.Mock).mock.calls[0][0];
       const eventDto = (wfmApi.events.create as jest.Mock).mock.calls[0][0];
@@ -228,7 +271,7 @@ describe('createTaskWithOptionalScheduling', () => {
 
     it('usa TaskOriginContext.MANUAL por defecto', async () => {
       const values = makeScheduledValues();
-      await createTaskWithOptionalScheduling({ values });
+      await createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE });
 
       const taskDto = (tasksApi.create as jest.Mock).mock.calls[0][0];
       expect(taskDto.originContext).toBe(TaskOriginContext.MANUAL);
@@ -236,7 +279,11 @@ describe('createTaskWithOptionalScheduling', () => {
 
     it('acepta TaskOriginContext.CRM como override', async () => {
       const values = makeScheduledValues();
-      await createTaskWithOptionalScheduling({ values, sourceContext: TaskOriginContext.CRM });
+      await createTaskWithOptionalScheduling({
+        values,
+        timeZone: TIME_ZONE,
+        sourceContext: TaskOriginContext.CRM,
+      });
 
       const taskDto = (tasksApi.create as jest.Mock).mock.calls[0][0];
       expect(taskDto.originContext).toBe(TaskOriginContext.CRM);
@@ -248,14 +295,18 @@ describe('createTaskWithOptionalScheduling', () => {
       (tasksApi.create as jest.Mock).mockRejectedValue(new Error('API error'));
       const values = makeScheduledValues();
 
-      await expect(createTaskWithOptionalScheduling({ values })).rejects.toThrow('API error');
+      await expect(
+        createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE }),
+      ).rejects.toThrow('API error');
     });
 
     it('propaga el error de wfmApi.events.create al llamador', async () => {
       (wfmApi.events.create as jest.Mock).mockRejectedValue(new Error('Schedule error'));
       const values = makeScheduledValues();
 
-      await expect(createTaskWithOptionalScheduling({ values })).rejects.toThrow('Schedule error');
+      await expect(
+        createTaskWithOptionalScheduling({ values, timeZone: TIME_ZONE }),
+      ).rejects.toThrow('Schedule error');
     });
   });
 });
@@ -294,8 +345,10 @@ describe('reintento tras un fallo posterior a crear la tarea', () => {
 
   async function submitTwiceWithSameValues(): Promise<void> {
     const values = makeScheduledValues({ executionMode: TaskExecutionMode.FIELD_SERVICE });
-    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('fallo simulado');
-    await submitTaskWithAttempt(attemptRef, { values });
+    await expect(
+      submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE }),
+    ).rejects.toThrow('fallo simulado');
+    await submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE });
   }
 
   it('tras un fallo al crear el evento de agenda, el reintento no crea otra tarea', async () => {
@@ -346,9 +399,12 @@ describe('reintento tras un fallo posterior a crear la tarea', () => {
   it('el reintento tras un fallo del evento conserva la tarea aunque cambien los datos de agenda', async () => {
     (wfmApi.events.create as jest.Mock).mockRejectedValueOnce(new Error('fallo simulado'));
     const values = makeScheduledValues();
-    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('fallo simulado');
+    await expect(
+      submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE }),
+    ).rejects.toThrow('fallo simulado');
 
     await submitTaskWithAttempt(attemptRef, {
+      timeZone: TIME_ZONE,
       values: { ...values, title: 'Otro título', scheduledStartTimeLocal: '10:00' },
     });
 
@@ -368,10 +424,15 @@ describe('reintento tras un fallo posterior a crear la tarea', () => {
       })
       .mockRejectedValueOnce(conflict);
     const values = makeScheduledValues();
-    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('fallo simulado');
+    await expect(
+      submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE }),
+    ).rejects.toThrow('fallo simulado');
 
     await expect(
-      submitTaskWithAttempt(attemptRef, { values: { ...values, title: 'Título editado' } }),
+      submitTaskWithAttempt(attemptRef, {
+        values: { ...values, title: 'Título editado' },
+        timeZone: TIME_ZONE,
+      }),
     ).rejects.toBe(conflict);
 
     expect(persistedTasks).toHaveLength(1);
@@ -395,11 +456,15 @@ describe('llave de envío', () => {
       .mockRejectedValueOnce(new Error('red'))
       .mockRejectedValueOnce(new Error('red'));
 
-    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('red');
-    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('red');
-    await submitTaskWithAttempt(attemptRef, { values });
+    await expect(
+      submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE }),
+    ).rejects.toThrow('red');
+    await expect(
+      submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE }),
+    ).rejects.toThrow('red');
+    await submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE });
     expect(attemptRef.current).toBeNull();
-    await submitTaskWithAttempt(attemptRef, { values });
+    await submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE });
 
     const keys = (tasksApi.create as jest.Mock).mock.calls.map((call) => call[1]);
     expect(keys).toHaveLength(4);
@@ -411,10 +476,12 @@ describe('llave de envío', () => {
     const attemptRef: { current: TaskSubmitAttempt | null } = { current: null };
     const values = makeManualValues();
     (tasksApi.create as jest.Mock).mockRejectedValueOnce(new Error('red'));
-    await expect(submitTaskWithAttempt(attemptRef, { values })).rejects.toThrow('red');
+    await expect(
+      submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE }),
+    ).rejects.toThrow('red');
 
     attemptRef.current = null;
-    await submitTaskWithAttempt(attemptRef, { values });
+    await submitTaskWithAttempt(attemptRef, { values, timeZone: TIME_ZONE });
 
     const keys = (tasksApi.create as jest.Mock).mock.calls.map((call) => call[1]);
     expect(keys[1]).not.toBe(keys[0]);
@@ -431,13 +498,17 @@ describe('orden de trabajo solo en FIELD_SERVICE', () => {
   });
 
   it('en SCHEDULED no envía workOrder aunque el formulario traiga la OT marcada', async () => {
-    await createTaskWithOptionalScheduling({ values: makeScheduledValues() });
+    await createTaskWithOptionalScheduling({
+      values: makeScheduledValues(),
+      timeZone: TIME_ZONE,
+    });
 
     expect((wfmApi.events.create as jest.Mock).mock.calls[0][0].workOrder).toBeUndefined();
   });
 
   it('en FIELD_SERVICE envía workOrder', async () => {
     await createTaskWithOptionalScheduling({
+      timeZone: TIME_ZONE,
       values: makeScheduledValues({ executionMode: TaskExecutionMode.FIELD_SERVICE }),
     });
 

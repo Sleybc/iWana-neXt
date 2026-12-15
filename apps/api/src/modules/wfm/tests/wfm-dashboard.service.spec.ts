@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
+import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { WfmDashboardService } from '../services/wfm-dashboard.service';
 
 jest.mock('@iwana/db', () => ({
@@ -21,11 +22,18 @@ describe('WfmDashboardService', () => {
   let service: WfmDashboardService;
   let mockDataSource: Partial<DataSource>;
   let mockRunInTenantSchema: jest.MockedFunction<typeof runInTenantSchema>;
+  const getTimezone = jest.fn<Promise<string>, [string]>();
+  const tenantSettingsReadPort = { getTimezone } as unknown as WfmTenantSettingsReadPort;
 
   beforeEach(() => {
+    getTimezone.mockReset().mockResolvedValue('America/Bogota');
     mockDataSource = {};
     mockRunInTenantSchema = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
-    service = new WfmDashboardService(mockDataSource as DataSource);
+    service = new WfmDashboardService(mockDataSource as DataSource, tenantSettingsReadPort);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   describe('getSummary', () => {
@@ -309,6 +317,66 @@ describe('WfmDashboardService', () => {
           ]),
         ]),
       );
+    });
+
+    describe('«hoy» y «próximos 7 días» en la zona de la empresa (riesgo 39)', () => {
+      async function boundsAt(isoNow: string, timezone: string) {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+        jest.setSystemTime(new Date(isoNow));
+        getTimezone.mockResolvedValue(timezone);
+        const andWhereMock = jest.fn().mockReturnThis();
+        mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
+          const mockQr = {
+            manager: {
+              query: jest.fn().mockResolvedValue([]),
+              createQueryBuilder: () => ({
+                select: jest.fn().mockReturnThis(),
+                addSelect: jest.fn().mockReturnThis(),
+                setParameter: jest.fn().mockReturnThis(),
+                from: jest.fn().mockReturnThis(),
+                where: jest.fn().mockReturnThis(),
+                andWhere: andWhereMock,
+                groupBy: jest.fn().mockReturnThis(),
+                orderBy: jest.fn().mockReturnThis(),
+                limit: jest.fn().mockReturnThis(),
+                getRawOne: jest.fn().mockResolvedValue(null),
+                getRawMany: jest.fn().mockResolvedValue([]),
+              }),
+            },
+          };
+          return fn(mockQr as any);
+        });
+
+        await service.getSummary();
+
+        const param = (name: string): string | undefined => {
+          const call = andWhereMock.mock.calls.find((c) => String(c[0]).includes(`:${name}`));
+          return (call?.[1] as Record<string, Date> | undefined)?.[name]?.toISOString();
+        };
+        return {
+          todayStart: param('todayStart'),
+          todayEnd: param('todayEnd'),
+          sevenDaysLater: param('sevenDaysLater'),
+        };
+      }
+
+      it('a las 20:00 de Bogotá, con el proceso en UTC, «hoy» es el día de la empresa', async () => {
+        // 2026-12-16T01:00Z ya es el 16 en UTC, pero en Bogotá es el 15 a las 20:00.
+        expect(await boundsAt('2026-12-16T01:00:00.000Z', 'America/Bogota')).toEqual({
+          todayStart: '2026-12-15T05:00:00.000Z',
+          todayEnd: '2026-12-16T04:59:59.999Z',
+          sevenDaysLater: '2026-12-23T01:00:00.000Z',
+        });
+      });
+
+      it('con empresa en Nueva York, el día del cambio de hora dura 23 h y los 7 días conservan la hora de pared', async () => {
+        // 08:00 de Nueva York (12:00Z, ya en horario de verano) del 14 → 08:00 del 21 (12:00Z).
+        expect(await boundsAt('2027-03-14T12:00:00.000Z', 'America/New_York')).toEqual({
+          todayStart: '2027-03-14T05:00:00.000Z',
+          todayEnd: '2027-03-15T03:59:59.999Z',
+          sevenDaysLater: '2027-03-21T12:00:00.000Z',
+        });
+      });
     });
 
     it('should bind now when computing technician overdue load in SELECT expressions', async () => {

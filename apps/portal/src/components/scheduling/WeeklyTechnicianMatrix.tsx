@@ -24,12 +24,14 @@ import type {
   WfmTechnicianAvailability,
 } from '@/lib/api-client';
 import {
-  formatShortWfmDayLabel,
   formatWfmTime,
   getTechnicianAvailabilityLabel,
   getTechnicianDisplayName,
   getTechnicianSubtitle,
 } from './scheduling-ui';
+import { addCivilDays } from '@iwana/shared';
+import { dayKeyOf, dayRangeInstants, formatCivilDayShort } from '@/lib/agenda-time';
+import { useAgendaTimeZone } from './agenda-zone';
 import { toLocalTimeValue } from './schedule-event-time';
 import type { MatrixCellSelection, MatrixManualScheduleDraft } from './matrix-scheduling-selection';
 import { buildMatrixCellKey } from './matrix-scheduling-selection';
@@ -38,7 +40,8 @@ interface WeeklyTechnicianMatrixProps {
   technicians: EligibleAssignee[];
   events: WfmScheduleEvent[];
   availability: WfmTechnicianAvailability[];
-  rangeStart: Date;
+  /** Primer día del rango, `YYYY-MM-DD` de la empresa. */
+  rangeStart: string;
   recommendations: WfmScheduleRecommendation[];
   selectedRecommendationId: string | null;
   selectedCell: MatrixCellSelection | null;
@@ -56,33 +59,13 @@ type MatrixDay = {
   endAt: Date;
 };
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
-}
+function buildMatrixDays(rangeStart: string, timeZone: string): MatrixDay[] {
+  return Array.from({ length: 7 }, (_, index) => {
+    const key = addCivilDays(rangeStart, index);
+    const { from, to } = dayRangeInstants(key, key, timeZone);
 
-function toDayKey(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function buildMatrixDays(rangeStart: Date): MatrixDay[] {
-  const days: MatrixDay[] = [];
-
-  for (let index = 0; index < 7; index += 1) {
-    const startAt = new Date(rangeStart);
-    startAt.setDate(rangeStart.getDate() + index);
-    startAt.setHours(0, 0, 0, 0);
-    const endAt = new Date(startAt);
-    endAt.setHours(23, 59, 59, 999);
-
-    days.push({
-      key: toDayKey(startAt),
-      label: formatShortWfmDayLabel(startAt),
-      startAt,
-      endAt,
-    });
-  }
-
-  return days;
+    return { key, label: formatCivilDayShort(key), startAt: from, endAt: to };
+  });
 }
 
 function overlaps(startAt: Date, endAt: Date, otherStartAt: Date, otherEndAt: Date): boolean {
@@ -107,7 +90,8 @@ export function WeeklyTechnicianMatrix({
   onSelectRecommendation,
   onRequestManualTime,
 }: WeeklyTechnicianMatrixProps) {
-  const days = buildMatrixDays(rangeStart);
+  const timeZone = useAgendaTimeZone();
+  const days = buildMatrixDays(rangeStart, timeZone);
   const [openCellKey, setOpenCellKey] = useState<string | null>(null);
   const [manualTimeByCell, setManualTimeByCell] = useState<Record<string, string>>({});
   const selectedCellKey = selectedCell
@@ -200,7 +184,7 @@ export function WeeklyTechnicianMatrix({
                     const dayRecommendations = recommendations.filter(
                       (recommendation) =>
                         recommendation.technicianId === technician.id &&
-                        toDayKey(new Date(recommendation.scheduledStartAt)) === day.key,
+                        dayKeyOf(recommendation.scheduledStartAt, timeZone) === day.key,
                     );
                     const highlightedRecommendation = dayRecommendations.find(
                       (recommendation) =>
@@ -258,7 +242,10 @@ export function WeeklyTechnicianMatrix({
                     const recommendationSelectionDraft = primaryRecommendation
                       ? {
                           ...cellSelection,
-                          startTime: toLocalTimeValue(primaryRecommendation.scheduledStartAt),
+                          startTime: toLocalTimeValue(
+                            primaryRecommendation.scheduledStartAt,
+                            timeZone,
+                          ),
                           duration: String(
                             Math.round(
                               (new Date(primaryRecommendation.scheduledEndAt).getTime() -
@@ -314,8 +301,8 @@ export function WeeklyTechnicianMatrix({
                               {primaryRecommendation && (
                                 <Badge variant="lime">
                                   Recomendado:{' '}
-                                  {formatWfmTime(primaryRecommendation.scheduledStartAt)} -{' '}
-                                  {formatWfmTime(primaryRecommendation.scheduledEndAt)}
+                                  {formatWfmTime(primaryRecommendation.scheduledStartAt, timeZone)}{' '}
+                                  - {formatWfmTime(primaryRecommendation.scheduledEndAt, timeZone)}
                                 </Badge>
                               )}
                               {manualSelectionSummary && (
@@ -359,6 +346,7 @@ export function WeeklyTechnicianMatrix({
                                         ...cellSelection,
                                         startTime: toLocalTimeValue(
                                           recommendation.scheduledStartAt,
+                                          timeZone,
                                         ),
                                         duration: String(
                                           Math.round(
@@ -383,8 +371,12 @@ export function WeeklyTechnicianMatrix({
                                           }}
                                         >
                                           <span className="block font-semibold">
-                                            {formatWfmTime(recommendation.scheduledStartAt)} -{' '}
-                                            {formatWfmTime(recommendation.scheduledEndAt)}
+                                            {formatWfmTime(
+                                              recommendation.scheduledStartAt,
+                                              timeZone,
+                                            )}{' '}
+                                            -{' '}
+                                            {formatWfmTime(recommendation.scheduledEndAt, timeZone)}
                                           </span>
                                           <span className="mt-1 block text-xs">
                                             Score {recommendation.score}

@@ -19,7 +19,7 @@ import {
   resolvePresentationProfile,
   resolveDashboardModuleHealth,
   splitDashboardModuleHealthIds,
-  toLocalDayKey,
+  agendaDayHref,
   type DashboardDataSourceId,
   type DashboardMetricId,
 } from './dashboard-composition';
@@ -197,9 +197,11 @@ describe('registros del inicio', () => {
     expect(resolveDashboardModuleHealth('scheduling')).toBeDefined();
   });
 
-  it('forma la clave local al pasar al siguiente mes', () => {
-    expect(toLocalDayKey(new Date(2026, 0, 31, 23, 59))).toBe('2026-01-31');
-    expect(toLocalDayKey(new Date(2026, 1, 1, 0, 1))).toBe('2026-02-01');
+  it('enlaza la Agenda con el día de la empresa y, sin él, sin fecha', () => {
+    expect(agendaDayHref('2026-12-16')).toBe(
+      '/dashboard/scheduling/agenda?view=day&fromDate=2026-12-16',
+    );
+    expect(agendaDayHref('')).toBe('/dashboard/scheduling/agenda?view=day');
   });
 });
 

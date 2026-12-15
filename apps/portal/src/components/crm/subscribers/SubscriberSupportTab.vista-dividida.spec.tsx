@@ -19,6 +19,10 @@ import type { AssuranceTicket, AssuranceTicketComment, SubscriberRecord } from '
 import { assuranceApi, usersApi, wfmApi } from '@/lib/api-client';
 import { SubscriberSupportTab } from './SubscriberSupportTab';
 
+jest.mock('@/components/scheduling/agenda-zone', () =>
+  require('@/components/scheduling/agenda-zone.test-double').agendaZoneDouble(),
+);
+
 const mockPermissions = { current: new Set<AccessPermissionKey>() };
 
 // Referencias estables (useRouter, usePermissions): un objeto nuevo por render dispara efectos

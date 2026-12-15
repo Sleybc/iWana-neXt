@@ -5,6 +5,7 @@ import {
   WfmWorkType,
   WorkOrderPriority,
   WorkOrderSourceContext,
+  zonedInstant,
 } from '@iwana/shared';
 import type {
   EligibleAssignee,
@@ -37,12 +38,12 @@ interface SchedulingDemoEligibilityInput {
   surface: 'agenda' | 'dashboard';
 }
 
-function toIsoAt(dayKey: string, time: string): string {
-  return new Date(`${dayKey}T${time}:00`).toISOString();
+function toIsoAt(dayKey: string, time: string, timeZone: string): string {
+  return zonedInstant(dayKey, time, timeZone).toISOString();
 }
 
-function buildDemoTechnicians(dayKey: string): InternalUser[] {
-  const createdAt = toIsoAt(dayKey, '06:00');
+function buildDemoTechnicians(dayKey: string, timeZone: string): InternalUser[] {
+  const createdAt = toIsoAt(dayKey, '06:00', timeZone);
 
   return [
     {
@@ -140,8 +141,8 @@ function buildDemoTechnicians(dayKey: string): InternalUser[] {
   ];
 }
 
-function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
-  const createdAt = toIsoAt(dayKey, '06:00');
+function buildDemoEvents(dayKey: string, timeZone: string): WfmScheduleEvent[] {
+  const createdAt = toIsoAt(dayKey, '06:00', timeZone);
 
   return [
     {
@@ -152,8 +153,8 @@ function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
       status: ScheduleEventStatus.SCHEDULED,
       title: 'Instalación GPON barrio norte',
       description: 'Instalación con ventana confirmada en la mañana.',
-      scheduledStartAt: toIsoAt(dayKey, '07:00'),
-      scheduledEndAt: toIsoAt(dayKey, '08:30'),
+      scheduledStartAt: toIsoAt(dayKey, '07:00', timeZone),
+      scheduledEndAt: toIsoAt(dayKey, '08:30', timeZone),
       assignedUserId: '11111111-1111-4111-8111-111111111111',
       assignedTeamId: null,
       address: 'Cra 10 # 94-25',
@@ -180,8 +181,8 @@ function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
       status: ScheduleEventStatus.EN_ROUTE,
       title: 'Soporte ONU sin sincronía',
       description: 'Cliente reporta caída total del servicio.',
-      scheduledStartAt: toIsoAt(dayKey, '09:00'),
-      scheduledEndAt: toIsoAt(dayKey, '10:30'),
+      scheduledStartAt: toIsoAt(dayKey, '09:00', timeZone),
+      scheduledEndAt: toIsoAt(dayKey, '10:30', timeZone),
       assignedUserId: '11111111-1111-4111-8111-111111111111',
       assignedTeamId: null,
       address: 'Cll 73 # 15-11',
@@ -208,8 +209,8 @@ function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
       status: ScheduleEventStatus.SCHEDULED,
       title: 'Visita técnica empresarial',
       description: 'Validación de potencia y ruta interna.',
-      scheduledStartAt: toIsoAt(dayKey, '08:00'),
-      scheduledEndAt: toIsoAt(dayKey, '10:00'),
+      scheduledStartAt: toIsoAt(dayKey, '08:00', timeZone),
+      scheduledEndAt: toIsoAt(dayKey, '10:00', timeZone),
       assignedUserId: '22222222-2222-4222-8222-222222222222',
       assignedTeamId: null,
       address: 'Av. El Dorado # 68-20',
@@ -236,8 +237,8 @@ function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
       status: ScheduleEventStatus.IN_PROGRESS,
       title: 'Ajuste de router extensor',
       description: 'Cruce operativo para mostrar solapes en la agenda.',
-      scheduledStartAt: toIsoAt(dayKey, '09:30'),
-      scheduledEndAt: toIsoAt(dayKey, '11:00'),
+      scheduledStartAt: toIsoAt(dayKey, '09:30', timeZone),
+      scheduledEndAt: toIsoAt(dayKey, '11:00', timeZone),
       assignedUserId: '22222222-2222-4222-8222-222222222222',
       assignedTeamId: null,
       address: 'Cra 68 # 80-30',
@@ -264,8 +265,8 @@ function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
       status: ScheduleEventStatus.SCHEDULED,
       title: 'Mantenimiento nodo occidente',
       description: 'Ventana preventiva coordinada con operaciones.',
-      scheduledStartAt: toIsoAt(dayKey, '11:30'),
-      scheduledEndAt: toIsoAt(dayKey, '13:30'),
+      scheduledStartAt: toIsoAt(dayKey, '11:30', timeZone),
+      scheduledEndAt: toIsoAt(dayKey, '13:30', timeZone),
       assignedUserId: '33333333-3333-4333-8333-333333333333',
       assignedTeamId: null,
       address: 'Zona industrial occidente',
@@ -292,8 +293,8 @@ function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
       status: ScheduleEventStatus.SCHEDULED,
       title: 'Retiro CPE sector industrial',
       description: 'Recuperación de equipos y cierre de contrato.',
-      scheduledStartAt: toIsoAt(dayKey, '14:00'),
-      scheduledEndAt: toIsoAt(dayKey, '15:30'),
+      scheduledStartAt: toIsoAt(dayKey, '14:00', timeZone),
+      scheduledEndAt: toIsoAt(dayKey, '15:30', timeZone),
       assignedUserId: '44444444-4444-4444-8444-444444444444',
       assignedTeamId: null,
       address: 'Cll 13 # 37-18',
@@ -320,8 +321,8 @@ function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
       status: ScheduleEventStatus.SCHEDULED,
       title: 'Levantamiento técnico para expansión',
       description: 'Visita de factibilidad en edificio corporativo.',
-      scheduledStartAt: toIsoAt(dayKey, '16:00'),
-      scheduledEndAt: toIsoAt(dayKey, '17:30'),
+      scheduledStartAt: toIsoAt(dayKey, '16:00', timeZone),
+      scheduledEndAt: toIsoAt(dayKey, '17:30', timeZone),
       assignedUserId: '44444444-4444-4444-8444-444444444444',
       assignedTeamId: null,
       address: 'Cra 7 # 127-48',
@@ -343,8 +344,11 @@ function buildDemoEvents(dayKey: string): WfmScheduleEvent[] {
   ];
 }
 
-function buildDemoPendingVisitResponse(dayKey: string): ListWfmVisitRequestsResponse {
-  const createdAt = toIsoAt(dayKey, '06:15');
+function buildDemoPendingVisitResponse(
+  dayKey: string,
+  timeZone: string,
+): ListWfmVisitRequestsResponse {
+  const createdAt = toIsoAt(dayKey, '06:15', timeZone);
 
   const items: WfmVisitRequest[] = [
     {
@@ -359,9 +363,9 @@ function buildDemoPendingVisitResponse(dayKey: string): ListWfmVisitRequestsResp
       priority: WorkOrderPriority.HIGH,
       title: 'Instalación FTTH torre 4',
       description: 'Cliente disponible entre 14:00 y 18:00.',
-      requestedWindowStartAt: toIsoAt(dayKey, '14:00'),
-      requestedWindowEndAt: toIsoAt(dayKey, '18:00'),
-      slaDueAt: toIsoAt(dayKey, '18:30'),
+      requestedWindowStartAt: toIsoAt(dayKey, '14:00', timeZone),
+      requestedWindowEndAt: toIsoAt(dayKey, '18:00', timeZone),
+      slaDueAt: toIsoAt(dayKey, '18:30', timeZone),
       address: 'Cra 19 # 103-44',
       municipality: 'Bogotá',
       sector: 'Cedritos',
@@ -396,9 +400,9 @@ function buildDemoPendingVisitResponse(dayKey: string): ListWfmVisitRequestsResp
       priority: WorkOrderPriority.URGENT,
       title: 'Validar caída recurrente de enlace',
       description: 'Falta confirmar acceso al cuarto técnico.',
-      requestedWindowStartAt: toIsoAt(dayKey, '10:00'),
-      requestedWindowEndAt: toIsoAt(dayKey, '12:00'),
-      slaDueAt: toIsoAt(dayKey, '13:00'),
+      requestedWindowStartAt: toIsoAt(dayKey, '10:00', timeZone),
+      requestedWindowEndAt: toIsoAt(dayKey, '12:00', timeZone),
+      slaDueAt: toIsoAt(dayKey, '13:00', timeZone),
       address: 'Cll 95 # 11A-30',
       municipality: 'Bogotá',
       sector: 'Chicó',
@@ -434,9 +438,9 @@ function buildDemoPendingVisitResponse(dayKey: string): ListWfmVisitRequestsResp
       priority: WorkOrderPriority.NORMAL,
       title: 'Visita de factibilidad logística',
       description: 'Confirmar ductería y potencia disponible.',
-      requestedWindowStartAt: toIsoAt(dayKey, '15:00'),
-      requestedWindowEndAt: toIsoAt(dayKey, '17:00'),
-      slaDueAt: toIsoAt(dayKey, '19:00'),
+      requestedWindowStartAt: toIsoAt(dayKey, '15:00', timeZone),
+      requestedWindowEndAt: toIsoAt(dayKey, '17:00', timeZone),
+      slaDueAt: toIsoAt(dayKey, '19:00', timeZone),
       address: 'Autopista sur km 7',
       municipality: 'Soacha',
       sector: 'Zona industrial',
@@ -471,9 +475,9 @@ function buildDemoPendingVisitResponse(dayKey: string): ListWfmVisitRequestsResp
       priority: WorkOrderPriority.HIGH,
       title: 'Normalizar acometida y herraje',
       description: 'Cliente validó atención después de las 08:00.',
-      requestedWindowStartAt: toIsoAt(dayKey, '08:00'),
-      requestedWindowEndAt: toIsoAt(dayKey, '11:00'),
-      slaDueAt: toIsoAt(dayKey, '16:00'),
+      requestedWindowStartAt: toIsoAt(dayKey, '08:00', timeZone),
+      requestedWindowEndAt: toIsoAt(dayKey, '11:00', timeZone),
+      slaDueAt: toIsoAt(dayKey, '16:00', timeZone),
       address: 'Cra 52 # 4-18',
       municipality: 'Bogotá',
       sector: 'Kennedy',
@@ -509,11 +513,11 @@ function buildDemoPendingVisitResponse(dayKey: string): ListWfmVisitRequestsResp
   };
 }
 
-function buildSchedulingDemoDataset(dayKey: string): SchedulingDemoDataset {
+function buildSchedulingDemoDataset(dayKey: string, timeZone: string): SchedulingDemoDataset {
   return {
-    technicians: buildDemoTechnicians(dayKey),
-    events: buildDemoEvents(dayKey),
-    pendingVisitResponse: buildDemoPendingVisitResponse(dayKey),
+    technicians: buildDemoTechnicians(dayKey, timeZone),
+    events: buildDemoEvents(dayKey, timeZone),
+    pendingVisitResponse: buildDemoPendingVisitResponse(dayKey, timeZone),
   };
 }
 
@@ -540,9 +544,12 @@ export function shouldUseSchedulingDemoState({
   );
 }
 
-export function buildSchedulingDemoState(filters: SchedulingFilters): SchedulingDemoState {
+export function buildSchedulingDemoState(
+  filters: SchedulingFilters,
+  timeZone: string,
+): SchedulingDemoState {
   const dayKey = filters.fromDate;
-  const dataset = buildSchedulingDemoDataset(dayKey);
+  const dataset = buildSchedulingDemoDataset(dayKey, timeZone);
 
   return {
     technicians: filters.technicianId

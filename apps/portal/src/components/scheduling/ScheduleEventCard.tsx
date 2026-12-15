@@ -16,6 +16,7 @@ import {
   formatScheduleEventLocation,
   useVisitRequestFieldAccess,
 } from './visit-request-field-access';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface ScheduleEventCardProps {
   event: WfmScheduleEvent;
@@ -30,12 +31,13 @@ export function ScheduleEventCard({
   variant,
   onSelect,
 }: ScheduleEventCardProps) {
+  const timeZone = useAgendaTimeZone();
   const { address: addressAllowed } = useVisitRequestFieldAccess();
   const isTimeline = variant === 'timeline';
   const isCompact = variant === 'compact';
   const rangeLabel = isTimeline
-    ? `${formatWfmTime(event.scheduledStartAt)} - ${formatWfmTime(event.scheduledEndAt)}`
-    : formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt);
+    ? `${formatWfmTime(event.scheduledStartAt, timeZone)} - ${formatWfmTime(event.scheduledEndAt, timeZone)}`
+    : formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt, timeZone);
 
   return (
     <ListRow onClick={() => onSelect(event)} aria-label={`Evento ${event.title} ${rangeLabel}`}>
@@ -59,7 +61,7 @@ export function ScheduleEventCard({
           {!isTimeline && (
             <p className="flex items-center gap-2">
               <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-              {formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt)}
+              {formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt, timeZone)}
             </p>
           )}
           <p className="flex items-center gap-2">

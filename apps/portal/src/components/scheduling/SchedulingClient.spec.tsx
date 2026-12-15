@@ -8,11 +8,19 @@ import {
   WfmWorkType,
   WorkOrderPriority,
   WorkOrderSourceContext,
+  zonedInstant,
 } from '@iwana/shared';
 import { wfmPermissionsTestState } from '@/test-utils/wfm-permissions';
 import { SchedulingClient } from './SchedulingClient';
 import { ApiError, assuranceApi, crmApi, tasksApi, wfmApi } from '@/lib/api-client';
+import { todayKey } from '@/lib/agenda-time';
 import { PENDING_VISIT_DRAG_MIME, serializePendingVisitDragPayload } from './daily-schedule-draft';
+import { setTestAgendaTimeZone, TEST_AGENDA_TIME_ZONE } from './agenda-zone.test-double';
+
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
+// 06:00 del 23-jun-2026 en Bogotá (UTC−5): un instante con Z no cambia con la zona de Jest.
+const SYSTEM_TIME_0600_BOGOTA = new Date('2026-06-23T11:00:00.000Z');
 
 const useAuthMock = jest.fn();
 const replaceMock = jest.fn();
@@ -285,15 +293,14 @@ function buildEvent() {
   };
 }
 
-function buildEventForVisibleDay(index: number, day = new Date()) {
-  const scheduledStartAt = new Date(
-    day.getFullYear(),
-    day.getMonth(),
-    day.getDate(),
-    7 + (index % 10),
-    (index % 2) * 30,
-    0,
-    0,
+// Hora de la empresa (Bogotá), no la del navegador: con Jest en otra zona el «hoy» de la agenda
+// y el de la prueba serían días distintos.
+function buildEventForVisibleDay(index: number, dayKey = todayKey(TEST_AGENDA_TIME_ZONE)) {
+  const hour = String(7 + (index % 10)).padStart(2, '0');
+  const scheduledStartAt = zonedInstant(
+    dayKey,
+    `${hour}:${(index % 2) * 30 === 0 ? '00' : '30'}`,
+    TEST_AGENDA_TIME_ZONE,
   );
   const scheduledEndAt = new Date(scheduledStartAt.getTime() + 45 * 60 * 1000);
 
@@ -611,7 +618,7 @@ describe('SchedulingClient', () => {
 
   it('abre el mismo wizard desde quick create con valores de franja precargados', async () => {
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-06-23T06:00:00'));
+    jest.setSystemTime(SYSTEM_TIME_0600_BOGOTA);
 
     try {
       render(<SchedulingClient surface="agenda" />);
@@ -648,7 +655,7 @@ describe('SchedulingClient', () => {
 
   it('ante un 409 de llave con otro cuerpo muestra que la tarea ya existe y no crea otra', async () => {
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-06-23T06:00:00'));
+    jest.setSystemTime(SYSTEM_TIME_0600_BOGOTA);
     // jsdom no trae crypto.randomUUID; la llave del envío lo necesita.
     Object.defineProperty(globalThis.crypto, 'randomUUID', {
       configurable: true,
@@ -688,6 +695,63 @@ describe('SchedulingClient', () => {
       jest.useRealTimers();
     }
   });
+
+  // La celda de las 07:00 es la de la pared de la empresa; el navegador de Jest (Bogotá, Los Ángeles,
+  // Madrid) no entra. Nueva York el 14-mar-2027 es el día del cambio de horario (UTC−5 → UTC−4).
+  it.each([
+    ['Bogotá', TEST_AGENDA_TIME_ZONE, '2026-06-23T11:00:00.000Z', '2026-06-23T12:00:00.000Z'],
+    [
+      'Nueva York (14-mar-2027)',
+      'America/New_York',
+      '2027-03-14T10:00:00.000Z',
+      '2027-03-14T11:00:00.000Z',
+    ],
+  ])(
+    'alta rápida: la celda de las 07:00 de la empresa en %s guarda la tarea con agenda en su hora',
+    async (_company, companyZone, now, expectedStart) => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(now));
+      setTestAgendaTimeZone(companyZone);
+      Object.defineProperty(globalThis.crypto, 'randomUUID', {
+        configurable: true,
+        value: () => '00000000-0000-4000-8000-000000000002',
+      });
+      tasksApiMock.create.mockResolvedValue({ id: 'task-001', taskNumber: 'TAR-001' });
+      tasksApiMock.linkScheduleEvent.mockResolvedValue({});
+      wfmApiMock.events.create.mockResolvedValue({ ...buildEvent(), id: 'evt-new' });
+
+      try {
+        render(<SchedulingClient surface="agenda" />);
+        fireEvent.click(
+          await screen.findByRole('button', {
+            name: /Crear evento para Luisa Campos a las 07:00/i,
+          }),
+        );
+        await screen.findByText('Crear tarea con agenda sugerida');
+        const dialog = screen.getByRole('dialog');
+        fireEvent.change(within(dialog).getByLabelText('Titulo'), {
+          target: { value: 'Visita rapida centro' },
+        });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Continuar' }));
+        await within(dialog).findByText(/Paso 2 de 2/);
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Crear tarea y agenda' }));
+
+        await screen.findByText(/quedó creada con la agenda/);
+        expect(wfmApiMock.events.create).toHaveBeenCalledTimes(1);
+        expect(wfmApiMock.events.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scheduledStartAt: expectedStart,
+            // Una hora de duración: la de la franja de la celda.
+            scheduledEndAt: new Date(new Date(expectedStart).getTime() + 3_600_000).toISOString(),
+          }),
+        );
+      } finally {
+        setTestAgendaTimeZone(null);
+        Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
+        jest.useRealTimers();
+      }
+    },
+  );
 
   it('abre la jornada diaria desde una celda del mes para conservar el contexto operativo', async () => {
     render(<SchedulingClient surface="agenda" />);
@@ -956,7 +1020,7 @@ describe('SchedulingClient', () => {
     // 14:00 locales y rojo el resto de la jornada — y en CI, que corre en UTC, rojo
     // cinco horas antes. Se fija el reloj con el patrón que ya usa este archivo.
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-06-23T06:00:00'));
+    jest.setSystemTime(SYSTEM_TIME_0600_BOGOTA);
 
     try {
       wfmApiMock.visitRequests.list.mockResolvedValue({
@@ -1002,6 +1066,75 @@ describe('SchedulingClient', () => {
       jest.useRealTimers();
     }
   });
+
+  // Borrador arrastrado a la celda de las 14:00 → «Confirmar agenda» de la grilla → confirmación:
+  // lo que viaja a `visitRequests.schedule` es la pared de la empresa, no la del navegador.
+  it.each([
+    ['Bogotá', TEST_AGENDA_TIME_ZONE, '2026-06-23T11:00:00.000Z', '2026-06-23T19:00:00.000Z'],
+    [
+      'Nueva York (14-mar-2027)',
+      'America/New_York',
+      '2027-03-14T10:00:00.000Z',
+      '2027-03-14T18:00:00.000Z',
+    ],
+  ])(
+    'borrador arrastrado a las 14:00 de la empresa en %s se agenda en su hora',
+    async (_company, companyZone, now, expectedStart) => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(now));
+      setTestAgendaTimeZone(companyZone);
+      wfmApiMock.visitRequests.list.mockResolvedValue({
+        items: [buildPendingVisitRequest()],
+        meta: { total: 1, page: 1, limit: 8, totalPages: 1 },
+      });
+      wfmApiMock.visitRequests.schedule.mockResolvedValue({
+        ...buildPendingVisitRequest(),
+        expedienteId: null,
+      });
+
+      try {
+        render(<SchedulingClient surface="agenda" />);
+
+        const dropTarget = await screen.findByRole('button', {
+          name: /Crear evento para Luisa Campos a las 14:00/i,
+        });
+        const dragPayload = serializePendingVisitDragPayload({
+          visitRequestId: 'vr-1',
+          organizationSiteId: '77777777-7777-4777-8777-777777777777',
+          workType: WfmWorkType.INSTALLATION,
+          durationMinutes: 90,
+          customerDisplayName: 'María Gómez',
+          title: 'Instalación GPON barrio norte',
+        });
+        const dataTransfer = {
+          getData: jest.fn((type: string) => (type === PENDING_VISIT_DRAG_MIME ? dragPayload : '')),
+          dropEffect: 'copy',
+        };
+        fireEvent.dragOver(dropTarget, { dataTransfer });
+        fireEvent.drop(dropTarget, { dataTransfer });
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Confirmar agenda' }));
+        const dialog = await screen.findByRole('dialog', { name: /Confirmar agendamiento/i });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+
+        // Se espera al aviso final para que los cambios de estado de la carga posterior cierren dentro de la prueba.
+        await screen.findByText(/quedó agendada correctamente/);
+        expect(wfmApiMock.visitRequests.schedule).toHaveBeenCalledTimes(1);
+        expect(wfmApiMock.visitRequests.schedule).toHaveBeenCalledWith(
+          'vr-1',
+          expect.objectContaining({
+            assignedUserId: TECHNICIAN_ID,
+            scheduledStartAt: expectedStart,
+            // 90 minutos de duración del arrastre.
+            scheduledEndAt: new Date(new Date(expectedStart).getTime() + 90 * 60_000).toISOString(),
+          }),
+        );
+      } finally {
+        setTestAgendaTimeZone(null);
+        jest.useRealTimers();
+      }
+    },
+  );
 
   it('renderiza el resumen operativo y no muestra calendario completo en dashboard', async () => {
     pathnameMock = '/dashboard/scheduling';
@@ -1372,7 +1505,7 @@ describe('SchedulingClient', () => {
 
     it('conserva el borrador y la misma barra al cambiar de vista y volver a Día', async () => {
       jest.useFakeTimers();
-      jest.setSystemTime(new Date('2026-06-23T06:00:00'));
+      jest.setSystemTime(SYSTEM_TIME_0600_BOGOTA);
 
       try {
         wfmApiMock.visitRequests.list.mockResolvedValue({
@@ -1495,7 +1628,7 @@ describe('SchedulingClient', () => {
       // Reloj fijo: ScheduleCalendar descarta las franjas pasadas contra `new Date()` real.
       beforeEach(() => {
         jest.useFakeTimers();
-        jest.setSystemTime(new Date('2026-06-23T06:00:00'));
+        jest.setSystemTime(SYSTEM_TIME_0600_BOGOTA);
       });
       afterEach(() => {
         jest.useRealTimers();

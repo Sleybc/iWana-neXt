@@ -195,8 +195,7 @@ export const DASHBOARD_METRIC_REGISTRY: Record<DashboardMetricId, DashboardMetri
     description: 'Agenda del día en curso',
     accent: 'primary',
     icon: CalendarClock,
-    buildHref: (todayLocalDate) =>
-      `/dashboard/scheduling/agenda?view=day&fromDate=${encodeURIComponent(todayLocalDate)}`,
+    buildHref: agendaDayHref,
     sources: ['wfm'],
   },
   'I-2': {
@@ -435,12 +434,14 @@ export function resolveDashboardBlock(id: DashboardBlockId): DashboardBlockDefin
   return DASHBOARD_BLOCK_REGISTRY[id];
 }
 
-/** Fecha local YYYY-MM-DD para filtros de agenda (I-1). */
-export function toLocalDayKey(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+/**
+ * Enlace a la Agenda del día. `today` es el día de la empresa; vacío (la zona aún no llega) abre
+ * la Agenda sin fecha: ella resuelve su «hoy» con la zona de la empresa, nunca la del navegador.
+ */
+export function agendaDayHref(today: string): string {
+  return today
+    ? `/dashboard/scheduling/agenda?view=day&fromDate=${encodeURIComponent(today)}`
+    : '/dashboard/scheduling/agenda?view=day';
 }
 
 /** Piezas de una composición (o del techo) que piden datos remotos. */

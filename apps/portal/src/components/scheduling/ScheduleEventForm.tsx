@@ -45,10 +45,11 @@ import {
   isScheduleStartInPast,
   isScheduleWindowAllowedForWorkType,
   SCHEDULE_PAST_NOT_ALLOWED_MESSAGE,
-  toDateFromLocalDateValue,
   toLocalDateValue,
   toLocalTimeValue,
 } from './schedule-event-time';
+import { civilDayToPickerDate, pickerDateToCivilDay } from '@/lib/civil-day-picker';
+import { useAgendaTimeZone } from './agenda-zone';
 import { getOperatingWindowMessage, useOperatingWindow } from './useOperatingWindow';
 
 const optionalUuidField = z
@@ -106,87 +107,109 @@ function parseCoordinates(value: string | undefined): {
   return { latitude: lat, longitude: lng };
 }
 
-function formatRecommendationRange(recommendation: WfmScheduleRecommendation): string {
-  return `${toLocalDateValue(recommendation.scheduledStartAt)} ${toLocalTimeValue(
+function formatRecommendationRange(
+  recommendation: WfmScheduleRecommendation,
+  timeZone: string,
+): string {
+  return `${toLocalDateValue(recommendation.scheduledStartAt, timeZone)} ${toLocalTimeValue(
     recommendation.scheduledStartAt,
-  )} - ${toLocalTimeValue(recommendation.scheduledEndAt)}`;
+    timeZone,
+  )} - ${toLocalTimeValue(recommendation.scheduledEndAt, timeZone)}`;
 }
 
-const scheduleEventFormSchema = z
-  .object({
-    type: z.nativeEnum(WfmWorkType, {
-      error: (issue) => (issue.input === undefined ? 'Selecciona un tipo de trabajo.' : undefined),
-    }),
-    title: z.string().trim().min(1, 'El título es obligatorio.').max(160, 'Máximo 160 caracteres.'),
-    description: z.string().trim().max(500, 'Máximo 500 caracteres.').optional().or(z.literal('')),
-    scheduledDateLocal: z.string().min(1, 'Selecciona la fecha de visita.'),
-    scheduledStartTimeLocal: z.string().min(1, 'Selecciona la hora de llegada.'),
-    durationMinutes: z.coerce
-      .number<number>({ error: 'Ingresa una duración válida.' })
-      .int('Ingresa una duración válida.')
-      .min(15, 'La duración mínima es de 15 minutos.')
-      .max(12 * 60, 'La duración máxima es de 12 horas.'),
-    assignedUserId: z.string().guid('Selecciona un responsable válido.'),
-    address: z.string().trim().max(255, 'Máximo 255 caracteres.').optional().or(z.literal('')),
-    municipality: z.string().trim().max(120, 'Máximo 120 caracteres.').optional().or(z.literal('')),
-    sector: z.string().trim().max(120, 'Máximo 120 caracteres.').optional().or(z.literal('')),
-    coordinates: coordinatesField,
-    expedienteId: optionalUuidField,
-    subscriberId: optionalUuidField,
-    ticketId: z.string().trim().max(160, 'Máximo 160 caracteres.').optional().or(z.literal('')),
-    contractId: optionalUuidField,
-    createWorkOrder: z.boolean(),
-    workOrderSummary: z
-      .string()
-      .trim()
-      .max(200, 'Máximo 200 caracteres.')
-      .optional()
-      .or(z.literal('')),
-    workOrderNotes: z
-      .string()
-      .trim()
-      .max(500, 'Máximo 500 caracteres.')
-      .optional()
-      .or(z.literal('')),
-    workOrderPriority: z.nativeEnum(WorkOrderPriority),
-    workOrderType: z.union([z.nativeEnum(WfmWorkType), z.literal('')]),
-    workOrderSourceContext: z.nativeEnum(WorkOrderSourceContext),
-    workOrderSourceRef: z
-      .string()
-      .trim()
-      .max(160, 'Máximo 160 caracteres.')
-      .optional()
-      .or(z.literal('')),
-  })
-  .superRefine((values, ctx) => {
-    const scheduleWindow = buildScheduleWindow(
-      values.scheduledDateLocal,
-      values.scheduledStartTimeLocal,
-      values.durationMinutes,
-    );
+/** El esquema depende de la zona: la ventana de la visita se valida en la hora de la empresa. */
+const createScheduleEventFormSchema = (timeZone: string) =>
+  z
+    .object({
+      type: z.nativeEnum(WfmWorkType, {
+        error: (issue) =>
+          issue.input === undefined ? 'Selecciona un tipo de trabajo.' : undefined,
+      }),
+      title: z
+        .string()
+        .trim()
+        .min(1, 'El título es obligatorio.')
+        .max(160, 'Máximo 160 caracteres.'),
+      description: z
+        .string()
+        .trim()
+        .max(500, 'Máximo 500 caracteres.')
+        .optional()
+        .or(z.literal('')),
+      scheduledDateLocal: z.string().min(1, 'Selecciona la fecha de visita.'),
+      scheduledStartTimeLocal: z.string().min(1, 'Selecciona la hora de llegada.'),
+      durationMinutes: z.coerce
+        .number<number>({ error: 'Ingresa una duración válida.' })
+        .int('Ingresa una duración válida.')
+        .min(15, 'La duración mínima es de 15 minutos.')
+        .max(12 * 60, 'La duración máxima es de 12 horas.'),
+      assignedUserId: z.string().guid('Selecciona un responsable válido.'),
+      address: z.string().trim().max(255, 'Máximo 255 caracteres.').optional().or(z.literal('')),
+      municipality: z
+        .string()
+        .trim()
+        .max(120, 'Máximo 120 caracteres.')
+        .optional()
+        .or(z.literal('')),
+      sector: z.string().trim().max(120, 'Máximo 120 caracteres.').optional().or(z.literal('')),
+      coordinates: coordinatesField,
+      expedienteId: optionalUuidField,
+      subscriberId: optionalUuidField,
+      ticketId: z.string().trim().max(160, 'Máximo 160 caracteres.').optional().or(z.literal('')),
+      contractId: optionalUuidField,
+      createWorkOrder: z.boolean(),
+      workOrderSummary: z
+        .string()
+        .trim()
+        .max(200, 'Máximo 200 caracteres.')
+        .optional()
+        .or(z.literal('')),
+      workOrderNotes: z
+        .string()
+        .trim()
+        .max(500, 'Máximo 500 caracteres.')
+        .optional()
+        .or(z.literal('')),
+      workOrderPriority: z.nativeEnum(WorkOrderPriority),
+      workOrderType: z.union([z.nativeEnum(WfmWorkType), z.literal('')]),
+      workOrderSourceContext: z.nativeEnum(WorkOrderSourceContext),
+      workOrderSourceRef: z
+        .string()
+        .trim()
+        .max(160, 'Máximo 160 caracteres.')
+        .optional()
+        .or(z.literal('')),
+    })
+    .superRefine((values, ctx) => {
+      const scheduleWindow = buildScheduleWindow(
+        values.scheduledDateLocal,
+        values.scheduledStartTimeLocal,
+        values.durationMinutes,
+        timeZone,
+      );
 
-    if (!scheduleWindow) {
-      return;
-    }
+      if (!scheduleWindow) {
+        return;
+      }
 
-    if (scheduleWindow.endAt.getTime() <= scheduleWindow.startAt.getTime()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['durationMinutes'],
-        message: 'La hora de fin debe ser posterior al inicio.',
-      });
-    }
+      if (scheduleWindow.endAt.getTime() <= scheduleWindow.startAt.getTime()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['durationMinutes'],
+          message: 'La hora de fin debe ser posterior al inicio.',
+        });
+      }
 
-    if (values.createWorkOrder && !values.workOrderSummary?.trim()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['workOrderSummary'],
-        message: 'Resume la orden de trabajo asociada.',
-      });
-    }
-  });
+      if (values.createWorkOrder && !values.workOrderSummary?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['workOrderSummary'],
+          message: 'Resume la orden de trabajo asociada.',
+        });
+      }
+    });
 
-type ScheduleEventFormValues = z.infer<typeof scheduleEventFormSchema>;
+type ScheduleEventFormValues = z.infer<ReturnType<typeof createScheduleEventFormSchema>>;
 
 export type ScheduleEventFormInitialValues = Partial<ScheduleEventFormValues>;
 
@@ -206,8 +229,8 @@ interface ScheduleEventFormProps {
   isManualFlow?: boolean | undefined;
 }
 
-function buildDefaultFormValues(): ScheduleEventFormValues {
-  const startDefaults = buildDefaultScheduleStart(1);
+function buildDefaultFormValues(timeZone: string): ScheduleEventFormValues {
+  const startDefaults = buildDefaultScheduleStart(1, timeZone);
 
   return {
     type: WfmWorkType.TECHNICAL_VISIT,
@@ -236,9 +259,10 @@ function buildDefaultFormValues(): ScheduleEventFormValues {
 }
 
 function buildResolvedFormValues(
+  timeZone: string,
   initialValues?: ScheduleEventFormInitialValues | undefined,
 ): ScheduleEventFormValues {
-  const mergedValues = { ...buildDefaultFormValues(), ...initialValues };
+  const mergedValues = { ...buildDefaultFormValues(timeZone), ...initialValues };
 
   if (typeof initialValues?.durationMinutes !== 'number') {
     mergedValues.durationMinutes = getDefaultDurationForWorkType(mergedValues.type);
@@ -260,6 +284,11 @@ export function ScheduleEventForm({
   lockOperationalFlow,
   isManualFlow = false,
 }: ScheduleEventFormProps) {
+  const timeZone = useAgendaTimeZone();
+  const scheduleEventFormSchema = useMemo(
+    () => createScheduleEventFormSchema(timeZone),
+    [timeZone],
+  );
   const technicianOptions = useMemo(() => buildTechnicianOptions(technicians), [technicians]);
   const operationalTechnicians = useMemo(
     () => filterOperationalTechnicians(technicians),
@@ -269,7 +298,10 @@ export function ScheduleEventForm({
     () => filterRecommendationCandidateUsers(technicians),
     [technicians],
   );
-  const defaultValues = useMemo(() => buildResolvedFormValues(initialValues), [initialValues]);
+  const defaultValues = useMemo(
+    () => buildResolvedFormValues(timeZone, initialValues),
+    [initialValues, timeZone],
+  );
 
   const {
     register,
@@ -309,8 +341,9 @@ export function ScheduleEventForm({
   );
   const durationInputId = useId();
   const scheduleWindow = useMemo(
-    () => buildScheduleWindow(scheduledDateLocal, scheduledStartTimeLocal, durationMinutes),
-    [scheduledDateLocal, scheduledStartTimeLocal, durationMinutes],
+    () =>
+      buildScheduleWindow(scheduledDateLocal, scheduledStartTimeLocal, durationMinutes, timeZone),
+    [scheduledDateLocal, scheduledStartTimeLocal, durationMinutes, timeZone],
   );
   const { operatingWindow, isLoadingOperatingWindow, operatingWindowError } = useOperatingWindow({
     workType: type,
@@ -362,6 +395,7 @@ export function ScheduleEventForm({
           values.scheduledDateLocal,
           values.scheduledStartTimeLocal,
           values.durationMinutes,
+          timeZone,
         );
         const { latitude, longitude } = parseCoordinates(values.coordinates);
         const sector = values.sector?.trim();
@@ -374,7 +408,14 @@ export function ScheduleEventForm({
           return;
         }
 
-        if (!isScheduleWindowAllowedForWorkType(values.type, scheduleValues, operatingWindow)) {
+        if (
+          !isScheduleWindowAllowedForWorkType(
+            values.type,
+            scheduleValues,
+            operatingWindow,
+            timeZone,
+          )
+        ) {
           setError('scheduledStartTimeLocal', {
             type: 'validate',
             message:
@@ -398,8 +439,8 @@ export function ScheduleEventForm({
         const payload: CreateWfmScheduleEventDto = {
           type: values.type,
           title: values.title.trim(),
-          scheduledStartAt: toIsoFromDatetimeLocal(scheduleValues.scheduledStartAtLocal),
-          scheduledEndAt: toIsoFromDatetimeLocal(scheduleValues.scheduledEndAtLocal),
+          scheduledStartAt: scheduleValues.startAt.toISOString(),
+          scheduledEndAt: scheduleValues.endAt.toISOString(),
           assignedUserId: values.assignedUserId,
         };
 
@@ -515,8 +556,8 @@ export function ScheduleEventForm({
                 id="schedule-event-date"
                 label="Fecha de visita"
                 requiredIndicator
-                value={toDateFromLocalDateValue(field.value)}
-                onChange={(date) => field.onChange(date ? toLocalDateValue(date) : '')}
+                value={civilDayToPickerDate(field.value)}
+                onChange={(date) => field.onChange(date ? pickerDateToCivilDay(date) : '')}
                 onBlur={field.onBlur}
                 disabled={isSubmitting}
                 {...(errors.scheduledDateLocal?.message
@@ -668,7 +709,7 @@ export function ScheduleEventForm({
           label="Termina"
           value={
             scheduleWindow
-              ? `${toLocalDateValue(scheduleWindow.endAt)} ${toLocalTimeValue(scheduleWindow.endAt)}`
+              ? `${toLocalDateValue(scheduleWindow.endAt, timeZone)} ${toLocalTimeValue(scheduleWindow.endAt, timeZone)}`
               : 'No disponible'
           }
           readOnly
@@ -796,8 +837,8 @@ export function ScheduleEventForm({
                   const result = await onFindRecommendations({
                     workType: type,
                     durationMinutes,
-                    windowStartAt: toIsoFromDatetimeLocal(`${scheduledDateLocal}T00:00`),
-                    windowEndAt: toIsoFromDatetimeLocal(`${scheduledDateLocal}T23:59`),
+                    windowStartAt: toIsoFromDatetimeLocal(`${scheduledDateLocal}T00:00`, timeZone),
+                    windowEndAt: toIsoFromDatetimeLocal(`${scheduledDateLocal}T23:59`, timeZone),
                     candidateUserIds: recommendationCandidates.map((technician) => technician.id),
                     municipality: municipality?.trim() || null,
                     sector: sector?.trim() || null,
@@ -845,7 +886,8 @@ export function ScheduleEventForm({
                     key={`${recommendation.technicianId}-${recommendation.scheduledStartAt}`}
                     selected={
                       isSelected &&
-                      scheduledStartTimeLocal === toLocalTimeValue(recommendation.scheduledStartAt)
+                      scheduledStartTimeLocal ===
+                        toLocalTimeValue(recommendation.scheduledStartAt, timeZone)
                     }
                     onClick={() => {
                       const startAt = new Date(recommendation.scheduledStartAt);
@@ -853,11 +895,11 @@ export function ScheduleEventForm({
                         shouldDirty: true,
                         shouldValidate: true,
                       });
-                      setValue('scheduledDateLocal', toLocalDateValue(startAt), {
+                      setValue('scheduledDateLocal', toLocalDateValue(startAt, timeZone), {
                         shouldDirty: true,
                         shouldValidate: true,
                       });
-                      setValue('scheduledStartTimeLocal', toLocalTimeValue(startAt), {
+                      setValue('scheduledStartTimeLocal', toLocalTimeValue(startAt, timeZone), {
                         shouldDirty: true,
                         shouldValidate: true,
                       });
@@ -871,7 +913,7 @@ export function ScheduleEventForm({
                             : 'Responsable no disponible'}
                         </p>
                         <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                          {formatRecommendationRange(recommendation)}
+                          {formatRecommendationRange(recommendation, timeZone)}
                         </p>
                       </div>
                       <Badge variant="lime">{recommendation.score} pts</Badge>

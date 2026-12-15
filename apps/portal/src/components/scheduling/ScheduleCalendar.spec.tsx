@@ -15,6 +15,8 @@ import {
 import { buildDailyDraftFromDrop, serializePendingVisitDragPayload } from './daily-schedule-draft';
 import type { InternalUser, WfmScheduleEvent, WfmVisitRequest } from '@/lib/api-client';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const technician = {
   id: 'tech-1',
   firstName: 'Luisa',
@@ -53,7 +55,8 @@ function buildEvent(overrides: Partial<ScheduleEventFixture> = {}): ScheduleEven
 
 const day = {
   key: '2026-06-05',
-  date: new Date('2026-06-05T00:00:00'),
+  // Medianoche de Bogotá (UTC−5) del 5-jun: con Z no depende de la zona del navegador.
+  date: new Date('2026-06-05T05:00:00.000Z'),
   label: 'jueves 5 junio',
   shortLabel: 'JUE 05',
   events: [buildEvent()],
@@ -102,7 +105,8 @@ function buildPendingVisitRequest(): WfmVisitRequest {
 describe('ScheduleCalendar', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-06-05T05:00:00'));
+    // 05:00 de Bogotá (UTC−5); un instante con Z no cambia con la zona de Jest.
+    jest.setSystemTime(new Date('2026-06-05T10:00:00.000Z'));
   });
 
   afterEach(() => {

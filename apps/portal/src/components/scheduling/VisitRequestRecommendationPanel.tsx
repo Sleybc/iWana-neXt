@@ -48,13 +48,14 @@ import {
   isScheduleStartInPast,
   isScheduleWindowAllowedForWorkType,
   SCHEDULE_PAST_NOT_ALLOWED_MESSAGE,
-  toDateFromLocalDateValue,
   toIsoFromLocalDateAndTime,
   toLocalDateTimeParts,
   toLocalDateValue,
   toLocalTimeValue,
   QUICK_DURATION_OPTIONS,
 } from './schedule-event-time';
+import { civilDayToPickerDate, pickerDateToCivilDay } from '@/lib/civil-day-picker';
+import { useAgendaTimeZone } from './agenda-zone';
 import { getOperatingWindowMessage, useOperatingWindow } from './useOperatingWindow';
 import {
   formatVisitRequestLocationLabel,
@@ -150,8 +151,12 @@ function toNullableTrimmedText(value: string): string | null {
   return normalized.length > 0 ? normalized : null;
 }
 
-function toNullableIsoFromLocalDateAndTime(dateLocal: string, timeLocal: string): string | null {
-  return toIsoFromLocalDateAndTime(dateLocal, timeLocal) ?? null;
+function toNullableIsoFromLocalDateAndTime(
+  dateLocal: string,
+  timeLocal: string,
+  timeZone: string,
+): string | null {
+  return toIsoFromLocalDateAndTime(dateLocal, timeLocal, timeZone) ?? null;
 }
 
 function formatDurationLabel(value: string): string {
@@ -174,6 +179,7 @@ function buildContextPayload(
   draft: ContextDraft,
   addressRestricted: boolean,
   organizationSiteId: string | null,
+  timeZone: string,
 ): UpdateWfmVisitRequestContextDto {
   return {
     // B-06: la API valida la sede actual y la nueva; sin esta clave un perfil de sede recibe 403.
@@ -186,10 +192,12 @@ function buildContextPayload(
     requestedWindowStartAt: toNullableIsoFromLocalDateAndTime(
       draft.requestedWindowStartDate,
       draft.requestedWindowStartTime,
+      timeZone,
     ),
     requestedWindowEndAt: toNullableIsoFromLocalDateAndTime(
       draft.requestedWindowEndDate,
       draft.requestedWindowEndTime,
+      timeZone,
     ),
   };
 }
@@ -211,9 +219,9 @@ function getRecommendationKey(recommendation: WfmScheduleRecommendation): string
   return `${recommendation.technicianId}::${recommendation.scheduledStartAt}`;
 }
 
-function toContextDraft(visitRequest: WfmVisitRequest | null): ContextDraft {
-  const requestedWindowStart = toLocalDateTimeParts(visitRequest?.requestedWindowStartAt);
-  const requestedWindowEnd = toLocalDateTimeParts(visitRequest?.requestedWindowEndAt);
+function toContextDraft(visitRequest: WfmVisitRequest | null, timeZone: string): ContextDraft {
+  const requestedWindowStart = toLocalDateTimeParts(visitRequest?.requestedWindowStartAt, timeZone);
+  const requestedWindowEnd = toLocalDateTimeParts(visitRequest?.requestedWindowEndAt, timeZone);
 
   return {
     description: visitRequest?.description ?? '',
@@ -252,7 +260,10 @@ export function VisitRequestRecommendationPanel({
   detailedAgendaHref = null,
   detailedAgendaFallbackMessage = null,
 }: VisitRequestRecommendationPanelProps) {
-  const [contextDraft, setContextDraft] = useState<ContextDraft>(() => toContextDraft(null));
+  const timeZone = useAgendaTimeZone();
+  const [contextDraft, setContextDraft] = useState<ContextDraft>(() =>
+    toContextDraft(null, timeZone),
+  );
   const [contextError, setContextError] = useState<string | null>(null);
   const [durationMinutes, setDurationMinutes] = useState('');
   const [searchHorizonDays, setSearchHorizonDays] = useState('7');
@@ -311,7 +322,7 @@ export function VisitRequestRecommendationPanel({
     if (!Number.isFinite(duration) || duration <= 0) {
       return null;
     }
-    const startIso = toIsoFromLocalDateAndTime(manualDate, manualStartTime);
+    const startIso = toIsoFromLocalDateAndTime(manualDate, manualStartTime, timeZone);
     if (!startIso) {
       return null;
     }
@@ -319,9 +330,14 @@ export function VisitRequestRecommendationPanel({
     if (Number.isNaN(endDate.getTime())) {
       return null;
     }
-    return formatWfmDateTime(endDate.toISOString());
+    return formatWfmDateTime(endDate.toISOString(), timeZone);
   })();
-  const manualScheduleWindow = buildScheduleWindow(manualDate, manualStartTime, durationValue);
+  const manualScheduleWindow = buildScheduleWindow(
+    manualDate,
+    manualStartTime,
+    durationValue,
+    timeZone,
+  );
   const manualWindowWarning =
     selectedVisitRequest?.workType === 'INSTALLATION' && manualDate
       ? manualOperatingWindow?.status === 'CLOSED'
@@ -335,6 +351,7 @@ export function VisitRequestRecommendationPanel({
                 endAt: manualScheduleWindow.endAt,
               },
               manualOperatingWindow,
+              timeZone,
             )
           ? 'La hora elegida queda fuera de la ventana operativa configurada para instalaciones.'
           : null
@@ -353,7 +370,7 @@ export function VisitRequestRecommendationPanel({
       errors.push('Selecciona un técnico para continuar.');
     }
 
-    if (!manualDate || !toDateFromLocalDateValue(manualDate)) {
+    if (!manualDate || !civilDayToPickerDate(manualDate)) {
       errors.push('Define una fecha válida para la agenda manual.');
     }
 
@@ -369,7 +386,7 @@ export function VisitRequestRecommendationPanel({
       return { draft: null, errors };
     }
 
-    const startIso = toIsoFromLocalDateAndTime(manualDate, manualStartTime);
+    const startIso = toIsoFromLocalDateAndTime(manualDate, manualStartTime, timeZone);
     if (!startIso) {
       return { draft: null, errors: ['Define una hora de inicio válida para la agenda manual.'] };
     }
@@ -385,8 +402,8 @@ export function VisitRequestRecommendationPanel({
     const source =
       selectedRecommendation &&
       selectedRecommendation.technicianId === manualTechnicianId &&
-      toLocalDateValue(selectedRecommendation.scheduledStartAt) === manualDate &&
-      toLocalTimeValue(selectedRecommendation.scheduledStartAt) === manualStartTime
+      toLocalDateValue(selectedRecommendation.scheduledStartAt, timeZone) === manualDate &&
+      toLocalTimeValue(selectedRecommendation.scheduledStartAt, timeZone) === manualStartTime
         ? 'recommendation'
         : 'manual';
 
@@ -425,9 +442,9 @@ export function VisitRequestRecommendationPanel({
   };
 
   useEffect(() => {
-    setContextDraft(toContextDraft(selectedVisitRequest));
+    setContextDraft(toContextDraft(selectedVisitRequest, timeZone));
     setContextError(null);
-  }, [selectedVisitRequest]);
+  }, [selectedVisitRequest, timeZone]);
 
   useEffect(() => {
     const nextMissingFields = selectedVisitRequest
@@ -445,7 +462,7 @@ export function VisitRequestRecommendationPanel({
     setManualTechnicianId('');
     setManualDate(
       selectedVisitRequest?.requestedWindowStartAt
-        ? toLocalDateValue(selectedVisitRequest.requestedWindowStartAt)
+        ? toLocalDateValue(selectedVisitRequest.requestedWindowStartAt, timeZone)
         : '',
     );
     setManualStartTime('');
@@ -505,8 +522,8 @@ export function VisitRequestRecommendationPanel({
     const source =
       selectedRecommendation &&
       selectedRecommendation.technicianId === manualTechnicianId &&
-      toLocalDateValue(selectedRecommendation.scheduledStartAt) === manualDate &&
-      toLocalTimeValue(selectedRecommendation.scheduledStartAt) === manualStartTime
+      toLocalDateValue(selectedRecommendation.scheduledStartAt, timeZone) === manualDate &&
+      toLocalTimeValue(selectedRecommendation.scheduledStartAt, timeZone) === manualStartTime
         ? 'recommendation'
         : manualSelectionDraft?.source === 'recommendation' &&
             manualSelectionDraft.technicianId === manualTechnicianId &&
@@ -556,6 +573,7 @@ export function VisitRequestRecommendationPanel({
     recommendations,
     selectedRecommendationId,
     selectedVisitRequest,
+    timeZone,
   ]);
 
   const fieldAccess = useVisitRequestFieldAccess();
@@ -998,6 +1016,7 @@ export function VisitRequestRecommendationPanel({
                       contextDraft,
                       addressRestricted,
                       selectedVisitRequest.organizationSiteId ?? null,
+                      timeZone,
                     ),
                   );
                   await onRecommend({
@@ -1060,8 +1079,8 @@ export function VisitRequestRecommendationPanel({
                             : recommendation.technicianId}
                         </p>
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          {formatWfmDateTime(recommendation.scheduledStartAt)} -{' '}
-                          {formatWfmDateTime(recommendation.scheduledEndAt)}
+                          {formatWfmDateTime(recommendation.scheduledStartAt, timeZone)} -{' '}
+                          {formatWfmDateTime(recommendation.scheduledEndAt, timeZone)}
                         </p>
                       </div>
                       <Badge variant="lime">Puntuación: {recommendation.score}</Badge>
@@ -1193,11 +1212,11 @@ export function VisitRequestRecommendationPanel({
                 <DatePicker
                   id="visit-request-manual-date"
                   label="Fecha"
-                  value={toDateFromLocalDateValue(manualDate)}
+                  value={civilDayToPickerDate(manualDate)}
                   preserveSelectionOnReselect
                   disabled={isTerminalVisitRequest}
                   onChange={(date) => {
-                    setManualDate(date ? toLocalDateValue(date) : '');
+                    setManualDate(date ? pickerDateToCivilDay(date) : '');
                     setManualErrors([]);
                   }}
                 />
@@ -1384,14 +1403,12 @@ export function VisitRequestRecommendationPanel({
                   <DatePicker
                     id="visit-request-window-start-date"
                     label="Desde (fecha)"
-                    value={toDateFromLocalDateValue(contextDraft.requestedWindowStartDate)}
+                    value={civilDayToPickerDate(contextDraft.requestedWindowStartDate)}
                     disabled={isTerminalVisitRequest}
                     onChange={(date) =>
                       setContextDraft((current) => ({
                         ...current,
-                        requestedWindowStartDate: date
-                          ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-                          : '',
+                        requestedWindowStartDate: date ? pickerDateToCivilDay(date) : '',
                       }))
                     }
                   />
@@ -1414,14 +1431,12 @@ export function VisitRequestRecommendationPanel({
                   <DatePicker
                     id="visit-request-window-end-date"
                     label="Hasta (fecha)"
-                    value={toDateFromLocalDateValue(contextDraft.requestedWindowEndDate)}
+                    value={civilDayToPickerDate(contextDraft.requestedWindowEndDate)}
                     disabled={isTerminalVisitRequest}
                     onChange={(date) =>
                       setContextDraft((current) => ({
                         ...current,
-                        requestedWindowEndDate: date
-                          ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-                          : '',
+                        requestedWindowEndDate: date ? pickerDateToCivilDay(date) : '',
                       }))
                     }
                   />
@@ -1484,6 +1499,7 @@ export function VisitRequestRecommendationPanel({
                           contextDraft,
                           addressRestricted,
                           selectedVisitRequest.organizationSiteId ?? null,
+                          timeZone,
                         ),
                       );
                     } catch (error) {

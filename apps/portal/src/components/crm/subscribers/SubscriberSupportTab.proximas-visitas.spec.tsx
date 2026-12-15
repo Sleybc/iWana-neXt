@@ -76,6 +76,7 @@ jest.mock('@/lib/api-client', () => ({
   },
   usersApi: { list: jest.fn() },
   wfmApi: {
+    agendaSettings: jest.fn(),
     subscriberUpcomingVisits: jest.fn(),
     visitRequests: { list: jest.fn() },
     events: { list: jest.fn() },
@@ -269,6 +270,7 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
     (assuranceApi.tickets.listTimeline as jest.Mock).mockResolvedValue([]);
     (assuranceApi.slaPolicies.list as jest.Mock).mockResolvedValue([]);
     (usersApi.list as jest.Mock).mockResolvedValue({ data: [], meta: { nextCursor: null } });
+    (wfmApi.agendaSettings as jest.Mock).mockResolvedValue({ timezone: 'America/Bogota' });
     (wfmApi.subscriberUpcomingVisits as jest.Mock).mockResolvedValue({
       items: [ticketVisit, contractVisit],
       total: 2,
@@ -386,6 +388,83 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
       expect(wfmApi.subscriberUpcomingVisits).toHaveBeenCalled();
     });
 
+    it('pide la zona de la empresa una sola vez por pantalla, aunque haya franja e historial', async () => {
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+      await screen.findByRole('list', { name: 'Visitas pendientes' });
+      await waitFor(() => expect(wfmApi.events.list).toHaveBeenCalled());
+      expect(wfmApi.agendaSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        'sin ninguna clave que lea la zona',
+        [AccessPermissionKey.ASSURANCE_TICKETS_READ, AccessPermissionKey.WFM_DISPATCH_READ],
+      ],
+      ['sin permiso de despacho', [AccessPermissionKey.ASSURANCE_TICKETS_READ]],
+    ])('%s no pide la zona', async (_label, permissions) => {
+      mockPermissions.current = new Set(permissions);
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+      await waitFor(() => expect(ticketRows()).toHaveLength(2));
+      expect(wfmApi.agendaSettings).not.toHaveBeenCalled();
+    });
+
+    it('con la zona sin leer no pinta horas: «Hora no disponible», nunca la del navegador', async () => {
+      mockPermissions.current = new Set([
+        AccessPermissionKey.ASSURANCE_TICKETS_READ,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ]);
+      render(<SubscriberSupportTab subscriber={subscriber} />);
+      const strip = await screen.findByRole('list', { name: 'Visitas pendientes' });
+      expect(within(strip).getAllByText('Hora no disponible').length).toBeGreaterThan(0);
+    });
+
+    describe('enlace «Abrir en Agendamiento» de una visita por agendar con ventana pedida', () => {
+      // 03:00 UTC del 2-feb-2099: en Bogotá es el 1 (22:00) y en Madrid ya es el 2 (04:00).
+      const windowVisit: SubscriberUpcomingVisitItem = {
+        ...contractVisit,
+        key: `REQUEST:${CONTRACT_REQUEST_ID}`,
+        kind: 'REQUEST',
+        id: CONTRACT_REQUEST_ID,
+        scheduleEventId: null,
+        scheduledAt: null,
+        requestedWindowStartAt: '2099-02-02T03:00:00.000Z',
+      };
+      const agendaLink = () =>
+        screen.getByRole('link', { name: /^Abrir en Agendamiento: visita/ }).getAttribute('href') ??
+        '';
+
+      beforeEach(() => {
+        (wfmApi.subscriberUpcomingVisits as jest.Mock).mockResolvedValue({
+          items: [windowVisit],
+          total: 1,
+          truncated: false,
+        });
+      });
+
+      it('con la zona, el día enfocado es el de la empresa', async () => {
+        render(<SubscriberSupportTab subscriber={subscriber} />);
+        await screen.findByRole('list', { name: 'Visitas pendientes' });
+        await waitFor(() => expect(agendaLink()).toContain('focusDate='));
+        expect(agendaLink()).toContain('focusDate=2099-02-01');
+        expect(
+          screen.getByRole('link', { name: /^Abrir en Agendamiento: visita/ }),
+        ).toHaveTextContent(/10:00/);
+      });
+
+      it('sin zona la ventana dice «Hora no disponible» y el enlace no fija el día', async () => {
+        mockPermissions.current = new Set([
+          AccessPermissionKey.ASSURANCE_TICKETS_READ,
+          AccessPermissionKey.WFM_DISPATCH_READ,
+        ]);
+        render(<SubscriberSupportTab subscriber={subscriber} />);
+        const strip = await screen.findByRole('list', { name: 'Visitas pendientes' });
+        expect(within(strip).getByText(/ventana Hora no disponible/)).toBeInTheDocument();
+        expect(agendaLink()).toContain(`visitRequestId=${CONTRACT_REQUEST_ID}`);
+        expect(agendaLink()).not.toContain('focusDate');
+        expect(wfmApi.agendaSettings).not.toHaveBeenCalled();
+      });
+    });
+
     it('con solo `dispatch.read` hay franja, pero no se consulta el historial', async () => {
       mockPermissions.current = new Set([
         AccessPermissionKey.ASSURANCE_TICKETS_READ,
@@ -453,7 +532,11 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
     it('una visita agendada muestra su fecha firme', async () => {
       render(<SubscriberSupportTab subscriber={subscriber} />);
       const strip = await screen.findByRole('list', { name: 'Visitas pendientes' });
-      expect(within(strip).getByText(formatWfmDateTime(contractVisit.scheduledAt!))).toBeVisible();
+      expect(
+        await within(strip).findByText(
+          formatWfmDateTime(contractVisit.scheduledAt!, 'America/Bogota'),
+        ),
+      ).toBeVisible();
     });
 
     it('detalle de la visita de un ticket: acción «Abrir el ticket» con su enlace', async () => {

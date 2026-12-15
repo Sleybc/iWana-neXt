@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import { SchedulingDashboard } from './SchedulingDashboard';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const summary = {
   todayCount: 5,
   overdueCount: 2,

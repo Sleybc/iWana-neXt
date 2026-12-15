@@ -26,6 +26,7 @@ import { ApiError, assuranceApi, usersApi } from '@/lib/api-client';
 import { mapAssuranceError } from '@/components/assurance/use-assurance-ticket-detail';
 import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { OptionalAgendaZoneProvider } from '@/components/scheduling/agenda-zone';
 import { getAssuranceTicketPath } from '@/components/assurance/assurance-routes';
 import { formatContractAlias, formatSubscriberName } from './subscriber-ui';
 import { SUBSCRIBER_TICKETS_PANEL_ID, SubscriberTicketsSection } from './SubscriberTicketsSection';
@@ -672,152 +673,156 @@ export function SubscriberSupportTab({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Sin lectura de tickets no hay lista: el aviso va arriba (con lectura va sobre la lista, §7). */}
-      {createFeedback && !canReadTickets ? (
-        <CreateFeedbackNotice
-          message={createFeedback}
-          warning={createFeedbackIsWarning}
-          onDismiss={dismissCreateFeedback}
-          onContinue={createContinueHref ? () => router.push(createContinueHref) : undefined}
-        />
-      ) : null}
-
-      {/* Franja única de visitas pendientes, sobre la lista (spec v1.1 bloque I). */}
-      {canReadUpcomingVisits ? (
-        <SubscriberUpcomingVisitsStrip
-          subscriberId={subscriber.id}
-          privacyRestricted={subscriber.privacyRestricted}
-          onLoaded={setUpcoming}
-          onOpenTicket={canReadTickets ? openTicketFromVisit : undefined}
-          ticketFallbackHref={canReadTickets ? getAssuranceTicketPath : undefined}
-        />
-      ) : null}
-
-      {/* Vista dividida desde 1280 px (§3 A, D1 §2): lista de 25rem y el ticket al lado. Por
-          debajo, una columna y el panel lateral. El historial de visitas, plegado debajo. */}
-      <div
-        className={
-          splitView
-            ? 'xl:grid xl:grid-cols-[25rem_minmax(0,1fr)] xl:items-start xl:gap-4'
-            : undefined
-        }
-      >
-        <SubscriberTicketsSection
-          subscriber={subscriber}
-          dense={splitView}
-          canRead={canReadTickets}
-          users={assignees}
-          usersPending={usersPending}
-          slaPoliciesConfigured={slaPolicies.length > 0}
-          upcomingVisits={upcomingVisits}
-          onShowVisits={showVisits}
-          refreshKey={refreshTicketsKey}
-          onOpenTicket={openTicket}
-          onFiltersChange={dismissCreateFeedback}
-          highlightTicketId={createdTicketId}
-          selectedTicketId={splitView ? (drawerTicket?.id ?? null) : null}
-          onTicketsLoaded={onTicketsLoaded}
-          notice={
-            createFeedback && canReadTickets ? (
-              <CreateFeedbackNotice
-                message={createFeedback}
-                warning={createFeedbackIsWarning}
-                onDismiss={dismissCreateFeedback}
-                onContinue={createContinueHref ? () => router.push(createContinueHref) : undefined}
-              />
-            ) : null
-          }
-          actions={
-            canManageTickets ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="gap-1.5"
-                aria-label="Crear ticket"
-                onClick={() => {
-                  setCreateError(null);
-                  setCreatedWithoutVisit(false);
-                  dismissCreateFeedback();
-                  setCreateOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" aria-hidden />
-                {splitView ? 'Crear' : 'Crear ticket'}
-              </Button>
-            ) : undefined
-          }
-        />
-        {splitView && drawerTicket ? (
-          <AssuranceTicketPane
-            {...ticketDetailProps}
-            // Alto acotado con desplazamiento propio (CA-8, §3 E): la grilla no crece con el
-            // ticket y «Visitas» queda a la vista; 40rem ≈ el panel de la lista (32rem + cabecera).
-            className={SPLIT_PANE_MAX_HEIGHT}
+    <OptionalAgendaZoneProvider enabled={canReadUpcomingVisits || canReadVisits}>
+      <div className="space-y-4">
+        {/* Sin lectura de tickets no hay lista: el aviso va arriba (con lectura va sobre la lista, §7). */}
+        {createFeedback && !canReadTickets ? (
+          <CreateFeedbackNotice
+            message={createFeedback}
+            warning={createFeedbackIsWarning}
+            onDismiss={dismissCreateFeedback}
+            onContinue={createContinueHref ? () => router.push(createContinueHref) : undefined}
           />
         ) : null}
-      </div>
-      <SubscriberVisitsSection
-        subscriber={subscriber}
-        canRead={canReadVisits}
-        onEntriesChange={setVisitEntries}
-        open={historyOpen}
-        onOpenChange={setHistoryOpen}
-        excludeIds={canReadUpcomingVisits ? upcomingVisitIds : undefined}
-      />
 
-      <p className="sr-only" role="status">
-        {closeAnnouncement}
-      </p>
+        {/* Franja única de visitas pendientes, sobre la lista (spec v1.1 bloque I). */}
+        {canReadUpcomingVisits ? (
+          <SubscriberUpcomingVisitsStrip
+            subscriberId={subscriber.id}
+            privacyRestricted={subscriber.privacyRestricted}
+            onLoaded={setUpcoming}
+            onOpenTicket={canReadTickets ? openTicketFromVisit : undefined}
+            ticketFallbackHref={canReadTickets ? getAssuranceTicketPath : undefined}
+          />
+        ) : null}
 
-      <Dialog
-        open={createOpen}
-        onOpenChange={(open) => (open ? setCreateOpen(true) : closeCreate())}
-      >
-        <DialogContent size="lg">
-          <DialogHeader closeLabel="Cerrar formulario de ticket">
-            <DialogTitle>Crear ticket para {subscriberPickerItem.label}</DialogTitle>
-            <DialogDescription className="sr-only">
-              El ticket quedará vinculado a este suscriptor.
-            </DialogDescription>
-          </DialogHeader>
-          {canManageTickets && createdWithoutVisit ? (
-            <DialogBody>
-              <div className="space-y-4">
-                <p role="alert" className="text-sm text-error-700 dark:text-error-400">
-                  {createError}
-                </p>
-                <div className="flex justify-end">
-                  <Button type="button" variant="secondary" onClick={closeCreate}>
-                    Cerrar
-                  </Button>
-                </div>
-              </div>
-            </DialogBody>
-          ) : canManageTickets ? (
-            <AssuranceCreateTicketForm
-              subscriber={subscriberPickerItem}
-              subscriberServices={subscriberServices}
-              allowWfmFollowUp={canManageWfmSchedule}
-              assignees={assignees}
-              slaPolicies={slaPolicies}
-              error={createError}
-              isSubmitting={createSubmitting}
-              onCancel={closeCreate}
-              onSubmit={onCreateTicket}
+        {/* Vista dividida desde 1280 px (§3 A, D1 §2): lista de 25rem y el ticket al lado. Por
+          debajo, una columna y el panel lateral. El historial de visitas, plegado debajo. */}
+        <div
+          className={
+            splitView
+              ? 'xl:grid xl:grid-cols-[25rem_minmax(0,1fr)] xl:items-start xl:gap-4'
+              : undefined
+          }
+        >
+          <SubscriberTicketsSection
+            subscriber={subscriber}
+            dense={splitView}
+            canRead={canReadTickets}
+            users={assignees}
+            usersPending={usersPending}
+            slaPoliciesConfigured={slaPolicies.length > 0}
+            upcomingVisits={upcomingVisits}
+            onShowVisits={showVisits}
+            refreshKey={refreshTicketsKey}
+            onOpenTicket={openTicket}
+            onFiltersChange={dismissCreateFeedback}
+            highlightTicketId={createdTicketId}
+            selectedTicketId={splitView ? (drawerTicket?.id ?? null) : null}
+            onTicketsLoaded={onTicketsLoaded}
+            notice={
+              createFeedback && canReadTickets ? (
+                <CreateFeedbackNotice
+                  message={createFeedback}
+                  warning={createFeedbackIsWarning}
+                  onDismiss={dismissCreateFeedback}
+                  onContinue={
+                    createContinueHref ? () => router.push(createContinueHref) : undefined
+                  }
+                />
+              ) : null
+            }
+            actions={
+              canManageTickets ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="gap-1.5"
+                  aria-label="Crear ticket"
+                  onClick={() => {
+                    setCreateError(null);
+                    setCreatedWithoutVisit(false);
+                    dismissCreateFeedback();
+                    setCreateOpen(true);
+                  }}
+                >
+                  <Plus className="h-4 w-4" aria-hidden />
+                  {splitView ? 'Crear' : 'Crear ticket'}
+                </Button>
+              ) : undefined
+            }
+          />
+          {splitView && drawerTicket ? (
+            <AssuranceTicketPane
+              {...ticketDetailProps}
+              // Alto acotado con desplazamiento propio (CA-8, §3 E): la grilla no crece con el
+              // ticket y «Visitas» queda a la vista; 40rem ≈ el panel de la lista (32rem + cabecera).
+              className={SPLIT_PANE_MAX_HEIGHT}
             />
           ) : null}
-        </DialogContent>
-      </Dialog>
+        </div>
+        <SubscriberVisitsSection
+          subscriber={subscriber}
+          canRead={canReadVisits}
+          onEntriesChange={setVisitEntries}
+          open={historyOpen}
+          onOpenChange={setHistoryOpen}
+          excludeIds={canReadUpcomingVisits ? upcomingVisitIds : undefined}
+        />
 
-      <AssuranceTicketDrawer
-        // La página propia filtra por rol y esta pestaña por permiso (MOD10 P2a, decisión 2026-11-16).
-        showOpenInPage={false}
-        open={drawerOpen && !splitView}
-        onClose={closeDrawer}
-        {...ticketDetailProps}
-      />
-    </div>
+        <p className="sr-only" role="status">
+          {closeAnnouncement}
+        </p>
+
+        <Dialog
+          open={createOpen}
+          onOpenChange={(open) => (open ? setCreateOpen(true) : closeCreate())}
+        >
+          <DialogContent size="lg">
+            <DialogHeader closeLabel="Cerrar formulario de ticket">
+              <DialogTitle>Crear ticket para {subscriberPickerItem.label}</DialogTitle>
+              <DialogDescription className="sr-only">
+                El ticket quedará vinculado a este suscriptor.
+              </DialogDescription>
+            </DialogHeader>
+            {canManageTickets && createdWithoutVisit ? (
+              <DialogBody>
+                <div className="space-y-4">
+                  <p role="alert" className="text-sm text-error-700 dark:text-error-400">
+                    {createError}
+                  </p>
+                  <div className="flex justify-end">
+                    <Button type="button" variant="secondary" onClick={closeCreate}>
+                      Cerrar
+                    </Button>
+                  </div>
+                </div>
+              </DialogBody>
+            ) : canManageTickets ? (
+              <AssuranceCreateTicketForm
+                subscriber={subscriberPickerItem}
+                subscriberServices={subscriberServices}
+                allowWfmFollowUp={canManageWfmSchedule}
+                assignees={assignees}
+                slaPolicies={slaPolicies}
+                error={createError}
+                isSubmitting={createSubmitting}
+                onCancel={closeCreate}
+                onSubmit={onCreateTicket}
+              />
+            ) : null}
+          </DialogContent>
+        </Dialog>
+
+        <AssuranceTicketDrawer
+          // La página propia filtra por rol y esta pestaña por permiso (MOD10 P2a, decisión 2026-11-16).
+          showOpenInPage={false}
+          open={drawerOpen && !splitView}
+          onClose={closeDrawer}
+          {...ticketDetailProps}
+        />
+      </div>
+    </OptionalAgendaZoneProvider>
   );
 }

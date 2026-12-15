@@ -3,6 +3,8 @@ import { ScheduleEventStatus, WfmWorkType } from '@iwana/shared';
 import type { InternalUser, WfmScheduleEvent } from '@/lib/api-client';
 import { ScheduleList } from './ScheduleList';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 function buildEvent(
   id: string,
   title: string,

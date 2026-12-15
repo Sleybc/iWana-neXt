@@ -490,6 +490,7 @@
     "route GET /users/export :: @Permissions",
     "route GET /users/export :: @Roles",
     "route GET /users/search :: @Roles",
+    "route GET /wfm/agenda-settings :: added",
     "route GET /wfm/dashboard/summary :: @Permissions",
     "route GET /wfm/dispatch-sites :: @Permissions",
     "route GET /wfm/eligible-assignees :: @Permissions",

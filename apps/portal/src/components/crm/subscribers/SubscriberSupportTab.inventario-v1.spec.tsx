@@ -32,6 +32,10 @@ import type {
 import { assuranceApi, usersApi, wfmApi } from '@/lib/api-client';
 import { SubscriberSupportTab } from './SubscriberSupportTab';
 
+jest.mock('@/components/scheduling/agenda-zone', () =>
+  require('@/components/scheduling/agenda-zone.test-double').agendaZoneDouble(),
+);
+
 const mockPermissions = { current: new Set<AccessPermissionKey>() };
 
 jest.mock('@/components/access-control/permissions-context', () => ({

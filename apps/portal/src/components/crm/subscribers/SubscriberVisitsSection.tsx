@@ -21,8 +21,10 @@ import {
 } from '@iwana/ui';
 import type { SubscriberRecord, WfmScheduleEvent, WfmVisitRequest } from '@/lib/api-client';
 import { wfmApi } from '@/lib/api-client';
+import { useOptionalAgendaTimeZone } from '@/components/scheduling/agenda-zone';
+import { toLocalDateValue } from '@/components/scheduling/schedule-event-time';
 import {
-  formatWfmDateTime,
+  formatWfmDateTimeOrUnavailable,
   getScheduleEventStatusLabel,
   getScheduleEventStatusVariant,
   getWfmWorkTypeLabel,
@@ -212,32 +214,49 @@ export async function loadSubscriberVisitEntries(subscriberId: string): Promise<
  * Enlace a la visita en Programación: la solicitud sin evento abre su traspaso a agendar; lo
  * demás, la agenda. Lo comparten el historial y la franja «Próximas visitas» (spec bloque I).
  */
-export function buildVisitAgendaHref(visit: {
-  visitRequestId: string | null;
-  scheduleEventId: string | null;
-  date: string | null;
-}): string {
+export function buildVisitAgendaHref(
+  visit: {
+    visitRequestId: string | null;
+    scheduleEventId: string | null;
+    date: string | null;
+  },
+  timeZone: string | null,
+): string {
   if (visit.visitRequestId && !visit.scheduleEventId) {
     return buildPendingVisitSchedulingHref({
       source: 'pending-visits',
       visitRequestId: visit.visitRequestId,
-      focusDate: validDate(visit.date) ? new Date(visit.date!).toISOString().slice(0, 10) : null,
+      // El día es el de la empresa; sin zona no se fija (nunca el UTC ni el del navegador).
+      focusDate: timeZone && validDate(visit.date) ? toLocalDateValue(visit.date!, timeZone) : null,
     });
   }
   return '/dashboard/scheduling/agenda';
 }
 
-function buildAgendamientoHref(entry: VisitEntry): string {
+function buildAgendamientoHref(entry: VisitEntry, timeZone: string | null): string {
   const request = entry.kind === 'request' ? entry.visitRequest : undefined;
-  return buildVisitAgendaHref({
-    visitRequestId: request?.id ?? null,
-    scheduleEventId: request ? (request.scheduleEventId ?? null) : (entry.event?.id ?? null),
-    date: entry.date,
-  });
+  return buildVisitAgendaHref(
+    {
+      visitRequestId: request?.id ?? null,
+      scheduleEventId: request ? (request.scheduleEventId ?? null) : (entry.event?.id ?? null),
+      date: entry.date,
+    },
+    timeZone,
+  );
 }
 
-function VisitRow({ entry, onOpen }: { entry: VisitEntry; onOpen: (entry: VisitEntry) => void }) {
-  const dateLabel = validDate(entry.date) ? formatWfmDateTime(entry.date) : 'Pendiente de fecha';
+function VisitRow({
+  entry,
+  timeZone,
+  onOpen,
+}: {
+  entry: VisitEntry;
+  timeZone: string | null;
+  onOpen: (entry: VisitEntry) => void;
+}) {
+  const dateLabel = validDate(entry.date)
+    ? formatWfmDateTimeOrUnavailable(entry.date, timeZone)
+    : 'Pendiente de fecha';
   return (
     <li>
       <ListRow
@@ -278,20 +297,32 @@ export interface VisitDetail {
   actionLabel?: string | undefined;
 }
 
-function toVisitDetail(entry: VisitEntry): VisitDetail {
+function toVisitDetail(entry: VisitEntry, timeZone: string | null): VisitDetail {
   return {
     workType: entry.workType,
     statusLabel: entry.statusLabel,
     statusVariant: entry.statusVariant,
     origin: entry.origin,
-    dateLabel: validDate(entry.date) ? formatWfmDateTime(entry.date) : 'Pendiente de fecha',
+    dateLabel: validDate(entry.date)
+      ? formatWfmDateTimeOrUnavailable(entry.date, timeZone)
+      : 'Pendiente de fecha',
     address: entry.address,
-    href: buildAgendamientoHref(entry),
+    href: buildAgendamientoHref(entry, timeZone),
   };
 }
 
-function VisitDetailHost({ entry, onClose }: { entry: VisitEntry | null; onClose: () => void }) {
-  return <VisitDetailSidePeek detail={entry ? toVisitDetail(entry) : null} onClose={onClose} />;
+function VisitDetailHost({
+  entry,
+  timeZone,
+  onClose,
+}: {
+  entry: VisitEntry | null;
+  timeZone: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <VisitDetailSidePeek detail={entry ? toVisitDetail(entry, timeZone) : null} onClose={onClose} />
+  );
 }
 
 /** Detalle compartido por el historial y la franja «Próximas visitas» (R9: ningún dato se pierde). */
@@ -342,6 +373,7 @@ export function SubscriberVisitsSection({
   onOpenChange,
   excludeIds = NO_EXCLUDED_IDS,
 }: SubscriberVisitsSectionProps) {
+  const timeZone = useOptionalAgendaTimeZone(canRead && !subscriber.privacyRestricted);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(true);
   const open = controlledOpen ?? uncontrolledOpen;
   const setOpen = onOpenChange ?? setUncontrolledOpen;
@@ -447,11 +479,11 @@ export function SubscriberVisitsSection({
     return (
       <ul aria-label="Visitas vinculadas" className="divide-y divide-line-subtle">
         {listed.map((entry) => (
-          <VisitRow key={entry.key} entry={entry} onOpen={setSelectedVisit} />
+          <VisitRow key={entry.key} entry={entry} timeZone={timeZone} onOpen={setSelectedVisit} />
         ))}
       </ul>
     );
-  }, [canRead, entries, error, excludeIds, loadVisits, loading, showSkeleton]);
+  }, [canRead, entries, error, excludeIds, loadVisits, loading, showSkeleton, timeZone]);
 
   return (
     <>
@@ -483,7 +515,7 @@ export function SubscriberVisitsSection({
           </div>
         </CardContent>
       </Card>
-      <VisitDetailHost entry={selectedVisit} onClose={closeVisit} />
+      <VisitDetailHost entry={selectedVisit} timeZone={timeZone} onClose={closeVisit} />
     </>
   );
 }

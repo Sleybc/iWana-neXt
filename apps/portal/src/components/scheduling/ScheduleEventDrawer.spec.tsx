@@ -3,6 +3,8 @@ import { ExecutionOrderStatus, ScheduleEventStatus, WfmWorkType } from '@iwana/s
 import type { WfmScheduleEvent } from '@/lib/api-client';
 import { ScheduleEventDrawer } from './ScheduleEventDrawer';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const baseEvent: WfmScheduleEvent = {
   id: 'evt-1',
   tenantId: 'tenant-1',

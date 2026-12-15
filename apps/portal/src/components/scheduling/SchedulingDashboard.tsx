@@ -14,10 +14,12 @@ import {
   type MetricCardProps,
 } from '@iwana/ui';
 import type { EligibleAssignee, WfmDashboardSummary, WfmScheduleEvent } from '@/lib/api-client';
+import { dayKeyOf } from '@/lib/agenda-time';
 import { getTechnicianLoadRiskLabel, getTechnicianLoadRiskVariant } from './scheduling-ui';
-import { formatWfmDateTime } from './scheduling-ui';
+import { formatWfmDateTime, formatWfmTime } from './scheduling-ui';
 import { AGENDA_PATH, buildAgendaEventHref } from './agenda-event-link';
 import { SchedulingTimelineBoard } from './SchedulingTimelineBoard';
+import { useAgendaTimeZone } from './agenda-zone';
 
 const PENDING_VISITS_PATH = '/dashboard/scheduling/pending-visits';
 const UNREALIZED_VISITS_PATH = '/dashboard/scheduling/unrealized-visits';
@@ -33,8 +35,6 @@ const QUEUE_LABELS = {
   countNoun: 'alertas',
 } as const;
 
-const timeFormatter = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '2-digit' });
-
 type SchedulingDashboardState = 'loading' | 'ready';
 
 interface SchedulingDashboardProps {
@@ -49,26 +49,20 @@ interface SchedulingDashboardProps {
   onSelectEvent: (event: WfmScheduleEvent) => void;
 }
 
-function toDayKey(value: string): string {
-  const date = new Date(value);
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-');
-}
-
 /** Alertas del resumen como asuntos de «Requiere atención»: cada una lleva a la agenda. */
-function buildAttentionRows(alerts: WfmDashboardSummary['alerts']): AttentionRow[] {
+function buildAttentionRows(
+  alerts: WfmDashboardSummary['alerts'],
+  timeZone: string,
+): AttentionRow[] {
   return alerts.map((alert) => {
     const at = alert.scheduledStartAt;
     return {
       id: alert.id,
       severity: alert.severity === 'critical' ? 'at-risk' : 'attention',
       title: alert.title,
-      area: at ? `${alert.description} · ${formatWfmDateTime(at)}` : alert.description,
+      area: at ? `${alert.description} · ${formatWfmDateTime(at, timeZone)}` : alert.description,
       href: alert.eventId
-        ? buildAgendaEventHref(alert.eventId, at ? toDayKey(at) : null)
+        ? buildAgendaEventHref(alert.eventId, at ? dayKeyOf(at, timeZone) : null)
         : alert.assignedUserId
           ? `${AGENDA_PATH}?technicianId=${alert.assignedUserId}`
           : AGENDA_PATH,
@@ -154,6 +148,7 @@ export function SchedulingDashboard({
   readAt,
   onSelectEvent,
 }: SchedulingDashboardProps) {
+  const timeZone = useAgendaTimeZone();
   const ready = state === 'ready' && summary !== null;
   const cardState = state === 'loading' ? 'loading' : 'idle';
   const pendingInbox = summary?.pendingInbox;
@@ -198,7 +193,7 @@ export function SchedulingDashboard({
       visual: null,
     },
   ];
-  const readText = readAt ? ` · Última lectura a las ${timeFormatter.format(readAt)}` : '';
+  const readText = readAt ? ` · Última lectura a las ${formatWfmTime(readAt, timeZone)}` : '';
 
   return (
     <ModuleDashboard
@@ -209,7 +204,7 @@ export function SchedulingDashboard({
       queue={
         <AttentionQueue
           state={state}
-          rows={ready ? buildAttentionRows(summary.alerts) : []}
+          rows={ready ? buildAttentionRows(summary.alerts, timeZone) : []}
           title="Requiere atención"
           description="Alertas priorizadas para intervenir antes de que la jornada pierda continuidad."
           labels={QUEUE_LABELS}

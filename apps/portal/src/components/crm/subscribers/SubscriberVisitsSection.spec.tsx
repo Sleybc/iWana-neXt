@@ -8,7 +8,12 @@ import {
 } from '@iwana/shared';
 import type { SubscriberRecord, WfmScheduleEvent, WfmVisitRequest } from '@/lib/api-client';
 import { wfmApi } from '@/lib/api-client';
+import { setTestAgendaZoneUnavailable } from '@/components/scheduling/agenda-zone.test-double';
 import { SubscriberVisitsSection } from './SubscriberVisitsSection';
+
+jest.mock('@/components/scheduling/agenda-zone', () =>
+  require('@/components/scheduling/agenda-zone.test-double').agendaZoneDouble(),
+);
 
 jest.mock('@/lib/api-client', () => ({
   wfmApi: {
@@ -183,6 +188,55 @@ describe('SubscriberVisitsSection', () => {
       ).not.toBeInTheDocument(),
     );
     expect(rows[0]).toHaveFocus();
+  });
+
+  // 03:00 UTC del 23-oct: en Bogotá todavía es el 22 (22:00) y en Madrid ya es el 23 (05:00).
+  const REQUESTED_WINDOW = '2026-10-23T03:00:00.000Z';
+
+  describe('hora de la empresa', () => {
+    afterEach(() => setTestAgendaZoneUnavailable(false));
+
+    async function openPendingDetail() {
+      (wfmApi.visitRequests.list as jest.Mock).mockResolvedValue({
+        items: [
+          visitRequest({
+            id: 'visit-pending',
+            status: VisitRequestStatus.PENDING,
+            requestedWindowStartAt: REQUESTED_WINDOW,
+          }),
+        ],
+      });
+      (wfmApi.events.list as jest.Mock).mockResolvedValue({ data: [] });
+      render(<SubscriberVisitsSection subscriber={subscriber} canRead />);
+      const list = await screen.findByRole('list', { name: 'Visitas vinculadas' });
+      const [row] = within(list).getAllByRole('button');
+      fireEvent.click(row!);
+      await screen.findByRole('heading', { name: 'Detalle de la visita' });
+      return row!;
+    }
+
+    it('la fila y el enlace a la Agenda usan el día y la hora de la empresa (Bogotá)', async () => {
+      const row = await openPendingDetail();
+
+      expect(row).toHaveTextContent(/10:00/);
+      // El día de la empresa es el 22; el del navegador (Madrid) sería el 23.
+      expect(screen.getByRole('link', { name: 'Abrir en Agendamiento' })).toHaveAttribute(
+        'href',
+        expect.stringContaining('focusDate=2026-10-22'),
+      );
+    });
+
+    it('sin zona no pinta la hora del navegador: «Hora no disponible» y el enlace sin día', async () => {
+      setTestAgendaZoneUnavailable(true);
+      const row = await openPendingDetail();
+
+      expect(row).toHaveTextContent('Hora no disponible');
+      expect(row).not.toHaveTextContent(/\d{1,2}:\d{2}/);
+      expect(screen.getAllByText('Hora no disponible').length).toBeGreaterThanOrEqual(2);
+      const href = screen.getByRole('link', { name: 'Abrir en Agendamiento' }).getAttribute('href');
+      expect(href).toContain('visitRequestId=visit-pending');
+      expect(href).not.toContain('focusDate');
+    });
   });
 
   it('reintenta ambas consultas de Visitas y muestra el vacío de producto', async () => {

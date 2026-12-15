@@ -24,6 +24,7 @@ import {
   type OrganizationCompanyBusinessHoursDay,
   type TenantSelfSettings,
 } from '@/lib/api-client';
+import { TENANT_TIME_ZONES } from '@/lib/agenda-time';
 import { ORGANIZATION_SETTINGS_COPY } from './mod00-settings-labels';
 
 /** El IO del CUN no se puede borrar una vez configurado: vacío solo mientras no exista. */
@@ -65,14 +66,8 @@ interface OperationalSettingsFormProps {
   companyHours?: ReadonlyArray<OrganizationCompanyBusinessHoursDay> | null;
 }
 
-// Opciones con etiquetas legibles para el usuario
-const TIMEZONE_OPTIONS = [
-  { value: 'America/Bogota', label: 'Colombia (Bogotá)' },
-  { value: 'America/Guayaquil', label: 'Ecuador (Guayaquil)' },
-  { value: 'America/Lima', label: 'Perú (Lima)' },
-  { value: 'America/Mexico_City', label: 'México (Ciudad de México)' },
-  { value: 'America/New_York', label: 'Estados Unidos (Nueva York)' },
-];
+// Una sola lista de zonas: la misma que da la ciudad del rótulo de la Agenda.
+const TIMEZONE_OPTIONS = TENANT_TIME_ZONES.map(({ value, option }) => ({ value, label: option }));
 
 const CURRENCY_OPTIONS = [
   { value: 'COP', label: 'COP — Peso colombiano' },

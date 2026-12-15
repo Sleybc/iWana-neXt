@@ -14,11 +14,19 @@ import {
   WfmWorkType,
   WorkOrderPriority,
   WorkOrderSourceContext,
+  zonedInstant,
 } from '@iwana/shared';
 import { wfmPermissionsTestState } from '@/test-utils/wfm-permissions';
 import { SchedulingClient } from './SchedulingClient';
 import { wfmApi } from '@/lib/api-client';
+import { todayKey } from '@/lib/agenda-time';
 import { PENDING_VISIT_DRAG_MIME, serializePendingVisitDragPayload } from './daily-schedule-draft';
+import { TEST_AGENDA_TIME_ZONE } from './agenda-zone.test-double';
+
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
+// 06:00 del 23-jun-2026 en Bogotá (UTC−5): un instante con Z no cambia con la zona de Jest.
+const SYSTEM_TIME_0600_BOGOTA = new Date('2026-06-23T11:00:00.000Z');
 
 const useAuthMock = jest.fn();
 const replaceMock = jest.fn();
@@ -194,9 +202,9 @@ const TECHNICIAN = {
   avatarUrl: null,
 };
 
+// 09:00 del día de la empresa (Bogotá), no del navegador: con Jest en otra zona serían otra hora.
 function buildEventToday() {
-  const today = new Date();
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 9, 0, 0, 0);
+  const start = zonedInstant(todayKey(TEST_AGENDA_TIME_ZONE), '09:00', TEST_AGENDA_TIME_ZONE);
   return {
     id: 'evt-inv-1',
     tenantId: 'tenant-1',
@@ -402,7 +410,7 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
   it('arrastrar una pendiente a la grilla crea un borrador ajustable con confirmar y quitar', async () => {
     // Reloj fijo: la grilla descarta franjas pasadas al soltar.
     jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-06-23T06:00:00'));
+    jest.setSystemTime(SYSTEM_TIME_0600_BOGOTA);
     wfmApiMock.visitRequests.list.mockResolvedValue({
       items: [PENDING_VISIT],
       meta: { total: 1, page: 1, limit: 8, totalPages: 1 },

@@ -18,6 +18,7 @@ import {
 } from '@iwana/ui';
 import type { WfmScheduleEvent } from '@/lib/api-client';
 import { formatWfmDateRange } from './scheduling-ui';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface MoveEventToPendingDialogProps {
   open: boolean;
@@ -36,6 +37,7 @@ export function MoveEventToPendingDialog({
   onOpenChange,
   onConfirm,
 }: MoveEventToPendingDialogProps) {
+  const timeZone = useAgendaTimeZone();
   const [reason, setReason] = useState('');
 
   useEffect(() => {
@@ -64,7 +66,9 @@ export function MoveEventToPendingDialog({
                     className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
                     aria-hidden="true"
                   />
-                  <span>{formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt)}</span>
+                  <span>
+                    {formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt, timeZone)}
+                  </span>
                 </p>
                 <p className="mt-3 flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
                   <CircleAlert

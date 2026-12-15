@@ -3871,7 +3871,7 @@ Estado: commit local `5b072e81` (2026-12-15), sin push; G6.5 pendiente hasta el 
 
 **Defecto anterior a la ola (P1):** Compras > «Nueva solicitud» a 1280 px con el menú abierto. Medido sobre la captura de `bef07f66` (±1 px): «Título» 56 px, «Área solicitante» 69 px y «Fecha requerida» termina en x = 906, 22 px dentro de la columna del resumen (x = 884). En el árbol de la ola se ve igual. No se tocó en 6b1.
 
-**Corregido el 2026-12-15, en un cambio propio.** La rejilla de cinco columnas de `PurchaseRequestComposer` se activaba por el ancho de la ventana y su columna mide 527 px. Ahora usa dos columnas según el ancho de la sección (`md:@xs:grid-cols-2`); las cinco columnas se retiran porque ningún ancho las alcanza (834 px como máximo, a 1920 px). A 1280 px con el menú abierto los cinco campos miden 257 px; con texto al 150 % pasan a una columna de 294 px. El número de columnas al 100 % no cambia por debajo de 1280 px. Caso E2E nuevo a 100 % y 150 %: los dos fallan con el composer de `5b072e81` y pasan con el arreglo, también 10/10 con CPU ×4. `portal-inventory-scm` 72/72; Jest de Inventario 93 suites, 855 pruebas y 1 omitida; lint y tipos del portal sin errores. Quedan, anteriores al arreglo: a 1024 px con el menú abierto «Tipo de compra» se recorta 4 px, y con texto al 150 % a 1280 px «Agregar línea manual» tapa «Buscar producto». Sin verificar: tema oscuro con la versión final y API real.
+**Corregido el 2026-12-15, en un cambio propio.** La rejilla de cinco columnas de `PurchaseRequestComposer` se activaba por el ancho de la ventana y su columna mide 527 px. Ahora usa dos columnas según el ancho de la sección (`md:@xs:grid-cols-2`); las cinco columnas se retiran porque ningún ancho las alcanza (834 px como máximo, a 1920 px). A 1280 px con el menú abierto los cinco campos miden 257 px; con texto al 150 % pasan a una columna de 294 px. El número de columnas al 100 % no cambia por debajo de 1280 px. Caso E2E nuevo a 100 % y 150 %: los dos fallan con el composer de `5b072e81` y pasan con el arreglo, también 10/10 con CPU ×4. `portal-inventory-scm` 72/72; Jest de Inventario 93 suites, 855 pruebas y 1 omitida; lint y tipos del portal sin errores. Quedan, anteriores al arreglo: a 1024 px con el menú abierto «Tipo de compra» se recorta 4 px, y con texto al 150 % a 1280 px «Agregar línea manual» tapa «Buscar producto». Sin verificar: tema oscuro con la versión final y API real. Commit local `22738849`, sin push. `prepush --stress` sobre él, en verde: 19 comprobaciones, 0 fallos y 0 avisos; Jest del portal 511 / 6326 (1 omitida), E2E 92/92 y estrés 360/360.
 
 **Otros defectos anteriores a la ola (B8), sin corregir:** «Más opciones» blanco en tema oscuro en Mesa de ayuda y Soporte (`SectionAccordion.tsx:297`); error visible al abrir (`AssuranceCreateTicketForm.tsx:257`, `SubscriberLifecycleDialog.tsx:482`); «ejecucion» y «accion» sin tilde (`TaskCoreFields.tsx:197`); «1 archivo seleccionados» (`MigrationImportsClient.tsx:87`); submenú de Inventario cortado a 1280 px sin indicio.
 
@@ -3888,4 +3888,49 @@ Estado: commit local `5b072e81` (2026-12-15), sin push; G6.5 pendiente hasta el 
 - 5 `PopoverContent` sin nombre: `DatePicker.tsx:114`, `SubscriberTicketsSection.tsx:762`, `TaxCatalogManager.tsx:64`, `TaxApplicationRulesManager.tsx:96` y `WeeklyTechnicianMatrix.tsx:333` (este se borra en B11);
 - `CoverageMap` no tiene pantalla que lo use y su trazo inactivo queda en 1,5 a 2,5:1 por cálculo.
 
-**No verificado:** las 17 `*-live` y `portal-billing-flow` (solo en CI, así que `BillingCourtesyDialog` queda sin E2E); cobertura; `Radio` de aprovisionamiento y `Stepper` de Tarea en navegador; los pasos clicables de `Stepper` (sin consumidor); otros navegadores y un lector de pantalla real. `portal-settings-branding-smoke.spec.ts:530` y `portal-operations-consola-ot-r2.spec.ts:420` escuchan `filechooser` con el mismo patrón que falló y pueden ser inestables con carga.
+**No verificado:** las 17 `*-live` y `portal-billing-flow` (solo en CI, así que `BillingCourtesyDialog` queda sin E2E); cobertura; `Radio` de aprovisionamiento y `Stepper` de Tarea en navegador; los pasos clicables de `Stepper` (sin consumidor); otros navegadores y un lector de pantalla real. `portal-settings-branding-smoke.spec.ts:530` y `portal-operations-consola-ot-r2.spec.ts:420` escuchan `filechooser` con el mismo patrón que falló; medidas en B0b de 6b2, son estables con carga y no se tocan.
+
+## Ola 6b2 — Agenda y detalles pendientes
+
+### Línea base (B0b, 2026-12-15, sobre `22738849`)
+
+Portal, scheduling e Inicio: 47 suites / 573 pruebas. `shared` 74 / 994; `api`, módulo WFM, 41 / 616. E2E de la Agenda 95/95 (`wfm-scheduling` 27, `dashboard-empresa` 49, `crm-expedientes` 15, `field-flow` 4). Gate `ui-reuse` en `scheduling/`: `U1:button` 5, `U1:table` 3, `U4:gray` 380 y U6 6.
+
+### BZ1 a BZ3 — La Agenda usa la hora de la empresa (2026-12-15)
+
+Defecto anterior a la ola: la Agenda pintaba, filtraba y guardaba con la zona del navegador. Con el equipo en Los Ángeles y la empresa en Bogotá, agendar a las 09:00 guardaba las 17:00Z en vez de las 14:00Z (medido contra `22738849`). El dueño pidió corregirlo en la 6b2, antes que la Agenda nueva y en su propio commit.
+
+| Bloque | Qué quedó                                                                                                                                                                                                                    |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BZ1    | `zoned-time` en `@iwana/shared`; `GET /api/v1/wfm/agenda-settings` devuelve solo la zona; el «hoy» del resumen del Inicio se calcula en la zona de la empresa (antes, en la del servidor)                                    |
+| BZ2    | Agenda, Visitas pendientes, Visitas sin realizar, Inicio y visitas del suscriptor leen y guardan en la zona de la empresa; «Hora de Bogotá» bajo el título; sin zona, aviso y «Reintentar», sin horas ni acciones de agendar |
+| BZ3    | Scheduling, Inicio y visitas de CRM corren también con el navegador en Los Ángeles y Madrid; 10 pruebas E2E en esas zonas                                                                                                    |
+
+**Decisiones del dueño (2026-12-15):** «En la 6b2, primero (Recomendado)»; si falla la zona, «Error y reintentar (Recomendado)»; rótulo «Bajo el título (Recomendado)»; Tareas y órdenes de trabajo, «Después de la 6b2».
+
+**Ampliaciones respecto al encargo**
+
+- Puede leer la zona quien ve Visitas pendientes sin ver la Agenda (`wfm.visit_requests.read`; de los roles de plantilla, solo SALES). La respuesta contiene únicamente la zona horaria.
+- `POST /tenants` rechaza una zona horaria inválida; editar ya lo hacía.
+- El Inicio toma la zona de la fuente que permite cada rol. Sin esto, contabilidad perdía «Cortes de hoy»: lo introdujo BZ2 y lo encontró `contract-drift-reviewer` antes del commit.
+
+**Revisiones.** `boundary-reviewer` y `contract-drift-reviewer`: hallazgos P1 y P2 propios del cambio, corregidos. `test-change-reviewer`: 23 specs usaban un doble en Bogotá con Jest en Bogotá y no distinguían la hora del equipo; BZ3 lo cerró. Siete pruebas en Los Ángeles y nueve en Madrid esperaban la hora del equipo; ahora parten de instantes fijos. Al revertir la conversión en una copia, fallan las pruebas de todos los flujos que guardan; la de la tarea con agenda solo cae si se revierte la función raíz.
+
+**CI corre en UTC.** Las horas de los mocks de E2E salían de la máquina: con el reloj a las 21:00 de Bogotá (02:00Z) fallaban 16 de 31. Parten ya de la zona de la empresa (`e2e/tests/helpers/company-time.ts`).
+
+| Comprobación                                            | Resultado                                                               |
+| ------------------------------------------------------- | ----------------------------------------------------------------------- |
+| API: WFM, tenant, access-control y arquitectura         | 99 suites / 1579                                                        |
+| Integración del resumen contra PostgreSQL de desarrollo | 2/2 con el proceso en UTC y en Bogotá; el cálculo anterior falla en UTC |
+| `@iwana/shared`                                         | 75 / 1025                                                               |
+| Portal, corrida completa final                          | 513 / 6388 (1 omitida)                                                  |
+| Portal con el navegador en Los Ángeles y en Madrid      | 51 / 680 en cada zona; con un error provocado fallan 14                 |
+| E2E con proceso y navegador en UTC                      | 182 pasan, 9 omitidas (API real de `portal-busqueda-global`)            |
+| Las 10 E2E nuevas contra el portal de `22738849`        | fallan las 10                                                           |
+| Estrés ×5 con CPU ×4, 6 specs                           | 595/595                                                                 |
+
+**Atajos:** `zoned-time` busca el inicio del día en una ventana de 48 h; `dueAtToIso` (`scheduling-task-orchestration.ts`) sigue en la hora del equipo hasta el cambio de Tareas.
+
+**Límites conocidos.** Quien solo tenga `wfm.dispatch.read` ve «Hora no disponible» en las visitas del suscriptor; ningún rol de plantilla está en ese caso. Para después de 6b2: vencimiento de tareas y hora de las visitas en Actividad del suscriptor. Sin decidir: el portal ofrece 5 zonas horarias y la consola 9.
+
+**No verificado:** las E2E con API real y CI; empresas ya guardadas con una zona inválida; el rechazo de `POST /tenants` por HTTP; captura del aviso de zona inválida.

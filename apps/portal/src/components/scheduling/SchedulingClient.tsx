@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Info, Plus } from 'lucide-react';
+import { formatCivilDayLong } from '@/lib/agenda-time';
 import { WfmWorkType, WorkOrderSourceContext, TaskOriginContext } from '@iwana/shared';
 import {
   Alert,
@@ -34,6 +35,7 @@ import {
   INSTALLATION_SCHEDULING_MIN_PROGRESS,
   canScheduleInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
+import { AgendaZoneGate, AgendaZoneLabel, useAgendaTimeZone } from './agenda-zone';
 import { ScheduleCalendar } from './ScheduleCalendar';
 import type { PendingVisitDropPayload, ScheduleCalendarSlotSelection } from './ScheduleCalendar';
 import { SchedulingDashboard } from './SchedulingDashboard';
@@ -65,7 +67,12 @@ import {
 import { scheduleVisitRequestWithFollowUp } from './scheduling-visit-request-sync';
 import { buildSchedulingDemoState, shouldUseSchedulingDemoState } from './scheduling-demo-data';
 import { useSchedulingDerivedState } from './useSchedulingDerivedState';
-import { deriveDurationMinutes, toLocalDateValue, toLocalTimeValue } from './schedule-event-time';
+import {
+  deriveDurationMinutes,
+  toLocalDateValue,
+  toLocalTimeValue,
+  toManualSchedulePayload,
+} from './schedule-event-time';
 import {
   buildDailyDraftFromDrop,
   buildDisplayWindowFromOperatingWindow,
@@ -190,11 +197,61 @@ function SchedulingSkeleton() {
   );
 }
 
+/** «Pendientes» y «Visitas sin realizar»: navegación que no depende de la hora de la empresa. */
+function PendingShortcutLinks({
+  counts,
+}: {
+  counts?: { toSchedule: number | null; unrealized: number | null };
+}) {
+  return (
+    <>
+      <Button asChild variant="link" className="gap-1.5">
+        <Link
+          href="/dashboard/scheduling/pending-visits"
+          aria-label={getPendingShortcutLabel('Pendientes', counts?.toSchedule ?? null)}
+        >
+          Pendientes
+          {counts?.toSchedule != null ? (
+            <Badge variant="neutral" className="tabular-nums" aria-hidden="true">
+              {counts.toSchedule}
+            </Badge>
+          ) : null}
+        </Link>
+      </Button>
+      <Button asChild variant="link" className="gap-1.5">
+        <Link
+          href="/dashboard/scheduling/unrealized-visits"
+          aria-label={getPendingShortcutLabel('Visitas sin realizar', counts?.unrealized ?? null)}
+        >
+          Visitas sin realizar
+          {counts?.unrealized != null ? (
+            <Badge variant="neutral" className="tabular-nums" aria-hidden="true">
+              {counts.unrealized}
+            </Badge>
+          ) : null}
+        </Link>
+      </Button>
+    </>
+  );
+}
+
 interface SchedulingClientProps {
   surface?: 'dashboard' | 'agenda';
 }
 
 export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) {
+  return (
+    <AgendaZoneGate
+      title={surface === 'agenda' ? 'Agenda' : 'Programación'}
+      actions={surface === 'agenda' ? <PendingShortcutLinks /> : undefined}
+    >
+      <SchedulingClientContent surface={surface} />
+    </AgendaZoneGate>
+  );
+}
+
+function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
+  const timeZone = useAgendaTimeZone();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -203,7 +260,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
   const [filters, setFilters] = useState<SchedulingFilters>(() =>
     hydrateSchedulingFiltersFromSearchParams(
       new URLSearchParams(searchParams.toString()),
-      buildDefaultSchedulingFilters(getDefaultSchedulingView()),
+      buildDefaultSchedulingFilters(timeZone, getDefaultSchedulingView()),
     ),
   );
   const [events, setEvents] = useState<WfmScheduleEvent[]>([]);
@@ -402,16 +459,16 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       }
 
       const draft = buildDailyDraftFromDrop(payload);
-      setDailyDraft(validateDailyDraft(draft, dailyOperatingWindow, events));
+      setDailyDraft(validateDailyDraft(draft, dailyOperatingWindow, events, timeZone));
     },
-    [canManageRequests, dailyOperatingWindow, events],
+    [canManageRequests, dailyOperatingWindow, events, timeZone],
   );
 
   const handleDailyDraftChange = useCallback(
     (nextDraft: DailyDraftEvent) => {
-      setDailyDraft(validateDailyDraft(nextDraft, dailyOperatingWindow, events));
+      setDailyDraft(validateDailyDraft(nextDraft, dailyOperatingWindow, events, timeZone));
     },
-    [dailyOperatingWindow, events],
+    [dailyOperatingWindow, events, timeZone],
   );
 
   const handleDailyDraftDiscard = useCallback(() => {
@@ -438,10 +495,10 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       setPendingManualSelectionDraft({
         technicianId: dailyDraft.assignedUserId,
         date: dailyDraft.dayKey,
-        dayLabel: formatWfmDayLabel(new Date(`${dailyDraft.dayKey}T12:00:00`)),
+        dayLabel: formatCivilDayLong(dailyDraft.dayKey),
         availabilityLabel: 'Borrador validado en despacho diario',
         riskMessages: [],
-        startTime: toLocalTimeValue(dailyDraft.scheduledStartAt),
+        startTime: toLocalTimeValue(dailyDraft.scheduledStartAt, timeZone),
         duration: String(dailyDraft.durationMinutes),
         source: 'manual',
       });
@@ -453,7 +510,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         `No fue posible preparar la confirmación del borrador. ${mapSchedulingError(confirmError)}`,
       );
     }
-  }, [canReadRequests, dailyDraft, selectedPendingVisitRequest]);
+  }, [canReadRequests, dailyDraft, selectedPendingVisitRequest, timeZone]);
 
   useEffect(() => {
     setDailyDraft((current) => {
@@ -461,10 +518,10 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         return current;
       }
 
-      const nextDraft = validateDailyDraft(current, dailyOperatingWindow, events);
+      const nextDraft = validateDailyDraft(current, dailyOperatingWindow, events, timeZone);
       return isSameDailyDraft(current, nextDraft) ? current : nextDraft;
     });
-  }, [dailyOperatingWindow, events]);
+  }, [dailyOperatingWindow, events, timeZone]);
 
   const clearCreateQueryParams = useCallback(() => {
     if (!pathname) {
@@ -654,7 +711,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       setError(null);
       setInfoMessage(null);
 
-      const range = toApiDateRange(filters);
+      const range = toApiDateRange(filters, timeZone);
       const eventParams = {
         from: range.from,
         to: range.to,
@@ -721,7 +778,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
           technicians: resolvedTechnicians,
           pendingVisitResponse: resolvedPendingVisitResponse,
         })
-          ? buildSchedulingDemoState(filters)
+          ? buildSchedulingDemoState(filters, timeZone)
           : null;
 
       setIsDemoMode(!!demoState);
@@ -776,7 +833,15 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       setReadAt(new Date());
       setIsLoading(false);
     },
-    [canDispatchRead, canReadPlanning, filters, isAgendaSurface, isDashboardSurface, surface],
+    [
+      canDispatchRead,
+      canReadPlanning,
+      filters,
+      isAgendaSurface,
+      isDashboardSurface,
+      surface,
+      timeZone,
+    ],
   );
 
   const finalizeTaskSchedulingCreate = useCallback(
@@ -789,6 +854,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
 
       const result = await submitTaskWithAttempt(attemptRef, {
         values,
+        timeZone,
         sourceContext: expedienteContextId ? TaskOriginContext.CRM : TaskOriginContext.MANUAL,
         linkedTicketId: installationTicketId,
         linkedExpedienteId: expedienteContextId,
@@ -861,6 +927,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
       installationTicketId,
       loadData,
       loadEventDetails,
+      timeZone,
     ],
   );
 
@@ -1077,14 +1144,14 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         type: WfmWorkType.TECHNICAL_VISIT,
         assignedUserId: selection.assignedUserId,
         recipientRefId: 'operations-area',
-        scheduledDateLocal: toLocalDateValue(selection.scheduledStartAt),
-        scheduledStartTimeLocal: toLocalTimeValue(selection.scheduledStartAt),
+        scheduledDateLocal: toLocalDateValue(selection.scheduledStartAt, timeZone),
+        scheduledStartTimeLocal: toLocalTimeValue(selection.scheduledStartAt, timeZone),
         durationMinutes:
           deriveDurationMinutes(selection.scheduledStartAt, selection.scheduledEndAt) || 60,
       } as ScheduleEventFormInitialValues);
       setIsQuickCreateOpen(true);
     },
-    [canCreateRequest],
+    [canCreateRequest, timeZone],
   );
 
   // Spec MOD09 agenda §3 E: vista, fecha base y filtros viajan en la dirección sin recargar.
@@ -1152,7 +1219,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         clearEventLinkParam();
         return;
       }
-      const dayKey = toLocalDateValue(linkedEvent.scheduledStartAt);
+      const dayKey = toLocalDateValue(linkedEvent.scheduledStartAt, timeZone);
       if (dayKey && (filters.view !== 'day' || filters.fromDate !== dayKey)) {
         openAgendaDay(dayKey);
       }
@@ -1353,41 +1420,14 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
           title={pageTitle}
           description={
             <span className="tabular-nums">
-              {formatSchedulingRangeLabel(filters)} · {agendaEventCount}{' '}
-              {agendaEventCount === 1 ? 'evento' : 'eventos'}
+              {formatSchedulingRangeLabel(filters, timeZone)} · {agendaEventCount}{' '}
+              {agendaEventCount === 1 ? 'evento' : 'eventos'} ·{' '}
+              <AgendaZoneLabel day={filters.fromDate} />
             </span>
           }
           actions={
             <>
-              <Button asChild variant="link" className="gap-1.5">
-                <Link
-                  href="/dashboard/scheduling/pending-visits"
-                  aria-label={getPendingShortcutLabel('Pendientes', pendingCounts.toSchedule)}
-                >
-                  Pendientes
-                  {pendingCounts.toSchedule !== null ? (
-                    <Badge variant="neutral" className="tabular-nums" aria-hidden="true">
-                      {pendingCounts.toSchedule}
-                    </Badge>
-                  ) : null}
-                </Link>
-              </Button>
-              <Button asChild variant="link" className="gap-1.5">
-                <Link
-                  href="/dashboard/scheduling/unrealized-visits"
-                  aria-label={getPendingShortcutLabel(
-                    'Visitas sin realizar',
-                    pendingCounts.unrealized,
-                  )}
-                >
-                  Visitas sin realizar
-                  {pendingCounts.unrealized !== null ? (
-                    <Badge variant="neutral" className="tabular-nums" aria-hidden="true">
-                      {pendingCounts.unrealized}
-                    </Badge>
-                  ) : null}
-                </Link>
-              </Button>
+              <PendingShortcutLinks counts={pendingCounts} />
               {canCreateRequest ? (
                 <Button
                   type="button"
@@ -1405,7 +1445,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
         <PageHeader
           title={pageTitle}
           description={pageSubtitle}
-          actions={<Badge variant="primary">{formatWfmDayLabel(new Date())}</Badge>}
+          actions={<Badge variant="primary">{formatWfmDayLabel(new Date(), timeZone)}</Badge>}
         />
       ) : null}
 
@@ -1512,7 +1552,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
                     <ScheduleList
                       events={events}
                       techniciansById={techniciansById}
-                      rangeLabel={formatSchedulingRangeLabel(filters)}
+                      rangeLabel={formatSchedulingRangeLabel(filters, timeZone)}
                       onSelectEvent={(event) => void loadEventDetails(event.id)}
                     />
                   ) : (
@@ -1577,24 +1617,7 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
             return;
           }
 
-          const manualStartAt =
-            pendingManualSelectionDraft && pendingManualSelectionDraft.startTime
-              ? new Date(
-                  `${pendingManualSelectionDraft.date}T${pendingManualSelectionDraft.startTime}`,
-                ).toISOString()
-              : null;
-          const manualDurationMinutes = pendingManualSelectionDraft?.duration
-            ? Number(pendingManualSelectionDraft.duration)
-            : null;
-          const manualEndAt =
-            manualStartAt &&
-            manualDurationMinutes &&
-            Number.isFinite(manualDurationMinutes) &&
-            manualDurationMinutes >= 15
-              ? new Date(
-                  new Date(manualStartAt).getTime() + manualDurationMinutes * 60 * 1000,
-                ).toISOString()
-              : null;
+          const manualPayload = toManualSchedulePayload(pendingManualSelectionDraft, timeZone);
 
           const payload = selectedPendingRecommendation
             ? {
@@ -1602,12 +1625,8 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
                 scheduledStartAt: selectedPendingRecommendation.scheduledStartAt,
                 scheduledEndAt: selectedPendingRecommendation.scheduledEndAt,
               }
-            : pendingManualSelectionDraft && manualStartAt && manualEndAt
-              ? {
-                  assignedUserId: pendingManualSelectionDraft.technicianId,
-                  scheduledStartAt: manualStartAt,
-                  scheduledEndAt: manualEndAt,
-                }
+            : pendingManualSelectionDraft && manualPayload
+              ? { assignedUserId: pendingManualSelectionDraft.technicianId, ...manualPayload }
               : null;
 
           if (!payload) {

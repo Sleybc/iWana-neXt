@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ScheduleEventStatus, UserRole, WfmWorkType } from '@iwana/shared';
 import { SchedulingOverview } from './SchedulingOverview';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const technician = {
   id: 'tech-1',
   email: 'tecnico@demo.co',

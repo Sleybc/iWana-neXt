@@ -83,8 +83,14 @@ function isInstallationScheduleEvent(event: WfmScheduleEvent): boolean {
   return !('type' in event) || event.type === WfmWorkType.INSTALLATION;
 }
 
-function buildAgendaHref(visitRequestId: string, scheduledStartAt?: string | null): string {
-  const focusDate = scheduledStartAt ? toLocalDateValue(scheduledStartAt) : '';
+/** Sin la zona de la empresa no se fija el día: la Agenda abre en su «hoy», nunca en el del navegador. */
+function buildAgendaHref(
+  visitRequestId: string,
+  timeZone: string | null,
+  scheduledStartAt?: string | null,
+): string {
+  const focusDate =
+    scheduledStartAt && timeZone ? toLocalDateValue(scheduledStartAt, timeZone) : '';
   return buildPendingVisitSchedulingHref({
     source: 'pending-visits',
     visitRequestId,
@@ -95,6 +101,7 @@ function buildAgendaHref(visitRequestId: string, scheduledStartAt?: string | nul
 function deriveCrmInstallationFieldWork(
   visitRequests: WfmVisitRequest[],
   events: WfmScheduleEvent[],
+  timeZone: string | null,
 ): CrmInstallationFieldWork {
   const activeEvent = events.find(
     (event) => !isScheduleEventTerminalStatus(event.status) && isInstallationScheduleEvent(event),
@@ -120,7 +127,9 @@ function deriveCrmInstallationFieldWork(
       activeEventStatus: activeEvent.status,
       scheduledStartAt: activeEvent.scheduledStartAt ?? null,
       assignedUserId: activeEvent.assignedUserId ?? null,
-      href: visitRequestId ? buildAgendaHref(visitRequestId, activeEvent.scheduledStartAt) : null,
+      href: visitRequestId
+        ? buildAgendaHref(visitRequestId, timeZone, activeEvent.scheduledStartAt)
+        : null,
     };
   }
 
@@ -156,7 +165,7 @@ function deriveCrmInstallationFieldWork(
       activeEventStatus: null,
       scheduledStartAt: null,
       assignedUserId: null,
-      href: buildAgendaHref(scheduledVisitRequest.id),
+      href: buildAgendaHref(scheduledVisitRequest.id, timeZone),
     };
   }
 
@@ -170,7 +179,7 @@ function deriveCrmInstallationFieldWork(
 export async function resolveCrmInstallationFieldWork(
   expedienteId: string,
 ): Promise<CrmInstallationFieldWork> {
-  const [visitRequestsResult, eventsResult] = await Promise.allSettled([
+  const [visitRequestsResult, eventsResult, settingsResult] = await Promise.allSettled([
     wfmApi.visitRequests.list({
       originContext: WorkOrderSourceContext.CRM,
       workType: WfmWorkType.INSTALLATION,
@@ -183,13 +192,16 @@ export async function resolveCrmInstallationFieldWork(
       page: 1,
       limit: CRM_EVENTS_LIST_LIMIT,
     }),
+    wfmApi.agendaSettings(),
   ]);
 
   const visitRequests =
     visitRequestsResult.status === 'fulfilled' ? visitRequestsResult.value.items : [];
   const events = eventsResult.status === 'fulfilled' ? eventsResult.value.data : [];
 
-  return deriveCrmInstallationFieldWork(visitRequests, events);
+  const timeZone = settingsResult.status === 'fulfilled' ? settingsResult.value.timezone : null;
+
+  return deriveCrmInstallationFieldWork(visitRequests, events, timeZone);
 }
 
 /**

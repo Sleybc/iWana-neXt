@@ -13,6 +13,7 @@
 import { expect, test } from '@playwright/test';
 import { WFM_ADMIN_PERMISSIONS, WFM_TECHNICIAN_PERMISSIONS } from './helpers/effective-permissions';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
+import { companyDay, companyInstantAt } from './helpers/company-time';
 import { expectShellInert } from './helpers/shell-inert';
 
 const MOCK_TENANT_SLUG = 'tenant-wfm-demo';
@@ -34,20 +35,13 @@ const PENDING_VISIT_DISPLAY_NAME = 'Cliente GPON Norte';
 const PENDING_VISIT_TITLE = 'Instalación GPON barrio norte';
 const MOCK_EVENT_TITLE = 'Instalacion inicial de fibra';
 
+// Las horas de los mocks son las de la EMPRESA (Bogotá), no las de la máquina ni las del navegador.
 function buildIsoAt(dayOffset: number, hour: number, minute = 0): string {
-  const value = new Date();
-  value.setDate(value.getDate() + dayOffset);
-  value.setHours(hour, minute, 0, 0);
-  return value.toISOString();
+  return companyInstantAt(dayOffset, hour, minute);
 }
 
 function buildDateInput(dayOffset: number): string {
-  const value = new Date();
-  value.setDate(value.getDate() + dayOffset);
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return companyDay(dayOffset);
 }
 
 function parseInputDate(value: string): Date | null {
@@ -213,7 +207,11 @@ function buildCrmInstallationExpediente() {
   };
 }
 
-function buildToken(role: 'ADMIN' | 'TECHNICIAN', sub: string): string {
+function buildToken(
+  role: 'ADMIN' | 'TECHNICIAN',
+  sub: string,
+  expiresAtSeconds = Math.floor(Date.now() / 1000) + 900,
+): string {
   return (
     'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.' +
     btoa(
@@ -225,7 +223,7 @@ function buildToken(role: 'ADMIN' | 'TECHNICIAN', sub: string): string {
         schemaName: 'tenant_wfm_001',
         jti: `jti-${role.toLowerCase()}`,
         type: 'tenant',
-        exp: Math.floor(Date.now() / 1000) + 900,
+        exp: expiresAtSeconds,
       }),
     ) +
     '.fakesig'
@@ -483,9 +481,10 @@ async function seedPortalSession(
   page: import('@playwright/test').Page,
   role: 'ADMIN' | 'TECHNICIAN',
   sub: string,
+  expiresAtSeconds?: number,
 ) {
   await seedPortalSessionByCookie(page, {
-    token: buildToken(role, sub),
+    token: buildToken(role, sub, expiresAtSeconds),
     tenantSlug: MOCK_TENANT_SLUG,
   });
 }
@@ -497,11 +496,23 @@ async function setupSchedulingMocks(
     enableCrmInstallationFlow?: boolean;
     extraScheduledEvents?: number;
     pendingVisitWithoutRequestedWindow?: boolean;
+    /** Zona de la empresa que devuelve `GET /wfm/agenda-settings` (por defecto, Bogotá). */
+    agendaTimeZone?: string;
+    /** Cantidad de lecturas iniciales de la zona que responden 503 antes de responder bien. */
+    agendaSettingsFailures?: number;
+    /** Instantes (ISO) del evento inicial, para fijarlo a una hora de la empresa. */
+    initialEventWindow?: { startAt: string; endAt: string };
   },
 ) {
   const technician = buildTechnicianUser();
+  let remainingAgendaSettingsFailures = options?.agendaSettingsFailures ?? 0;
+  const initialEvent = buildInitialEvent();
+  if (options?.initialEventWindow) {
+    initialEvent.scheduledStartAt = options.initialEventWindow.startAt;
+    initialEvent.scheduledEndAt = options.initialEventWindow.endAt;
+  }
   const events: MockScheduleEvent[] = [
-    buildInitialEvent(),
+    initialEvent,
     ...Array.from({ length: options?.extraScheduledEvents ?? 0 }, (_, index) =>
       buildHighDensityEvent(index),
     ),
@@ -570,6 +581,25 @@ async function setupSchedulingMocks(
     const url = new URL(request.url());
     const pathname = url.pathname;
     const method = request.method();
+
+    // BZ2 (riesgo 39): la Agenda y los datos de visitas leen la zona de la empresa.
+    if (pathname.endsWith('/wfm/agenda-settings') && method === 'GET') {
+      if (remainingAgendaSettingsFailures > 0) {
+        remainingAgendaSettingsFailures -= 1;
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'SERVICE_UNAVAILABLE', message: 'Sin servicio' }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ timezone: options?.agendaTimeZone ?? 'America/Bogota' }),
+      });
+      return;
+    }
 
     if (pathname.endsWith('/auth/me') && method === 'GET') {
       await route.fulfill({
@@ -2233,3 +2263,170 @@ test('admin arrastra pendiente a la grilla, ajusta borrador y confirma agenda', 
     page.getByText('La solicitud Instalación GPON barrio norte quedó agendada correctamente.'),
   ).toBeVisible();
 });
+
+// ── BZ3 (riesgo 39): la Agenda guarda y muestra siempre la hora de la EMPRESA ──────────────────
+// La empresa es de Bogotá (UTC−5, sin horario de verano) y el navegador de la persona está en otra
+// zona: 09:00 de Bogotá son 14:00Z se vea desde Los Ángeles (UTC−8) o desde Madrid (UTC+1).
+
+const BROWSER_ZONES = [
+  {
+    timezoneId: 'America/Los_Angeles',
+    // 01:00 en Bogotá del 16-dic; en Los Ángeles todavía es 22:00 del 15-dic.
+    fixedNow: '2026-12-16T06:00:00.000Z',
+    companyToday: '2026-12-16',
+  },
+  {
+    timezoneId: 'Europe/Madrid',
+    // 22:00 en Bogotá del 15-dic; en Madrid ya son las 04:00 del 16-dic.
+    fixedNow: '2026-12-16T03:00:00.000Z',
+    companyToday: '2026-12-15',
+  },
+] as const;
+
+// La Agenda rotula el bloque en 12 horas («09:00 a. m. a 11:00 a. m.»), en la hora de la empresa.
+const NINE_TO_ELEVEN_EVENT = new RegExp(
+  `^Evento ${MOCK_EVENT_TITLE} de 09:00\\s+a\\.\\s*m\\.\\s+a\\s+11:00\\s+a\\.\\s*m\\.$`,
+);
+
+// Sesión sintética con vencimiento lejano: el reloj fijo de la prueba no debe vencerla.
+const FAR_FUTURE_EXPIRY_SECONDS = Math.floor(Date.parse('2030-01-01T00:00:00.000Z') / 1000);
+
+for (const { timezoneId, fixedNow, companyToday } of BROWSER_ZONES) {
+  test.describe(`zona de la empresa · navegador en ${timezoneId}`, () => {
+    test.use({ timezoneId });
+
+    test('agendar a las 09:00 de Bogotá envía 14:00Z y 16:00Z', async ({ page }) => {
+      await seedPortalSession(page, 'ADMIN', 'admin-001');
+      await setupSchedulingMocks(page, 'ADMIN');
+
+      await page.goto('/dashboard/scheduling/pending-visits');
+      await expect(page.getByRole('heading', { name: 'Visitas pendientes' })).toBeVisible();
+      await pendingVisitDispatchButton(page).click();
+      await page.getByRole('button', { name: /Prefiero agendar manualmente/i }).click();
+
+      const tomorrow = buildDateInput(1);
+      await page.getByRole('combobox', { name: 'Técnico' }).click();
+      await page.getByRole('option', { name: /Luisa Campos/ }).click();
+      await selectDateFromPicker(page, page, 'Fecha', tomorrow);
+      await selectManualStartTime(page, '09:00');
+      await getQuickDurationButton(page, '2 h').click();
+
+      const scheduleRequest = page.waitForRequest(
+        (request) =>
+          request.method() === 'POST' &&
+          /\/visit-requests\/[^/]+\/schedule$/.test(new URL(request.url()).pathname),
+      );
+      await page.getByRole('button', { name: 'Revisar agenda manual' }).click();
+      await expect(page.getByText('Agenda manual validada')).toBeVisible();
+      await page.getByRole('button', { name: 'Confirmar agenda' }).click();
+
+      const payload = (await scheduleRequest).postDataJSON() as {
+        scheduledStartAt: string;
+        scheduledEndAt: string;
+      };
+      expect(payload.scheduledStartAt).toBe(`${tomorrow}T14:00:00.000Z`);
+      expect(payload.scheduledEndAt).toBe(`${tomorrow}T16:00:00.000Z`);
+    });
+
+    test('un evento a las 14:00Z se pinta en la columna de las 09:00 y dice «Hora de Bogotá»', async ({
+      page,
+    }) => {
+      const tomorrow = buildDateInput(1);
+      await seedPortalSession(page, 'ADMIN', 'admin-001');
+      await setupSchedulingMocks(page, 'ADMIN', {
+        initialEventWindow: {
+          startAt: `${tomorrow}T14:00:00.000Z`,
+          endAt: `${tomorrow}T16:00:00.000Z`,
+        },
+      });
+
+      await page.goto('/dashboard/scheduling/agenda');
+      await expect(page.getByText('Hora de Bogotá')).toBeVisible();
+      await shiftAgendaToMockEventDay(page);
+
+      const event = page.getByRole('button', {
+        name: NINE_TO_ELEVEN_EVENT,
+      });
+      await expect(event).toBeVisible();
+      const slot = (time: string) =>
+        page.getByRole('button', { name: `Crear evento para Luisa Campos a las ${time}` });
+      const eventBox = await event.boundingBox();
+      const nineBox = await slot('09:00').boundingBox();
+      const twoPmBox = await slot('14:00').boundingBox();
+      expect(eventBox).not.toBeNull();
+      expect(nineBox).not.toBeNull();
+      expect(twoPmBox).not.toBeNull();
+      // El bloque nace sobre la celda de las 09:00 (±2 px de borde) y lejos de la de las 14:00.
+      expect(Math.abs(eventBox!.x - nineBox!.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(eventBox!.x - twoPmBox!.x)).toBeGreaterThan(50);
+    });
+
+    test(`«hoy» es el día de la empresa (${companyToday}) aunque el navegador viva otro día`, async ({
+      page,
+    }) => {
+      await page.clock.setFixedTime(new Date(fixedNow));
+      await seedPortalSession(page, 'ADMIN', 'admin-001', FAR_FUTURE_EXPIRY_SECONDS);
+      await setupSchedulingMocks(page, 'ADMIN', {
+        initialEventWindow: {
+          startAt: `${companyToday}T14:00:00.000Z`,
+          endAt: `${companyToday}T16:00:00.000Z`,
+        },
+      });
+
+      // Sin «Ir al rango siguiente»: el rango inicial ya es el de hoy en Bogotá.
+      await page.goto('/dashboard/scheduling/agenda');
+      const event = page.getByRole('button', {
+        name: NINE_TO_ELEVEN_EVENT,
+      });
+      await expect(event).toBeVisible();
+
+      await page.getByRole('button', { name: 'Ir al rango siguiente' }).click();
+      await expect(event).toHaveCount(0);
+      await page.getByRole('button', { name: 'Hoy' }).click();
+      await expect(event).toBeVisible();
+    });
+
+    test('sin la zona de la empresa avisa, ofrece «Reintentar» y no deja agendar', async ({
+      page,
+    }) => {
+      const tomorrow = buildDateInput(1);
+      await seedPortalSession(page, 'ADMIN', 'admin-001');
+      await setupSchedulingMocks(page, 'ADMIN', {
+        agendaSettingsFailures: 1,
+        initialEventWindow: {
+          startAt: `${tomorrow}T14:00:00.000Z`,
+          endAt: `${tomorrow}T16:00:00.000Z`,
+        },
+      });
+
+      await page.goto('/dashboard/scheduling/agenda');
+      await expect(page.getByText(/No pudimos cargar la hora de la empresa/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Nueva solicitud manual' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Evento / })).toHaveCount(0);
+      await expect(page.getByText('Hora de Bogotá')).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'Reintentar' }).click();
+      await expect(page.getByText('Hora de Bogotá')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Nueva solicitud manual' })).toBeVisible();
+      await expect(page.getByText(/No pudimos cargar la hora de la empresa/)).toHaveCount(0);
+      await shiftAgendaToMockEventDay(page);
+      await expect(page.getByRole('button', { name: NINE_TO_ELEVEN_EVENT })).toBeVisible();
+    });
+
+    test('Visitas pendientes sin la zona no muestra horas ni «Abrir despacho»; al reintentar vuelve', async ({
+      page,
+    }) => {
+      await seedPortalSession(page, 'ADMIN', 'admin-001');
+      await setupSchedulingMocks(page, 'ADMIN', { agendaSettingsFailures: 1 });
+
+      await page.goto('/dashboard/scheduling/pending-visits');
+      await expect(page.getByText(/No pudimos cargar la hora de la empresa/)).toBeVisible();
+      await expect(page.getByText(PENDING_VISIT_DISPLAY_NAME)).toHaveCount(0);
+      await expect(pendingVisitDispatchButton(page)).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'Reintentar' }).click();
+      await expect(pendingVisitDispatchButton(page)).toBeVisible();
+    });
+  });
+}

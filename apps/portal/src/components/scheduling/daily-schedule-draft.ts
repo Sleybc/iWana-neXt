@@ -1,5 +1,6 @@
 import { WfmWorkType } from '@iwana/shared';
 import type { WfmOperatingWindowResult, WfmScheduleEvent } from '@/lib/api-client';
+import { minutesOfDay, zonedInstantOrNull } from '@/lib/agenda-time';
 import {
   buildScheduleWindow,
   deriveDurationMinutes,
@@ -205,6 +206,7 @@ export function validateDailyDraft(
   draft: DailyDraftEvent,
   operatingWindow: WfmOperatingWindowResult | null | undefined,
   events: WfmScheduleEvent[],
+  timeZone: string,
 ): DailyDraftEvent {
   if (!draft.visitRequestId || !draft.assignedUserId || !draft.dayKey) {
     return { ...draft, validationState: 'incomplete' };
@@ -217,8 +219,9 @@ export function validateDailyDraft(
 
   const scheduleWindow = buildScheduleWindow(
     draft.dayKey,
-    toLocalTimeValue(draft.scheduledStartAt),
+    toLocalTimeValue(draft.scheduledStartAt, timeZone),
     durationMinutes,
+    timeZone,
   );
 
   if (!scheduleWindow) {
@@ -227,7 +230,7 @@ export function validateDailyDraft(
 
   if (
     draft.workType === WfmWorkType.INSTALLATION &&
-    !isScheduleWindowAllowedForWorkType(draft.workType, scheduleWindow, operatingWindow)
+    !isScheduleWindowAllowedForWorkType(draft.workType, scheduleWindow, operatingWindow, timeZone)
   ) {
     return { ...draft, validationState: 'out-of-window' };
   }
@@ -259,8 +262,9 @@ export function moveDailyDraftToTime(
   dayKey: string,
   assignedUserId: string,
   timeValue: string,
+  timeZone: string,
 ): DailyDraftEvent {
-  const scheduleWindow = buildScheduleWindow(dayKey, timeValue, draft.durationMinutes);
+  const scheduleWindow = buildScheduleWindow(dayKey, timeValue, draft.durationMinutes, timeZone);
 
   if (!scheduleWindow) {
     return draft;
@@ -278,19 +282,22 @@ export function moveDailyDraftToTime(
 export function resizeDailyDraftStart(
   draft: DailyDraftEvent,
   nextStartTime: string,
+  timeZone: string,
 ): DailyDraftEvent {
   const endAt = new Date(draft.scheduledEndAt);
+  const nextStartAt = zonedInstantOrNull(draft.dayKey, nextStartTime, timeZone);
   const scheduleWindow = buildScheduleWindow(
     draft.dayKey,
     nextStartTime,
-    deriveDurationMinutes(`${draft.dayKey}T${nextStartTime}`, draft.scheduledEndAt),
+    nextStartAt ? deriveDurationMinutes(nextStartAt, endAt) : 0,
+    timeZone,
   );
 
   if (!scheduleWindow || scheduleWindow.endAt.getTime() !== endAt.getTime()) {
     const snappedStartMinutes = snapMinutesToHalfHour(
       Number(nextStartTime.split(':')[0]) * 60 + Number(nextStartTime.split(':')[1]),
     );
-    const endMinutes = endAt.getHours() * 60 + endAt.getMinutes();
+    const endMinutes = minutesOfDay(endAt, timeZone);
     const durationMinutes = Math.max(
       DAILY_DRAFT_MIN_DURATION_MINUTES,
       snapMinutesToHalfHour(endMinutes - snappedStartMinutes),
@@ -299,6 +306,7 @@ export function resizeDailyDraftStart(
       draft.dayKey,
       `${pad(Math.floor(snappedStartMinutes / 60))}:${pad(snappedStartMinutes % 60)}`,
       durationMinutes,
+      timeZone,
     );
 
     if (!rebuilt) {
@@ -315,17 +323,18 @@ export function resizeDailyDraftStart(
 
   return {
     ...draft,
-    durationMinutes: deriveDurationMinutes(
-      scheduleWindow.scheduledStartAtLocal,
-      scheduleWindow.scheduledEndAtLocal,
-    ),
+    durationMinutes: deriveDurationMinutes(scheduleWindow.startAt, scheduleWindow.endAt),
     scheduledStartAt: scheduleWindow.startAt.toISOString(),
     scheduledEndAt: scheduleWindow.endAt.toISOString(),
   };
 }
 
-export function resizeDailyDraftEnd(draft: DailyDraftEvent, nextEndTime: string): DailyDraftEvent {
-  const startTime = toLocalTimeValue(draft.scheduledStartAt);
+export function resizeDailyDraftEnd(
+  draft: DailyDraftEvent,
+  nextEndTime: string,
+  timeZone: string,
+): DailyDraftEvent {
+  const startTime = toLocalTimeValue(draft.scheduledStartAt, timeZone);
   const [endHourPart = '00', endMinutePart = '00'] = nextEndTime.split(':');
   const endMinutes = snapMinutesToHalfHour(Number(endHourPart) * 60 + Number(endMinutePart));
   const startMinutes =
@@ -334,7 +343,7 @@ export function resizeDailyDraftEnd(draft: DailyDraftEvent, nextEndTime: string)
     DAILY_DRAFT_MIN_DURATION_MINUTES,
     snapMinutesToHalfHour(endMinutes - startMinutes),
   );
-  const scheduleWindow = buildScheduleWindow(draft.dayKey, startTime, durationMinutes);
+  const scheduleWindow = buildScheduleWindow(draft.dayKey, startTime, durationMinutes, timeZone);
 
   if (!scheduleWindow) {
     return draft;

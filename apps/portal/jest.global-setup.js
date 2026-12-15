@@ -13,5 +13,7 @@
  * antes de arrancar los workers, que heredan el entorno.
  */
 module.exports = () => {
-  process.env.TZ = 'America/Bogota';
+  // `IWANA_TEST_TZ` lo fija `jest.tz-runner.js` para correr los `*.tz.spec` con el navegador
+  // en otra zona (Los Ángeles, Madrid): la empresa sigue en Bogotá y el resultado no cambia.
+  process.env.TZ = process.env.IWANA_TEST_TZ || 'America/Bogota';
 };

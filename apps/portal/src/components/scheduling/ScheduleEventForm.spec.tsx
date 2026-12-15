@@ -3,6 +3,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { WfmWorkType } from '@iwana/shared';
 import { ScheduleEventForm } from './ScheduleEventForm';
 
+import { setTestAgendaTimeZone } from './agenda-zone.test-double';
+
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const useOperatingWindowMock = jest.fn();
 
 jest.mock('./useOperatingWindow', () => ({
@@ -163,7 +167,8 @@ function fillRequiredFields() {
 
 // El formulario rechaza franjas anteriores al momento actual (isScheduleStartInPast),
 // por lo que la fecha fija de los fixtures debe evaluarse contra un "ahora" determinista.
-const SYSTEM_TIME = new Date('2026-07-10T08:00:00');
+// 08:00 de Bogotá (UTC−5): un instante con Z no cambia con la zona del navegador de la prueba.
+const SYSTEM_TIME = new Date('2026-07-10T13:00:00.000Z');
 
 describe('ScheduleEventForm', () => {
   beforeEach(() => {
@@ -304,11 +309,74 @@ describe('ScheduleEventForm', () => {
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
-          scheduledStartAt: new Date('2026-07-15T08:30').toISOString(),
-          scheduledEndAt: new Date('2026-07-15T11:00').toISOString(),
+          // 08:30 y 11:00 de Bogotá (UTC−5).
+          scheduledStartAt: '2026-07-15T13:30:00.000Z',
+          scheduledEndAt: '2026-07-15T16:00:00.000Z',
         }),
       );
     });
+  });
+
+  it('sin valores iniciales propone la próxima hora en punto de la empresa y la envía en su hora', async () => {
+    // «Ahora» (08:00 de Bogotá) es otro día y otra hora para un navegador en Madrid.
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    render(
+      <ScheduleEventForm
+        technicians={[buildTechnician()]}
+        onSubmit={onSubmit}
+        onCancel={jest.fn()}
+        isSubmitting={false}
+        error={null}
+      />,
+    );
+
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear tarea' }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          // 09:00 de Bogotá (UTC−5) del 10-jul-2026, con duración por defecto de 60 min.
+          scheduledStartAt: '2026-07-10T14:00:00.000Z',
+          scheduledEndAt: '2026-07-10T15:00:00.000Z',
+        }),
+      );
+    });
+  });
+
+  it('con la empresa en Nueva York, 09:00 del 14-mar-2027 (cambio de hora) se envía como 13:00 UTC', async () => {
+    setTestAgendaTimeZone('America/New_York');
+    try {
+      const onSubmit = jest.fn().mockResolvedValue(undefined);
+      render(
+        <ScheduleEventForm
+          technicians={[buildTechnician()]}
+          onSubmit={onSubmit}
+          onCancel={jest.fn()}
+          isSubmitting={false}
+          error={null}
+          initialValues={{
+            scheduledDateLocal: '2027-03-14',
+            scheduledStartTimeLocal: '09:00',
+            durationMinutes: 120,
+          }}
+        />,
+      );
+
+      fillRequiredFields();
+      fireEvent.click(screen.getByRole('button', { name: 'Crear tarea' }));
+
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scheduledStartAt: '2027-03-14T13:00:00.000Z',
+            scheduledEndAt: '2027-03-14T15:00:00.000Z',
+          }),
+        );
+      });
+    } finally {
+      setTestAgendaTimeZone(null);
+    }
   });
 
   it('usa la ventana operativa resuelta para filtrar horas de instalación', () => {

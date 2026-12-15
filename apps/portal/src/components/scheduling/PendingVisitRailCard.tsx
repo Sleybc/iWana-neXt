@@ -11,6 +11,7 @@ import {
   type PendingVisitDragPayload,
 } from './daily-schedule-draft';
 import { getDefaultDurationForWorkType } from './schedule-event-time';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface PendingVisitRailCardProps {
   visitRequest: WfmVisitRequest;
@@ -39,9 +40,10 @@ export function PendingVisitRailCard({
   isSelected = false,
   onClick,
 }: PendingVisitRailCardProps) {
+  const timeZone = useAgendaTimeZone();
   const clientName = getClientName(visitRequest);
   const locationLabel = formatVisitRequestTerritory(visitRequest.municipality, visitRequest.sector);
-  const createdLabel = formatWfmDayLabel(visitRequest.createdAt);
+  const createdLabel = formatWfmDayLabel(visitRequest.createdAt, timeZone);
 
   return (
     <Card

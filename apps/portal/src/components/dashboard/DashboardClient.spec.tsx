@@ -96,6 +96,7 @@ const getPublicBranding = jest.fn();
 const getSummary = jest.fn();
 const getMe = jest.fn();
 const getSettings = jest.fn();
+const agendaSettings = jest.fn();
 const wfmGetSummary = jest.fn();
 const listScheduleEvents = jest.fn();
 const assuranceGetSummary = jest.fn();
@@ -133,6 +134,7 @@ jest.mock('@/lib/api-client', () => {
       getSummary: (...args: unknown[]) => getSummary(...args),
     },
     wfmApi: {
+      agendaSettings: (...args: unknown[]) => agendaSettings(...args),
       events: { list: (...args: unknown[]) => listScheduleEvents(...args) },
       dashboard: {
         getSummary: (...args: unknown[]) => wfmGetSummary(...args),
@@ -354,6 +356,7 @@ describe('DashboardClient', () => {
       isLoading: false,
     });
     mockAdminApis();
+    agendaSettings.mockResolvedValue({ timezone: 'America/Bogota' });
   });
 
   it('elimina el gate binario y no muestra «Panel en preparación»', async () => {
@@ -1293,6 +1296,70 @@ describe('DashboardClient', () => {
       'href',
       '/dashboard/crm/subscribers?queue=fiscalIncomplete',
     );
+  });
+
+  describe('zona de la empresa según permisos (riesgo 39)', () => {
+    // Para estos perfiles el corte del día vive en la cola de atención, no en «Hoy en agenda».
+    const cutoffLink = () => screen.findByRole('link', { name: /2 servicios entran a corte hoy/ });
+    const AREAS_ERROR = 'No pudimos revisar todas las áreas.';
+
+    beforeEach(() => {
+      cutoffAgenda.mockResolvedValue({ meta: { total: 2 } });
+    });
+
+    it('ACCOUNTANT: «Cortes de hoy» lee la zona de los ajustes, no de la agenda que le da 403', async () => {
+      setRole(UserRole.ACCOUNTANT);
+      const { ApiError } = jest.requireMock('@/lib/api-client') as {
+        ApiError: new (status: number, message: string) => Error;
+      };
+      agendaSettings.mockRejectedValue(new ApiError(403, 'Forbidden'));
+
+      render(<DashboardClient />);
+
+      expect(await cutoffLink()).toBeInTheDocument();
+      expect(agendaSettings).not.toHaveBeenCalled();
+      expect(getSettings).toHaveBeenCalled();
+      expect(screen.queryByText(AREAS_ERROR)).not.toBeInTheDocument();
+    });
+
+    it('sin tenant.read pero con agenda, lee la zona de la agenda', async () => {
+      setRole(UserRole.ACCOUNTANT);
+      mockPermissions('ready', [K.CRM_BILLING_CYCLES_READ, K.WFM_VISIT_REQUESTS_READ]);
+
+      render(<DashboardClient />);
+
+      expect(await cutoffLink()).toBeInTheDocument();
+      expect(agendaSettings).toHaveBeenCalledTimes(1);
+      expect(getSettings).not.toHaveBeenCalled();
+    });
+
+    it('sin ninguna clave de lectura de la zona no pide nada y la tarjeta queda en error', async () => {
+      setRole(UserRole.ACCOUNTANT);
+      mockPermissions('ready', [K.CRM_BILLING_CYCLES_READ]);
+
+      render(<DashboardClient />);
+
+      expect(await screen.findByText(AREAS_ERROR)).toBeInTheDocument();
+      expect(agendaSettings).not.toHaveBeenCalled();
+      expect(getSettings).not.toHaveBeenCalled();
+      expect(cutoffAgenda).not.toHaveBeenCalled();
+    });
+
+    it('una zona inválida del resumen no rompe el inicio: las tarjetas con hora quedan en error', async () => {
+      getSummary.mockResolvedValue({
+        ...narrowedSummary,
+        settings: { ...narrowedSummary.settings, timezone: 'No/Existe' },
+      });
+      getSettings.mockResolvedValue({ ...narrowedSummary.settings, timezone: 'No/Existe' });
+
+      render(<DashboardClient />);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Demo ISP' }),
+      ).toBeInTheDocument();
+      expect(await screen.findByText(AREAS_ERROR)).toBeInTheDocument();
+      expect(cutoffAgenda).not.toHaveBeenCalled();
+    });
   });
 
   it('SALES · C-R6: Ofertas en riesgo no usa lima y enfoca el bloque comercial', async () => {

@@ -41,6 +41,10 @@ const ROUTE_PERMISSIONS: ReadonlyArray<
   readonly [keyof WfmController, AccessPermissionKey | readonly AccessPermissionKey[]]
 > = [
   ['listDispatchSites', AccessPermissionKey.WFM_DISPATCH_READ],
+  [
+    'getAgendaSettings',
+    [AccessPermissionKey.WFM_SCHEDULE_READ, AccessPermissionKey.WFM_VISIT_REQUESTS_READ],
+  ],
   ['resolveOperatingWindow', AccessPermissionKey.WFM_PLANNING_READ],
   // H-11: «todos los orígenes» con dispatch.read; la clave reducida limita al origen CRM.
   [

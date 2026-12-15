@@ -59,6 +59,7 @@ import {
   requiresAttemptDecision,
   getVisitRequestTitle,
 } from './pending-visits-ui';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface PendingVisitRequestInboxProps {
   filters: PendingVisitFilters;
@@ -218,6 +219,7 @@ function VisitRequestRow({
   compact?: boolean;
   crmCustomerNames?: Record<string, string>;
 }) {
+  const timeZone = useAgendaTimeZone();
   const presentationStatus = getVisitRequestPresentationStatus(visitRequest);
   const displayName = getVisitRequestDisplayName(visitRequest, crmCustomerNames);
   const retryChip = getVisitRequestRetryChip(visitRequest);
@@ -292,8 +294,8 @@ function VisitRequestRow({
           <p>{formatVisitRequestTerritory(visitRequest.municipality, visitRequest.sector)}</p>
           <p>
             {visitRequest.slaDueAt
-              ? `Tiempo comprometido ${formatWfmDateTime(visitRequest.slaDueAt)}`
-              : `Creada ${formatWfmDateTime(visitRequest.createdAt)}`}
+              ? `Tiempo comprometido ${formatWfmDateTime(visitRequest.slaDueAt, timeZone)}`
+              : `Creada ${formatWfmDateTime(visitRequest.createdAt, timeZone)}`}
           </p>
         </div>
 
@@ -385,6 +387,7 @@ export function PendingVisitRequestInbox({
   maxItems = 5,
   onOpenFullInbox,
 }: PendingVisitRequestInboxProps) {
+  const timeZone = useAgendaTimeZone();
   const pathname = usePathname();
   const pendingActive = pathname.startsWith('/dashboard/scheduling/pending-visits');
   const agendaActive = pathname.startsWith('/dashboard/scheduling/agenda');
@@ -701,8 +704,8 @@ export function PendingVisitRequestInbox({
                       </TableCell>
                       <TableCell>
                         {visitRequest.slaDueAt
-                          ? formatWfmDateTime(visitRequest.slaDueAt)
-                          : formatWfmDateTime(visitRequest.createdAt)}
+                          ? formatWfmDateTime(visitRequest.slaDueAt, timeZone)
+                          : formatWfmDateTime(visitRequest.createdAt, timeZone)}
                       </TableCell>
                       <TableCell>
                         <VisitRequestDispatchButton

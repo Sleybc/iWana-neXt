@@ -62,7 +62,15 @@ Las mismas de [`PROMPT-TRANSVERSAL-LENGUAJE-VISUAL-OLA6A-v1.0.md`](PROMPT-TRANSV
 Orden, en serie:
 
 - **6b1:** B0 → B1 (borrador v2.41, **espera al dueño**) → B2 → B3 → B4 → B5 → B6 → B7 → B8 → B9 → commit 6b1.
-- **6b2:** B0b → B10 → B11 → B6b → B7b → B8b → B9b → commit 6b2.
+- **6b2:** B0b → BZ1 → BZ2 → BZ3 → commit de zona horaria → B10 → B11 → B6b → B7b → B8b → B9b → commit 6b2.
+
+### BZ1 a BZ3 — Zona horaria de la Agenda (ampliación del dueño, 2026-12-15)
+
+Regla: la Agenda pinta, posiciona, filtra y **guarda** en la zona de la empresa, nunca en la del navegador. Decisiones en el plan, «Ampliación de 6b2».
+
+- **BZ1 (`sr-backend`):** `GET /wfm/agenda-settings` → `{ timezone }`, de solo lectura, con `WfmTenantSettingsReadPort.getTimezone` y el tenant del JWT; lo lee todo rol que hoy abre la Agenda y nadie más. «Hoy» y «próximos 7 días» de `wfm-dashboard.service.ts` en la zona de la empresa. Los endpoints existentes no cambian.
+- **BZ2 (`fe-platform`):** un solo módulo de hora por zona en `packages/shared`, sin dependencia nueva, que absorbe `dashboard-day.ts`; `timeZone` obligatoria, sin valor por defecto, para que un olvido no compile. Si la zona no carga: error con «Reintentar», sin horas ni acciones de agendar. Rótulo bajo el título. Fuera: `TaskForm` y `ExecutionOrdersClient`.
+- **BZ3:** navegador en Los Ángeles y Madrid con empresa en Bogotá, y empresa en Nueva York con cambio de horario. Elegir 09:00 envía las 09:00 de la empresa. Cada prueba falla sin el arreglo.
 
 ### B0 / B0b — Línea base (`gate-verifier`)
 

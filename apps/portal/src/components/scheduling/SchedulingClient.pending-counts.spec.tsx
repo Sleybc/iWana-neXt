@@ -10,6 +10,8 @@ import { wfmPermissionsTestState } from '@/test-utils/wfm-permissions';
 import { SchedulingClient } from './SchedulingClient';
 import { wfmApi } from '@/lib/api-client';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const useAuthMock = jest.fn();
 
 jest.mock('./useOperatingWindow', () => {

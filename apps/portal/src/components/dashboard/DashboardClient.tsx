@@ -12,7 +12,13 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { AccessPermissionKey, ExpedienteStatus, type SubscriberQueueCounts } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  addCivilDays,
+  ExpedienteStatus,
+  isValidTimeZone,
+  type SubscriberQueueCounts,
+} from '@iwana/shared';
 import {
   Alert,
   AlertDescription,
@@ -85,7 +91,7 @@ import {
 import { TenantSummaryCard } from './TenantSummaryCard';
 import { RecentActivityPanel } from './RecentActivityPanel';
 import { DashboardTodayAgenda, type DashboardAgendaVisit } from './DashboardTodayAgenda';
-import { dashboardDayKey, dashboardDayRange } from './dashboard-day';
+import { dayKeyOf, dayRangeInstants } from '@/lib/agenda-time';
 import {
   DASHBOARD_AREA_REGISTRY,
   DASHBOARD_ATTENTION_SOURCES,
@@ -96,7 +102,6 @@ import {
   resolveDashboardDataSources,
   resolveDashboardMetric,
   splitDashboardModuleHealthIds,
-  toLocalDayKey,
   type DashboardAreaId,
   type DashboardAttentionId,
   type DashboardBlockId,
@@ -249,13 +254,19 @@ function mapSourceError(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function formatLastReadAt(iso: string | null): string {
-  if (!iso) return 'Sin lectura aún';
+/** Zona IANA válida o `undefined`: una zona guardada rota no debe llegar a `Intl` (RangeError). */
+function validTimeZone(value: string | null | undefined): string | undefined {
+  return value && isValidTimeZone(value) ? value : undefined;
+}
+
+function formatLastReadAt(iso: string | null, timeZone: string | null): string {
+  if (!iso || !timeZone) return 'Sin lectura aún';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return 'Sin lectura aún';
   return new Intl.DateTimeFormat('es-CO', {
     hour: '2-digit',
     minute: '2-digit',
+    timeZone,
   }).format(date);
 }
 
@@ -634,9 +645,14 @@ async function fetchSource(
     case 'wfm':
       return wfmApi.dashboard.getSummary(slug);
     case 'today-agenda': {
-      const day = dashboardDayKey(date, timeZone);
-      const range = dashboardDayRange(day, timeZone);
-      const { data } = await wfmApi.events.list({ ...range, limit: 4 }, slug);
+      const day = dayKeyOf(date, timeZone);
+      // Hasta la medianoche siguiente de la empresa, como antes (el contrato del resumen).
+      const { from } = dayRangeInstants(day, day, timeZone);
+      const { from: to } = dayRangeInstants(addCivilDays(day, 1), addCivilDays(day, 1), timeZone);
+      const { data } = await wfmApi.events.list(
+        { from: from.toISOString(), to: to.toISOString(), limit: 4 },
+        slug,
+      );
       return {
         day,
         visits: data.map(({ id, scheduledStartAt, type, status }) => ({
@@ -661,7 +677,7 @@ async function fetchSource(
       return subscribersApi.queueCounts(slug);
     case 'cutoff': {
       // Solo interesa el total: se pide la página mínima.
-      const day = dashboardDayKey(date, timeZone);
+      const day = dayKeyOf(date, timeZone);
       const agenda = await billingCyclesApi.cutoffAgenda({ date: day, limit: 1 }, slug);
       return { day, total: agenda.meta.total };
     }
@@ -1022,7 +1038,7 @@ function renderDashboardBlock({
   plansOnlyCommercial: boolean;
   fieldAttentionMax: number;
   today: string;
-  timeZone: string;
+  timeZone: string | null;
   commercialHeadingRef?: Ref<HTMLHeadingElement> | undefined;
 }) {
   switch (blockId) {
@@ -1218,6 +1234,9 @@ export function DashboardClient() {
   const permissionsResolved = permissionsStatus !== 'loading';
   const permissionsUnavailable =
     permissionsStatus === 'degraded' && effectivePermissions.size === 0;
+  // `loadSources` no depende de los permisos: lee siempre los vigentes.
+  const hasPermissionRef = useRef(hasPermission);
+  hasPermissionRef.current = hasPermission;
   const composition = useStableValue(composeDashboard(hasPermission));
   // Una fuente sin la clave de su endpoint no se pide y queda como «sin acceso».
   const deniedIds = useStableValue(
@@ -1242,6 +1261,7 @@ export function DashboardClient() {
   const activeLoadsRef = useRef(0);
   const lastFetchedAtRef = useRef<string | null>(null);
   const tenantTimeZoneRef = useRef<string | undefined>(undefined);
+  const [companyTimeZone, setCompanyTimeZone] = useState<string | null>(null);
   const commercialHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const pendingCacheWriteRef = useRef<{
     key: DashboardSessionCacheKey;
@@ -1266,7 +1286,6 @@ export function DashboardClient() {
     }) => {
       const { sourceIds, silent, slug, cacheKey, deniedSources } = options;
       const date = new Date();
-      const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (sourceIds.length === 0) {
         setInitialLoadDone(true);
         return;
@@ -1291,11 +1310,38 @@ export function DashboardClient() {
       const summary = sourceIds.includes('tenant-summary') ? dashboardApi.getSummary(slug) : null;
       const tenantTimeZone = summary?.then(
         ({ settings }) => {
-          tenantTimeZoneRef.current = settings.timezone;
-          return settings.timezone;
+          const zone = validTimeZone(settings.timezone);
+          tenantTimeZoneRef.current = zone;
+          return zone;
         },
         () => tenantTimeZoneRef.current,
       );
+      // Zona de la empresa según lo que la persona puede leer, nunca la del navegador: resumen de
+      // empresa; si no, `tenant.read` (ajustes de la empresa); si no, la zona de la agenda
+      // (`wfm.schedule.read` o `wfm.visit_requests.read`). Sin ninguna clave no se pide nada.
+      let companyZone: Promise<string | undefined> | undefined;
+      const resolveCompanyTimeZone = async (): Promise<string | undefined> => {
+        const fromSummary = await (tenantTimeZone ?? tenantTimeZoneRef.current);
+        if (fromSummary) return fromSummary;
+        const read = hasPermissionRef.current(AccessPermissionKey.TENANT_READ)
+          ? async () => (await tenantSelfApi.getSettings(slug)).timezone
+          : hasPermissionRef.current(AccessPermissionKey.WFM_SCHEDULE_READ) ||
+              hasPermissionRef.current(AccessPermissionKey.WFM_VISIT_REQUESTS_READ)
+            ? async () => (await wfmApi.agendaSettings(slug)).timezone
+            : null;
+        if (!read) return undefined;
+        companyZone ??= read().then(
+          (timezone) => {
+            const zone = validTimeZone(timezone);
+            if (!zone) return undefined;
+            tenantTimeZoneRef.current = zone;
+            setCompanyTimeZone(zone);
+            return zone;
+          },
+          () => undefined,
+        );
+        return companyZone;
+      };
       const settled = await Promise.allSettled(
         sourceIds.map(async (id) => {
           if (id === 'tenant-summary') return { id, data: await summary };
@@ -1303,13 +1349,12 @@ export function DashboardClient() {
             throw Object.assign(new Error(FORBIDDEN_SUMMARY_MESSAGE), { status: 403 });
           }
           const timeZone =
-            id === 'today-agenda' || id === 'cutoff'
-              ? await (tenantTimeZone ?? tenantTimeZoneRef.current)
-              : undefined;
-          return {
-            id,
-            data: await fetchSource(id, slug, date, timeZone ?? browserTimeZone),
-          };
+            id === 'today-agenda' || id === 'cutoff' ? await resolveCompanyTimeZone() : undefined;
+          // Sin la zona de la empresa no se pide el día: nunca se usa la del navegador.
+          if ((id === 'today-agenda' || id === 'cutoff') && !timeZone) {
+            throw new Error('No pudimos obtener la zona horaria de la empresa.');
+          }
+          return { id, data: await fetchSource(id, slug, date, timeZone ?? '') };
         }),
       );
 
@@ -1443,10 +1488,10 @@ export function DashboardClient() {
 
     const cacheKey: DashboardSessionCacheKey = { userId, role: cacheRole, slug };
     const cached = readDashboardSessionCache<DashboardCacheEntry>(cacheKey);
-    tenantTimeZoneRef.current = cached?.sources['tenant-summary'].data?.settings.timezone;
-    const today = tenantTimeZoneRef.current
-      ? dashboardDayKey(new Date(), tenantTimeZoneRef.current)
-      : toLocalDayKey();
+    tenantTimeZoneRef.current = validTimeZone(
+      cached?.sources['tenant-summary'].data?.settings.timezone,
+    );
+    const today = tenantTimeZoneRef.current ? dayKeyOf(new Date(), tenantTimeZoneRef.current) : '';
     if (
       cached &&
       // Si ahora se compone una fuente que la lectura guardada nunca pidió, se vuelve a pedir.
@@ -1496,11 +1541,10 @@ export function DashboardClient() {
       )
         return;
       const elapsed = Date.now() - new Date(lastFetchedAt).getTime();
-      const timeZone =
-        tenantTimeZoneRef.current ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const timeZone = tenantTimeZoneRef.current;
       if (
         elapsed < TAB_REFRESH_MS &&
-        dashboardDayKey(new Date(), timeZone) === dashboardDayKey(new Date(lastFetchedAt), timeZone)
+        (!timeZone || dayKeyOf(new Date(), timeZone) === dayKeyOf(lastFetchedAt, timeZone))
       )
         return;
       const slug = resolveTenantSlug().slug;
@@ -1599,10 +1643,10 @@ export function DashboardClient() {
     operationalTenant?.name ?? branding?.displayName ?? branding?.productName ?? 'Inicio';
 
   const firstLoadPending = !initialLoadDone;
+  // Solo la zona de la empresa: mientras no llega no hay día ni hora (nunca la del navegador).
   const timeZone =
-    sources['tenant-summary'].data?.settings.timezone ??
-    Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const today = dashboardDayKey(new Date(), timeZone);
+    validTimeZone(sources['tenant-summary'].data?.settings.timezone) ?? companyTimeZone;
+  const today = timeZone ? dayKeyOf(new Date(), timeZone) : '';
 
   const hasAttention = composition.attentionIds.length > 0;
   // Sin permiso sobre una fuente no es un fallo: esa fila no se compone para esta persona.
@@ -1754,17 +1798,17 @@ export function DashboardClient() {
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
             {fullView ? (
               <time dateTime={today} className="first-letter:uppercase">
-                {dashboardDateFormatter.format(new Date(`${today}T00:00:00Z`))}
+                {today ? dashboardDateFormatter.format(new Date(`${today}T00:00:00Z`)) : ''}
               </time>
             ) : null}
             <span>
               Última lectura:{' '}
               {lastFetchedAt ? (
                 <time dateTime={lastFetchedAt} className="font-mono tabular-nums">
-                  {formatLastReadAt(lastFetchedAt)}
+                  {formatLastReadAt(lastFetchedAt, timeZone)}
                 </time>
               ) : (
-                formatLastReadAt(lastFetchedAt)
+                formatLastReadAt(lastFetchedAt, timeZone)
               )}
             </span>
             {partialStale ? (

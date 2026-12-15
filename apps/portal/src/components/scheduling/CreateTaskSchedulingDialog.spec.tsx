@@ -4,6 +4,8 @@ import { pressVeil } from '@/test-utils/layer-veil';
 import { CreateTaskSchedulingDialog } from './CreateTaskSchedulingDialog';
 import { TaskExecutionMode, TaskRecipientType, TaskType } from '@iwana/shared';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 // F5 (spec de diseño §4.8): el responsable se elige con el typeahead
 // `GET /users/search`; el resto del api-client real no se invoca aquí.
 jest.mock('@/lib/api-client', () => {

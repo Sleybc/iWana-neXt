@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
 import type { SchedulingFilters } from './scheduling-ui';
 import { buildCalendarDays, buildTechnicianOptions } from './scheduling-ui';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface UseSchedulingDerivedStateParams {
   technicians: EligibleAssignee[];
@@ -18,6 +19,7 @@ export function useSchedulingDerivedState({
   filters,
   selectedEvent,
 }: UseSchedulingDerivedStateParams) {
+  const timeZone = useAgendaTimeZone();
   const safeTechnicians = Array.isArray(technicians) ? technicians : [];
 
   const techniciansById = useMemo(
@@ -28,8 +30,8 @@ export function useSchedulingDerivedState({
   const assigneeOptions = useMemo(() => buildTechnicianOptions(safeTechnicians), [safeTechnicians]);
 
   const calendarDays = useMemo(
-    () => buildCalendarDays(events, filters),
-    [events, filters.fromDate, filters.toDate],
+    () => buildCalendarDays(events, filters, timeZone),
+    [events, filters.fromDate, filters.toDate, timeZone],
   );
 
   const selectedTechnician = selectedEvent

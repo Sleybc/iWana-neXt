@@ -1,5 +1,6 @@
 import { WfmWorkType } from '@iwana/shared';
 import type { WfmOperatingWindowResult } from '@/lib/api-client';
+import { buildZonedWindow, dayKeyOf, minutesOfDay, timeOfDay, toZonedIso } from '@/lib/agenda-time';
 
 type QuickDurationOption = {
   label: string;
@@ -16,6 +17,7 @@ function pad(value: number): string {
 }
 
 const LOCAL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const HOUR_MS = 3_600_000;
 
 export const QUICK_DURATION_OPTIONS: QuickDurationOption[] = [
   { label: '45 min', minutes: 45 },
@@ -95,7 +97,8 @@ export function isScheduleWindowAllowedForWorkType(
     startAt: Date;
     endAt: Date;
   } | null,
-  operatingWindow?: WfmOperatingWindowResult | null,
+  operatingWindow: WfmOperatingWindowResult | null | undefined,
+  timeZone: string,
 ): boolean {
   if (!scheduleWindow) {
     return true;
@@ -116,15 +119,15 @@ export function isScheduleWindowAllowedForWorkType(
 
   const allowedStartMinutes = toMinutes(operatingWindow.startTime);
   const allowedEndMinutes = toMinutes(operatingWindow.endTime);
-  const startMinutes = scheduleWindow.startAt.getHours() * 60 + scheduleWindow.startAt.getMinutes();
-  const endMinutes = scheduleWindow.endAt.getHours() * 60 + scheduleWindow.endAt.getMinutes();
+  const startMinutes = minutesOfDay(scheduleWindow.startAt, timeZone);
+  const endMinutes = minutesOfDay(scheduleWindow.endAt, timeZone);
 
   if (allowedStartMinutes === null || allowedEndMinutes === null) {
     return false;
   }
 
   return (
-    scheduleWindow.startAt.toDateString() === scheduleWindow.endAt.toDateString() &&
+    dayKeyOf(scheduleWindow.startAt, timeZone) === dayKeyOf(scheduleWindow.endAt, timeZone) &&
     startMinutes >= allowedStartMinutes &&
     endMinutes <= allowedEndMinutes
   );
@@ -143,21 +146,26 @@ export function getDefaultDurationForWorkType(type: WfmWorkType): number {
   }
 }
 
-export function buildDefaultScheduleStart(offsetHours: number): {
+/** Inicio por defecto: la hora en punto de la empresa, `offsetHours` horas después de `now`. */
+export function buildDefaultScheduleStart(
+  offsetHours: number,
+  timeZone: string,
+  now: Date = new Date(),
+): {
   scheduledDateLocal: string;
   scheduledStartTimeLocal: string;
 } {
-  const date = new Date();
-  date.setMinutes(0, 0, 0);
-  date.setHours(date.getHours() + offsetHours);
+  const sinceHourStartMs = (minutesOfDay(now, timeZone) % 60) * 60_000 + (now.getTime() % 60_000);
+  const start = new Date(now.getTime() - sinceHourStartMs + offsetHours * HOUR_MS);
 
   return {
-    scheduledDateLocal: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-    scheduledStartTimeLocal: `${pad(date.getHours())}:${pad(date.getMinutes())}`,
+    scheduledDateLocal: dayKeyOf(start, timeZone),
+    scheduledStartTimeLocal: timeOfDay(start, timeZone),
   };
 }
 
-export function toLocalDateValue(value: string | Date): string {
+/** Día de la empresa del instante; una fecha `YYYY-MM-DD` se devuelve tal cual. */
+export function toLocalDateValue(value: string | Date, timeZone: string): string {
   if (typeof value === 'string' && LOCAL_DATE_PATTERN.test(value)) {
     return value;
   }
@@ -168,37 +176,13 @@ export function toLocalDateValue(value: string | Date): string {
     return '';
   }
 
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return dayKeyOf(date, timeZone);
 }
 
-export function toDateFromLocalDateValue(value?: string): Date | undefined {
-  if (!value || !LOCAL_DATE_PATTERN.test(value)) {
-    return undefined;
-  }
-
-  const [yearPart, monthPart, dayPart] = value.split('-');
-  if (!yearPart || !monthPart || !dayPart) {
-    return undefined;
-  }
-
-  const year = Number(yearPart);
-  const month = Number(monthPart);
-  const day = Number(dayPart);
-
-  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
-    return undefined;
-  }
-
-  const date = new Date(year, month - 1, day);
-
-  if (Number.isNaN(date.getTime())) {
-    return undefined;
-  }
-
-  return date;
-}
-
-export function toLocalDateTimeParts(value?: string | Date | null): {
+export function toLocalDateTimeParts(
+  value: string | Date | null | undefined,
+  timeZone: string,
+): {
   dateLocal: string;
   timeLocal: string;
 } {
@@ -213,14 +197,14 @@ export function toLocalDateTimeParts(value?: string | Date | null): {
   }
 
   return {
-    dateLocal: toLocalDateValue(date),
-    timeLocal: toLocalTimeValue(date),
+    dateLocal: dayKeyOf(date, timeZone),
+    timeLocal: timeOfDay(date, timeZone),
   };
 }
 
-export function toLocalTimeValue(value: string | Date): string {
-  const date = new Date(value);
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** Hora `HH:mm` de la empresa del instante. */
+export function toLocalTimeValue(value: string | Date, timeZone: string): string {
+  return timeOfDay(new Date(value), timeZone);
 }
 
 export function deriveDurationMinutes(start: string | Date, end: string | Date): number {
@@ -253,9 +237,10 @@ export function isScheduleStartInPast(
 export function isScheduleDaySlotInPast(
   dayKey: string,
   timeValue: string,
+  timeZone: string,
   referenceDate: Date = new Date(),
 ): boolean {
-  const window = buildScheduleWindow(dayKey, timeValue, 15);
+  const window = buildScheduleWindow(dayKey, timeValue, 15, timeZone);
 
   if (!window) {
     return true;
@@ -264,48 +249,41 @@ export function isScheduleDaySlotInPast(
   return isScheduleStartInPast(window.startAt, referenceDate);
 }
 
+/** Ventana de la visita desde la pared de la empresa; el fin es inicio + duración en milisegundos. */
 export function buildScheduleWindow(
   scheduledDateLocal: string,
   scheduledStartTimeLocal: string,
   durationMinutes: number,
+  timeZone: string,
 ): {
   startAt: Date;
   endAt: Date;
-  scheduledStartAtLocal: string;
-  scheduledEndAtLocal: string;
 } | null {
-  if (!scheduledDateLocal || !scheduledStartTimeLocal || !Number.isFinite(durationMinutes)) {
-    return null;
-  }
-
-  const scheduledStartAtLocal = `${scheduledDateLocal}T${scheduledStartTimeLocal}`;
-  const startAt = new Date(scheduledStartAtLocal);
-
-  if (Number.isNaN(startAt.getTime())) {
-    return null;
-  }
-
-  const endAt = new Date(startAt.getTime() + durationMinutes * 60 * 1000);
-
-  if (Number.isNaN(endAt.getTime())) {
-    return null;
-  }
-
-  return {
-    startAt,
-    endAt,
-    scheduledStartAtLocal,
-    scheduledEndAtLocal: `${endAt.getFullYear()}-${pad(endAt.getMonth() + 1)}-${pad(endAt.getDate())}T${pad(endAt.getHours())}:${pad(endAt.getMinutes())}`,
-  };
+  return buildZonedWindow(scheduledDateLocal, scheduledStartTimeLocal, durationMinutes, timeZone);
 }
 
 export function toIsoFromLocalDateAndTime(
-  dateLocal?: string,
-  timeLocal?: string,
+  dateLocal: string | undefined,
+  timeLocal: string | undefined,
+  timeZone: string,
 ): string | undefined {
-  if (!dateLocal || !timeLocal) {
-    return undefined;
-  }
+  return toZonedIso(dateLocal, timeLocal, timeZone);
+}
 
-  return new Date(`${dateLocal}T${timeLocal}`).toISOString();
+/** Franja de una agenda manual desde la pared de la empresa; `null` si falta hora o dura menos de 15 min. */
+export function toManualSchedulePayload(
+  draft: { date: string; startTime: string; duration: string } | null | undefined,
+  timeZone: string,
+): { scheduledStartAt: string; scheduledEndAt: string } | null {
+  const durationMinutes = Number(draft?.duration);
+  if (!draft?.startTime || !Number.isFinite(durationMinutes) || durationMinutes < 15) {
+    return null;
+  }
+  const window = buildScheduleWindow(draft.date, draft.startTime, durationMinutes, timeZone);
+  return window
+    ? {
+        scheduledStartAt: window.startAt.toISOString(),
+        scheduledEndAt: window.endAt.toISOString(),
+      }
+    : null;
 }

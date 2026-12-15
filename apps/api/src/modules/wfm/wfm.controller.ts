@@ -7,6 +7,8 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  InternalServerErrorException,
+  Logger,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -23,7 +25,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { AccessPermissionKey, VisitRequestStatus } from '@iwana/shared';
+import { AccessPermissionKey, VisitRequestStatus, isValidTimeZone } from '@iwana/shared';
 import { TenantContext } from '@iwana/db';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
@@ -53,7 +55,7 @@ import { WorkOrdersService } from './services/work-orders.service';
 import { TechnicianAvailabilityService } from './services/technician-availability.service';
 import { WfmDashboardService } from './services/wfm-dashboard.service';
 import { OperationalEventualitiesService } from './services/operational-eventualities.service';
-import { WfmEligibleAssigneeDto, WfmOrganizationSiteDto } from './dto';
+import { WfmAgendaSettingsDto, WfmEligibleAssigneeDto, WfmOrganizationSiteDto } from './dto';
 import {
   CreateOperationalEventualityDto,
   UpdateOperationalEventualityStatusDto,
@@ -98,6 +100,8 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
 @Controller('wfm')
 @TenantAudience()
 export class WfmController {
+  private readonly logger = new Logger(WfmController.name);
+
   constructor(
     private readonly nonRealizationCausesService: NonRealizationCausesService,
     private readonly nonRealizationSlaService: NonRealizationSlaService,
@@ -123,6 +127,36 @@ export class WfmController {
   @ApiResponse({ status: 200, type: [WfmOrganizationSiteDto] })
   async listDispatchSites(@CurrentUser() actor: JwtPayload) {
     return this.organizationSitesReadPort.listDispatchSites(actor);
+  }
+
+  /**
+   * Zona en que la Agenda y Visitas pendientes pintan y guardan (riesgo 39). `tenant.read` no la
+   * tienen técnico ni contratista. El tenant sale del JWT. «Cualquiera de» como la bandeja de
+   * Visitas pendientes, desde donde agenda ventas; el alcance no filtra nada: la zona es única por empresa.
+   */
+  @Get('agenda-settings')
+  @ReadScopePermissions({
+    all: AccessPermissionKey.WFM_SCHEDULE_READ,
+    assigned: AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+  })
+  @ApiOperation({ summary: 'Obtener la zona horaria de la empresa para la Agenda' })
+  @ApiResponse({ status: 200, type: WfmAgendaSettingsDto })
+  @ApiResponse({ status: 500, description: 'La zona horaria de la empresa no es válida.' })
+  async getAgendaSettings(@CurrentUser() actor: JwtPayload): Promise<WfmAgendaSettingsDto> {
+    if (!actor.tenantId) {
+      throw new BadRequestException('No fue posible resolver el tenant autenticado.');
+    }
+
+    const timezone = await this.tenantSettingsReadPort.getTimezone(actor.tenantId);
+    if (!isValidTimeZone(timezone)) {
+      this.logger.error(`La zona horaria guardada del tenant ${actor.tenantId} no es válida.`);
+      throw new InternalServerErrorException({
+        code: 'TENANT_TIMEZONE_INVALID',
+        message: 'La zona horaria de la empresa no es válida. Contacta a un administrador.',
+      });
+    }
+
+    return { timezone };
   }
 
   @Post('operating-window/resolve')

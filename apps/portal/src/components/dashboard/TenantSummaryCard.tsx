@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Panel, Badge, Button, DescriptionItem, DescriptionList } from '@iwana/ui';
 import type { DashboardSummaryTenant, TenantSelfSettings } from '@/lib/api-client';
+import { agendaZoneLabel } from '@/lib/agenda-time';
 import { portalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
 
 interface TenantSummaryCardProps {
@@ -8,16 +9,12 @@ interface TenantSummaryCardProps {
   settings: TenantSelfSettings;
 }
 
-const TIMEZONE_LABELS: Record<string, string> = {
-  'America/Bogota': 'Hora de Bogotá',
-};
-
 const COUNTRY_LABELS: Record<string, string> = {
   CO: 'Colombia',
 };
 
 function formatTimezone(value: string): string {
-  return TIMEZONE_LABELS[value] ?? value;
+  return agendaZoneLabel(value);
 }
 
 function formatCountry(value: string): string {

@@ -9,6 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { companyInstantAt } from './helpers/company-time';
 import { seedPortalSession as seedPortalSessionByCookie } from './helpers/portal-session';
 
 const MOCK_TENANT_SLUG = 'tenant-field-flow-demo';
@@ -339,6 +340,16 @@ async function setupTask8Mocks(page: import('@playwright/test').Page, state: Flo
     const url = new URL(request.url());
     const pathname = url.pathname;
     const method = request.method();
+
+    // BZ2 (riesgo 39): la Agenda y los datos de visitas leen la zona de la empresa.
+    if (pathname.endsWith('/wfm/agenda-settings') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ timezone: 'America/Bogota' }),
+      });
+      return;
+    }
 
     if (pathname.endsWith('/tenants/public-branding') && method === 'GET') {
       await fulfillJson(route, {
@@ -1126,16 +1137,16 @@ test('agenda abre el resumen de la OT y conserva una sola CTA hacia ejecución',
   page,
 }) => {
   const state = createFlowState();
-  const agendaStartAt = new Date();
-  agendaStartAt.setHours(12, 0, 0, 0);
-  const agendaEndAt = new Date(agendaStartAt.getTime() + 60 * 60 * 1000);
+  // 12:00 de la empresa (Bogotá) de hoy, no del equipo que corre la prueba.
+  const agendaStartAt = companyInstantAt(0, 12);
+  const agendaEndAt = companyInstantAt(0, 13);
   if (!state.scheduleEvent) {
     throw new Error('La prueba requiere un evento para abrir el resumen de la OT.');
   }
   state.scheduleEvent = {
     ...state.scheduleEvent,
-    scheduledStartAt: agendaStartAt.toISOString(),
-    scheduledEndAt: agendaEndAt.toISOString(),
+    scheduledStartAt: agendaStartAt,
+    scheduledEndAt: agendaEndAt,
   };
   await setupTask8Mocks(page, state);
   await seedPortalSession(page);

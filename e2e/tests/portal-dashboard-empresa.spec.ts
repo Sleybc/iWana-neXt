@@ -323,6 +323,16 @@ async function setupDashboardMocks(page: Page, options: MockOptions = {}) {
     const url = request.url();
     const method = request.method();
 
+    // BZ2 (riesgo 39): la Agenda y los datos de visitas leen la zona de la empresa.
+    if (url.includes('/wfm/agenda-settings') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ timezone: 'America/Bogota' }),
+      });
+      return;
+    }
+
     if (method === 'OPTIONS') {
       await route.fulfill({
         status: 204,

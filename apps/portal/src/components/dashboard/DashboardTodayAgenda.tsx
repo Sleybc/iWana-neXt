@@ -24,7 +24,8 @@ export function DashboardTodayAgenda({
   onRetry,
 }: {
   day: string;
-  timeZone: string;
+  /** `null` mientras llega la zona de la empresa: no hay visitas que pintar. */
+  timeZone: string | null;
   visits: readonly DashboardAgendaVisit[];
   visitsAllowed: boolean;
   cutoff: number | null;
@@ -35,7 +36,7 @@ export function DashboardTodayAgenda({
   const hasCutoff = cutoff !== null && cutoff > 0;
   const cutoffHref = `/dashboard/crm/subscribers/agenda-corte?date=${day}`;
   const visitTime = new Intl.DateTimeFormat('es-CO', {
-    timeZone,
+    timeZone: timeZone ?? 'UTC',
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',

@@ -26,14 +26,17 @@ describe('scheduling-demo-data', () => {
   });
 
   it('construye una jornada demo poblada y respeta filtros activos', () => {
-    const demoState = buildSchedulingDemoState({
-      fromDate: '2026-06-16',
-      toDate: '2026-06-16',
-      technicianId: '22222222-2222-4222-8222-222222222222',
-      type: WfmWorkType.SUPPORT,
-      status: ScheduleEventStatus.IN_PROGRESS,
-      view: 'day',
-    });
+    const demoState = buildSchedulingDemoState(
+      {
+        fromDate: '2026-06-16',
+        toDate: '2026-06-16',
+        technicianId: '22222222-2222-4222-8222-222222222222',
+        type: WfmWorkType.SUPPORT,
+        status: ScheduleEventStatus.IN_PROGRESS,
+        view: 'day',
+      },
+      'America/Bogota',
+    );
 
     expect(demoState.technicians).toHaveLength(1);
     expect(demoState.technicians[0]?.firstName).toBe('Carlos');

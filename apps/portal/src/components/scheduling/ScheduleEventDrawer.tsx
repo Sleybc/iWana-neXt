@@ -32,6 +32,7 @@ import { ExecutionOrderSummary } from '@/components/operations/ExecutionOrderSum
 import type { ExecutionOrderSyncState } from '@/components/operations/ExecutionOrderSummary';
 import {
   formatWfmDateRange,
+  formatWfmDateTime,
   formatScheduleEventCoordinates,
   getEventReferenceLabel,
   getScheduleEventStatusLabel,
@@ -47,6 +48,7 @@ import {
   useVisitRequestFieldAccess,
   VISIT_REQUEST_RESTRICTED_LABEL,
 } from './visit-request-field-access';
+import { useAgendaTimeZone } from './agenda-zone';
 
 export type { ExecutionOrderSyncState } from '@/components/operations/ExecutionOrderSummary';
 
@@ -68,12 +70,9 @@ export interface ScheduleEventDrawerProps {
   onRetry?: () => Promise<void>;
 }
 
-function formatChangeTimestamp(date: string): string {
+function formatChangeTimestamp(date: string, timeZone: string): string {
   try {
-    return new Intl.DateTimeFormat('es-CO', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(date));
+    return formatWfmDateTime(date, timeZone);
   } catch {
     return 'Fecha no disponible';
   }
@@ -103,6 +102,7 @@ export function ScheduleEventDrawer({
   workOrderWarning = null,
   onRetry,
 }: ScheduleEventDrawerProps) {
+  const timeZone = useAgendaTimeZone();
   const { address: addressAllowed } = useVisitRequestFieldAccess();
   const terminalEvent = event ? isScheduleEventTerminalStatus(event.status) : true;
   const coordinatesLabel = event ? formatScheduleEventCoordinates(event) : null;
@@ -165,7 +165,9 @@ export function ScheduleEventDrawer({
                   className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
                   aria-hidden="true"
                 />
-                <span>{formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt)}</span>
+                <span>
+                  {formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt, timeZone)}
+                </span>
               </p>
               <p className="flex items-start gap-2">
                 <Route
@@ -286,10 +288,12 @@ export function ScheduleEventDrawer({
           {/* ── Historial de cambios — compacto ── */}
           <Panel title="Historial de cambios" headingLevel={3}>
             <div className="space-y-0.5 text-xs leading-4 text-gray-500 dark:text-gray-400">
-              <p>Creado: {formatChangeTimestamp(event.createdAt ?? event.scheduledStartAt)}</p>
+              <p>
+                Creado: {formatChangeTimestamp(event.createdAt ?? event.scheduledStartAt, timeZone)}
+              </p>
               <p>
                 Última modificación:{' '}
-                {formatChangeTimestamp(event.updatedAt ?? event.scheduledStartAt)}
+                {formatChangeTimestamp(event.updatedAt ?? event.scheduledStartAt, timeZone)}
               </p>
               <p>
                 Tipo: {getWfmWorkTypeLabel(event.type)} · Estado:{' '}

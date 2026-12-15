@@ -9,6 +9,9 @@ import {
 } from '@iwana/shared';
 import { wfmPermissionsTestState } from '@/test-utils/wfm-permissions';
 import { PendingVisitRequestsView } from './PendingVisitRequestsView';
+import { setTestAgendaTimeZone, TEST_AGENDA_TIME_ZONE } from './agenda-zone.test-double';
+
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
 
 const useOperatingWindowMock = jest.fn();
 
@@ -96,6 +99,8 @@ jest.mock('@/lib/api-client', () => {
         filterOptions: jest.fn(),
         create: jest.fn(),
         updateContext: jest.fn(),
+        recommend: jest.fn(),
+        schedule: jest.fn(),
       },
       events: {
         list: jest.fn(),
@@ -126,6 +131,8 @@ const { assuranceApi, crmApi, usersApi, wfmApi } = jest.requireMock('@/lib/api-c
       filterOptions: jest.Mock;
       create: jest.Mock;
       updateContext: jest.Mock;
+      recommend: jest.Mock;
+      schedule: jest.Mock;
     };
     events: {
       list: jest.Mock;
@@ -751,6 +758,137 @@ describe('PendingVisitRequestsView', () => {
 
       await waitFor(() => expect(wfmApi.eligibleAssignees.list).toHaveBeenCalled());
       expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+    });
+  });
+  // Visitas pendientes guarda con la pared de la empresa: elegir 10:00 envía las 10:00 de la
+  // empresa, sin importar la zona del navegador de la prueba (Bogotá, Los Ángeles o Madrid).
+  describe('agendar guarda la franja en la hora de la empresa', () => {
+    afterEach(() => {
+      setTestAgendaTimeZone(null);
+      jest.useRealTimers();
+    });
+
+    // Cada caso: empresa, «ahora» (06:00 de la empresa), inicio de la ventana pedida (09:00 de la
+    // empresa, define la fecha por defecto) y el instante que debe viajar para las 10:00.
+    it.each([
+      [
+        'Bogotá',
+        TEST_AGENDA_TIME_ZONE,
+        '2026-06-01T11:00:00.000Z',
+        '2026-06-02T14:00:00.000Z',
+        '2026-06-02T15:00:00.000Z',
+      ],
+      [
+        'Nueva York (14-mar-2027)',
+        'America/New_York',
+        '2027-03-13T11:00:00.000Z',
+        '2027-03-14T13:00:00.000Z',
+        '2027-03-14T14:00:00.000Z',
+      ],
+    ])(
+      'agenda manual con la empresa en %s',
+      async (_company, companyZone, now, requestedStart, expectedStart) => {
+        jest.useFakeTimers();
+        jest.setSystemTime(new Date(now));
+        setTestAgendaTimeZone(companyZone);
+        const request = buildVisitRequest({
+          expedienteId: null,
+          requestedWindowStartAt: requestedStart,
+          requestedWindowEndAt: new Date(
+            new Date(requestedStart).getTime() + 4 * 3_600_000,
+          ).toISOString(),
+        });
+        wfmApi.visitRequests.list.mockResolvedValue({
+          items: [request],
+          meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+        });
+        wfmApi.visitRequests.schedule.mockResolvedValue(request);
+
+        render(<PendingVisitRequestsView />);
+        fireEvent.click(
+          (await screen.findAllByRole('button', { name: /Abrir despacho para/ }))[0]!,
+        );
+        fireEvent.click(
+          await screen.findByRole('button', { name: /Prefiero agendar manualmente/i }),
+        );
+        fireEvent.click(await screen.findByRole('combobox', { name: 'Técnico' }));
+        fireEvent.click(await screen.findByRole('option', { name: 'Luisa Campos' }));
+        fireEvent.click(screen.getByRole('button', { name: '10:00' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Revisar agenda manual' }));
+
+        const dialog = await screen.findByRole('dialog', { name: /Confirmar agendamiento/i });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+
+        await screen.findByText(/quedó agendada correctamente/);
+        expect(wfmApi.visitRequests.schedule).toHaveBeenCalledTimes(1);
+        expect(wfmApi.visitRequests.schedule).toHaveBeenCalledWith(
+          'vr-1',
+          expect.objectContaining({
+            assignedUserId: 'tech-1',
+            scheduledStartAt: expectedStart,
+            // 2 horas: la duración por defecto de una instalación.
+            scheduledEndAt: new Date(
+              new Date(expectedStart).getTime() + 2 * 3_600_000,
+            ).toISOString(),
+          }),
+        );
+      },
+    );
+
+    // La franja recomendada llega del servidor como instante y se muestra y se envía tal cual: la
+    // hora que ve la persona es la de la empresa (9:00), no la del navegador.
+    it('la recomendación elegida se muestra en la hora de la empresa y se envía sin moverla', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-06-01T11:00:00.000Z'));
+      const request = buildVisitRequest({ expedienteId: null });
+      wfmApi.visitRequests.list.mockResolvedValue({
+        items: [request],
+        meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+      });
+      wfmApi.visitRequests.updateContext.mockResolvedValue(request);
+      wfmApi.visitRequests.schedule.mockResolvedValue(request);
+      // 09:00 a 11:00 de Bogotá (UTC−5).
+      wfmApi.visitRequests.recommend.mockResolvedValue([
+        {
+          technicianId: 'tech-1',
+          scheduledStartAt: '2026-06-02T14:00:00.000Z',
+          scheduledEndAt: '2026-06-02T16:00:00.000Z',
+          score: 90,
+          labels: [],
+          scoreBreakdown: {
+            distance: 20,
+            municipality: 20,
+            sector: 20,
+            routeContinuity: 20,
+            load: 5,
+            earliest: 5,
+          },
+          distanceKm: null,
+          nearestEventId: null,
+          totalScheduledMinutes: 120,
+          eventCount: 0,
+        },
+      ]);
+
+      render(<PendingVisitRequestsView />);
+      fireEvent.click((await screen.findAllByRole('button', { name: /Abrir despacho para/ }))[0]!);
+      fireEvent.click(await screen.findByRole('button', { name: 'Calcular recomendaciones' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmar franja seleccionada' }));
+
+      const dialog = await screen.findByRole('dialog', { name: /Confirmar agendamiento/i });
+      expect(dialog).toHaveTextContent(/9:00/);
+      expect(dialog).not.toHaveTextContent(/6:00|7:00|10:00|15:00|14:00/);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+
+      await screen.findByText(/quedó agendada correctamente/);
+      expect(wfmApi.visitRequests.schedule).toHaveBeenCalledWith(
+        'vr-1',
+        expect.objectContaining({
+          assignedUserId: 'tech-1',
+          scheduledStartAt: '2026-06-02T14:00:00.000Z',
+          scheduledEndAt: '2026-06-02T16:00:00.000Z',
+        }),
+      );
     });
   });
 });

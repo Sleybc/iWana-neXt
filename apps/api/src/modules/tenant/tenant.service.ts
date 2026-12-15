@@ -267,6 +267,9 @@ export class TenantService {
     }
 
     const requestedSettings = dto.settings ?? {};
+    if (requestedSettings.timezone !== undefined) {
+      this.assertValidTimezone(requestedSettings.timezone);
+    }
     const requestedFeatures = requestedSettings.features ?? {};
     const validatedSettings: Record<string, unknown> = {
       timezone: requestedSettings.timezone ?? DEFAULT_TENANT_SETTINGS.timezone,

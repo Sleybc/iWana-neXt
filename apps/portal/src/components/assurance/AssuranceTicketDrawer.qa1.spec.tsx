@@ -110,6 +110,7 @@ jest.mock('@/lib/api-client', () => {
     subscribersApi: { list: jest.fn() },
     usersApi: { list: jest.fn() },
     wfmApi: {
+      agendaSettings: jest.fn().mockResolvedValue({ timezone: 'America/Bogota' }),
       visitRequests: { list: jest.fn(), create: jest.fn() },
       events: { list: jest.fn() },
     },

@@ -1868,7 +1868,7 @@ export interface PlanCatalogItem extends PlanCatalogTaxFields {
 }
 
 /** Reexport del contrato canónico H8 (`@iwana/shared`); legacy + campos aditivos. */
-import type { CommercialDashboardSummary } from '@iwana/shared';
+import type { CommercialDashboardSummary, WfmAgendaSettings } from '@iwana/shared';
 export type {
   CommercialAttentionDestinoTab,
   CommercialAttentionEntityType,
@@ -4727,6 +4727,10 @@ export interface CreateWfmTechnicianAvailabilityDto {
 }
 
 export const wfmApi = {
+  /** Zona en que la Agenda pinta, filtra y guarda (BZ1, riesgo 39); el cuerpo no trae envoltorio. */
+  agendaSettings: (tenantSlug?: string) =>
+    request<WfmAgendaSettings>('/wfm/agenda-settings', { returnFullResponse: true }, tenantSlug),
+
   operatingWindow: {
     resolve: (dto: ResolveWfmOperatingWindowDto, tenantSlug?: string) =>
       request<WfmOperatingWindowResult>(

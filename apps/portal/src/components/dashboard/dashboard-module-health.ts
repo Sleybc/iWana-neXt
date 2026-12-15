@@ -6,6 +6,7 @@
  */
 import type { DashboardMetricSourceStatus } from './dashboard-composition';
 import {
+  agendaDayHref,
   resolveDashboardModuleHealth,
   type DashboardDataSourceId,
   type DashboardModuleHealthId,
@@ -84,7 +85,7 @@ function schedulingHealth(
     const value = overdue > 0 ? overdue : overdueSla;
     const href =
       overdue > 0
-        ? `/dashboard/scheduling/agenda?view=day&fromDate=${encodeURIComponent(snapshot.todayLocalDate)}`
+        ? agendaDayHref(snapshot.todayLocalDate)
         : '/dashboard/scheduling/pending-visits?status=READY_TO_SCHEDULE';
     return { status: 'at-risk', value, href };
   }

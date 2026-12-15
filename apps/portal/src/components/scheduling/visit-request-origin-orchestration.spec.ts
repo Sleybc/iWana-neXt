@@ -38,6 +38,7 @@ jest.mock('@/lib/api-client', () => {
       },
     },
     wfmApi: {
+      agendaSettings: jest.fn().mockResolvedValue({ timezone: 'America/Bogota' }),
       visitRequests: {
         list: jest.fn(),
         create: jest.fn(),

@@ -5,6 +5,7 @@ import { Badge, EmptyState, Panel } from '@iwana/ui';
 import type { EligibleAssignee, WfmScheduleEvent } from '@/lib/api-client';
 import { buildTimelineGroups } from './scheduling-ui';
 import { ScheduleEventCard } from './ScheduleEventCard';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface SchedulingTimelineBoardProps {
   events: WfmScheduleEvent[];
@@ -23,7 +24,8 @@ export function SchedulingTimelineBoard({
   title = 'Personas asignadas',
   description = 'Bloques ordenados por hora para abrir detalle operativo sin arrastrar y soltar.',
 }: SchedulingTimelineBoardProps) {
-  const groups = buildTimelineGroups(events, techniciansById, selectedDayKey);
+  const timeZone = useAgendaTimeZone();
+  const groups = buildTimelineGroups(events, techniciansById, selectedDayKey, timeZone);
 
   return (
     <Panel title={title} description={description}>

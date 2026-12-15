@@ -10,6 +10,7 @@ import type {
   WfmDashboardSummary,
 } from '@/lib/api-client';
 import {
+  agendaDayHref,
   DASHBOARD_ATTENTION_SOURCES,
   type DashboardAttentionId,
   type DashboardDataSourceId,
@@ -67,7 +68,7 @@ const ATTENTION_DEFINITIONS: readonly AttentionDefinition[] = [
     area: 'Programación',
     one: '1 visita vencida sin cerrar',
     many: (n) => `${n} visitas vencidas sin cerrar`,
-    href: (today) => `/dashboard/scheduling/agenda?view=day&fromDate=${encodeURIComponent(today)}`,
+    href: agendaDayHref,
   },
   {
     id: 'requests-overdue',
@@ -107,7 +108,10 @@ const ATTENTION_DEFINITIONS: readonly AttentionDefinition[] = [
     area: 'Suscriptores',
     one: '1 servicio entra a corte hoy',
     many: (n) => `${n} servicios entran a corte hoy`,
-    href: (today) => `/dashboard/crm/subscribers/agenda-corte?date=${encodeURIComponent(today)}`,
+    href: (today) =>
+      today
+        ? `/dashboard/crm/subscribers/agenda-corte?date=${encodeURIComponent(today)}`
+        : '/dashboard/crm/subscribers/agenda-corte',
   },
   {
     id: 'provisioning-unfinished',

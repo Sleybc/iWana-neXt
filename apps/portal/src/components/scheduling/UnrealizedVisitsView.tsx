@@ -45,6 +45,7 @@ import type {
 } from '@/lib/api-client';
 import { ApiError, wfmApi } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { AgendaZoneGate, useAgendaTimeZone } from './agenda-zone';
 import {
   formatWfmDateRange,
   formatWfmDateTime,
@@ -157,6 +158,15 @@ function reviewActionDescription(action: ReviewAction): string {
 // ─── Componente ─────────────────────────────────────────────────────────────
 
 export function UnrealizedVisitsView() {
+  return (
+    <AgendaZoneGate title="Visitas sin realizar">
+      <UnrealizedVisitsContent />
+    </AgendaZoneGate>
+  );
+}
+
+function UnrealizedVisitsContent() {
+  const timeZone = useAgendaTimeZone();
   const { hasPermission } = usePermissions();
   // Cada carga y acción pide la clave de su ruta del API.
   const canReadSchedule = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
@@ -512,8 +522,8 @@ export function UnrealizedVisitsView() {
                           </TableCell>
                           <TableCell>
                             {item.endDate
-                              ? formatWfmDateRange(item.date, item.endDate)
-                              : formatWfmDateTime(item.date)}
+                              ? formatWfmDateRange(item.date, item.endDate, timeZone)
+                              : formatWfmDateTime(item.date, timeZone)}
                           </TableCell>
                           <TableCell>{technicianDisplay}</TableCell>
                           <TableCell>

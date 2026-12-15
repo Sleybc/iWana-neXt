@@ -4,14 +4,17 @@ import { WfmWorkType } from '@iwana/shared';
 import { pressVeil } from '@/test-utils/layer-veil';
 import { MoveEventToPendingDialog } from './MoveEventToPendingDialog';
 
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 function buildEvent() {
   return {
     id: 'evt-001',
     type: WfmWorkType.INSTALLATION,
     status: 'SCHEDULED',
     title: 'Alta fibra barrio sur',
-    scheduledStartAt: new Date('2026-07-15T08:00').toISOString(),
-    scheduledEndAt: new Date('2026-07-15T10:00').toISOString(),
+    // 08:00 a 10:00 de Bogotá (UTC−5).
+    scheduledStartAt: '2026-07-15T13:00:00.000Z',
+    scheduledEndAt: '2026-07-15T15:00:00.000Z',
   } as never;
 }
 

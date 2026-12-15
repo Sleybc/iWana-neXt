@@ -19,6 +19,7 @@
  *  4. La OT solo se envía en FIELD_SERVICE; si el evento la creó, se vincula via linkWorkOrder.
  */
 
+import { toZonedIso } from '@/lib/agenda-time';
 import {
   TaskExecutionMode,
   TaskOriginContext,
@@ -61,13 +62,26 @@ function parseCoordinates(value: string | undefined): {
 const SCHEDULING_MODES: string[] = [TaskExecutionMode.SCHEDULED, TaskExecutionMode.FIELD_SERVICE];
 
 /**
- * Convierte una cadena de fecha/hora local ("2026-06-24T09:00") a ISO 8601 UTC.
- * Si el valor está vacío o es inválido devuelve null.
+ * Vencimiento de la tarea (`TaskCoreFields`, compartido con `TaskForm`): sigue en la hora del
+ * navegador, como hoy.
+ * atajo: fuera de BZ2 (TaskForm.tsx y TaskCoreFields); pasa a la zona de la empresa con ese cambio.
  */
-function toIso(datetimeLocal: string | undefined | null): string | null {
+function dueAtToIso(datetimeLocal: string | undefined | null): string | null {
   if (!datetimeLocal?.trim()) return null;
   const date = new Date(datetimeLocal);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/**
+ * Convierte la fecha y hora de la pared de la empresa ("2026-06-24", "09:00") a ISO 8601 UTC.
+ * Si falta alguna o es inválida devuelve null.
+ */
+function toIso(
+  dateLocal: string | undefined | null,
+  timeLocal: string | undefined | null,
+  timeZone: string,
+): string | null {
+  return toZonedIso(dateLocal?.trim(), timeLocal?.trim(), timeZone) ?? null;
 }
 
 /**
@@ -99,6 +113,8 @@ export class TaskSchedulingStepError extends Error {
 export interface CreateTaskWithOptionalSchedulingArgs {
   /** Valores del formulario wizard CreateTaskSchedulingDialog. */
   values: CreateTaskSchedulingValues;
+  /** Zona de la empresa: la fecha y hora del formulario son las de su pared. */
+  timeZone: string;
   /** Contexto de origen de la tarea. Por defecto MANUAL. */
   sourceContext?: TaskOriginContext;
   /** ID de ticket de instalación a vincular. */
@@ -118,6 +134,7 @@ export interface CreateTaskWithOptionalSchedulingResult {
 
 export async function createTaskWithOptionalScheduling({
   values,
+  timeZone,
   sourceContext = TaskOriginContext.MANUAL,
   linkedTicketId = null,
   linkedExpedienteId = null,
@@ -138,7 +155,7 @@ export async function createTaskWithOptionalScheduling({
 
     if (!progress.task) {
       const dueAtIso =
-        values.executionMode === TaskExecutionMode.DUE_DATE ? toIso(values.dueAt) : null;
+        values.executionMode === TaskExecutionMode.DUE_DATE ? dueAtToIso(values.dueAt) : null;
 
       const taskDto: CreateOperationalTaskDto = {
         type: values.type,
@@ -169,7 +186,7 @@ export async function createTaskWithOptionalScheduling({
 
     // ——— 3. Construir y crear el evento de agenda (se salta si ya existe) ———
     if (!progress.event) {
-      const startIso = toIso(`${values.scheduledDateLocal}T${values.scheduledStartTimeLocal}`);
+      const startIso = toIso(values.scheduledDateLocal, values.scheduledStartTimeLocal, timeZone);
 
       if (!startIso) {
         // No hay fecha válida: la Task ya existe, no se puede crear agenda.

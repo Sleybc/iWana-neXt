@@ -335,6 +335,16 @@ async function setupCrmMocks(
     const method = route.request().method();
     const pathname = new URL(url).pathname;
 
+    // BZ2 (riesgo 39): la Agenda y los datos de visitas leen la zona de la empresa.
+    if (pathname.endsWith('/wfm/agenda-settings') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ timezone: 'America/Bogota' }),
+      });
+      return;
+    }
+
     if (pathname.endsWith('/access-control/me/effective-permissions') && method === 'GET') {
       await route.fulfill({
         status: 200,

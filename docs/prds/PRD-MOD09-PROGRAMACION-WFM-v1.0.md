@@ -300,7 +300,7 @@ Todos los endpoints deben documentarse con Swagger/OpenAPI y usar DTOs tipados c
 | Inventory aun no existe | Controlado | No implementar materiales en Fase 01. |
 | CRM exige `ticketId` + `workOrderId` para `INSTALACION_AGENDADA` | Medio | Fase 01 crea `workOrderId`; ticket puede permanecer referencia externa/stub hasta Assurance. |
 | PII de contacto en agenda | Alto | No duplicar telefonos/documentos; resolver por puerto futuro si se requiere. |
-| Solapamientos por timezone | Medio | Persistir `timestamptz`; UI usa zona local del navegador; backend valida instantes UTC. |
+| Solapamientos por timezone | Medio | Persistir `timestamptz`; la UI pinta, filtra y envía en la zona de la empresa (`Tenant.timezone`), no en la del navegador (enmienda del dueño, 2026-12-15); backend valida instantes UTC. |
 | Portal contratista dedicado no existe | Bajo | Reusar portal empresarial con ownership estricto en Fase 01. |
 | Summary actual insuficiente para supervision | Controlado | Ampliar `WfmDashboardSummary` sin romper consumidores existentes. |
 | Roles restringidos viendo mas de lo debido | Alto | Reusar ownership backend y gating UI explicito en command center. |

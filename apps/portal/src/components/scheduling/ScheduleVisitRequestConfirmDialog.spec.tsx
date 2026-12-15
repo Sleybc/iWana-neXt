@@ -4,6 +4,10 @@ import { WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
 import { pressVeil } from '@/test-utils/layer-veil';
 import { ScheduleVisitRequestConfirmDialog } from './ScheduleVisitRequestConfirmDialog';
 
+import { setTestAgendaTimeZone } from './agenda-zone.test-double';
+
+jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
+
 const visitRequest = {
   id: 'vr-1',
   title: 'Instalación Ana Pérez',
@@ -52,6 +56,46 @@ describe('ScheduleVisitRequestConfirmDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar agenda' }));
 
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+  });
+
+  // La franja que se confirma es la de la pared de la empresa: ni la zona del navegador de la
+  // prueba (Bogotá, Los Ángeles, Madrid) ni la del servidor la mueven.
+  it('muestra la agenda manual en la hora de la empresa', () => {
+    renderDialog();
+
+    expect(screen.getByText('Franja:').parentElement).toHaveTextContent(/9:00.*10:00/);
+  });
+
+  it('muestra la franja recomendada (14:00Z a 16:00Z) como 9:00 a 11:00 de Bogotá', () => {
+    renderDialog({
+      manualSelectionDraft: null,
+      recommendation: {
+        technicianId: 'tech-1',
+        scheduledStartAt: '2026-07-15T14:00:00.000Z',
+        scheduledEndAt: '2026-07-15T16:00:00.000Z',
+        score: 90,
+      } as never,
+    });
+
+    expect(screen.getByText('Franja:').parentElement).toHaveTextContent(/9:00.*11:00/);
+  });
+
+  it('con la empresa en Nueva York, 09:00 del 14-mar-2027 dura 2 h sin correrse por el cambio de hora', () => {
+    setTestAgendaTimeZone('America/New_York');
+    try {
+      renderDialog({
+        manualSelectionDraft: {
+          ...manualSelectionDraft,
+          date: '2027-03-14',
+          startTime: '09:00',
+          duration: '120',
+        },
+      });
+
+      expect(screen.getByText('Franja:').parentElement).toHaveTextContent(/9:00.*11:00/);
+    } finally {
+      setTestAgendaTimeZone(null);
+    }
   });
 
   it('con una nota escrita, el velo no cierra', () => {

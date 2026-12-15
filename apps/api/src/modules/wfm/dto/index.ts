@@ -20,3 +20,4 @@ export * from './wfm-organization-site.dto';
 export * from './wfm-eligible-assignee.dto';
 export * from './operational-eventuality.dto';
 export * from './review-non-realization.dto';
+export * from './wfm-agenda-settings.dto';

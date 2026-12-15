@@ -45,6 +45,8 @@ import {
   useVisitRequestFieldAccess,
   VISIT_REQUEST_RESTRICTED_LABEL,
 } from './visit-request-field-access';
+import { formatInstantDate } from '@/lib/agenda-time';
+import { useAgendaTimeZone } from './agenda-zone';
 
 interface PendingVisitRequestDetailPanelProps {
   selectedVisitRequest: WfmVisitRequest | null;
@@ -73,14 +75,19 @@ function toNullableTrimmedText(value: string): string | null {
   return normalized.length > 0 ? normalized : null;
 }
 
-function toNullableIsoFromLocalDateAndTime(dateLocal: string, timeLocal: string): string | null {
-  return toIsoFromLocalDateAndTime(dateLocal, timeLocal) ?? null;
+function toNullableIsoFromLocalDateAndTime(
+  dateLocal: string,
+  timeLocal: string,
+  timeZone: string,
+): string | null {
+  return toIsoFromLocalDateAndTime(dateLocal, timeLocal, timeZone) ?? null;
 }
 
 function buildContextPayload(
   draft: ContextDraft,
   addressRestricted: boolean,
   organizationSiteId: string | null,
+  timeZone: string,
 ): UpdateWfmVisitRequestContextDto {
   return {
     // B-06: la API valida la sede actual y la nueva; sin esta clave un perfil de sede recibe 403.
@@ -93,17 +100,19 @@ function buildContextPayload(
     requestedWindowStartAt: toNullableIsoFromLocalDateAndTime(
       draft.requestedWindowStartDate,
       draft.requestedWindowStartTime,
+      timeZone,
     ),
     requestedWindowEndAt: toNullableIsoFromLocalDateAndTime(
       draft.requestedWindowEndDate,
       draft.requestedWindowEndTime,
+      timeZone,
     ),
   };
 }
 
-function toContextDraft(visitRequest: WfmVisitRequest | null): ContextDraft {
-  const startWindow = toLocalDateTimeParts(visitRequest?.requestedWindowStartAt);
-  const endWindow = toLocalDateTimeParts(visitRequest?.requestedWindowEndAt);
+function toContextDraft(visitRequest: WfmVisitRequest | null, timeZone: string): ContextDraft {
+  const startWindow = toLocalDateTimeParts(visitRequest?.requestedWindowStartAt, timeZone);
+  const endWindow = toLocalDateTimeParts(visitRequest?.requestedWindowEndAt, timeZone);
 
   return {
     address: visitRequest?.address ?? '',
@@ -127,14 +136,17 @@ export function PendingVisitRequestDetailPanel({
   open = true,
   onClose,
 }: PendingVisitRequestDetailPanelProps) {
-  const [contextDraft, setContextDraft] = useState<ContextDraft>(() => toContextDraft(null));
+  const timeZone = useAgendaTimeZone();
+  const [contextDraft, setContextDraft] = useState<ContextDraft>(() =>
+    toContextDraft(null, timeZone),
+  );
   const [saveError, setSaveError] = useState<string | null>(null);
   /** ADR-077 — historial de intentos fallidos. */
   const [attempts, setAttempts] = useState<EventNonRealizationAttempt[] | null>(null);
   const [isLoadingAttempts, setIsLoadingAttempts] = useState(false);
 
   useEffect(() => {
-    setContextDraft(toContextDraft(selectedVisitRequest));
+    setContextDraft(toContextDraft(selectedVisitRequest, timeZone));
     setSaveError(null);
     // ADR-077 — cargar historial de intentos
     if (selectedVisitRequest?.scheduleEventId) {
@@ -147,7 +159,7 @@ export function PendingVisitRequestDetailPanel({
     } else {
       setAttempts(null);
     }
-  }, [selectedVisitRequest]);
+  }, [selectedVisitRequest, timeZone]);
 
   const presentationStatus = selectedVisitRequest
     ? getVisitRequestPresentationStatus(selectedVisitRequest)
@@ -436,10 +448,8 @@ export function PendingVisitRequestDetailPanel({
                           {attempt.causeLabel ?? 'Causa no reportada'}
                         </p>
                         <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                          {new Date(attempt.scheduledStartAt).toLocaleDateString('es-CO', {
-                            dateStyle: 'medium',
-                          })}{' '}
-                          · {attempt.technicianName || 'Técnico no disponible'}
+                          {formatInstantDate(attempt.scheduledStartAt, timeZone)} ·{' '}
+                          {attempt.technicianName || 'Técnico no disponible'}
                         </p>
                         {attempt.reviewedCauseLabel &&
                           attempt.reviewedCauseLabel !== attempt.causeLabel && (
@@ -501,6 +511,7 @@ export function PendingVisitRequestDetailPanel({
                       contextDraft,
                       addressRestricted,
                       selectedVisitRequest.organizationSiteId ?? null,
+                      timeZone,
                     ),
                   );
                 } catch (error) {

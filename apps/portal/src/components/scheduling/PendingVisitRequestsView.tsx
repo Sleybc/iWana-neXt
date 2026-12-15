@@ -50,7 +50,8 @@ import { CRM_VISIT_REQUEST_ORIGIN_LABEL } from './visit-request-origin-orchestra
 import { PendingVisitRequestInbox } from './PendingVisitRequestInbox';
 import { PendingVisitRequestDetailPanel } from './PendingVisitRequestDetailPanel';
 import { buildPendingVisitSchedulingHref } from './pending-visit-scheduling-handoff';
-import { toLocalDateValue } from './schedule-event-time';
+import { toLocalDateValue, toManualSchedulePayload } from './schedule-event-time';
+import { AgendaZoneGate, useAgendaTimeZone } from './agenda-zone';
 import { VisitRequestRecommendationPanel } from './VisitRequestRecommendationPanel';
 import type { VisitRecommendationDraft } from './VisitRequestRecommendationPanel';
 import { ScheduleVisitRequestConfirmDialog } from './ScheduleVisitRequestConfirmDialog';
@@ -281,6 +282,15 @@ async function findExpedienteByOpportunityCode(opportunityCode: string) {
 }
 
 export function PendingVisitRequestsView() {
+  return (
+    <AgendaZoneGate title="Visitas pendientes">
+      <PendingVisitRequestsContent />
+    </AgendaZoneGate>
+  );
+}
+
+function PendingVisitRequestsContent() {
+  const timeZone = useAgendaTimeZone();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1073,7 +1083,7 @@ export function PendingVisitRequestsView() {
         source: 'pending-visits',
         visitRequestId: selectedVisitRequest.id,
         focusDate: selectedVisitRequest.requestedWindowStartAt
-          ? toLocalDateValue(selectedVisitRequest.requestedWindowStartAt)
+          ? toLocalDateValue(selectedVisitRequest.requestedWindowStartAt, timeZone)
           : null,
       })
     : null;
@@ -1320,24 +1330,7 @@ export function PendingVisitRequestsView() {
             return;
           }
 
-          const manualStartAt =
-            manualSelectionDraft && manualSelectionDraft.startTime
-              ? new Date(
-                  `${manualSelectionDraft.date}T${manualSelectionDraft.startTime}`,
-                ).toISOString()
-              : null;
-          const manualDurationMinutes = manualSelectionDraft?.duration
-            ? Number(manualSelectionDraft.duration)
-            : null;
-          const manualEndAt =
-            manualStartAt &&
-            manualDurationMinutes &&
-            Number.isFinite(manualDurationMinutes) &&
-            manualDurationMinutes >= 15
-              ? new Date(
-                  new Date(manualStartAt).getTime() + manualDurationMinutes * 60 * 1000,
-                ).toISOString()
-              : null;
+          const manualPayload = toManualSchedulePayload(manualSelectionDraft, timeZone);
 
           const payload = selectedRecommendation
             ? {
@@ -1345,12 +1338,8 @@ export function PendingVisitRequestsView() {
                 scheduledStartAt: selectedRecommendation.scheduledStartAt,
                 scheduledEndAt: selectedRecommendation.scheduledEndAt,
               }
-            : manualSelectionDraft && manualStartAt && manualEndAt
-              ? {
-                  assignedUserId: manualSelectionDraft.technicianId,
-                  scheduledStartAt: manualStartAt,
-                  scheduledEndAt: manualEndAt,
-                }
+            : manualSelectionDraft && manualPayload
+              ? { assignedUserId: manualSelectionDraft.technicianId, ...manualPayload }
               : null;
 
           if (!payload) {

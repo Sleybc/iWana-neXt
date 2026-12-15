@@ -1,5 +1,5 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource, Repository } from 'typeorm';
@@ -303,6 +303,30 @@ describe('TenantService', () => {
             country: 'CO',
             features: { billing: false, mfa_required_all: false },
           },
+        }),
+      );
+    });
+
+    it('rechaza una zona horaria inválida al crear, sin guardar nada', async () => {
+      repo.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.create({ ...dto, settings: { timezone: 'Marte/Olympus' } }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('guarda la zona horaria válida que llega al crear', async () => {
+      const savedTenant = buildTenant();
+      repo.findOne.mockResolvedValue(null);
+      repo.create.mockReturnValue(savedTenant);
+      repo.save.mockResolvedValue(savedTenant);
+
+      await service.create({ ...dto, settings: { timezone: 'America/New_York' } });
+
+      expect(repo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          settings: expect.objectContaining({ timezone: 'America/New_York' }),
         }),
       );
     });
