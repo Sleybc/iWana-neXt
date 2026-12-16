@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -6,6 +7,8 @@ import { playwrightFileFilters } from './lib/e2e-r41-shards.mjs';
 import {
   affectedSpecs,
   changedTestLines,
+  dropVersionOnlyChanges,
+  isVersionOnlyChange,
   changedUiTexts,
   importsChangedHelper,
   parseProvisionerMarkers,
@@ -682,4 +685,101 @@ test('selectE2E con los specs reales: el tope por defecto conserva portal-privac
   assert.ok(mentions.length >= 1 && mentions.length <= 2, `menciones: ${mentions.length}`);
   const { selected } = selectE2E({ changed: [], specs, appFiles: [], uiTexts });
   assert.ok(selected.has('e2e/tests/portal-privacy-live.spec.ts'));
+});
+
+const PKG = { name: '@iwana/x', version: '0.1.1', dependencies: { a: '1.0.0' } };
+const pkgText = (extra = {}, space = 2) => JSON.stringify({ ...PKG, ...extra }, null, space);
+
+test('isVersionOnlyChange: compara el JSON, no el texto', () => {
+  assert.equal(isVersionOnlyChange(pkgText(), pkgText({ version: '0.1.2' })), true);
+  // Otro formato y otro orden de claves con el mismo contenido: solo versión.
+  const reordered = JSON.stringify({
+    dependencies: PKG.dependencies,
+    version: '0.1.2',
+    name: PKG.name,
+  });
+  assert.equal(isVersionOnlyChange(pkgText(), reordered), true);
+  assert.equal(isVersionOnlyChange(pkgText(), pkgText({ version: '0.1.2' }, 4)), true);
+  // Versión más dependencia, o cualquier otro campo: es un cambio.
+  assert.equal(
+    isVersionOnlyChange(pkgText(), pkgText({ version: '0.1.2', dependencies: { a: '2.0.0' } })),
+    false,
+  );
+  assert.equal(
+    isVersionOnlyChange(pkgText(), pkgText({ version: '0.1.2', scripts: { t: 'x' } })),
+    false,
+  );
+  assert.equal(isVersionOnlyChange(pkgText(), pkgText({ name: '@iwana/y' })), false);
+  // Nuevo o borrado (falta un lado) o ilegible: es un cambio.
+  assert.equal(isVersionOnlyChange(null, pkgText()), false);
+  assert.equal(isVersionOnlyChange(pkgText(), null), false);
+  assert.equal(isVersionOnlyChange('{ no es json', pkgText()), false);
+});
+
+test('dropVersionOnlyChanges y packagesForChanges: la versión sola no es cambio; el lockfile sí es global', () => {
+  const dirs = { 'apps/api': '@iwana/api', 'packages/shared': '@iwana/shared' };
+  const files = {
+    'package.json': [pkgText(), pkgText({ version: '0.1.2' })],
+    'apps/api/package.json': [pkgText(), pkgText({ version: '0.1.2' })],
+    'packages/shared/package.json': [
+      pkgText(),
+      pkgText({ version: '0.1.2', dependencies: { a: '2.0.0' } }),
+    ],
+  };
+  const read = (side) => (path) => files[path]?.[side] ?? null;
+  const change = (status, path) => ({ status, path, oldPath: null });
+  const changes = [
+    change('M', 'package.json'),
+    change('M', 'apps/api/package.json'),
+    change('M', 'packages/shared/package.json'),
+    change('M', 'CHANGELOG.md'),
+  ];
+  const kept = dropVersionOnlyChanges(changes, read(0), read(1)).map((c) => c.path);
+  assert.deepEqual(kept, ['packages/shared/package.json', 'CHANGELOG.md']);
+  // Solo versión en la raíz y en un paquete: ningún paquete tocado, nada global.
+  const onlyVersions = dropVersionOnlyChanges(changes.slice(0, 2), read(0), read(1));
+  assert.deepEqual(packagesForChanges(onlyVersions, dirs), { all: false, names: [] });
+  // Raíz con otro campo: global. package.json nuevo o borrado: no se descarta. Lockfile: global.
+  const rootWithDependency = {
+    'package.json': [pkgText(), pkgText({ version: '0.1.2', scripts: { t: 'x' } })],
+  };
+  const rootKept = dropVersionOnlyChanges(
+    [change('M', 'package.json')],
+    (p) => rootWithDependency[p][0],
+    (p) => rootWithDependency[p][1],
+  );
+  assert.equal(packagesForChanges(rootKept, dirs).all, true);
+  const addedOrDeleted = dropVersionOnlyChanges(
+    [change('A', 'apps/api/package.json'), change('D', 'packages/shared/package.json')],
+    () => pkgText(),
+    () => pkgText({ version: '0.1.2' }),
+  );
+  assert.equal(addedOrDeleted.length, 2);
+  assert.equal(packagesForChanges([change('M', 'pnpm-lock.yaml')], dirs).all, true);
+});
+
+test('release-notes.json: Jest lo sigue y el recorte conserva release-notes.spec.ts', () => {
+  const listed = spawnSync(
+    'pnpm',
+    [
+      'exec',
+      'jest',
+      '--roots',
+      `${process.cwd()}/packages/shared/src`,
+      '--findRelatedTests',
+      `${process.cwd()}/packages/shared/src/release/release-notes.json`,
+      '--listTests',
+    ],
+    { cwd: 'packages/shared', encoding: 'utf8' },
+  );
+  assert.match(listed.stdout, /release\/release-notes\.spec\.ts/u);
+  const tests = Array.from(
+    { length: 120 },
+    (_, i) => `packages/shared/src/lejos/otro${i}.spec.ts`,
+  ).concat('packages/shared/src/release/release-notes.spec.ts');
+  const { run, rest } = narrowRelatedTests(tests, [
+    'packages/shared/src/release/release-notes.json',
+  ]);
+  assert.deepEqual(run, ['packages/shared/src/release/release-notes.spec.ts']);
+  assert.equal(rest, 120);
 });

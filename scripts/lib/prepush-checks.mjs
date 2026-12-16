@@ -11,6 +11,7 @@
  * archivos y estas funciones solo reciben texto.
  */
 import { posix } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { validateManifest, verifyManifestCoverage } from './e2e-r41-shards.mjs';
 
@@ -41,6 +42,34 @@ const GLOBAL_FILES = new Set([
   'tsconfig.json',
   'tsconfig.base.json',
 ]);
+
+/**
+ * ¿Un `package.json` cambió solo en `version`? Compara el JSON de base y head (no el texto:
+ * el orden de las claves o los espacios no cuentan). Falso si falta alguno (nuevo o borrado)
+ * o no es JSON.
+ */
+export function isVersionOnlyChange(baseText, headText) {
+  if (baseText == null || headText == null) return false;
+  try {
+    const { version: _base, ...base } = JSON.parse(baseText);
+    const { version: _head, ...head } = JSON.parse(headText);
+    return isDeepStrictEqual(base, head);
+  } catch {
+    return false;
+  }
+}
+
+/** Quita de los cambios los `package.json` modificados que solo cambiaron de versión. */
+export function dropVersionOnlyChanges(changes, readBase, readHead) {
+  return changes.filter(
+    (change) =>
+      !(
+        change.status === 'M' &&
+        posix.basename(change.path) === 'package.json' &&
+        isVersionOnlyChange(readBase(change.path), readHead(change.path))
+      ),
+  );
+}
 
 /**
  * Paquetes del workspace tocados por los cambios. `packageDirs` es `{ dir: name }`

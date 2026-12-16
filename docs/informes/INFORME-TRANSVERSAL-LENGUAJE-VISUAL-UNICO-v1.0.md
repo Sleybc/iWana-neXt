@@ -4007,7 +4007,7 @@ Typecheck y lint 8 de 8 (portal, 42 avisos); compilación de producción de las 
 
 ## Cierre de la fase (2026-12-16)
 
-Olas 0 a 6b publicadas. G6.5 GO: `a7cec076` (CI `49798827818`) y `6953c340` (CI `49824715115`, E2E Web Admin Smoke `49824715185`). El CI del commit de versión se anota en el siguiente tren (ADR-107 D4).
+Olas 0 a 6b publicadas. G6.5 GO: `a7cec076` (CI `49798827818`) y `6953c340` (CI `49824715115`, E2E Web Admin Smoke `49824715185`). Versión 0.1.2 (`fc5093b6`): CI `49834198625` y E2E Web Admin Smoke `49834198430` en success. Su prepush corrió todo el unit por el cambio de versión (1075 s); corregido, el mismo rango tarda 176 s.
 
 | Medida                             | Antes      | Después    |
 | ---------------------------------- | ---------- | ---------- |

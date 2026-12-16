@@ -50,6 +50,7 @@ import {
   changedUiTexts,
   checkErasureManifest,
   checkR41Assignment,
+  dropVersionOnlyChanges,
   findAsyncAnchoredWrappers,
   findConsecutiveReadingPolls,
   findSelectOptionMisuse,
@@ -489,16 +490,22 @@ function turboGates(root, changes, { full }) {
   }
 
   // Cambio global o --full: la suite completa de los paquetes alcanzados, como CI.
-  // eslint.config.js alcanza a lint y typecheck, no a Jest: no obliga a correr todo el unit.
-  const unitAll =
-    all &&
-    packagesForChanges(
-      changes.filter((change) => change.path !== 'eslint.config.js'),
-      packageDirs(root),
-    ).all;
-  if (unitAll || full) {
+  // Cambio global: lint y typecheck cubren todo el monorepo; el unit corre lo relacionado con el
+  // código cambiado y la suite completa queda para CI. eslint.config.js no alcanza a Jest.
+  const globalFile = changes.find(
+    (change) =>
+      change.path !== 'eslint.config.js' && packagesForChanges([change], packageDirs(root)).all,
+  );
+  if (full) {
     turboTest(root, filters, env, 'unit (Jest)', scope);
     return;
+  }
+  if (globalFile) {
+    record(
+      'unit — cambio global',
+      'warn',
+      `cambio global (${globalFile.path}): suite completa en CI; aquí solo lo relacionado con el código cambiado`,
+    );
   }
   const infos = packageInfos(root);
   const plans = unitPlan(changes, infos).filter((plan) => plan.mode !== 'none' || plan.warn);
@@ -1074,7 +1081,16 @@ async function main() {
   lap = started;
   const head = git(['rev-parse', '--verify', `${options.head}^{commit}`]).trim();
   const mergeBase = git(['merge-base', options.base, head]).trim();
-  const changes = parseNameStatus(git(['diff', '--name-status', '-M', mergeBase, head]));
+  // Subir la versión (`pnpm release`) toca el package.json de cada paquete: no es un cambio de código.
+  const readAt = (ref) => (path) => {
+    const shown = spawnSync('git', ['show', `${ref}:${path}`], { cwd: repoRoot, encoding: 'utf8' });
+    return shown.status === 0 ? shown.stdout : null;
+  };
+  const changes = dropVersionOnlyChanges(
+    parseNameStatus(git(['diff', '--name-status', '-M', mergeBase, head])),
+    readAt(mergeBase),
+    readAt(head),
+  );
   const dirty = git(['status', '--porcelain']).split('\n').filter(Boolean).length;
 
   console.log(

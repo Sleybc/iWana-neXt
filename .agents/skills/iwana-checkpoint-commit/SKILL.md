@@ -86,10 +86,11 @@ git stash list
   `origin/main`. Aquí corre: lo estático (reparto R4.1, D-BT-10, `selectOption`, patrones inestables, `sync:*:check`,
   auditorías), lint y typecheck de los paquetes tocados y sus dependientes, `test:tooling`, el unit **solo de lo
   relacionado** con los archivos cambiados (`jest --findRelatedTests`, también en los paquetes que dependen; un
-  cambio de `jest.config` o `package.json` no corre el paquete entero: AVISO «configuración cambiada: suite completa
+  cambio de `jest.config` o `package.json` (sin contar el que solo sube `version`) no corre el paquete entero: AVISO «configuración cambiada: suite completa
   en CI»; solo el paquete cuyas dependencias Jest no puede seguir, hoy `@iwana/db`, va completo; con más de 100
   suites relacionadas corren los specs cambiados y los de los archivos cambiados, y el AVISO dice cuántas quedan
-  para CI) y los E2E **cambiados o que mencionan un texto visible de las
+  para CI; un cambio global —lockfile, `package.json` raíz con otros campos, tsconfig base— mantiene lint y typecheck
+  en todo el monorepo, corre solo lo relacionado y avisa «suite completa en CI») y los E2E **cambiados o que mencionan un texto visible de las
   líneas tocadas de la UI**, incluidos los `*-live` y los que se omiten sin API, con el provisionador R4.1 en Docker
   efímero (si Docker o los puertos 3000/3002 no están libres sale AVISO «NO verificado», nunca OK). En CI quedan la
   suite unit completa, los E2E afectados solo por ruta (el resumen los nombra) y los gates de AGENTS.md. Con specs
