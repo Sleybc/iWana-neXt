@@ -1,3 +1,4 @@
+import { CustomerSegment } from '@iwana/shared';
 import { ExpedienteSectionCompletenessService } from '../expediente-section-completeness.service';
 import { ExpedienteRecord } from '../entities/expediente-record.entity';
 import { type ExpedienteSensitiveFieldPresence } from '../expediente-section-completeness.types';
@@ -155,10 +156,16 @@ describe('ExpedienteSectionCompletenessService', () => {
   });
 
   describe('estrato en la sección Dirección', () => {
-    const addressSection = (personType: string, stratum: number | null, hasStratum?: boolean) => {
+    const addressSection = (
+      personType: string,
+      stratum: number | null,
+      hasStratum?: boolean,
+      customerSegment: CustomerSegment | null = null,
+    ) => {
       const result = service.calculateSummary({
         expediente: buildExpediente({
           personType,
+          customerSegment,
           stratum,
           address: 'Dirección sintética',
           municipality: 'Municipio sintético',
@@ -199,6 +206,31 @@ describe('ExpedienteSectionCompletenessService', () => {
         expect.arrayContaining([expect.objectContaining({ fieldKey: 'stratum' })]),
       );
       expect(addressSection('PERSONA_NATURAL', null, false)?.percentage).toBeLessThan(100);
+    });
+
+    // ADR-093: el estrato solo es faltante con uso residencial; «Comercial» = natural no residencial sin estrato.
+    it('persona natural con segmento no residencial sin estrato completa la sección', () => {
+      expect(addressSection('PERSONA_NATURAL', null, undefined, CustomerSegment.SOHO)).toEqual(
+        expect.objectContaining({ percentage: 100 }),
+      );
+      expect(addressSection('PERSONA_NATURAL', null, false, CustomerSegment.SOHO)).toEqual(
+        expect.objectContaining({ percentage: 100 }),
+      );
+    });
+
+    it('persona natural residencial sin estrato lo marca faltante, también con las banderas del bootstrap', () => {
+      for (const hasStratum of [undefined, false]) {
+        expect(
+          addressSection('PERSONA_NATURAL', null, hasStratum, CustomerSegment.RESIDENTIAL)
+            ?.missingFields,
+        ).toEqual(expect.arrayContaining([expect.objectContaining({ fieldKey: 'stratum' })]));
+      }
+    });
+
+    it('un segmento no residencial con estrato válido también completa la sección', () => {
+      expect(
+        addressSection('PERSONA_NATURAL', 2, undefined, CustomerSegment.SOHO)?.percentage,
+      ).toBe(100);
     });
 
     it('un estrato 0 histórico no cuenta como estrato válido en persona natural', () => {

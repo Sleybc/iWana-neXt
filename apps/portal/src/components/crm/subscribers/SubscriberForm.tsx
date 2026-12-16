@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import {
@@ -20,6 +20,7 @@ import {
   ConsentChannel,
   CreateSubscriberSchema,
   isRutResponsibilitiesRequired,
+  isStratumRequired,
   NitFormatError,
   parseExpedienteNit,
   type CreateSubscriberPayload,
@@ -39,7 +40,7 @@ import type { DataPurpose, LegalText } from '@iwana/shared';
 import Link from 'next/link';
 import { JuridicaPersonFields } from './JuridicaPersonFields';
 import { NaturalPersonFields, type NaturalDocumentFieldState } from './NaturalPersonFields';
-import { PERSON_TYPE_OPTIONS } from './subscriber-ui';
+import { PERSON_TYPE_OPTIONS, STRATUM_COMMERCIAL_VALUE } from './subscriber-ui';
 import { SharedPersonFields } from './SharedPersonFields';
 import { SubscriberFiscalFields } from './SubscriberFiscalFields';
 import { filterRutResponsibilities, validateNitVerificationDigit } from './subscriber-fiscal';
@@ -136,6 +137,18 @@ const FIELD_MESSAGES: Partial<Record<keyof SubscriberFormValues, string>> = {
   legalRepresentativeDocumentNumber: 'Ingresa el número de documento del representante legal.',
 };
 
+const STRATUM_RULE_ERROR_TYPE = 'stratum-rule';
+const STRATUM_MISSING_MESSAGE = 'Selecciona un estrato de 1 a 6 para un cliente residencial.';
+const STRATUM_COMMERCIAL_CONFLICT_MESSAGE =
+  'Comercial no aplica a un cliente residencial. Cambia primero el Segmento.';
+
+/** Regla del estrato por segmento (misma que la API); `null` si el valor es coherente. */
+function getStratumRuleMessage(values: SubscriberFormValues): string | null {
+  if (!isStratumRequired(values.personType, values.customerSegment)) return null;
+  if (values.stratum === STRATUM_COMMERCIAL_VALUE) return STRATUM_COMMERCIAL_CONFLICT_MESSAGE;
+  return values.stratum ? null : STRATUM_MISSING_MESSAGE;
+}
+
 const LEGAL_REPRESENTATIVE_FIELDS: Record<string, keyof SubscriberFormValues> = {
   fullName: 'legalRepresentativeFullName',
   documentType: 'legalRepresentativeDocumentType',
@@ -229,6 +242,27 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
   const personType = watch('personType');
   const emailValue = watch('email');
   const phoneValue = watch('phone');
+  const segmentValue = watch('customerSegment');
+  const stratumValue = watch('stratum');
+  const stratumRequired = isStratumRequired(personType, segmentValue);
+  const previousSegment = useRef(segmentValue);
+
+  // El conflicto Comercial/residencial se avisa al instante; la falta de estrato, al volver a
+  // Residencial (en un alta vacía no se marca antes de que la persona intente guardar).
+  useEffect(() => {
+    const segmentChanged = previousSegment.current !== segmentValue;
+    previousSegment.current = segmentValue;
+    const message = getStratumRuleMessage({
+      personType,
+      customerSegment: segmentValue,
+      stratum: stratumValue,
+    } as SubscriberFormValues);
+    if (message === STRATUM_COMMERCIAL_CONFLICT_MESSAGE || (message && segmentChanged)) {
+      setError('stratum', { type: STRATUM_RULE_ERROR_TYPE, message });
+    } else {
+      clearErrors('stratum');
+    }
+  }, [personType, segmentValue, stratumValue, setError, clearErrors]);
 
   function handleNitChange(rawValue: string) {
     if (rawValue.includes('-')) {
@@ -296,6 +330,9 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
       return;
     }
 
+    const stratumRuleMessage =
+      values.personType === PersonType.NATURAL ? getStratumRuleMessage(values) : null;
+
     let nit = values.nit.trim();
     let nitVerificationDigit = values.nitVerificationDigit.trim();
     if (values.personType === PersonType.JURIDICA && nit.includes('-')) {
@@ -347,17 +384,20 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
             commercialName: values.commercialName.trim() || undefined,
             legalRepresentative: buildLegalRepresentative(values, !editing),
           })
-        : stripEmptyValues({
-            ...common,
-            personType: PersonType.NATURAL,
-            documentType: values.documentType || undefined,
-            // Sin acceso al documento nunca viaja: la API respondería 403.
-            ...(documentWritable ? { documentNumber: values.documentNumber.trim() } : {}),
-            firstName: values.firstName.trim(),
-            lastName: values.lastName.trim(),
-            stratum: values.stratum ? Number(values.stratum) : undefined,
-            birthDate: values.birthDate.trim() || undefined,
-          });
+        : {
+            ...stripEmptyValues({
+              ...common,
+              personType: PersonType.NATURAL,
+              documentType: values.documentType || undefined,
+              // Sin acceso al documento nunca viaja: la API respondería 403.
+              ...(documentWritable ? { documentNumber: values.documentNumber.trim() } : {}),
+              firstName: values.firstName.trim(),
+              lastName: values.lastName.trim(),
+              birthDate: values.birthDate.trim() || undefined,
+            }),
+            // Comercial se envía como null: en edición quita el estrato guardado (el 0 no existe).
+            stratum: /^[1-6]$/.test(values.stratum) ? Number(values.stratum) : null,
+          };
 
     if (!editing && !purposes.enabled.includes('TRATAMIENTO_CONTRACTUAL')) {
       setSubmitError('No fue posible cargar las finalidades habilitadas.');
@@ -398,7 +438,10 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
       ? validateNitVerificationDigit(nit, nitVerificationDigit)
       : null;
 
-    if (!result.success || digitError) {
+    if (!result.success || digitError || stratumRuleMessage) {
+      if (stratumRuleMessage) {
+        setError('stratum', { type: STRATUM_RULE_ERROR_TYPE, message: stratumRuleMessage });
+      }
       if (digitError) setError('nitVerificationDigit', { type: 'manual', message: digitError });
       if (result.success) return;
 
@@ -414,6 +457,7 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
       issues.forEach((issue) => {
         const field = resolveIssueField(issue.path);
         if (!field || (field === 'nitVerificationDigit' && digitError)) return;
+        if (field === 'stratum' && stratumRuleMessage) return;
         setError(field, { type: 'manual', message: FIELD_MESSAGES[field] ?? issue.message });
       });
 
@@ -469,6 +513,7 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
               register={register}
               errors={errors}
               documentField={documentField}
+              stratumRequired={stratumRequired}
             />
           )}
 

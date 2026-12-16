@@ -99,6 +99,9 @@ import {
   hasPersistedIdentificationData,
   getSectionPayloadFields,
   getStratumPayloadValue,
+  isExpedienteStratumRequired,
+  STRATUM_COMMERCIAL_CONFLICT_MESSAGE,
+  STRATUM_COMMERCIAL_VALUE,
   buildDraftValues,
   getDirtySections,
   getSectionEditableFields,
@@ -814,6 +817,20 @@ export default function ExpedienteDetailPage() {
       }
     }
 
+    // La API evalúa el uso con el tipo de persona y de cliente ya guardados, no con el borrador.
+    const stratumPersonType = savedDraft.personType ?? null;
+    const stratumSegment = savedDraft.customerSegment ?? null;
+
+    if (
+      section === 'location' &&
+      draftValues.stratum === STRATUM_COMMERCIAL_VALUE &&
+      isExpedienteStratumRequired(stratumPersonType, stratumSegment)
+    ) {
+      setActionMessageTone('error');
+      setActionMessage(STRATUM_COMMERCIAL_CONFLICT_MESSAGE);
+      return;
+    }
+
     const fieldsToSend = getSectionPayloadFields(section, effectivePersonType);
 
     const payload = fieldsToSend.reduce<Record<string, unknown>>((accumulator, field) => {
@@ -835,7 +852,7 @@ export default function ExpedienteDetailPage() {
       }
 
       if (field === 'stratum') {
-        const stratum = getStratumPayloadValue(value, effectivePersonType);
+        const stratum = getStratumPayloadValue(value, stratumPersonType, stratumSegment);
         if (stratum !== undefined) accumulator[field] = stratum;
         return accumulator;
       }

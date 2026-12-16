@@ -1,4 +1,6 @@
 import { BriefcaseBusiness, MapPin, Phone, ShieldCheck, UserRound, Wrench } from 'lucide-react';
+import { isStratumRequired, PersonType } from '@iwana/shared';
+import { STRATUM_COMMERCIAL_LABEL } from '@/components/crm/stratum-commercial';
 import type {
   CompletenessResult,
   ExpedienteRecord,
@@ -31,8 +33,30 @@ export {
   getMunicipiosByDepartamento,
 };
 
-/** Valor de la opción «Sin estrato»: el vacío no es seleccionable en la lista. */
-export const STRATUM_NONE_VALUE = 'none';
+/** Valor de la opción «Comercial (0 en el recibo)»: el vacío no es seleccionable en la lista. */
+export const STRATUM_COMMERCIAL_VALUE = 'none';
+
+/** Error del campo cuando se elige Comercial con un cliente residencial (nada se guarda). */
+export const STRATUM_COMMERCIAL_CONFLICT_MESSAGE =
+  'Comercial no aplica a un cliente residencial. Cambia primero el Tipo de cliente en Interés del cliente.';
+
+/**
+ * El estrato 1–6 es obligatorio solo con uso residencial (regla compartida con la API, ADR-093).
+ * El tipo de persona del expediente llega con variantes: se canoniza antes de preguntar.
+ */
+export function isExpedienteStratumRequired(
+  personType: string | null | undefined,
+  customerSegment: string | null | undefined,
+): boolean {
+  return isStratumRequired(
+    canonicalizeExpedientePersonType(personType) === 'PERSONA_JURIDICA'
+      ? PersonType.JURIDICA
+      : PersonType.NATURAL,
+    customerSegment,
+  );
+}
+
+export { STRATUM_COMMERCIAL_LABEL };
 
 export const EMPTY_VALUE = '';
 
@@ -592,6 +616,7 @@ export function getSectionPayloadFields(
 export function getSectionCompletionFields(
   sectionId: SectionId,
   personType: string | null | undefined,
+  customerSegment?: string | null,
 ): readonly string[] {
   if (sectionId === 'identification') {
     return getIdentificationRelevantFields(personType);
@@ -599,22 +624,24 @@ export function getSectionCompletionFields(
 
   const section = SECTIONS.find((current) => current.id === sectionId);
   const fields = section?.completionFields ?? [];
-  // El estrato es opcional para persona jurídica: no deja incompleta la sección.
-  return sectionId === 'location' &&
-    canonicalizeExpedientePersonType(personType) === 'PERSONA_JURIDICA'
+  // El estrato es opcional con uso no residencial: no deja incompleta la sección.
+  return sectionId === 'location' && !isExpedienteStratumRequired(personType, customerSegment)
     ? fields.filter((field) => field !== 'stratum')
     : fields;
 }
 
-/** Valor del estrato para el PATCH: `null` borra (solo jurídica); `undefined` no lo envía. */
+/**
+ * Valor del estrato para el PATCH: 1–6, `null` para Comercial (borra el valor; solo con uso no
+ * residencial) o `undefined` para no enviarlo. El 0 y «Comercial» no se envían como número.
+ */
 export function getStratumPayloadValue(
   value: string | undefined,
   personType: string | null | undefined,
+  customerSegment?: string | null,
 ): string | null | undefined {
   const stratum = value?.trim();
-  const valid = stratum && stratum !== '0' ? stratum : undefined;
-  if (canonicalizeExpedientePersonType(personType) === 'PERSONA_JURIDICA') return valid ?? null;
-  return valid;
+  const valid = stratum && /^[1-6]$/.test(stratum) ? stratum : undefined;
+  return isExpedienteStratumRequired(personType, customerSegment) ? valid : (valid ?? null);
 }
 
 export function buildDraftValues(
@@ -681,9 +708,11 @@ export function calculateSectionCompletion(fields: readonly string[], values: Dr
     return 0;
   }
 
-  // Un estrato 0 histórico no es válido: no cuenta como dato completo.
+  // Un estrato 0 histórico y «Comercial» no son un estrato 1–6: no cuentan como dato completo.
   const completedFields = fields.filter(
-    (field) => values[field]?.trim() && !(field === 'stratum' && values[field] === '0'),
+    (field) =>
+      values[field]?.trim() &&
+      !(field === 'stratum' && [STRATUM_COMMERCIAL_VALUE, '0'].includes(values[field])),
   ).length;
   return Math.round((completedFields / fields.length) * 100);
 }

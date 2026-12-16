@@ -112,13 +112,25 @@ jest.mock('@/components/crm/expedientes/sections/ExpedienteSections', () => ({
   ExpedienteSections: ({
     onSaveSection,
     onDraftChange,
+    actionMessage,
   }: {
     onSaveSection: (section: string) => void;
     onDraftChange: (field: string, value: string) => void;
+    actionMessage?: string | null;
   }) => (
     <div>
+      {actionMessage ? <p role="status">{actionMessage}</p> : null}
       <button type="button" onClick={() => onDraftChange('stratum', '')}>
-        Elegir Sin estrato
+        Elegir Comercial
+      </button>
+      <button type="button" onClick={() => onDraftChange('stratum', 'none')}>
+        Elegir Comercial residencial
+      </button>
+      <button type="button" onClick={() => onDraftChange('stratum', '4')}>
+        Elegir estrato 4
+      </button>
+      <button type="button" onClick={() => onDraftChange('customerSegment', 'SOHO')}>
+        Cambiar tipo de cliente en el borrador
       </button>
       <button type="button" onClick={() => onSaveSection('location')}>
         Guardar dirección
@@ -1196,7 +1208,7 @@ describe('ExpedienteDetailPage', () => {
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
   });
 
-  it('jurídica con estrato 0 guardado: elegir Sin estrato y guardar envía stratum null', async () => {
+  it('jurídica con estrato 0 guardado: elegir Comercial y guardar envía stratum null', async () => {
     crmApiMock.getExpediente.mockResolvedValue(
       buildExpedienteResponse({
         data: buildExpediente({
@@ -1211,7 +1223,7 @@ describe('ExpedienteDetailPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
     await screen.findByText('Contenido gestión');
-    fireEvent.click(screen.getByRole('button', { name: 'Elegir Sin estrato' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir Comercial' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
 
     await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
@@ -1222,6 +1234,88 @@ describe('ExpedienteDetailPage', () => {
     ];
     expect([id, section]).toEqual(['exp-1', 'location']);
     expect(payload).toHaveProperty('stratum', null);
+  });
+
+  async function saveLocation(
+    overrides: Record<string, unknown>,
+    choose?: string,
+  ): Promise<{ payload: Record<string, unknown> | undefined }> {
+    crmApiMock.getExpediente.mockResolvedValue(
+      buildExpedienteResponse({ data: buildExpediente(overrides) }),
+    );
+    render(<ExpedienteDetailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+    await screen.findByText('Contenido gestión');
+    if (choose) fireEvent.click(screen.getByRole('button', { name: choose }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
+    await waitFor(() =>
+      expect(
+        crmApiMock.updateExpedienteSection.mock.calls.length > 0 ||
+          screen.queryByRole('status') !== null,
+      ).toBe(true),
+    );
+    const call = crmApiMock.updateExpedienteSection.mock.calls[0] as
+      | [string, string, Record<string, unknown>]
+      | undefined;
+    return { payload: call?.[2] };
+  }
+
+  it('natural con tipo de cliente no residencial y sin estrato: guardar envía stratum null', async () => {
+    const { payload } = await saveLocation({
+      personType: 'PERSONA_NATURAL',
+      customerSegment: 'SOHO',
+      stratum: null,
+    });
+
+    expect(payload).toHaveProperty('stratum', null);
+  });
+
+  it('natural con tipo de cliente no residencial puede conservar un estrato 1–6', async () => {
+    const { payload } = await saveLocation(
+      { personType: 'PERSONA_NATURAL', customerSegment: 'SOHO', stratum: 3 },
+      'Elegir estrato 4',
+    );
+
+    expect(payload).toHaveProperty('stratum', '4');
+  });
+
+  it('natural residencial con estrato 1–6: guardar envía el número', async () => {
+    const { payload } = await saveLocation(
+      { personType: 'PERSONA_NATURAL', customerSegment: 'RESIDENTIAL', stratum: 3 },
+      'Elegir estrato 4',
+    );
+
+    expect(payload).toHaveProperty('stratum', '4');
+  });
+
+  it('natural residencial que elige Comercial: no se guarda y avisa que cambie el tipo de cliente', async () => {
+    const { payload } = await saveLocation(
+      { personType: 'PERSONA_NATURAL', customerSegment: 'RESIDENTIAL', stratum: 3 },
+      'Elegir Comercial residencial',
+    );
+
+    expect(payload).toBeUndefined();
+    expect(crmApiMock.updateExpedienteSection).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(/Comercial no aplica a un cliente residencial/),
+    ).toBeInTheDocument();
+  });
+
+  it('con tipo de cliente residencial guardado, cambiarlo en el borrador no habilita Comercial', async () => {
+    crmApiMock.getExpediente.mockResolvedValue(
+      buildExpedienteResponse({
+        data: buildExpediente({ personType: 'PERSONA_NATURAL', customerSegment: 'RESIDENTIAL' }),
+      }),
+    );
+    render(<ExpedienteDetailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+    await screen.findByText('Contenido gestión');
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar tipo de cliente en el borrador' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir Comercial residencial' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
+
+    expect(await screen.findByText(/Comercial no aplica/)).toBeInTheDocument();
+    expect(crmApiMock.updateExpedienteSection).not.toHaveBeenCalled();
   });
 
   describe.each([

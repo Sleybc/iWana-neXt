@@ -58,7 +58,7 @@ export class CreateSubscriberDto {
   lastName?: string;
 
   @Allow()
-  stratum?: number;
+  stratum?: number | null;
 
   @Allow()
   birthDate?: string;

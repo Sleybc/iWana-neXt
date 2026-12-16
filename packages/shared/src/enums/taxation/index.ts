@@ -11,3 +11,4 @@ export * from './network-type.enum';
 export * from './service-usage.enum';
 export * from './vat-legal-basis.enum';
 export * from './internet-vat.types';
+export * from './stratum-requirement';

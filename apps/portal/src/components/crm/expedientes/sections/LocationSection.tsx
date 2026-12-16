@@ -4,12 +4,14 @@ import { Input, Select } from '@iwana/ui';
 import {
   DEPARTAMENTO_DEFAULT,
   DEPARTAMENTOS,
-  canonicalizeExpedientePersonType,
   EMPTY_VALUE,
   FIELD_LABELS,
   FIELD_PLACEHOLDERS,
   getMunicipiosByDepartamento,
-  STRATUM_NONE_VALUE,
+  isExpedienteStratumRequired,
+  STRATUM_COMMERCIAL_CONFLICT_MESSAGE,
+  STRATUM_COMMERCIAL_LABEL,
+  STRATUM_COMMERCIAL_VALUE,
 } from './constants';
 import type { DraftValues } from './types';
 
@@ -18,12 +20,26 @@ interface LocationSectionProps {
   onChange: (field: string, value: string) => void;
   saving: boolean;
   onSave: () => void;
+  /**
+   * Si el estrato 1–6 es obligatorio según el tipo de persona y de cliente ya guardados (los que
+   * evalúa la API). Sin él se deduce del borrador.
+   */
+  stratumRequired?: boolean;
 }
 
-export function LocationSection({ draftValues, onChange }: LocationSectionProps) {
-  const isJuridica =
-    canonicalizeExpedientePersonType(draftValues.personType) === 'PERSONA_JURIDICA';
+export function LocationSection({
+  draftValues,
+  onChange,
+  stratumRequired = isExpedienteStratumRequired(
+    draftValues.personType,
+    draftValues.customerSegment,
+  ),
+}: LocationSectionProps) {
   const stratum = draftValues.stratum ?? EMPTY_VALUE;
+  const commercialChosen = stratum === STRATUM_COMMERCIAL_VALUE;
+  const commercialConflict = commercialChosen && stratumRequired;
+  // Con uso no residencial, sin estrato guardado el campo ya es Comercial.
+  const showCommercial = !stratumRequired && (stratum === EMPTY_VALUE || commercialChosen);
   const municipios = getMunicipiosByDepartamento(draftValues.department ?? DEPARTAMENTO_DEFAULT);
 
   return (
@@ -81,23 +97,28 @@ export function LocationSection({ draftValues, onChange }: LocationSectionProps)
         <Select
           id="location-stratum"
           label={FIELD_LABELS.stratum!}
-          value={isJuridica && stratum === EMPTY_VALUE ? STRATUM_NONE_VALUE : stratum}
+          value={showCommercial ? STRATUM_COMMERCIAL_VALUE : stratum}
           onChange={(event) =>
+            // Con cliente residencial se conserva la elección para mostrar el conflicto.
             onChange(
               'stratum',
-              event.target.value === STRATUM_NONE_VALUE ? EMPTY_VALUE : event.target.value,
+              event.target.value === STRATUM_COMMERCIAL_VALUE && !stratumRequired
+                ? EMPTY_VALUE
+                : event.target.value,
             )
           }
           placeholder="Selecciona"
-          {...(stratum === '0'
-            ? {
-                helperText: isJuridica
-                  ? 'El estrato 0 guardado no es válido. Elige de 1 a 6 o Sin estrato.'
-                  : 'El estrato 0 guardado no es válido. Elige de 1 a 6.',
-              }
-            : {})}
+          {...(commercialConflict
+            ? { error: STRATUM_COMMERCIAL_CONFLICT_MESSAGE, errorOrigin: 'blur' as const }
+            : stratum === '0'
+              ? {
+                  helperText: stratumRequired
+                    ? 'El estrato 0 guardado no es válido. Elige de 1 a 6.'
+                    : 'El estrato 0 guardado no es válido. Elige de 1 a 6 o Comercial.',
+                }
+              : {})}
         >
-          {isJuridica ? <option value={STRATUM_NONE_VALUE}>Sin estrato</option> : null}
+          <option value={STRATUM_COMMERCIAL_VALUE}>{STRATUM_COMMERCIAL_LABEL}</option>
           <option value="1">1</option>
           <option value="2">2</option>
           <option value="3">3</option>

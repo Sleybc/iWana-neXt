@@ -11,6 +11,8 @@ import {
   canonicalizeExpedientePersonType,
   FIELD_PLACEHOLDERS as PLACEHOLDERS,
   getStratumPayloadValue,
+  isExpedienteStratumRequired,
+  STRATUM_COMMERCIAL_VALUE,
 } from './constants';
 
 describe('sections constants', () => {
@@ -128,14 +130,24 @@ describe('sections constants', () => {
     ]);
   });
 
-  it('el estrato es opcional para persona jurídica y requerido para natural', () => {
+  it('el estrato es opcional con uso no residencial y requerido solo con uso residencial', () => {
     expect(getSectionCompletionFields('location', 'PERSONA_JURIDICA')).not.toContain('stratum');
     expect(getSectionCompletionFields('location', 'JURIDICA')).not.toContain('stratum');
+    expect(getSectionCompletionFields('location', 'PERSONA_JURIDICA', 'RESIDENTIAL')).not.toContain(
+      'stratum',
+    );
     expect(getSectionCompletionFields('location', 'PERSONA_NATURAL')).toContain('stratum');
+    expect(getSectionCompletionFields('location', 'PERSONA_NATURAL', 'RESIDENTIAL')).toContain(
+      'stratum',
+    );
+    expect(getSectionCompletionFields('location', 'NATURAL', 'PYME')).not.toContain('stratum');
+    expect(isExpedienteStratumRequired('PERSONA_NATURAL', '')).toBe(true);
+    expect(isExpedienteStratumRequired('Persona natural', 'SOHO')).toBe(false);
   });
 
-  it('un estrato 0 histórico no cuenta como completo y guardar Sin estrato es un cambio', () => {
+  it('un estrato 0 histórico o Comercial no cuentan como completos y cambiar a Comercial es un cambio', () => {
     expect(calculateSectionCompletion(['stratum'], { stratum: '0' })).toBe(0);
+    expect(calculateSectionCompletion(['stratum'], { stratum: STRATUM_COMMERCIAL_VALUE })).toBe(0);
     expect(calculateSectionCompletion(['stratum'], { stratum: '3' })).toBe(100);
     expect(PLACEHOLDERS.stratum).toBe('Estrato 1 a 6');
 
@@ -144,12 +156,17 @@ describe('sections constants', () => {
     expect(getDirtySections({ ...saved, stratum: '' }, saved).has('location')).toBe(true);
   });
 
-  it('al guardar, jurídica envía null para Sin estrato y natural omite el vacío y el 0', () => {
+  it('al guardar, el uso no residencial envía null para Comercial y el residencial omite el vacío, el 0 y Comercial', () => {
     expect(getStratumPayloadValue('', 'PERSONA_JURIDICA')).toBeNull();
     expect(getStratumPayloadValue('0', 'PERSONA_JURIDICA')).toBeNull();
+    expect(getStratumPayloadValue(STRATUM_COMMERCIAL_VALUE, 'PERSONA_JURIDICA')).toBeNull();
     expect(getStratumPayloadValue('4', 'PERSONA_JURIDICA')).toBe('4');
+    expect(getStratumPayloadValue('', 'PERSONA_NATURAL', 'PYME')).toBeNull();
+    expect(getStratumPayloadValue('2', 'PERSONA_NATURAL', 'PYME')).toBe('2');
     expect(getStratumPayloadValue('', 'PERSONA_NATURAL')).toBeUndefined();
+    expect(getStratumPayloadValue('', 'PERSONA_NATURAL', 'RESIDENTIAL')).toBeUndefined();
     expect(getStratumPayloadValue('0', 'PERSONA_NATURAL')).toBeUndefined();
+    expect(getStratumPayloadValue(STRATUM_COMMERCIAL_VALUE, 'PERSONA_NATURAL')).toBeUndefined();
     expect(getStratumPayloadValue('2', 'PERSONA_NATURAL')).toBe('2');
   });
 

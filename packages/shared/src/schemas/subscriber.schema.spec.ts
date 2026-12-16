@@ -54,6 +54,41 @@ const juridicalSubscriber = {
 };
 
 describe('subscriber shared schemas · MOD05 B1', () => {
+  describe('estrato según uso (ADR-093): Comercial = natural no residencial sin estrato', () => {
+    const { stratum: _omitido, ...sinEstrato } = naturalSubscriber;
+    const stratumIssues = (input: unknown) => {
+      const result = CreateSubscriberSchema.safeParse(input);
+      return result.success
+        ? []
+        : result.error.issues.filter((issue) => issue.path[0] === 'stratum');
+    };
+
+    it('natural residencial sin estrato o con estrato null → issue en stratum', () => {
+      expect(stratumIssues(sinEstrato)).toHaveLength(1);
+      expect(stratumIssues({ ...naturalSubscriber, stratum: null })).toHaveLength(1);
+    });
+
+    it('natural SOHO sin estrato (omitido o null) → válido', () => {
+      const soho = { ...sinEstrato, customerSegment: CustomerSegment.SOHO };
+      expect(CreateSubscriberSchema.safeParse(soho).success).toBe(true);
+      expect(CreateSubscriberSchema.safeParse({ ...soho, stratum: null }).success).toBe(true);
+    });
+
+    it('natural SOHO con estrato 2 → válido; el 0 y el 7 se rechazan en cualquier segmento', () => {
+      const soho = { ...naturalSubscriber, customerSegment: CustomerSegment.SOHO };
+      expect(CreateSubscriberSchema.safeParse(soho).success).toBe(true);
+      for (const stratum of [0, 7]) {
+        expect(stratumIssues({ ...soho, stratum })).toHaveLength(1);
+        expect(stratumIssues({ ...naturalSubscriber, stratum })).toHaveLength(1);
+      }
+    });
+
+    it('UpdateSubscriberSchema admite stratum null para quitar el estrato', () => {
+      expect(UpdateSubscriberSchema.safeParse({ stratum: null }).success).toBe(true);
+      expect(UpdateSubscriberSchema.safeParse({ stratum: 0 }).success).toBe(false);
+    });
+  });
+
   it('expone el contrato del servicio principal y permite null cuando no hay contratos elegibles', () => {
     expect(
       SubscriberPrimaryServiceSchema.parse({

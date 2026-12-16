@@ -40,6 +40,7 @@ const BOOTSTRAP_CONTEXT_FIELDS: (keyof ExpedienteRecord)[] = [
   'fullName',
   'documentType',
   'personType',
+  'customerSegment',
   'source',
   'acquisitionChannel',
   'interestedPlanId',

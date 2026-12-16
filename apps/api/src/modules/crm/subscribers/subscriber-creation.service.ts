@@ -12,6 +12,7 @@ import {
   SubscriberStatus,
   AuditAction,
   DocumentTypeParty,
+  isStratumRequired,
 } from '@iwana/shared';
 import { ExpedienteRecord } from '../expedientes/entities/expediente-record.entity';
 import { isValidStratum } from '../expedientes/stratum';
@@ -162,20 +163,21 @@ export class SubscriberCreationService {
     // 2. Determinar personType según los datos del expediente
     const personType = this.resolvePersonType(expediente);
 
-    // El CHECK de BD acepta NULL o 1–6; fallar antes del INSERT con un código que el usuario pueda corregir.
-    if (
-      expediente.stratum != null
-        ? !isValidStratum(expediente.stratum)
-        : personType === PersonType.NATURAL
-    ) {
-      throw new BadRequestException({
-        code: 'SUBSCRIBER_STRATUM_INVALID',
-        message: 'El estrato del expediente debe estar entre 1 y 6 para convertirlo en suscriptor.',
-      });
-    }
-
     // 3. Determinar customerSegment (por defecto según tipo de persona)
     const customerSegment = this.resolveCustomerSegment(expediente, personType);
+
+    // Estrato 1–6 si viene; obligatorio solo con uso residencial (null = comercial). Fallar antes
+    // del INSERT con un código que el usuario pueda corregir, no con el CHECK de la BD.
+    const stratumRequired = isStratumRequired(personType, customerSegment);
+    if (expediente.stratum != null ? !isValidStratum(expediente.stratum) : stratumRequired) {
+      throw new BadRequestException({
+        code: 'SUBSCRIBER_STRATUM_INVALID',
+        message:
+          expediente.stratum != null
+            ? 'El estrato del expediente debe estar entre 1 y 6 para convertirlo en suscriptor.'
+            : 'El estrato del expediente es obligatorio para un uso residencial. Indícalo (1 a 6) o cambia el segmento a uno no residencial.',
+      });
+    }
 
     // 4. Descifrar PII del expediente (misma clave AES-256-GCM)
     const email = this.resolveEmail(expediente);

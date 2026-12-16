@@ -28,6 +28,7 @@ import {
   getSectionCompletionFields,
   getSectionPayloadFields,
   getSectionRenderFields,
+  isExpedienteStratumRequired,
   getIdentificationRelevantFields,
   getCandidateTechnologiesFromDraft,
   EMPTY_VALUE,
@@ -132,7 +133,8 @@ export function ExpedienteSections({
 
     const completionFields = getSectionCompletionFields(
       section.id as SectionId,
-      effectivePersonType,
+      expediente.personType,
+      expediente.customerSegment,
     );
     accumulator[section.id] = calculateSectionCompletion(completionFields, draftValues);
     return accumulator;
@@ -192,6 +194,10 @@ export function ExpedienteSections({
             onChange={onDraftChange}
             saving={savingSection === 'location'}
             onSave={() => onSaveSection('location')}
+            stratumRequired={isExpedienteStratumRequired(
+              expediente.personType,
+              expediente.customerSegment,
+            )}
           />
         );
       case 'commercial_interest':

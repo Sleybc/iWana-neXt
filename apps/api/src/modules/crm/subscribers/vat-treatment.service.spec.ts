@@ -100,20 +100,39 @@ describe('VatTreatmentService', () => {
       );
     });
 
-    // customerSegment NO afecta el cálculo de IVA
-    it('customerSegment no afecta el cálculo de IVA para persona natural', () => {
-      const estrato = 2;
-      const resultados = [
-        CustomerSegment.RESIDENTIAL,
+    // ADR-093 D1-D2: el uso decide el IVA. Cambia la expectativa anterior («el segmento no afecta»):
+    // un natural con segmento no residencial paga 19 % aunque tenga estrato 1-3.
+    it('natural residencial: el estrato decide (1 EXEMPT, 3 EXCLUDED, 4 STANDARD)', () => {
+      const r = CustomerSegment.RESIDENTIAL;
+      expect(service.resolve(PersonType.NATURAL, 1, r)).toBe(VatTreatment.EXEMPT);
+      expect(service.resolve(PersonType.NATURAL, 3, r)).toBe(VatTreatment.EXCLUDED);
+      expect(service.resolve(PersonType.NATURAL, 4, r)).toBe(VatTreatment.STANDARD);
+    });
+
+    it('natural con segmento no residencial → STANDARD, con o sin estrato', () => {
+      for (const segment of [
         CustomerSegment.SOHO,
         CustomerSegment.PYME,
         CustomerSegment.CORPORATE,
         CustomerSegment.GOVERNMENT,
         CustomerSegment.WHOLESALE,
-      ].map((segment) => service.resolve(PersonType.NATURAL, estrato, segment));
+      ]) {
+        expect(service.resolve(PersonType.NATURAL, null, segment)).toBe(VatTreatment.STANDARD);
+        expect(service.resolve(PersonType.NATURAL, 2, segment)).toBe(VatTreatment.STANDARD);
+      }
+    });
 
-      // Todos deben ser EXEMPT porque estrato 2 es EXEMPT independientemente del segmento
-      expect(resultados.every((r) => r === VatTreatment.EXEMPT)).toBe(true);
+    it('natural SOHO con estrato 0 o 7 → 400: el 0 del recibo nunca se guarda', () => {
+      for (const stratum of [0, 7]) {
+        expect(() => service.resolve(PersonType.NATURAL, stratum, CustomerSegment.SOHO)).toThrow(
+          BadRequestException,
+        );
+      }
+    });
+
+    it('natural sin segmento cuenta como residencial: sin estrato rechaza (falla cerrado)', () => {
+      expect(() => service.resolve(PersonType.NATURAL, null)).toThrow(BadRequestException);
+      expect(service.resolve(PersonType.NATURAL, 2)).toBe(VatTreatment.EXEMPT);
     });
   });
 
@@ -171,6 +190,38 @@ describe('VatTreatmentService', () => {
       };
       const errors = service.validateRequiredFields(PersonType.NATURAL, data);
       expect(errors).toContain('stratum es obligatorio para persona natural');
+    });
+
+    it('NATURAL SOHO sin estrato → sin error de estrato (comercial)', () => {
+      const data: Partial<Subscriber> = {
+        personType: PersonType.NATURAL,
+        customerSegment: CustomerSegment.SOHO,
+        documentType: DocumentType.CC,
+        documentNumberEncrypted: 'encrypted-doc',
+        firstName: 'Juan',
+        lastName: 'Pérez',
+        emailEncrypted: 'encrypted-email',
+        phoneEncrypted: 'encrypted-phone',
+        address: 'Calle 1 #2-3',
+      };
+      expect(service.validateRequiredFields(PersonType.NATURAL, data)).toEqual([]);
+    });
+
+    it('NATURAL residencial sin estrato → error', () => {
+      const data: Partial<Subscriber> = {
+        personType: PersonType.NATURAL,
+        customerSegment: CustomerSegment.RESIDENTIAL,
+        documentType: DocumentType.CC,
+        documentNumberEncrypted: 'encrypted-doc',
+        firstName: 'Juan',
+        lastName: 'Pérez',
+        emailEncrypted: 'encrypted-email',
+        phoneEncrypted: 'encrypted-phone',
+        address: 'Calle 1 #2-3',
+      };
+      expect(service.validateRequiredFields(PersonType.NATURAL, data)).toContain(
+        'stratum es obligatorio para persona natural',
+      );
     });
 
     it('NATURAL con estrato fuera de rango → error', () => {

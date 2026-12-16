@@ -981,6 +981,57 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
     expect(rows).toEqual([{ stratum: null }]);
   });
 
+  it('convierte persona natural SOHO sin estrato como comercial y el CHECK exige estrato al residencial', async () => {
+    const auditService = makeAuditService();
+    const conversion = new SubscriberCreationService(
+      dataSource,
+      testConfig,
+      makeSubscribersService(auditService),
+      new EventEmitter2(),
+      auditService,
+    );
+    const residencial = await createExpediente({
+      documentNumberEncrypted: encryptAes256Gcm('83000051', encryptionKey),
+      customerSegment: CustomerSegment.RESIDENTIAL,
+      stratum: null,
+    });
+    await expect(
+      TenantContext.run(context(), () => conversion.createFromExpediente(residencial.id, actorId)),
+    ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_STRATUM_INVALID' }, status: 400 });
+    expect(await countRows('subscribers', 'WHERE expediente_id = $1', [residencial.id])).toBe(0);
+
+    const comercial = await createExpediente({
+      documentNumberEncrypted: encryptAes256Gcm('83000052', encryptionKey),
+      customerSegment: CustomerSegment.SOHO,
+      stratum: null,
+    });
+    const subscriberId = await TenantContext.run(context(), () =>
+      conversion.createFromExpediente(comercial.id, actorId),
+    );
+    const rows = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query('SELECT stratum, customer_segment, vat_treatment FROM subscribers WHERE id = $1', [
+        subscriberId,
+      ]),
+    )) as Array<{ stratum: number | null; customer_segment: string; vat_treatment: string }>;
+    expect(rows).toEqual([{ stratum: null, customer_segment: 'SOHO', vat_treatment: 'STANDARD' }]);
+
+    // Pasar el comercial a residencial sin estrato lo rechaza el CHECK; un segmento NULL, el NOT NULL.
+    await expect(
+      runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query("UPDATE subscribers SET customer_segment = 'RESIDENTIAL' WHERE id = $1", [
+          subscriberId,
+        ]),
+      ),
+    ).rejects.toMatchObject({
+      driverError: { code: '23514', constraint: 'chk_subscriber_person_fields' },
+    });
+    await expect(
+      runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query('UPDATE subscribers SET customer_segment = NULL WHERE id = $1', [subscriberId]),
+      ),
+    ).rejects.toMatchObject({ driverError: { code: '23502' } });
+  });
+
   it('convierte dos veces con las mismas filas de autorización por sourceRef', async () => {
     const auditService = makeAuditService();
     const conversion = new SubscriberCreationService(

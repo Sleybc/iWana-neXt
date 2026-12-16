@@ -412,6 +412,54 @@ describe('SubscriberCreationService', () => {
         },
       );
 
+      it('natural SOHO sin estrato convierte como comercial', async () => {
+        expedienteConEstrato(
+          { ...mockExpedienteNatural, customerSegment: CustomerSegment.SOHO },
+          null,
+        );
+
+        await expect(service.createFromExpediente('exp-x', 'actor-1')).resolves.toBe('sub-stratum');
+        expect(subscribersServiceMock.createFromExpediente).toHaveBeenCalledWith(
+          'exp-x',
+          expect.objectContaining({ customerSegment: CustomerSegment.SOHO, stratum: null }),
+          'actor-1',
+        );
+      });
+
+      it('natural SOHO con estrato 2 convierte y conserva el estrato', async () => {
+        expedienteConEstrato(
+          { ...mockExpedienteNatural, customerSegment: CustomerSegment.SOHO },
+          2,
+        );
+
+        await expect(service.createFromExpediente('exp-x', 'actor-1')).resolves.toBe('sub-stratum');
+        expect(subscribersServiceMock.createFromExpediente).toHaveBeenCalledWith(
+          'exp-x',
+          expect.objectContaining({ stratum: 2 }),
+          'actor-1',
+        );
+      });
+
+      it('natural SOHO con estrato 0 sigue rechazado: el 0 nunca se guarda', async () => {
+        expedienteConEstrato(
+          { ...mockExpedienteNatural, customerSegment: CustomerSegment.SOHO },
+          0,
+        );
+
+        await expect(service.createFromExpediente('exp-x', 'actor-1')).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'SUBSCRIBER_STRATUM_INVALID' }),
+        });
+        expect(subscribersServiceMock.createFromExpediente).not.toHaveBeenCalled();
+      });
+
+      it('natural sin segmento en el expediente cuenta como residencial: sin estrato rechaza', async () => {
+        expedienteConEstrato({ ...mockExpedienteNatural, customerSegment: null }, null);
+
+        await expect(service.createFromExpediente('exp-x', 'actor-1')).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'SUBSCRIBER_STRATUM_INVALID' }),
+        });
+      });
+
       it('convierte persona jurídica sin estrato', async () => {
         expedienteConEstrato(mockExpedienteJuridica, null);
 

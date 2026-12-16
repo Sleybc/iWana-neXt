@@ -151,6 +151,10 @@ describe('ExpedienteDetailBootstrapService', () => {
     expect(projectionQuery.select).toHaveBeenCalledWith(
       expect.arrayContaining(['expediente.id', 'expediente.createdAt', 'expediente.updatedAt']),
     );
+    // El estrato solo es faltante con uso residencial: el bootstrap lee el segmento (sin exponerlo)
+    // para que `calculateFromContext` aplique la misma regla que la ficha.
+    expect(selectedProjectionFields).toContain('expediente.customerSegment');
+    expect(result.expediente).not.toHaveProperty('customerSegment');
     expect(projectionQuery.select.mock.calls[0][0]).not.toEqual(
       expect.arrayContaining([
         'expediente.documentNumberEncrypted',

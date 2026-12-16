@@ -510,15 +510,78 @@ describe('SubscribersService', () => {
       expect(persisted?.taxRegime).toBeUndefined();
     });
 
+    describe('alta directa: estrato según uso (ADR-093)', () => {
+      const naturalInput = (segment: CustomerSegment, stratum?: number | null) => ({
+        personType: PersonType.NATURAL,
+        customerSegment: segment,
+        documentType: 'CC',
+        documentNumber: '12345678',
+        firstName: 'Juan',
+        lastName: 'Pérez',
+        ...(stratum === undefined ? {} : { stratum }),
+        email: 'juan@example.com',
+        phone: '3001234567',
+        address: 'Calle 1 #2-3',
+        vatResponsibility: VatResponsibility.RESPONSABLE,
+        rutResponsibilities: ['O-13'] as RutResponsibility[],
+        authorizationChannel: ConsentChannel.EMAIL,
+        authorizations: [
+          {
+            purpose: 'TRATAMIENTO_CONTRACTUAL' as const,
+            granted: true,
+            legalTextId: '00000000-0000-4000-8000-000000000099',
+          },
+        ],
+      });
+
+      it('natural SOHO sin estrato se guarda con estrato null y STANDARD', async () => {
+        const saved = buildSubscriber({ stratum: null });
+        let persisted: Subscriber | undefined;
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+          callback({
+            manager: {
+              save: async (_entity: unknown, value: Subscriber) => {
+                persisted = value;
+                return saved;
+              },
+              findOne: async () => saved,
+            },
+          }),
+        );
+
+        await service.create(naturalInput(CustomerSegment.SOHO), 'actor-1');
+
+        expect(persisted?.stratum).toBeNull();
+        expect(persisted?.vatTreatment).toBe(VatTreatment.STANDARD);
+      });
+
+      it('natural residencial sin estrato → 400 SUBSCRIBER_STRATUM_INVALID antes de escribir', async () => {
+        await expect(
+          service.create(naturalInput(CustomerSegment.RESIDENTIAL), 'actor-1'),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'SUBSCRIBER_STRATUM_INVALID' },
+        });
+        expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+      });
+    });
+
     it('JURIDICA GOVERNMENT → STANDARD + COMMON al crear', async () => {
       expect(
         vatTreatmentService.resolve(PersonType.JURIDICA, null, CustomerSegment.GOVERNMENT),
       ).toBe(VatTreatment.STANDARD);
     });
 
-    it('NATURAL estrato 3 → EXCLUDED (fuera del régimen IVA)', () => {
-      expect(vatTreatmentService.resolve(PersonType.NATURAL, 3, CustomerSegment.SOHO)).toBe(
+    // Cambia el segmento de la expectativa: el IVA sigue el uso (ADR-093), y SOHO es no residencial.
+    it('NATURAL residencial estrato 3 → EXCLUDED (fuera del régimen IVA)', () => {
+      expect(vatTreatmentService.resolve(PersonType.NATURAL, 3, CustomerSegment.RESIDENTIAL)).toBe(
         VatTreatment.EXCLUDED,
+      );
+    });
+
+    it('NATURAL SOHO estrato 3 → STANDARD (uso no residencial, ADR-093)', () => {
+      expect(vatTreatmentService.resolve(PersonType.NATURAL, 3, CustomerSegment.SOHO)).toBe(
+        VatTreatment.STANDARD,
       );
     });
 
@@ -1565,6 +1628,77 @@ describe('SubscribersService', () => {
       expect(vatTreatmentService.resolve(PersonType.NATURAL, 5, CustomerSegment.RESIDENTIAL)).toBe(
         VatTreatment.STANDARD,
       );
+    });
+
+    describe('Comercial (estrato null con uso no residencial, ADR-093)', () => {
+      it('pasar a residencial sin estrato → 400 SUBSCRIBER_STRATUM_INVALID y no guarda', async () => {
+        const comercial = buildSubscriber({
+          customerSegment: CustomerSegment.SOHO,
+          stratum: null,
+          vatTreatment: VatTreatment.STANDARD,
+        });
+        mockSave(comercial);
+
+        await expect(
+          service.update(
+            comercial.id,
+            { customerSegment: CustomerSegment.RESIDENTIAL },
+            'actor-1',
+            { canManageContracts: true },
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'SUBSCRIBER_STRATUM_INVALID' },
+        });
+        expect(comercial.customerSegment).toBe(CustomerSegment.SOHO);
+        expect(comercial.stratum).toBeNull();
+      });
+
+      it('quitar el estrato a un residencial → 400 y conserva el estrato', async () => {
+        const residencial = buildSubscriber({ stratum: 3 });
+        mockSave(residencial);
+
+        await expect(
+          service.update(residencial.id, { stratum: null }, 'actor-1'),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'SUBSCRIBER_STRATUM_INVALID' },
+        });
+        expect(residencial.stratum).toBe(3);
+      });
+
+      it('pasar a residencial indicando el estrato → guarda y recalcula IVA', async () => {
+        const comercial = buildSubscriber({
+          customerSegment: CustomerSegment.SOHO,
+          stratum: null,
+          vatTreatment: VatTreatment.STANDARD,
+        });
+        mockSave(comercial);
+
+        await service.update(
+          comercial.id,
+          { customerSegment: CustomerSegment.RESIDENTIAL, stratum: 2 },
+          'actor-1',
+          { canManageContracts: true },
+        );
+
+        expect(comercial.stratum).toBe(2);
+        expect(comercial.vatTreatment).toBe(VatTreatment.EXEMPT);
+      });
+
+      it('dto.stratum null quita el estrato de un no residencial → STANDARD', async () => {
+        const soho = buildSubscriber({
+          customerSegment: CustomerSegment.SOHO,
+          stratum: 2,
+          vatTreatment: VatTreatment.STANDARD,
+        });
+        mockSave(soho);
+
+        await service.update(soho.id, { stratum: null }, 'actor-1');
+
+        expect(soho.stratum).toBeNull();
+        expect(soho.vatTreatment).toBe(VatTreatment.STANDARD);
+      });
     });
 
     it('audita solo nombres de campos y no persiste valores personales en audit_logs', async () => {

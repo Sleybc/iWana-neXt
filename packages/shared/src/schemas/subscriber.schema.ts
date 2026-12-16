@@ -10,6 +10,7 @@ import {
   RutResponsibility,
   VatResponsibility,
 } from '../enums/vat-responsibility.enum';
+import { isStratumRequired } from '../enums/taxation/stratum-requirement';
 import { ConsentChannel } from '../enums/crm/consent-channel.enum';
 import { dataPurposeSchema } from './privacy/authorizations';
 
@@ -287,7 +288,7 @@ export interface SubscriberDetail extends SubscriberListItem {
 
 /**
  * Schema Zod para crear suscriptor — persona natural.
- * Campos obligatorios: documentType, documentNumber, firstName, lastName, stratum.
+ * Campos obligatorios: documentType, documentNumber, firstName, lastName; stratum solo con uso residencial.
  */
 export const naturalSubscriberSchema = z.object({
   personType: z.literal(PersonType.NATURAL),
@@ -299,14 +300,14 @@ export const naturalSubscriberSchema = z.object({
     .max(50),
   firstName: z.string().min(1, 'El nombre es requerido').max(300),
   lastName: z.string().min(1, 'El apellido es requerido').max(300),
+  // Obligatorio solo con uso residencial (se exige en `CreateSubscriberSchema`); sin estrato = comercial.
   stratum: z
-    .number({
-      error: (issue) =>
-        issue.input === undefined ? 'El estrato es requerido para persona natural' : undefined,
-    })
+    .number()
     .int()
     .min(1, 'El estrato debe estar entre 1 y 6')
-    .max(6, 'El estrato debe estar entre 1 y 6'),
+    .max(6, 'El estrato debe estar entre 1 y 6')
+    .nullable()
+    .optional(),
   birthDate: z.string().optional(),
   email: z
     .string()
@@ -382,6 +383,17 @@ export const CreateSubscriberSchema = z
   .discriminatedUnion('personType', [naturalSubscriberSchema, juridicaSubscriberSchema])
   .superRefine((subscriber, context) => {
     validateRequiredRutResponsibilities(subscriber, context);
+    if (
+      subscriber.personType === PersonType.NATURAL &&
+      subscriber.stratum == null &&
+      isStratumRequired(subscriber.personType, subscriber.customerSegment)
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['stratum'],
+        message: 'El estrato es requerido para persona natural residencial',
+      });
+    }
     if (!subscriber.email && !subscriber.phone) {
       context.addIssue({
         code: z.ZodIssueCode.custom,

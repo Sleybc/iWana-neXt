@@ -3,7 +3,8 @@
 import { DatePicker, Input, Select } from '@iwana/ui';
 import { Controller, type Control, type FieldErrors, type UseFormRegister } from 'react-hook-form';
 import type { SubscriberFormValues } from './SubscriberForm';
-import { DOCUMENT_TYPE_OPTIONS, STRATUM_OPTIONS } from './subscriber-ui';
+import { STRATUM_COMMERCIAL_LABEL } from '../stratum-commercial';
+import { DOCUMENT_TYPE_OPTIONS, STRATUM_COMMERCIAL_VALUE, STRATUM_OPTIONS } from './subscriber-ui';
 
 /**
  * Estado del número de documento según el acceso de quien captura: editable,
@@ -18,6 +19,8 @@ interface NaturalPersonFieldsProps {
   register: UseFormRegister<SubscriberFormValues>;
   errors: FieldErrors<SubscriberFormValues>;
   documentField?: NaturalDocumentFieldState;
+  /** Con uso residencial el estrato 1–6 es obligatorio; si no, el campo vacío equivale a Comercial. */
+  stratumRequired?: boolean;
 }
 
 function toDateFromLocalDateValue(value: string): Date | undefined {
@@ -40,6 +43,7 @@ export function NaturalPersonFields({
   register,
   errors,
   documentField = { mode: 'editable' },
+  stratumRequired = true,
 }: NaturalPersonFieldsProps) {
   const birthDateError =
     typeof errors.birthDate?.message === 'string' ? errors.birthDate.message : undefined;
@@ -76,15 +80,28 @@ export function NaturalPersonFields({
         errorOrigin="submit"
         {...register('lastName')}
       />
-      <Select
-        label="Estrato"
-        options={[...STRATUM_OPTIONS]}
-        {...(errors.stratum?.message ? { error: errors.stratum.message } : {})}
-        errorOrigin="submit"
-        {...register('stratum')}
-      >
-        <option value="">Selecciona</option>
-      </Select>
+      <Controller
+        name="stratum"
+        control={control}
+        render={({ field }) => (
+          <Select
+            name={field.name}
+            ref={field.ref}
+            label="Estrato"
+            options={[
+              ...STRATUM_OPTIONS,
+              { value: STRATUM_COMMERCIAL_VALUE, label: STRATUM_COMMERCIAL_LABEL },
+            ]}
+            value={!stratumRequired && field.value === '' ? STRATUM_COMMERCIAL_VALUE : field.value}
+            onChange={(event) => field.onChange(event.target.value)}
+            onBlur={field.onBlur}
+            {...(errors.stratum?.message ? { error: errors.stratum.message } : {})}
+            errorOrigin="submit"
+          >
+            <option value="">Selecciona</option>
+          </Select>
+        )}
+      />
       <div>
         <Controller
           name="birthDate"

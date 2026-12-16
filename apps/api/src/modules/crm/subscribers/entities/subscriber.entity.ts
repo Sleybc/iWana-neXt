@@ -26,8 +26,8 @@ import type { ContractAutoCreationIssue } from '@iwana/shared';
  * - customerSegment (RESIDENTIAL | SOHO | PYME | CORPORATE | GOVERNMENT | WHOLESALE):
  *   dimensión de negocio, determina tipo de plan, SLA y provisioning
  *
- * El tratamiento IVA se calcula automáticamente según personType + stratum.
- * customerSegment NO afecta el IVA.
+ * El tratamiento IVA informativo se calcula según el uso (personType + customerSegment, ADR-093)
+ * y el estrato; el estrato solo es obligatorio con uso residencial (null = comercial).
  */
 @Entity({ name: 'subscribers' })
 @Index('idx_subscribers_tenant_status', ['tenantId', 'status'])
