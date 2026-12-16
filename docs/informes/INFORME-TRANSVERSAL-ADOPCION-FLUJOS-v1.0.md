@@ -38,3 +38,7 @@ Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA1-v1.0.md`](../prompts/PROMPT-T
 | Portal, carpetas afectadas                                  | 282 suites, 3498 pruebas; en Los Ángeles y Madrid, 1088 por zona                                                              |
 | E2E                                                         | 330 del portal: 328 a la primera y 2 tras corregir la preparación del entorno; consola `admin-bootstrap` 1/1 con red simulada |
 | Visual (`ds-owner`)                                         | GO. Tres P3 anotados: token entre variantes y radio de `SectionAccordion`, y contraste sin medir de «Reintentar»              |
+
+**`prepush --stress` sobre `29f70840`** (1626 s): 33 comprobaciones, 1 fallo y 4 avisos. El fallo era el registro de la E2E nueva en `e2e/r41-shards.json`, corregido en el commit siguiente. Unit del portal, 321 suites y 4504 pruebas (1 omitida); API, 28 / 551; E2E del portal, 252/252; consola, 1/1; con API real, 4/4; estrés, 33/33 y 3/3. Los avisos dejan para CI el resto de las suites relacionadas.
+
+`boundary-reviewer`: GO. **G6.5:** pendiente del push.
