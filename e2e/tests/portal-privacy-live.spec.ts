@@ -200,7 +200,11 @@ async function createConvertedSubscriberFixture(page: Page): Promise<{
   await expect(channel).toContainText('Selecciona un medio');
   await channel.click();
   await page.getByRole('option', { name: 'Teléfono' }).click();
-  await authorizationForm.getByRole('button', { name: 'Registrar autorización' }).click();
+  // Desde 5b072e81 el botón de registrar vive en el pie del diálogo, fuera de la región del formulario.
+  await page
+    .getByRole('dialog', { name: 'Registrar autorización' })
+    .getByRole('button', { name: 'Registrar autorización' })
+    .click();
   // La lista une fecha y medio en una línea («… · Medio: Teléfono») desde 1e16ac4d.
   await expect(page.getByText(/Medio: Teléfono$/u)).toBeVisible();
 
