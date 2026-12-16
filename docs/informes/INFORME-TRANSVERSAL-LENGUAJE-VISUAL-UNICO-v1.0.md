@@ -4,8 +4,9 @@
 | ----------- | ------------------------------------------------ |
 | Fase        | TRANSVERSAL · Lenguaje visual único              |
 | Plan        | `docs/plans/2026-12-08-lenguaje-visual-unico.md` |
-| Contrato    | DS v2.29                                         |
-| Fecha       | 2026-12-11                                       |
+| Contrato    | DS v2.45 (la fase empezó con v2.29)              |
+| Fecha       | 2026-12-16                                       |
+| Estado      | Vigente (fase cerrada)                           |
 | Commit base | `4b5d32784d8d7a36906c552ef869792be8f175e3`       |
 
 ## Línea base
@@ -40,6 +41,8 @@ pnpm exec turbo run test --filter=@iwana/web    --force --concurrency=1 -- --max
 Ejecutor: fe-platform. Contrato congelado v2.29; no se editó. Todo vive en `packages/ui/src`, salvo un llamador en `apps/web`.
 
 ### G3 — qué compiló
+
+**Veredicto G3: cerrado.** §2.11 compila en Tailwind 4.2; los hallazgos cambiaron el mecanismo, no los valores.
 
 - Compilado con `@tailwindcss/postcss` 4.2.1 sobre el `globals.css` real (escanea componentes y apps): salen `shadow-iwana-{rest,overlay,active}`, `ring-focus`, `border-focus`, `border-line{,-subtle,-control}`, `pointer-coarse:*`, `read-only:*`, `group-data-[density=compact]/card:*`, `from-(--chart-1)`/`bg-(--chart-1)` sobre `::-webkit-progress-value` y `::-moz-progress-bar`, y las reglas `.iwana-tabs-fade`. Las variables `--color-line`, `--color-focus`, `--sticky-shadow` y `--color-row-selected` se sobrescriben bien en `.dark` (la utilidad emite `var(--color-*)`).
 - **Hallazgo 1 (mecanismo, no valor): las sombras de `@theme` no cambian en `.dark`.** Tailwind 4.2 pone el valor literal de `--shadow-*` en la utilidad, así que redefinir `--shadow-iwana-rest` bajo `.dark` (§2.11 tal como está escrito) no hace nada. Solución que conserva nombres y valores: `@theme { --shadow-iwana-X: var(--iwana-shadow-X) }` y los valores reales en `:root` (claro) y `.dark`. Comprobado: la utilidad emite `--tw-shadow: var(--iwana-shadow-rest)` y compone con el anillo. **ds-owner debe reflejarlo en §2.11** (no es `[BLOQUEO]`: ningún valor cambió).
@@ -4001,3 +4004,32 @@ Typecheck y lint 8 de 8 (portal, 42 avisos); compilación de producción de las 
 - **Prepush rehecho** (pedido del dueño: menos horas de verificación). De 22 rojos de CI revisados, al menos 13 incluían specs con API real, que el prepush no corría. Ahora los corre, y deja en CI las suites completas. Mismo rango (`154f9f48..2a074cd3`, `--stress`): de 2541 s a 1258 s, 0 fallos. Sobre `bef07f66..2a074cd3` reprodujo los 2 fallos de CI. Límite: 321 suites unitarias del portal y 56 specs E2E de ese rango quedan solo en CI.
 
 **No verificado:** lector de pantalla real; otros navegadores; la ayuda al pasar el ratón con un puntero real; celular en oscuro sobre la versión final.
+
+## Cierre de la fase (2026-12-16)
+
+Olas 0 a 6b publicadas. G6.5 GO: `a7cec076` (CI `49798827818`) y `6953c340` (CI `49824715115`, E2E Web Admin Smoke `49824715185`). El CI del commit de versión se anota en el siguiente tren (ADR-107 D4).
+
+| Medida                             | Antes      | Después    |
+| ---------------------------------- | ---------- | ---------- |
+| Deuda del gate, portal             | 6663       | 1          |
+| Deuda del gate, web                | 981        | 1          |
+| Deuda del gate, `ui`               | 132        | 125        |
+| `@iwana/ui` (suites / pruebas)     | 19 / 201   | 99 / 1287  |
+| `@iwana/portal` (suites / pruebas) | 498 / 6126 | 510 / 6402 |
+| `@iwana/web` (suites / pruebas)    | 47 / 445   | 53 / 500   |
+
+«Antes» de la deuda es la línea base publicada en `9d608326`; el de las pruebas, B0. La deuda que queda en `ui` son sobre todo grises propios de sus primitives (92).
+
+| Código sin pruebas (`4b5d3278..6953c340`) | Agregadas | Quitadas | Neto    |
+| ----------------------------------------- | --------- | -------- | ------- |
+| `packages/ui/src`                         | 16 518    | 1 004    | +15 514 |
+| `apps/portal/src`                         | 40 673    | 50 812   | −10 139 |
+| `apps/web/src`                            | 4 459     | 6 133    | −1 674  |
+
+El rango incluye correcciones de contratos, seguridad y zona horaria publicadas en las mismas fechas.
+
+**Revisión `docs-governance`:** 3 bloqueantes, todos del plan (alcance de la ola 6, G3 y versión del contrato), corregidos. De los menores quedan sin corregir, porque no cambian ninguna decisión: el historial largo del contrato, las líneas base copiadas en el plan y el enlace a la plantilla en los 8 prompts ya ejecutados.
+
+**Para después:** festivos en Mes (lectura por rango en el servidor); zona horaria de Tareas y órdenes de trabajo; adopción de flujos (mover y reagendar visitas guardadas); cobertura de los cinco componentes de calendario bajo 80 %; «o arrástralo aquí» en celular; títulos de confirmación de la consola como pregunta; tildes en `TaskCoreFields.tsx`; y lo listado en 6b2.
+
+**No verificado en la fase:** lector de pantalla real; navegadores distintos de Chromium; despliegue de 6b en el estable.

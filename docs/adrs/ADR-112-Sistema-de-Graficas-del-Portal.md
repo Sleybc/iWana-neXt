@@ -4,7 +4,7 @@
 **Estado:** Aprobado
 **Aprobación:** CTO, 2026-11-17 · enmienda v1.1: dueño/CTO, 2026-12-11
 **Fecha:** 2026-11-17 · v1.1: 2026-12-11
-**Autor:** Claude Code (AI-EM-ARCH) · **Ejecución pendiente:** AI-DS-OWNER (tokens y API del wrapper), AI-FE-PLATFORM (peso del bundle)
+**Autor:** Claude Code (AI-EM-ARCH) · **Ejecución:** AI-DS-OWNER (tokens y API del wrapper), AI-FE-PLATFORM (peso del bundle; resultado en §6)
 **Módulos:** `packages/ui` · `apps/portal` (MOD02 inicio; reutilizable por los demás)
 **Origen:** decisión D3 de [`2026-11-16-portal-dashboard-pulso-y-atencion-direccion.md`](../specs/2026-11-16-portal-dashboard-pulso-y-atencion-direccion.md) · [Firma iWana](../specs/2026-07-12-firma-iwana-diseno-visual-design.md) §4/Fase 3 ítem 3.1 y §8 (dependencia nueva exige ADR)
 
@@ -60,3 +60,5 @@ Aprobada por el dueño/CTO el 2026-12-11. Origen: contrato DS [`2026-12-08-lengu
 | D6 exime a `Sparkline` de tabla, leyenda, ejes y tooltip | La celda ya dice la cifra y la variación; una tabla por celda duplicaría el dato |
 
 **Condición (D4 y §4):** `Sparkline` entra en el primer viewport del Inicio. Antes de publicarla, AI-FE-PLATFORM mide el chunk diferido de Recharts y el JS de `/dashboard` en `next build`, antes y después de `Sparkline` y de `kind="area"`. Si no acepta el peso, se reabre este ADR. Recharts sigue en `packages/ui` y las pantallas siguen sin importarlo (D1, D2).
+
+**Resultado (2026-12-15, ola 6b1):** `Sparkline` suma 5 KB gzip (+0,7 %) al Inicio, sin chunk nuevo y sin salto; no se reabre el ADR. Medición en el [informe](../informes/INFORME-TRANSVERSAL-LENGUAJE-VISUAL-UNICO-v1.0.md), «Medidas del Inicio».

@@ -1,6 +1,6 @@
 # PRD - MOD09 Programacion / WFM
 
-**Version:** 1.4  
+**Version:** 1.4 (enmienda del dueño, 2026-12-15: la Agenda usa la zona horaria de la empresa; §riesgos)  
 **Estado:** En revision — baseline v1.3 aprobado; ampliacion v1.4 sujeta a ADR-068 (propuesto)  
 **Fecha:** 2026-07-27  
 **Modo activo:** Architect  
