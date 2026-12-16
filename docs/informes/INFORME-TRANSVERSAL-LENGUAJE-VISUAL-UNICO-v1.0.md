@@ -3784,7 +3784,7 @@ En todas las opciones el cierre de fin de día se conserva: el `max` (23:59) es 
 
 ### B2 a B9 — Construcción, pruebas y cierre (2026-12-15)
 
-Estado: commit local `5b072e81` (2026-12-15), sin push; G6.5 pendiente hasta el push del cierre de 6b2. `pnpm prepush --stress` sobre ese commit, en verde: 22 comprobaciones, 0 fallos y 2 avisos que solo cubre CI; Jest 1613 suites y 20965 pruebas (12 omitidas); E2E portal 463 (17 omitidas) y web 108; estrés ×5 portal 1020/1020 y web 290/290. Detalle con `archivo:línea` en las notas `ola6b-*.md` de la carpeta de la ola.
+Estado: commit `5b072e81` (2026-12-15), publicado el 2026-12-16 con 6b2 (ver «Publicación y G6.5 de 6b»). `pnpm prepush --stress` sobre ese commit, en verde: 22 comprobaciones, 0 fallos y 2 avisos que solo cubre CI; Jest 1613 suites y 20965 pruebas (12 omitidas); E2E portal 463 (17 omitidas) y web 108; estrés ×5 portal 1020/1020 y web 290/290. Detalle con `archivo:línea` en las notas `ola6b-*.md` de la carpeta de la ola.
 
 | Bloque | Qué quedó                                                                                                                                                                                                                                                            |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -3929,7 +3929,7 @@ Defecto anterior a la ola: la Agenda pintaba, filtraba y guardaba con la zona de
 | Las 10 E2E nuevas contra el portal de `22738849`        | fallan las 10                                                           |
 | Estrés ×5 con CPU ×4, 6 specs                           | 595/595                                                                 |
 
-**Commit local `154f9f48`, sin push** (aprobado por el dueño, con las tres ampliaciones a la vista). `prepush --stress` sobre él, en verde: Jest 1719 suites y 22 444 pruebas (12 omitidas); E2E portal 490 (17 omitidas por API real); estrés 595/595.
+**Commit `154f9f48`, publicado el 2026-12-16** (aprobado por el dueño, con las tres ampliaciones a la vista). `prepush --stress` sobre él, en verde: Jest 1719 suites y 22 444 pruebas (12 omitidas); E2E portal 490 (17 omitidas por API real); estrés 595/595.
 
 **Atajos:** `zoned-time` busca el inicio del día en una ventana de 48 h; `dueAtToIso` (`scheduling-task-orchestration.ts`) sigue en la hora del equipo hasta el cambio de Tareas.
 
@@ -3939,7 +3939,7 @@ Defecto anterior a la ola: la Agenda pintaba, filtraba y guardaba con la zona de
 
 ### B10 a B9b — Agenda nueva (2026-12-15)
 
-Estado: commit local `d828b3d2` (2026-12-16), aprobado por el dueño, sin push; G6.5 pendiente. Contrato v2.45 (§3.41.14, CA 1-21).
+Estado: commit `d828b3d2` (2026-12-16), aprobado por el dueño y publicado; ver «Publicación y G6.5 de 6b». Contrato v2.45 (§3.41.14, CA 1-21).
 
 | Bloque | Qué quedó                                                                                                                                                                                                    |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -3993,4 +3993,11 @@ Typecheck y lint 8 de 8 (portal, 42 avisos); compilación de producción de las 
 
 **Para después:** en Lista, los totales en columna dejan un hueco y bajan la tabla (anterior a la ola); el puerto fijo del spec citado; funciones de `scheduling-ui.ts` sin consumidor desde antes de `154f9f48`; `font-mono` no se aplica en el portal (`portal-typography.css`).
 
-**No verificado:** CI y G6.5; las 62 E2E omitidas; lector de pantalla real; otros navegadores; la ayuda al pasar el ratón con un puntero real; celular en oscuro sobre la versión final.
+**Publicación y G6.5 de 6b (2026-12-16).** Push aprobado por el dueño de `5b072e81`, `22738849`, `154f9f48`, `d828b3d2` y `2a074cd3`. `prepush --stress` final sobre `2a074cd3`: 0 fallos y 2 avisos en 2541 s; Jest 1713 suites y 22 563 pruebas (12 omitidas); E2E portal 498 (17 omitidas) y web 28; estrés 350/350 y 15/15.
+
+- CI `49791618282`: **failure** en «R4.1 (parte 2/2)», con 2 casos de `portal-privacy-live.spec.ts` (:350 y :362). 6b1 pasó «Registrar autorización» al pie del diálogo y la prueba lo buscaba en la región del formulario. El prepush no ejecuta los specs con API real.
+- Corrección solo de la prueba en `a7cec076`; corrida local contra la API real: 3 pasan, 0 fallan.
+- **G6.5 de 6b: GO.** Sobre `a7cec076`, CI `49798827818` en success (12/12 jobs) y E2E Web Admin Smoke `49798827738` en success.
+- **Prepush rehecho** (pedido del dueño: menos horas de verificación). De 22 rojos de CI revisados, al menos 13 incluían specs con API real, que el prepush no corría. Ahora los corre, y deja en CI las suites completas. Mismo rango (`154f9f48..2a074cd3`, `--stress`): de 2541 s a 1258 s, 0 fallos. Sobre `bef07f66..2a074cd3` reprodujo los 2 fallos de CI. Límite: 321 suites unitarias del portal y 56 specs E2E de ese rango quedan solo en CI.
+
+**No verificado:** lector de pantalla real; otros navegadores; la ayuda al pasar el ratón con un puntero real; celular en oscuro sobre la versión final.

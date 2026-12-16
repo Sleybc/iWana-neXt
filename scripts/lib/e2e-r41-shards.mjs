@@ -208,9 +208,13 @@ export function shardFiles(manifest, shard) {
 /**
  * Filtros de archivo para la CLI de Playwright: una expresión anclada por spec,
  * para que `portal-privacy.spec.ts` no seleccione `x-portal-privacy.spec.ts`.
+ * Un `archivo:línea` conserva la línea fuera de la expresión, como la separa la CLI.
  */
 export function playwrightFileFilters(files) {
-  return files.map((file) => `[/\\\\]${file.replaceAll('.', '\\.')}$`);
+  return files.map((file) => {
+    const [, name, line = ''] = /^(.*?)(:\d+)?$/u.exec(file);
+    return `[/\\\\]${name.replaceAll('.', '\\.')}$${line}`;
+  });
 }
 
 /**

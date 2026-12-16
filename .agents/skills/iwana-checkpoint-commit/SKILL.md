@@ -81,12 +81,22 @@ git stash list
   **completa** del paquete.
 - **Documentos:** `pnpm audit:adr-citations` y `pnpm audit:doc-locations` con `BLOQUEANTE: 0`. En el caso B, sobre el índice exportado.
 - **Dependencias:** `pnpm install --frozen-lockfile` sobre el índice.
-- **Antes de cada push:** `pnpm prepush` sobre el commit que se publica (`--head <sha>` si no es HEAD). Corre en una
-  copia exportada del commit, en serie y acotado a lo que cambió frente a `origin/main`: reparto R4.1, manifiesto
-  D-BT-10, `selectOption` sobre el `Select` del DS, patrones inestables, `sync:*:check`, auditorías documentales,
-  lint, typecheck y unit de los paquetes tocados, `test:tooling` y los E2E afectados. Si la ola trae specs o
-  pruebas de integración nuevas o cambiadas, `pnpm prepush --stress`. Los `*-live` y lo que sale como «necesita
-  CI» solo los verifica CI. El hook `pre-push` corre `pnpm prepush --quick`: nunca se salta con `--no-verify`.
+- **Antes de cada push:** un `pnpm prepush` por push, no por commit ni por agente, sobre el commit que se publica
+  (`--head <sha>` si no es HEAD). Corre en una copia exportada del commit, en serie y acotado a lo que cambió frente a
+  `origin/main`. Aquí corre: lo estático (reparto R4.1, D-BT-10, `selectOption`, patrones inestables, `sync:*:check`,
+  auditorías), lint y typecheck de los paquetes tocados y sus dependientes, `test:tooling`, el unit **solo de lo
+  relacionado** con los archivos cambiados (`jest --findRelatedTests`, también en los paquetes que dependen; un
+  cambio de `jest.config` o `package.json` no corre el paquete entero: AVISO «configuración cambiada: suite completa
+  en CI»; solo el paquete cuyas dependencias Jest no puede seguir, hoy `@iwana/db`, va completo; con más de 100
+  suites relacionadas corren los specs cambiados y los de los archivos cambiados, y el AVISO dice cuántas quedan
+  para CI) y los E2E **cambiados o que mencionan un texto visible de las
+  líneas tocadas de la UI**, incluidos los `*-live` y los que se omiten sin API, con el provisionador R4.1 en Docker
+  efímero (si Docker o los puertos 3000/3002 no están libres sale AVISO «NO verificado», nunca OK). En CI quedan la
+  suite unit completa, los E2E afectados solo por ruta (el resumen los nombra) y los gates de AGENTS.md. Con specs
+  nuevos o cambiados, `--stress` repite ×3 solo las pruebas nuevas o con líneas cambiadas (`archivo:línea`; si solo
+  cambió la preparación o un ayudante, ninguna y con AVISO) y los specs de integración cambiados ×3; `--full` conserva
+  el alcance y las repeticiones anteriores (unit completo de los paquetes tocados, spec entero ×5). El
+  hook `pre-push` corre `pnpm prepush --quick`: nunca se salta con `--no-verify`.
 
 Conserva las líneas `Test Suites:`/`Tests:` y los `BLOQUEANTE:` para el informe.
 

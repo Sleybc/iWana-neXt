@@ -414,6 +414,22 @@ if (process.env.E2E_R41_SHARD !== undefined) {
   }
 }
 
+// Filtro local de `pnpm prepush` (CI no lo usa): solo estos specs, `archivo` o
+// `archivo:línea`, separados por comas. Excluye al reparto; todo lo demás es igual.
+const onlySpecs = (process.env.E2E_ONLY_SPECS ?? '')
+  .split(',')
+  .map((spec) => spec.trim())
+  .filter(Boolean);
+if (onlySpecs.length > 0) {
+  const invalid = onlySpecs.find((spec) => !/^[\w.-]+\.spec\.ts(?::\d+)?$/u.test(spec));
+  if (invalid !== undefined || r41Shard) {
+    console.error(
+      `E2E_SETUP=FAILED|E2E_ONLY_SPECS ${r41Shard ? 'no se combina con E2E_R41_SHARD' : 'solo admite archivo.spec.ts[:línea]'}`,
+    );
+    process.exit(1);
+  }
+}
+
 // CI construye la imagen del worker con caché de capas antes de este script y la
 // pasa por etiqueta: compose la usa con --no-build (docker-compose.e2e.yml lee
 // E2E_WORKER_IMAGE). Sin la variable, compose la construye como siempre.
@@ -2090,6 +2106,8 @@ function runPlaywright(env, quarantineCount) {
       console.log(`E2E_PLAYWRIGHT_SUITE_TOTAL=${listedTests.length}`);
       console.log(`E2E_PLAYWRIGHT_SHARD=${r41Shard.label}`);
       playwrightArgs.push(...playwrightFileFilters(r41Shard.files));
+    } else if (onlySpecs.length > 0) {
+      playwrightArgs.push(...playwrightFileFilters(onlySpecs));
     }
     result = spawnSync(command, playwrightArgs, {
       cwd: process.cwd(),
@@ -2167,7 +2185,11 @@ function runPlaywright(env, quarantineCount) {
   console.log(`E2E_PLAYWRIGHT_DURATION_MS=${Date.now() - startedAt}`);
   // Con reparto, el spec de MOD13 se exige solo en la parte que lo tiene
   // asignado; el agregador exige que corra en exactamente una.
-  const mod13Expected = r41Shard ? r41Shard.files.includes(MOD13_SPEC_FILE) : true;
+  const mod13Expected = r41Shard
+    ? r41Shard.files.includes(MOD13_SPEC_FILE)
+    : onlySpecs.length > 0
+      ? onlySpecs.some((spec) => spec.startsWith(MOD13_SPEC_FILE))
+      : true;
   if (!mod13SpecFound && mod13Expected) {
     console.error('E2E_PLAYWRIGHT=FAILED|La suite portal no recogió el spec de MOD13.');
     return 1;

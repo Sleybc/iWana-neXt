@@ -636,3 +636,385 @@ export function parseJestTotals(output) {
   }
   return totals;
 }
+
+// ── Diff y selección por texto visible ───────────────────────────────────────
+
+/**
+ * `git diff -U0` → `[{ path, removed, added }]`, con `{ line, text }` por línea
+ * (`removed` con el número del archivo viejo; `added`, del nuevo) y `hunks`
+ * `{ start, count, removedText }` sobre el archivo nuevo (`count` 0 = solo borrado).
+ */
+export function parseUnifiedDiff(text) {
+  const files = [];
+  let file = null;
+  let oldLine = 0;
+  let newLine = 0;
+  let hunk = null;
+  for (const raw of String(text).split(/\r?\n/u)) {
+    if (raw.startsWith('diff --git ')) {
+      file = { path: null, removed: [], added: [], hunks: [] };
+      files.push(file);
+      hunk = null;
+    } else if (!file) {
+      continue;
+    } else if (raw.startsWith('--- ') && !hunk) {
+      if (raw !== '--- /dev/null') file.path = raw.slice(6);
+    } else if (raw.startsWith('+++ ') && !hunk) {
+      if (raw !== '+++ /dev/null') file.path = raw.slice(6);
+    } else if (raw.startsWith('@@')) {
+      const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(raw);
+      if (!match) continue;
+      oldLine = Number(match[1]);
+      newLine = Number(match[3]);
+      hunk = { start: newLine, count: Number(match[4] ?? 1), removedText: [] };
+      file.hunks.push(hunk);
+    } else if (hunk && raw.startsWith('-')) {
+      file.removed.push({ line: oldLine, text: raw.slice(1) });
+      hunk.removedText.push(raw.slice(1));
+      oldLine += 1;
+    } else if (hunk && raw.startsWith('+')) {
+      file.added.push({ line: newLine, text: raw.slice(1) });
+      newLine += 1;
+    }
+  }
+  return files.filter((entry) => entry.path);
+}
+
+const CODE_KEYWORD =
+  /^(?:return|import|export|const|let|var|if|else|for|while|case|default|break|continue|type|interface|function|async|await|throw|from|as|new|try|catch|finally|class|extends|implements|void|public|private|static|use)\b/u;
+const KEY_COMPARISON = /(?:\bcase\s*|[!=]==?\s*|\bincludes\(\s*)$/u;
+const KEY_NAMES =
+  /^(?:Home|End|Enter|Escape|Tab|Space|Delete|Backspace|Arrow(?:Up|Down|Left|Right)|Page(?:Up|Down)|Shift|Control|Alt|Meta)$/u;
+const TAILWIND_WORD =
+  /^(?:flex|grid|block|inline|hidden|relative|absolute|fixed|sticky|static|border|rounded|shadow|truncate|italic|underline|uppercase|lowercase|capitalize|container|transition|contents|table)$/u;
+
+/** Texto de usuario plausible (no clase CSS, ruta, identificador ni clave técnica). */
+function isVisibleText(raw) {
+  const text = raw.replace(/\s+/gu, ' ').trim();
+  if (text.length < 4 || text.length > 140 || !/\p{L}{3}/u.test(text)) return false;
+  if (/[\\/@]|\.(?:tsx?|jsx?|css|json|mjs|svg|png)\b|^https?:|^#|\$\{|=>|[{}]/u.test(text)) {
+    return false;
+  }
+  const tokens = text.split(' ');
+  if (tokens.length === 1 && /^[a-z]/u.test(text)) return false; // 'button', 'submit', claves
+  if (tokens.length === 1 && /^[A-Z0-9_]+$/u.test(text)) return false; // CONSTANTES
+  if (tokens.length === 1 && /^[A-Za-z]+[A-Z][A-Za-z]*$/u.test(text) && /[a-z]/u.test(text)) {
+    return false; // camelCase / PascalCase de un solo token
+  }
+  const classLike = tokens.every((token) => /^[a-z0-9!#.%:_[\]/-]+$/u.test(token));
+  if (classLike && tokens.some((token) => /[-:_[\]/%]/u.test(token) || TAILWIND_WORD.test(token))) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Textos que el usuario ve en una línea de código de UI: texto JSX entre etiquetas,
+ * línea de texto suelto dentro de JSX y literales de cadena (`aria-label="…"`,
+ * `'…'`, plantillas sin `${}`; con `${}` se toman los tramos fijos).
+ * `// atajo: heurística por línea; no ve texto armado en varias líneas ni en
+ * constantes lejanas. Subir a un AST si se escapan casos.`
+ */
+export function visibleTexts(line) {
+  const out = new Set();
+  if (/^\s*(?:\*|\/\*|\/\/)/u.test(line)) return [];
+  const code = line.replace(/\/\/.*$/u, '');
+  const trimmed = code.trim();
+  const add = (candidate) => {
+    if (isVisibleText(candidate)) out.add(candidate.replace(/\s+/gu, ' ').trim());
+  };
+  for (const match of code.matchAll(/>([^<>{}]+)</gu)) add(match[1]);
+  // Texto suelto dentro de JSX; `Badge,` de un import o una lista no es texto.
+  if (
+    trimmed &&
+    !CODE_KEYWORD.test(trimmed) &&
+    !/[<>{}=;()[\]`'",:]$|[<>{}=;()[\]`'"]/u.test(trimmed) &&
+    /^[\p{L}\d¿¡]/u.test(trimmed)
+  ) {
+    add(trimmed);
+  }
+  for (const match of code.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/gu)) {
+    // `case 'Home':` o `key === 'Enter'` comparan claves, no pintan texto.
+    if (KEY_COMPARISON.test(code.slice(0, match.index)) || KEY_NAMES.test(match[2])) continue;
+    for (const piece of match[2].split(/\$\{[^}]*\}/u)) add(piece);
+  }
+  return [...out];
+}
+
+const UI_SOURCE = /^(apps\/(portal|web)|packages\/ui)\/src\/.*\.tsx?$/u;
+
+/**
+ * Textos visibles en las líneas borradas o cambiadas del código de UI.
+ * `diffs` sale de `parseUnifiedDiff`. Devuelve `Map<texto, { apps, files }>`;
+ * el código del DS (`packages/ui`) alcanza a las dos apps.
+ */
+export function changedUiTexts(diffs) {
+  const texts = new Map();
+  for (const diff of diffs) {
+    if (!UI_SOURCE.test(diff.path) || /\.(spec|test)\.tsx?$/u.test(diff.path)) continue;
+    const app = /^apps\/(portal|web)\//u.exec(diff.path)?.[1];
+    const apps = app ? [app] : ['portal', 'web'];
+    for (const { text } of [...diff.removed, ...diff.added]) {
+      for (const visible of visibleTexts(text)) {
+        const entry = texts.get(visible) ?? { apps: new Set(), files: new Set() };
+        apps.forEach((name) => entry.apps.add(name));
+        entry.files.add(posix.basename(diff.path));
+        texts.set(visible, entry);
+      }
+    }
+  }
+  return texts;
+}
+
+const normalizeText = (value) => value.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ');
+const specApp = (path) => (posix.basename(path).startsWith('portal-') ? 'portal' : 'web');
+
+/**
+ * E2E que se corren aquí y los que quedan para CI.
+ *
+ * Seleccionados: specs cambiados, specs que importan un ayudante de `e2e/tests`
+ * cambiado y specs de la misma app que mencionan un texto visible de las líneas
+ * borradas o cambiadas de la UI. Un texto que menciona más de `maxSpecsPerText`
+ * specs es genérico («Guardar») y no selecciona por sí solo: se nombra aparte.
+ * Diferidos: el resto de `affectedSpecs` (por ruta), que verifica CI.
+ *
+ * @returns {{ selected: Map<string, string>, deferred: Map<string, string>,
+ *   generic: Array<{ text: string, specs: number }> }}
+ */
+export function selectE2E({ changed, specs, appFiles, uiTexts, maxSpecsPerText = 2 }) {
+  const byRoute = affectedSpecs({ changed, specs, appFiles });
+  const selected = new Map();
+  for (const [spec, reason] of byRoute) {
+    if (reason === 'spec cambiado' || reason.startsWith('importa ')) selected.set(spec, reason);
+  }
+  const normalized = specs.map((spec) => ({
+    path: spec.path,
+    app: specApp(spec.path),
+    source: normalizeText(spec.source),
+  }));
+  const generic = [];
+  for (const [text, { apps }] of uiTexts) {
+    const needle = normalizeText(text);
+    const hits = normalized.filter((spec) => apps.has(spec.app) && spec.source.includes(needle));
+    if (hits.length > maxSpecsPerText) {
+      generic.push({ text, specs: hits.length });
+      continue;
+    }
+    for (const hit of hits) if (!selected.has(hit.path)) selected.set(hit.path, `texto «${text}»`);
+  }
+  const deferred = new Map([...byRoute].filter(([spec]) => !selected.has(spec)));
+  return { selected, deferred, generic };
+}
+
+// ── Pruebas nuevas o cambiadas de un spec (para --stress) ────────────────────
+
+const TEST_START = /(?<![\w.$])(?:test|it)(?:\.(?:only|fixme|slow))?\s*\(/gu;
+
+/** Bloques `test(...)` de un spec: `{ line, end }` (líneas 1-based; sin `describe` ni hooks). */
+export function testBlocks(source) {
+  const blocks = [];
+  for (const match of source.matchAll(TEST_START)) {
+    const open = match.index + match[0].length - 1;
+    const close = closingParen(source, open);
+    if (close === -1) continue;
+    blocks.push({ line: lineAt(source, match.index), end: lineAt(source, close) });
+  }
+  return blocks;
+}
+
+/**
+ * Qué repetir de un spec cambiado: `lines` con la línea de cada `test(` cuyo cuerpo cambió;
+ * `outside` si además cambió algo fuera de toda prueba (preparación común o ayudante, local
+ * o importado); `whole` si es un spec nuevo o hay `outside` (el alcance de `--full`). `diff` es la entrada de `parseUnifiedDiff`
+ * (o `null` para un spec nuevo); `helpersChanged` marca cambios en ayudantes que importa.
+ */
+export function changedTestLines(source, diff, helpersChanged = false) {
+  if (!diff) return { whole: true, outside: false, lines: [] };
+  const blocks = testBlocks(source);
+  const lines = new Set();
+  let outside = false;
+  const touch = (from, to) => {
+    const hit = blocks.filter((block) => block.line <= from && to <= block.end);
+    if (hit.length === 0) outside = true;
+    // El bloque más interno (un `test` dentro de otro no existe, pero un `.each` sí).
+    else lines.add(hit.at(-1).line);
+  };
+  for (const hunk of diff.hunks) {
+    if (hunk.count > 0) {
+      for (let line = hunk.start; line < hunk.start + hunk.count; line += 1) touch(line, line);
+    } else if (blocks.some((block) => block.line <= hunk.start && hunk.start + 1 <= block.end)) {
+      touch(hunk.start, hunk.start + 1);
+    } else if (!hunk.removedText.some((text) => /\b(?:test|it)\s*\(/u.test(text))) {
+      outside = true; // borrado fuera de una prueba: preparación o ayudante local
+    }
+  }
+  return {
+    whole: outside || helpersChanged,
+    outside: outside || helpersChanged,
+    lines: [...lines].sort((a, b) => a - b),
+  };
+}
+
+// ── Pruebas unitarias relacionadas ───────────────────────────────────────────
+
+const PACKAGE_CONFIG_FILE =
+  /(^|\/)(jest[\w.-]*\.(?:c?js|ts)|package\.json|tsconfig[\w.-]*\.json|test-setup[\w.-]*\.ts|jest\.setup\.ts|__mocks__\/.*)$/u;
+const SOURCE_FILE = /\.(?:tsx?|jsx?|mjs|cjs|json|css)$/u;
+
+/**
+ * Plan de unit por paquete con Jest: `related` (solo pruebas relacionadas con lo
+ * cambiado en el paquete y en sus dependencias de workspace), `full` (el paquete
+ * entero) o `none`.
+ *
+ * `packages`: `{ dir: { name, deps, mapped, hasJest } }`; `mapped` lista los
+ * `@iwana/*` que el `moduleNameMapper` de Jest resuelve a `src`. Un cambio en una
+ * dependencia que Jest resuelve por `dist` (o no se resuelve) no se puede seguir con
+ * `--findRelatedTests`: ese paquete va completo y la razón queda a la vista.
+ */
+export function unitPlan(changes, packages) {
+  const byName = new Map(
+    Object.entries(packages).map(([dir, info]) => [info.name, { dir, ...info }]),
+  );
+  const transitive = (name, seen = new Set()) => {
+    for (const dep of byName.get(name)?.deps ?? []) {
+      if (!seen.has(dep) && byName.has(dep)) {
+        seen.add(dep);
+        transitive(dep, seen);
+      }
+    }
+    return seen;
+  };
+  const paths = changes.flatMap((change) => [change.path, change.oldPath].filter(Boolean));
+  const inDir = (dir) => paths.filter((path) => path.startsWith(`${dir}/`));
+  const plans = [];
+  for (const [dir, info] of Object.entries(packages)) {
+    if (!info.hasJest) continue;
+    const deps = [...transitive(info.name)].map((name) => byName.get(name));
+    const own = inDir(dir);
+    const fromDeps = deps.flatMap((dep) => inDir(dep.dir).map((path) => ({ path, dep })));
+    if (own.length === 0 && fromDeps.length === 0) {
+      plans.push({
+        name: info.name,
+        dir,
+        mode: 'none',
+        files: [],
+        roots: [],
+        reason: 'sin cambios',
+      });
+      continue;
+    }
+    const unmapped = fromDeps.find(
+      ({ path, dep }) => SOURCE_FILE.test(path) && !info.mapped.includes(dep.name),
+    );
+    if (unmapped) {
+      plans.push({
+        name: info.name,
+        dir,
+        mode: 'full',
+        files: [],
+        roots: [],
+        reason: `Jest resuelve ${unmapped.dep.name} fuera de src: no se pueden seguir sus dependencias`,
+      });
+      continue;
+    }
+    // Un cambio de configuración no corre el paquete entero aquí: lo hace CI y queda el aviso.
+    const configHit =
+      own.find((path) => PACKAGE_CONFIG_FILE.test(path)) ??
+      fromDeps.find(({ path }) => PACKAGE_CONFIG_FILE.test(path))?.path;
+    const warn = configHit
+      ? `configuración cambiada (${posix.basename(configHit)}): suite completa en CI`
+      : null;
+    const deleted = new Set(changes.filter((change) => change.status === 'D').map((c) => c.path));
+    const files = [...own, ...fromDeps.map((entry) => entry.path)].filter(
+      (path) => SOURCE_FILE.test(path) && !PACKAGE_CONFIG_FILE.test(path) && !deleted.has(path),
+    );
+    const roots = [dir, ...new Set(fromDeps.map((entry) => entry.dep.dir))];
+    plans.push({
+      name: info.name,
+      dir,
+      mode: files.length > 0 ? 'related' : 'none',
+      files: [...new Set(files)],
+      roots,
+      warn,
+      reason: files.length > 0 ? 'pruebas relacionadas' : 'solo archivos que Jest no carga',
+    });
+  }
+  return plans;
+}
+
+/** ¿El spec necesita la API real de R4.1? Nombre `-live` o variables `E2E_*` (se omite sin ellas). */
+export function usesRealApi(path, source) {
+  return isLiveSpec(path) || /\bprocess\.env\.E2E_[A-Z0-9_]+/u.test(source);
+}
+
+/** ¿El spec importa un ayudante de `e2e/tests` que cambió? (cambia la preparación común: --stress completo). */
+export function importsChangedHelper(source, changed) {
+  return changed.some((path) => {
+    if (!path.startsWith('e2e/tests/') || path.endsWith('.spec.ts') || !/\.ts$/u.test(path)) {
+      return false;
+    }
+    const stem = posix.basename(moduleStem(path));
+    return new RegExp(String.raw`from\s+['"][^'"]*\/${stem}['"]`, 'u').test(source);
+  });
+}
+
+/** Resultado de `E2E_PLAYWRIGHT_*` del provisionador → `{ passed, failed, skipped, flaky, didNotRun }`. */
+export function parseProvisionerMarkers(output) {
+  const count = (name) => {
+    const match = new RegExp(String.raw`^E2E_PLAYWRIGHT_${name}=(\d+)\s*$`, 'mu').exec(output);
+    return match ? Number(match[1]) : null;
+  };
+  return {
+    passed: count('PASSED'),
+    failed: count('FAILED'),
+    skipped: count('SKIPPED'),
+    flaky: count('FLAKY'),
+    didNotRun: count('DID_NOT_RUN'),
+    setupOk: /^E2E_SETUP=OK\b/mu.test(output),
+    cleanup: /^E2E_CLEANUP=(\w+)/mu.exec(output)?.[1] ?? null,
+    ran: /^E2E_TOTAL_DURATION_MS=/mu.test(output),
+    failedTests: [...output.matchAll(/^E2E_PLAYWRIGHT_FAILED_TEST=(.+)$/gmu)].map((m) => m[1]),
+  };
+}
+
+/**
+ * Specs del manifiesto R4.1 (`spread`) que, tal como quedan en una selección parcial (orden
+ * alfabético, como corre Playwright), caen a menos de `minSpecsBetween` del ancla: en CI ese
+ * margen evita el límite 429 de evidencias por tenant. Devuelve `[{ anchor, file, between, min }]`.
+ */
+export function spreadConflicts(files, manifest) {
+  const sorted = [...new Set(files)].sort();
+  return (manifest.spread ?? []).flatMap((rule) => {
+    const anchor = sorted.indexOf(rule.anchor);
+    if (anchor === -1) return [];
+    return rule.files
+      .filter((file) => sorted.includes(file))
+      .map((file) => ({
+        anchor: rule.anchor,
+        file,
+        between: Math.abs(sorted.indexOf(file) - anchor) - 1,
+        min: rule.minSpecsBetween,
+      }))
+      .filter((conflict) => conflict.between < conflict.min);
+  });
+}
+
+const LIVE_UNIT_LIMIT = 100;
+
+/**
+ * Con más de `limit` suites relacionadas, deja las que lleva el cambio: los specs cambiados y
+ * los de los archivos cambiados (mismo nombre base o misma carpeta). Rutas relativas a la raíz.
+ * Nunca devuelve «cero en silencio»: el llamador informa `rest` como lo que queda para CI.
+ */
+export function narrowRelatedTests(tests, changedFiles, limit = LIVE_UNIT_LIMIT) {
+  if (tests.length <= limit) return { run: tests, rest: 0 };
+  const code = changedFiles.filter((file) => !/\.(?:spec|test)\.tsx?$/u.test(file));
+  const stems = new Set(code.map((file) => posix.basename(file).replace(/\.[^.]+$/u, '')));
+  const dirs = new Set(code.map((file) => posix.dirname(file)));
+  const run = tests.filter((test) => {
+    if (changedFiles.includes(test)) return true;
+    const stem = posix.basename(test).replace(/\.(?:[\w-]+\.)?(?:spec|test)\.tsx?$/u, '');
+    return stems.has(stem) || dirs.has(posix.dirname(test));
+  });
+  return { run, rest: tests.length - run.length };
+}

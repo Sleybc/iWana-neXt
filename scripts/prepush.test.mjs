@@ -2,8 +2,19 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { playwrightFileFilters } from './lib/e2e-r41-shards.mjs';
 import {
   affectedSpecs,
+  changedTestLines,
+  changedUiTexts,
+  importsChangedHelper,
+  parseProvisionerMarkers,
+  parseUnifiedDiff,
+  selectE2E,
+  spreadConflicts,
+  unitPlan,
+  usesRealApi,
+  visibleTexts,
   checkErasureManifest,
   checkR41Assignment,
   findAsyncAnchoredWrappers,
@@ -11,6 +22,7 @@ import {
   findSelectOptionMisuse,
   findUnanchoredWrapperUses,
   isLiveSpec,
+  narrowRelatedTests,
   migrationColumnChanges,
   packagesForChanges,
   parseJestTotals,
@@ -370,4 +382,304 @@ test('isLiveSpec y parseJestTotals', () => {
     suites: 6,
     failedSuites: 1,
   });
+});
+
+// ── Selección por texto, pruebas cambiadas, unit relacionado ─────────────────
+
+const PRIVACY_DIFF = `diff --git a/apps/portal/src/components/crm/expedientes/ConsentsPanel.tsx b/apps/portal/src/components/crm/expedientes/ConsentsPanel.tsx
+--- a/apps/portal/src/components/crm/expedientes/ConsentsPanel.tsx
++++ b/apps/portal/src/components/crm/expedientes/ConsentsPanel.tsx
+@@ -120,3 +120,0 @@ export function ConsentsPanel() {
+-                        Registrar autorización
+-          className="flex items-center gap-2"
+-      import { Badge,
+@@ -200,0 +198,2 @@ export function ConsentsPanel() {
++                  Registrar autorización
++ // Badge de estado
+`;
+
+test('visibleTexts: texto de usuario sí; clases, claves, imports y comentarios no', () => {
+  assert.deepEqual(visibleTexts('                  Registrar autorización'), [
+    'Registrar autorización',
+  ]);
+  assert.deepEqual(
+    visibleTexts('<Button aria-label="Menú de usuario">Guardar cambios</Button>').sort(),
+    ['Guardar cambios', 'Menú de usuario'],
+  );
+  assert.deepEqual(visibleTexts("completed: 'Completada',"), ['Completada']);
+  assert.deepEqual(visibleTexts('`Creada ${fecha}`'), ['Creada']);
+  for (const noise of [
+    '  Badge,',
+    'className="flex items-center gap-2"',
+    "case 'Home':",
+    "if (event.key === 'Enter') {",
+    '/** mismo patrón que `Chart` de la app */',
+    "import { Badge } from '@iwana/ui';",
+    "const kind = 'button';",
+    '// Resultados de la búsqueda',
+  ]) {
+    assert.deepEqual(visibleTexts(noise), [], noise);
+  }
+});
+
+test('parseUnifiedDiff y changedUiTexts: el texto movido cuenta (borrado y añadido)', () => {
+  const diffs = parseUnifiedDiff(PRIVACY_DIFF);
+  assert.equal(diffs.length, 1);
+  assert.equal(diffs[0].path, 'apps/portal/src/components/crm/expedientes/ConsentsPanel.tsx');
+  assert.deepEqual(
+    diffs[0].removed.map((line) => line.line),
+    [120, 121, 122],
+  );
+  assert.deepEqual(
+    diffs[0].added.map((line) => line.line),
+    [198, 199],
+  );
+  const texts = changedUiTexts(diffs);
+  assert.deepEqual([...texts.keys()], ['Registrar autorización']);
+  assert.deepEqual([...texts.get('Registrar autorización').apps], ['portal']);
+});
+
+test('selectE2E: portal-privacy-live entra por el texto movido; lo común y lo web no', () => {
+  const live = readFileSync('e2e/tests/portal-privacy-live.spec.ts', 'utf8');
+  assert.match(live, /Registrar autorización/u);
+  const specs = [
+    { path: 'e2e/tests/portal-privacy-live.spec.ts', source: live },
+    { path: 'e2e/tests/portal-otro.spec.ts', source: "await page.goto('/crm/otro');" },
+    { path: 'e2e/tests/web-x.spec.ts', source: "getByText('Registrar autorización')" },
+  ];
+  const uiTexts = changedUiTexts(parseUnifiedDiff(PRIVACY_DIFF));
+  const { selected, deferred } = selectE2E({ changed: [], specs, appFiles: [], uiTexts });
+  assert.deepEqual([...selected.keys()], ['e2e/tests/portal-privacy-live.spec.ts']);
+  assert.match(selected.get('e2e/tests/portal-privacy-live.spec.ts'), /Registrar autorización/u);
+  assert.equal(deferred.size, 0);
+  // Con más de `maxSpecsPerText` coincidencias el texto es genérico: no selecciona por sí solo.
+  const many = Array.from({ length: 3 }, (_, i) => ({
+    path: `e2e/tests/portal-m${i}.spec.ts`,
+    source: "getByText('Guardar cambios')",
+  }));
+  const generic = selectE2E({
+    changed: [],
+    specs: many,
+    appFiles: [],
+    uiTexts: new Map([['Guardar cambios', { apps: new Set(['portal']), files: new Set() }]]),
+    maxSpecsPerText: 2,
+  });
+  assert.equal(generic.selected.size, 0);
+  assert.deepEqual(generic.generic, [{ text: 'Guardar cambios', specs: 3 }]);
+});
+
+test('selectE2E: vacío sin cambios; spec y ayudante cambiados se seleccionan; la ruta se difiere', () => {
+  const specs = [
+    { path: 'e2e/tests/portal-a.spec.ts', source: "import { f } from './helpers/ayuda';" },
+    { path: 'e2e/tests/portal-b.spec.ts', source: "await page.goto('/crm/clientes');" },
+  ];
+  const appFiles = [{ path: 'apps/portal/src/app/(app)/crm/clientes/page.tsx', source: '' }];
+  const empty = selectE2E({ changed: [], specs, appFiles, uiTexts: new Map() });
+  assert.equal(empty.selected.size + empty.deferred.size, 0);
+  const result = selectE2E({
+    changed: ['e2e/tests/helpers/ayuda.ts', 'apps/portal/src/app/(app)/crm/clientes/page.tsx'],
+    specs,
+    appFiles,
+    uiTexts: new Map(),
+  });
+  assert.deepEqual([...result.selected.keys()], ['e2e/tests/portal-a.spec.ts']);
+  assert.deepEqual([...result.deferred.keys()], ['e2e/tests/portal-b.spec.ts']);
+  assert.equal(importsChangedHelper(specs[0].source, ['e2e/tests/helpers/ayuda.ts']), true);
+  assert.equal(importsChangedHelper(specs[1].source, ['e2e/tests/helpers/ayuda.ts']), false);
+});
+
+test('usesRealApi y parseProvisionerMarkers', () => {
+  assert.equal(usesRealApi('e2e/tests/portal-x-live.spec.ts', ''), true);
+  assert.equal(
+    usesRealApi('e2e/tests/portal-billing-flow.spec.ts', 'process.env.E2E_TENANT_SLUG'),
+    true,
+  );
+  assert.equal(usesRealApi('e2e/tests/portal-y.spec.ts', 'page.route()'), false);
+  const markers = parseProvisionerMarkers(
+    [
+      'E2E_SETUP=OK|tenants=a',
+      'E2E_PLAYWRIGHT_PASSED=1',
+      'E2E_PLAYWRIGHT_FAILED=2',
+      'E2E_PLAYWRIGHT_SKIPPED=0',
+      'E2E_PLAYWRIGHT_FAILED_TEST=e2e/tests/portal-privacy-live.spec.ts:350 › a',
+      'E2E_CLEANUP=OK',
+      'E2E_TOTAL_DURATION_MS=5',
+    ].join('\n'),
+  );
+  assert.equal(markers.passed, 1);
+  assert.equal(markers.failed, 2);
+  assert.equal(markers.setupOk && markers.ran && markers.cleanup === 'OK', true);
+  assert.equal(markers.failedTests.length, 1);
+  assert.equal(parseProvisionerMarkers('nada').setupOk, false);
+});
+
+test('playwrightFileFilters conserva archivo:línea fuera de la expresión', () => {
+  assert.deepEqual(playwrightFileFilters(['a.spec.ts', 'b.spec.ts:350']), [
+    '[/\\\\]a\\.spec\\.ts$',
+    '[/\\\\]b\\.spec\\.ts$:350',
+  ]);
+});
+
+const SPEC = `import { test } from '@playwright/test';
+test.describe('grupo', () => {
+  test.beforeEach(async () => {
+    await preparar();
+  });
+
+  test('uno', async ({ page }) => {
+    await page.goto('/a');
+  });
+
+  test(
+    'dos',
+    async ({ page }) => {
+      await page.goto('/b');
+    },
+  );
+});
+`;
+
+function hunks(...ranges) {
+  return {
+    hunks: ranges.map(([start, count, removedText = []]) => ({ start, count, removedText })),
+  };
+}
+
+test('changedTestLines: líneas de las pruebas tocadas; fuera de ellas es `outside`; spec nuevo = completo', () => {
+  assert.deepEqual(changedTestLines(SPEC, hunks([8, 1])), {
+    whole: false,
+    outside: false,
+    lines: [7],
+  });
+  assert.deepEqual(changedTestLines(SPEC, hunks([14, 1], [8, 1])).lines, [7, 11]);
+  // Línea de `test(` partida en varias: cuenta la del nombre dentro del bloque.
+  assert.deepEqual(changedTestLines(SPEC, hunks([12, 1])).lines, [11]);
+  // Preparación (beforeEach) o ayudante cambiado: `outside` y completo solo para --full.
+  assert.deepEqual(changedTestLines(SPEC, hunks([4, 1])), {
+    whole: true,
+    outside: true,
+    lines: [],
+  });
+  const mixed = changedTestLines(SPEC, hunks([4, 1], [8, 1]));
+  assert.deepEqual([mixed.whole, mixed.outside, mixed.lines], [true, true, [7]]);
+  assert.equal(changedTestLines(SPEC, hunks([8, 1]), true).outside, true); // ayudante importado
+  assert.deepEqual(changedTestLines(SPEC, null), { whole: true, outside: false, lines: [] });
+  // Borrado dentro de una prueba: esa prueba; una prueba entera borrada: nada que repetir.
+  assert.deepEqual(changedTestLines(SPEC, hunks([8, 0])).lines, [7]);
+  assert.deepEqual(changedTestLines(SPEC, hunks([10, 0, ["  test('tres', async () => {"]])), {
+    whole: false,
+    outside: false,
+    lines: [],
+  });
+});
+
+test('narrowRelatedTests: hasta 100 todo; con más, cambiados y de los archivos cambiados; nunca en silencio', () => {
+  const few = ['a/x.spec.ts', 'b/y.spec.ts'];
+  assert.deepEqual(narrowRelatedTests(few, ['a/x.ts']), { run: few, rest: 0 });
+  const many = Array.from({ length: 150 }, (_, i) => `apps/portal/src/lejos/otro${i}.spec.tsx`);
+  const near = [
+    'apps/portal/src/crm/Panel.spec.tsx', // mismo nombre
+    'apps/portal/src/crm/Panel.estados.spec.tsx', // mismo nombre con aspecto
+    'apps/portal/src/crm/Otra.spec.tsx', // misma carpeta
+    'apps/portal/src/cambiado.spec.tsx', // spec cambiado
+  ];
+  const changed = ['apps/portal/src/crm/Panel.tsx', 'apps/portal/src/cambiado.spec.tsx'];
+  const result = narrowRelatedTests([...many, ...near], changed);
+  assert.deepEqual([...result.run].sort(), [...near].sort());
+  assert.equal(result.rest, 150);
+  // Nada cerca: cero que correr, pero el resto se cuenta para el aviso.
+  const none = narrowRelatedTests(many.concat('x/y.spec.ts'), ['q/z.ts']);
+  assert.deepEqual([none.run.length, none.rest], [0, 151]);
+});
+
+const PACKAGES = {
+  'apps/web': {
+    name: '@iwana/web',
+    deps: ['@iwana/ui', '@iwana/shared'],
+    hasJest: true,
+    mapped: ['@iwana/ui', '@iwana/shared'],
+  },
+  'apps/api': {
+    name: '@iwana/api',
+    deps: ['@iwana/db', '@iwana/shared'],
+    hasJest: true,
+    mapped: ['@iwana/db', '@iwana/shared'],
+  },
+  'packages/ui': {
+    name: '@iwana/ui',
+    deps: ['@iwana/shared'],
+    hasJest: true,
+    mapped: ['@iwana/shared'],
+  },
+  'packages/database': { name: '@iwana/db', deps: ['@iwana/shared'], hasJest: true, mapped: [] },
+  'packages/shared': { name: '@iwana/shared', deps: [], hasJest: true, mapped: [] },
+  'packages/storage': { name: '@iwana/storage', deps: [], hasJest: false, mapped: [] },
+};
+
+test('unitPlan: relacionadas en el paquete y en dependientes; vacío; paquete completo con motivo', () => {
+  const plan = (changes) =>
+    Object.fromEntries(
+      unitPlan(
+        changes.map((path) => ({ status: 'M', path })),
+        PACKAGES,
+      ).map((p) => [p.name, p]),
+    );
+  const ui = plan(['packages/ui/src/lib/listbox.ts']);
+  assert.equal(ui['@iwana/ui'].mode, 'related');
+  assert.equal(ui['@iwana/web'].mode, 'related'); // dependiente que resuelve @iwana/ui a src
+  assert.deepEqual(ui['@iwana/web'].roots, ['apps/web', 'packages/ui']);
+  assert.equal(ui['@iwana/api'].mode, 'none');
+  // Sin cambios de código: nada. Documentos del paquete no cuentan.
+  assert.equal(plan(['docs/x.md'])['@iwana/web'].mode, 'none');
+  assert.equal(plan(['apps/web/README.md'])['@iwana/web'].mode, 'none');
+  // Una dependencia que Jest no resuelve a src (db no mapea shared): completo, nunca selección vacía.
+  const shared = plan(['packages/shared/src/index.ts']);
+  assert.equal(shared['@iwana/db'].mode, 'full');
+  assert.match(shared['@iwana/db'].reason, /fuera de src/u);
+  assert.equal(shared['@iwana/api'].mode, 'related');
+  // Configuración: no corre el paquete entero aquí; AVISO y suite completa en CI.
+  const config = plan(['apps/api/jest.config.js'])['@iwana/api'];
+  assert.equal(config.mode, 'none');
+  assert.match(config.warn, /configuración cambiada.*suite completa en CI/u);
+  assert.match(plan(['packages/ui/package.json'])['@iwana/web'].warn, /suite completa en CI/u);
+  const mixed = plan(['apps/api/jest.config.js', 'apps/api/src/a.ts'])['@iwana/api'];
+  assert.deepEqual(
+    [mixed.mode, mixed.files, Boolean(mixed.warn)],
+    ['related', ['apps/api/src/a.ts'], true],
+  );
+  // Un borrado no se pasa a Jest (no existe en la copia).
+  const deleted = unitPlan([{ status: 'D', path: 'apps/web/src/a.ts' }], PACKAGES).find(
+    (p) => p.name === '@iwana/web',
+  );
+  assert.equal(deleted.mode, 'none');
+});
+
+test('spreadConflicts: MOD13 junto a cierre de venta sin margen; con margen o sin ancla no', () => {
+  const manifest = JSON.parse(MANIFEST_TEXT);
+  const venta = 'portal-mod05-cierre-venta-live.spec.ts';
+  const mod13 = 'portal-network-provisioning-live.spec.ts';
+  const conflict = spreadConflicts(
+    [mod13, venta, 'portal-mod05-ficha-uisp-live.spec.ts'],
+    manifest,
+  );
+  assert.equal(conflict.length, 1);
+  assert.deepEqual([conflict[0].file, conflict[0].between, conflict[0].min], [venta, 1, 9]);
+  const filler = Array.from({ length: 9 }, (_, i) => `portal-mod05-x${i}-live.spec.ts`);
+  assert.deepEqual(spreadConflicts([venta, ...filler, mod13], manifest), []);
+  assert.deepEqual(spreadConflicts([venta], manifest), []);
+  assert.deepEqual(spreadConflicts([mod13], manifest), []);
+});
+
+test('selectE2E con los specs reales: el tope por defecto conserva portal-privacy-live', () => {
+  const specs = [
+    ...readdirSync('e2e/tests').filter((name) => /^(portal|web)-.*\.spec\.ts$/u.test(name)),
+  ].map((name) => ({
+    path: `e2e/tests/${name}`,
+    source: readFileSync(`e2e/tests/${name}`, 'utf8'),
+  }));
+  const uiTexts = changedUiTexts(parseUnifiedDiff(PRIVACY_DIFF));
+  const mentions = specs.filter((spec) => spec.source.includes('Registrar autorización'));
+  assert.ok(mentions.length >= 1 && mentions.length <= 2, `menciones: ${mentions.length}`);
+  const { selected } = selectE2E({ changed: [], specs, appFiles: [], uiTexts });
+  assert.ok(selected.has('e2e/tests/portal-privacy-live.spec.ts'));
 });

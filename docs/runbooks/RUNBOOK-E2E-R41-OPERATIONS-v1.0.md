@@ -217,7 +217,10 @@ G6.5 cuentan las dos partes y `e2e-operativo-gate` en verde sobre el mismo SHA.
 Para correr una parte en local: `E2E_R41_SHARD=2
 E2E_R41_RESULTS_PATH=/tmp/e2e-r41-results.json node
 scripts/e2e-provision-operational.mjs`. Sin `E2E_R41_SHARD` corre la suite
-completa, como antes.
+completa, como antes. `E2E_ONLY_SPECS=a.spec.ts,b.spec.ts:350` (archivo o
+`archivo:línea`; no se combina con el reparto) recorta qué specs corren y no
+cambia nada más: lo usa `pnpm prepush`, CI no. Solo con él, el spec de MOD13 se
+exige únicamente si está en la lista.
 
 **Imagen del worker.** En CI, el paso «Prebuild worker E2E image» construye
 `apps/worker/Dockerfile` con buildx y la caché de capas de `production-images`
