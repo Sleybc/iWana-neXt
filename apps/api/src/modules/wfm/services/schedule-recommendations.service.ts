@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { Inject } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
@@ -78,6 +79,9 @@ interface CandidateSlotContext {
   windowStartAt: Date;
   windowEndAt: Date;
   target: TerritorialContext;
+  sameMunicipality: boolean;
+  sameSector: boolean;
+  totalScheduledMinutes: number;
 }
 
 @Injectable()
@@ -171,7 +175,29 @@ export class ScheduleRecommendationsService {
     let allOperatingWindowsMissingConfiguration = true;
 
     for (const technicianId of input.candidateUserIds) {
+      // Sin await real el bucle bloquea el proceso; una microtarea no cede, setImmediate si.
+      await yieldToEventLoop();
       const technicianEvents = eventsByTechnician.get(technicianId) ?? [];
+      // No dependen de la franja: una vez por tecnico.
+      const sameMunicipality = target.municipality
+        ? technicianEvents.some(
+            (event) => normalizeText(event.municipality) === target.municipality,
+          )
+        : false;
+      const sameSector = target.sector
+        ? technicianEvents.some((event) => normalizeText(event.sector) === target.sector)
+        : false;
+      const totalScheduledMinutes = technicianEvents.reduce(
+        (total, event) =>
+          total +
+          Math.max(
+            0,
+            Math.round(
+              (event.scheduledEndAt.getTime() - event.scheduledStartAt.getTime()) / MINUTE_MS,
+            ),
+          ),
+        0,
+      );
       const technicianAvailability = availabilityByTechnician.get(technicianId) ?? [];
       const explicitAvailability = technicianAvailability.filter(
         (item) => item.type === TechnicianAvailabilityType.AVAILABLE,
@@ -254,6 +280,9 @@ export class ScheduleRecommendationsService {
             windowStartAt,
             windowEndAt,
             target,
+            sameMunicipality,
+            sameSector,
+            totalScheduledMinutes,
           }),
         );
       }
@@ -284,25 +313,7 @@ export class ScheduleRecommendationsService {
 
   private scoreSlot(context: CandidateSlotContext): ScheduleRecommendationResult {
     const nearest = findNearestTerritorialEvent(context.events, context.target, context.startAt);
-    const sameMunicipality = context.target.municipality
-      ? context.events.some(
-          (event) => normalizeText(event.municipality) === context.target.municipality,
-        )
-      : false;
-    const sameSector = context.target.sector
-      ? context.events.some((event) => normalizeText(event.sector) === context.target.sector)
-      : false;
-    const totalScheduledMinutes = context.events.reduce(
-      (total, event) =>
-        total +
-        Math.max(
-          0,
-          Math.round(
-            (event.scheduledEndAt.getTime() - event.scheduledStartAt.getTime()) / MINUTE_MS,
-          ),
-        ),
-      0,
-    );
+    const { sameMunicipality, sameSector, totalScheduledMinutes } = context;
     const distance = nearest?.distanceKm ?? null;
     const distanceScore = scoreDistance(distance);
     const municipalityScore = sameMunicipality ? 25 : 0;

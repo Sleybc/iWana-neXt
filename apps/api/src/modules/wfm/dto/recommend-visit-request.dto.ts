@@ -15,6 +15,7 @@ import {
   Min,
 } from 'class-validator';
 import { z } from 'zod';
+import { CandidateUserIdsSchema } from './schedule-recommendation.dto';
 
 export const RecommendVisitRequestSchema = z
   .object({
@@ -23,7 +24,7 @@ export const RecommendVisitRequestSchema = z
       .int()
       .min(15)
       .max(12 * 60),
-    candidateUserIds: z.array(z.string().guid()).min(1).max(100),
+    candidateUserIds: CandidateUserIdsSchema,
     operatingSiteId: z.string().guid().optional().nullable(),
     organizationSiteId: z.string().guid().optional().nullable(),
     windowStartAt: z.string().datetime({ offset: true }).optional(),

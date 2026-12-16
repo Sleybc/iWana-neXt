@@ -1,3 +1,5 @@
+import { zonedParts, type ZonedParts } from '@iwana/shared';
+
 const INSTALLATION_START_MINUTES = 7 * 60;
 const INSTALLATION_END_MINUTES = 18 * 60;
 
@@ -6,45 +8,9 @@ export interface OperatingTimeWindow {
   endTime: string;
 }
 
-type LocalDateTimeParts = {
-  year: string;
-  month: string;
-  day: string;
-  hour: string;
-  minute: string;
-};
-
-function toLocalDateTimeParts(date: Date, timeZone: string): LocalDateTimeParts | null {
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-
-  const parts = formatter.formatToParts(date);
-  const values = Object.fromEntries(
-    parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]),
-  ) as Partial<LocalDateTimeParts>;
-
-  if (!values.year || !values.month || !values.day || !values.hour || !values.minute) {
-    return null;
-  }
-
-  return {
-    year: values.year,
-    month: values.month,
-    day: values.day,
-    hour: values.hour,
-    minute: values.minute,
-  };
+// Invalida => null; zona invalida sigue lanzando RangeError. Formateador cacheado por zona en @iwana/shared.
+function toLocalDateTimeParts(date: Date, timeZone: string): ZonedParts | null {
+  return Number.isNaN(date.getTime()) ? null : zonedParts(date, timeZone);
 }
 
 export function getLocalDateString(date: Date, timeZone: string): string | null {
@@ -54,7 +20,7 @@ export function getLocalDateString(date: Date, timeZone: string): string | null 
     return null;
   }
 
-  return `${localDate.year}-${localDate.month}-${localDate.day}`;
+  return localDate.date;
 }
 
 export function isScheduleRangeWithinOperatingWindow(
@@ -70,14 +36,11 @@ export function isScheduleRangeWithinOperatingWindow(
     return false;
   }
 
-  const startMinutes = Number(localStart.hour) * 60 + Number(localStart.minute);
-  const endMinutes = Number(localEnd.hour) * 60 + Number(localEnd.minute);
+  const startMinutes = localStart.minutes;
+  const endMinutes = localEnd.minutes;
   const windowStartMinutes = toClockMinutes(window.startTime);
   const windowEndMinutes = toClockMinutes(window.endTime);
-  const isSameLocalDay =
-    localStart.year === localEnd.year &&
-    localStart.month === localEnd.month &&
-    localStart.day === localEnd.day;
+  const isSameLocalDay = localStart.date === localEnd.date;
 
   return (
     isSameLocalDay &&

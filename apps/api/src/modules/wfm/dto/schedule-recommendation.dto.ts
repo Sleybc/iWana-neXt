@@ -18,6 +18,13 @@ import {
 import { z } from 'zod';
 import { WfmWorkType } from '@iwana/shared';
 
+// Limites sobre la lista original; luego minusculas (UUID en otra caja evadiria el Set) y sin repetidos.
+export const CandidateUserIdsSchema = z
+  .array(z.string().guid())
+  .min(1)
+  .max(100)
+  .transform((ids) => [...new Set(ids.map((id) => id.toLowerCase()))]);
+
 export const ScheduleRecommendationRequestSchema = z
   .object({
     workType: z.nativeEnum(WfmWorkType),
@@ -28,7 +35,7 @@ export const ScheduleRecommendationRequestSchema = z
       .max(12 * 60),
     windowStartAt: z.string().datetime({ offset: true }),
     windowEndAt: z.string().datetime({ offset: true }),
-    candidateUserIds: z.array(z.string().guid()).min(1).max(100),
+    candidateUserIds: CandidateUserIdsSchema,
     operatingSiteId: z.string().guid().optional().nullable(),
     organizationSiteId: z.string().guid().optional().nullable(),
     municipality: z.string().max(120).optional().nullable(),
