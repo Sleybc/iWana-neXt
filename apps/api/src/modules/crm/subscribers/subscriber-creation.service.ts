@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -14,6 +14,7 @@ import {
   DocumentTypeParty,
 } from '@iwana/shared';
 import { ExpedienteRecord } from '../expedientes/entities/expediente-record.entity';
+import { isValidStratum } from '../expedientes/stratum';
 import { SubscribersService } from './subscribers.service';
 import { SubscriberConvertedEvent } from './events/subscriber-converted.event';
 import { AuditService } from '../../audit/audit.service';
@@ -160,6 +161,18 @@ export class SubscriberCreationService {
 
     // 2. Determinar personType según los datos del expediente
     const personType = this.resolvePersonType(expediente);
+
+    // El CHECK de BD acepta NULL o 1–6; fallar antes del INSERT con un código que el usuario pueda corregir.
+    if (
+      expediente.stratum != null
+        ? !isValidStratum(expediente.stratum)
+        : personType === PersonType.NATURAL
+    ) {
+      throw new BadRequestException({
+        code: 'SUBSCRIBER_STRATUM_INVALID',
+        message: 'El estrato del expediente debe estar entre 1 y 6 para convertirlo en suscriptor.',
+      });
+    }
 
     // 3. Determinar customerSegment (por defecto según tipo de persona)
     const customerSegment = this.resolveCustomerSegment(expediente, personType);

@@ -9,6 +9,8 @@ import {
   getSectionCompletionFields,
   calculateSectionCompletion,
   canonicalizeExpedientePersonType,
+  FIELD_PLACEHOLDERS as PLACEHOLDERS,
+  getStratumPayloadValue,
 } from './constants';
 
 describe('sections constants', () => {
@@ -124,6 +126,31 @@ describe('sections constants', () => {
       'stratum',
       'neighborhood',
     ]);
+  });
+
+  it('el estrato es opcional para persona jurídica y requerido para natural', () => {
+    expect(getSectionCompletionFields('location', 'PERSONA_JURIDICA')).not.toContain('stratum');
+    expect(getSectionCompletionFields('location', 'JURIDICA')).not.toContain('stratum');
+    expect(getSectionCompletionFields('location', 'PERSONA_NATURAL')).toContain('stratum');
+  });
+
+  it('un estrato 0 histórico no cuenta como completo y guardar Sin estrato es un cambio', () => {
+    expect(calculateSectionCompletion(['stratum'], { stratum: '0' })).toBe(0);
+    expect(calculateSectionCompletion(['stratum'], { stratum: '3' })).toBe(100);
+    expect(PLACEHOLDERS.stratum).toBe('Estrato 1 a 6');
+
+    const saved = buildDraftValues({ stratum: 0 } as ExpedienteRecord);
+    expect(saved.stratum).toBe('0');
+    expect(getDirtySections({ ...saved, stratum: '' }, saved).has('location')).toBe(true);
+  });
+
+  it('al guardar, jurídica envía null para Sin estrato y natural omite el vacío y el 0', () => {
+    expect(getStratumPayloadValue('', 'PERSONA_JURIDICA')).toBeNull();
+    expect(getStratumPayloadValue('0', 'PERSONA_JURIDICA')).toBeNull();
+    expect(getStratumPayloadValue('4', 'PERSONA_JURIDICA')).toBe('4');
+    expect(getStratumPayloadValue('', 'PERSONA_NATURAL')).toBeUndefined();
+    expect(getStratumPayloadValue('0', 'PERSONA_NATURAL')).toBeUndefined();
+    expect(getStratumPayloadValue('2', 'PERSONA_NATURAL')).toBe('2');
   });
 
   it('sí exige coordenadas dentro de la completitud de Viabilidad técnica', () => {

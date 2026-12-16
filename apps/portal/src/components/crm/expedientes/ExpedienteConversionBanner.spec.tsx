@@ -72,6 +72,11 @@ describe('ExpedienteConversionBanner', () => {
       'El suscriptor no se activó: registra al menos un teléfono o un correo.',
     ],
     [
+      'SUBSCRIBER_STRATUM_INVALID',
+      'crm.expediente.ready-for-installation',
+      'No se creó el suscriptor: revisa el estrato en Dirección. Debe estar entre 1 y 6; las empresas pueden quedar sin estrato.',
+    ],
+    [
       'CONVERSION_FAILED',
       'crm.expediente.ready-for-installation',
       'No se pudo completar la conversión. Vuelve a intentarlo; si el problema continúa, contacta a soporte.',

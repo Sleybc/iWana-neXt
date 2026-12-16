@@ -200,13 +200,18 @@ describe('ExpedienteDetailBootstrapService', () => {
         expect.arrayContaining([expect.stringContaining(`NULLIF(BTRIM(expediente.${textColumn})`)]),
       );
     }
-    for (const numericColumn of ['stratum', 'latitude', 'longitude']) {
+    for (const numericColumn of ['latitude', 'longitude']) {
       expect(presenceSql).toEqual(
         expect.arrayContaining([
           expect.stringContaining(`expediente.${numericColumn} IS NOT NULL`),
         ]),
       );
     }
+    // Un estrato fuera de 1–6 (p. ej. un 0 histórico) no cuenta como presente.
+    expect(projectionQuery.addSelect).toHaveBeenCalledWith(
+      'CASE WHEN expediente.stratum BETWEEN 1 AND 6 THEN TRUE ELSE FALSE END',
+      'bootstrap_has_stratum',
+    );
     expect(metadataFind).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({

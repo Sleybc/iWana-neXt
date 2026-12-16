@@ -31,6 +31,9 @@ export {
   getMunicipiosByDepartamento,
 };
 
+/** Valor de la opción «Sin estrato»: el vacío no es seleccionable en la lista. */
+export const STRATUM_NONE_VALUE = 'none';
+
 export const EMPTY_VALUE = '';
 
 const IDENTIFICATION_REQUIRED_FIELDS_BASE = [
@@ -337,7 +340,7 @@ export const FIELD_PLACEHOLDERS: Record<string, string> = {
   municipality: 'Selecciona el municipio',
   department: 'Cundinamarca',
   postalCode: '252601',
-  stratum: 'Estrato 0 a 6',
+  stratum: 'Estrato 1 a 6',
   neighborhood: 'Barrio o vereda',
   latitude: '4.7110',
   longitude: '-74.0721',
@@ -595,7 +598,23 @@ export function getSectionCompletionFields(
   }
 
   const section = SECTIONS.find((current) => current.id === sectionId);
-  return section?.completionFields ?? [];
+  const fields = section?.completionFields ?? [];
+  // El estrato es opcional para persona jurídica: no deja incompleta la sección.
+  return sectionId === 'location' &&
+    canonicalizeExpedientePersonType(personType) === 'PERSONA_JURIDICA'
+    ? fields.filter((field) => field !== 'stratum')
+    : fields;
+}
+
+/** Valor del estrato para el PATCH: `null` borra (solo jurídica); `undefined` no lo envía. */
+export function getStratumPayloadValue(
+  value: string | undefined,
+  personType: string | null | undefined,
+): string | null | undefined {
+  const stratum = value?.trim();
+  const valid = stratum && stratum !== '0' ? stratum : undefined;
+  if (canonicalizeExpedientePersonType(personType) === 'PERSONA_JURIDICA') return valid ?? null;
+  return valid;
 }
 
 export function buildDraftValues(
@@ -662,7 +681,10 @@ export function calculateSectionCompletion(fields: readonly string[], values: Dr
     return 0;
   }
 
-  const completedFields = fields.filter((field) => values[field]?.trim()).length;
+  // Un estrato 0 histórico no es válido: no cuenta como dato completo.
+  const completedFields = fields.filter(
+    (field) => values[field]?.trim() && !(field === 'stratum' && values[field] === '0'),
+  ).length;
   return Math.round((completedFields / fields.length) * 100);
 }
 

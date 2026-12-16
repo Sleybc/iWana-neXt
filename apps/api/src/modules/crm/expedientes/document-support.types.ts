@@ -129,7 +129,7 @@ function normalizePersonType(value: string | null | undefined): string {
     .replace(/\s+/g, '_');
 }
 
-function isLegalEntityPersonType(value: string | null | undefined): boolean {
+export function isLegalEntityPersonType(value: string | null | undefined): boolean {
   const normalized = normalizePersonType(value);
   return (
     normalized === 'PERSONA_JURIDICA' ||

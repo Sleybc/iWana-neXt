@@ -5,6 +5,7 @@ import { ExpedienteRecord } from './entities/expediente-record.entity';
 import { type CrmQuoteSnapshot } from '../ports/crm-quote-read.port';
 import {
   getDocumentDefinitionsByPersonType,
+  isLegalEntityPersonType,
   type StoredDocumentSupportMap,
 } from './document-support.types';
 import {
@@ -14,6 +15,7 @@ import {
   type SectionCompletenessItem,
   type SectionCompletenessSummary,
 } from './expediente-section-completeness.types';
+import { isValidStratum } from './stratum';
 
 interface SectionRequirement {
   fieldKey: string;
@@ -119,11 +121,16 @@ export class ExpedienteSectionCompletenessService {
         fieldLabel: 'Código postal',
         fulfilled: sensitiveFieldPresence?.hasPostalCode ?? this.hasText(expediente.postalCode),
       },
-      {
-        fieldKey: 'stratum',
-        fieldLabel: 'Estrato',
-        fulfilled: sensitiveFieldPresence?.hasStratum ?? expediente.stratum != null,
-      },
+      // Para persona jurídica el estrato es opcional: no entra en la completitud.
+      ...(isLegalEntityPersonType(expediente.personType)
+        ? []
+        : [
+            {
+              fieldKey: 'stratum',
+              fieldLabel: 'Estrato',
+              fulfilled: sensitiveFieldPresence?.hasStratum ?? isValidStratum(expediente.stratum),
+            },
+          ]),
       {
         fieldKey: 'neighborhood',
         fieldLabel: 'Sector / barrio',

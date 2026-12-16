@@ -4,10 +4,12 @@ import { Input, Select } from '@iwana/ui';
 import {
   DEPARTAMENTO_DEFAULT,
   DEPARTAMENTOS,
+  canonicalizeExpedientePersonType,
   EMPTY_VALUE,
   FIELD_LABELS,
   FIELD_PLACEHOLDERS,
   getMunicipiosByDepartamento,
+  STRATUM_NONE_VALUE,
 } from './constants';
 import type { DraftValues } from './types';
 
@@ -19,6 +21,9 @@ interface LocationSectionProps {
 }
 
 export function LocationSection({ draftValues, onChange }: LocationSectionProps) {
+  const isJuridica =
+    canonicalizeExpedientePersonType(draftValues.personType) === 'PERSONA_JURIDICA';
+  const stratum = draftValues.stratum ?? EMPTY_VALUE;
   const municipios = getMunicipiosByDepartamento(draftValues.department ?? DEPARTAMENTO_DEFAULT);
 
   return (
@@ -76,11 +81,23 @@ export function LocationSection({ draftValues, onChange }: LocationSectionProps)
         <Select
           id="location-stratum"
           label={FIELD_LABELS.stratum!}
-          value={draftValues.stratum ?? EMPTY_VALUE}
-          onChange={(event) => onChange('stratum', event.target.value)}
+          value={isJuridica && stratum === EMPTY_VALUE ? STRATUM_NONE_VALUE : stratum}
+          onChange={(event) =>
+            onChange(
+              'stratum',
+              event.target.value === STRATUM_NONE_VALUE ? EMPTY_VALUE : event.target.value,
+            )
+          }
           placeholder="Selecciona"
+          {...(stratum === '0'
+            ? {
+                helperText: isJuridica
+                  ? 'El estrato 0 guardado no es válido. Elige de 1 a 6 o Sin estrato.'
+                  : 'El estrato 0 guardado no es válido. Elige de 1 a 6.',
+              }
+            : {})}
         >
-          <option value="0">0</option>
+          {isJuridica ? <option value={STRATUM_NONE_VALUE}>Sin estrato</option> : null}
           <option value="1">1</option>
           <option value="2">2</option>
           <option value="3">3</option>

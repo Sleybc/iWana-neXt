@@ -16,6 +16,8 @@ export function getExpedienteConversionFailureMessage(
       return 'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Consentimientos y vuelve a intentarlo.';
     case 'PRIVACY_LEGAL_TEXT_NOT_PUBLISHED':
       return 'No se creó el suscriptor: la empresa no tiene publicado el texto de autorización. Pide a quien administra la privacidad que lo publique.';
+    case 'SUBSCRIBER_STRATUM_INVALID':
+      return 'No se creó el suscriptor: revisa el estrato en Dirección. Debe estar entre 1 y 6; las empresas pueden quedar sin estrato.';
     case 'SUBSCRIBER_CONTACT_REQUIRED':
       if (failure.eventName === 'crm.expediente.activated') {
         return 'El suscriptor no se activó: registra al menos un teléfono o un correo.';

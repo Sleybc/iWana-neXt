@@ -383,6 +383,47 @@ describe('SubscriberCreationService', () => {
       );
     });
 
+    describe('validación de estrato antes del INSERT', () => {
+      const expedienteConEstrato = (base: object, stratum: number | null) => {
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+          callback({ manager: { findOne: async () => ({ ...base, stratum }) } }),
+        );
+        subscribersServiceMock.createFromExpediente.mockResolvedValue({
+          id: 'sub-stratum',
+          partyId: 'party-stratum',
+          status: SubscriberStatus.PROSPECT,
+        });
+      };
+
+      it.each([
+        ['jurídica con estrato 0', mockExpedienteJuridica, 0],
+        ['natural con estrato 0', mockExpedienteNatural, 0],
+        ['natural con estrato 7', mockExpedienteNatural, 7],
+        ['natural sin estrato', mockExpedienteNatural, null],
+      ])(
+        'rechaza %s con SUBSCRIBER_STRATUM_INVALID sin crear el suscriptor',
+        async (_n, base, stratum) => {
+          expedienteConEstrato(base, stratum);
+
+          await expect(service.createFromExpediente('exp-x', 'actor-1')).rejects.toMatchObject({
+            response: expect.objectContaining({ code: 'SUBSCRIBER_STRATUM_INVALID' }),
+          });
+          expect(subscribersServiceMock.createFromExpediente).not.toHaveBeenCalled();
+        },
+      );
+
+      it('convierte persona jurídica sin estrato', async () => {
+        expedienteConEstrato(mockExpedienteJuridica, null);
+
+        await expect(service.createFromExpediente('exp-x', 'actor-1')).resolves.toBe('sub-stratum');
+        expect(subscribersServiceMock.createFromExpediente).toHaveBeenCalledWith(
+          'exp-x',
+          expect.objectContaining({ stratum: null }),
+          'actor-1',
+        );
+      });
+    });
+
     it('convierte un expediente sin canales de contacto y los entrega como null', async () => {
       const expedienteSinContacto = {
         ...mockExpedienteNatural,

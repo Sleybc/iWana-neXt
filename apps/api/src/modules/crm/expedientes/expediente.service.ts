@@ -103,6 +103,7 @@ import {
   type StoredDocumentSupportMap,
   type StoredDocumentSupportVersion,
 } from './document-support.types';
+import { isValidStratum } from './stratum';
 import {
   evaluateProvisioningReadiness,
   isBlockingLegalComplianceStatus,
@@ -2385,8 +2386,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
           result.postalCode = this.normalizeOptionalText(data.postalCode);
         }
         if ('stratum' in data) {
-          const parsedStratum = this.parseOptionalNumber(data.stratum, 'stratum');
-          result.stratum = parsedStratum;
+          result.stratum = this.parseStratum(data.stratum);
         }
         if (data.neighborhood) result.neighborhood = String(data.neighborhood);
         if ('latitude' in data) {
@@ -2574,6 +2574,23 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     } catch {
       return value;
     }
+  }
+
+  /** Estrato entero 1–6 o vacío (sin estrato); cualquier otro valor se rechaza. */
+  private parseStratum(value: unknown): number | null {
+    const isBlank =
+      value === null || value === undefined || (typeof value === 'string' && !value.trim());
+    if (isBlank) return null;
+    const parsed =
+      typeof value === 'number' || typeof value === 'string' ? Number(value) : Number.NaN;
+    if (!isValidStratum(parsed)) {
+      throw new BadRequestException({
+        code: 'INVALID_STRATUM',
+        message: 'El estrato debe ser un número entre 1 y 6.',
+        field: 'stratum',
+      });
+    }
+    return parsed;
   }
 
   private parseOptionalNumber(

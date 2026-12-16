@@ -19,6 +19,7 @@ export {
   hasPersistedIdentificationData,
   getSectionRenderFields,
   getSectionPayloadFields,
+  getStratumPayloadValue,
   getSectionCompletionFields,
   applyIdentificationDerivedDefaults,
   buildDraftValues,

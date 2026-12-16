@@ -98,6 +98,7 @@ import {
   getIdentificationValidationMessage,
   hasPersistedIdentificationData,
   getSectionPayloadFields,
+  getStratumPayloadValue,
   buildDraftValues,
   getDirtySections,
   getSectionEditableFields,
@@ -830,6 +831,12 @@ export default function ExpedienteDetailPage() {
 
       if (field === 'altContactName' || field === 'altContactPhone') {
         if (canReadContact) accumulator[field] = value || null;
+        return accumulator;
+      }
+
+      if (field === 'stratum') {
+        const stratum = getStratumPayloadValue(value, effectivePersonType);
+        if (stratum !== undefined) accumulator[field] = stratum;
         return accumulator;
       }
 

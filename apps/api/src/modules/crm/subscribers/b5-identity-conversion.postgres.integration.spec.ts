@@ -47,6 +47,7 @@ import { StatusChange } from '../expedientes/entities/status-change.entity';
 import { SalesAttribution } from '../attributions/entities/sales-attribution.entity';
 import { CrmConversionFailure } from '../expedientes/entities/crm-conversion-failure.entity';
 import { ExpedienteService } from '../expedientes/expediente.service';
+import { ExpedienteSection } from '../expedientes/dto/update-section.dto';
 import { Contract } from '../contracts/entities/contract.entity';
 import { ContractStatus } from '../enums/contract-status.enum';
 import { DataAuthorizationEntity } from '../../privacy/entities/data-authorization.entity';
@@ -921,6 +922,63 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
         `consent_records:${sourceConsents[0]?.id}`,
       ]),
     ).toBe(0);
+  });
+
+  it('rechaza un estrato 0 histórico en persona jurídica y convierte con estrato NULL tras corregirlo', async () => {
+    const auditService = makeAuditService();
+    const subscribersService = makeSubscribersService(auditService);
+    const conversion = new SubscriberCreationService(
+      dataSource,
+      testConfig,
+      subscribersService,
+      new EventEmitter2(),
+      auditService,
+    );
+    const expedienteService = makeExpedienteService(
+      auditService,
+      subscribersService,
+      new EventEmitter2(),
+    );
+    // Dato histórico: la oportunidad aceptaba estrato 0 y se insertó tal cual.
+    const expediente = await createExpediente({
+      personType: 'PERSONA_JURIDICA',
+      documentType: 'NIT',
+      documentNumberEncrypted: null,
+      companyName: 'Empresa sintética estrato 0',
+      fiscalDocumentEncrypted: encryptAes256Gcm('900765432', encryptionKey),
+      stratum: 0,
+    });
+    const storedStratum = async () =>
+      (
+        (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+          qr.query('SELECT stratum FROM expediente_records WHERE id = $1', [expediente.id]),
+        )) as Array<{ stratum: number | null }>
+      )[0]?.stratum;
+    expect(await storedStratum()).toBe(0);
+    const partyCountBefore = await countRows('party');
+
+    await expect(
+      TenantContext.run(context(), () => conversion.createFromExpediente(expediente.id, actorId)),
+    ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_STRATUM_INVALID' }, status: 400 });
+    expect(await countRows('subscribers', 'WHERE expediente_id = $1', [expediente.id])).toBe(0);
+    expect(await countRows('party')).toBe(partyCountBefore);
+
+    await TenantContext.run(context(), () =>
+      expedienteService.updateSection(
+        expediente.id,
+        { section: ExpedienteSection.LOCATION, data: { stratum: null } },
+        actorId,
+      ),
+    );
+    expect(await storedStratum()).toBeNull();
+
+    const subscriberId = await TenantContext.run(context(), () =>
+      conversion.createFromExpediente(expediente.id, actorId),
+    );
+    const rows = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query('SELECT stratum FROM subscribers WHERE id = $1', [subscriberId]),
+    )) as Array<{ stratum: number | null }>;
+    expect(rows).toEqual([{ stratum: null }]);
   });
 
   it('convierte dos veces con las mismas filas de autorización por sourceRef', async () => {

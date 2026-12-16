@@ -109,8 +109,20 @@ jest.mock('@/components/crm/expedientes/sections', () => {
 });
 
 jest.mock('@/components/crm/expedientes/sections/ExpedienteSections', () => ({
-  ExpedienteSections: ({ onSaveSection }: { onSaveSection: (section: string) => void }) => (
+  ExpedienteSections: ({
+    onSaveSection,
+    onDraftChange,
+  }: {
+    onSaveSection: (section: string) => void;
+    onDraftChange: (field: string, value: string) => void;
+  }) => (
     <div>
+      <button type="button" onClick={() => onDraftChange('stratum', '')}>
+        Elegir Sin estrato
+      </button>
+      <button type="button" onClick={() => onSaveSection('location')}>
+        Guardar dirección
+      </button>
       <div>Contenido gestión</div>
       <button type="button" onClick={() => onSaveSection('contact')}>
         Guardar sección
@@ -1182,6 +1194,34 @@ describe('ExpedienteDetailPage', () => {
       );
     });
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
+  });
+
+  it('jurídica con estrato 0 guardado: elegir Sin estrato y guardar envía stratum null', async () => {
+    crmApiMock.getExpediente.mockResolvedValue(
+      buildExpedienteResponse({
+        data: buildExpediente({
+          personType: 'PERSONA_JURIDICA',
+          documentType: 'NIT',
+          companyName: 'Empresa sintética',
+          stratum: 0,
+        }),
+      }),
+    );
+    render(<ExpedienteDetailPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+    await screen.findByText('Contenido gestión');
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir Sin estrato' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
+
+    await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
+    const [id, section, payload] = crmApiMock.updateExpedienteSection.mock.calls[0] as [
+      string,
+      string,
+      Record<string, unknown>,
+    ];
+    expect([id, section]).toEqual(['exp-1', 'location']);
+    expect(payload).toHaveProperty('stratum', null);
   });
 
   describe.each([

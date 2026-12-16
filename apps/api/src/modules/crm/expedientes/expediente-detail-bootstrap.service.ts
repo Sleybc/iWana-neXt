@@ -235,7 +235,7 @@ export class ExpedienteDetailBootstrapService {
           PRESENCE_ALIASES.hasPostalCode,
         )
         .addSelect(
-          'CASE WHEN expediente.stratum IS NOT NULL THEN TRUE ELSE FALSE END',
+          'CASE WHEN expediente.stratum BETWEEN 1 AND 6 THEN TRUE ELSE FALSE END',
           PRESENCE_ALIASES.hasStratum,
         )
         .addSelect(

@@ -1,5 +1,6 @@
 import { ExpedienteSectionCompletenessService } from '../expediente-section-completeness.service';
 import { ExpedienteRecord } from '../entities/expediente-record.entity';
+import { type ExpedienteSensitiveFieldPresence } from '../expediente-section-completeness.types';
 
 describe('ExpedienteSectionCompletenessService', () => {
   const service = new ExpedienteSectionCompletenessService();
@@ -151,6 +152,59 @@ describe('ExpedienteSectionCompletenessService', () => {
     expect(result.installationReadiness).toEqual(
       expect.objectContaining({ status: 'NOT_READY', canTransition: false }),
     );
+  });
+
+  describe('estrato en la sección Dirección', () => {
+    const addressSection = (personType: string, stratum: number | null, hasStratum?: boolean) => {
+      const result = service.calculateSummary({
+        expediente: buildExpediente({
+          personType,
+          stratum,
+          address: 'Dirección sintética',
+          municipality: 'Municipio sintético',
+          department: 'Departamento sintético',
+          postalCode: '00000',
+          neighborhood: 'Sector sintético',
+        }),
+        consents: [],
+        quotes: [],
+        coverageChecks: [],
+        ...(hasStratum === undefined
+          ? {}
+          : {
+              sensitiveFieldPresence: {
+                hasAddress: true,
+                hasMunicipality: true,
+                hasDepartment: true,
+                hasPostalCode: true,
+                hasStratum,
+                hasNeighborhood: true,
+              } as ExpedienteSensitiveFieldPresence,
+            }),
+      });
+      return result.sections.find((section) => section.key === 'address');
+    };
+
+    it('persona jurídica sin estrato completa la sección', () => {
+      expect(addressSection('PERSONA_JURIDICA', null)).toEqual(
+        expect.objectContaining({ percentage: 100 }),
+      );
+      expect(addressSection('PERSONA_JURIDICA', null, false)).toEqual(
+        expect.objectContaining({ percentage: 100 }),
+      );
+    });
+
+    it('persona natural sin estrato deja la sección incompleta', () => {
+      expect(addressSection('PERSONA_NATURAL', null)?.missingFields).toEqual(
+        expect.arrayContaining([expect.objectContaining({ fieldKey: 'stratum' })]),
+      );
+      expect(addressSection('PERSONA_NATURAL', null, false)?.percentage).toBeLessThan(100);
+    });
+
+    it('un estrato 0 histórico no cuenta como estrato válido en persona natural', () => {
+      expect(addressSection('PERSONA_NATURAL', 0)?.percentage).toBeLessThan(100);
+      expect(addressSection('PERSONA_NATURAL', 3)?.percentage).toBe(100);
+    });
   });
 
   it('permite continuar cuando solo faltan los soportes documentales', () => {

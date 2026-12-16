@@ -1457,6 +1457,61 @@ describe('ExpedienteService', () => {
     expect(updated.longitude).toBeCloseTo(-74.0721, 3);
   });
 
+  describe('estrato de la sección de ubicación', () => {
+    const runStratum = (stratum: unknown) => {
+      const expediente = buildExpediente({ id: 'exp-stratum' });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            save: async (_entity: unknown, data: ExpedienteRecord) => data,
+            update: jest.fn().mockResolvedValue(undefined),
+            findOne: async () => expediente,
+          },
+        }),
+      );
+      completenessCalculatorMock.calculate.mockResolvedValue({
+        commercial: 80,
+        legal: 50,
+        technical: 40,
+        operational: 30,
+        overall: 50,
+      });
+      return service.updateSection(
+        'exp-stratum',
+        {
+          section: ExpedienteSection.LOCATION,
+          data: { stratum },
+        } satisfies UpdateSectionDto,
+        'user-location',
+      );
+    };
+
+    it.each([0, 7, 2.5, '0', 'abc', true])(
+      'rechaza el estrato %p con INVALID_STRATUM',
+      async (value) => {
+        await expect(runStratum(value)).rejects.toMatchObject({
+          response: {
+            code: 'INVALID_STRATUM',
+            message: 'El estrato debe ser un número entre 1 y 6.',
+          },
+        });
+      },
+    );
+
+    it.each([
+      [1, 1],
+      [6, 6],
+      ['4', 4],
+      ['', null],
+      ['  ', null],
+      [null, null],
+    ])('acepta el estrato %p y lo guarda como %p', async (value, expected) => {
+      const updated = await runStratum(value);
+
+      expect(updated.stratum).toBe(expected);
+    });
+  });
+
   it('rechaza ubicación con coordenada inválida devolviendo error semántico', async () => {
     const expediente = buildExpediente({ id: 'exp-location-2' });
 
