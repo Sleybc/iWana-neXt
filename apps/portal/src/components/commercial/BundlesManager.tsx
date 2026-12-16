@@ -51,6 +51,8 @@ import {
 } from '@/components/commercial/commercial-tab-params';
 import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
+import { CompanyZoneScope, useCompanyZoneState } from '@/components/shared/company-zone';
+import { formatValidityRange } from '@/components/commercial/commercial-validity';
 import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import { useCommercialFocusConsume } from '@/components/commercial/useCommercialFocusConsume';
 
@@ -63,12 +65,6 @@ interface BundlesManagerProps {
 const BUNDLE_FORM_ID = 'bundle-form';
 
 const BUNDLE_RESOURCE = { singular: 'combo', plural: 'combos' } as const;
-
-function formatDateRange(validFrom: string, validTo: string | null): string {
-  const from = new Date(validFrom).toLocaleDateString('es-CO');
-  const to = validTo ? new Date(validTo).toLocaleDateString('es-CO') : 'Sin vencimiento';
-  return `${from} - ${to}`;
-}
 
 function renderDiscount(bundle: CommercialBundle) {
   if (bundle.discountType === DiscountType.PERCENTAGE) {
@@ -98,7 +94,18 @@ function mapActionError(error: unknown): string {
   return 'No fue posible desactivar el combo. Intenta de nuevo.';
 }
 
-export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: BundlesManagerProps) {
+/** Una sola lectura de la zona de la empresa para el listado y el formulario de vigencia. */
+export function BundlesManager(props: BundlesManagerProps) {
+  return (
+    <CompanyZoneScope>
+      <BundlesManagerContent {...props} />
+    </CompanyZoneScope>
+  );
+}
+
+function BundlesManagerContent({ canEdit, focusId = null, onFocusConsumed }: BundlesManagerProps) {
+  const zoneState = useCompanyZoneState();
+  const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -502,7 +509,9 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
                   </TableCell>
                   <TableCell numeric>{bundle.itemCount ?? 0}</TableCell>
                   <TableCell numeric>{renderDiscount(bundle)}</TableCell>
-                  <TableCell>{formatDateRange(bundle.validFrom, bundle.validTo)}</TableCell>
+                  <TableCell>
+                    {formatValidityRange(bundle.validFrom, bundle.validTo, timeZone)}
+                  </TableCell>
                   <TableCell>
                     <CatalogStatusBadge isActive={bundle.isActive} />
                   </TableCell>
@@ -524,7 +533,10 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
                 fields={[
                   { label: 'Ítems', value: String(bundle.itemCount ?? 0) },
                   { label: 'Descuento', value: renderDiscount(bundle) },
-                  { label: 'Vigencia', value: formatDateRange(bundle.validFrom, bundle.validTo) },
+                  {
+                    label: 'Vigencia',
+                    value: formatValidityRange(bundle.validFrom, bundle.validTo, timeZone),
+                  },
                 ]}
               />
             ))}
@@ -560,7 +572,12 @@ export function BundlesManager({ canEdit, focusId = null, onFocusConsumed }: Bun
             <Button type="button" variant="ghost" disabled={isSubmitting} onClick={handlePeekClose}>
               Cancelar
             </Button>
-            <Button type="submit" form={BUNDLE_FORM_ID} disabled={!canEdit} loading={isSubmitting}>
+            <Button
+              type="submit"
+              form={BUNDLE_FORM_ID}
+              disabled={!canEdit || !timeZone}
+              loading={isSubmitting}
+            >
               {isEditMode ? 'Guardar' : 'Crear combo'}
             </Button>
           </div>

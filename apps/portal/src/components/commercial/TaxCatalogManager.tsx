@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, Pencil, Trash2, Lock, HelpCircle, CircleAlert, CheckCircle2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Lock, CircleAlert, CheckCircle2 } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -13,12 +13,10 @@ import {
   DataListItem,
   EmptyState,
   FormField,
+  InfoHint,
   Input,
   OperationalSidePeek,
   Panel,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Select,
   SkeletonBlock,
   Table,
@@ -50,21 +48,6 @@ import {
   resolveTaxLabel,
 } from '@/components/commercial/commercial-labels';
 import { formatTaxRatePercent } from '@/components/commercial/commercial-format';
-
-// ── Tooltip de ayuda reutilizable ─────────────────────────────────────────────
-
-function HelpPopover({ children }: { children: React.ReactNode }) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Ayuda">
-          <HelpCircle aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent>{children}</PopoverContent>
-    </Popover>
-  );
-}
 
 const TAX_RESOURCE = { singular: 'definición', plural: 'definiciones' } as const;
 
@@ -638,7 +621,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                 <FormField
                   label="Categoría"
                   labelAdornment={
-                    <HelpPopover>
+                    <InfoHint label="Ayuda sobre categoría">
                       <p className="mb-1 font-semibold">Tipos de categoría</p>
                       <ul className="list-disc space-y-1 pl-4 text-xs">
                         <li>
@@ -661,7 +644,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                           anteriores
                         </li>
                       </ul>
-                    </HelpPopover>
+                    </InfoHint>
                   }
                 >
                   <Select
@@ -682,7 +665,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                 <FormField
                   label="Jurisdicción"
                   labelAdornment={
-                    <HelpPopover>
+                    <InfoHint label="Ayuda sobre jurisdicción">
                       <p className="mb-1 font-semibold">¿Dónde aplica este tributo?</p>
                       <ul className="list-disc space-y-1 pl-4 text-xs">
                         <li>
@@ -696,7 +679,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                           Bogotá)
                         </li>
                       </ul>
-                    </HelpPopover>
+                    </InfoHint>
                   }
                 >
                   <Select
@@ -736,7 +719,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
             <FormField
               label="Tratamiento"
               labelAdornment={
-                <HelpPopover>
+                <InfoHint label="Ayuda sobre tratamiento">
                   <p className="mb-1 font-semibold">¿Cómo se aplica este tributo?</p>
                   <ul className="list-disc space-y-1 pl-4 text-xs">
                     <li>
@@ -755,7 +738,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                       contrato)
                     </li>
                   </ul>
-                </HelpPopover>
+                </InfoHint>
               }
             >
               <Select
@@ -775,13 +758,13 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
             <FormField
               label="Contexto de aplicación"
               labelAdornment={
-                <HelpPopover>
+                <InfoHint label="Ayuda sobre contexto de aplicación">
                   <p className="text-xs">
                     Define si el tributo aplica a facturas de <strong>ventas</strong> (emitidas al
                     cliente), de <strong>compras</strong> (recibidas de proveedores) o en{' '}
                     <strong>ambos</strong> flujos.
                   </p>
-                </HelpPopover>
+                </InfoHint>
               }
             >
               <Select

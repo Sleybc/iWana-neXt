@@ -6,6 +6,7 @@ import {
   PurchaseRequestType,
 } from '@iwana/shared';
 import { inventoryApi, type ReplenishmentSuggestionRecord } from '@/lib/api-client';
+import { setTestCompanyZoneUnavailable } from '@/components/shared/company-zone.test-double';
 const mockPermissions = {
   status: 'ready',
   effectivePermissions: new Set(['inventory.stock.read']),
@@ -16,6 +17,10 @@ jest.mock('@/components/access-control/permissions-context', () => ({
 }));
 
 import { StockReplenishmentPanel } from './StockReplenishmentPanel';
+
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
 
 jest.mock('@/lib/api-client', () => {
   const actual = jest.requireActual('@/lib/api-client');
@@ -142,6 +147,55 @@ describe('StockReplenishmentPanel', () => {
     expect(values.lines[0].quantityRequested).toBe('55');
     expect(values.lines[0].suggestedPartyRefId).toBe('party-1');
     expect(values.lines[0].freeTextDescription).toBe('CAB-01 - Cable drop');
+  });
+
+  describe('«hoy» de la empresa', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+      setTestCompanyZoneUnavailable(false);
+    });
+
+    it('CA-2: a las 20:00 de Bogotá el título lleva el 16 de diciembre, no el 17 de UTC', async () => {
+      jest.useFakeTimers({
+        now: new Date('2026-12-17T01:00:00.000Z'),
+        doNotFake: [
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+          'setImmediate',
+          'nextTick',
+          'queueMicrotask',
+        ],
+      });
+      const onGenerate = jest.fn();
+      listReplenishmentSuggestionsMock.mockResolvedValue([buildSuggestion()]);
+      render(<StockReplenishmentPanel onGeneratePurchaseRequest={onGenerate} />);
+      await waitFor(() =>
+        expect(reorderTable().getByLabelText(/Seleccionar CAB-01/i)).toBeChecked(),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Generar solicitud de compra \(1\)/i }));
+
+      expect(onGenerate.mock.calls[0][0].title).toBe(
+        'Reposición sugerida 2026-12-16 — 1 ítem bajo punto de reorden',
+      );
+    });
+
+    it('sin la zona de la empresa no genera la solicitud', async () => {
+      setTestCompanyZoneUnavailable(true);
+      const onGenerate = jest.fn();
+      listReplenishmentSuggestionsMock.mockResolvedValue([buildSuggestion()]);
+      render(<StockReplenishmentPanel onGeneratePurchaseRequest={onGenerate} />);
+      await waitFor(() =>
+        expect(reorderTable().getByLabelText(/Seleccionar CAB-01/i)).toBeChecked(),
+      );
+
+      expect(
+        screen.getByRole('button', { name: /Generar solicitud de compra \(1\)/i }),
+      ).toBeDisabled();
+      expect(onGenerate).not.toHaveBeenCalled();
+    });
   });
 
   it('muestra estado vacío cuando no hay sugerencias', async () => {

@@ -11,6 +11,10 @@ import { TaskExecutionMode, TaskOriginContext } from '@iwana/shared';
 import { TaskIntakeClient } from './TaskIntakeClient';
 import { tasksApi } from '@/lib/api-client';
 
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
+
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 
@@ -148,7 +152,7 @@ describe('TaskIntakeClient', () => {
 
     render(<TaskIntakeClient />);
 
-    await user.type(screen.getByLabelText('Titulo'), 'Validar equipo retirado');
+    await user.type(screen.getByLabelText('Título'), 'Validar equipo retirado');
     // Picker de responsable (typeahead F5, spec §4.8): escribir y elegir una
     // persona; sin directorio precargado.
     await user.type(screen.getByLabelText('Responsable'), 'Lau');
@@ -180,7 +184,7 @@ describe('TaskIntakeClient', () => {
 
     render(<TaskIntakeClient />);
 
-    await user.type(screen.getByLabelText('Titulo'), 'Validar equipo retirado');
+    await user.type(screen.getByLabelText('Título'), 'Validar equipo retirado');
     await user.type(screen.getByLabelText('Responsable'), 'Lau');
     await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
     await user.selectOptions(screen.getByLabelText('Destinatario'), 'operations-area');
@@ -227,7 +231,7 @@ describe('TaskIntakeClient', () => {
 
     render(<TaskIntakeClient />);
 
-    await user.type(screen.getByLabelText('Titulo'), 'Validar equipo retirado');
+    await user.type(screen.getByLabelText('Título'), 'Validar equipo retirado');
     await user.type(screen.getByLabelText('Responsable'), 'Lau');
     await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
     await user.selectOptions(screen.getByLabelText('Destinatario'), 'operations-area');

@@ -1,5 +1,6 @@
 import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import type { AccessPermissionKey, UserRole } from '@iwana/shared';
+import { ANY_OF_PERMISSIONS_KEY } from '../decorators/any-of-permissions.decorator';
 import {
   READ_SCOPE_PERMISSIONS_KEY,
   resolveReadAccessScope,
@@ -34,9 +35,12 @@ export class TemplatePermissionsGuard {
       Reflect.getMetadata(READ_SCOPE_PERMISSIONS_KEY, context.getClass())) as
       | ReadScopePermissionsInput
       | undefined;
+    const anyOf = Reflect.getMetadata(ANY_OF_PERMISSIONS_KEY, context.getHandler()) === true;
     const allowed = readScope
       ? resolveReadAccessScope(granted, readScope) !== null
-      : required.every((key) => granted.has(key));
+      : anyOf
+        ? required.some((key) => granted.has(key))
+        : required.every((key) => granted.has(key));
     if (!allowed) {
       throw new ForbiddenException('No tiene permisos para ejecutar esta accion.');
     }

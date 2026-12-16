@@ -8,6 +8,7 @@
  *
  * Sin dependencias del producto (`@iwana/shared`): la prueba no usa el código que verifica.
  */
+import type { Page } from '@playwright/test';
 
 export const COMPANY_TIME_ZONE = 'America/Bogota';
 
@@ -96,4 +97,23 @@ export function companyInstantAt(
 export function companyClock(instant: string | Date, timeZone: string = COMPANY_TIME_ZONE): string {
   const wall = new Date(wallMsAt(new Date(instant).getTime(), timeZone));
   return `${pad(wall.getUTCHours())}:${pad(wall.getUTCMinutes())}`;
+}
+
+/**
+ * Responde `GET /wfm/agenda-settings` con la zona de la empresa. Pantallas de Tareas, OT, Comercial,
+ * Inventario y Ajustes no pintan ni guardan horas sin ella. Se registra DESPUÉS del enrutador
+ * general `**\/api/v1/**` de la spec: Playwright atiende primero la ruta registrada al final.
+ */
+export async function mockCompanyZone(
+  page: Page,
+  timeZone: string = COMPANY_TIME_ZONE,
+): Promise<void> {
+  await page.route('**/api/v1/wfm/agenda-settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ timezone: timeZone }),
+    });
+  });
 }

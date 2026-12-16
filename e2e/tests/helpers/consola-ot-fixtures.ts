@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { mockCompanyZone } from './company-time';
 import { seedPortalSession } from './portal-session';
 
 // ────────────────────────────────────────────────────────────────
@@ -355,6 +356,7 @@ export async function setupMocks(page: Page) {
 
     return json({ data: null });
   });
+  await mockCompanyZone(page);
 }
 
 // ────────────────────────────────────────────────────────────────

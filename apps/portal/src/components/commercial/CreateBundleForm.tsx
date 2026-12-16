@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useForm, Controller, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -18,7 +18,11 @@ import {
   type MultiSelectOption,
 } from '@iwana/ui';
 import { CatalogItemType, DiscountType } from '@iwana/shared';
+import { CompanyZoneStatus, useCompanyZoneState } from '@/components/shared/company-zone';
+import { todayKey } from '@/lib/agenda-time';
+import { civilDayToPickerDate, pickerDateToCivilDay } from '@/lib/civil-day-picker';
 import type { CommercialBundle, CreateBundleDto, UpdateBundleDto } from '@/lib/api-client';
+import { validityBoundaryIso, validityDay } from './commercial-validity';
 
 const createBundleFormSchema = z
   .object({
@@ -87,25 +91,21 @@ export interface BundleCatalogSelectableItem {
   isActive: boolean;
 }
 
-function toDateInputValue(iso: string | null | undefined): string {
-  if (!iso) return '';
-  return new Date(iso).toISOString().slice(0, 10);
-}
-
-function getDefaultBundleFormValues(): BundleFormValues {
+/** Sin zona de la empresa no hay «hoy»: la fecha inicial queda vacía hasta que llegue. */
+function getDefaultBundleFormValues(timeZone: string | null): BundleFormValues {
   return {
     name: '',
     description: '',
     discountType: DiscountType.PERCENTAGE,
     discountValue: 10,
-    validFrom: new Date().toISOString().slice(0, 10),
+    validFrom: timeZone ? todayKey(timeZone) : '',
     validTo: '',
     itemIds: [],
     optionalItemIds: [],
   };
 }
 
-function toBundleFormValues(bundle: CommercialBundle): BundleFormValues {
+function toBundleFormValues(bundle: CommercialBundle, timeZone: string | null): BundleFormValues {
   const discountType =
     bundle.discountType === DiscountType.FIXED_AMOUNT
       ? DiscountType.FIXED_AMOUNT
@@ -116,8 +116,8 @@ function toBundleFormValues(bundle: CommercialBundle): BundleFormValues {
     description: bundle.description ?? '',
     discountType,
     discountValue: Number(bundle.discountValue),
-    validFrom: toDateInputValue(bundle.validFrom),
-    validTo: toDateInputValue(bundle.validTo),
+    validFrom: validityDay(bundle.validFrom, timeZone),
+    validTo: validityDay(bundle.validTo, timeZone),
     itemIds: [],
     optionalItemIds: [],
   };
@@ -153,11 +153,14 @@ export function CreateBundleForm({
   onSubmit,
 }: CreateBundleFormProps) {
   const isEditMode = mode === 'edit';
+  const zoneState = useCompanyZoneState();
+  const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
   const {
     register,
     handleSubmit,
     watch,
     setValue,
+    getValues,
     reset,
     control,
     formState: { errors },
@@ -166,7 +169,15 @@ export function CreateBundleForm({
     resolver: zodResolver(
       isEditMode ? editBundleFormSchema : createBundleFormSchema,
     ) as Resolver<BundleFormValues>,
-    defaultValues: getDefaultBundleFormValues(),
+    defaultValues: getDefaultBundleFormValues(null),
+  });
+
+  // Las fechas son las de la empresa. El formulario se abre ya con lo escrito y, si la zona llega
+  // después (error y «Reintentar»), solo se completan las fechas vacías: nunca se borra lo digitado.
+  const zoneRef = useRef(timeZone);
+  const datesPending = useRef(false);
+  useEffect(() => {
+    zoneRef.current = timeZone;
   });
 
   useEffect(() => {
@@ -174,13 +185,29 @@ export function CreateBundleForm({
       return;
     }
 
+    const zone = zoneRef.current;
+    datesPending.current = zone === null;
     if (isEditMode && initialBundle) {
-      reset(toBundleFormValues(initialBundle));
+      reset(toBundleFormValues(initialBundle, zone));
       return;
     }
 
-    reset(getDefaultBundleFormValues());
+    reset(getDefaultBundleFormValues(zone));
   }, [open, isEditMode, initialBundle, reset]);
+
+  useEffect(() => {
+    if (!open || !timeZone || !datesPending.current) {
+      return;
+    }
+
+    datesPending.current = false;
+    const dates =
+      isEditMode && initialBundle
+        ? toBundleFormValues(initialBundle, timeZone)
+        : getDefaultBundleFormValues(timeZone);
+    if (!getValues('validFrom')) setValue('validFrom', dates.validFrom);
+    if (!getValues('validTo')) setValue('validTo', dates.validTo);
+  }, [open, isEditMode, initialBundle, timeZone, getValues, setValue]);
 
   const selectedItemIds = watch('itemIds');
   const optionalItemIds = watch('optionalItemIds');
@@ -197,33 +224,43 @@ export function CreateBundleForm({
   };
 
   const submitBundle = async (values: BundleFormValues) => {
+    if (!timeZone) return;
+
     if (isEditMode) {
+      // Sin tocar una fecha no se reenvía: conserva el instante guardado.
+      const validFrom = validityBoundaryIso(
+        values.validFrom,
+        initialBundle?.validFrom,
+        'start',
+        timeZone,
+      );
+      const validTo = validityBoundaryIso(values.validTo, initialBundle?.validTo, 'end', timeZone);
       const payload: UpdateBundleDto = {
         name: values.name.trim(),
         discountType: values.discountType,
         discountValue: values.discountValue.toFixed(2),
-        validFrom: new Date(`${values.validFrom}T00:00:00`).toISOString(),
+        ...(validFrom && { validFrom }),
         ...(values.description?.trim() && { description: values.description.trim() }),
-        ...(values.validTo
-          ? { validTo: new Date(`${values.validTo}T23:59:59`).toISOString() }
-          : {}),
+        ...(validTo && { validTo }),
       };
 
       await onSubmit(payload);
       return;
     }
 
+    const validFrom = validityBoundaryIso(values.validFrom, null, 'start', timeZone);
+    if (!validFrom) return;
+    const validTo = validityBoundaryIso(values.validTo, null, 'end', timeZone);
+
     const payload: CreateBundleDto = {
       name: values.name.trim(),
       discountType: values.discountType,
       discountValue: values.discountValue.toFixed(2),
-      validFrom: new Date(`${values.validFrom}T00:00:00`).toISOString(),
+      validFrom,
       itemIds: values.itemIds,
       optionalItemIds: values.optionalItemIds,
       ...(values.description?.trim() && { description: values.description.trim() }),
-      ...(values.validTo && {
-        validTo: new Date(`${values.validTo}T23:59:59`).toISOString(),
-      }),
+      ...(validTo && { validTo }),
     };
 
     await onSubmit(payload);
@@ -298,8 +335,8 @@ export function CreateBundleForm({
             render={({ field: { value, onChange }, fieldState: { error } }) => (
               <DatePicker
                 label="Vigencia desde"
-                value={value ? new Date(`${value}T00:00:00`) : undefined}
-                onChange={(date) => onChange(date ? date.toISOString().slice(0, 10) : '')}
+                value={civilDayToPickerDate(value)}
+                onChange={(date) => onChange(date ? pickerDateToCivilDay(date) : '')}
                 error={error?.message}
                 disabled={!canEdit || isSubmitting}
               />
@@ -311,8 +348,8 @@ export function CreateBundleForm({
             render={({ field: { value, onChange }, fieldState: { error } }) => (
               <DatePicker
                 label="Vigencia hasta"
-                value={value ? new Date(`${value}T00:00:00`) : undefined}
-                onChange={(date) => onChange(date ? date.toISOString().slice(0, 10) : '')}
+                value={civilDayToPickerDate(value)}
+                onChange={(date) => onChange(date ? pickerDateToCivilDay(date) : '')}
                 error={error?.message}
                 disabled={!canEdit || isSubmitting}
               />
@@ -395,6 +432,8 @@ export function CreateBundleForm({
           </p>
         </section>
       )}
+
+      {zoneState.status === 'ready' ? null : <CompanyZoneStatus state={zoneState} />}
 
       {serverError && (
         <Alert variant="error" icon={<CircleAlert />}>

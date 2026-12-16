@@ -21,6 +21,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { TaskOriginContext } from '@iwana/shared';
 import type { CreateOperationalTaskDto } from '@/lib/api-client';
 import { tasksApi } from '@/lib/api-client';
+import { CompanyZoneGate } from '@/components/shared/company-zone';
 import { TaskForm } from './TaskForm';
 import type { TaskFormSubmitOptions } from './TaskForm';
 import { createTaskVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
@@ -130,15 +131,17 @@ export function TaskIntakeClient() {
         </Alert>
       )}
 
-      <TaskForm
-        internalAreaOptions={INTERNAL_AREA_OPTIONS}
-        {...(initialTicketId ? { initialTicketId } : {})}
-        {...(initialOriginContext ? { initialOriginContext } : {})}
-        onSubmit={handleCreate}
-        onCancel={handleCancel}
-        isSubmitting={isSubmitting}
-        error={createError}
-      />
+      <CompanyZoneGate>
+        <TaskForm
+          internalAreaOptions={INTERNAL_AREA_OPTIONS}
+          {...(initialTicketId ? { initialTicketId } : {})}
+          {...(initialOriginContext ? { initialOriginContext } : {})}
+          onSubmit={handleCreate}
+          onCancel={handleCancel}
+          isSubmitting={isSubmitting}
+          error={createError}
+        />
+      </CompanyZoneGate>
     </Panel>
   );
 }

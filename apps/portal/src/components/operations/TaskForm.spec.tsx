@@ -1,9 +1,14 @@
 import type { ChangeEvent, ReactNode } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TaskExecutionMode, TaskOriginContext, TaskRecipientType } from '@iwana/shared';
 import { crmApi, subscribersApi } from '@/lib/api-client';
+import { setTestCompanyTimeZone } from '@/components/shared/company-zone.test-double';
 import { TaskForm } from './TaskForm';
+
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
 
 jest.mock('@/lib/api-client', () => ({
   // Typeahead de personas (F5): el responsable ya no llega de un directorio;
@@ -110,7 +115,7 @@ describe('TaskForm', () => {
       />,
     );
 
-    await user.type(screen.getByLabelText('Titulo'), 'Validar equipo retirado');
+    await user.type(screen.getByLabelText('Título'), 'Validar equipo retirado');
     // Picker de responsable (typeahead F5): escribir y elegir una persona.
     await user.type(screen.getByLabelText('Responsable'), 'Lau');
     await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
@@ -130,6 +135,83 @@ describe('TaskForm', () => {
     });
   });
 
+  it('CA-3: la fecha objetivo se guarda en la hora de la empresa, no en la del navegador', async () => {
+    // Ciudad de México es UTC−6 en diciembre; el navegador de la prueba está en Bogotá o en otra zona.
+    setTestCompanyTimeZone('America/Mexico_City');
+    try {
+      const onSubmit = jest.fn().mockResolvedValue(undefined);
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+
+      render(
+        <TaskForm
+          internalAreaOptions={[{ value: 'operations-area', label: 'Operaciones' }]}
+          onSubmit={onSubmit}
+          onCancel={jest.fn()}
+          isSubmitting={false}
+          error={null}
+        />,
+      );
+
+      await user.type(screen.getByLabelText('Título'), 'Revisar contrato');
+      await user.selectOptions(
+        screen.getByLabelText('Modo de ejecución'),
+        TaskExecutionMode.DUE_DATE,
+      );
+      fireEvent.change(screen.getByLabelText('Fecha objetivo'), {
+        target: { value: '2026-12-17T09:00' },
+      });
+      await user.type(screen.getByLabelText('Responsable'), 'Lau');
+      await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
+      await user.selectOptions(screen.getByLabelText('Destinatario'), 'operations-area');
+      await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      // 09:00 en Ciudad de México son las 15:00 UTC.
+      expect(onSubmit.mock.calls[0][0].dueAt).toBe('2026-12-17T15:00:00.000Z');
+    } finally {
+      setTestCompanyTimeZone(null);
+    }
+  });
+
+  it('una hora que el cambio de horario salta se avisa en el campo y no se envía', async () => {
+    // En Madrid el 29 de marzo de 2026 los relojes pasan de 02:00 a 03:00: las 02:30 no existen.
+    setTestCompanyTimeZone('Europe/Madrid');
+    try {
+      const onSubmit = jest.fn().mockResolvedValue(undefined);
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+
+      render(
+        <TaskForm
+          internalAreaOptions={[{ value: 'operations-area', label: 'Operaciones' }]}
+          onSubmit={onSubmit}
+          onCancel={jest.fn()}
+          isSubmitting={false}
+          error={null}
+        />,
+      );
+
+      await user.type(screen.getByLabelText('Título'), 'Revisar contrato');
+      await user.selectOptions(
+        screen.getByLabelText('Modo de ejecución'),
+        TaskExecutionMode.DUE_DATE,
+      );
+      fireEvent.change(screen.getByLabelText('Fecha objetivo'), {
+        target: { value: '2026-03-29T02:30' },
+      });
+      await user.type(screen.getByLabelText('Responsable'), 'Lau');
+      await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
+      await user.selectOptions(screen.getByLabelText('Destinatario'), 'operations-area');
+      await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+
+      expect(
+        await screen.findByText(/Esa fecha y hora no existen en la zona de la empresa/),
+      ).toBeInTheDocument();
+      expect(onSubmit).not.toHaveBeenCalled();
+    } finally {
+      setTestCompanyTimeZone(null);
+    }
+  });
+
   it('requires due date when execution mode is due date', async () => {
     const onSubmit = jest.fn().mockResolvedValue(undefined);
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
@@ -144,9 +226,9 @@ describe('TaskForm', () => {
       />,
     );
 
-    await user.type(screen.getByLabelText('Titulo'), 'Programar visita');
+    await user.type(screen.getByLabelText('Título'), 'Programar visita');
     await user.selectOptions(
-      screen.getByLabelText('Modo de ejecucion'),
+      screen.getByLabelText('Modo de ejecución'),
       TaskExecutionMode.DUE_DATE,
     );
     // Picker de responsable (typeahead F5): escribir y elegir una persona.
@@ -179,7 +261,7 @@ describe('TaskForm', () => {
       />,
     );
 
-    await user.type(screen.getByLabelText('Titulo'), 'Llamar nuevo lead');
+    await user.type(screen.getByLabelText('Título'), 'Llamar nuevo lead');
     // Picker de responsable (typeahead F5): escribir y elegir una persona.
     await user.type(screen.getByLabelText('Responsable'), 'Lau');
     await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
@@ -227,7 +309,7 @@ describe('TaskForm', () => {
       />,
     );
 
-    await user.type(screen.getByLabelText('Titulo'), 'Confirmar visita tecnica');
+    await user.type(screen.getByLabelText('Título'), 'Confirmar visita tecnica');
     // Picker de responsable (typeahead F5): escribir y elegir una persona.
     await user.type(screen.getByLabelText('Responsable'), 'Lau');
     await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
@@ -275,7 +357,7 @@ describe('TaskForm', () => {
     );
 
     await user.selectOptions(
-      screen.getByLabelText('Modo de ejecucion'),
+      screen.getByLabelText('Modo de ejecución'),
       TaskExecutionMode.FIELD_SERVICE,
     );
 
@@ -294,7 +376,7 @@ describe('TaskForm', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Modo de ejecucion')).toBeInTheDocument();
+    expect(screen.getByLabelText('Modo de ejecución')).toBeInTheDocument();
     expect(screen.getByLabelText('Responsable')).toBeInTheDocument();
     expect(screen.getByLabelText('Tipo de destinatario')).toBeInTheDocument();
     expect(screen.queryByLabelText('Fecha de visita')).not.toBeInTheDocument();
@@ -316,7 +398,7 @@ describe('TaskForm', () => {
       />,
     );
 
-    await user.type(screen.getByLabelText('Titulo'), 'Escalar revisión de avería');
+    await user.type(screen.getByLabelText('Título'), 'Escalar revisión de avería');
     // Picker de responsable (typeahead F5): escribir y elegir una persona.
     await user.type(screen.getByLabelText('Responsable'), 'Lau');
     await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));

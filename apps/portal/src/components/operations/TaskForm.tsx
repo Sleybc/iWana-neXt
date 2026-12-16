@@ -20,6 +20,8 @@ import {
   TaskPriority,
   TaskRecipientType,
 } from '@iwana/shared';
+import { useCompanyTimeZone } from '@/components/shared/company-zone';
+import { dateTimeLocalToExactZonedIso, NONEXISTENT_TIME_MESSAGE } from '@/lib/agenda-time';
 import type { CreateOperationalTaskDto } from '@/lib/api-client';
 import { TaskCoreFields } from './TaskCoreFields';
 import type { TaskIntakeValues } from './task-intake-schema';
@@ -70,12 +72,15 @@ export function TaskForm({
   isSubmitting,
   error,
 }: TaskFormProps) {
+  // La fecha objetivo se escribe y se guarda en la hora de la empresa, no en la del navegador.
+  const timeZone = useCompanyTimeZone();
   const [followUpAction, setFollowUpAction] = useState<TaskSchedulingFollowUpAction | null>(null);
   const {
     control,
     register,
     handleSubmit,
     reset,
+    setError,
     setValue,
     watch,
     formState: { errors },
@@ -87,6 +92,15 @@ export function TaskForm({
   const executionMode = watch('executionMode');
 
   const submit = handleSubmit(async (values) => {
+    // Una fecha y hora inexistentes (p. ej. el salto del cambio de horario) se avisan en el campo y no se envían.
+    const dueAt = values.dueAt?.trim()
+      ? dateTimeLocalToExactZonedIso(values.dueAt, timeZone)
+      : null;
+    if (dueAt === undefined) {
+      setError('dueAt', { type: 'validate', message: NONEXISTENT_TIME_MESSAGE });
+      return;
+    }
+
     // El destinatario interno de área mantiene el catálogo estático; el de
     // usuario interno fija su etiqueta en el picker (TaskCoreFields).
     const recipientLabel = INTERNAL_RECIPIENT_TYPES.includes(values.recipientType)
@@ -110,7 +124,7 @@ export function TaskForm({
         recipientRefId: values.recipientRefId?.trim() ? values.recipientRefId.trim() : null,
         recipientLabel,
         executionMode: values.executionMode,
-        dueAt: values.dueAt ? new Date(values.dueAt).toISOString() : null,
+        dueAt,
         scheduledRequired: getScheduledRequired(values.executionMode),
       },
       getScheduledRequired(values.executionMode) ? { followUpAction } : undefined,

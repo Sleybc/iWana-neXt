@@ -20,6 +20,7 @@ import type { TechnicianAvailabilityService } from '../services/technician-avail
 import type { VisitRequestsService } from '../services/visit-requests.service';
 import type { WfmDashboardService } from '../services/wfm-dashboard.service';
 import type { WorkOrdersService } from '../services/work-orders.service';
+import { AGENDA_ZONE_KEYS_FROZEN } from '../../access-control/tests/agenda-zone-keys';
 import { WfmController } from '../wfm.controller';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -41,10 +42,7 @@ const ROUTE_PERMISSIONS: ReadonlyArray<
   readonly [keyof WfmController, AccessPermissionKey | readonly AccessPermissionKey[]]
 > = [
   ['listDispatchSites', AccessPermissionKey.WFM_DISPATCH_READ],
-  [
-    'getAgendaSettings',
-    [AccessPermissionKey.WFM_SCHEDULE_READ, AccessPermissionKey.WFM_VISIT_REQUESTS_READ],
-  ],
+  ['getAgendaSettings', AGENDA_ZONE_KEYS_FROZEN],
   ['resolveOperatingWindow', AccessPermissionKey.WFM_PLANNING_READ],
   // H-11: «todos los orígenes» con dispatch.read; la clave reducida limita al origen CRM.
   [

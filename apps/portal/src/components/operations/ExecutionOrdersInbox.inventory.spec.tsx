@@ -13,6 +13,10 @@ import { tasksApi } from '@/lib/api-client';
 import { ExecutionOrdersClient } from './ExecutionOrdersClient';
 import { parseExecutionOrdersQuery, serializeExecutionOrdersQuery } from './execution-orders-query';
 
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
+
 jest.mock('next/link', () => ({
   __esModule: true,
   default: ({ href, children }: { href: string; children: ReactNode }) => (

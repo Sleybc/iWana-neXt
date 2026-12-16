@@ -30,6 +30,7 @@ import { tasksApi } from '@/lib/api-client';
 import type { ListMeta } from '@iwana/shared';
 import { TASKS_CREATE_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { CompanyZoneScope } from '@/components/shared/company-zone';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
@@ -47,7 +48,16 @@ import { AlertCircle, Info } from 'lucide-react';
 
 const TASKS_PATH = '/dashboard/operations/tasks';
 
+/** Una sola lectura de la zona de la empresa para la bandeja, su tabla y el detalle. */
 export function TasksInboxClient() {
+  return (
+    <CompanyZoneScope>
+      <TasksInbox />
+    </CompanyZoneScope>
+  );
+}
+
+function TasksInbox() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { status: permissionsStatus, hasPermission } = usePermissions();

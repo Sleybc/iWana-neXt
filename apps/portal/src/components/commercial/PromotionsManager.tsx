@@ -42,6 +42,8 @@ import {
   type UpdatePromotionDto,
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
+import { CompanyZoneScope, useCompanyZoneState } from '@/components/shared/company-zone';
+import { formatValidityRange } from '@/components/commercial/commercial-validity';
 import {
   CreatePromotionForm,
   type PromotionTargetItem,
@@ -84,12 +86,6 @@ function formatScope(scope: PromotionScope): string {
   return 'Instalación';
 }
 
-function formatRange(validFrom: string, validTo: string): string {
-  const from = new Date(validFrom).toLocaleDateString('es-CO');
-  const to = new Date(validTo).toLocaleDateString('es-CO');
-  return `${from} - ${to}`;
-}
-
 function mapLoadError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403) {
@@ -110,11 +106,22 @@ function mapActionError(error: unknown): string {
   return 'No fue posible desactivar la promoción. Intenta de nuevo.';
 }
 
-export function PromotionsManager({
+/** Una sola lectura de la zona de la empresa para el listado y el formulario de vigencia. */
+export function PromotionsManager(props: PromotionsManagerProps) {
+  return (
+    <CompanyZoneScope>
+      <PromotionsManagerContent {...props} />
+    </CompanyZoneScope>
+  );
+}
+
+function PromotionsManagerContent({
   canEdit,
   focusId = null,
   onFocusConsumed,
 }: PromotionsManagerProps) {
+  const zoneState = useCompanyZoneState();
+  const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -542,7 +549,9 @@ export function PromotionsManager({
                   </TableCell>
                   <TableCell>{formatScope(promotion.appliesTo)}</TableCell>
                   <TableCell numeric>{usesLabel(promotion)}</TableCell>
-                  <TableCell>{formatRange(promotion.validFrom, promotion.validTo)}</TableCell>
+                  <TableCell>
+                    {formatValidityRange(promotion.validFrom, promotion.validTo, timeZone)}
+                  </TableCell>
                   <TableCell>
                     <CatalogStatusBadge isActive={promotion.isActive} feminine />
                   </TableCell>
@@ -575,7 +584,10 @@ export function PromotionsManager({
                   },
                   { label: 'Alcance', value: formatScope(promotion.appliesTo) },
                   { label: 'Usos', value: usesLabel(promotion) },
-                  { label: 'Vigencia', value: formatRange(promotion.validFrom, promotion.validTo) },
+                  {
+                    label: 'Vigencia',
+                    value: formatValidityRange(promotion.validFrom, promotion.validTo, timeZone),
+                  },
                 ]}
               />
             ))}
@@ -614,7 +626,7 @@ export function PromotionsManager({
             <Button
               type="submit"
               form={PROMOTION_FORM_ID}
-              disabled={!canEdit}
+              disabled={!canEdit || !timeZone}
               loading={isSubmitting}
             >
               {isEditMode ? 'Guardar' : 'Crear promoción'}

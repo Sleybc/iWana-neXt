@@ -18,7 +18,9 @@ import {
   EXECUTION_ORDER_STATUS_LABELS,
   EXECUTION_ORDER_STATUS_VARIANTS,
   EXECUTION_ORDER_WORK_TYPE_LABELS,
+  formatTaskDateTime,
 } from './operations-labels';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import {
   executionOrderSourceTicketHref,
   executionOrderSubscriberHref,
@@ -82,6 +84,7 @@ export function ExecutionOrderSummary({
   onRetry,
 }: ExecutionOrderSummaryProps) {
   const windowHelpId = useId();
+  const timeZone = useOptionalCompanyTimeZone();
   if (loading) {
     return (
       <section
@@ -224,10 +227,7 @@ export function ExecutionOrderSummary({
       ? `${order.template.label} · v${order.template.version}`
       : 'Plantilla no disponible'
     : 'Plantilla de instalación aplicada';
-  const dateFormatter = new Intl.DateTimeFormat('es-CO', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const formatWindowPoint = (value: string) => formatTaskDateTime(value, timeZone);
   const resolvedSyncState = syncState ?? detailSyncState(order);
 
   const isAgendaCompact = variant === 'agenda-compact';
@@ -246,10 +246,10 @@ export function ExecutionOrderSummary({
   const ticketHref = executionOrderSourceTicketHref(ticket);
   const visitHref =
     isConsole && isDetail(order)
-      ? executionOrderVisitHref(order.visit ?? null, order.schedule.window?.startAt)
+      ? executionOrderVisitHref(order.visit ?? null, order.schedule.window?.startAt, timeZone)
       : null;
   const windowText = window
-    ? `${dateFormatter.format(new Date(window.startAt))} – ${dateFormatter.format(new Date(window.endAt))}`
+    ? `${formatWindowPoint(window.startAt)} – ${formatWindowPoint(window.endAt)}`
     : windowAbsence.label;
 
   return (
@@ -371,8 +371,7 @@ export function ExecutionOrderSummary({
             <p className="mt-1 text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {window ? (
                 <>
-                  {dateFormatter.format(new Date(window.startAt))} –{' '}
-                  {dateFormatter.format(new Date(window.endAt))}
+                  {formatWindowPoint(window.startAt)} – {formatWindowPoint(window.endAt)}
                 </>
               ) : (
                 windowAbsence.label

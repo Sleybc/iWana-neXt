@@ -1,15 +1,3 @@
-export const TIMEZONE_OPTIONS = [
-  { value: 'America/Bogota', label: 'America/Bogota (Colombia)' },
-  { value: 'America/Guayaquil', label: 'America/Guayaquil (Ecuador)' },
-  { value: 'America/Lima', label: 'America/Lima (Perú)' },
-  { value: 'America/Mexico_City', label: 'America/Mexico_City (México)' },
-  { value: 'America/New_York', label: 'America/New_York (EE.UU.)' },
-  { value: 'America/Santiago', label: 'America/Santiago (Chile)' },
-  { value: 'America/Buenos_Aires', label: 'America/Buenos_Aires (Argentina)' },
-  { value: 'Europe/Madrid', label: 'Europe/Madrid (España)' },
-  { value: 'UTC', label: 'UTC' },
-];
-
 export const CURRENCY_OPTIONS = [
   { value: 'COP', label: 'COP — Peso colombiano' },
   { value: 'USD', label: 'USD — Dólar estadounidense' },

@@ -8,6 +8,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { mockCompanyZone } from './helpers/company-time';
 import { measureContrast } from './helpers/contrast';
 import {
   expectControlHeights,
@@ -3683,6 +3684,7 @@ async function setupInventoryMocks(
       body: JSON.stringify({ code: 'E2E_UNMOCKED', message: route.request().url() }),
     });
   });
+  await mockCompanyZone(page);
 }
 
 test.describe('Portal Inventario / SCM', () => {

@@ -211,7 +211,7 @@ export function FileDropzone({
         </span>
         <span
           aria-hidden="true"
-          className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+          className="text-sm pointer-coarse:hidden text-iwana-neutral-800 dark:text-iwana-neutral-300"
         >
           o arrástralo aquí
         </span>

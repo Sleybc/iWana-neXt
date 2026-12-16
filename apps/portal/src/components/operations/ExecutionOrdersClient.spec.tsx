@@ -11,6 +11,14 @@ import userEvent from '@testing-library/user-event';
 import { UserRole, WfmWorkType } from '@iwana/shared';
 import { ExecutionOrdersClient } from './ExecutionOrdersClient';
 import { ApiError, tasksApi } from '@/lib/api-client';
+import {
+  setTestCompanyTimeZone,
+  setTestCompanyZoneUnavailable,
+} from '@/components/shared/company-zone.test-double';
+
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
 
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -916,5 +924,69 @@ describe('ExecutionOrdersClient', () => {
         searchParamsMock = new URLSearchParams();
       }
     });
+  });
+});
+
+describe('ExecutionOrdersClient — filtro por fechas en la zona de la empresa (CA-4)', () => {
+  afterEach(() => {
+    setTestCompanyTimeZone(null);
+    setTestCompanyZoneUnavailable(false);
+  });
+
+  beforeEach(() => {
+    mockCurrentUser = { id: 'user-123', role: UserRole.ADMIN };
+    jest.mocked(tasksApi.executionOrders.list).mockClear();
+  });
+
+  it('«Desde» abre el día y «Hasta» lo cierra en la zona de la empresa, no en la del navegador', async () => {
+    // Ciudad de México es UTC−6 en diciembre; el navegador de la prueba está en otra zona.
+    setTestCompanyTimeZone('America/Mexico_City');
+    searchParamsMock = new URLSearchParams('windowFrom=2026-12-16&windowTo=2026-12-17');
+
+    render(<ExecutionOrdersClient />);
+
+    await waitFor(() =>
+      expect(tasksApi.executionOrders.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          windowFrom: '2026-12-16T06:00:00.000Z',
+          windowTo: '2026-12-18T05:59:59.999Z',
+        }),
+      ),
+    );
+  });
+
+  it('sin la zona de la empresa no consulta por fechas con la del navegador', async () => {
+    setTestCompanyZoneUnavailable(true);
+    searchParamsMock = new URLSearchParams('windowFrom=2026-12-16');
+
+    render(<ExecutionOrdersClient />);
+
+    await screen.findByRole('heading', { name: 'Bandeja de órdenes de ejecución' });
+    expect(tasksApi.executionOrders.list).not.toHaveBeenCalled();
+  });
+
+  it('sin filtros de fecha la bandeja carga aunque la zona aún no llegue', async () => {
+    setTestCompanyZoneUnavailable(true);
+    searchParamsMock = new URLSearchParams();
+
+    render(<ExecutionOrdersClient />);
+
+    await waitFor(() => expect(tasksApi.executionOrders.list).toHaveBeenCalled());
+  });
+
+  it('sin filtros de fecha, la llegada de la zona no dispara una segunda carga', async () => {
+    setTestCompanyZoneUnavailable(true);
+    searchParamsMock = new URLSearchParams();
+
+    const { rerender } = render(<ExecutionOrdersClient />);
+    await waitFor(() => expect(tasksApi.executionOrders.list).toHaveBeenCalledTimes(1));
+
+    setTestCompanyZoneUnavailable(false);
+    setTestCompanyTimeZone('America/Bogota');
+    rerender(<ExecutionOrdersClient />);
+    await screen.findByRole('heading', { name: 'Bandeja de órdenes de ejecución' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(tasksApi.executionOrders.list).toHaveBeenCalledTimes(1);
   });
 });

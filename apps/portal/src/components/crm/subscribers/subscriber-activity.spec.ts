@@ -56,15 +56,38 @@ describe('subscriber-activity — importados', () => {
   });
 });
 
+describe('subscriber-activity — hora de la bitácora', () => {
+  const KINDS = ['nota', 'servicio', 'ticket', 'visita', 'cobro'] as const;
+  const instant = { at: '2026-11-13T15:30:00.000Z' };
+
+  it.each(KINDS)('«%s» se lee en la zona de la empresa, sea cual sea la del navegador', () => {
+    expect(formatActivityDate(instant, 'America/Bogota')).toContain('10:30');
+    expect(formatActivityDate(instant, 'America/Los_Angeles')).toContain('7:30');
+  });
+
+  it('una nota cercana a medianoche cae en el día de la empresa, no en el de UTC', () => {
+    // 03:30 UTC del 13 son las 22:30 del 12 en Bogotá.
+    expect(formatActivityDate({ at: '2026-11-13T03:30:00.000Z' }, 'America/Bogota')).toContain(
+      '12',
+    );
+  });
+
+  it('sin la zona de la empresa ninguna entrada con hora la pinta', () => {
+    expect(formatActivityDate(instant, null)).toBe('Hora no disponible');
+  });
+});
+
 describe('subscriber-activity — fechas civiles', () => {
   it('una fecha sin hora se muestra ese día y sin hora (no «7:00 p. m.» del día anterior)', () => {
-    const text = formatActivityDate('2026-11-13');
+    const text = formatActivityDate({ at: '2026-11-13' }, null);
     expect(text).toContain('13');
     expect(text).not.toMatch(/12|p\.\s?m\./u);
   });
 
   it('una marca de tiempo conserva la hora', () => {
-    expect(formatActivityDate('2026-11-13T15:30:00.000Z')).toMatch(/\d{1,2}:\d{2}/u);
+    expect(formatActivityDate({ at: '2026-11-13T15:30:00.000Z' }, 'America/Bogota')).toMatch(
+      /\d{1,2}:\d{2}/u,
+    );
   });
 
   it('ordena la fecha civil por su día local', () => {

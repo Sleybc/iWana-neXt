@@ -63,6 +63,7 @@ jest.mock('next/navigation', () => ({
 }));
 
 jest.mock('@/lib/api-client', () => ({
+  ApiError: class ApiError extends Error {},
   assuranceApi: {
     tickets: {
       list: jest.fn(),
@@ -395,20 +396,17 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
       expect(wfmApi.agendaSettings).toHaveBeenCalledTimes(1);
     });
 
-    it.each([
-      [
-        'sin ninguna clave que lea la zona',
-        [AccessPermissionKey.ASSURANCE_TICKETS_READ, AccessPermissionKey.WFM_DISPATCH_READ],
-      ],
-      ['sin permiso de despacho', [AccessPermissionKey.ASSURANCE_TICKETS_READ]],
-    ])('%s no pide la zona', async (_label, permissions) => {
-      mockPermissions.current = new Set(permissions);
+    // `wfm.dispatch.read` ya es una de las 12 claves que leen la zona (1A): sin ninguna de ellas
+    // no hay franja ni lectura de la zona.
+    it('sin ninguna de las claves que leen la zona no pide la zona', async () => {
+      mockPermissions.current = new Set([AccessPermissionKey.ASSURANCE_TICKETS_READ]);
       render(<SubscriberSupportTab subscriber={subscriber} />);
       await waitFor(() => expect(ticketRows()).toHaveLength(2));
       expect(wfmApi.agendaSettings).not.toHaveBeenCalled();
     });
 
     it('con la zona sin leer no pinta horas: «Hora no disponible», nunca la del navegador', async () => {
+      (wfmApi.agendaSettings as jest.Mock).mockRejectedValue(new Error('sin zona'));
       mockPermissions.current = new Set([
         AccessPermissionKey.ASSURANCE_TICKETS_READ,
         AccessPermissionKey.WFM_DISPATCH_READ,
@@ -452,6 +450,7 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
       });
 
       it('sin zona la ventana dice «Hora no disponible» y el enlace no fija el día', async () => {
+        (wfmApi.agendaSettings as jest.Mock).mockRejectedValue(new Error('sin zona'));
         mockPermissions.current = new Set([
           AccessPermissionKey.ASSURANCE_TICKETS_READ,
           AccessPermissionKey.WFM_DISPATCH_READ,
@@ -461,7 +460,6 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
         expect(within(strip).getByText(/ventana Hora no disponible/)).toBeInTheDocument();
         expect(agendaLink()).toContain(`visitRequestId=${CONTRACT_REQUEST_ID}`);
         expect(agendaLink()).not.toContain('focusDate');
-        expect(wfmApi.agendaSettings).not.toHaveBeenCalled();
       });
     });
 

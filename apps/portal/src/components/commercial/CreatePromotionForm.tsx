@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -15,7 +15,17 @@ import {
   Select,
   Textarea,
 } from '@iwana/ui';
-import { CatalogItemType, CustomerSegment, DiscountType, PromotionScope } from '@iwana/shared';
+import {
+  addCivilDays,
+  CatalogItemType,
+  CustomerSegment,
+  DiscountType,
+  PromotionScope,
+} from '@iwana/shared';
+import { CompanyZoneStatus, useCompanyZoneState } from '@/components/shared/company-zone';
+import { todayKey } from '@/lib/agenda-time';
+import { civilDayToPickerDate, pickerDateToCivilDay } from '@/lib/civil-day-picker';
+import { validityBoundaryIso, validityDay } from './commercial-validity';
 import type {
   CommercialBundle,
   CommercialPromotion,
@@ -113,11 +123,9 @@ export interface PromotionTargetItem {
   type: CatalogItemType;
 }
 
-function toDateInputValue(iso: string): string {
-  return new Date(iso).toISOString().slice(0, 10);
-}
-
-function getDefaultPromotionFormValues(): PromotionFormValues {
+/** Sin zona de la empresa no hay «hoy» ni vigencia por defecto: las fechas quedan vacías. */
+function getDefaultPromotionFormValues(timeZone: string | null): PromotionFormValues {
+  const today = timeZone ? todayKey(timeZone) : '';
   return {
     name: '',
     code: '',
@@ -130,12 +138,15 @@ function getDefaultPromotionFormValues(): PromotionFormValues {
     segmentResidential: false,
     segmentBusiness: false,
     maxUses: '',
-    validFrom: new Date().toISOString().slice(0, 10),
-    validTo: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    validFrom: today,
+    validTo: today ? addCivilDays(today, 7) : '',
   };
 }
 
-function toPromotionFormValues(promotion: CommercialPromotion): PromotionFormValues {
+function toPromotionFormValues(
+  promotion: CommercialPromotion,
+  timeZone: string | null,
+): PromotionFormValues {
   const segments = promotion.targetSegments ?? [];
 
   return {
@@ -150,8 +161,8 @@ function toPromotionFormValues(promotion: CommercialPromotion): PromotionFormVal
     segmentResidential: segments.includes(CustomerSegment.RESIDENTIAL),
     segmentBusiness: segments.includes(CustomerSegment.CORPORATE),
     maxUses: promotion.maxUses != null ? String(promotion.maxUses) : '',
-    validFrom: toDateInputValue(promotion.validFrom),
-    validTo: toDateInputValue(promotion.validTo),
+    validFrom: validityDay(promotion.validFrom, timeZone),
+    validTo: validityDay(promotion.validTo, timeZone),
   };
 }
 
@@ -187,17 +198,28 @@ export function CreatePromotionForm({
   onSubmit,
 }: CreatePromotionFormProps) {
   const isEditMode = mode === 'edit';
+  const zoneState = useCompanyZoneState();
+  const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
   const {
     register,
     watch,
     handleSubmit,
     reset,
+    getValues,
     setValue,
     control,
     formState: { errors },
   } = useForm<z.input<typeof createPromotionFormSchema>, unknown, PromotionFormValues>({
     resolver: zodResolver(isEditMode ? editPromotionFormSchema : createPromotionFormSchema),
-    defaultValues: getDefaultPromotionFormValues(),
+    defaultValues: getDefaultPromotionFormValues(null),
+  });
+
+  // Las fechas son las de la empresa. El formulario se abre ya con lo escrito y, si la zona llega
+  // después (error y «Reintentar»), solo se completan las fechas vacías: nunca se borra lo digitado.
+  const zoneRef = useRef(timeZone);
+  const datesPending = useRef(false);
+  useEffect(() => {
+    zoneRef.current = timeZone;
   });
 
   useEffect(() => {
@@ -205,13 +227,29 @@ export function CreatePromotionForm({
       return;
     }
 
+    const zone = zoneRef.current;
+    datesPending.current = zone === null;
     if (isEditMode && initialPromotion) {
-      reset(toPromotionFormValues(initialPromotion));
+      reset(toPromotionFormValues(initialPromotion, zone));
       return;
     }
 
-    reset(getDefaultPromotionFormValues());
+    reset(getDefaultPromotionFormValues(zone));
   }, [open, isEditMode, initialPromotion, reset]);
+
+  useEffect(() => {
+    if (!open || !timeZone || !datesPending.current) {
+      return;
+    }
+
+    datesPending.current = false;
+    const dates =
+      isEditMode && initialPromotion
+        ? toPromotionFormValues(initialPromotion, timeZone)
+        : getDefaultPromotionFormValues(timeZone);
+    if (!getValues('validFrom')) setValue('validFrom', dates.validFrom);
+    if (!getValues('validTo')) setValue('validTo', dates.validTo);
+  }, [open, isEditMode, initialPromotion, timeZone, getValues, setValue]);
 
   const appliesTo = watch('appliesTo');
   const segmentResidential = watch('segmentResidential');
@@ -225,10 +263,19 @@ export function CreatePromotionForm({
   }, [segmentBusiness, segmentResidential]);
 
   const submitPromotion = async (values: PromotionFormValues) => {
+    if (!timeZone) return;
+
     if (isEditMode) {
+      // Sin tocar la fecha no se reenvía: conserva el instante guardado.
+      const validTo = validityBoundaryIso(
+        values.validTo,
+        initialPromotion?.validTo,
+        'end',
+        timeZone,
+      );
       const payload: UpdatePromotionDto = {
         name: values.name.trim(),
-        validTo: new Date(`${values.validTo}T23:59:59`).toISOString(),
+        ...(validTo && { validTo }),
         ...(values.description?.trim() && { description: values.description.trim() }),
       };
 
@@ -236,14 +283,18 @@ export function CreatePromotionForm({
       return;
     }
 
+    const validFrom = validityBoundaryIso(values.validFrom, null, 'start', timeZone);
+    const validTo = validityBoundaryIso(values.validTo, null, 'end', timeZone);
+    if (!validFrom || !validTo) return;
+
     const payload: CreatePromotionDto = {
       name: values.name.trim(),
       code: values.code.trim().toUpperCase(),
       discountType: values.discountType,
       discountValue: values.discountValue.toFixed(2),
       appliesTo: values.appliesTo,
-      validFrom: new Date(`${values.validFrom}T00:00:00`).toISOString(),
-      validTo: new Date(`${values.validTo}T23:59:59`).toISOString(),
+      validFrom,
+      validTo,
       ...(values.description?.trim() && { description: values.description.trim() }),
       ...(values.appliesTo === PromotionScope.ITEM &&
         values.targetItemId && {
@@ -321,8 +372,8 @@ export function CreatePromotionForm({
               render={({ field: { value, onChange }, fieldState: { error } }) => (
                 <DatePicker
                   label="Vigencia hasta"
-                  value={value ? new Date(`${value}T00:00:00`) : undefined}
-                  onChange={(date) => onChange(date ? date.toISOString().slice(0, 10) : '')}
+                  value={civilDayToPickerDate(value)}
+                  onChange={(date) => onChange(date ? pickerDateToCivilDay(date) : '')}
                   error={error?.message}
                   disabled={!canEdit || isSubmitting}
                 />
@@ -379,8 +430,8 @@ export function CreatePromotionForm({
                 render={({ field: { value, onChange }, fieldState: { error } }) => (
                   <DatePicker
                     label="Vigencia desde"
-                    value={value ? new Date(`${value}T00:00:00`) : undefined}
-                    onChange={(date) => onChange(date ? date.toISOString().slice(0, 10) : '')}
+                    value={civilDayToPickerDate(value)}
+                    onChange={(date) => onChange(date ? pickerDateToCivilDay(date) : '')}
                     error={error?.message}
                     disabled={!canEdit || isSubmitting}
                   />
@@ -392,8 +443,8 @@ export function CreatePromotionForm({
                 render={({ field: { value, onChange }, fieldState: { error } }) => (
                   <DatePicker
                     label="Vigencia hasta"
-                    value={value ? new Date(`${value}T00:00:00`) : undefined}
-                    onChange={(date) => onChange(date ? date.toISOString().slice(0, 10) : '')}
+                    value={civilDayToPickerDate(value)}
+                    onChange={(date) => onChange(date ? pickerDateToCivilDay(date) : '')}
                     error={error?.message}
                     disabled={!canEdit || isSubmitting}
                   />
@@ -486,6 +537,8 @@ export function CreatePromotionForm({
           </div>
         </section>
       )}
+
+      {zoneState.status === 'ready' ? null : <CompanyZoneStatus state={zoneState} />}
 
       {serverError && (
         <Alert variant="error" icon={<CircleAlert />}>

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { tenantTimeZoneOptions } from '@iwana/shared';
 import {
   Alert,
   AlertTitle,
@@ -30,7 +31,6 @@ import {
   COUNTRY_OPTIONS,
   CURRENCY_OPTIONS,
   LANGUAGE_OPTIONS,
-  TIMEZONE_OPTIONS,
 } from '@/lib/tenant-form-options';
 import {
   fieldError,
@@ -96,6 +96,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [tenant, setTenant] = useState<TenantListItem | null>(null);
+  const [storedTimeZone, setStoredTimeZone] = useState<string | null>(null);
 
   const settingsForm = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema) as never,
@@ -123,6 +124,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
           tenantApi.getOne(tenantId),
         ]);
 
+        setStoredTimeZone(settings.timezone);
         settingsForm.setValue('timezone', settings.timezone);
         settingsForm.setValue('currency', settings.currency);
         settingsForm.setValue('language', settings.language);
@@ -315,7 +317,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
                           <Select
                             id="cfg-timezone"
                             label="Zona horaria"
-                            options={TIMEZONE_OPTIONS}
+                            options={tenantTimeZoneOptions(storedTimeZone)}
                             value={field.value}
                             name={field.name}
                             onChange={field.onChange}

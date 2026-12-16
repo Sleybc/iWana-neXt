@@ -12,6 +12,10 @@ import { InventoryTrackingMode, UserRole, WfmWorkType } from '@iwana/shared';
 import { ExecutionOrdersClient } from './ExecutionOrdersClient';
 import { ApiError, inventoryApi, tasksApi } from '@/lib/api-client';
 
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
+
 jest.mock('next/link', () => ({
   __esModule: true,
   default: ({ href, children }: { href: string; children: ReactNode }) => (

@@ -29,7 +29,15 @@ import {
   TableRow,
   TableSkeletonRows,
 } from '@iwana/ui';
-import { TaskStatus } from '@iwana/shared';
+import { addCivilDays, TaskStatus } from '@iwana/shared';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
+import {
+  dayKeyOf,
+  formatCivilDayRange,
+  formatInstant,
+  TIME_UNAVAILABLE_LABEL,
+  todayKey,
+} from '@/lib/agenda-time';
 import type { OperationalTaskRecord } from '@/lib/api-client';
 import { OperationsTableFooter } from './OperationsTableFooter';
 import type { OperationsTablePagination } from './operations-table-pagination';
@@ -48,12 +56,7 @@ const SKELETON_ROW_LIMIT = 8;
 
 const TERMINAL_TASK_STATUSES = new Set<TaskStatus>([TaskStatus.RESOLVED, TaskStatus.CANCELLED]);
 
-const shortDateFormatter = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short' });
-const shortTimeFormatter = new Intl.DateTimeFormat('es-CO', {
-  hour: 'numeric',
-  minute: '2-digit',
-  hour12: true,
-});
+const SHORT_TIME = { hour: 'numeric', minute: '2-digit', hour12: true } as const;
 
 type DueCellTone = 'neutral' | 'attention' | 'overdue';
 
@@ -65,42 +68,46 @@ interface DueCell {
   fullLabel: string;
 }
 
-function buildDueCell(task: OperationalTaskRecord, now: Date | null): DueCell {
+function buildDueCell(
+  task: OperationalTaskRecord,
+  now: Date | null,
+  timeZone: string | null,
+): DueCell {
   if (!task.dueAt) {
     return { text: '—', tone: 'neutral', withIcon: false, fullLabel: '' };
   }
   const due = new Date(task.dueAt);
-  const plainDate = Number.isNaN(due.getTime()) ? null : shortDateFormatter.format(due);
-  const fullLabel = formatTaskDateTime(task.dueAt);
-  if (!plainDate) {
+  if (Number.isNaN(due.getTime())) {
     return { text: '—', tone: 'neutral', withIcon: false, fullLabel: '' };
   }
+  // Sin la zona de la empresa no se pinta ni se compara con la hora del navegador.
+  if (!timeZone) {
+    return { text: TIME_UNAVAILABLE_LABEL, tone: 'neutral', withIcon: false, fullLabel: '' };
+  }
+  const dueDay = dayKeyOf(due, timeZone);
+  const plainDate = formatCivilDayRange(dueDay);
+  const fullLabel = formatTaskDateTime(task.dueAt, timeZone);
   // Resuelta o cancelada: la fecha, sin énfasis — ya no ordena trabajo.
   if (TERMINAL_TASK_STATUSES.has(task.status) || !now) {
     return { text: plainDate, tone: 'neutral', withIcon: false, fullLabel };
   }
 
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const startOfTomorrow = new Date(startOfToday);
-  startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
-  const startOfDayAfterTomorrow = new Date(startOfTomorrow);
-  startOfDayAfterTomorrow.setDate(startOfDayAfterTomorrow.getDate() + 1);
-
-  if (due.getTime() < startOfToday.getTime()) {
+  // «Hoy» y «Mañana» son los de la empresa, no los del navegador.
+  const today = todayKey(timeZone, now);
+  if (dueDay < today) {
     return { text: `Vencida · ${plainDate}`, tone: 'overdue', withIcon: true, fullLabel };
   }
-  if (due.getTime() < startOfTomorrow.getTime()) {
+  if (dueDay === today) {
     return {
-      text: `Hoy · ${shortTimeFormatter.format(due)}`,
+      text: `Hoy · ${formatInstant(due, timeZone, SHORT_TIME)}`,
       tone: 'attention',
       withIcon: false,
       fullLabel,
     };
   }
-  if (due.getTime() < startOfDayAfterTomorrow.getTime()) {
+  if (dueDay === addCivilDays(today, 1)) {
     return {
-      text: `Mañana · ${shortTimeFormatter.format(due)}`,
+      text: `Mañana · ${formatInstant(due, timeZone, SHORT_TIME)}`,
       tone: 'neutral',
       withIcon: false,
       fullLabel,
@@ -145,6 +152,7 @@ export function TasksTable({
 }: TasksTableProps) {
   // Reloj de vencimiento tras montar (H4 §7.1): SSR y primer render pintan la
   // fecha neutra; el énfasis de vencida aparece con el efecto.
+  const timeZone = useOptionalCompanyTimeZone();
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
@@ -178,7 +186,7 @@ export function TasksTable({
 
           {!isLoading &&
             tasks.map((task) => {
-              const dueCell = buildDueCell(task, now);
+              const dueCell = buildDueCell(task, now, timeZone);
               return (
                 <TableRow key={task.id} selected={activeRowId === task.id}>
                   <TableCell>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, Pencil, Trash2, HelpCircle, CircleAlert, CheckCircle2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, CircleAlert, CheckCircle2 } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -14,12 +14,10 @@ import {
   DataListItem,
   EmptyState,
   FormField,
+  InfoHint,
   Input,
   OperationalSidePeek,
   Panel,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Select,
   SkeletonBlock,
   Table,
@@ -85,19 +83,6 @@ const INITIAL_FORM: AppFormState = {
 };
 
 /** Ícono de ayuda con popover click-to-open */
-function HelpPopover({ children }: { children: React.ReactNode }) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Más información">
-          <HelpCircle aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent>{children}</PopoverContent>
-    </Popover>
-  );
-}
-
 export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManagerProps) {
   const [applications, setApplications] = useState<TaxRuleApplication[]>([]);
   const [meta, setMeta] = useState<CommercialListMeta | null>(null);
@@ -596,9 +581,9 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                   label="Tipo de tributo"
                   required
                   labelAdornment={
-                    <HelpPopover>
+                    <InfoHint label="Ayuda sobre tipo de tributo">
                       <p className="text-xs">Tipo de la regla (IVA, retención o ICA).</p>
-                    </HelpPopover>
+                    </InfoHint>
                   }
                 >
                   <Select
@@ -644,12 +629,12 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                   label="Regla tributaria"
                   required
                   labelAdornment={
-                    <HelpPopover>
+                    <InfoHint label="Ayuda sobre regla tributaria">
                       <p className="text-xs">
                         Regla que define el <strong>tipo de tributo</strong> aplicable según el
                         contexto (ej: IVA ventas residencial). Solo se muestran reglas activas.
                       </p>
-                    </HelpPopover>
+                    </InfoHint>
                   }
                 >
                   <Select
@@ -688,12 +673,12 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                 label="Definición"
                 required
                 labelAdornment={
-                  <HelpPopover>
+                  <InfoHint label="Ayuda sobre definición">
                     <p className="text-xs">
                       Impuesto del catálogo que se aplicará cuando la regla coincida (ej: IVA
                       estándar 19%). Solo se muestran definiciones activas.
                     </p>
-                  </HelpPopover>
+                  </InfoHint>
                 }
               >
                 <Select
@@ -716,7 +701,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
             <FormField
               label="Tratamiento"
               labelAdornment={
-                <HelpPopover>
+                <InfoHint label="Ayuda sobre tratamiento">
                   <ul className="list-disc space-y-1 pl-4 text-xs">
                     <li>
                       <strong>Estándar</strong> — Se cobra sobre la base gravable
@@ -731,7 +716,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                       <strong>Fija</strong> — Monto fijo sin importar la base
                     </li>
                   </ul>
-                </HelpPopover>
+                </InfoHint>
               }
             >
               <Select

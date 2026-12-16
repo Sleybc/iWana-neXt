@@ -759,7 +759,11 @@ export function SubscriberTicketsSection({
                     ) : null}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-64 space-y-3">
+                <PopoverContent
+                  align="end"
+                  aria-label="Filtros de tickets"
+                  className="w-64 space-y-3"
+                >
                   <div className="space-y-1">
                     <label
                       htmlFor="subscriber-ticket-priority"

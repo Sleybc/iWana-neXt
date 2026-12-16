@@ -23,6 +23,7 @@ import type {
   ExecutionOrderSlotContext,
 } from './execution-order-slots';
 import { ExecutionOrderSignatureCapture } from './ExecutionOrderSignatureCapture';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatTaskDateTime } from './operations-labels';
 import {
   EVIDENCE_ACCEPTED_MIMES,
@@ -286,6 +287,7 @@ export function ExecutionOrderEvidenceHistory({
   requirement,
   context,
 }: ExecutionOrderHistorySlotProps<'EVIDENCE'>) {
+  const timeZone = useOptionalCompanyTimeZone();
   const {
     evidence,
     evidenceMeta,
@@ -365,7 +367,7 @@ export function ExecutionOrderEvidenceHistory({
                     {evidenceTypeLabel(entry.evidenceType)} · {requirementLabel}
                   </p>
                   <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                    {formatTaskDateTime(entry.capturedAt ?? entry.receivedAt)}
+                    {formatTaskDateTime(entry.capturedAt ?? entry.receivedAt, timeZone)}
                   </p>
                 </div>
                 <Badge

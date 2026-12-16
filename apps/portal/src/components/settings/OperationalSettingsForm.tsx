@@ -5,7 +5,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { isPqrSaturdayBusinessDay, isValidPqrOperatorCode } from '@iwana/shared';
+import {
+  isPqrSaturdayBusinessDay,
+  isValidPqrOperatorCode,
+  tenantTimeZoneOptions,
+} from '@iwana/shared';
 import {
   Alert,
   AlertTitle,
@@ -24,7 +28,6 @@ import {
   type OrganizationCompanyBusinessHoursDay,
   type TenantSelfSettings,
 } from '@/lib/api-client';
-import { TENANT_TIME_ZONES } from '@/lib/agenda-time';
 import { ORGANIZATION_SETTINGS_COPY } from './mod00-settings-labels';
 
 /** El IO del CUN no se puede borrar una vez configurado: vacío solo mientras no exista. */
@@ -65,9 +68,6 @@ interface OperationalSettingsFormProps {
   /** Horario de atención de la empresa; sin él (sin permiso o con error) se muestra solo la regla. */
   companyHours?: ReadonlyArray<OrganizationCompanyBusinessHoursDay> | null;
 }
-
-// Una sola lista de zonas: la misma que da la ciudad del rótulo de la Agenda.
-const TIMEZONE_OPTIONS = TENANT_TIME_ZONES.map(({ value, option }) => ({ value, label: option }));
 
 const CURRENCY_OPTIONS = [
   { value: 'COP', label: 'COP — Peso colombiano' },
@@ -110,6 +110,10 @@ export function OperationalSettingsForm({
   const [success, setSuccess] = useState<string | null>(null);
 
   const hasOperatorCode = settings.pqrOperatorCode !== null;
+  const timeZoneOptions = useMemo(
+    () => tenantTimeZoneOptions(settings.timezone),
+    [settings.timezone],
+  );
   const schema = useMemo(() => buildOperationalSettingsSchema(hasOperatorCode), [hasOperatorCode]);
   const {
     control,
@@ -200,7 +204,7 @@ export function OperationalSettingsForm({
                     {ORGANIZATION_SETTINGS_COPY.operationalTimezoneLabel}
                   </span>
                   <span className="mt-0.5 block text-sm font-medium text-iwana-primary dark:text-white/90">
-                    {labelFor(TIMEZONE_OPTIONS, settings.timezone)}
+                    {labelFor(timeZoneOptions, settings.timezone)}
                   </span>
                 </CardContent>
               </Card>
@@ -289,7 +293,7 @@ export function OperationalSettingsForm({
                   >
                     <Select
                       id="timezone"
-                      options={TIMEZONE_OPTIONS}
+                      options={timeZoneOptions}
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}

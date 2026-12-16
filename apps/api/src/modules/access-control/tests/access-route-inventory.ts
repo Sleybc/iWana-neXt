@@ -12,6 +12,7 @@ import { AUDIENCE_KEY, type RouteAudience } from '../../auth/decorators/audience
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import { ANY_OF_PERMISSIONS_KEY } from '../decorators/any-of-permissions.decorator';
 import {
   READ_SCOPE_PERMISSIONS_KEY,
   readScopeKeys,
@@ -42,6 +43,8 @@ export interface RouteRecord {
   permissions: string[] | null;
   /** `@ReadScopePermissions` efectivo: basta una de sus claves (SR-03, D-1 de la ola 4). */
   readScope: ReadScopePermissionsInput | null;
+  /** `@AnyOfPermissions` efectivo: basta una de las claves de `permissions`, sin alcance. */
+  anyOf: boolean;
   /** `@SiteScopedPermissions` efectivo (ADR-120 D4); la foto congelada no lo incluye. */
   siteScope: SiteScopeInput | null;
   /** Marcador D-1 de la ola 2: el servicio autoriza con la fachada de red. */
@@ -170,6 +173,7 @@ export function collectRoutes(): RouteRecord[] {
             controller,
             READ_SCOPE_PERMISSIONS_KEY,
           ),
+          anyOf: overriding<boolean>(handler, controller, ANY_OF_PERMISSIONS_KEY) === true,
           siteScope: overriding<SiteScopeInput>(handler, controller, SITE_SCOPED_PERMISSIONS_KEY),
           serviceAuthorized: overriding<ServiceAuthorizedPermissionsInput>(
             handler,
@@ -264,5 +268,6 @@ export function isAllowedToday(
   if (route.readScope) {
     return readScopeKeys(route.readScope).some((key) => templateKeys?.has(key) === true);
   }
-  return route.permissions.every((key) => templateKeys?.has(key as AccessPermissionKey) === true);
+  const has = (key: string) => templateKeys?.has(key as AccessPermissionKey) === true;
+  return route.anyOf ? route.permissions.some(has) : route.permissions.every(has);
 }

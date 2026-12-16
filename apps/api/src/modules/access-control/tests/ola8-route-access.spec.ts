@@ -14,6 +14,7 @@ import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
 import { PermissionsGuard } from '../guards/permissions.guard';
 import { INTERNAL_TENANT_ROLES } from './access-route-inventory';
 import { SNAPSHOT_FIXTURE_PATH } from './access-snapshot';
+import { AGENDA_ZONE_KEYS_FROZEN } from './agenda-zone-keys';
 import { categoryKeys } from './category-keys';
 import { OLA8_ROUTES, type Ola8Route } from './ola8-routes';
 
@@ -54,7 +55,6 @@ async function passes(
 const ROUTE_KEYS: ReadonlyArray<readonly [string, AccessPermissionKey]> = [
   ['DELETE /wfm/events/:id', K.WFM_DISPATCH_MANAGE],
   ['DELETE /wfm/operational-eventualities/:id', K.WFM_EVENTUALITIES_MANAGE],
-  ['GET /wfm/agenda-settings', K.WFM_SCHEDULE_READ],
   ['GET /wfm/dashboard/summary', K.WFM_DISPATCH_READ],
   ['GET /wfm/dispatch-sites', K.WFM_DISPATCH_READ],
   ['GET /wfm/eligible-assignees', K.WFM_PLANNING_READ],
@@ -112,12 +112,8 @@ const TWINS: Partial<Record<AccessPermissionKey, AccessPermissionKey[]>> = {
   [K.WFM_VISIT_REQUESTS_MANAGE]: [K.WFM_VISIT_REQUESTS_READ],
 };
 
-/** Rutas nuevas que no están en la foto congelada (`:: added`): se comparan con una hermana de su misma clave. */
-const SISTER_IN_FIXTURE: Record<string, string> = {
-  'GET /wfm/agenda-settings': 'GET /wfm/events',
-};
-
 const byId = new Map(OLA8_ROUTES.map((route) => [route.id, route]));
+const AGENDA_ROUTE = 'GET /wfm/agenda-settings';
 
 const FIXTURE_ALLOWED = (
   JSON.parse(readFileSync(SNAPSHOT_FIXTURE_PATH, 'utf8')) as {
@@ -127,15 +123,20 @@ const FIXTURE_ALLOWED = (
 
 describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => {
   it('las 36 rutas declaran exactamente la clave de la tabla congelada y ninguna conserva @Roles', () => {
-    expect(OLA8_ROUTES.map((route) => [route.id, route.keys]).sort()).toEqual(
+    // `GET /wfm/agenda-settings` no está en la tabla: sus 12 claves son literales congelados.
+    expect(
+      OLA8_ROUTES.filter((route) => route.id !== AGENDA_ROUTE)
+        .map((route) => [route.id, route.keys])
+        .sort(),
+    ).toEqual(
       ROUTE_KEYS.map(([id, key]) => [
         id,
         // H-11 (deuda D2): la bandeja admite también la clave de las solicitudes.
-        id === 'GET /wfm/visit-requests' || id === 'GET /wfm/agenda-settings'
-          ? [key, K.WFM_VISIT_REQUESTS_READ]
-          : [key],
+        id === 'GET /wfm/visit-requests' ? [key, K.WFM_VISIT_REQUESTS_READ] : [key],
       ]).sort(),
     );
+    expect(byId.get(AGENDA_ROUTE)?.keys).toEqual(AGENDA_ZONE_KEYS_FROZEN);
+    expect(AGENDA_ZONE_KEYS_FROZEN).toHaveLength(12);
     expect(
       OLA8_ROUTES.filter((route) => Reflect.getMetadata(ROLES_KEY, route.handler) !== undefined),
     ).toEqual([]);
@@ -148,11 +149,11 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
       for (const role of INTERNAL_TENANT_ROLES) {
         if (await passes(byId.get(id)!, role)) passing.push(role);
       }
-      const expected = FIXTURE_ALLOWED[SISTER_IN_FIXTURE[id] ?? id]!.allowed.filter((role) =>
+      const expected = FIXTURE_ALLOWED[id]!.allowed.filter((role) =>
         (INTERNAL_TENANT_ROLES as readonly string[]).includes(role),
       );
       // H-11: SALES (con `wfm.visit_requests.read`) también lista la bandeja.
-      if (id === 'GET /wfm/visit-requests' || id === 'GET /wfm/agenda-settings') {
+      if (id === 'GET /wfm/visit-requests') {
         expected.push(UserRole.SALES);
       }
       expect(passing.sort()).toEqual(expected.sort());
@@ -162,10 +163,7 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
   it.each(KEY_PROBES)(
     '%s: %s entra con su plantilla y %s recibe 403',
     async (key, inside, outside) => {
-      // `GET /wfm/agenda-settings` admite también `visit_requests.read`: tiene su propia prueba.
-      const routes = ROUTE_KEYS.filter(
-        ([id, routeKey]) => routeKey === key && id !== 'GET /wfm/agenda-settings',
-      );
+      const routes = ROUTE_KEYS.filter(([, routeKey]) => routeKey === key);
       expect(routes.length).toBeGreaterThan(0);
       for (const [id] of routes) {
         expect({ id, inside: await passes(byId.get(id)!, inside) }).toEqual({ id, inside: true });
@@ -177,13 +175,24 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
     },
   );
 
-  it('GET /wfm/agenda-settings: basta una de las dos claves; sin ninguna, o solo con tenant.read, da 403', async () => {
-    const route = byId.get('GET /wfm/agenda-settings')!;
+  it('GET /wfm/agenda-settings: basta una clave de pantalla con horas; sin ninguna, o solo con tenant.read, da 403', async () => {
+    const route = byId.get(AGENDA_ROUTE)!;
     const holding = (...keys: AccessPermissionKey[]) => passes(route, UserRole.HR, new Set(keys));
-    expect(await holding(K.WFM_SCHEDULE_READ)).toBe(true);
-    expect(await holding(K.WFM_VISIT_REQUESTS_READ)).toBe(true);
+    for (const key of AGENDA_ZONE_KEYS_FROZEN) {
+      expect({ key, open: await holding(key) }).toEqual({ key, open: true });
+    }
     expect(await holding()).toBe(false);
-    expect(await holding(K.TENANT_READ, K.WFM_VISIT_REQUESTS_MANAGE)).toBe(false);
+    // Gestionar no es leer: las gemelas de escritura y `tenant.read` no abren la zona.
+    expect(
+      await holding(
+        K.TENANT_READ,
+        K.WFM_VISIT_REQUESTS_MANAGE,
+        K.WFM_SCHEDULE_MANAGE,
+        K.OPERATIONS_TASKS_CREATE,
+        K.COMMERCIAL_PRICING_MANAGE,
+        K.INVENTORY_PURCHASING_READ,
+      ),
+    ).toBe(false);
   });
 
   it.each(Object.entries(TWINS))(

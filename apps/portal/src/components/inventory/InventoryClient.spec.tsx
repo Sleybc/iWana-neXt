@@ -82,6 +82,10 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => searchParamsMock,
 }));
 
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
+
 jest.mock('@/components/auth/AuthProvider', () => ({
   useAuth: () => useAuthMock(),
 }));

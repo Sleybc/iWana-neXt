@@ -166,6 +166,19 @@ describe('DatePicker', () => {
     expect(onChange.mock.calls[0]?.[0]).toEqual(selectedDate);
   });
 
+  it('el panel del calendario tiene nombre accesible propio', async () => {
+    await act(async () => {
+      root.render(<DatePicker label="Fecha de inicio" />);
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button')?.click();
+    });
+
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe(
+      'Calendario de fecha de inicio',
+    );
+  });
+
   it('genera un id accesible y cierra el calendario aunque no haya callback de cambio', async () => {
     await act(async () => {
       root.render(<DatePicker placeholder="Elige el día" />);

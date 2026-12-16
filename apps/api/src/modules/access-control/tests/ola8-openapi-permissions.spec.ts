@@ -18,7 +18,7 @@ describe('Ola 8: OpenAPI declara la clave y el 403 de cada ruta de WFM y de la b
         | undefined;
       expect({ route: route.id, value: extension?.['x-required-permissions'] }).toEqual({
         route: route.id,
-        // H-11: la bandeja de solicitudes y la zona de la Agenda (BZ1) aceptan «cualquiera de» dos claves.
+        // H-11: la bandeja de solicitudes (dos claves) y la zona de la empresa (12 claves de pantallas) aceptan «cualquiera de».
         value:
           route.id === 'GET /wfm/visit-requests' || route.id === 'GET /wfm/agenda-settings'
             ? { anyOf: route.keys }

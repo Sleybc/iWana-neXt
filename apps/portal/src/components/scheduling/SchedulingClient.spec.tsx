@@ -657,7 +657,7 @@ describe('SchedulingClient', () => {
         'Luisa Campos',
       );
 
-      fireEvent.change(within(dialog).getByLabelText('Titulo'), {
+      fireEvent.change(within(dialog).getByLabelText('Título'), {
         target: { value: 'Visita rapida centro' },
       });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Continuar' }));
@@ -692,7 +692,7 @@ describe('SchedulingClient', () => {
       await screen.findByText('Crear tarea con agenda sugerida');
       const dialog = screen.getByRole('dialog');
 
-      fireEvent.change(within(dialog).getByLabelText('Titulo'), {
+      fireEvent.change(within(dialog).getByLabelText('Título'), {
         target: { value: 'Visita rapida centro' },
       });
       fireEvent.change(within(dialog).getByLabelText('Destinatario'), {
@@ -748,7 +748,7 @@ describe('SchedulingClient', () => {
         );
         await screen.findByText('Crear tarea con agenda sugerida');
         const dialog = screen.getByRole('dialog');
-        fireEvent.change(within(dialog).getByLabelText('Titulo'), {
+        fireEvent.change(within(dialog).getByLabelText('Título'), {
           target: { value: 'Visita rapida centro' },
         });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Continuar' }));

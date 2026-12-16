@@ -111,7 +111,12 @@ export function DatePicker({
             )}
           </button>
         </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="start" sideOffset={6}>
+        <PopoverContent
+          aria-label={label ? `Calendario de ${label.toLowerCase()}` : 'Calendario'}
+          className="w-auto p-0"
+          align="start"
+          sideOffset={6}
+        >
           <Calendar
             mode="single"
             required={preserveSelectionOnReselect}

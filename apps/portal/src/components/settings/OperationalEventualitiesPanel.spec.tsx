@@ -5,6 +5,15 @@ import { emptyPageListMeta } from '@/lib/list-meta';
 import { OperationalEventualitiesPanel } from './OperationalEventualitiesPanel';
 import { CALENDAR_SETTINGS_COPY } from './mod00-settings-labels';
 
+import {
+  setTestCompanyTimeZone,
+  setTestCompanyZoneUnavailable,
+} from '@/components/shared/company-zone.test-double';
+
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
+
 // ─── API mocks ───────────────────────────────────────────────────────────────
 
 const mockList = jest.fn();
@@ -204,6 +213,11 @@ const MOCK_ITEMS = [
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 describe('OperationalEventualitiesPanel', () => {
+  afterEach(() => {
+    setTestCompanyTimeZone(null);
+    setTestCompanyZoneUnavailable(false);
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     searchParamsMock = new URLSearchParams();
@@ -354,6 +368,18 @@ describe('OperationalEventualitiesPanel', () => {
       ).toBeInTheDocument();
       expect(screen.queryByTestId('add-eventuality-btn')).not.toBeInTheDocument();
     });
+  });
+
+  it('pinta el horario en la zona de la empresa y, sin ella, no pinta hora', async () => {
+    // 07:00Z son las 09:00 en Madrid (UTC+2 en julio).
+    setTestCompanyTimeZone('Europe/Madrid');
+    const { unmount } = render(<OperationalEventualitiesPanel canRead canEdit={false} />);
+    expect((await screen.findAllByText(/01\/07\/2025.*09:00/))[0]).toBeInTheDocument();
+    unmount();
+
+    setTestCompanyZoneUnavailable(true);
+    render(<OperationalEventualitiesPanel canRead canEdit={false} />);
+    expect((await screen.findAllByText('Hora no disponible'))[0]).toBeInTheDocument();
   });
 
   it('distingue error de estado vacío y permite reintentar el listado', async () => {
@@ -527,6 +553,91 @@ describe('OperationalEventualitiesPanel', () => {
       await waitFor(() => {
         expect(mockCreate).toHaveBeenCalledTimes(1);
       });
+    });
+
+    it('guarda las horas en la zona de la empresa, no en la del navegador', async () => {
+      // Ciudad de México es UTC−6 todo el año; el navegador de la prueba está en otra zona.
+      setTestCompanyTimeZone('America/Mexico_City');
+      mockCreate.mockResolvedValue({ ...MOCK_ITEMS[0], id: 'ev-2' });
+
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
+      await waitFor(() => expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('add-eventuality-btn'));
+
+      fireEvent.change(screen.getByLabelText('Persona afectada *'), {
+        target: { value: 'tech-1' },
+      });
+      fireEvent.change(screen.getByLabelText('Tipo de ajuste *'), {
+        target: { value: 'extra_availability' },
+      });
+      fireEvent.change(screen.getByLabelText('Inicio del cambio *'), {
+        target: { value: '2025-07-01' },
+      });
+      fireEvent.change(screen.getByTestId('eventuality-starts-at-time'), {
+        target: { value: '07:00' },
+      });
+      fireEvent.change(screen.getByLabelText('Fin del cambio *'), {
+        target: { value: '2025-07-01' },
+      });
+      fireEvent.change(screen.getByTestId('eventuality-ends-at-time'), {
+        target: { value: '09:00' },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('save-eventuality-btn'));
+      });
+
+      await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+      expect(mockCreate.mock.calls[0][0]).toMatchObject({
+        startsAt: '2025-07-01T13:00:00.000Z',
+        endsAt: '2025-07-01T15:00:00.000Z',
+      });
+    });
+
+    it('una hora que el cambio de horario salta se avisa en el campo y no se envía', async () => {
+      // En Madrid el 29 de marzo de 2026 los relojes pasan de 02:00 a 03:00: las 02:30 no existen.
+      setTestCompanyTimeZone('Europe/Madrid');
+
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
+      await waitFor(() => expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('add-eventuality-btn'));
+
+      fireEvent.change(screen.getByLabelText('Persona afectada *'), {
+        target: { value: 'tech-1' },
+      });
+      fireEvent.change(screen.getByLabelText('Tipo de ajuste *'), {
+        target: { value: 'extra_availability' },
+      });
+      fireEvent.change(screen.getByLabelText('Inicio del cambio *'), {
+        target: { value: '2026-03-29' },
+      });
+      fireEvent.change(screen.getByTestId('eventuality-starts-at-time'), {
+        target: { value: '02:30' },
+      });
+      fireEvent.change(screen.getByLabelText('Fin del cambio *'), {
+        target: { value: '2026-03-29' },
+      });
+      fireEvent.change(screen.getByTestId('eventuality-ends-at-time'), {
+        target: { value: '05:00' },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('save-eventuality-btn'));
+      });
+
+      expect(
+        await screen.findByText(/Esa fecha y hora no existen en la zona de la empresa/),
+      ).toBeInTheDocument();
+      expect(mockCreate).not.toHaveBeenCalled();
+    });
+
+    it('sin la zona de la empresa no guarda', async () => {
+      setTestCompanyZoneUnavailable(true);
+
+      render(<OperationalEventualitiesPanel canRead canEdit={true} />);
+      await waitFor(() => expect(screen.getByTestId('add-eventuality-btn')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('add-eventuality-btn'));
+
+      expect(screen.getByTestId('save-eventuality-btn')).toBeDisabled();
+      expect(mockCreate).not.toHaveBeenCalled();
     });
 
     it('muestra error de validación cuando inicio >= fin', async () => {

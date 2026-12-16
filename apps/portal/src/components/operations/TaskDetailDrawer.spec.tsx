@@ -4,6 +4,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TaskStatus } from '@iwana/shared';
+import { CompanyZoneProvider } from '@/components/shared/company-zone';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 
 const TASK = {
@@ -49,5 +50,42 @@ describe('TaskDetailDrawer — cierre visible (OLA 4.1)', () => {
     await user.click(screen.getByRole('button', { name: 'Cerrar detalle de la tarea' }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TaskDetailDrawer — hora de la empresa (CA-3)', () => {
+  const timeline = [
+    { id: 'ev-1', eventType: 'CREATED', occurredAt: '2026-09-13T10:00:00.000Z' },
+  ] as never;
+  const history = [
+    {
+      id: 'h-1',
+      previousResponsibleRefId: 'user-001',
+      newResponsibleRefId: 'user-002',
+      reason: null,
+      createdAt: '2026-09-13T10:00:00.000Z',
+    },
+  ] as never;
+  const drawer = (
+    <TaskDetailDrawer
+      open
+      task={TASK}
+      timeline={timeline}
+      assignmentHistory={history}
+      onClose={jest.fn()}
+    />
+  );
+
+  it('pinta creación, timeline y reasignaciones en la zona de la empresa', () => {
+    // 10:00Z son las 12:00 en Madrid (UTC+2 en septiembre), sea cual sea la zona del navegador.
+    render(<CompanyZoneProvider timeZone="Europe/Madrid">{drawer}</CompanyZoneProvider>);
+
+    expect(screen.getAllByText('13/09/2026, 12:00 p. m.')).toHaveLength(3);
+  });
+
+  it('sin la zona de la empresa no pinta ninguna hora', () => {
+    render(drawer);
+
+    expect(screen.getAllByText('Hora no disponible')).toHaveLength(3);
   });
 });

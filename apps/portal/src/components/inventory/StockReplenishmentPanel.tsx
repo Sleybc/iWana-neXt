@@ -32,6 +32,12 @@ import {
   type PurchaseRequestLineRecord,
   type ReplenishmentSuggestionRecord,
 } from '@/lib/api-client';
+import {
+  CompanyZoneScope,
+  CompanyZoneStatus,
+  useCompanyZoneState,
+} from '@/components/shared/company-zone';
+import { todayKey } from '@/lib/agenda-time';
 import type { PurchaseComposerInitialValues } from './PurchaseRequestComposer';
 import { PurchaseSelectionBar } from './PurchaseSelectionBar';
 import {
@@ -79,8 +85,10 @@ function pluralizeCount(count: number, singular: string, plural: string): string
 function buildComposerInitialValues(
   suggestions: ReplenishmentSuggestionRecord[],
   quantities: Record<string, string>,
+  timeZone: string,
 ): PurchaseComposerInitialValues {
-  const isoDate = new Date().toISOString().slice(0, 10);
+  // «Hoy» es el de la empresa; en UTC, desde las 19:00 de Bogotá ya sería mañana.
+  const isoDate = todayKey(timeZone);
   const count = suggestions.length;
   const now = new Date().toISOString();
 
@@ -121,9 +129,18 @@ function buildComposerInitialValues(
   };
 }
 
-export function StockReplenishmentPanel({
-  onGeneratePurchaseRequest,
-}: StockReplenishmentPanelProps) {
+/** Una sola lectura de la zona de la empresa para el título de la solicitud que se genera. */
+export function StockReplenishmentPanel(props: StockReplenishmentPanelProps) {
+  return (
+    <CompanyZoneScope>
+      <StockReplenishmentContent {...props} />
+    </CompanyZoneScope>
+  );
+}
+
+function StockReplenishmentContent({ onGeneratePurchaseRequest }: StockReplenishmentPanelProps) {
+  const zoneState = useCompanyZoneState();
+  const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
   const [suggestions, setSuggestions] = useState<ReplenishmentSuggestionRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -191,10 +208,12 @@ export function StockReplenishmentPanel({
   }
 
   function handleGenerate() {
-    if (selectedSuggestions.length === 0) {
+    if (selectedSuggestions.length === 0 || !timeZone) {
       return;
     }
-    onGeneratePurchaseRequest(buildComposerInitialValues(selectedSuggestions, quantities));
+    onGeneratePurchaseRequest(
+      buildComposerInitialValues(selectedSuggestions, quantities, timeZone),
+    );
   }
 
   if (isLoading) {
@@ -397,7 +416,10 @@ export function StockReplenishmentPanel({
         {STOCK_RESERVED_HELP_TEXT}
       </p>
 
+      {zoneState.status === 'ready' ? null : <CompanyZoneStatus state={zoneState} />}
+
       <PurchaseSelectionBar
+        disabled={!timeZone}
         count={selectedCount}
         resolveAddLabel={(count) => `Generar solicitud de compra (${count})`}
         onClear={() => setSelectedIds(new Set())}

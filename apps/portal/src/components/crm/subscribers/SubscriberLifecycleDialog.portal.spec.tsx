@@ -139,6 +139,16 @@ describe('SubscriberLifecycleDialog · RF-LC-25..29', () => {
     jest.restoreAllMocks();
   });
 
+  it('el aviso del motivo aparece solo tras salir del campo sin elegir uno', async () => {
+    renderDialog();
+    const user = userEvent.setup();
+
+    expect(screen.queryByText('Selecciona un motivo.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: /Motivo/ }));
+    await user.tab();
+    expect(await screen.findByText('Selecciona un motivo.')).toBeInTheDocument();
+  });
+
   it('CA-LC-10: inicia con contratos elegibles seleccionados y exige una vista previa con action', async () => {
     const preview = jest
       .spyOn(subscribersApi, 'previewServices')

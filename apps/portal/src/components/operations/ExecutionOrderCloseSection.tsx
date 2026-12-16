@@ -3,6 +3,7 @@
 import { Camera, CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react';
 import { ExecutionOrderResult } from '@iwana/shared';
 import type { ExecutionOrderTemplateVersion } from '@iwana/shared';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import {
   Alert,
   AlertDescription,
@@ -68,6 +69,7 @@ export function ExecutionOrderCloseSection({
   closureGateError = false,
   onReviewProvisioning,
 }: ExecutionOrderCloseSectionProps) {
+  const timeZone = useOptionalCompanyTimeZone();
   const terminal = isTerminalStatus(order.status);
   const canClose = template !== null && order.allowedActions?.includes('CLOSE') === true;
   const completion = getExecutionOrderCompletionDisplay(order.completion);
@@ -153,7 +155,7 @@ export function ExecutionOrderCloseSection({
           )}
           {order.completion.closedAt && (
             <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              Cerrada el {formatTaskDateTime(order.completion.closedAt)}
+              Cerrada el {formatTaskDateTime(order.completion.closedAt, timeZone)}
             </p>
           )}
         </div>

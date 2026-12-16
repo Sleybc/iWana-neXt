@@ -18,6 +18,17 @@ const ZONE_SUITES = [
   // Visitas de CRM: pintan la hora con la zona de la Agenda.
   '/components/crm/subscribers/SubscriberVisitsSection\\.spec\\.tsx?$',
   '/components/crm/subscribers/SubscriberSupportTab\\.proximas-visitas\\.spec\\.tsx?$',
+  // Actividad del suscriptor: la hora de una visita es la de la empresa.
+  '/components/crm/subscribers/subscriber-activity\\.spec\\.tsx?$',
+  // Tareas, OT, eventualidades y reposición: guardan, filtran y pintan en la zona de la empresa.
+  '/components/operations/.*\\.spec\\.tsx?$',
+  '/components/settings/OperationalEventualitiesPanel\\.spec\\.tsx?$',
+  '/components/inventory/StockReplenishmentPanel\\.spec\\.tsx?$',
+  // Vigencia de promociones y combos: formularios, listados y su cálculo.
+  '/components/commercial/(CreatePromotionForm|CreateBundleForm)\\.zone\\.spec\\.tsx?$',
+  '/components/commercial/(Promotions|Bundles)Manager\\.spec\\.tsx?$',
+  '/components/commercial/commercial-validity\\.spec\\.tsx?$',
+  '/components/shared/company-zone\\.spec\\.tsx?$',
 ];
 
 module.exports = {

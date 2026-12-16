@@ -48,6 +48,7 @@ import {
   EXECUTION_ORDER_WORK_TYPE_LABELS,
 } from './operations-labels';
 import { getExecutionOrderWindowAbsence } from './execution-order-window-copy';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatExecutionOrderWindow } from './execution-order-window-relative';
 
 const ORDERS_RESOURCE = { singular: 'orden de ejecución', plural: 'órdenes de ejecución' } as const;
@@ -230,11 +231,12 @@ function OrderStatus({
  * sin mono: no es una fecha. En la tarjeta el fin de la ventana queda visible.
  */
 function WindowValue({ order }: { order: ExecutionOrderListItem }) {
+  const timeZone = useOptionalCompanyTimeZone();
   const window = order.schedule.window;
 
   if (!window) return <>{getExecutionOrderWindowAbsence(order.status).label}</>;
 
-  const { label, title, endLabel } = formatExecutionOrderWindow(window);
+  const { label, title, endLabel } = formatExecutionOrderWindow(window, timeZone);
 
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-x-1 whitespace-normal font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">

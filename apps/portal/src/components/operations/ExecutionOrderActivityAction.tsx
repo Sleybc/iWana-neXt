@@ -10,6 +10,7 @@ import type {
   ExecutionOrderCaptureSlotProps,
   ExecutionOrderHistorySlotProps,
 } from './execution-order-slots';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatTaskDateTime } from './operations-labels';
 import { AlertCircle, Info } from 'lucide-react';
 
@@ -120,6 +121,7 @@ export function ExecutionOrderActivityHistory({
   requirement,
   context,
 }: ExecutionOrderHistorySlotProps<'ACTIVITY'>) {
+  const timeZone = useOptionalCompanyTimeZone();
   const {
     activities,
     activitiesMeta,
@@ -266,7 +268,7 @@ export function ExecutionOrderActivityHistory({
                         {activityTypeLabel(activity.activityType)}
                       </p>
                       <span className="shrink-0 font-mono text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                        {formatTaskDateTime(activity.occurredAt ?? activity.createdAt)}
+                        {formatTaskDateTime(activity.occurredAt ?? activity.createdAt, timeZone)}
                       </span>
                     </div>
                     <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">

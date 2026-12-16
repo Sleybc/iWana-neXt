@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { mockCompanyZone } from './helpers/company-time';
 import { expectDataListSingleCopy } from './helpers/datalist-r3';
 import { seedPortalSession } from './helpers/portal-session';
 
@@ -697,6 +698,8 @@ async function setupCalendarMocks(page: Page) {
       body: JSON.stringify({ message: 'Legacy operating-sites endpoint not expected' }),
     });
   });
+
+  await mockCompanyZone(page);
 
   return requestLog;
 }

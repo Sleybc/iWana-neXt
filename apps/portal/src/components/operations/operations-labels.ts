@@ -12,6 +12,7 @@ import {
   ExecutionOrderResult,
   WfmWorkType,
 } from '@iwana/shared';
+import { formatInstantDateTime, TIME_UNAVAILABLE_LABEL } from '@/lib/agenda-time';
 
 export type OperationsBadgeVariant = NonNullable<BadgeProps['variant']>;
 
@@ -64,11 +65,6 @@ export const EXECUTION_ORDER_WORK_TYPE_LABELS: Record<WfmWorkType, string> = {
   MAINTENANCE: 'Mantenimiento',
   RETIREMENT: 'Retiro',
 };
-
-const dateTimeFormatter = new Intl.DateTimeFormat('es-CO', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-});
 
 export const TASK_TYPE_LABELS: Record<TaskType, string> = {
   [TaskType.CUSTOMER_SUPPORT]: 'Soporte al cliente',
@@ -161,9 +157,13 @@ export function getTaskPriorityLabel(value: TaskPriority): string {
   return TASK_PRIORITY_LABELS[value];
 }
 
-export function formatTaskDateTime(value: string | Date | null | undefined): string {
+/** Fecha y hora en la zona de la empresa; `timeZone` nulo (aún no llegó o falló) no pinta hora. */
+export function formatTaskDateTime(
+  value: string | Date | null | undefined,
+  timeZone: string | null,
+): string {
   if (!value) return '—';
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return dateTimeFormatter.format(date);
+  return timeZone ? formatInstantDateTime(date, timeZone) : TIME_UNAVAILABLE_LABEL;
 }

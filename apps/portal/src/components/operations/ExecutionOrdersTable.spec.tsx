@@ -11,11 +11,23 @@
 import type { ComponentProps } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ExecutionOrderResult, ExecutionOrderStatus, WfmWorkType } from '@iwana/shared';
+import {
+  addCivilDays,
+  ExecutionOrderResult,
+  ExecutionOrderStatus,
+  WfmWorkType,
+} from '@iwana/shared';
 import type { ExecutionOrderListItem } from '@/lib/api-client';
+import { toZonedIso, todayKey } from '@/lib/agenda-time';
 import { ExecutionOrdersTable } from './ExecutionOrdersTable';
+
+const COMPANY_ZONE = 'America/Bogota';
 import { EXECUTION_ORDER_RESULT_LABELS, EXECUTION_ORDER_STATUS_LABELS } from './operations-labels';
 import type { OperationsTablePagination } from './operations-table-pagination';
+
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
 
 type OrderOverrides = Partial<Omit<ExecutionOrderListItem, 'result' | 'assignee'>> & {
   result?: ExecutionOrderListItem['result'] | undefined;
@@ -199,7 +211,12 @@ describe('ExecutionOrdersTable', () => {
 
       const row = getTable().getByRole('row', { name: /OT-0001/ });
       const cell = within(row).getAllByRole('cell')[2] as HTMLElement;
-      const fmt = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+      // La ventana se pinta en la zona de la empresa (Bogotá en estas pruebas), no en la del navegador.
+      const fmt = new Intl.DateTimeFormat('es-CO', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: COMPANY_ZONE,
+      });
       const label = 'Consultar ventana de trabajo de OT-0001';
       fireEvent.click(within(cell).getByRole('button', { name: label }));
       expect(screen.getByRole('dialog', { name: label })).toHaveTextContent(
@@ -256,6 +273,7 @@ describe('ExecutionOrdersTable', () => {
     const expected = new Intl.DateTimeFormat('es-CO', {
       dateStyle: 'medium',
       timeStyle: 'short',
+      timeZone: COMPANY_ZONE,
     });
     const start = expected.format(new Date('2026-09-13T14:00:00.000Z'));
 
@@ -284,11 +302,12 @@ describe('ExecutionOrdersTable', () => {
   });
 
   it('ventana de hoy o mañana: día relativo y hora (spec 2026-11-19 §3 E)', () => {
-    const today = new Date();
-    today.setHours(14, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate() + 1);
-    tomorrow.setHours(9, 0, 0, 0);
+    // «Hoy» y «Mañana» son los de la empresa, no los del navegador.
+    const todayDay = todayKey(COMPANY_ZONE);
+    const today = new Date(toZonedIso(todayDay, '14:00', COMPANY_ZONE) as string);
+    const tomorrow = new Date(
+      toZonedIso(addCivilDays(todayDay, 1), '09:00', COMPANY_ZONE) as string,
+    );
     renderTable({
       orders: [
         buildOrder({
@@ -374,6 +393,7 @@ describe('ExecutionOrdersTable', () => {
       hour: 'numeric',
       minute: '2-digit',
       hourCycle: 'h23',
+      timeZone: COMPANY_ZONE,
     });
     const text = `hasta ${fmt.format(new Date('2026-09-13T16:00:00.000Z'))}`;
     const end = getList().getByText(text);

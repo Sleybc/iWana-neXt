@@ -21,6 +21,7 @@ import {
 import { ApiError, subscribersApi, type AssuranceTicket, type Contract } from '@/lib/api-client';
 import { TICKETS_READ_PERMISSIONS, hasAnyOf } from '@/components/access-control/permission-groups';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { useOptionalAgendaTimeZone } from '@/components/scheduling/agenda-zone';
 import {
   loadSubscriberTickets,
   loadSubscriberVisits,
@@ -99,6 +100,8 @@ export function SubscriberActivityCard({
   const canReadVisits =
     hasPermission(AccessPermissionKey.WFM_DISPATCH_READ) &&
     hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
+  // Toda hora de la bitácora es la de la empresa (leer la ficha ya da permiso para leer su zona).
+  const timeZone = useOptionalAgendaTimeZone();
   const canAnnotate = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_ANNOTATE);
   const showBilling = canReadBilling && !anonymized;
 
@@ -381,7 +384,7 @@ export function SubscriberActivityCard({
                         dateTime={item.at}
                         className="text-iwana-neutral-700 dark:text-iwana-neutral-400"
                       >
-                        {formatActivityDate(item.at)}
+                        {formatActivityDate(item, timeZone)}
                       </time>
                     </div>
                     {item.detail ? (

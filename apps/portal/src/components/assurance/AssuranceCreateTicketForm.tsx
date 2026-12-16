@@ -257,7 +257,7 @@ export function AssuranceCreateTicketForm({
 
   useEffect(() => {
     if (getValues('requesterType') === TicketRequesterType.SUBSCRIBER) {
-      setValue('requesterRefId', subscriber?.id ?? '', { shouldValidate: true });
+      setValue('requesterRefId', subscriber?.id ?? '', { shouldValidate: Boolean(subscriber) });
     }
     setSelectedSubscriberItem(null);
   }, [getValues, setValue, subscriber?.id]);

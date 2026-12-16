@@ -19,7 +19,7 @@
  *  4. La OT solo se envía en FIELD_SERVICE; si el evento la creó, se vincula via linkWorkOrder.
  */
 
-import { toZonedIso } from '@/lib/agenda-time';
+import { dateTimeLocalToZonedIso, toZonedIso } from '@/lib/agenda-time';
 import {
   TaskExecutionMode,
   TaskOriginContext,
@@ -60,17 +60,6 @@ function parseCoordinates(value: string | undefined): {
 }
 
 const SCHEDULING_MODES: string[] = [TaskExecutionMode.SCHEDULED, TaskExecutionMode.FIELD_SERVICE];
-
-/**
- * Vencimiento de la tarea (`TaskCoreFields`, compartido con `TaskForm`): sigue en la hora del
- * navegador, como hoy.
- * atajo: fuera de BZ2 (TaskForm.tsx y TaskCoreFields); pasa a la zona de la empresa con ese cambio.
- */
-function dueAtToIso(datetimeLocal: string | undefined | null): string | null {
-  if (!datetimeLocal?.trim()) return null;
-  const date = new Date(datetimeLocal);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
 
 /**
  * Convierte la fecha y hora de la pared de la empresa ("2026-06-24", "09:00") a ISO 8601 UTC.
@@ -155,7 +144,9 @@ export async function createTaskWithOptionalScheduling({
 
     if (!progress.task) {
       const dueAtIso =
-        values.executionMode === TaskExecutionMode.DUE_DATE ? dueAtToIso(values.dueAt) : null;
+        values.executionMode === TaskExecutionMode.DUE_DATE
+          ? (dateTimeLocalToZonedIso(values.dueAt, timeZone) ?? null)
+          : null;
 
       const taskDto: CreateOperationalTaskDto = {
         type: values.type,

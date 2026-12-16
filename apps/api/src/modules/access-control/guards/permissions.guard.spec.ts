@@ -11,6 +11,7 @@ import {
   READ_SCOPE_PERMISSIONS_KEY,
   type ReadScopePermissionsInput,
 } from '../decorators/read-scope-permissions.decorator';
+import { ANY_OF_PERMISSIONS_KEY } from '../decorators/any-of-permissions.decorator';
 import { BLOCKED_DATA_READ_ALTERNATIVE_KEY } from '../decorators/blocked-data-read-alternative.decorator';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
 
@@ -438,6 +439,125 @@ describe('PermissionsGuard', () => {
       await expect(
         guardWith([], true).canActivate(buildExecutionContext(user)),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('@AnyOfPermissions', () => {
+    const KEYS = [
+      AccessPermissionKey.OPERATIONS_TASKS_READ,
+      AccessPermissionKey.INVENTORY_STOCK_READ,
+    ];
+    const guardWith = (granted: AccessPermissionKey[], anyOf: boolean) =>
+      new PermissionsGuard(
+        {
+          getAllAndOverride: jest.fn((key: string) => {
+            if (key === PERMISSIONS_KEY) return KEYS;
+            if (key === ANY_OF_PERMISSIONS_KEY) return anyOf ? true : undefined;
+            return undefined;
+          }),
+        } as unknown as Reflector,
+        {
+          getEffectivePermissionsForUser: jest.fn().mockResolvedValue(granted),
+        } as unknown as EffectivePermissionsService,
+      );
+    const tenantUser = buildExecutionContext({ sub: 'u1', role: UserRole.HR, type: 'tenant' });
+
+    it('deja pasar a quien tiene solo una de las claves', async () => {
+      await expect(
+        guardWith([AccessPermissionKey.INVENTORY_STOCK_READ], true).canActivate(tenantUser),
+      ).resolves.toBe(true);
+    });
+
+    it('niega a quien no tiene ninguna, aunque tenga otras', async () => {
+      await expect(
+        guardWith([AccessPermissionKey.TENANT_READ], true).canActivate(tenantUser),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(guardWith([], true).canActivate(tenantUser)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('sin el marcador sigue exigiendo todas las claves', async () => {
+      await expect(
+        guardWith([AccessPermissionKey.INVENTORY_STOCK_READ], false).canActivate(tenantUser),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    /** Reflector que responde por objetivo: el marcador y las claves solo donde se declaran. */
+    function guardTargets(opts: {
+      granted: AccessPermissionKey[];
+      markerOn: 'handler' | 'class';
+      readScope?: ReadScopePermissionsInput;
+      blocked?: boolean;
+    }) {
+      const handler = { name: 'handler' };
+      const klass = { name: 'controller' };
+      const reflector = {
+        getAllAndOverride: jest.fn((key: string, targets: unknown[]) => {
+          if (key === PERMISSIONS_KEY) return KEYS;
+          if (key === ANY_OF_PERMISSIONS_KEY) {
+            return targets.includes(opts.markerOn === 'handler' ? handler : klass)
+              ? true
+              : undefined;
+          }
+          if (key === READ_SCOPE_PERMISSIONS_KEY) return opts.readScope;
+          if (key === BLOCKED_DATA_READ_ALTERNATIVE_KEY) return opts.blocked ? true : undefined;
+          return undefined;
+        }),
+      } as unknown as Reflector;
+      const guard = new PermissionsGuard(reflector, {
+        getEffectivePermissionsForUser: jest.fn().mockResolvedValue(opts.granted),
+      } as unknown as EffectivePermissionsService);
+      const context = {
+        getHandler: () => handler,
+        getClass: () => klass,
+        switchToHttp: () => ({
+          getRequest: () => ({
+            user: { sub: 'u1', role: UserRole.HR, type: 'tenant' },
+            params: {},
+            body: {},
+          }),
+        }),
+      } as any;
+      return { guard, context };
+    }
+
+    it('declarado en la clase no abre la ruta', async () => {
+      const { guard, context } = guardTargets({
+        granted: [AccessPermissionKey.INVENTORY_STOCK_READ],
+        markerOn: 'class',
+      });
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('con @ReadScopePermissions decide el alcance, no el «cualquiera de»', async () => {
+      const readScope: ReadScopePermissionsInput = {
+        all: AccessPermissionKey.INVENTORY_STOCK_READ,
+        assigned: AccessPermissionKey.CRM_SUBSCRIBERS_READ_ASSIGNED,
+      };
+      const denied = guardTargets({
+        granted: [AccessPermissionKey.OPERATIONS_TASKS_READ],
+        markerOn: 'handler',
+        readScope,
+      });
+      await expect(denied.guard.canActivate(denied.context)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      const allowed = guardTargets({
+        granted: [AccessPermissionKey.INVENTORY_STOCK_READ],
+        markerOn: 'handler',
+        readScope,
+      });
+      await expect(allowed.guard.canActivate(allowed.context)).resolves.toBe(true);
+    });
+
+    it('con el marcador, blockedAlternative no abre la ruta', async () => {
+      const { guard, context } = guardTargets({
+        granted: [AccessPermissionKey.PRIVACY_READ],
+        markerOn: 'handler',
+        blocked: true,
+      });
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 });

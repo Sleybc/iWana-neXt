@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Controller, type FieldErrors, useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { tenantTimeZoneOptions } from '@iwana/shared';
 import {
   Alert,
   Button,
@@ -26,7 +27,6 @@ import {
   COUNTRY_OPTIONS,
   CURRENCY_OPTIONS,
   LANGUAGE_OPTIONS,
-  TIMEZONE_OPTIONS,
 } from '@/lib/tenant-form-options';
 import {
   fieldError,
@@ -453,7 +453,7 @@ export function TenantCreateForm() {
                         <Select
                           id="tenant-timezone"
                           label="Zona horaria"
-                          options={TIMEZONE_OPTIONS}
+                          options={tenantTimeZoneOptions()}
                           value={field.value}
                           name={field.name}
                           onChange={field.onChange}

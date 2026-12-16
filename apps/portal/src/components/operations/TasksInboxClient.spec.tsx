@@ -15,6 +15,10 @@ import { emptyPageListMeta } from '@/lib/list-meta';
 import { TasksInboxClient } from './TasksInboxClient';
 import { ApiError, tasksApi } from '@/lib/api-client';
 
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
+
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 // Patrón AssuranceClient.spec: instancia estable de params que el router

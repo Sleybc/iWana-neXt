@@ -225,6 +225,7 @@ export function SubscriberLifecycleDialog({
   const [step, setStep] = useState<1 | 2>(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [reasonCode, setReasonCode] = useState<LifecycleReasonCode | ''>('');
+  const [reasonTouched, setReasonTouched] = useState(false);
   const [note, setNote] = useState('');
   const [preview, setPreview] = useState<LifecyclePreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -245,6 +246,7 @@ export function SubscriberLifecycleDialog({
     setStep(1);
     setSelectedIds(eligibleContracts.map((contract) => contract.id));
     setReasonCode('');
+    setReasonTouched(false);
     setNote('');
     setPreview(null);
     setFeedback(null);
@@ -472,12 +474,13 @@ export function SubscriberLifecycleDialog({
                   setReasonCode(event.target.value as LifecycleReasonCode | '');
                   invalidatePreview();
                 }}
+                onBlur={() => setReasonTouched(true)}
                 options={reasonOptions}
                 placeholder="Selecciona un motivo"
               >
                 <option value="">Selecciona un motivo</option>
               </Select>
-              {!reasonCode && (
+              {reasonTouched && !reasonCode && (
                 <p className="text-sm text-error-700 dark:text-error-400" role="status">
                   Selecciona un motivo.
                 </p>

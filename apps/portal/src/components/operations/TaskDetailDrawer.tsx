@@ -7,6 +7,7 @@ import type {
   OperationalTaskRecord,
   OperationalTaskTimelineEvent,
 } from '@/lib/api-client';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import {
   formatTaskDateTime,
   getTaskPriorityLabel,
@@ -42,6 +43,7 @@ export function TaskDetailDrawer({
   error,
   resolveResponsibleLabel,
 }: TaskDetailDrawerProps) {
+  const timeZone = useOptionalCompanyTimeZone();
   if (!task) return null;
 
   return (
@@ -84,7 +86,7 @@ export function TaskDetailDrawer({
           </div>
           <div>
             <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Creada</dt>
-            <dd>{formatTaskDateTime(task.createdAt)}</dd>
+            <dd>{formatTaskDateTime(task.createdAt, timeZone)}</dd>
           </div>
           {task.ticketId && (
             <div>

@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
 import { categoriesHoldingAny } from '../../access-control/tests/category-keys';
 import { RequestTemplatePermissionsGuard } from '../../access-control/tests/template-permissions-guard';
+import { AGENDA_ZONE_KEYS_FROZEN } from '../../access-control/tests/agenda-zone-keys';
 import { WfmController } from '../wfm.controller';
 import { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-read.port';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
@@ -48,11 +49,8 @@ jest.mock('../../auth/guards/jwt-auth.guard', () => ({
   },
 }));
 
-// Quien abre la Agenda (`wfm.schedule.read`) o Visitas pendientes (`wfm.visit_requests.read`).
-const ROLES_THAT_OPEN_THE_AGENDA = categoriesHoldingAny(
-  AccessPermissionKey.WFM_SCHEDULE_READ,
-  AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
-);
+// Quien tiene la clave de alguna pantalla que pinta o guarda horas (`AGENDA_ZONE_KEYS_FROZEN`).
+const ROLES_THAT_OPEN_THE_AGENDA = categoriesHoldingAny(...AGENDA_ZONE_KEYS_FROZEN);
 
 describe('GET /wfm/agenda-settings', () => {
   let app: INestApplication;
@@ -109,9 +107,11 @@ describe('GET /wfm/agenda-settings', () => {
     return token ? call.set('Authorization', `Bearer ${token}`) : call;
   };
 
-  it('congela los roles que abren la Agenda', () => {
+  it('congela los roles que abren alguna pantalla con horas', () => {
     expect([...ROLES_THAT_OPEN_THE_AGENDA]).toEqual([
+      UserRole.ACCOUNTANT,
       UserRole.ADMIN,
+      UserRole.AUDITOR,
       UserRole.CONTRACTOR,
       UserRole.NOC,
       UserRole.SALES,
@@ -130,7 +130,7 @@ describe('GET /wfm/agenda-settings', () => {
   );
 
   it.each(Object.values(UserRole).filter((role) => !ROLES_THAT_OPEN_THE_AGENDA.includes(role)))(
-    '403 para %s, que no abre la Agenda ni Visitas pendientes',
+    '403 para %s, que no abre ninguna pantalla con horas',
     async (role) => {
       await get(`${role}@tenant-bogota`).expect(403);
       expect(getTimezone).not.toHaveBeenCalled();

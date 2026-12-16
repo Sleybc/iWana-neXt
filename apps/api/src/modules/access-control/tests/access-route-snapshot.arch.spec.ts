@@ -106,8 +106,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // Riesgo 299 (ronda 3): `GET /crm/subscribers/:subscriberId/contracts/plan-price` (tarifa del alta)
     // y `GET /crm/contracts/:id/plan-price` (tarifa del cambio de plan), ambas bajo
     // `crm.contracts.manage`, solo `added`.
-    // BZ1 (riesgo 39): `GET /wfm/agenda-settings`, la zona de la empresa, bajo `wfm.schedule.read`
-    // o `wfm.visit_requests.read` («cualquiera de»: Agenda y Visitas pendientes), solo `added`.
+    // BZ1 (riesgo 39): `GET /wfm/agenda-settings`, la zona de la empresa, bajo una de las 12 claves
+    // de pantallas con horas (`@AnyOfPermissions`, `agenda-zone-keys.ts`), solo `added`.
     const admittedDebtDifferences = new Set([
       'route GET /crm/contracts/:id/plan-price :: added',
       'route GET /crm/subscribers/:subscriberId/contracts/plan-price :: added',

@@ -5,19 +5,19 @@
  * `timeZone` es obligatoria en cada función y no tiene valor por defecto: un olvido no compila.
  * Un «día» es una fecha civil `YYYY-MM-DD` (cadena), nunca un `Date` a medianoche local.
  */
-import { addCivilDays, startOfZonedDay, zonedInstant, zonedParts } from '@iwana/shared';
+import {
+  addCivilDays,
+  startOfZonedDay,
+  TENANT_TIME_ZONES,
+  zonedInstant,
+  zonedParts,
+} from '@iwana/shared';
+
+/** Texto cuando la zona de la empresa no llegó: nunca se pinta con la hora del navegador. */
+export const TIME_UNAVAILABLE_LABEL = 'Hora no disponible';
 
 const LOCALE = 'es-CO';
 const MINUTE_MS = 60_000;
-
-/** Zonas que la empresa puede elegir (`OperationalSettingsForm`) y la ciudad que se muestra de cada una. */
-export const TENANT_TIME_ZONES = [
-  { value: 'America/Bogota', city: 'Bogotá', option: 'Colombia (Bogotá)' },
-  { value: 'America/Guayaquil', city: 'Guayaquil', option: 'Ecuador (Guayaquil)' },
-  { value: 'America/Lima', city: 'Lima', option: 'Perú (Lima)' },
-  { value: 'America/Mexico_City', city: 'Ciudad de México', option: 'México (Ciudad de México)' },
-  { value: 'America/New_York', city: 'Nueva York', option: 'Estados Unidos (Nueva York)' },
-] as const;
 
 /** Ciudad de la zona: la del catálogo o el último segmento IANA con espacios. */
 export function timeZoneCity(timeZone: string): string {
@@ -160,6 +160,48 @@ export function toZonedIso(
   return zonedInstantOrNull(date ?? '', time ?? '', timeZone)?.toISOString();
 }
 
+/** Aviso cuando la fecha y hora escritas no existen en la zona de la empresa. */
+export const NONEXISTENT_TIME_MESSAGE =
+  'Esa fecha y hora no existen en la zona de la empresa, por ejemplo por el cambio de horario. Elige otra.';
+
+/** `AAAA-MM-DDTHH:mm` de un `datetime-local` como instante ISO de la pared de la empresa. */
+export function dateTimeLocalToZonedIso(
+  value: string | null | undefined,
+  timeZone: string,
+): string | undefined {
+  const [date, time] = (value ?? '').trim().split('T');
+  return toZonedIso(date, time, timeZone);
+}
+
+/**
+ * Como `dateTimeLocalToZonedIso`, pero `undefined` también si la hora cae en el salto del cambio de
+ * horario: la política de `zonedInstant` la correría en silencio y quien guarda debe elegir otra.
+ */
+export function dateTimeLocalToExactZonedIso(
+  value: string | null | undefined,
+  timeZone: string,
+): string | undefined {
+  const iso = dateTimeLocalToZonedIso(value, timeZone);
+  if (!iso) return undefined;
+  const typed = (value ?? '').trim().slice(0, 16);
+  return zonedIsoToDateTimeLocal(iso, timeZone) === typed ? iso : undefined;
+}
+
+/** Inverso de `dateTimeLocalToZonedIso`: el instante como `AAAA-MM-DDTHH:mm` de la pared de la empresa. */
+export function zonedIsoToDateTimeLocal(value: string | Date, timeZone: string): string {
+  return `${dayKeyOf(value, timeZone)}T${timeOfDay(value, timeZone)}`;
+}
+
+/** Primer instante del día civil de la empresa (00:00:00); `undefined` si el día no es válido. */
+export function civilDayStartIso(dayKey: string, timeZone: string): string | undefined {
+  return toZonedIso(dayKey, '00:00:00', timeZone);
+}
+
+/** Fin del día civil de la empresa (23:59:59); `undefined` si el día no es válido. */
+export function civilDayEndIso(dayKey: string, timeZone: string): string | undefined {
+  return toZonedIso(dayKey, '23:59:59', timeZone);
+}
+
 /**
  * Ventana de una visita desde la pared de la empresa. El fin es inicio + duración en
  * milisegundos, sin pasar por texto, así un día de 23 o 25 h no lo desplaza.
@@ -183,6 +225,15 @@ const CLOCK = { hour: '2-digit', minute: '2-digit' } as const;
 
 function instantOf(value: string | Date): Date {
   return new Date(value);
+}
+
+/** El instante con el formato dado, en la zona de la empresa (para formatos que no cubren los demás). */
+export function formatInstant(
+  value: string | Date,
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions,
+): string {
+  return formatterFor(timeZone, options).format(instantOf(value));
 }
 
 /** «15 dic 2026, 9:00 a. m.» en la zona de la empresa. */

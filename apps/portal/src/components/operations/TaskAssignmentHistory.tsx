@@ -1,4 +1,5 @@
 import type { OperationalTaskAssignmentHistoryRecord } from '@/lib/api-client';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatTaskDateTime } from './operations-labels';
 
 export interface TaskAssignmentHistoryProps {
@@ -10,6 +11,7 @@ export function TaskAssignmentHistory({
   records,
   resolveResponsibleLabel,
 }: TaskAssignmentHistoryProps) {
+  const timeZone = useOptionalCompanyTimeZone();
   return (
     <section className="space-y-2">
       <h3 className="text-sm font-semibold text-iwana-primary dark:text-white/90">
@@ -36,7 +38,7 @@ export function TaskAssignmentHistory({
                 </p>
               )}
               <p className="text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                {formatTaskDateTime(record.createdAt)}
+                {formatTaskDateTime(record.createdAt, timeZone)}
               </p>
             </li>
           ))}

@@ -6,6 +6,7 @@ import {
   formatBillingMoney,
   PAYMENT_METHODS,
 } from '@/components/billing/billing-copy';
+import { formatInstantDateTime, TIME_UNAVAILABLE_LABEL } from '@/lib/agenda-time';
 import { CONTRACT_STATUS_META, SUBSCRIBER_STATUS_META } from './subscriber-ui';
 import { contractServiceName, lifecycleReasonLabel } from './subscriber-lifecycle-ui';
 import type { VisitEntry } from './SubscriberVisitsSection';
@@ -164,12 +165,17 @@ export function sortActivity(items: ActivityItem[]): ActivityItem[] {
   return [...items].sort((a, b) => timestamp(b.at) - timestamp(a.at) || b.key.localeCompare(a.key));
 }
 
-export function formatActivityDate(value: string): string {
-  const { date, civil } = parseActivityDate(value);
+/**
+ * Fecha de una entrada de la bitácora. Toda hora (notas, estados, tickets, visitas, pagos) es la de
+ * la empresa y, sin su zona, no se pinta («Hora no disponible»): nunca la del navegador. Una fecha
+ * civil sin hora (emisión de factura) se muestra tal cual, sin convertirla.
+ */
+export function formatActivityDate(
+  item: Pick<ActivityItem, 'at'>,
+  timeZone: string | null,
+): string {
+  const { date, civil } = parseActivityDate(item.at);
   if (Number.isNaN(date.getTime())) return 'Sin fecha';
-  // Una fecha civil se muestra sin hora: no tiene una que mostrar.
-  return new Intl.DateTimeFormat(
-    'es-CO',
-    civil ? { dateStyle: 'medium' } : { dateStyle: 'medium', timeStyle: 'short' },
-  ).format(date);
+  if (civil) return new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium' }).format(date);
+  return timeZone ? formatInstantDateTime(date, timeZone) : TIME_UNAVAILABLE_LABEL;
 }

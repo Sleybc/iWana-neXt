@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { PromotionsManager } from './PromotionsManager';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { pressVeil } from '@/test-utils/layer-veil';
+import { setTestCompanyTimeZone } from '@/components/shared/company-zone.test-double';
+
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
 
 const mockGetPromotions = jest.fn();
 const mockCreatePromotion = jest.fn();
@@ -93,6 +98,27 @@ describe('PromotionsManager', () => {
     mockCreatePromotion.mockResolvedValue(samplePromotion);
     mockUpdatePromotion.mockResolvedValue({ ...samplePromotion, name: 'Promo abril actualizada' });
     mockDeactivatePromotion.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => setTestCompanyTimeZone(null));
+
+  it('el listado pinta la vigencia en los días de la empresa, no en los del navegador', async () => {
+    // Fin del 30 de abril en Bogotá; en Madrid ya es el 1 de mayo.
+    mockGetPromotions.mockResolvedValue({
+      data: [
+        {
+          ...samplePromotion,
+          validFrom: '2026-04-01T05:00:00.000Z',
+          validTo: '2026-05-01T04:59:59.000Z',
+        },
+      ],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+    });
+    setTestCompanyTimeZone('Europe/Madrid');
+
+    render(<PromotionsManager canEdit />);
+
+    expect(await (await promotionTable()).findByText('1/4/2026 - 1/5/2026')).toBeInTheDocument();
   });
 
   it('abre side peek de edición desde la acción Editar', async () => {

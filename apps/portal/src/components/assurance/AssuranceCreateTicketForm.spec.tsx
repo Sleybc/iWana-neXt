@@ -1,5 +1,5 @@
 import type { ChangeEvent, ComponentProps } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   TicketFieldDecision,
@@ -254,6 +254,23 @@ describe('AssuranceCreateTicketForm', () => {
       undefined,
       { signal: expect.any(AbortSignal) },
     );
+  });
+
+  it('al abrir no muestra errores de campo antes de interactuar', async () => {
+    render(
+      <AssuranceCreateTicketForm
+        assignees={[]}
+        slaPolicies={[]}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+        isSubmitting={false}
+        error={null}
+      />,
+    );
+
+    await act(async () => {});
+    expect(screen.queryByText('Selecciona un suscriptor')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('exige seleccionar un suscriptor antes de crear el ticket', async () => {

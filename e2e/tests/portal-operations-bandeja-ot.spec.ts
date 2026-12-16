@@ -22,6 +22,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import { mockCompanyZone } from './helpers/company-time';
 import { seedPortalSession } from './helpers/portal-session';
 import { expectShellInert } from './helpers/shell-inert';
 
@@ -420,6 +421,7 @@ async function setupMocks(page: Page, state: MockState) {
     // Fallback
     return json({ data: null });
   });
+  await mockCompanyZone(page);
 }
 
 // ────────────────────────────────────────────────────────────────

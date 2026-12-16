@@ -214,7 +214,7 @@ test.describe('Importación UISP · zona de carga', () => {
     const chooser = await chooserOpened;
     expect(chooser.isMultiple()).toBe(true);
     await chooser.setFiles([{ name: ZIP.name, mimeType: ZIP.type, buffer: Buffer.from('PK') }]);
-    await expect(page.getByText('1 archivo seleccionados.')).toBeVisible();
+    await expect(page.getByText('1 archivo seleccionado.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Subir y simular' })).toBeEnabled();
   });
 
@@ -231,7 +231,7 @@ test.describe('Importación UISP · zona de carga', () => {
     const [dropped] = await dragFiles(zone, [ZIP], ['drop']);
     expect(dropped, 'drop debe llamar a preventDefault').toBe(true);
     await expect(zone).not.toHaveAttribute('data-drag', 'true');
-    await expect(page.getByText('1 archivo seleccionados.')).toBeVisible();
+    await expect(page.getByText('1 archivo seleccionado.')).toBeVisible();
     await expect(page.locator('form [role="alert"]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Subir y simular' })).toBeEnabled();
   });
@@ -246,7 +246,7 @@ test.describe('Importación UISP · zona de carga', () => {
     await dragFiles(zone, [{ name: 'notas.pdf', type: 'application/pdf' }], ['dragover', 'drop']);
     await expect(page.getByText('«notas.pdf» no es un formato admitido.')).toBeVisible();
     await expect(field).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.getByText(/archivos? seleccionados\./)).toHaveCount(0);
+    await expect(page.getByText(/archivos? seleccionados?\./)).toHaveCount(0);
     await expect(submit).toBeDisabled();
 
     // El mismo rechazo desde el selector (`accept` no filtra lo que llega por `setInputFiles`).
@@ -271,7 +271,7 @@ test.describe('Importación UISP · zona de carga', () => {
     const { zone } = await openImports(page);
 
     await dragFiles(zone, [{ ...ZIP, name: 'cliente-grande.zip', size: OVER_ZIP_LIMIT }], ['drop']);
-    await expect(page.getByText('1 archivo seleccionados.')).toBeVisible();
+    await expect(page.getByText('1 archivo seleccionado.')).toBeVisible();
     await page.getByRole('button', { name: 'Subir y simular' }).click();
 
     await expect(page.getByText('«cliente-grande.zip» supera 100 MB.')).toBeVisible();

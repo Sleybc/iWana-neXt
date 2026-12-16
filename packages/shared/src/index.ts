@@ -60,6 +60,8 @@ export * from './constants/profile-phone';
 export * from './constants/user-field-constraints';
 export * from './constants/inventory-consumption';
 export * from './constants/inventory-source-retention';
+export * from './constants/tenant-time-zones';
+export * from './constants/company-zone-permissions';
 
 // Contratos de payload entre procesos (API productor / Worker consumidor)
 export * from './contracts/queue-payloads';

@@ -13,6 +13,7 @@ import {
   type ReadAccessScope,
   type ReadScopePermissionsInput,
 } from '../decorators/read-scope-permissions.decorator';
+import { ANY_OF_PERMISSIONS_KEY } from '../decorators/any-of-permissions.decorator';
 import { BLOCKED_DATA_READ_ALTERNATIVE_KEY } from '../decorators/blocked-data-read-alternative.decorator';
 import { EffectivePermissionsService } from '../services/effective-permissions.service';
 
@@ -97,10 +98,17 @@ export class PermissionsGuard implements CanActivate {
       ]) === true &&
       (grantedPermissions.has(AccessPermissionKey.PRIVACY_READ) ||
         grantedPermissions.has(AccessPermissionKey.CRM_BLOCKED_DATA_READ));
+    // Solo del handler: declarado en la clase no abre nada (sec-eng B-2).
+    const anyOf =
+      this.reflector.getAllAndOverride<boolean | undefined>(ANY_OF_PERMISSIONS_KEY, [
+        context.getHandler(),
+      ]) === true;
     const allowed = readScope
       ? scope !== null
-      : requiredPermissions.every((permission) => grantedPermissions.has(permission)) ||
-        blockedAlternative;
+      : anyOf
+        ? requiredPermissions.some((permission) => grantedPermissions.has(permission))
+        : requiredPermissions.every((permission) => grantedPermissions.has(permission)) ||
+          blockedAlternative;
 
     if (!allowed) {
       throw new ForbiddenException({

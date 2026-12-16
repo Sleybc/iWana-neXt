@@ -192,9 +192,9 @@ export function TaskCoreFields({
     <div className="grid gap-4 md:grid-cols-2">
       <Input
         id="task-title"
-        label="Titulo"
+        label="Título"
         placeholder="Describe la tarea operativa"
-        helperText="Usa un verbo de accion y el resultado esperado."
+        helperText="Usa un verbo de acción y el resultado esperado."
         error={errors.title?.message}
         containerClassName="md:col-span-2"
         disabled={disabled}
@@ -237,7 +237,7 @@ export function TaskCoreFields({
         render={({ field }) => (
           <Select
             id="task-execution-mode"
-            label="Modo de ejecucion"
+            label="Modo de ejecución"
             value={field.value}
             onChange={field.onChange}
             options={EXECUTION_MODE_OPTIONS}
@@ -417,7 +417,7 @@ export function TaskCoreFields({
             id="task-recipient-label"
             label="Nombre del destinatario"
             placeholder="Nombre del contratista o tercero"
-            helperText="Visible para la operacion en la tabla y el detalle."
+            helperText="Visible para la operación en la tabla y el detalle."
             error={errors.recipientLabel?.message}
             disabled={disabled}
             {...register('recipientLabel')}
@@ -425,7 +425,7 @@ export function TaskCoreFields({
           <Input
             id="task-recipient-ref"
             label="Referencia del destinatario"
-            placeholder="Contrato, codigo o referencia externa"
+            placeholder="Contrato, código o referencia externa"
             helperText="Opcional si solo necesitas una etiqueta visible."
             disabled={disabled}
             {...register('recipientRefId')}

@@ -62,6 +62,11 @@ describe('FileDropzone (contrato DS §3.35 y §3.41.10)', () => {
     expect(input().getAttribute('accept')).toBe('image/png');
     expect(zone().textContent).toContain('Seleccionar archivo');
     expect(zone().textContent).toContain('o arrástralo aquí');
+    // Con puntero táctil no se puede arrastrar: la invitación se oculta, no por ancho.
+    const invitacion = Array.from(zone().querySelectorAll('span')).find(
+      (span) => span.textContent === 'o arrástralo aquí',
+    );
+    expect(invitacion?.className).toContain('pointer-coarse:hidden');
   });
 
   it('entrega al selector solo los archivos elegidos y vacía el input para repetir el mismo', () => {

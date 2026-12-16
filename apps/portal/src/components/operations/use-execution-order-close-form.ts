@@ -6,6 +6,7 @@ import type {
   ExecutionOrderTemplateVersion,
 } from '@iwana/shared';
 import type { CloseExecutionOrderDto, NonRealizationCause } from '@/lib/api-client';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
 import { formatTaskDateTime } from './operations-labels';
 
 // B0 — estado del formulario de cierre. Vive en un hook que monta el shell para
@@ -69,6 +70,7 @@ export function useExecutionOrderCloseForm({
   nonRealizationCauses,
   onCloseOrder,
 }: ExecutionOrderCloseFormInput) {
+  const timeZone = useOptionalCompanyTimeZone();
   const [closeResult, setCloseResult] = useState<ExecutionOrderResult>(
     ExecutionOrderResult.EXECUTED,
   );
@@ -151,9 +153,9 @@ export function useExecutionOrderCloseForm({
         )
         .map((entry) => ({
           value: entry.mediaAssetId,
-          label: `Firma del cliente · ${formatTaskDateTime(entry.capturedAt ?? entry.receivedAt)}`,
+          label: `Firma del cliente · ${formatTaskDateTime(entry.capturedAt ?? entry.receivedAt, timeZone)}`,
         })),
-    [normalizedEvidence],
+    [normalizedEvidence, timeZone],
   );
 
   const handleCloseConfirm = useCallback(async () => {

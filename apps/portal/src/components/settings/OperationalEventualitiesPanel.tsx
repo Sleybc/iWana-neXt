@@ -42,6 +42,17 @@ import {
   type InternalUser,
   type ListUsersResponse,
 } from '@/lib/api-client';
+import {
+  CompanyZoneScope,
+  CompanyZoneStatus,
+  useCompanyZoneState,
+} from '@/components/shared/company-zone';
+import {
+  dateTimeLocalToExactZonedIso,
+  formatInstant,
+  NONEXISTENT_TIME_MESSAGE,
+  TIME_UNAVAILABLE_LABEL,
+} from '@/lib/agenda-time';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
@@ -180,12 +191,17 @@ export function OperationalEventualitiesPanel({ canEdit, canRead }: Props) {
         </SettingsSectionPanel>
       }
     >
-      <OperationalEventualitiesPanelInner canEdit={canEdit} />
+      {/* Una sola lectura de la zona de la empresa para el listado y el alta. */}
+      <CompanyZoneScope>
+        <OperationalEventualitiesPanelInner canEdit={canEdit} />
+      </CompanyZoneScope>
     </Suspense>
   );
 }
 
 function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>) {
+  const zoneState = useCompanyZoneState();
+  const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
   const [items, setItems] = useState<OperationalEventuality[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_LIST_META);
   const [users, setUsers] = useState<InternalUser[]>([]);
@@ -376,6 +392,20 @@ function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>)
       return;
     }
 
+    // Las horas se escriben en la zona de la empresa; sin ella no se guarda nada.
+    if (!timeZone) return;
+    const startsAtIso = dateTimeLocalToExactZonedIso(draft.startsAt, timeZone);
+    const endsAtIso = dateTimeLocalToExactZonedIso(draft.endsAt, timeZone);
+    if (!startsAtIso || !endsAtIso) {
+      // Una fecha y hora inexistentes (p. ej. el salto del cambio de horario) se avisan en el campo y no se envían.
+      setValidationErrors({
+        ...(startsAtIso ? {} : { startsAt: NONEXISTENT_TIME_MESSAGE }),
+        ...(endsAtIso ? {} : { endsAt: NONEXISTENT_TIME_MESSAGE }),
+      });
+      setError(null);
+      return;
+    }
+
     setValidationErrors({});
     setError(null);
     setFeedback(null);
@@ -384,8 +414,8 @@ function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>)
       const dto: CreateOperationalEventualityDto = {
         userId: draft.userId,
         type: draft.type as OperationalEventualityType,
-        startsAt: new Date(draft.startsAt).toISOString(),
-        endsAt: new Date(draft.endsAt).toISOString(),
+        startsAt: startsAtIso,
+        endsAt: endsAtIso,
         reason: draft.reason.trim() || null,
         origin: draft.origin.trim() || null,
         requiresHrReview: draft.requiresHrReview,
@@ -457,8 +487,9 @@ function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>)
   }
 
   function formatDateLocal(iso: string): string {
+    if (!timeZone) return TIME_UNAVAILABLE_LABEL;
     try {
-      return new Date(iso).toLocaleString('es-CO', {
+      return formatInstant(iso, timeZone, {
         year: 'numeric',
         month: '2-digit',
         day: '2-digit',
@@ -869,11 +900,14 @@ function OperationalEventualitiesPanelInner({ canEdit }: Omit<Props, 'canRead'>)
                         onChange={(e) => updateDraft('requiresHrReview', e.target.checked)}
                         data-testid="eventuality-requires-hr"
                       />
+                      {zoneState.status === 'ready' ? null : (
+                        <CompanyZoneStatus state={zoneState} />
+                      )}
                       <div className="flex justify-end">
                         <Button
                           size="lg"
                           type="submit"
-                          disabled={isSaving}
+                          disabled={isSaving || !timeZone}
                           data-testid="save-eventuality-btn"
                         >
                           {isSaving

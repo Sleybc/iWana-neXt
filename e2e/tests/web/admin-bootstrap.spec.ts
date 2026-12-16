@@ -473,7 +473,7 @@ test.describe('Bootstrap operativo admin', () => {
       .locator('form')
       .filter({ has: page.getByRole('button', { name: 'Guardar configuración' }) })
       .first();
-    await selectCustomOption(operationalSettingsForm, 'Zona horaria', 'America/Lima (Perú)');
+    await selectCustomOption(operationalSettingsForm, 'Zona horaria', 'Perú (Lima)');
     await selectCustomOption(operationalSettingsForm, 'Moneda', 'USD — Dólar estadounidense');
     await operationalSettingsForm
       .getByLabel('Requerir verificación en dos pasos a todos los usuarios')

@@ -40,6 +40,7 @@ import {
   formatSubscriberName,
 } from './subscriber-ui';
 import { deriveSubscriberBadges } from './subscriber-badges';
+import { OptionalAgendaZoneProvider } from '@/components/scheduling/agenda-zone';
 import { SubscriberActivityCard } from './SubscriberActivityCard';
 import { SubscriberIdentityCard } from './SubscriberIdentityCard';
 import { useSubscriberFieldAccess } from './subscriber-field-access';
@@ -407,49 +408,52 @@ export function SubscriberOverviewTab({
   // Dos columnas (spec §3 A). En móvil se apilan en el mismo orden: izquierda y luego derecha.
   // Actividad (bloque D) cierra la columna izquierda.
   return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <div className="flex min-w-0 flex-col gap-4">
-        {accountSummary}
-        {servicesPanel}
-        {equipmentCard}
-        <SubscriberActivityCard
-          subscriberId={subscriber.id}
-          contracts={contracts}
-          anonymized={Boolean(anonymizedAt)}
-          restricted={subscriber.privacyRestricted}
-          statement={statement}
-          canReadBilling={canReadBilling}
-        />
-      </div>
-      <div className="flex min-w-0 flex-col gap-4">
-        <SubscriberIdentityCard
-          subscriber={subscriber}
-          badges={badges}
-          hasOrigin={Boolean(expedienteSummary)}
-          onOpenData={() => onNavigate('datos')}
-        />
-        {canReadBilling && !anonymizedAt ? (
-          <SubscriberNextChargeCard
-            contract={activeContract}
-            onOpenBilling={() => onNavigate('facturacion')}
-          />
-        ) : null}
-        {canReadVisits ? (
-          <SubscriberOpenVisitsCard
+    // Una sola lectura de la zona de la empresa para las visitas abiertas y la Actividad.
+    <OptionalAgendaZoneProvider enabled>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {accountSummary}
+          {servicesPanel}
+          {equipmentCard}
+          <SubscriberActivityCard
             subscriberId={subscriber.id}
-            onOpenSupport={() => onNavigate('soporte')}
+            contracts={contracts}
+            anonymized={Boolean(anonymizedAt)}
+            restricted={subscriber.privacyRestricted}
+            statement={statement}
+            canReadBilling={canReadBilling}
           />
-        ) : null}
-        {canReadTickets ? (
-          <SubscriberActiveTicketsCard
-            subscriberId={subscriber.id}
-            onOpenSupport={() => onNavigate('soporte')}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          <SubscriberIdentityCard
+            subscriber={subscriber}
+            badges={badges}
+            hasOrigin={Boolean(expedienteSummary)}
+            onOpenData={() => onNavigate('datos')}
           />
-        ) : null}
-        {privacyPanel}
-        {billingPanel}
-        {originPanel}
+          {canReadBilling && !anonymizedAt ? (
+            <SubscriberNextChargeCard
+              contract={activeContract}
+              onOpenBilling={() => onNavigate('facturacion')}
+            />
+          ) : null}
+          {canReadVisits ? (
+            <SubscriberOpenVisitsCard
+              subscriberId={subscriber.id}
+              onOpenSupport={() => onNavigate('soporte')}
+            />
+          ) : null}
+          {canReadTickets ? (
+            <SubscriberActiveTicketsCard
+              subscriberId={subscriber.id}
+              onOpenSupport={() => onNavigate('soporte')}
+            />
+          ) : null}
+          {privacyPanel}
+          {billingPanel}
+          {originPanel}
+        </div>
       </div>
-    </div>
+    </OptionalAgendaZoneProvider>
   );
 }

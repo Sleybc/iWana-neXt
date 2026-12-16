@@ -238,6 +238,22 @@ describe('createTaskWithOptionalScheduling', () => {
     });
   });
 
+  describe('vencimiento en la zona de la empresa (CA-3)', () => {
+    it('guarda dueAt con la hora de la empresa, no con la del navegador', async () => {
+      const values = makeScheduledValues({
+        executionMode: TaskExecutionMode.DUE_DATE,
+        dueAt: '2026-12-17T09:00',
+      });
+
+      // Ciudad de México es UTC−6 en diciembre; el navegador de la prueba está en otra zona.
+      await createTaskWithOptionalScheduling({ values, timeZone: 'America/Mexico_City' });
+
+      expect((tasksApi.create as jest.Mock).mock.calls[0][0].dueAt).toBe(
+        '2026-12-17T15:00:00.000Z',
+      );
+    });
+  });
+
   describe('contextos vinculados', () => {
     it('propaga linkedTicketId al task DTO y al event DTO', async () => {
       const values = makeScheduledValues();

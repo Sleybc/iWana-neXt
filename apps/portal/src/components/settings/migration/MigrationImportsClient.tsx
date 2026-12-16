@@ -84,7 +84,9 @@ function UploadBatchForm({ onCreated }: { onCreated: (batch: MigrationBatchSumma
       </FormField>
       {files.length > 0 ? (
         <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-          {filesCopy(files.length)} seleccionados.
+          {files.length === 1
+            ? '1 archivo seleccionado.'
+            : `${files.length} archivos seleccionados.`}
         </p>
       ) : null}
       {error ? (

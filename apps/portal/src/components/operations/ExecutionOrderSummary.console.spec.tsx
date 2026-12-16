@@ -6,6 +6,10 @@ import { ExecutionOrderStatus, WfmWorkType } from '@iwana/shared';
 import type { ExecutionOrderDetailResponse } from '@/lib/api-client';
 import { ExecutionOrderSummary } from './ExecutionOrderSummary';
 
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
+
 const SUBSCRIBER_ID = '6f1c2b3a-4d5e-4f60-8a71-92b3c4d5e6f7';
 const TICKET_ID = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const EVENT_ID = '9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b';

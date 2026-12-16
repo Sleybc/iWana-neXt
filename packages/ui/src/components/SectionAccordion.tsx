@@ -158,11 +158,11 @@ function SectionAccordion({
                       {item.icon}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h2 className="text-lg font-bold text-iwana-primary truncate dark:text-white">
+                      <h2 className="text-lg font-bold text-iwana-primary truncate dark:text-white/90">
                         {item.label}
                       </h2>
                       {item.description && (
-                        <p className="mt-1 text-xs leading-5 text-gray-500 truncate dark:text-gray-400">
+                        <p className="mt-1 text-xs leading-5 text-gray-500 truncate dark:text-iwana-neutral-400">
                           {item.description}
                         </p>
                       )}
@@ -173,7 +173,7 @@ function SectionAccordion({
                           'px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 shrink-0',
                           isComplete
                             ? 'bg-iwana-secondary-100 text-iwana-secondary-900 dark:bg-iwana-secondary-700/20 dark:text-iwana-secondary'
-                            : 'bg-gray-100 text-iwana-secondary-800 dark:bg-dark-surface-3 dark:text-gray-300',
+                            : 'bg-gray-100 text-iwana-secondary-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300',
                         )}
                       >
                         {isComplete && <CheckIcon className="h-3 w-3" />}
@@ -188,13 +188,13 @@ function SectionAccordion({
                       aria-label={`Contraer sección ${item.label}`}
                       className={cn(
                         'w-8 h-8 rounded-full flex items-center justify-center shrink-0',
-                        'bg-gray-100 hover:bg-gray-200 transition-colors dark:bg-dark-surface-3 dark:hover:bg-dark-surface-4',
+                        'bg-gray-100 hover:bg-gray-200 transition-colors dark:bg-dark-surface-3 dark:hover:bg-dark-surface-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
                         item.disabled && 'opacity-50 cursor-not-allowed',
                       )}
                       aria-expanded="true"
                       aria-controls={`section-panel-${item.id}`}
                     >
-                      <ChevronDownIcon className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+                      <ChevronDownIcon className="h-4 w-4 text-gray-600 dark:text-iwana-neutral-400" />
                     </button>
                   </div>
                   <div
@@ -218,7 +218,7 @@ function SectionAccordion({
                     aria-controls={`section-panel-${item.id}`}
                     className={cn(
                       'w-full px-6 py-4 flex items-center justify-between text-left',
-                      'transition-colors group',
+                      'transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
                       item.disabled && 'opacity-50 cursor-not-allowed',
                     )}
                   >
@@ -235,7 +235,7 @@ function SectionAccordion({
                       <h3
                         className="font-bold text-sm text-gray-700
                           group-hover:text-iwana-primary transition-colors
-                          dark:text-gray-300 dark:group-hover:text-iwana-secondary"
+                          dark:text-iwana-neutral-300 dark:group-hover:text-iwana-secondary-400"
                       >
                         {item.label}
                       </h3>
@@ -246,7 +246,7 @@ function SectionAccordion({
                           'px-2 py-0.5 rounded-full text-[11px] font-semibold',
                           isComplete
                             ? 'bg-iwana-secondary-100 text-iwana-secondary-900 dark:bg-iwana-secondary-700/20 dark:text-iwana-secondary'
-                            : 'bg-gray-100 text-iwana-secondary-800 dark:bg-dark-surface-3 dark:text-gray-300',
+                            : 'bg-gray-100 text-iwana-secondary-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300',
                         )}
                       >
                         {isComplete && <CheckIcon className="h-2.5 w-2.5 inline mr-0.5" />}
@@ -291,10 +291,10 @@ function SectionAccordion({
               'rounded-2xl transition-all',
               isOpen ? 'overflow-visible' : 'overflow-hidden',
               isOpen
-                ? 'border border-iwana-primary/20 shadow-[var(--shadow-iwana-active)] bg-white'
+                ? 'border border-iwana-primary/20 shadow-[var(--shadow-iwana-active)] bg-white dark:bg-dark-surface-2'
                 : isComplete
-                  ? 'border border-transparent bg-gray-50/50 hover:bg-gray-50'
-                  : 'border border-gray-100 bg-white hover:border-iwana-secondary/30 shadow-sm',
+                  ? 'border border-transparent bg-gray-50/50 hover:bg-gray-50 dark:bg-dark-surface-3/60 dark:hover:bg-dark-surface-3'
+                  : 'border border-gray-100 bg-white hover:border-iwana-secondary/30 shadow-sm dark:border-dark-border dark:bg-dark-surface-2',
             )}
           >
             <button
@@ -306,8 +306,8 @@ function SectionAccordion({
               {...expandedState}
               className={cn(
                 'w-full p-5 flex items-center justify-between text-left',
-                'transition-colors group',
-                isOpen ? 'border-b border-gray-50' : '',
+                'transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
+                isOpen ? 'border-b border-gray-50 dark:border-dark-border' : '',
                 item.disabled && 'opacity-50 cursor-not-allowed',
               )}
             >
@@ -316,8 +316,8 @@ function SectionAccordion({
                   className={cn(
                     'w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors',
                     isOpen || isComplete
-                      ? 'bg-iwana-secondary-100 text-iwana-secondary-700'
-                      : 'bg-gray-100 text-gray-400 group-hover:bg-iwana-secondary/10 group-hover:text-iwana-secondary-700 dark:group-hover:text-iwana-secondary-400',
+                      ? 'bg-iwana-secondary-100 text-iwana-secondary-700 dark:bg-iwana-secondary-700/20 dark:text-iwana-secondary-400'
+                      : 'bg-gray-100 text-gray-400 group-hover:bg-iwana-secondary/10 group-hover:text-iwana-secondary-700 dark:bg-dark-surface-3 dark:text-iwana-neutral-400 dark:group-hover:bg-iwana-secondary/20 dark:group-hover:text-iwana-secondary-400',
                   )}
                   aria-hidden="true"
                 >
@@ -328,16 +328,16 @@ function SectionAccordion({
                     className={cn(
                       'font-semibold text-[15px] truncate transition-colors',
                       isOpen
-                        ? 'text-iwana-primary font-bold'
+                        ? 'text-iwana-primary font-bold dark:text-white/90'
                         : isComplete
-                          ? 'text-iwana-primary group-hover:text-iwana-secondary-700 dark:group-hover:text-iwana-secondary-400'
-                          : 'text-iwana-primary group-hover:text-iwana-primary',
+                          ? 'text-iwana-primary group-hover:text-iwana-secondary-700 dark:text-white/90 dark:group-hover:text-iwana-secondary-400'
+                          : 'text-iwana-primary group-hover:text-iwana-primary dark:text-white/90 dark:group-hover:text-white',
                     )}
                   >
                     {item.label}
                   </h3>
                   {item.description && (
-                    <p className="mt-1 text-xs leading-5 text-gray-500 truncate dark:text-gray-400">
+                    <p className="mt-1 text-xs leading-5 text-gray-500 truncate dark:text-iwana-neutral-400">
                       {item.description}
                     </p>
                   )}
@@ -350,8 +350,8 @@ function SectionAccordion({
                     className={cn(
                       'px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1',
                       isComplete
-                        ? 'bg-iwana-secondary-100 text-iwana-secondary-900'
-                        : 'bg-gray-100 text-iwana-secondary-800',
+                        ? 'bg-iwana-secondary-100 text-iwana-secondary-900 dark:bg-iwana-secondary-700/20 dark:text-iwana-secondary'
+                        : 'bg-gray-100 text-iwana-secondary-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300',
                     )}
                   >
                     {isComplete && <CheckIcon className="h-3 w-3" />}
@@ -361,7 +361,9 @@ function SectionAccordion({
                 <div
                   className={cn(
                     'w-8 h-8 rounded-full flex items-center justify-center transition-all',
-                    isOpen ? 'bg-gray-100 rotate-180' : 'group-hover:bg-gray-100',
+                    isOpen
+                      ? 'bg-gray-100 rotate-180 dark:bg-dark-surface-3'
+                      : 'group-hover:bg-gray-100 dark:group-hover:bg-dark-surface-3',
                   )}
                   aria-hidden="true"
                 >
@@ -369,10 +371,10 @@ function SectionAccordion({
                     className={cn(
                       'h-4 w-4 transition-colors',
                       isOpen
-                        ? 'text-gray-600'
+                        ? 'text-gray-600 dark:text-iwana-neutral-400'
                         : isEmpty
-                          ? 'text-gray-300 group-hover:text-iwana-primary'
-                          : 'text-gray-400',
+                          ? 'text-gray-300 group-hover:text-iwana-primary dark:text-iwana-neutral-400 dark:group-hover:text-white/90'
+                          : 'text-gray-400 dark:text-iwana-neutral-400',
                     )}
                   />
                 </div>
@@ -385,7 +387,7 @@ function SectionAccordion({
                 role="region"
                 aria-labelledby={`section-header-${item.id}`}
                 hidden={!isOpen}
-                className="p-6 bg-gray-50/30"
+                className="p-6 bg-gray-50/30 dark:bg-dark-surface-3/30"
               >
                 {item.children}
               </div>

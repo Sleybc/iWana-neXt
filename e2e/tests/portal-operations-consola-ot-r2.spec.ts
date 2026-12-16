@@ -378,28 +378,28 @@ test.describe('R2 foto en teléfono con táctil (390 px)', () => {
     await zone.scrollIntoViewIfNeeded();
     await shot(page, 'r2-foto-zona-390-tactil.png');
 
-    // Texto visible: cada línea dentro de la zona y de la pantalla, sin recorte ni puntos suspensivos.
+    // Con puntero grueso no se arrastra: la invitación «o arrástralo aquí» no se pinta (pointer-coarse:hidden).
+    await expect(zone.getByText('o arrástralo aquí')).toBeHidden();
+    // Texto visible: cada línea pintada dentro de la zona y de la pantalla, sin recorte ni puntos suspensivos.
     const lines = await zone.evaluate((label) => {
       const zoneBox = label.getBoundingClientRect();
-      return Array.from(label.querySelectorAll('span')).map((span) => {
-        const box = span.getBoundingClientRect();
-        const style = getComputedStyle(span);
-        return {
-          text: span.textContent?.trim() ?? '',
-          clipped: span.scrollWidth > span.clientWidth + 1,
-          ellipsis: style.textOverflow === 'ellipsis',
-          inside: box.left >= zoneBox.left - 1 && box.right <= zoneBox.right + 1,
-          inViewport: box.left >= 0 && box.right <= window.innerWidth,
-          fontPx: parseFloat(style.fontSize),
-        };
-      });
+      return Array.from(label.querySelectorAll('span'))
+        .filter((span) => getComputedStyle(span).display !== 'none')
+        .map((span) => {
+          const box = span.getBoundingClientRect();
+          const style = getComputedStyle(span);
+          return {
+            text: span.textContent?.trim() ?? '',
+            clipped: span.scrollWidth > span.clientWidth + 1,
+            ellipsis: style.textOverflow === 'ellipsis',
+            inside: box.left >= zoneBox.left - 1 && box.right <= zoneBox.right + 1,
+            inViewport: box.left >= 0 && box.right <= window.innerWidth,
+            fontPx: parseFloat(style.fontSize),
+          };
+        });
     });
-    // Botón, invitación y ayuda con los formatos que admite una foto (sale de `accept`).
-    expect(lines.map((line) => line.text)).toEqual([
-      'Seleccionar archivo',
-      'o arrástralo aquí',
-      'JPG, PNG, WEBP o GIF',
-    ]);
+    // Botón y ayuda con los formatos que admite una foto (sale de `accept`).
+    expect(lines.map((line) => line.text)).toEqual(['Seleccionar archivo', 'JPG, PNG, WEBP o GIF']);
     for (const line of lines) {
       expect(line, line.text).toMatchObject({
         clipped: false,

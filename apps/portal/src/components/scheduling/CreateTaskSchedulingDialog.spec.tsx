@@ -91,7 +91,7 @@ describe('CreateTaskSchedulingDialog', () => {
     expect(screen.queryByLabelText('Fecha de visita')).not.toBeInTheDocument();
 
     // Completar Paso 1
-    await user.type(screen.getByLabelText('Titulo'), 'Instalacion de servicio');
+    await user.type(screen.getByLabelText('Título'), 'Instalacion de servicio');
     await user.type(screen.getByLabelText('Responsable'), 'Lau');
     await user.click(await screen.findByRole('option', { name: /Laura Ruiz/ }));
     await user.selectOptions(screen.getByLabelText('Destinatario'), 'operations-area');
@@ -174,11 +174,11 @@ describe('CreateTaskSchedulingDialog', () => {
       const onOpenChange = jest.fn();
       render(<CreateTaskSchedulingDialog {...defaultProps} onOpenChange={onOpenChange} />);
 
-      await user.type(screen.getByLabelText('Titulo'), 'Instalacion de servicio');
+      await user.type(screen.getByLabelText('Título'), 'Instalacion de servicio');
       pressVeil();
 
       expect(onOpenChange).not.toHaveBeenCalled();
-      expect(screen.getByLabelText('Titulo')).toHaveValue('Instalacion de servicio');
+      expect(screen.getByLabelText('Título')).toHaveValue('Instalacion de servicio');
     });
 
     it.each(['2 h', 'Personalizada'])(

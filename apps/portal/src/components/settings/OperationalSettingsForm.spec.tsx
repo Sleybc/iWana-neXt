@@ -214,6 +214,26 @@ describe('OperationalSettingsForm', () => {
     expect(screen.getByText('ZZ')).toBeInTheDocument();
   });
 
+  it('conserva y muestra en el selector una zona guardada fuera del catálogo', () => {
+    render(
+      <OperationalSettingsForm
+        settings={{
+          timezone: 'Europe/Madrid',
+          currency: 'COP',
+          language: 'es-CO',
+          country: 'CO',
+          fiberInstallationThresholdMeters: 200,
+          pqrOperatorCode: null,
+          features: { billing: false, mfa_required_all: true },
+        }}
+        canEdit={true}
+        onUpdated={jest.fn()}
+      />,
+    );
+
+    expect(screen.getAllByRole('combobox')[0]).toHaveTextContent('Europe/Madrid');
+  });
+
   it('invokes select blur handlers in editable mode', () => {
     render(
       <OperationalSettingsForm

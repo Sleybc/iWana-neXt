@@ -11,7 +11,7 @@ import {
   type ListMeta,
   type SubscriberNote,
 } from '@iwana/shared';
-import { ApiError, assuranceApi, subscribersApi } from '@/lib/api-client';
+import { ApiError, assuranceApi, subscribersApi, wfmApi } from '@/lib/api-client';
 import type { AssuranceTicket, Contract } from '@/lib/api-client';
 import { SubscriberActivityCard } from './SubscriberActivityCard';
 import {
@@ -124,6 +124,23 @@ async function findList() {
 }
 
 describe('SubscriberActivityCard', () => {
+  it('pinta la hora de notas y estados en la zona de la empresa', async () => {
+    // 10:00 UTC son las 11:00 en Madrid (UTC+1 en noviembre), sea cual sea la zona del navegador.
+    jest.spyOn(wfmApi, 'agendaSettings').mockResolvedValue({ timezone: 'Europe/Madrid' } as never);
+    renderCard();
+
+    const list = await findList();
+    await waitFor(() => expect(within(list).getAllByText(/11:00/).length).toBe(2));
+  });
+
+  it('sin la zona de la empresa ninguna hora se pinta con la del navegador', async () => {
+    jest.spyOn(wfmApi, 'agendaSettings').mockRejectedValue(new Error('sin zona'));
+    renderCard();
+
+    const list = await findList();
+    await waitFor(() => expect(within(list).getAllByText('Hora no disponible').length).toBe(2));
+  });
+
   it('compone estados y notas, más reciente primero, con la región «Actividad»', async () => {
     renderCard();
     expect(screen.getByRole('region', { name: 'Actividad' })).toBeInTheDocument();

@@ -4,19 +4,13 @@
 // bandeja con colas §3 E): «Hoy 14:00», «Mañana 9:00» o la fecha de inicio si
 // está más lejos. El intervalo exacto se muestra en el aviso de la ventana. La ausencia de ventana
 // no pasa por aquí: su texto vive en `execution-order-window-copy.ts` (E4).
-// Paso 1: el día se calcula en la zona del navegador, igual que la fecha que
-// ya pintaba la bandeja; la zona del tenant llega con «Hoy» del paso 2.
+// El día y la hora son los de la empresa (`timeZone`), no los del navegador, igual que el
+// «Hoy» que el servidor resuelve para la cola. Sin zona no se pinta hora.
+import { addCivilDays } from '@iwana/shared';
+import { dayKeyOf, formatInstant, TIME_UNAVAILABLE_LABEL, todayKey } from '@/lib/agenda-time';
 import { formatTaskDateTime } from './operations-labels';
 
-const timeFormatter = new Intl.DateTimeFormat('es-CO', {
-  hour: 'numeric',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-function dayNumber(date: Date): number {
-  return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
-}
+const CLOCK_24H = { hour: 'numeric', minute: '2-digit', hourCycle: 'h23' } as const;
 
 export interface ExecutionOrderWindowText {
   /** Texto visible de la celda. */
@@ -30,22 +24,26 @@ export interface ExecutionOrderWindowText {
 
 export function formatExecutionOrderWindow(
   window: { startAt: string; endAt?: string | null },
+  timeZone: string | null,
   now: Date = new Date(),
 ): ExecutionOrderWindowText {
+  if (!timeZone) {
+    return { label: TIME_UNAVAILABLE_LABEL, title: TIME_UNAVAILABLE_LABEL, endLabel: null };
+  }
   const start = new Date(window.startAt);
-  const exactStart = formatTaskDateTime(window.startAt);
+  const exactStart = formatTaskDateTime(window.startAt, timeZone);
   const title =
     window.endAt && window.endAt !== window.startAt
-      ? `${exactStart} – ${formatTaskDateTime(window.endAt)}`
+      ? `${exactStart} – ${formatTaskDateTime(window.endAt, timeZone)}`
       : exactStart;
 
   const end = window.endAt && window.endAt !== window.startAt ? new Date(window.endAt) : null;
   const endLabel =
     end && !Number.isNaN(end.getTime())
       ? `hasta ${
-          !Number.isNaN(start.getTime()) && dayNumber(end) === dayNumber(start)
-            ? timeFormatter.format(end)
-            : formatTaskDateTime(window.endAt as string)
+          !Number.isNaN(start.getTime()) && dayKeyOf(end, timeZone) === dayKeyOf(start, timeZone)
+            ? formatInstant(end, timeZone, CLOCK_24H)
+            : formatTaskDateTime(window.endAt as string, timeZone)
         }`
       : null;
 
@@ -53,8 +51,14 @@ export function formatExecutionOrderWindow(
     return { label: exactStart, title, endLabel };
   }
 
-  const offset = dayNumber(start) - dayNumber(now);
-  const time = timeFormatter.format(start);
-  const label = offset === 0 ? `Hoy ${time}` : offset === 1 ? `Mañana ${time}` : exactStart;
+  const today = todayKey(timeZone, now);
+  const startDay = dayKeyOf(start, timeZone);
+  const time = formatInstant(start, timeZone, CLOCK_24H);
+  const label =
+    startDay === today
+      ? `Hoy ${time}`
+      : startDay === addCivilDays(today, 1)
+        ? `Mañana ${time}`
+        : exactStart;
   return { label, title, endLabel };
 }

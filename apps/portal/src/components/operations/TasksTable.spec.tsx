@@ -9,8 +9,16 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TaskPriority, TaskStatus, TaskType } from '@iwana/shared';
 import type { OperationalTaskRecord } from '@/lib/api-client';
+import {
+  setTestCompanyTimeZone,
+  setTestCompanyZoneUnavailable,
+} from '@/components/shared/company-zone.test-double';
 import { TasksTable } from './TasksTable';
 import type { OperationsTablePagination } from './operations-table-pagination';
+
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
 
 function buildTask(overrides: Partial<OperationalTaskRecord> = {}): OperationalTaskRecord {
   return {
@@ -108,6 +116,50 @@ describe('TasksTable', () => {
 
     afterEach(() => {
       jest.useRealTimers();
+    });
+
+    afterEach(() => {
+      setTestCompanyTimeZone(null);
+      setTestCompanyZoneUnavailable(false);
+    });
+
+    it('«Hoy» y «Mañana» son los de la empresa, no los del navegador', () => {
+      // 23:30 UTC del 14 son las 01:30 del 15 en Madrid (UTC+2) y las 18:30 del 14 en Bogotá:
+      // con el día de Bogotá esta tarea sería «Mañana»; en Madrid ya es «Hoy».
+      setTestCompanyTimeZone('Europe/Madrid');
+      jest.setSystemTime(new Date('2026-09-14T23:30:00.000Z'));
+      renderTable({ tasks: [buildTask({ dueAt: '2026-09-15T14:00:00.000Z' })] });
+
+      expect(screen.getByText('Hoy · 4:00 p. m.')).toBeInTheDocument();
+    });
+
+    it('a las 20:00 de Bogotá «hoy» sigue siendo el día de Bogotá, no el de UTC', () => {
+      // 01:00 UTC del 14 son las 20:00 del 13 en Bogotá (la empresa de la prueba).
+      jest.setSystemTime(new Date('2026-09-14T01:00:00.000Z'));
+      renderTable({
+        tasks: [
+          // 18:00 del 13 en Bogotá: con el día de UTC estaría «Vencida».
+          buildTask({ id: 'task-hoy', title: 'Tarea de hoy', dueAt: '2026-09-13T23:00:00.000Z' }),
+          // 09:00 del 14 en Bogotá: con el día de UTC sería «Hoy».
+          buildTask({
+            id: 'task-manana',
+            title: 'Tarea de mañana',
+            dueAt: '2026-09-14T14:00:00.000Z',
+          }),
+        ],
+      });
+
+      expect(screen.getByText('Hoy · 6:00 p. m.')).toBeInTheDocument();
+      expect(screen.getByText('Mañana · 9:00 a. m.')).toBeInTheDocument();
+      expect(screen.queryByText(/^Vencida/)).not.toBeInTheDocument();
+    });
+
+    it('sin la zona de la empresa no pinta la hora ni compara con la del navegador', () => {
+      setTestCompanyZoneUnavailable(true);
+      renderTable({ tasks: [buildTask({ dueAt: '2026-09-14T14:00:00.000Z' })] });
+
+      expect(screen.getByText('Hora no disponible')).toBeInTheDocument();
+      expect(screen.queryByText(/Hoy|Mañana|Vencida/)).not.toBeInTheDocument();
     });
 
     it('sin fecha límite pinta «—»', () => {

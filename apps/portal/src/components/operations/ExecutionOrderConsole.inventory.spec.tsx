@@ -29,6 +29,10 @@ import {
   EXECUTION_ORDER_WORK_TYPE_LABELS,
 } from './operations-labels';
 
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
+
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: jest.fn(),
 }));
@@ -243,9 +247,11 @@ function expectSummaryData(status: ExecutionOrderStatus, result?: ExecutionOrder
   expectPresent(EXECUTION_ORDER_STATUS_LABELS[status]);
   if (result) expectPresent(EXECUTION_ORDER_RESULT_LABELS[result]);
   expectPresent('Sitio ficticio');
+  // La ventana se pinta en la zona de la empresa (Bogotá en estas pruebas), no en la del navegador.
   const start = new Intl.DateTimeFormat('es-CO', {
     dateStyle: 'medium',
     timeStyle: 'short',
+    timeZone: 'America/Bogota',
   }).format(new Date(WINDOW.startAt));
   expectPresent(
     // El elemento más interno cuyo texto contiene el inicio de la ventana.

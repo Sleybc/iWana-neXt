@@ -2604,7 +2604,7 @@ for (const timezoneId of AGENDA_ZONES) {
 
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByText('Crear tarea con agenda sugerida')).toBeVisible();
-      await dialog.getByLabel('Titulo').fill('Visita de revision');
+      await dialog.getByLabel('Título').fill('Visita de revision');
       // En Semana la celda no trae responsable: se elige en el formulario.
       await dialog.getByRole('combobox', { name: 'Responsable' }).fill('Luisa');
       await page.getByRole('option', { name: /Luisa Campos/ }).click();
@@ -2838,7 +2838,7 @@ test('B6b · recorrido solo con teclado: menú, Agenda, Día, celda, formulario,
 
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Crear tarea con agenda sugerida')).toBeVisible();
-  await tabTo(page, /^(input|textbox)\|Titulo/);
+  await tabTo(page, /^(input|textbox)\|Título/);
   await page.keyboard.type('Visita por teclado');
   await tabTo(page, /\|Destinatario/);
   await page.keyboard.press('ArrowDown');

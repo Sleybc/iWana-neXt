@@ -25,7 +25,12 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { AccessPermissionKey, VisitRequestStatus, isValidTimeZone } from '@iwana/shared';
+import {
+  AccessPermissionKey,
+  COMPANY_ZONE_READ_PERMISSIONS,
+  VisitRequestStatus,
+  isValidTimeZone,
+} from '@iwana/shared';
 import { TenantContext } from '@iwana/db';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
@@ -36,6 +41,7 @@ import {
   RequestTenantPermissions,
 } from '../access-control/decorators/request-permissions.decorator';
 import { SiteScopedPermissions } from '../access-control/decorators/site-scoped-permissions.decorator';
+import { AnyOfPermissions } from '../access-control/decorators/any-of-permissions.decorator';
 import { ReadScopePermissions } from '../access-control/decorators/read-scope-permissions.decorator';
 import { SkipAudit } from '../audit/decorators/skip-audit.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -130,15 +136,12 @@ export class WfmController {
   }
 
   /**
-   * Zona en que la Agenda y Visitas pendientes pintan y guardan (riesgo 39). `tenant.read` no la
-   * tienen técnico ni contratista. El tenant sale del JWT. «Cualquiera de» como la bandeja de
-   * Visitas pendientes, desde donde agenda ventas; el alcance no filtra nada: la zona es única por empresa.
+   * Zona en que se pintan y guardan las horas (riesgo 39). `tenant.read` no la tienen técnico ni
+   * contratista, así que basta UNA de las claves que abren una pantalla con horas; ver
+   * `COMPANY_ZONE_READ_PERMISSIONS`. El tenant sale del JWT y solo responde la zona, única por empresa.
    */
   @Get('agenda-settings')
-  @ReadScopePermissions({
-    all: AccessPermissionKey.WFM_SCHEDULE_READ,
-    assigned: AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
-  })
+  @AnyOfPermissions(...COMPANY_ZONE_READ_PERMISSIONS)
   @ApiOperation({ summary: 'Obtener la zona horaria de la empresa para la Agenda' })
   @ApiResponse({ status: 200, type: WfmAgendaSettingsDto })
   @ApiResponse({ status: 500, description: 'La zona horaria de la empresa no es válida.' })

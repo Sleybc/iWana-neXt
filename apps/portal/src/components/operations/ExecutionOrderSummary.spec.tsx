@@ -1,7 +1,15 @@
 import { render, screen } from '@testing-library/react';
 import { ExecutionOrderStatus, WfmWorkType } from '@iwana/shared';
+import {
+  setTestCompanyTimeZone,
+  setTestCompanyZoneUnavailable,
+} from '@/components/shared/company-zone.test-double';
 import { ExecutionOrderSummary } from './ExecutionOrderSummary';
 import type { ExecutionOrderDetailResponse, ExecutionOrderRecord } from '@/lib/api-client';
+
+jest.mock('@/components/shared/company-zone', () =>
+  require('@/components/shared/company-zone.test-double').companyZoneDouble(),
+);
 
 describe('ExecutionOrderSummary', () => {
   it('muestra skeleton durante la carga', () => {
@@ -224,6 +232,40 @@ describe('ExecutionOrderSummary', () => {
       expect(screen.queryByText(WINDOW_HELP)).not.toBeInTheDocument();
     });
 
+    describe('hora de la empresa', () => {
+      const withWindow = {
+        ...buildWindowlessOrder(ExecutionOrderStatus.ASSIGNED),
+        schedule: {
+          eventId: 'event-001',
+          window: { startAt: '2026-07-27T14:00:00.000Z', endAt: '2026-07-27T16:00:00.000Z' },
+        },
+      };
+
+      afterEach(() => {
+        setTestCompanyTimeZone(null);
+        setTestCompanyZoneUnavailable(false);
+      });
+
+      it('pinta la ventana en la zona de la empresa, sea cual sea la del navegador', () => {
+        // 14:00Z son las 16:00 en Madrid (UTC+2 en julio).
+        setTestCompanyTimeZone('Europe/Madrid');
+        render(<ExecutionOrderSummary order={withWindow} />);
+
+        expect(screen.getByText('Ventana planificada').parentElement).toHaveTextContent(
+          /27\/07\/2026.*4:00 p\. m\..*6:00 p\. m\./,
+        );
+      });
+
+      it('sin la zona de la empresa no pinta la hora de la ventana', () => {
+        setTestCompanyZoneUnavailable(true);
+        render(<ExecutionOrderSummary order={withWindow} />);
+
+        expect(screen.getByText('Ventana planificada').parentElement).toHaveTextContent(
+          'Hora no disponible – Hora no disponible',
+        );
+      });
+    });
+
     it('con ventana conserva el intervalo y no muestra texto de estado ni ayuda', () => {
       const order = {
         ...buildWindowlessOrder(ExecutionOrderStatus.ASSIGNED),
@@ -235,7 +277,12 @@ describe('ExecutionOrderSummary', () => {
           },
         },
       };
-      const fmt = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+      // La ventana se pinta en la zona de la empresa (Bogotá), no en la del navegador.
+      const fmt = new Intl.DateTimeFormat('es-CO', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'America/Bogota',
+      });
 
       render(<ExecutionOrderSummary order={order} />);
 

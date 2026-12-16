@@ -29,6 +29,8 @@ import type { ExecutionOrderListItem, ListExecutionOrdersQuery } from '@/lib/api
 import { tasksApi } from '@/lib/api-client';
 import type { ListMeta } from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { CompanyZoneScope, useCompanyZoneState } from '@/components/shared/company-zone';
+import { dayRangeInstants, isCivilDayKey } from '@/lib/agenda-time';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
@@ -64,15 +66,12 @@ const QUEUE_CHIPS: ReadonlyArray<{ value: ExecutionOrderQueue; label: string }> 
   { value: 'ALL', label: 'Todas' },
 ];
 
-/** El backend exige ISO 8601 datetime (`z.string().datetime()`); la URL guarda
- * fecha-only (YYYY-MM-DD) y la conversión es local y determinista. */
-function windowDateToIso(value: string, boundary: 'start' | 'end'): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date(
-      `${value}${boundary === 'start' ? 'T00:00:00' : 'T23:59:59.999'}`,
-    ).toISOString();
-  }
-  return value;
+/** El backend exige ISO 8601 datetime (`z.string().datetime()`); la URL guarda fecha-only
+ * (YYYY-MM-DD) y los límites son el inicio y el fin de ese día en la zona de la empresa. */
+function windowDateToIso(value: string, boundary: 'start' | 'end', timeZone: string): string {
+  if (!isCivilDayKey(value)) return value;
+  const { from, to } = dayRangeInstants(value, value, timeZone);
+  return (boundary === 'start' ? from : to).toISOString();
 }
 
 function buildExecutionOrdersListParams(
@@ -80,6 +79,7 @@ function buildExecutionOrdersListParams(
   queue: ExecutionOrderQueue,
   page: number,
   limit: number,
+  timeZone: string | null,
 ): ListExecutionOrdersQuery {
   return {
     queue,
@@ -91,18 +91,35 @@ function buildExecutionOrdersListParams(
     ...(query.ticketId ? { ticketId: query.ticketId } : {}),
     ...(query.taskId ? { taskId: query.taskId } : {}),
     ...(query.visitRequestId ? { visitRequestId: query.visitRequestId } : {}),
-    ...(query.windowFrom ? { windowFrom: windowDateToIso(query.windowFrom, 'start') } : {}),
-    ...(query.windowTo ? { windowTo: windowDateToIso(query.windowTo, 'end') } : {}),
+    // `loadOrders` no consulta con fechas mientras falte la zona de la empresa.
+    ...(query.windowFrom && timeZone
+      ? { windowFrom: windowDateToIso(query.windowFrom, 'start', timeZone) }
+      : {}),
+    ...(query.windowTo && timeZone
+      ? { windowTo: windowDateToIso(query.windowTo, 'end', timeZone) }
+      : {}),
     ...(query.number ? { number: query.number } : {}),
     page,
     limit,
   };
 }
 
+/** Una sola lectura de la zona de la empresa para la bandeja, su tabla y la consola de la OT. */
 export function ExecutionOrdersClient() {
+  return (
+    <CompanyZoneScope>
+      <ExecutionOrdersInbox />
+    </CompanyZoneScope>
+  );
+}
+
+function ExecutionOrdersInbox() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { hasPermission } = usePermissions();
+  const zoneState = useCompanyZoneState();
+  const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
+  const zoneError = zoneState.status === 'error' ? zoneState.message : null;
   const orderConsole = useExecutionOrderConsole();
   const { openExecutionOrder, closeExecutionOrder } = orderConsole;
   const executionOrderId = searchParams.get('executionOrderId');
@@ -140,6 +157,11 @@ export function ExecutionOrdersClient() {
     [searchString],
   );
 
+  // La zona solo interviene en el filtro de fechas: sin él, su llegada no recarga la bandeja.
+  const hasDateFilter = Boolean(query.windowFrom || query.windowTo);
+  const dateZone = hasDateFilter ? timeZone : null;
+  const dateZoneError = hasDateFilter ? zoneError : null;
+
   const loadOrders = useCallback(
     async (options?: { append?: boolean }) => {
       const append = options?.append === true;
@@ -147,6 +169,16 @@ export function ExecutionOrdersClient() {
       const nextPage = append ? currentPage + 1 : (query.page ?? 1);
       const limit = metaRef.current.limit || query.limit || PORTAL_DEFAULT_PAGE_SIZE;
       const requestId = ++listRequestRef.current;
+
+      // Los límites del día son los de la empresa: sin su zona no se consulta por fechas, y la
+      // bandeja no cae a la del navegador.
+      if (hasDateFilter && !dateZone) {
+        if (dateZoneError) {
+          setError(dateZoneError);
+          setIsLoading(false);
+        }
+        return;
+      }
 
       if (append) {
         setIsLoadingMore(true);
@@ -156,7 +188,7 @@ export function ExecutionOrdersClient() {
       setError(null);
       try {
         const response = await tasksApi.executionOrders.list(
-          buildExecutionOrdersListParams(query, activeQueue, nextPage, limit),
+          buildExecutionOrdersListParams(query, activeQueue, nextPage, limit, dateZone),
         );
         if (requestId !== listRequestRef.current) {
           return;
@@ -193,7 +225,7 @@ export function ExecutionOrdersClient() {
         }
       }
     },
-    [activeQueue, query],
+    [activeQueue, query, hasDateFilter, dateZone, dateZoneError],
   );
 
   // Carga (y recarga) al cambiar el estado de la URL. El append del modo
@@ -357,7 +389,16 @@ export function ExecutionOrdersClient() {
           icon={<AlertCircle />}
           live="polite"
           action={
-            <Button type="button" variant="secondary" size="sm" onClick={() => void loadOrders()}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                zoneState.status === 'error' && (query.windowFrom || query.windowTo)
+                  ? zoneState.retry()
+                  : void loadOrders()
+              }
+            >
               Reintentar
             </Button>
           }
