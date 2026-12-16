@@ -44,6 +44,63 @@ describe('DatePicker', () => {
     jest.useRealTimers();
   });
 
+  // Regla: el calendario abre en el mes del valor y, sin valor, en el actual (DayPicker no lo deriva de
+  // `selected`). Dos relojes, uno en día 15, para que no pase por coincidir con «hoy».
+  const visibleMonth = () =>
+    document.body.querySelector('[role="grid"]')?.getAttribute('aria-label');
+  const openAt = async (today: Date, value: Date | undefined) => {
+    jest.setSystemTime(today);
+    await act(async () => {
+      root.render(<DatePicker id="mes-date" label="Fecha" value={value} onChange={() => {}} />);
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('#mes-date')?.click();
+    });
+  };
+
+  it.each([
+    ['día 15', new Date(2026, 5, 15)],
+    ['día 3', new Date(2026, 8, 3)],
+  ])('abre en el mes del valor, no en el actual (hoy es %s)', async (_label, today) => {
+    await openAt(today, new Date(2026, 0, 15));
+    expect(visibleMonth()).toMatch(/enero 2026/i);
+    expect(document.body.querySelector('[data-day="2026-01-15"] button')).not.toBeNull();
+  });
+
+  it.each([
+    ['día 15', new Date(2026, 5, 15), /junio 2026/i],
+    ['día 3', new Date(2026, 8, 3), /septiembre 2026/i],
+  ])('sin valor abre en el mes actual (hoy es %s)', async (_label, today, month) => {
+    await openAt(today, undefined);
+    expect(visibleMonth()).toMatch(month);
+  });
+
+  it.each([
+    ['día 15', new Date(2026, 5, 15)],
+    ['día 3', new Date(2026, 8, 3)],
+  ])(
+    'al reabrir tras cambiar el valor a otro mes, abre en el nuevo mes (hoy es %s)',
+    async (_l, today) => {
+      jest.setSystemTime(today);
+      const render = (value: Date) =>
+        act(async () => {
+          root.render(<DatePicker id="mes-date" label="Fecha" value={value} onChange={() => {}} />);
+        });
+      const toggle = () =>
+        act(async () => {
+          container.querySelector<HTMLButtonElement>('#mes-date')?.click();
+        });
+      await render(new Date(2026, 0, 15));
+      await toggle();
+      expect(visibleMonth()).toMatch(/enero 2026/i);
+      await toggle();
+      expect(document.body.querySelector('[role="grid"]')).toBeNull();
+      await render(new Date(2027, 2, 10));
+      await toggle();
+      expect(visibleMonth()).toMatch(/marzo 2027/i);
+    },
+  );
+
   it('permite limpiar una fecha opcional al volver a elegir el mismo día', async () => {
     const onChange = jest.fn();
     const selectedDate = new Date(2026, 6, 11);

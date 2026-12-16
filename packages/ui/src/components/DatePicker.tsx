@@ -116,6 +116,8 @@ export function DatePicker({
             mode="single"
             required={preserveSelectionOnReselect}
             selected={value}
+            // DayPicker no deriva el mes de `selected`: sin esto abría siempre en el mes actual.
+            {...(value ? { defaultMonth: value } : {})}
             onSelect={(date: Date | undefined) => {
               markTouched();
               onChange?.(date);

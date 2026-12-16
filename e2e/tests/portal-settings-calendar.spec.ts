@@ -160,6 +160,21 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const MESES = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+
 async function selectDateFromPicker(
   page: Page,
   scope: import('@playwright/test').Locator,
@@ -178,10 +193,13 @@ async function selectDateFromPicker(
   const popover = page.locator('[data-state="open"][data-side]').last();
   await expect(popover).toBeVisible();
 
-  const today = new Date();
+  // El calendario abre en el mes del valor (o en el actual si no hay): se parte del mes visible.
+  const visible = (await popover.getByRole('grid').getAttribute('aria-label')) ?? '';
+  const [visibleName = '', visibleYear = ''] = visible.trim().toLowerCase().split(/\s+/);
+  const visibleMonth = MESES.indexOf(visibleName);
+  if (visibleMonth < 0) throw new Error(`Mes visible del DatePicker no reconocido: ${visible}`);
   const monthDelta =
-    (targetDate.getFullYear() - today.getFullYear()) * 12 +
-    (targetDate.getMonth() - today.getMonth());
+    (targetDate.getFullYear() - Number(visibleYear)) * 12 + (targetDate.getMonth() - visibleMonth);
 
   if (monthDelta > 0) {
     for (let index = 0; index < monthDelta; index += 1) {

@@ -217,6 +217,33 @@ describe.each<Layer>(['Dialog', 'OperationalSidePeek'])('%s: teclado del Select'
 });
 
 describe.each<Layer>(['Dialog', 'OperationalSidePeek'])('%s: teclado del DatePicker', (layer) => {
+  // «Hoy» fijo en otro mes y en un día distinto de 15: el calendario debe abrir en el mes del valor
+  // (enero 2026), no en el actual; antes pasaba solo cuando hoy era día 15.
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: new Date(2026, 5, 20),
+      doNotFake: [
+        'nextTick',
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'setImmediate',
+        'clearImmediate',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+        'performance',
+        'hrtime',
+      ],
+    });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   const openCalendar = () => {
     render(
       inLayer(
@@ -237,6 +264,9 @@ describe.each<Layer>(['Dialog', 'OperationalSidePeek'])('%s: teclado del DatePic
 
     expect(document.activeElement?.closest('[role="grid"]')).not.toBeNull();
     expect(labelOf(document.activeElement)).toBe('15');
+    expect(document.querySelector('[role="grid"]')?.getAttribute('aria-label')).toMatch(
+      /enero 2026/i,
+    );
   });
 
   it('las flechas mueven el día y la semana', () => {

@@ -3939,7 +3939,7 @@ Defecto anterior a la ola: la Agenda pintaba, filtraba y guardaba con la zona de
 
 ### B10 a B9b — Agenda nueva (2026-12-15)
 
-Estado: G6 en local, sin commit ni push. Contrato v2.45 (§3.41.14, CA 1-21).
+Estado: commit local `d828b3d2` (2026-12-16), aprobado por el dueño, sin push; G6.5 pendiente. Contrato v2.45 (§3.41.14, CA 1-21).
 
 | Bloque | Qué quedó                                                                                                                                                                                                    |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -3988,6 +3988,8 @@ Typecheck y lint 8 de 8 (portal, 42 avisos); compilación de producción de las 
 - `title` no aparece con tacto ni con teclado; ahí la información está en el detalle.
 - Con `wfm.schedule.read` y sin `wfm.planning.read`, Día sale vacío aunque haya eventos; ya ocurría en `154f9f48`.
 - Cobertura bajo 80 % en alguna métrica: `CalendarGrid` (sentencias 74,8; ramas 67,3), `DragHandle` (ramas 57,1), `AgendaDayList` (ramas 77,8; funciones 75), `MonthGrid` (funciones 72,7) y `DraftEventBlock` (funciones 50). No tienen spec propia; las ejercitan las de `TimeGrid` y `EventBlock`, las del portal y la E2E.
+
+**Selector de fecha (2026-12-16).** El `prepush` de `d828b3d2` falló en `LayerKeyboard.spec` (4 casos). Defecto anterior a la ola: `DatePicker` abría siempre en el mes actual y no en el del valor. La prueba, de 6b1, esperaba un 15 y pasó el día 15 por coincidencia. El dueño pidió «Corregir y commit (Recomendado)», en un commit propio. Las pruebas nuevas fijan el reloj; Jest de `ui` y del portal con la fecha en 2027-01-31 y 2027-03-15: 0 fallos. Con la corrección, `ui` 99 / 1287 y portal 510 / 6402 (1 omitida). Dos ayudantes de E2E contaban los meses desde hoy; parten del mes visible.
 
 **Para después:** en Lista, los totales en columna dejan un hueco y bajan la tabla (anterior a la ola); el puerto fijo del spec citado; funciones de `scheduling-ui.ts` sin consumidor desde antes de `154f9f48`; `font-mono` no se aplica en el portal (`portal-typography.css`).
 
