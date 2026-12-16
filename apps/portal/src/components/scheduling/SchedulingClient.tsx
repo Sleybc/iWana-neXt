@@ -14,6 +14,7 @@ import {
   Button,
   SkeletonBlock,
   PageHeader,
+  useMediaQuery,
 } from '@iwana/ui';
 import type {
   EligibleAssignee,
@@ -80,7 +81,7 @@ import {
   validateDailyDraft,
   type DailyDraftEvent,
 } from './daily-schedule-draft';
-import { useDailyDisplayOperatingWindow } from './useOperatingWindow';
+import { useDailyDisplayOperatingWindow, useOperatingWindowsByDate } from './useOperatingWindow';
 import { AGENDA_EVENT_PARAM, isAgendaEventId, removeAgendaEventParam } from './agenda-event-link';
 import { getPendingShortcutLabel, useSchedulingPendingCounts } from './scheduling-pending-counts';
 import {
@@ -95,9 +96,7 @@ import {
   formatWfmDayLabel,
   getDefaultSchedulingView,
   getSchedulingQueryKeyWithoutViewState,
-  getRecommendedSchedulingViewForDensity,
   hydrateSchedulingFiltersFromSearchParams,
-  isHighDensityScheduleDay,
   isScheduleEventTerminalStatus,
   toApiDateRange,
   type SchedulingFilters,
@@ -398,31 +397,36 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const { operatingWindow: dailyOperatingWindow } = useDailyDisplayOperatingWindow({
     dateLocal: dailyDisplayDateLocal,
     organizationSiteId: dailyDisplaySiteId,
-    enabled: isAgendaSurface && filters.view === 'day' && Boolean(dailyDisplayDateLocal),
+    // El endpoint exige wfm.planning.read: sin él no se pide (respondería 403 y no se inventan horas).
+    enabled:
+      isAgendaSurface &&
+      canReadPlanning &&
+      filters.view === 'day' &&
+      Boolean(dailyDisplayDateLocal),
   });
+  // Semana: la ventana de cada día visible (horario por día de la semana y festivos de la empresa).
+  const weekDates = useMemo(
+    () => (filters.view === 'week' ? calendarDays.map((day) => day.key) : []),
+    [calendarDays, filters.view],
+  );
+  const weekOperatingWindows = useOperatingWindowsByDate({
+    dates: weekDates,
+    organizationSiteId: dailyDisplaySiteId,
+    enabled: isAgendaSurface && canReadPlanning && filters.view === 'week',
+  });
+  const agendaOperatingWindows = useMemo(
+    () =>
+      filters.view === 'day' && dailyOperatingWindow && dailyDisplayDateLocal
+        ? { [dailyDisplayDateLocal]: dailyOperatingWindow }
+        : weekOperatingWindows,
+    [dailyDisplayDateLocal, dailyOperatingWindow, filters.view, weekOperatingWindows],
+  );
   const dailyDisplayWindow = useMemo(
     () => buildDisplayWindowFromOperatingWindow(dailyOperatingWindow),
     [dailyOperatingWindow],
   );
-  const isSingleDayRange = filters.fromDate === filters.toDate;
-  const visibleDayTaskCount = useMemo(() => {
-    if (!isSingleDayRange) {
-      return 0;
-    }
-
-    return calendarDays[0]?.events.length ?? 0;
-  }, [calendarDays, isSingleDayRange]);
-  const recommendedDensityView = useMemo(
-    () => getRecommendedSchedulingViewForDensity(filters, visibleDayTaskCount),
-    [filters, visibleDayTaskCount],
-  );
-  const isHighDensityReferenceDay =
-    isAgendaSurface &&
-    isSingleDayRange &&
-    isHighDensityScheduleDay(visibleDayTaskCount) &&
-    recommendedDensityView === 'list';
-  const showHighDensityDayAlert = filters.view === 'day' && isHighDensityReferenceDay;
-  const showHighDensityListAlert = filters.view === 'list' && isHighDensityReferenceDay;
+  // Bajo md no hay conmutador de vistas: no se nombran «Día», «Semana» ni «Lista» (§3.19).
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
 
   const workOrdersById = useMemo(
     () => new Map(workOrders.map((workOrder) => [workOrder.id, workOrder])),
@@ -1142,7 +1146,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       setQuickCreateInitialValues({
         title: '',
         type: WfmWorkType.TECHNICAL_VISIT,
-        assignedUserId: selection.assignedUserId,
+        ...(selection.assignedUserId ? { assignedUserId: selection.assignedUserId } : {}),
         recipientRefId: 'operations-area',
         scheduledDateLocal: toLocalDateValue(selection.scheduledStartAt, timeZone),
         scheduledStartTimeLocal: toLocalTimeValue(selection.scheduledStartAt, timeZone),
@@ -1521,25 +1525,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                 }
               >
                 <div className="space-y-6">
-                  {showHighDensityDayAlert ? (
-                    <Alert variant="neutral" icon={<Info />} live="polite">
-                      <AlertTitle>Jornada de alto volumen</AlertTitle>
-                      <AlertDescription>
-                        Para revisar todas las tareas del día, usa Lista. Vuelve a Día para
-                        despachar y ajustar la jornada visible.
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
-                  {showHighDensityListAlert ? (
-                    <Alert variant="success" icon={<CheckCircle2 />} live="polite">
-                      <AlertTitle>Superficie recomendada activa</AlertTitle>
-                      <AlertDescription>
-                        Estás viendo la superficie recomendada para jornadas de alto volumen dentro
-                        del rango visible.
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
-                  {selectedPendingVisitRequest && filters.view !== 'day' && (
+                  {isDesktop && selectedPendingVisitRequest && filters.view !== 'day' && (
                     <Alert variant="neutral" icon={<Info />} live="polite">
                       <AlertTitle>Solicitud fijada desde pendientes</AlertTitle>
                       <AlertDescription>
@@ -1548,7 +1534,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       </AlertDescription>
                     </Alert>
                   )}
-                  {filters.view === 'list' ? (
+                  {filters.view === 'list' && isDesktop ? (
                     <ScheduleList
                       events={events}
                       techniciansById={techniciansById}
@@ -1561,7 +1547,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       technicians={visibleTechnicians}
                       techniciansById={techniciansById}
                       workOrdersById={workOrdersById}
-                      view={filters.view}
+                      view={filters.view === 'list' ? 'day' : filters.view}
                       pendingVisitRequests={pendingVisitResponse?.items ?? []}
                       selectedPendingVisitRequestId={selectedPendingVisitRequest?.id ?? null}
                       showPendingVisitsRail={canDispatchRead && canManageRequests}
@@ -1571,6 +1557,10 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                           : undefined
                       }
                       displayWindow={dailyDisplayWindow}
+                      operatingWindows={agendaOperatingWindows}
+                      selectedTechnicianName={
+                        selectedTechnician ? getTechnicianDisplayName(selectedTechnician) : null
+                      }
                       dailyDraft={dailyDraft}
                       onSelectEvent={(event) => void loadEventDetails(event.id)}
                       onSelectPendingVisit={
@@ -1590,6 +1580,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       }
                       onDailyDraftDiscard={canManageRequests ? handleDailyDraftDiscard : undefined}
                       onOpenDay={openAgendaDay}
+                      onCreateRequest={canCreateRequest ? openCreateDialog : undefined}
                     />
                   )}
                 </div>

@@ -1,32 +1,34 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Dialog, DialogContent } from '@iwana/ui';
+import { OperationalSidePeek } from '@iwana/ui';
 
 interface DispatchDrawerPortalProps {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
   title: string;
+  description?: string;
 }
 
+/** Panel lateral del despacho: `OperationalSidePeek` (§3.16), con su título, su × y su capa. */
 export function DispatchDrawerPortal({
   open,
   onClose,
   children,
   title,
+  description,
 }: DispatchDrawerPortalProps) {
   return (
-    <Dialog
+    <OperationalSidePeek
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onClose();
       }}
+      title={title}
+      description={description}
     >
-      {/* atajo: drawer como `Dialog` `placement="end"` (ancho fijo del panel; `sm` no pinta asa); pasa a `OperationalSidePeek` en 6b. */}
-      <DialogContent placement="end" size="sm" aria-label={title}>
-        {children}
-      </DialogContent>
-    </Dialog>
+      {children}
+    </OperationalSidePeek>
   );
 }

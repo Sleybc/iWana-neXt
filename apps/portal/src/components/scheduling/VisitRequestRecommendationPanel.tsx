@@ -71,7 +71,6 @@ import {
   getVisitRequestTitle,
 } from './pending-visits-ui';
 import type { MatrixCellSelection, MatrixManualScheduleDraft } from './matrix-scheduling-selection';
-import { DispatchDrawerPortal } from './DispatchDrawerPortal';
 import {
   isRestrictedValue,
   useVisitRequestFieldAccess,
@@ -96,7 +95,7 @@ interface VisitRequestRecommendationPanelProps {
   onManualSelectionChange?: (draft: MatrixManualScheduleDraft | null) => void;
   onSaveContext: (payload: UpdateWfmVisitRequestContextDto) => Promise<void>;
   onOpenConfirm: () => void;
-  presentation?: 'drawer' | 'inline' | 'peek';
+  presentation?: 'inline' | 'peek';
   compactRail?: boolean;
   open?: boolean;
   onClose?: () => void;
@@ -253,7 +252,7 @@ export function VisitRequestRecommendationPanel({
   onManualSelectionChange = () => undefined,
   onSaveContext,
   onOpenConfirm,
-  presentation = 'drawer',
+  presentation = 'peek',
   compactRail = false,
   open = true,
   onClose,
@@ -621,7 +620,7 @@ export function VisitRequestRecommendationPanel({
   const footerContent = (
     <>
       {detailedAgendaHref ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Si ninguna recomendación sirve, puedes{' '}
           <a
             href={detailedAgendaHref}
@@ -632,7 +631,9 @@ export function VisitRequestRecommendationPanel({
           para buscar otra opción manualmente.
         </p>
       ) : detailedAgendaFallbackMessage ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400">{detailedAgendaFallbackMessage}</p>
+        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+          {detailedAgendaFallbackMessage}
+        </p>
       ) : null}
       <Button
         type="button"
@@ -647,21 +648,18 @@ export function VisitRequestRecommendationPanel({
     </>
   );
 
-  // Sin z (ADR-075 §2): en drawer el panel pinta sobre el velo de DispatchDrawerPortal por orden de documento — es hermano posterior y está posicionado.
   const panel = (
     <aside
       className={
         isPeek
           ? 'contents'
-          : presentation === 'inline'
-            ? compactRail
-              ? 'flex h-full min-h-130 flex-1 flex-col overflow-hidden bg-white dark:bg-dark-surface-2'
-              : 'flex h-full min-h-180 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-border dark:bg-dark-surface-2'
-            : 'flex min-h-0 flex-1 flex-col'
+          : compactRail
+            ? 'flex h-full min-h-130 flex-1 flex-col overflow-hidden bg-white dark:bg-dark-surface-2'
+            : 'flex h-full min-h-180 flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm dark:border-dark-border dark:bg-dark-surface-2'
       }
     >
       {!isPeek ? (
-        <header className="border-b border-gray-200 px-3 py-3 dark:border-dark-border">
+        <header className="border-b border-line px-3 py-3 dark:border-dark-border">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
@@ -669,25 +667,25 @@ export function VisitRequestRecommendationPanel({
               </p>
               <p
                 id="visit-request-dispatch-title"
-                className="mt-1 text-base font-semibold text-gray-900 dark:text-white"
+                className="mt-1 text-base font-semibold text-iwana-primary dark:text-white"
               >
                 {displayTitle}
               </p>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {customerDisplayName ?? getVisitRequestReferenceLabel(selectedVisitRequest)}
               </p>
               {identityRestricted && (
-                <p className="mt-0.5 text-[11px] text-gray-600 dark:text-gray-300">
+                <p className="mt-0.5 text-[11px] text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   Cliente: {VISIT_REQUEST_RESTRICTED_LABEL}
                 </p>
               )}
               {customerDisplayName && (
-                <p className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-400">
+                <p className="mt-0.5 text-[11px] text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {getVisitRequestReferenceLabel(selectedVisitRequest)}
                 </p>
               )}
             </div>
-            {presentation === 'drawer' || onClose ? (
+            {onClose ? (
               <Button
                 type="button"
                 onClick={() => onClose?.()}
@@ -699,7 +697,7 @@ export function VisitRequestRecommendationPanel({
               </Button>
             ) : null}
           </div>
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {presentationStatus === 'NEEDS_CONTEXT' && missingFields.length > 0
               ? `Para recomendar faltan: ${missingFields.join(', ')}.`
               : getVisitRequestStatusDescription(presentationStatus)}
@@ -708,7 +706,7 @@ export function VisitRequestRecommendationPanel({
       ) : null}
 
       <div className={isPeek ? 'space-y-3' : 'flex-1 space-y-3 overflow-y-auto p-3'}>
-        <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border dark:bg-dark-surface-2">
+        <div className="space-y-3 rounded-2xl border border-line p-4 dark:border-dark-border dark:bg-dark-surface-2">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <Badge variant={getVisitRequestStatusVariant(presentationStatus)}>
               {getVisitRequestStatusLabel(presentationStatus)}
@@ -725,33 +723,33 @@ export function VisitRequestRecommendationPanel({
             </Badge>
           </div>
 
-          <dl className="grid gap-2 text-sm text-gray-600 dark:text-gray-300">
-            <div className="border-t border-gray-200 pt-3 dark:border-dark-border">
-              <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
+          <dl className="grid gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            <div className="border-t border-line pt-3 dark:border-dark-border">
+              <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Dirección operativa
               </dt>
-              <dd className="mt-1 text-sm text-gray-700 dark:text-gray-200">
+              <dd className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-200">
                 {addressRestricted
                   ? VISIT_REQUEST_RESTRICTED_LABEL
                   : selectedVisitRequest.address || 'Sin dirección operativa'}
               </dd>
             </div>
-            <div className="border-t border-gray-200 pt-3 dark:border-dark-border">
-              <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
+            <div className="border-t border-line pt-3 dark:border-dark-border">
+              <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Territorio
               </dt>
-              <dd className="mt-1 text-sm text-gray-700 dark:text-gray-200">
+              <dd className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-200">
                 {formatVisitRequestTerritory(
                   selectedVisitRequest.municipality,
                   selectedVisitRequest.sector,
                 )}
               </dd>
             </div>
-            <div className="border-t border-gray-200 pt-3 dark:border-dark-border">
-              <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
+            <div className="border-t border-line pt-3 dark:border-dark-border">
+              <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Nota operativa
               </dt>
-              <dd className="mt-1 text-sm text-gray-700 dark:text-gray-200">
+              <dd className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-200">
                 {selectedVisitRequest.description || 'Sin nota operativa'}
               </dd>
             </div>
@@ -765,7 +763,7 @@ export function VisitRequestRecommendationPanel({
                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
                   Selección desde matriz
                 </p>
-                <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                <p className="mt-1 text-sm font-semibold text-iwana-primary dark:text-white">
                   {selectedMatrixTechnician
                     ? getTechnicianDisplayName(selectedMatrixTechnician)
                     : matrixCellSelection.technicianId}{' '}
@@ -778,14 +776,18 @@ export function VisitRequestRecommendationPanel({
                   : 'Lista para afinar'}
               </Badge>
             </div>
-            <div className="grid gap-2 text-sm text-gray-600 dark:text-gray-300">
+            <div className="grid gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
               <p>
-                <span className="font-semibold text-gray-900 dark:text-white">Estado del día:</span>{' '}
+                <span className="font-semibold text-iwana-primary dark:text-white">
+                  Estado del día:
+                </span>{' '}
                 {matrixCellSelection.availabilityLabel}
               </p>
               {manualSelectionDraft?.startTime && (
                 <p>
-                  <span className="font-semibold text-gray-900 dark:text-white">Hora elegida:</span>{' '}
+                  <span className="font-semibold text-iwana-primary dark:text-white">
+                    Hora elegida:
+                  </span>{' '}
                   {manualSelectionDraft.startTime}
                   {manualSelectionDraft.source === 'manual' ? ' · libre' : ' · sugerida'}
                 </p>
@@ -865,16 +867,16 @@ export function VisitRequestRecommendationPanel({
             </Alert>
           )}
 
-        <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+        <div className="space-y-3 rounded-2xl border border-line p-4 dark:border-dark-border">
           <div className="flex items-start gap-3">
             <div>
               <p className="text-xs font-semibold uppercase text-iwana-secondary-700 dark:text-iwana-secondary-400">
                 Paso 1
               </p>
-              <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+              <p className="mt-1 text-sm font-semibold text-iwana-primary dark:text-white">
                 Define duración y búsqueda
               </p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Primero define cuánto durará la instalación. Después calcula las recomendaciones.
               </p>
             </div>
@@ -882,15 +884,15 @@ export function VisitRequestRecommendationPanel({
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   Duración estimada
                 </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Duración rápida o personalizada.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 rounded-2xl border border-gray-200 bg-white p-1 dark:border-dark-border-2 dark:bg-dark-surface-2">
+              <div className="flex items-center gap-2 rounded-2xl border border-line bg-white p-1 dark:border-dark-border-2 dark:bg-dark-surface-2">
                 <TouchedButton
                   type="button"
                   variant={durationMode === 'quick' ? 'primary' : 'ghost'}
@@ -992,7 +994,7 @@ export function VisitRequestRecommendationPanel({
               onChange={(event) => setSearchHorizonDays(event.target.value)}
             />
           </div>
-          <p className="text-xs text-gray-600 dark:text-gray-300">
+          <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
             {!hasDurationSelection
               ? 'Selecciona primero la duración estimada para habilitar las recomendaciones.'
               : selectedVisitRequest.workType === 'INSTALLATION' && isLoadingOperatingWindow
@@ -1073,19 +1075,19 @@ export function VisitRequestRecommendationPanel({
                   >
                     <div className="flex items-baseline justify-between gap-3">
                       <div>
-                        <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                        <p className="text-sm font-semibold text-iwana-primary dark:text-white">
                           {technician
                             ? getTechnicianDisplayName(technician)
                             : recommendation.technicianId}
                         </p>
-                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           {formatWfmDateTime(recommendation.scheduledStartAt, timeZone)} -{' '}
                           {formatWfmDateTime(recommendation.scheduledEndAt, timeZone)}
                         </p>
                       </div>
                       <Badge variant="lime">Puntuación: {recommendation.score}</Badge>
                     </div>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       <span>
                         {recommendation.distanceKm !== null
                           ? `${recommendation.distanceKm.toFixed(1)} km`
@@ -1104,7 +1106,7 @@ export function VisitRequestRecommendationPanel({
                 );
               })}
               {onCancelRecommendations ? (
-                <div className="flex justify-end border-t border-gray-100 pt-2 dark:border-dark-border">
+                <div className="flex justify-end border-t border-line-subtle pt-2 dark:border-dark-border">
                   <Button
                     type="button"
                     variant="ghost"
@@ -1120,7 +1122,7 @@ export function VisitRequestRecommendationPanel({
           )}
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+        <div className="space-y-3 rounded-2xl border border-line p-4 dark:border-dark-border">
           <Button
             type="button"
             variant="bare"
@@ -1133,19 +1135,19 @@ export function VisitRequestRecommendationPanel({
             }}
           >
             <div>
-              <p className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">
+              <p className="text-xs font-semibold uppercase text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Salida directa
               </p>
-              <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+              <p className="mt-1 text-sm font-semibold text-iwana-primary dark:text-white">
                 Prefiero agendar manualmente
               </p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Define técnico, fecha, hora de inicio y duración para crear la agenda sin pasar por
                 las recomendaciones.
               </p>
             </div>
             <ChevronDown
-              className={`mt-1 h-4 w-4 shrink-0 text-gray-400 transition-opacity duration-200 ${
+              className={`mt-1 h-4 w-4 shrink-0 text-iwana-neutral-700 transition-opacity duration-200 ${
                 isManualFormOpen ? 'opacity-60' : 'opacity-100'
               }`}
               aria-hidden="true"
@@ -1155,7 +1157,7 @@ export function VisitRequestRecommendationPanel({
           {isManualFormOpen && (
             <div
               id="visit-request-manual-schedule-panel"
-              className="space-y-3 border-t border-gray-100 pt-3 dark:border-dark-border"
+              className="space-y-3 border-t border-line-subtle pt-3 dark:border-dark-border"
             >
               {missingFields.length > 0 && (
                 <Alert variant="warning" icon={<AlertTriangle />} live="polite">
@@ -1223,7 +1225,7 @@ export function VisitRequestRecommendationPanel({
                 <div className="flex w-full flex-col gap-1.5">
                   <label
                     htmlFor="visit-request-manual-start-time"
-                    className="text-sm font-medium text-gray-700 dark:text-gray-300"
+                    className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300"
                   >
                     Hora de inicio
                   </label>
@@ -1239,30 +1241,30 @@ export function VisitRequestRecommendationPanel({
                     }}
                   />
                 </div>
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-iwana-surface-soft px-3 py-2.5 dark:border-dark-border dark:bg-dark-surface-3">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-iwana-surface-soft px-3 py-2.5 dark:border-dark-border dark:bg-dark-surface-3">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       Duración aplicada
                     </p>
-                    <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+                    <p className="mt-1 text-sm font-semibold text-iwana-primary dark:text-white">
                       {formatDurationLabel(durationMinutes)}
                     </p>
                   </div>
-                  <p className="text-right text-xs text-gray-500 dark:text-gray-400">
+                  <p className="text-right text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     Definida en el paso 1
                   </p>
                 </div>
               </div>
 
               {(manualSuggestedTimeOptions.length > 0 || isLoadingManualOperatingWindow) && (
-                <div className="space-y-2 rounded-2xl border border-gray-200 bg-gray-50/60 p-3 dark:border-dark-border dark:bg-dark-surface-3">
+                <div className="space-y-2 rounded-2xl border border-line bg-iwana-neutral-50/60 p-3 dark:border-dark-border dark:bg-dark-surface-3">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       Horas sugeridas
                     </p>
                     {selectedVisitRequest.workType === 'INSTALLATION' &&
                       isLoadingManualOperatingWindow && (
-                        <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                        <span className="text-[11px] text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           Validando ventana...
                         </span>
                       )}
@@ -1290,7 +1292,7 @@ export function VisitRequestRecommendationPanel({
               )}
 
               {manualEndPreview && (
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Hora de fin calculada: {manualEndPreview}
                 </p>
               )}
@@ -1324,7 +1326,7 @@ export function VisitRequestRecommendationPanel({
           )}
         </div>
 
-        <div className="rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+        <div className="rounded-2xl border border-line p-4 dark:border-dark-border">
           <Button
             type="button"
             variant="bare"
@@ -1334,20 +1336,20 @@ export function VisitRequestRecommendationPanel({
             onClick={() => setIsContextExpanded((current) => !current)}
           >
             <div>
-              <p className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">
+              <p className="text-xs font-semibold uppercase text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Paso 2
               </p>
-              <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+              <p className="mt-1 text-sm font-semibold text-iwana-primary dark:text-white">
                 Ajustes de contexto (opcional)
               </p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 {missingFields.length > 0
                   ? `Pendiente por completar: ${missingFields.join(', ')}.`
                   : 'Úsalo solo si necesitas ajustar dirección, territorio, ventana o nota operativa antes de confirmar.'}
               </p>
             </div>
             <ChevronDown
-              className={`mt-1 h-4 w-4 shrink-0 text-gray-400 transition-opacity duration-200 ${
+              className={`mt-1 h-4 w-4 shrink-0 text-iwana-neutral-700 transition-opacity duration-200 ${
                 isContextExpanded ? 'opacity-60' : 'opacity-100'
               }`}
               aria-hidden="true"
@@ -1357,7 +1359,7 @@ export function VisitRequestRecommendationPanel({
           {isContextExpanded && (
             <div
               id="visit-request-context-panel"
-              className="mt-3 space-y-3 border-t border-gray-100 pt-3 dark:border-dark-border"
+              className="mt-3 space-y-3 border-t border-line-subtle pt-3 dark:border-dark-border"
             >
               <Input
                 id="visit-request-address"
@@ -1392,11 +1394,11 @@ export function VisitRequestRecommendationPanel({
                   }
                 />
               </div>
-              <div className="grid gap-3 rounded-lg border border-gray-200 p-3 dark:border-dark-border">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-gray-500 dark:text-gray-400">
+              <div className="grid gap-3 rounded-lg border border-line p-3 dark:border-dark-border">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Franja preferida del cliente (opcional)
                 </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+                <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   Completa este bloque solo si el cliente pidió una franja específica.
                 </p>
                 <div className="grid gap-3">
@@ -1516,7 +1518,7 @@ export function VisitRequestRecommendationPanel({
       </div>
 
       {!isPeek ? (
-        <footer className="space-y-3 border-t border-gray-200 p-3 dark:border-dark-border">
+        <footer className="space-y-3 border-t border-line p-3 dark:border-dark-border">
           {footerContent}
         </footer>
       ) : null}
@@ -1543,13 +1545,5 @@ export function VisitRequestRecommendationPanel({
     );
   }
 
-  if (presentation === 'inline') {
-    return panel;
-  }
-
-  return (
-    <DispatchDrawerPortal open={open} onClose={() => onClose?.()} title={displayTitle}>
-      {panel}
-    </DispatchDrawerPortal>
-  );
+  return panel;
 }

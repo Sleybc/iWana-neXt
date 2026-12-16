@@ -34,6 +34,8 @@ const CRM_EXPEDIENTE_NAME = 'Empresa Demo SAS';
 const PENDING_VISIT_DISPLAY_NAME = 'Cliente GPON Norte';
 const PENDING_VISIT_TITLE = 'Instalación GPON barrio norte';
 const MOCK_EVENT_TITLE = 'Instalacion inicial de fibra';
+// §3.41.2 (EventBlock): el nombre accesible del bloque es «HH:mm a HH:mm, título, técnico, estado, tipo».
+const MOCK_EVENT_BLOCK_NAME = new RegExp(`^\\d\\d:\\d\\d a \\d\\d:\\d\\d, ${MOCK_EVENT_TITLE},`);
 
 // Las horas de los mocks son las de la EMPRESA (Bogotá), no las de la máquina ni las del navegador.
 function buildIsoAt(dayOffset: number, hour: number, minute = 0): string {
@@ -502,9 +504,29 @@ async function setupSchedulingMocks(
     agendaSettingsFailures?: number;
     /** Instantes (ISO) del evento inicial, para fijarlo a una hora de la empresa. */
     initialEventWindow?: { startAt: string; endAt: string };
+    /** Ventana operativa por fecha local (B6b); sin ella, abierta de 08:00 a 18:00 todos los días. */
+    operatingWindowByDate?: (dateLocal: string) => {
+      status: 'OPEN' | 'CLOSED';
+      source: 'SITE_HOURS' | 'COMPANY_HOURS' | 'HOLIDAY_BLACKOUT';
+      startTime: string | null;
+      endTime: string | null;
+      reason: string | null;
+    };
+    /** Claves efectivas del ADMIN; sin `wfm.planning.read` la ventana operativa responde 403 (B6b). */
+    effectivePermissions?: readonly string[];
+    /** Avisa de cada lectura de la ventana operativa (fecha local y estado HTTP respondido). */
+    onOperatingWindowRequest?: (dateLocal: string, status: number) => void;
+    /** Eventos extra ya construidos (B6b: estados, duraciones y horas a elegir). */
+    extraEvents?: readonly MockScheduleEvent[];
+    /** Técnicos adicionales además de Luisa Campos (B6b: Agenda con varios carriles). */
+    extraTechnicians?: ReadonlyArray<{ id: string; firstName: string; lastName: string }>;
   },
 ) {
   const technician = buildTechnicianUser();
+  const technicians = [
+    technician,
+    ...(options?.extraTechnicians ?? []).map((extra) => ({ ...technician, ...extra })),
+  ];
   let remainingAgendaSettingsFailures = options?.agendaSettingsFailures ?? 0;
   const initialEvent = buildInitialEvent();
   if (options?.initialEventWindow) {
@@ -516,6 +538,7 @@ async function setupSchedulingMocks(
     ...Array.from({ length: options?.extraScheduledEvents ?? 0 }, (_, index) =>
       buildHighDensityEvent(index),
     ),
+    ...(options?.extraEvents ?? []),
   ];
   const workOrders: MockWorkOrder[] = [buildWorkOrder('evt-001')];
   const pendingVisit = buildPendingVisitRequest();
@@ -631,7 +654,9 @@ async function setupSchedulingMocks(
             role,
             // ADR-120 ola 8: Programación decide por las claves de WFM de la plantilla, no por el rol.
             effectivePermissions:
-              role === 'ADMIN' ? [...WFM_ADMIN_PERMISSIONS] : [...WFM_TECHNICIAN_PERMISSIONS],
+              role === 'ADMIN'
+                ? [...(options?.effectivePermissions ?? WFM_ADMIN_PERMISSIONS)]
+                : [...WFM_TECHNICIAN_PERMISSIONS],
             recoveryPermissions: [],
             profileSources: [],
           },
@@ -722,6 +747,23 @@ async function setupSchedulingMocks(
       return;
     }
 
+    // B6b (antes de `/users/:id`, que también casaría): el «Responsable» de la tarea se busca con el typeahead de personas.
+    if (pathname.endsWith('/users/search') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: technicians.map((user) => ({
+            id: user.id,
+            label: `${user.firstName} ${user.lastName}`,
+            sublabel: user.email,
+          })),
+          total: technicians.length,
+        }),
+      });
+      return;
+    }
+
     if (/\/api\/v1\/users\/[^/]+$/.test(pathname) && method === 'GET') {
       await route.fulfill({
         status: 200,
@@ -752,8 +794,8 @@ async function setupSchedulingMocks(
         contentType: 'application/json',
         body: JSON.stringify({
           data: {
-            data: [technician],
-            meta: { nextCursor: null, total: 1 },
+            data: technicians,
+            meta: { nextCursor: null, total: technicians.length },
           },
         }),
       });
@@ -767,7 +809,7 @@ async function setupSchedulingMocks(
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify([technician]),
+        body: JSON.stringify(technicians),
       });
       return;
     }
@@ -785,19 +827,43 @@ async function setupSchedulingMocks(
     }
 
     if (pathname.endsWith('/wfm/operating-window/resolve') && method === 'POST') {
+      const { dateLocal } = request.postDataJSON() as { dateLocal: string };
+      const allowed =
+        role === 'ADMIN' &&
+        (options?.effectivePermissions ?? WFM_ADMIN_PERMISSIONS).includes('wfm.planning.read');
+      options?.onOperatingWindowRequest?.(dateLocal, allowed ? 200 : 403);
       await route.fulfill({
-        status: role === 'ADMIN' ? 200 : 403,
+        status: allowed ? 200 : 403,
         contentType: 'application/json',
-        body:
-          role === 'ADMIN'
-            ? JSON.stringify({
+        body: allowed
+          ? JSON.stringify(
+              options?.operatingWindowByDate?.(dateLocal) ?? {
                 status: 'OPEN',
                 source: 'SITE_HOURS',
                 startTime: '08:00',
                 endTime: '18:00',
                 reason: null,
-              })
-            : JSON.stringify({ code: 'FORBIDDEN', message: 'No autorizado' }),
+              },
+            )
+          : JSON.stringify({ code: 'FORBIDDEN', message: 'No autorizado' }),
+      });
+      return;
+    }
+
+    // B6b: crear tarea con agenda desde una celda de la Agenda (tarea, evento y vínculo).
+    if (pathname.endsWith('/tasks') && method === 'POST') {
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: 'task-e2e-001', code: 'TSK-0001', status: 'OPEN' }),
+      });
+      return;
+    }
+    if (pathname.endsWith('/link-schedule-event') && method === 'POST') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: 'task-e2e-001', code: 'TSK-0001', status: 'OPEN' }),
       });
       return;
     }
@@ -1461,7 +1527,7 @@ test('admin crea, reagenda y completa un evento con orden de trabajo desde Progr
 
   await page.goto('/dashboard/scheduling/agenda');
   await shiftAgendaToMockEventDay(page);
-  await page.getByRole('button', { name: new RegExp(`Evento ${MOCK_EVENT_TITLE}`, 'i') }).click();
+  await page.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME }).click();
 
   await expect(page.getByRole('heading', { name: MOCK_EVENT_TITLE })).toBeVisible();
   await expect(page.getByText('Siguiente acción')).toBeVisible();
@@ -1480,7 +1546,10 @@ test('admin agenda instalación desde CRM vía recomendaciones (recommendation-f
 
   const panel = page.getByText('Despacho de la solicitud');
   await expect(panel).toBeVisible({ timeout: 15000 });
-  await expect(page.locator('#visit-request-dispatch-title')).toHaveText(CRM_EXPEDIENTE_NAME);
+  // §3.16: el título del despacho es el del `OperationalSidePeek`.
+  await expect(page.getByRole('dialog').getByRole('heading', { level: 2 }).first()).toHaveText(
+    CRM_EXPEDIENTE_NAME,
+  );
 
   const calculateButton = page.getByRole('button', {
     name: 'Calcular recomendaciones',
@@ -1676,7 +1745,12 @@ test('admin conserva la bandeja pura al cerrar el detalle de una solicitud', asy
   await page.getByRole('button', { name: 'Calcular recomendaciones' }).click();
   await expect(page.getByText('Puntuación: 91').first()).toBeVisible();
 
-  await page.locator('button[aria-label="Cerrar panel"]').click();
+  // §3.16: el panel de despacho es un `OperationalSidePeek`; su × se llama «Cerrar {título}».
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Cerrar /i })
+    .first()
+    .click();
 
   await expect(page.getByText('Pendiente por agendar')).toBeVisible();
   await expect(page.getByText('Despacho de la solicitud')).toHaveCount(0);
@@ -1692,9 +1766,7 @@ test('technician solo visualiza trabajos asignados en su agenda', async ({ page 
   await shiftAgendaToMockEventDay(page);
 
   await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: new RegExp(`Evento ${MOCK_EVENT_TITLE}`, 'i') }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME })).toBeVisible();
   // WCAG 2.5.3: nombre accesible «Nueva solicitud manual» (contiene el texto visible «Nueva solicitud»).
   await expect(page.getByRole('button', { name: 'Nueva solicitud manual' })).toHaveCount(0);
 
@@ -1717,13 +1789,11 @@ test('admin conserva una agenda operativa usable en viewport movil', async ({ pa
   await expect(page.getByRole('button', { name: 'Nueva solicitud manual' })).toBeVisible();
 
   await shiftAgendaToMockEventDay(page, { mobile: true });
-  await page.getByRole('radio', { name: 'Lista', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Ver detalle de/i })).toBeVisible();
+  // §3.41.14 regla 2: bajo md la Agenda es la lista por día; no hay selector de vistas ni rejilla.
+  await expectAgendaIsDayListBelowMd(page);
+  await expect(page.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME })).toBeVisible();
 
-  await page
-    .getByRole('button', { name: /Ver detalle de/i })
-    .first()
-    .click();
+  await page.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME }).first().click();
   await expect(
     page
       .getByRole('dialog')
@@ -1749,7 +1819,7 @@ test('admin visualiza resumen operativo y abre detalle desde la jornada', async 
 
   await page.goto('/dashboard/scheduling/agenda');
   await shiftAgendaToMockEventDay(page);
-  await page.getByRole('button', { name: new RegExp(`Evento ${MOCK_EVENT_TITLE}`, 'i') }).click();
+  await page.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME }).click();
   await expect(
     page
       .getByRole('dialog')
@@ -1871,7 +1941,12 @@ test('ola 4 · capa del despacho: inerta el menú y el contenido y devuelve el f
   await expect(page.getByText('Despacho de la solicitud')).toBeVisible();
   await expectShellInert(page, true);
 
-  await page.locator('button[aria-label="Cerrar panel"]').click();
+  // §3.16: el panel de despacho es un `OperationalSidePeek`; su × se llama «Cerrar {título}».
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Cerrar /i })
+    .first()
+    .click();
   await expect(page.getByText('Despacho de la solicitud')).toHaveCount(0);
   await expectShellInert(page, false);
   await expect(trigger).toBeFocused();
@@ -1965,6 +2040,14 @@ async function measureIconContrast(root: import('@playwright/test').Locator) {
   });
 }
 
+/** §3.41.14 regla 2: bajo md el conmutador no se muestra ni se lee, no hay rejilla y la lista por día es la Agenda. */
+async function expectAgendaIsDayListBelowMd(page: import('@playwright/test').Page) {
+  const switcher = { name: 'Vista de agenda' };
+  await expect(page.getByRole('radiogroup', { ...switcher, includeHidden: true })).toBeHidden();
+  await expect(page.getByRole('radiogroup', switcher)).toHaveCount(0);
+  await expect(page.getByRole('grid')).toHaveCount(0);
+}
+
 function pendingVisitDispatchButton(page: import('@playwright/test').Page) {
   return page
     .getByRole('button', {
@@ -2015,23 +2098,6 @@ test('admin arranca en vista Día al abrir control de agenda', async ({ page }) 
   await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
 });
 
-test('admin ve recomendación de alto volumen en Día con 20+ tareas', async ({ page }) => {
-  await seedPortalSession(page, 'ADMIN', 'admin-001');
-  await setupSchedulingMocks(page, 'ADMIN', { extraScheduledEvents: 22 });
-
-  await page.goto('/dashboard/scheduling/agenda');
-
-  await shiftAgendaToMockEventDay(page);
-
-  await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
-  await expect(page.getByText('Jornada de alto volumen')).toBeVisible();
-  await expect(
-    page.getByText(
-      'Para revisar todas las tareas del día, usa Lista. Vuelve a Día para despachar y ajustar la jornada visible.',
-    ),
-  ).toBeVisible();
-});
-
 test('admin cambia entre vistas sin auto-switch al refrescar la jornada densa', async ({
   page,
 }) => {
@@ -2044,7 +2110,6 @@ test('admin cambia entre vistas sin auto-switch al refrescar la jornada densa', 
 
   await getOperationalViewButton(page, 'Lista').click();
   await expect(getOperationalViewButton(page, 'Lista')).toBeChecked();
-  await expect(page.getByText('Superficie recomendada activa')).toBeVisible();
 
   await getAnalyticalViewButton(page, 'Semana').click();
   await expect(getAnalyticalViewButton(page, 'Semana')).toBeChecked();
@@ -2088,7 +2153,7 @@ test('admin deriva desde Semana y Mes hacia Día con Abrir día', async ({ page 
   await expect(page.getByRole('heading', { name: 'Despacho diario' })).toBeVisible();
 });
 
-test('a 390 px el selector de vistas de la agenda queda en una fila y alcanzable', async ({
+test('a 390 px la agenda es la lista por día, sin selector de vistas y sin desborde', async ({
   page,
 }) => {
   await seedPortalSession(page, 'ADMIN', 'admin-001');
@@ -2097,22 +2162,17 @@ test('a 390 px el selector de vistas de la agenda queda en una fila y alcanzable
 
   await page.goto('/dashboard/scheduling/agenda');
 
-  // Bajo md no existe la lista agrupada por día de §3.19: las cuatro vistas son la única vía a los datos.
-  const group = page.getByRole('radiogroup', { name: 'Vista de agenda' });
-  await expect(group).toBeVisible();
-  const radios = group.getByRole('radio');
-  await expect(radios).toHaveCount(4);
-  const boxes = await radios.evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const rect = node.getBoundingClientRect();
-      return { top: Math.round(rect.top), right: Math.round(rect.right) };
-    }),
-  );
-  expect(new Set(boxes.map((box) => box.top)).size, 'las cuatro vistas en una sola fila').toBe(1);
-  expect(Math.max(...boxes.map((box) => box.right)), 'caben en 390 px').toBeLessThanOrEqual(390);
+  // §3.41.14 regla 2: bajo md solo se monta la lista por día; el selector de vistas se oculta.
+  await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
+  await expectAgendaIsDayListBelowMd(page);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'la página no se desplaza en horizontal',
+  ).toBe(true);
 });
 
-for (const width of [390, 1280]) {
+// A 390 px el conmutador no existe (lo cubre el test anterior).
+for (const width of [1280]) {
   test(`ola 4 retorno A2 · a ${width} px el conmutador «Vista de agenda» deja las cuatro vistas en una fila y sin desborde de la página`, async ({
     page,
   }) => {
@@ -2161,11 +2221,16 @@ for (const theme of ['light', 'dark'] as const) {
       );
       const mobile = width === 390;
       await shiftAgendaToMockEventDay(page, { mobile });
-      await getOperationalViewButton(page, 'Lista').click();
-      await page
-        .getByRole('button', { name: `Ver detalle de ${MOCK_EVENT_TITLE}` })
-        .first()
-        .click();
+      if (mobile) {
+        // Bajo md no hay selector de vistas: la lista por día abre el mismo detalle.
+        await page.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME }).first().click();
+      } else {
+        await getOperationalViewButton(page, 'Lista').click();
+        await page
+          .getByRole('button', { name: `Ver detalle de ${MOCK_EVENT_TITLE}` })
+          .first()
+          .click();
+      }
 
       const drawer = page
         .getByRole('dialog')
@@ -2244,9 +2309,7 @@ test('admin arrastra pendiente a la grilla, ajusta borrador y confirma agenda', 
     .locator('[draggable="true"]')
     .filter({ hasText: 'Cliente GPON Norte' })
     .first();
-  const dropTarget = page.getByRole('button', {
-    name: /Crear evento para Luisa Campos a las 14:00/i,
-  });
+  const dropTarget = page.getByRole('gridcell', { name: /^Luisa Campos, 14:00/ });
 
   await pendingCard.dragTo(dropTarget);
 
@@ -2283,10 +2346,8 @@ const BROWSER_ZONES = [
   },
 ] as const;
 
-// La Agenda rotula el bloque en 12 horas («09:00 a. m. a 11:00 a. m.»), en la hora de la empresa.
-const NINE_TO_ELEVEN_EVENT = new RegExp(
-  `^Evento ${MOCK_EVENT_TITLE} de 09:00\\s+a\\.\\s*m\\.\\s+a\\s+11:00\\s+a\\.\\s*m\\.$`,
-);
+// La Agenda rotula el bloque en 24 horas («09:00 a 11:00»), en la hora de la empresa.
+const NINE_TO_ELEVEN_EVENT = new RegExp(`^09:00 a 11:00, ${MOCK_EVENT_TITLE},`);
 
 // Sesión sintética con vencimiento lejano: el reloj fijo de la prueba no debe vencerla.
 const FAR_FUTURE_EXPIRY_SECONDS = Math.floor(Date.parse('2030-01-01T00:00:00.000Z') / 1000);
@@ -2349,7 +2410,7 @@ for (const { timezoneId, fixedNow, companyToday } of BROWSER_ZONES) {
       });
       await expect(event).toBeVisible();
       const slot = (time: string) =>
-        page.getByRole('button', { name: `Crear evento para Luisa Campos a las ${time}` });
+        page.getByRole('gridcell', { name: new RegExp(`^Luisa Campos, ${time}`) });
       const eventBox = await event.boundingBox();
       const nineBox = await slot('09:00').boundingBox();
       const twoPmBox = await slot('14:00').boundingBox();
@@ -2403,7 +2464,7 @@ for (const { timezoneId, fixedNow, companyToday } of BROWSER_ZONES) {
       await expect(page.getByText(/No pudimos cargar la hora de la empresa/)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Nueva solicitud manual' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: /^Evento / })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^\d\d:\d\d a \d\d:\d\d, / })).toHaveCount(0);
       await expect(page.getByText('Hora de Bogotá')).toHaveCount(0);
 
       await page.getByRole('button', { name: 'Reintentar' }).click();
@@ -2430,3 +2491,537 @@ for (const { timezoneId, fixedNow, companyToday } of BROWSER_ZONES) {
     });
   });
 }
+
+// ── B6b (ola 6b2, bloques B10 y B11): la Agenda nueva de punta a punta ──────────────────────────
+// Reloj fijo: miércoles 16-dic-2026, 10:30 en Bogotá. Los instantes son explícitos (no relativos al
+// día real de la máquina) para que el mismo caso corra igual con el navegador en cualquier zona.
+
+const AGENDA_NOW = '2026-12-16T15:30:00.000Z';
+const AGENDA_TODAY = '2026-12-16';
+const AGENDA_DAY_TITLE = 'Instalacion inicial de fibra';
+
+function agendaEvent(
+  id: string,
+  title: string,
+  startAt: string,
+  endAt: string,
+  status: MockScheduleEvent['status'] = 'SCHEDULED',
+): MockScheduleEvent {
+  return {
+    ...buildInitialEvent(),
+    id,
+    workOrderId: null,
+    title,
+    status,
+    scheduledStartAt: startAt,
+    scheduledEndAt: endAt,
+    ticketId: `TK-${id}`,
+  };
+}
+
+/** Sesión + reloj + mocks + Agenda abierta en la vista inicial (Día de hoy, en la hora de la empresa). */
+async function openAgendaAtFixedClock(
+  page: import('@playwright/test').Page,
+  options: Parameters<typeof setupSchedulingMocks>[2] = {},
+  now: string = AGENDA_NOW,
+  { waitForGrid = true }: { waitForGrid?: boolean } = {},
+) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date(now));
+  await seedPortalSession(page, 'ADMIN', 'admin-001', FAR_FUTURE_EXPIRY_SECONDS);
+  await setupSchedulingMocks(page, 'ADMIN', {
+    initialEventWindow: {
+      startAt: `${AGENDA_TODAY}T14:00:00.000Z`,
+      endAt: `${AGENDA_TODAY}T16:00:00.000Z`,
+    },
+    ...options,
+  });
+  await page.goto('/dashboard/scheduling/agenda');
+  if (waitForGrid) await expect(page.getByRole('grid')).toBeVisible();
+  else await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
+}
+
+const agendaScroller = (page: import('@playwright/test').Page) =>
+  page.getByRole('grid').locator('xpath=..');
+
+/** Borde de una celda respecto del borde de la cabecera fija: lo que el desplazamiento inicial fija. */
+async function box(locator: import('@playwright/test').Locator) {
+  const found = await locator.boundingBox();
+  expect(found, 'el elemento debe estar pintado').not.toBeNull();
+  return found!;
+}
+
+const AGENDA_ZONES = ['UTC', 'America/Los_Angeles', 'Europe/Madrid'] as const;
+
+for (const timezoneId of AGENDA_ZONES) {
+  test.describe(`B6b · Agenda nueva · navegador en ${timezoneId}`, () => {
+    test.use({ timezoneId });
+
+    test('Día abre en la hora actual de la empresa y Semana a las 08:00 (§3.19)', async ({
+      page,
+    }) => {
+      await openAgendaAtFixedClock(page);
+      const day = page.getByRole('grid');
+      const rowHeader = day.getByRole('rowheader').first();
+      const ten = day.getByRole('gridcell', { name: /^Luisa Campos, 10:00/ });
+      const seven = day.getByRole('gridcell', { name: /^Luisa Campos, 07:00/ });
+
+      // 10:30 en Bogotá: la columna de las 10:00 queda pegada a la columna del técnico.
+      await expect
+        .poll(async () => {
+          const header = await box(rowHeader);
+          return Math.abs((await box(ten)).x - (header.x + header.width));
+        })
+        .toBeLessThanOrEqual(2);
+      const header = await box(rowHeader);
+      expect((await box(seven)).x + (await box(seven)).width).toBeLessThanOrEqual(
+        header.x + header.width + 2,
+      );
+
+      await getAnalyticalViewButton(page, 'Semana').click();
+      const week = page.getByRole('grid');
+      const columnHeader = week.getByRole('columnheader').first();
+      const eight = week.getByRole('gridcell', { name: /^miércoles 16 de diciembre, 08:00/ });
+      const sevenWeek = week.getByRole('gridcell', { name: /^miércoles 16 de diciembre, 07:00/ });
+      await expect
+        .poll(async () => {
+          const head = await box(columnHeader);
+          return Math.abs((await box(eight)).y - (head.y + head.height));
+        })
+        .toBeLessThanOrEqual(2);
+      const head = await box(columnHeader);
+      expect((await box(sevenWeek)).y + (await box(sevenWeek)).height).toBeLessThanOrEqual(
+        head.y + head.height + 2,
+      );
+    });
+
+    test('un hueco libre de Semana abre el formulario con el día y la hora de la celda', async ({
+      page,
+    }) => {
+      await openAgendaAtFixedClock(page);
+      await getAnalyticalViewButton(page, 'Semana').click();
+      await page.getByRole('gridcell', { name: /^jueves 17 de diciembre, 12:00/ }).click();
+
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByText('Crear tarea con agenda sugerida')).toBeVisible();
+      await dialog.getByLabel('Titulo').fill('Visita de revision');
+      // En Semana la celda no trae responsable: se elige en el formulario.
+      await dialog.getByRole('combobox', { name: 'Responsable' }).fill('Luisa');
+      await page.getByRole('option', { name: /Luisa Campos/ }).click();
+      await dialog.getByRole('combobox', { name: 'Destinatario', exact: true }).click();
+      await page.getByRole('option').first().click();
+      await dialog.getByRole('button', { name: 'Continuar' }).click();
+      await expect(dialog.getByText(/Paso 2 de 2/)).toBeVisible();
+      await expect(dialog.getByRole('button', { name: /Fecha de visita/ })).toContainText(
+        '17/12/2026',
+      );
+      await expect(dialog.getByRole('combobox', { name: 'Hora de llegada' })).toContainText(
+        '12:00',
+      );
+    });
+
+    test('Semana marca fuera de horario y festivo con la ventana de la empresa', async ({
+      page,
+    }) => {
+      await openAgendaAtFixedClock(page, {
+        operatingWindowByDate: (dateLocal) =>
+          dateLocal === '2026-12-17'
+            ? {
+                status: 'CLOSED',
+                source: 'HOLIDAY_BLACKOUT',
+                startTime: null,
+                endTime: null,
+                reason: 'Festivo de prueba',
+              }
+            : {
+                status: 'OPEN',
+                source: 'COMPANY_HOURS',
+                startTime: '09:00',
+                endTime: '17:00',
+                reason: null,
+              },
+      });
+      await getAnalyticalViewButton(page, 'Semana').click();
+
+      const cell = (name: RegExp) => page.getByRole('gridcell', { name });
+      await expect(cell(/^miércoles 16 de diciembre, 08:00.*fuera de horario/)).toBeVisible();
+      await expect(cell(/^miércoles 16 de diciembre, 12:00/)).toBeVisible();
+      await expect(cell(/^miércoles 16 de diciembre, 12:00.*fuera de horario/)).toHaveCount(0);
+      await expect(cell(/^jueves 17 de diciembre, 12:00.*festivo Festivo de prueba/)).toBeVisible();
+      await expect(cell(/^jueves 17 de diciembre, 12:00.*fuera de horario/)).toBeVisible();
+    });
+
+    test('«+N» de Semana lleva a Día con el foco dentro de la rejilla', async ({ page }) => {
+      const at = (id: string, title: string) =>
+        agendaEvent(id, title, `${AGENDA_TODAY}T14:00:00.000Z`, `${AGENDA_TODAY}T15:00:00.000Z`);
+      await openAgendaAtFixedClock(page, {
+        extraEvents: [at('evt-s1', 'Visita simultanea uno'), at('evt-s2', 'Visita simultanea dos')],
+      });
+      await getAnalyticalViewButton(page, 'Semana').click();
+
+      const more = page.getByRole('button', { name: /^\+2/ });
+      await more.scrollIntoViewIfNeeded();
+      await more.click();
+
+      await expect(getOperationalViewButton(page, 'Día')).toBeChecked();
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.closest('[role="grid"]') !== null))
+        .toBe(true);
+    });
+
+    test('un evento a las 05:30 de la empresa no desaparece: amplía las horas visibles', async ({
+      page,
+    }) => {
+      await openAgendaAtFixedClock(page, {
+        extraEvents: [
+          agendaEvent(
+            'evt-early',
+            'Visita madrugadora',
+            `${AGENDA_TODAY}T10:30:00.000Z`,
+            `${AGENDA_TODAY}T11:30:00.000Z`,
+          ),
+        ],
+      });
+      const block = page.getByRole('button', { name: /^05:30 a 06:30, Visita madrugadora,/ });
+      await block.scrollIntoViewIfNeeded();
+      await expect(block).toBeVisible();
+      await expect(page.getByRole('gridcell', { name: /^Luisa Campos, 05:00/ })).toBeAttached();
+      // Y a la vista dentro de la zona desplazable, no recortado por la columna del técnico.
+      const scroller = await box(agendaScroller(page));
+      const found = await box(block);
+      expect(found.x).toBeGreaterThanOrEqual(scroller.x);
+      expect(found.x + found.width).toBeLessThanOrEqual(scroller.x + scroller.width + 1);
+    });
+
+    test('el «title» de cada bloque es su nombre accesible', async ({ page }) => {
+      await openAgendaAtFixedClock(page, {
+        extraEvents: [
+          agendaEvent(
+            'evt-done',
+            'Visita completada',
+            `${AGENDA_TODAY}T16:00:00.000Z`,
+            `${AGENDA_TODAY}T17:00:00.000Z`,
+            'COMPLETED',
+          ),
+        ],
+      });
+      const pairs = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-est]')].map((node) => ({
+          label: node.getAttribute('aria-label'),
+          title: node.getAttribute('title'),
+        })),
+      );
+      expect(pairs.length).toBeGreaterThanOrEqual(2);
+      for (const pair of pairs) {
+        expect(pair.label).toMatch(/^\d\d:\d\d a \d\d:\d\d, /);
+        expect(pair.title).toBe(pair.label);
+      }
+      await getAnalyticalViewButton(page, 'Semana').click();
+      const weekPairs = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-est]')].map((node) => ({
+          label: node.getAttribute('aria-label'),
+          title: node.getAttribute('title'),
+        })),
+      );
+      expect(weekPairs.length).toBeGreaterThanOrEqual(2);
+      for (const pair of weekPairs) expect(pair.title).toBe(pair.label);
+    });
+  });
+}
+
+for (const { label, now } of [
+  { label: '21:00', now: '2026-12-17T02:00:00.000Z' },
+  { label: '23:30', now: '2026-12-17T04:30:00.000Z' },
+] as const) {
+  test(`B6b · con el reloj a las ${label} de Bogotá «hoy» sigue siendo el día de la empresa`, async ({
+    page,
+  }) => {
+    // En UTC ya es el 17; en Bogotá es todavía el 16 (la Agenda no debe saltar de día).
+    await openAgendaAtFixedClock(
+      page,
+      {
+        initialEventWindow: {
+          startAt: '2026-12-17T03:00:00.000Z',
+          endAt: '2026-12-17T04:00:00.000Z',
+        },
+      },
+      now,
+    );
+    // 03:00Z del 17 = 22:00 del 16 en Bogotá.
+    await expect(page.getByRole('button', { name: /^22:00 a 23:00, / })).toBeVisible();
+    await getAnalyticalViewButton(page, 'Semana').click();
+    await expect(
+      page.getByRole('columnheader', { name: /^miércoles 16 de diciembre, hoy/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('columnheader', { name: /^jueves 17 de diciembre, hoy/ }),
+    ).toHaveCount(0);
+  });
+}
+
+// ── B6b · recorridos con una sola entrada (teclado, tacto) y permisos ─────────────────────────────
+
+/** Descripción corta de lo que tiene el foco: su nombre accesible o su etiqueta. */
+async function activeDescription(page: import('@playwright/test').Page): Promise<string> {
+  return page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el) return '';
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute('role') ?? (tag === 'a' ? 'link' : tag);
+    const labelled = el.getAttribute('aria-label');
+    if (labelled) return `${role}|${labelled}`;
+    const labelId = el.getAttribute('aria-labelledby');
+    const byId = labelId ? document.getElementById(labelId)?.textContent : null;
+    const native = (el as HTMLInputElement).labels?.[0]?.textContent;
+    return `${role}|${(byId ?? native ?? (tag === 'body' ? '' : el.textContent) ?? '').trim()}`;
+  });
+}
+
+/** Tab (o Mayús+Tab) hasta que el foco describa algo que cumpla `match`; falla si no hay salida. */
+async function tabTo(
+  page: import('@playwright/test').Page,
+  match: RegExp,
+  { max = 80, backwards = false }: { max?: number; backwards?: boolean } = {},
+) {
+  const trail: string[] = [];
+  for (let step = 0; step < max; step += 1) {
+    const description = await activeDescription(page);
+    if (match.test(description)) return;
+    trail.push(description);
+    await page.keyboard.press(backwards ? 'Shift+Tab' : 'Tab');
+  }
+  throw new Error(
+    `Sin salida con Tab: no se llegó a ${match} en ${max} pasos. Paradas: ${[...new Set(trail)].join(' → ')}`,
+  );
+}
+
+test('B6b · recorrido solo con teclado: menú, Agenda, Día, celda, formulario, paso Agenda y crear', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date(AGENDA_NOW));
+  await seedPortalSession(page, 'ADMIN', 'admin-001', FAR_FUTURE_EXPIRY_SECONDS);
+  await setupSchedulingMocks(page, 'ADMIN', {
+    initialEventWindow: {
+      startAt: `${AGENDA_TODAY}T14:00:00.000Z`,
+      endAt: `${AGENDA_TODAY}T16:00:00.000Z`,
+    },
+  });
+  await page.goto('/dashboard/scheduling/pending-visits');
+  await expect(page.getByRole('heading', { name: 'Visitas pendientes' })).toBeVisible();
+
+  // Menú → Agenda.
+  await page.locator('body').click({ position: { x: 1, y: 1 } });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await tabTo(page, /^link\|Programación$/);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/dashboard\/scheduling$/);
+  // El menú solo ofrece «Programación»; la Agenda se abre desde la tarjeta «Activas hoy» de esa página.
+  await tabTo(page, /^link\|Activas hoy/);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/dashboard\/scheduling\/agenda/);
+  await expect(page.getByRole('grid')).toBeVisible();
+
+  // Día: la rejilla es una sola parada de Tab; con flechas se llega a una celda libre y Enter la abre.
+  await tabTo(page, /^gridcell\|/);
+  const taskRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST') taskRequests.push(new URL(request.url()).pathname);
+  });
+  // Las franjas pasadas de hoy están bloqueadas: con → se llega a una libre (14:00).
+  for (let step = 0; step < 40; step += 1) {
+    if (/Luisa Campos, 14:00/.test(await activeDescription(page))) break;
+    await page.keyboard.press('ArrowRight');
+  }
+  expect(await activeDescription(page)).toMatch(/Luisa Campos, 14:00/);
+  await page.keyboard.press('Enter');
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Crear tarea con agenda sugerida')).toBeVisible();
+  await tabTo(page, /^(input|textbox)\|Titulo/);
+  await page.keyboard.type('Visita por teclado');
+  await tabTo(page, /\|Destinatario/);
+  await page.keyboard.press('ArrowDown');
+  await tabTo(page, /^button\|Continuar$/);
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByText(/Paso 2 de 2/)).toBeVisible();
+
+  // Paso Agenda: la hora se elige con el TimePicker, solo con teclado.
+  await tabTo(page, /\|Hora de llegada/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+
+  await tabTo(page, /^button\|Crear tarea y agenda$/);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => taskRequests.some((path) => path.endsWith('/wfm/events'))).toBe(true);
+  expect(taskRequests.some((path) => path.endsWith('/tasks'))).toBe(true);
+});
+
+test('B6b · CA 4: una solicitud pendiente se programa desde su panel sin arrastrar, solo con teclado', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedPortalSession(page, 'ADMIN', 'admin-001');
+  await setupSchedulingMocks(page, 'ADMIN');
+  await page.goto('/dashboard/scheduling/agenda');
+  await expect(page.getByRole('grid')).toBeVisible();
+
+  // En Día la tarjeta del carril solo se arrastra (no es operable): la alternativa es la bandeja completa.
+  await tabTo(page, /^button\|Ver bandeja completa$/, { max: 120 });
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/dashboard\/scheduling\/pending-visits/);
+  await tabTo(page, /^button\|Abrir despacho para Cliente GPON Norte/i, { max: 120 });
+  await page.keyboard.press('Enter');
+  await tabTo(page, /^button\|.*Prefiero agendar manualmente/i);
+  await page.keyboard.press('Enter');
+
+  await tabTo(page, /\|Técnico/);
+  await page.keyboard.press('Enter');
+  await page.getByRole('option', { name: /Luisa Campos/ }).waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+
+  await tabTo(page, /^button\|Fecha/);
+  await page.keyboard.press('Enter');
+  const tomorrow = buildDateInput(1);
+  const day = Number(tomorrow.slice(8, 10));
+  await expect(page.getByRole('grid').last()).toBeVisible();
+  // El calendario abre en el mes de hoy: ArrowRight mueve el foco al día siguiente.
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  expect(day).toBeGreaterThan(0);
+
+  await tabTo(page, /\|Hora de inicio/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+
+  await tabTo(page, /^button\|Revisar agenda manual$/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Agenda manual validada')).toBeVisible();
+  const scheduleRequest = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      /\/visit-requests\/[^/]+\/schedule$/.test(new URL(request.url()).pathname),
+  );
+  await tabTo(page, /^button\|Confirmar agenda$/);
+  await page.keyboard.press('Enter');
+  const payload = (await scheduleRequest).postDataJSON() as { scheduledStartAt: string };
+  expect(payload.scheduledStartAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/);
+});
+
+test.describe('B6b · puntero táctil', () => {
+  test.use({ hasTouch: true });
+
+  test('el borrador no se arrastra con el dedo, las asas no se ven y la alternativa funciona', async ({
+    page,
+  }) => {
+    await openAgendaAtFixedClock(page);
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+
+    // Un borrador existe (se soltó una solicitud con el ratón de la prueba); con tacto no se arrastra.
+    const pendingCard = page
+      .locator('[draggable="true"]')
+      .filter({ hasText: PENDING_VISIT_DISPLAY_NAME })
+      .first();
+    await pendingCard.dragTo(page.getByRole('gridcell', { name: /^Luisa Campos, 14:00/ }));
+    const draft = page.getByRole('group', { name: new RegExp(PENDING_VISIT_TITLE, 'i') });
+    await expect(draft).toBeVisible();
+    const before = await draft.getAttribute('aria-label');
+    const startBox = await box(draft);
+
+    // Sin asas: DragHandle solo se pinta con puntero fino.
+    const handles = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[aria-hidden="true"].cursor-ew-resize, [data-drag-handle]',
+        ),
+      ].map((node) => getComputedStyle(node).display),
+    );
+    expect(handles.every((display) => display === 'none')).toBe(true);
+
+    // Un gesto táctil (pointerdown/move/up con pointerType touch) no mueve ni estira el borrador.
+    await draft.evaluate(
+      (node, origin) => {
+        const fire = (target: EventTarget, type: string, x: number) =>
+          target.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              pointerType: 'touch',
+              pointerId: 7,
+              isPrimary: true,
+              clientX: x,
+              clientY: origin.y,
+            }),
+          );
+        fire(node, 'pointerdown', origin.x);
+        fire(document, 'pointermove', origin.x + 240);
+        fire(document, 'pointerup', origin.x + 240);
+      },
+      { x: startBox.x + 10, y: startBox.y + 10 },
+    );
+    await expect(draft).toHaveAttribute('aria-label', before ?? '');
+    const afterBox = await box(draft);
+    expect(Math.abs(afterBox.x - startBox.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(afterBox.width - startBox.width)).toBeLessThanOrEqual(1);
+
+    // La alternativa: «Abrir despacho» y la programación manual, con toques.
+    await page.goto('/dashboard/scheduling/pending-visits');
+    await pendingVisitDispatchButton(page).tap();
+    await page.getByRole('button', { name: /Prefiero agendar manualmente/i }).tap();
+    await page.getByRole('combobox', { name: 'Técnico' }).tap();
+    await page.getByRole('option', { name: /Luisa Campos/ }).tap();
+    await selectDateFromPicker(page, page, 'Fecha', '2026-12-17');
+    await selectManualStartTime(page, '09:00');
+    await getQuickDurationButton(page, '2 h').tap();
+    await page.getByRole('button', { name: 'Revisar agenda manual' }).tap();
+    await expect(page.getByText('Agenda manual validada')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirmar agenda' }).tap();
+    await expect(
+      page.getByText('La solicitud Instalación GPON barrio norte quedó agendada correctamente.'),
+    ).toBeVisible();
+  });
+});
+
+test('B6b · un perfil que ve la Agenda sin leer el horario operativo la ve sin error, sin horas inventadas y sin leer la ventana operativa', async ({
+  page,
+}) => {
+  const reads: Array<{ dateLocal: string; status: number }> = [];
+  await openAgendaAtFixedClock(
+    page,
+    {
+      effectivePermissions: ['wfm.schedule.read', 'wfm.visit_requests.read'],
+      onOperatingWindowRequest: (dateLocal, status) => reads.push({ dateLocal, status }),
+    },
+    AGENDA_NOW,
+    { waitForGrid: false },
+  );
+  await getAnalyticalViewButton(page, 'Semana').click();
+  await expect(page.getByRole('grid')).toBeVisible();
+  await expect(page.getByRole('button', { name: NINE_TO_ELEVEN_EVENT })).toBeVisible();
+
+  // Sin error visible y sin horario inventado: nada «fuera de horario» ni «festivo».
+  // Fuera de `main` queda el anunciador de rutas de Next (`alert` con el título de la página).
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
+  await expect(page.getByText(/No pudimos|No fue posible resolver/)).toHaveCount(0);
+  await expect(page.getByRole('gridcell', { name: /fuera de horario|festivo/ })).toHaveCount(0);
+  // El endpoint exige wfm.planning.read: sin él la Agenda no lo lee (ni 403 ni horas inventadas).
+  expect(reads, 'lecturas de la ventana operativa sin wfm.planning.read').toEqual([]);
+});
+
+test('B6b · Día: la columna de técnicos sigue fija al desplazar a las horas de la tarde', async ({
+  page,
+}) => {
+  await openAgendaAtFixedClock(page);
+  const scroller = agendaScroller(page);
+  const header = page.getByRole('grid').getByRole('rowheader').first();
+  await scroller.evaluate((node) => {
+    node.scrollLeft = node.scrollWidth;
+  });
+  const scrollerBox = await box(scroller);
+  expect(Math.abs((await box(header)).x - scrollerBox.x)).toBeLessThanOrEqual(2);
+});

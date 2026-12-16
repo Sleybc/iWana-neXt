@@ -50,6 +50,7 @@ import {
 } from './schedule-event-time';
 import { civilDayToPickerDate, pickerDateToCivilDay } from '@/lib/civil-day-picker';
 import { useAgendaTimeZone } from './agenda-zone';
+import { ScheduleTimeField } from './ScheduleTimeField';
 import { getOperatingWindowMessage, useOperatingWindow } from './useOperatingWindow';
 
 const optionalUuidField = z
@@ -493,12 +494,12 @@ export function ScheduleEventForm({
         </Alert>
       )}
 
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
             {isManualFlow ? 'Visita manual' : 'Tarea'}
           </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {isManualFlow
               ? 'Confirma técnico, franja y contexto operativo de la visita excepcional.'
               : 'Describe qué se va a realizar en campo y con qué tipo de trabajo.'}
@@ -539,10 +540,10 @@ export function ScheduleEventForm({
         />
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
+      <section className="space-y-4 rounded-2xl border border-line bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Programación</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">Programación</h3>
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Define cuándo inicia la visita y cuánto tiempo ocupará la cuadrilla.
           </p>
         </div>
@@ -571,17 +572,15 @@ export function ScheduleEventForm({
             name="scheduledStartTimeLocal"
             control={control}
             render={({ field }) => (
-              <Select
+              <ScheduleTimeField
                 id="schedule-event-time"
                 label="Hora de llegada"
                 value={field.value}
                 placeholder="Selecciona una hora"
                 options={scheduleTimeOptions}
-                onChange={(event) => field.onChange(event.target.value)}
+                onValueChange={field.onChange}
                 disabled={isSubmitting}
-                {...(errors.scheduledStartTimeLocal?.message
-                  ? { error: errors.scheduledStartTimeLocal.message }
-                  : {})}
+                error={errors.scheduledStartTimeLocal?.message}
               />
             )}
           />
@@ -590,15 +589,15 @@ export function ScheduleEventForm({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+              <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Duración estimada
               </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Duración rápida o personalizada.
               </p>
             </div>
 
-            <div className="flex items-center gap-2 rounded-2xl border border-gray-200 bg-white p-1 dark:border-dark-border-2 dark:bg-dark-surface-2">
+            <div className="flex items-center gap-2 rounded-2xl border border-line bg-white p-1 dark:border-dark-border-2 dark:bg-dark-surface-2">
               <Button
                 type="button"
                 variant={durationMode === 'quick' ? 'primary' : 'ghost'}
@@ -741,16 +740,18 @@ export function ScheduleEventForm({
         )}
 
         {type === WfmWorkType.INSTALLATION && isLoadingOperatingWindow && (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Resolviendo la ventana operativa configurada para la fecha seleccionada...
           </p>
         )}
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Persona asignada</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
+            Persona asignada
+          </h3>
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Define quién atenderá la tarea según disponibilidad y tipo de visita.
           </p>
         </div>
@@ -774,16 +775,16 @@ export function ScheduleEventForm({
       </section>
 
       {onFindRecommendations && (
-        <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+        <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
                 Asistente de agenda
               </p>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+              <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
                 Mejor franja por zona y ruta
               </h3>
-              <p className="max-w-2xl text-sm text-gray-500 dark:text-gray-400">
+              <p className="max-w-2xl text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Busca franjas libres y prioriza recursos operativos con tareas cercanas por
                 municipio, sector/vereda y coordenadas.
               </p>
@@ -907,12 +908,12 @@ export function ScheduleEventForm({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-medium text-gray-900 dark:text-white">
+                        <p className="font-medium text-iwana-primary dark:text-white">
                           {technician
                             ? getTechnicianDisplayName(technician)
                             : 'Responsable no disponible'}
                         </p>
-                        <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                        <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                           {formatRecommendationRange(recommendation, timeZone)}
                         </p>
                       </div>
@@ -925,7 +926,7 @@ export function ScheduleEventForm({
                         </Badge>
                       ))}
                     </div>
-                    <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                    <p className="mt-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                       {recommendation.distanceKm !== null
                         ? `Referencia cercana a ${recommendation.distanceKm} km.`
                         : 'Recomendación basada en disponibilidad, carga y horario.'}
@@ -938,10 +939,10 @@ export function ScheduleEventForm({
         </section>
       )}
 
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Ubicación</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">Ubicación</h3>
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Registra dirección y referencias geográficas para facilitar la visita.
           </p>
         </div>
@@ -981,12 +982,12 @@ export function ScheduleEventForm({
         />
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
             Datos relacionados
           </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Vincula ticket, contrato, oportunidad y otros datos para continuidad operativa.
           </p>
         </div>
@@ -1046,10 +1047,10 @@ export function ScheduleEventForm({
           disabled={isSubmitting || Boolean(lockOperationalFlow)}
           label={
             <>
-              <span className="block font-medium text-gray-900 dark:text-white">
+              <span className="block font-medium text-iwana-primary dark:text-white">
                 Crear orden de trabajo asociada
               </span>
-              <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+              <span className="mt-1 block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                 Crea una orden de trabajo para dar continuidad operativa al evento.
               </span>
             </>
@@ -1058,7 +1059,7 @@ export function ScheduleEventForm({
         />
 
         {createWorkOrder && (
-          <div className="space-y-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
+          <div className="space-y-4 rounded-2xl border border-line bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
             <div className="grid gap-4 md:grid-cols-2">
               <Controller
                 name="workOrderPriority"

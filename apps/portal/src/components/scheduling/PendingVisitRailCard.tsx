@@ -74,13 +74,16 @@ export function PendingVisitRailCard({
     >
       <CardContent>
         <div className="flex items-start gap-2">
-          <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+          <GripVertical
+            className="mt-0.5 h-4 w-4 shrink-0 text-iwana-neutral-700"
+            aria-hidden="true"
+          />
           <div className="min-w-0 flex-1 space-y-2">
-            <p className="truncate text-sm font-semibold text-gray-900 dark:text-white">
+            <p className="truncate text-sm font-semibold text-iwana-primary dark:text-white">
               {clientName}
             </p>
 
-            <p className="flex items-start gap-1.5 text-xs text-gray-600 dark:text-gray-400">
+            <p className="flex items-start gap-1.5 text-xs text-iwana-neutral-800 dark:text-iwana-neutral-400">
               <MapPin
                 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
                 aria-hidden="true"
@@ -88,7 +91,7 @@ export function PendingVisitRailCard({
               <span className="line-clamp-2">{locationLabel}</span>
             </p>
 
-            <p className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+            <p className="flex items-center gap-1.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               <Clock3
                 className="h-3.5 w-3.5 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
                 aria-hidden="true"

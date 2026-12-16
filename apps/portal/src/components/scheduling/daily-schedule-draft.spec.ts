@@ -3,7 +3,6 @@ import type { WfmOperatingWindowResult } from '@/lib/api-client';
 import {
   buildDailyDraftFromDrop,
   buildDisplayWindowFromOperatingWindow,
-  buildTimelineSlotsForDisplayWindow,
   moveDailyDraftToTime,
   resizeDailyDraftEnd,
   resizeDailyDraftStart,
@@ -208,17 +207,5 @@ describe('daily-schedule-draft', () => {
     expect(displayWindow.operatingEndMinutes).toBe(17 * 60);
     expect(displayWindow.startHour).toBeLessThan(8);
     expect(displayWindow.endHour).toBeGreaterThan(17);
-  });
-
-  it('genera subfranjas de 30 minutos dentro de cada hora', () => {
-    const slots = buildTimelineSlotsForDisplayWindow({
-      startHour: 7,
-      endHour: 8,
-      operatingStartMinutes: null,
-      operatingEndMinutes: null,
-      isClosedDay: false,
-    });
-
-    expect(slots).toEqual(['07:00', '07:30']);
   });
 });

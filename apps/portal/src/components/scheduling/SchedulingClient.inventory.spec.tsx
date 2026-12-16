@@ -38,6 +38,7 @@ const TECHNICIAN_ID = '11111111-1111-4111-8111-111111111111';
 
 jest.mock('./useOperatingWindow', () => ({
   useOperatingWindow: (...args: unknown[]) => useOperatingWindowMock(...args),
+  useOperatingWindowsByDate: () => ({}),
   useDailyDisplayOperatingWindow: () => ({
     operatingWindow: {
       status: 'OPEN',
@@ -338,10 +339,10 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
       within(views)
         .getAllByRole('radio')
         .map((button) => button.textContent?.trim()),
-    ).toEqual(['Día', 'Lista', 'Semana', 'Mes']);
+    ).toEqual(['Día', 'Semana', 'Mes', 'Lista']);
     await expectActiveView('Día');
 
-    for (const name of ['Lista', 'Semana', 'Mes', 'Día']) {
+    for (const name of ['Semana', 'Mes', 'Lista', 'Día']) {
       fireEvent.click(await viewButton(name));
       await expectActiveView(name);
     }
@@ -392,7 +393,7 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
     render(<SchedulingClient surface="agenda" />);
 
     expect(
-      await screen.findByRole('button', { name: /Crear evento para Luisa Campos a las 07:00/i }),
+      await screen.findByRole('gridcell', { name: /^Luisa Campos, 07:00/ }),
     ).toBeInTheDocument();
   });
 
@@ -402,7 +403,7 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
 
     expect(
       await screen.findByRole('button', {
-        name: /^Evento Instalación inventario de 09:00/,
+        name: /^09:00 a \d\d:\d\d, Instalación inventario,/,
       }),
     ).toBeInTheDocument();
   });
@@ -417,8 +418,8 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
     });
     render(<SchedulingClient surface="agenda" />);
 
-    const dropTarget = await screen.findByRole('button', {
-      name: /Crear evento para Luisa Campos a las 14:00/i,
+    const dropTarget = await screen.findByRole('gridcell', {
+      name: /^Luisa Campos, 14:00/,
     });
     const payload = serializePendingVisitDragPayload({
       visitRequestId: PENDING_VISIT.id,
@@ -437,8 +438,38 @@ describe('SchedulingClient — inventario de la agenda (CA-1)', () => {
 
     expect(await screen.findByRole('button', { name: 'Confirmar agenda' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quitar borrador' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ajustar inicio del borrador' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ajustar fin del borrador' })).toBeInTheDocument();
+    // §3.41.14: el borrador se ajusta con el teclado (grupo con Alt + flechas); las asas son decorativas.
+    const draft = screen.getByRole('group', {
+      name: new RegExp(`^${PENDING_VISIT.title}, \\d\\d:\\d\\d a `),
+    });
+    expect(draft).toHaveAttribute('tabindex', '0');
+    expect(draft).toHaveAttribute('aria-keyshortcuts', expect.stringContaining('Alt+ArrowLeft'));
+  });
+
+  it('una visita que cruza la medianoche suma una vez en el subtítulo y en cada día que ocupa en Semana', async () => {
+    // Decisión del orquestador (CA 16): el subtítulo cuenta eventos; las cabeceras de Semana, los días
+    // que ocupa cada uno. Sin ventana operativa (no es una instalación) la API permite el cruce.
+    const today = todayKey(TEST_AGENDA_TIME_ZONE);
+    const start = zonedInstant(today, '23:00', TEST_AGENDA_TIME_ZONE);
+    wfmApiMock.events.list.mockResolvedValue(
+      page([
+        {
+          ...buildEventToday(),
+          type: WfmWorkType.MAINTENANCE,
+          scheduledStartAt: start.toISOString(),
+          scheduledEndAt: new Date(start.getTime() + 2 * 60 * 60 * 1000).toISOString(),
+        },
+      ]),
+    );
+    render(<SchedulingClient surface="agenda" />);
+
+    fireEvent.click(await viewButton('Semana'));
+    await expectActiveView('Semana');
+    expect(await screen.findByText(/· 1 evento ·/)).toBeInTheDocument();
+    const withOne = screen
+      .getAllByRole('columnheader')
+      .filter((header) => /, 1 evento$/.test(header.getAttribute('aria-label') ?? ''));
+    expect(withOne).toHaveLength(2);
   });
 
   it('Semana y Mes ofrecen abrir cada día y el día abierto vuelve a la vista Día', async () => {

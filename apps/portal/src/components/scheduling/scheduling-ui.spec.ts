@@ -1,16 +1,13 @@
 import { ScheduleEventStatus, WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
 import {
-  HIGH_DENSITY_DAY_THRESHOLD,
   buildDefaultSchedulingFilters,
   buildSchedulingFiltersForViewSwitch,
   buildSchedulingSearchParams,
   formatScheduleEventCoordinates,
   formatSchedulingExpedienteLabel,
   getEventReferenceLabel,
-  getRecommendedSchedulingViewForDensity,
   getSchedulingVisibleDescription,
   getTechnicianDisplayName,
-  getTechnicianSubtitle,
   getWorkOrderSourceContextLabel,
   getWorkOrderSourceReferenceLabel,
   getDefaultSchedulingView,
@@ -18,7 +15,6 @@ import {
   getSchedulingQueryKeyWithoutViewState,
   hasScheduleEventCoordinates,
   hydrateSchedulingFiltersFromSearchParams,
-  isHighDensityScheduleDay,
   parseLocalDayKey,
   parseOptionalCoordinate,
   parseSchedulingView,
@@ -80,30 +76,6 @@ describe('scheduling-ui', () => {
     ).toBe('FCDA817A');
   });
 
-  it('resuelve referencia CRM desde la orden de trabajo cuando el evento no tiene expedienteId', () => {
-    expect(
-      getEventReferenceLabel(
-        {
-          ticketId: null,
-          contractId: null,
-          subscriberId: null,
-          expedienteId: null,
-          workOrderId: 'wo-1',
-        } as any,
-        {
-          id: 'wo-1',
-          sourceContext: WorkOrderSourceContext.CRM,
-          sourceRef: 'fcda817a-6340-4b83-bdd3-8bb4caa6cae9',
-        } as any,
-      ),
-    ).toBe('Oportunidad FCDA817A');
-  });
-
-  it('activa la heurística oficial desde 20 tareas en el día visible', () => {
-    expect(isHighDensityScheduleDay(HIGH_DENSITY_DAY_THRESHOLD - 1)).toBe(false);
-    expect(isHighDensityScheduleDay(HIGH_DENSITY_DAY_THRESHOLD)).toBe(true);
-  });
-
   it('mantiene el rango actual al cambiar desde una jornada a la vista lista', () => {
     expect(
       buildSchedulingFiltersForViewSwitch(
@@ -144,22 +116,6 @@ describe('scheduling-ui', () => {
       toDate: '2026-06-16',
       view: 'list',
     });
-  });
-
-  it('recomienda lista solo para jornadas de un día con alta densidad', () => {
-    expect(
-      getRecommendedSchedulingViewForDensity(
-        { fromDate: '2026-06-19', toDate: '2026-06-19' },
-        HIGH_DENSITY_DAY_THRESHOLD,
-      ),
-    ).toBe('list');
-
-    expect(
-      getRecommendedSchedulingViewForDensity(
-        { fromDate: '2026-06-19', toDate: '2026-06-25' },
-        HIGH_DENSITY_DAY_THRESHOLD,
-      ),
-    ).toBeNull();
   });
 
   it('expone copy de vista y fallback operativo por rol', () => {
@@ -303,11 +259,6 @@ describe('ADR-120 D2: responsable sin correo y ubicación restringida', () => {
     expect(getTechnicianDisplayName({ firstName: null, lastName: null })).toBe(
       'Responsable sin nombre',
     );
-    expect(getTechnicianSubtitle({ role: undefined })).toBe('');
-  });
-
-  it('el subtítulo omite el correo ausente en lugar de imprimir undefined', () => {
-    expect(getTechnicianSubtitle({ role: 'TECHNICIAN' })).not.toContain('undefined');
   });
 
   it('la dirección null sin permiso se dice restringida; con permiso se omite', () => {

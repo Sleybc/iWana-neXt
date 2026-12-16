@@ -74,11 +74,11 @@ export function ExhaustedAttemptsDecisionDialog({
         {visitRequest ? (
           <>
             <DialogBody className="space-y-4">
-              <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">
+              <div className="rounded-2xl border border-line bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
+                <p className="text-sm font-semibold text-iwana-primary dark:text-white">
                   {getVisitRequestTitle(visitRequest)}
                 </p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {getVisitRequestReferenceLabel(visitRequest)}
                 </p>
               </div>

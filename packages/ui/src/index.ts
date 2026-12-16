@@ -117,6 +117,16 @@ export * from './components/DatePicker';
 export * from './components/MultiSelect';
 export * from './components/Combobox';
 export * from './components/TimePicker';
+export * from './components/EventBlock';
+export * from './components/DragHandle';
+export * from './components/DraftEventBlock';
+export * from './components/CalendarGrid';
+export * from './components/TimeGrid';
+export * from './components/MonthGrid';
+export * from './components/AgendaDayList';
+export type { CalendarEvent, CalendarEventState } from './lib/calendar-time';
+// El arrastre y los límites del borrador usan la misma ventana visible que `TimeGrid`.
+export { formatClock, slicesOfDay, visibleRange } from './lib/calendar-time';
 export * from './components/SearchHighlight';
 export * from './components/ListboxOption';
 export * from './components/GlobalSearch';

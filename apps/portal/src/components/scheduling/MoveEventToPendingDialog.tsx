@@ -59,9 +59,11 @@ export function MoveEventToPendingDialog({
         {event ? (
           <>
             <DialogBody className="space-y-4">
-              <div className="rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">{event.title}</p>
-                <p className="mt-2 flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
+              <div className="rounded-2xl border border-line bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
+                <p className="text-sm font-semibold text-iwana-primary dark:text-white">
+                  {event.title}
+                </p>
+                <p className="mt-2 flex items-start gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   <CalendarClock
                     className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
                     aria-hidden="true"
@@ -70,7 +72,7 @@ export function MoveEventToPendingDialog({
                     {formatWfmDateRange(event.scheduledStartAt, event.scheduledEndAt, timeZone)}
                   </span>
                 </p>
-                <p className="mt-3 flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
+                <p className="mt-3 flex items-start gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
                   <CircleAlert
                     className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
                     aria-hidden="true"

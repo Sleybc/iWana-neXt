@@ -66,4 +66,23 @@ describe('ProgressMeter', () => {
     );
     expect(container.querySelector('progress')?.parentElement?.className).toMatch(/\bw-full\b/);
   });
+  // §3.41.14: la sobrecarga de Día usa tono liso y `aria-valuetext`.
+  it('tone="error" pinta el relleno liso y valueText llega a aria-valuetext', () => {
+    act(() =>
+      root.render(
+        <ProgressMeter
+          compact
+          tone="error"
+          value={100}
+          ariaLabel="Carga"
+          valueText="sobre la capacidad"
+        />,
+      ),
+    );
+    const bar = container.querySelector('progress');
+    expect(bar?.getAttribute('aria-valuetext')).toBe('sobre la capacidad');
+    expect(bar?.className).toContain('bg-error-600');
+    expect(bar?.className).toContain('dark:[&::-webkit-progress-value]:bg-error-400');
+    expect(bar?.className).not.toContain('from-(--chart-1)');
+  });
 });

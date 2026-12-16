@@ -41,15 +41,15 @@ export function SchedulingTimelineBoard({
           {groups.map((group) => (
             <section
               key={group.technicianId}
-              className="rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3"
+              className="rounded-2xl border border-line bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3"
               aria-label={`Timeline de ${group.technicianName}`}
             >
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
-                  <p className="font-medium text-gray-900 dark:text-white">
+                  <p className="font-medium text-iwana-primary dark:text-white">
                     {group.technicianName}
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                  <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                     {group.events.length} eventos en la jornada
                   </p>
                 </div>

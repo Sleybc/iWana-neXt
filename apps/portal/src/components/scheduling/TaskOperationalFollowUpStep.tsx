@@ -22,13 +22,13 @@ export function TaskOperationalFollowUpStep({ form }: TaskOperationalFollowUpSte
 
   return (
     <div className="space-y-4">
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
         <div className="flex items-center justify-between gap-3">
           <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+            <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
               Continuidad operativa
             </h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
               ¿Deseas generar una orden de trabajo asociada a esta tarea?
             </p>
           </div>
@@ -40,7 +40,7 @@ export function TaskOperationalFollowUpStep({ form }: TaskOperationalFollowUpSte
         </div>
 
         {createWorkOrder && (
-          <div className="mt-4 space-y-4 border-t border-gray-100 pt-4 dark:border-dark-border-2">
+          <div className="mt-4 space-y-4 border-t border-line-subtle pt-4 dark:border-dark-border-2">
             <Input
               id="work-order-summary"
               label="Resumen de la orden"

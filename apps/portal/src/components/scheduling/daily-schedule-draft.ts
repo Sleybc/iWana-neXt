@@ -133,42 +133,6 @@ export function buildDisplayWindowFromOperatingWindow(
   };
 }
 
-export function buildHourLabelsForDisplayWindow(displayWindow: DailyDisplayWindow): string[] {
-  return Array.from({ length: displayWindow.endHour - displayWindow.startHour }, (_, index) => {
-    const hour = displayWindow.startHour + index;
-    return `${pad(hour)}:00`;
-  });
-}
-
-export function buildTimelineSlotsForDisplayWindow(
-  displayWindow: DailyDisplayWindow,
-  slotMinutes: number = DAILY_TIMELINE_SLOT_MINUTES,
-): string[] {
-  const safeSlotMinutes = slotMinutes > 0 ? slotMinutes : DAILY_TIMELINE_SLOT_MINUTES;
-  const totalSlots = ((displayWindow.endHour - displayWindow.startHour) * 60) / safeSlotMinutes;
-
-  return Array.from({ length: totalSlots }, (_, index) => {
-    const totalMinutes = displayWindow.startHour * 60 + index * safeSlotMinutes;
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    return `${pad(hours)}:${pad(minutes)}`;
-  });
-}
-
-export function buildHalfHourSlotsForDisplayWindow(displayWindow: DailyDisplayWindow): string[] {
-  return buildTimelineSlotsForDisplayWindow(displayWindow, DAILY_TIMELINE_SLOT_MINUTES);
-}
-
-export function getTimelineMinutesRangeForDisplayWindow(displayWindow: DailyDisplayWindow): {
-  startMinutes: number;
-  totalMinutes: number;
-} {
-  return {
-    startMinutes: displayWindow.startHour * 60,
-    totalMinutes: (displayWindow.endHour - displayWindow.startHour) * 60,
-  };
-}
-
 export function buildDailyDraftFromDrop(input: DailyDraftDropInput): DailyDraftEvent {
   return {
     visitRequestId: input.visitRequestId,

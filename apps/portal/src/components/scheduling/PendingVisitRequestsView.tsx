@@ -1259,7 +1259,7 @@ function PendingVisitRequestsContent() {
               }
             }}
             onOpenConfirm={() => setIsConfirmOpen(true)}
-            presentation="drawer"
+            presentation="peek"
             open={isDispatchDrawerOpen}
             onClose={() => setIsDispatchDrawerOpen(false)}
             detailedAgendaHref={canAccessDetailedAgenda ? schedulingHref : null}

@@ -137,10 +137,11 @@ export function AgendaZoneLabel({ day }: { day?: string }) {
   const instant = (day ? zonedInstantOrNull(day, '12:00', timeZone) : null) ?? new Date();
   return (
     <span
-      className="inline-flex items-center gap-1 font-semibold"
+      // En línea (no flex) para compartir la línea base del subtítulo; el icono baja 0,125em (CA 19).
+      className="font-semibold"
       title={`Zona horaria de la empresa: ${zoneOffsetLabel(timeZone, instant)}`}
     >
-      <Clock className="size-3.5" aria-hidden="true" />
+      <Clock className="mr-1 inline-block size-3.5 align-[-0.125em]" aria-hidden="true" />
       {agendaZoneLabel(timeZone)}
     </span>
   );

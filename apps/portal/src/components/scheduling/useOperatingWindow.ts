@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WfmWorkType } from '@iwana/shared';
 import { ApiError, wfmApi, type WfmOperatingWindowResult } from '@/lib/api-client';
 
@@ -160,4 +160,61 @@ export function useDailyDisplayOperatingWindow({
     isLoadingOperatingWindow: isLoading,
     operatingWindowError: error,
   };
+}
+
+/**
+ * Ventana operativa de cada fecha visible (Semana): la de la empresa cambia con el día de la semana y
+ * con los festivos, y el servidor solo la resuelve por fecha. Cada fecha se pide una vez por sede y
+ * queda en memoria: refrescar o volver a la semana no repite la consulta. Una fecha que no se pudo
+ * resolver queda sin ventana (sin trama ni festivo), no inventa un horario.
+ */
+export function useOperatingWindowsByDate({
+  dates,
+  organizationSiteId,
+  enabled = true,
+}: {
+  dates: readonly string[];
+  organizationSiteId?: string | null;
+  enabled?: boolean;
+}): Readonly<Record<string, WfmOperatingWindowResult>> {
+  const cache = useRef(new Map<string, WfmOperatingWindowResult>());
+  const [windows, setWindows] = useState<Readonly<Record<string, WfmOperatingWindowResult>>>({});
+  const datesKey = dates.join(',');
+
+  useEffect(() => {
+    if (!enabled || datesKey === '') {
+      setWindows({});
+      return;
+    }
+    let cancelled = false;
+    const keyOf = (date: string) => `${organizationSiteId ?? ''}|${date}`;
+    const snapshot = () =>
+      Object.fromEntries(
+        datesKey.split(',').flatMap((date) => {
+          const found = cache.current.get(keyOf(date));
+          return found ? [[date, found] as const] : [];
+        }),
+      );
+    setWindows(snapshot());
+
+    const missing = datesKey.split(',').filter((date) => !cache.current.has(keyOf(date)));
+    void Promise.all(
+      missing.map((dateLocal) =>
+        wfmApi.operatingWindow
+          .resolve({ dateLocal, organizationSiteId: organizationSiteId ?? undefined })
+          .then((result) => {
+            cache.current.set(keyOf(dateLocal), result);
+          })
+          .catch(() => undefined),
+      ),
+    ).then(() => {
+      if (!cancelled) setWindows(snapshot());
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [datesKey, enabled, organizationSiteId]);
+
+  return windows;
 }

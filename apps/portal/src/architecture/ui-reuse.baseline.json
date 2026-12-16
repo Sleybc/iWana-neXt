@@ -1,34 +1,4 @@
 {
-  "U1:button": {
-    "components/scheduling/ScheduleCalendar.tsx": 4,
-    "components/scheduling/WeeklyTechnicianMatrix.tsx": 1
-  },
-  "U1:table": {
-    "components/scheduling/ScheduleCalendar.tsx": 2,
-    "components/scheduling/WeeklyTechnicianMatrix.tsx": 1
-  },
-  "U4:gray": {
-    "components/scheduling/ExhaustedAttemptsDecisionDialog.tsx": 4,
-    "components/scheduling/MoveEventToPendingDialog.tsx": 6,
-    "components/scheduling/PendingVisitRailCard.tsx": 6,
-    "components/scheduling/PendingVisitRequestDetailPanel.tsx": 31,
-    "components/scheduling/ScheduleCalendar.tsx": 70,
-    "components/scheduling/ScheduleEventCard.tsx": 5,
-    "components/scheduling/ScheduleEventDrawer.tsx": 9,
-    "components/scheduling/ScheduleEventForm.tsx": 40,
-    "components/scheduling/ScheduleVisitRequestConfirmDialog.tsx": 17,
-    "components/scheduling/SchedulingAlertRail.tsx": 6,
-    "components/scheduling/SchedulingDashboard.tsx": 3,
-    "components/scheduling/SchedulingTimelineBoard.tsx": 4,
-    "components/scheduling/TaskAgendaStep.tsx": 17,
-    "components/scheduling/TaskOperationalFollowUpStep.tsx": 5,
-    "components/scheduling/TaskSchedulingStep.tsx": 3,
-    "components/scheduling/TechnicianLoadStrip.tsx": 6,
-    "components/scheduling/TechnicianWorkList.tsx": 25,
-    "components/scheduling/UnrealizedVisitsView.tsx": 4,
-    "components/scheduling/VisitRequestRecommendationPanel.tsx": 93,
-    "components/scheduling/WeeklyTechnicianMatrix.tsx": 26
-  },
   "U5:classname-imported": {
     "components/settings/BrandingForm.tsx": 1
   }

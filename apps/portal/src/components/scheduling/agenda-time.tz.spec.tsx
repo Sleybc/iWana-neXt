@@ -9,10 +9,6 @@ import { dayKeyOf, minutesOfDay, todayKey } from '@/lib/agenda-time';
 import type { InternalUser, WfmScheduleEvent } from '@/lib/api-client';
 import { ScheduleCalendar } from './ScheduleCalendar';
 import {
-  buildDisplayWindowFromOperatingWindow,
-  getTimelineMinutesRangeForDisplayWindow,
-} from './daily-schedule-draft';
-import {
   buildScheduleWindow,
   isScheduleWindowAllowedForWorkType,
   toIsoFromLocalDateAndTime,
@@ -116,21 +112,119 @@ describe('hora de la empresa con el navegador en otra zona', () => {
       });
       afterEach(() => jest.useRealTimers());
 
-      it('se dibuja en el día de la empresa y en su posición', () => {
+      // §3.19: la línea de la hora actual vive en la celda de la franja en curso y es decorativa.
+      const nowLine = (container: HTMLElement) =>
+        container.querySelector<HTMLElement>('span[aria-hidden].w-0\\.5.bg-error-600');
+
+      it('se dibuja en el día de la empresa y en la franja de su hora', () => {
         const { container } = renderDay('2026-12-16');
-        const line = container.querySelector<HTMLElement>('.border-error-500');
+        const line = nowLine(container);
         expect(line).not.toBeNull();
-        const { startMinutes, totalMinutes } = getTimelineMinutesRangeForDisplayWindow(
-          buildDisplayWindowFromOperatingWindow(null),
+        // 18:00 de Bogotá, no la hora del navegador (10:00 en Los Ángeles, 00:00 en Madrid).
+        expect(line!.closest('[role="gridcell"]')).toHaveAttribute(
+          'aria-label',
+          expect.stringMatching(/^Luisa Campos, 18:00/),
         );
-        const expected = ((18 * 60 - startMinutes) / totalMinutes) * 100;
-        expect(parseFloat(line!.style.left)).toBeCloseTo(expected, 5);
+        expect(parseFloat(line!.style.left)).toBe(0);
       });
 
       it('no se dibuja en el día siguiente del navegador (Madrid)', () => {
         const { container } = renderDay('2026-12-17');
-        expect(container.querySelector('.border-error-500')).toBeNull();
+        expect(nowLine(container)).toBeNull();
       });
+    });
+  });
+
+  describe('un evento se pinta en la hora de la empresa, no en la del navegador', () => {
+    const technician = { id: 'tech-1', firstName: 'Luisa', lastName: 'Campos' } as InternalUser;
+    // 14:00Z a 16:00Z del 16-dic = 09:00 a 11:00 de Bogotá (04:00 en Los Ángeles, 15:00 en Madrid).
+    const visit = {
+      id: 'evt-tz',
+      title: 'Instalación tz',
+      type: WfmWorkType.INSTALLATION,
+      status: 'SCHEDULED',
+      scheduledStartAt: '2026-12-16T14:00:00.000Z',
+      scheduledEndAt: '2026-12-16T16:00:00.000Z',
+      assignedUserId: 'tech-1',
+    } as unknown as WfmScheduleEvent;
+    // 03:00Z del 17 = 22:00 del 16 en Bogotá: para Madrid ya sería el 17 a las 04:00.
+    const lateVisit = {
+      ...visit,
+      id: 'evt-late',
+      title: 'Visita nocturna',
+      scheduledStartAt: '2026-12-17T03:00:00.000Z',
+      scheduledEndAt: '2026-12-17T04:00:00.000Z',
+    } as WfmScheduleEvent;
+    const keyed = (key: string, events: WfmScheduleEvent[]) => ({
+      key,
+      label: key,
+      shortLabel: key,
+      events,
+    });
+    const renderCalendar = (view: 'day' | 'week' | 'month', events: WfmScheduleEvent[]) => {
+      const days =
+        view === 'day'
+          ? [keyed('2026-12-16', events)]
+          : [keyed('2026-12-16', []), keyed('2026-12-17', events)];
+      return render(
+        <ScheduleCalendar
+          view={view}
+          days={days}
+          technicians={[technician]}
+          techniciansById={new Map([[technician.id, technician]])}
+          onSelectEvent={jest.fn()}
+        />,
+      );
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-16T12:00:00.000Z'));
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('Día: la visita dice 09:00 a 11:00 y vive en la celda de las 09:00 de su técnico', () => {
+      const { container } = renderCalendar('day', [visit]);
+      const block = container.querySelector<HTMLElement>('button[data-est]')!;
+      expect(block).not.toBeNull();
+      expect(block.getAttribute('aria-label')).toMatch(/^09:00 a 11:00, /);
+      expect(block.closest('[role="gridcell"]')).toHaveAttribute(
+        'aria-label',
+        expect.stringMatching(/^Luisa Campos, 09:00/),
+      );
+    });
+
+    it('Semana: la visita dice 09:00 a 11:00 y cuenta en el día de la empresa', () => {
+      const { container } = renderCalendar('week', [visit]);
+      const block = container.querySelector<HTMLElement>('button[data-est]')!;
+      expect(block.getAttribute('aria-label')).toMatch(/^09:00 a 11:00, /);
+      const headers = [...container.querySelectorAll('[role="columnheader"]')].map((header) =>
+        header.getAttribute('aria-label'),
+      );
+      expect(headers.filter((label) => /1 evento/.test(label ?? ''))).toHaveLength(1);
+    });
+
+    it('una visita de las 22:00 de Bogotá cuenta en el 16 y no en el 17 del navegador (Madrid)', () => {
+      const { container } = renderCalendar('week', [lateVisit]);
+      const block = container.querySelector<HTMLElement>('button[data-est]')!;
+      expect(block.getAttribute('aria-label')).toMatch(/^22:00 a 23:00, /);
+      const total = (day: string) =>
+        [...container.querySelectorAll('[role="columnheader"]')]
+          .map((header) => header.getAttribute('aria-label') ?? '')
+          .find((label) => label.includes(day));
+      expect(total('miércoles 16 de diciembre')).toMatch(/1 evento/);
+      expect(total('jueves 17 de diciembre')).toMatch(/sin eventos/i);
+    });
+
+    it('Mes: la visita nocturna cae en la celda del 16', () => {
+      const { container } = renderCalendar('month', [lateVisit]);
+      const cells = [...container.querySelectorAll('[role="gridcell"]')];
+      const labelOf = (day: string) =>
+        cells
+          .find((c) => c.getAttribute('aria-label')?.startsWith(day))
+          ?.getAttribute('aria-label');
+      expect(labelOf('miércoles 16 de diciembre')).toMatch(/1 evento/);
+      expect(labelOf('jueves 17 de diciembre')).toMatch(/sin eventos/);
     });
   });
 

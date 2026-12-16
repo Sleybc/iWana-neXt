@@ -3929,8 +3929,66 @@ Defecto anterior a la ola: la Agenda pintaba, filtraba y guardaba con la zona de
 | Las 10 E2E nuevas contra el portal de `22738849`        | fallan las 10                                                           |
 | Estrés ×5 con CPU ×4, 6 specs                           | 595/595                                                                 |
 
+**Commit local `154f9f48`, sin push** (aprobado por el dueño, con las tres ampliaciones a la vista). `prepush --stress` sobre él, en verde: Jest 1719 suites y 22 444 pruebas (12 omitidas); E2E portal 490 (17 omitidas por API real); estrés 595/595.
+
 **Atajos:** `zoned-time` busca el inicio del día en una ventana de 48 h; `dueAtToIso` (`scheduling-task-orchestration.ts`) sigue en la hora del equipo hasta el cambio de Tareas.
 
 **Límites conocidos.** Quien solo tenga `wfm.dispatch.read` ve «Hora no disponible» en las visitas del suscriptor; ningún rol de plantilla está en ese caso. Para después de 6b2: vencimiento de tareas y hora de las visitas en Actividad del suscriptor. Sin decidir: el portal ofrece 5 zonas horarias y la consola 9.
 
 **No verificado:** las E2E con API real y CI; empresas ya guardadas con una zona inválida; el rechazo de `POST /tenants` por HTTP; captura del aviso de zona inválida.
+
+### B10 a B9b — Agenda nueva (2026-12-15)
+
+Estado: G6 en local, sin commit ni push. Contrato v2.45 (§3.41.14, CA 1-21).
+
+| Bloque | Qué quedó                                                                                                                                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| B10    | Piezas de calendario en `@iwana/ui`: `EventBlock`, `CalendarGrid`, `TimeGrid`, `MonthGrid`, `DraftEventBlock`, `DragHandle`, `AgendaDayList` y `calendar-time`; `ProgressMeter` con tono y texto propio      |
+| B11    | Día, Semana, Mes, Lista y celular sobre esas piezas; hora con `TimePicker` (15 min en la Agenda); panel de despacho como `OperationalSidePeek`; grises por función; sin excepción de ESLint en `scheduling/` |
+| B6b    | E2E, teclado, táctil, zonas, permisos, medidas y mutaciones                                                                                                                                                  |
+| B7b    | Cada prueba retirada responde al contrato, a una decisión del dueño o a código sin consumidor; las mutaciones que sobrevivían ya se detectan                                                                 |
+| B8b    | Aprobada con correcciones, aplicadas                                                                                                                                                                         |
+| B9b    | GO                                                                                                                                                                                                           |
+
+**Conteos finales (B9b, código definitivo)**
+
+| Comprobación                                                  | Antes                  | Después                          |
+| ------------------------------------------------------------- | ---------------------- | -------------------------------- |
+| `@iwana/ui`                                                   | 96 / 1218              | 99 / 1281                        |
+| `@iwana/portal`                                               | 513 / 6388, 1 omitida  | 510 / 6402, 1 omitida            |
+| Portal en Los Ángeles y en Madrid                             | 51 / 680               | 48 / 698                         |
+| `@iwana/web`                                                  | 53 / 500               | 53 / 500                         |
+| E2E portal, selección de `prepush`                            | 490 pasan, 17 omitidas | 498 pasan, 17 omitidas, 0 fallan |
+| E2E web                                                       | 108 pasan, 1 omitida   | 108 pasan, 1 omitida             |
+| Estrés ×5 con CPU ×4, `portal-wfm-scheduling`                 | —                      | 300/300                          |
+| Gate en `scheduling/`: `U1:button`, `U1:table`, `U4:gray`, U6 | 5, 3, 380, 6           | 0, 0, 0, 5                       |
+| Líneas del portal, producción / pruebas                       | 184 638 / 147 414      | 182 913 / 147 737                |
+| Líneas de `ui`, producción / pruebas                          | 19 992 / 18 216        | 22 361 / 19 646                  |
+
+Typecheck y lint 8 de 8 (portal, 42 avisos); compilación de producción de las dos aplicaciones, Prettier, auditorías documentales y sincronizaciones, en verde. Sin dependencias nuevas, migraciones ni cambios de API. Bajan tres suites: se borran cuatro specs de componentes retirados y entra `ScheduleTimeField.spec`.
+
+**E2E omitidas del portal.** Son 17 con la selección de `prepush`: `portal-busqueda-global` 9 y `portal-billing-flow` 8. Con los `*-live`, 62: se suman 45 que exigen API real y credenciales. También eran 62 en `154f9f48`. El 9 de 6b1 era solo `portal-busqueda-global`. Ninguna es de la Agenda y la ola no agrega ningún `skip`. `portal-crm-suscriptores-ux-qw-live.spec.ts:6` fija el puerto 3002: falla en otro puerto y pasa al ajustarlo en la copia.
+
+**Medidas con 115 eventos y 6 técnicos.** Apertura 425 → 417 ms; CLS 0,0019 sin cambio y 0 al cambiar de vista; JS de la ruta +1,1 %. Semana a 1440 px con el menú abierto: columnas de 149 px, sin desplazamiento; a 1366 y 1280 px con el menú abierto se desplaza. axe: 0 violaciones en las cuatro vistas, claro y oscuro, y en celular claro.
+
+**Defectos encontrados por las revisiones y corregidos**
+
+- Día: la columna de técnicos se soltaba al desplazar hacia la tarde.
+- Oscuro: los eventos se veían a través de la cabecera de hoy, y la trama, a través de los eventos.
+- Semana: la etiqueta de la hora actual tapaba títulos; está en la columna de horas y no se cruza con ningún rótulo en ningún minuto.
+- Sin permiso de planeación se pedía la ventana operativa hasta ocho veces, con 403; ya no se pide.
+- Celular: un aviso recomendaba vistas que ahí no existen.
+- Al pasar el ratón ya no se leía la información completa de un evento recortado; se repuso con `title`.
+
+**Decisiones del dueño (2026-12-15), además de las del plan:** en Día, «Solo las horas (Recomendado)» por técnico; «Jornada de alto volumen» y «Superficie recomendada activa», «Quitar los dos (Recomendado)»; festivos en Mes, «Después de esta ola (Recomendado)».
+
+**Límites conocidos**
+
+- Los festivos no se ven en Mes: falta una lectura por rango en el servidor.
+- `title` no aparece con tacto ni con teclado; ahí la información está en el detalle.
+- Con `wfm.schedule.read` y sin `wfm.planning.read`, Día sale vacío aunque haya eventos; ya ocurría en `154f9f48`.
+- Cobertura bajo 80 % en alguna métrica: `CalendarGrid` (sentencias 74,8; ramas 67,3), `DragHandle` (ramas 57,1), `AgendaDayList` (ramas 77,8; funciones 75), `MonthGrid` (funciones 72,7) y `DraftEventBlock` (funciones 50). No tienen spec propia; las ejercitan las de `TimeGrid` y `EventBlock`, las del portal y la E2E.
+
+**Para después:** en Lista, los totales en columna dejan un hueco y bajan la tabla (anterior a la ola); el puerto fijo del spec citado; funciones de `scheduling-ui.ts` sin consumidor desde antes de `154f9f48`; `font-mono` no se aplica en el portal (`portal-typography.css`).
+
+**No verificado:** CI y G6.5; las 62 E2E omitidas; lector de pantalla real; otros navegadores; la ayuda al pasar el ratón con un puntero real; celular en oscuro sobre la versión final.

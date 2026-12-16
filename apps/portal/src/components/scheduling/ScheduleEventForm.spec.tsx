@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WfmWorkType } from '@iwana/shared';
 import { ScheduleEventForm } from './ScheduleEventForm';
 
@@ -406,12 +406,16 @@ describe('ScheduleEventForm', () => {
       />,
     );
 
-    const timeSelect = screen.getByLabelText('Hora de llegada');
+    // §3.41.2: la hora es un `TimePicker` de 15 min; sus límites son los de la ventana operativa.
+    const trigger = screen.getByRole('combobox', { name: 'Hora de llegada' });
 
-    expect(timeSelect).toHaveValue('09:00');
-    expect(screen.queryByRole('option', { name: '08:45' })).not.toBeInTheDocument();
-    expect(screen.getByRole('option', { name: '09:00' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: '16:00' })).not.toBeInTheDocument();
+    expect(trigger).toHaveTextContent('09:00');
+    fireEvent.click(trigger);
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    expect(options[0]).toHaveTextContent('09:00');
+    expect(options.map((option) => option.textContent)).not.toContain('08:45');
+    expect(options.map((option) => option.textContent)).not.toContain('16:00');
+    expect(options.at(-1)).toHaveTextContent('15:00');
   });
 
   it('no muestra el label legado Agendar tarea en el boton de envio', () => {

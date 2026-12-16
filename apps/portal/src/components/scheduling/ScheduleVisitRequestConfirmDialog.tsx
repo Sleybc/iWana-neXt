@@ -113,11 +113,11 @@ export function ScheduleVisitRequestConfirmDialog({
         {visitRequest && hasSelection ? (
           <>
             <DialogBody className="space-y-4">
-              <div className="space-y-2 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 dark:border-dark-border dark:bg-dark-surface-3">
-                <p className="text-base font-semibold text-gray-900 dark:text-white">
+              <div className="space-y-2 rounded-2xl border border-line bg-iwana-neutral-50/70 p-4 dark:border-dark-border dark:bg-dark-surface-3">
+                <p className="text-base font-semibold text-iwana-primary dark:text-white">
                   {getVisitRequestTitle(visitRequest)}
                 </p>
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                   {getVisitRequestReferenceLabel(visitRequest)}
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -146,7 +146,7 @@ export function ScheduleVisitRequestConfirmDialog({
 
               {/* ADR-076 — motivo de visita adicional */}
               {hasOriginCollision && (
-                <div className="rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+                <div className="rounded-2xl border border-line p-4 dark:border-dark-border">
                   <Input
                     id="confirm-visit-request-additional-reason"
                     label="Motivo de la segunda visita"
@@ -165,18 +165,18 @@ export function ScheduleVisitRequestConfirmDialog({
                 </div>
               )}
 
-              <div className="grid gap-3 rounded-2xl border border-gray-200 p-4 text-sm text-gray-600 dark:border-dark-border dark:text-gray-300">
+              <div className="grid gap-3 rounded-2xl border border-line p-4 text-sm text-iwana-neutral-800 dark:border-dark-border dark:text-iwana-neutral-300">
                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
                   {confirmTitle}
                 </p>
                 <p>
-                  <span className="font-semibold text-gray-900 dark:text-white">Técnico:</span>{' '}
+                  <span className="font-semibold text-iwana-primary dark:text-white">Técnico:</span>{' '}
                   {technician
                     ? getTechnicianDisplayName(technician)
                     : (recommendation?.technicianId ?? manualSelectionDraft?.technicianId)}
                 </p>
                 <p>
-                  <span className="font-semibold text-gray-900 dark:text-white">Franja:</span>{' '}
+                  <span className="font-semibold text-iwana-primary dark:text-white">Franja:</span>{' '}
                   {recommendation
                     ? `${formatWfmDateTime(recommendation.scheduledStartAt, timeZone)} - ${formatWfmDateTime(recommendation.scheduledEndAt, timeZone)}`
                     : manualStartAt && manualEndAt
@@ -185,12 +185,14 @@ export function ScheduleVisitRequestConfirmDialog({
                 </p>
                 {recommendation ? (
                   <p>
-                    <span className="font-semibold text-gray-900 dark:text-white">Score:</span>{' '}
+                    <span className="font-semibold text-iwana-primary dark:text-white">Score:</span>{' '}
                     {recommendation.score}
                   </p>
                 ) : (
                   <p>
-                    <span className="font-semibold text-gray-900 dark:text-white">Origen:</span>{' '}
+                    <span className="font-semibold text-iwana-primary dark:text-white">
+                      Origen:
+                    </span>{' '}
                     Hora libre seleccionada desde la agenda
                   </p>
                 )}
@@ -207,16 +209,16 @@ export function ScheduleVisitRequestConfirmDialog({
                 ) : null}
               </div>
 
-              <div className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+              <div className="space-y-3 rounded-2xl border border-line p-4 dark:border-dark-border">
                 <Checkbox
                   checked={createWorkOrder}
                   onChange={(event) => onCreateWorkOrderChange(event.target.checked)}
                   label={
                     <>
-                      <span className="block font-semibold text-gray-900 dark:text-white">
+                      <span className="block font-semibold text-iwana-primary dark:text-white">
                         Crear orden de trabajo operativa
                       </span>
-                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      <span className="block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         Desactívala si por ahora solo quieres reservar la franja en agenda.
                       </span>
                     </>

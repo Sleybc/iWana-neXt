@@ -70,7 +70,7 @@ export function ScheduleList({
     >
       <div className="space-y-4">
         {events.length > 0 ? (
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <Alert variant="neutral" icon={<Info />} live="polite">
               <AlertTitle>Todo el rango, sin recortes</AlertTitle>
               <AlertDescription>

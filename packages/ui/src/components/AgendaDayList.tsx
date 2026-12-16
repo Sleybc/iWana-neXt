@@ -1,0 +1,93 @@
+import * as React from 'react';
+import {
+  civilDayLabel,
+  eventCountLabel,
+  sliceTime,
+  slicesOfDay,
+  todayKey,
+  type CalendarEvent,
+} from '../lib/calendar-time';
+import { Badge } from './Badge';
+import { EventBlock } from './EventBlock';
+
+/**
+ * AgendaDayList — lista por día de la Agenda en celular (contrato DS 2026-12-08 §3.19 y §3.41.14:
+ * bajo `md` no hay rejilla ni selector de vista). Un encabezado por día con su total y una
+ * tarjeta por visita (`EventBlock view="list"`). Recibe `timeZone` por prop. El contrato la
+ * asigna a B11 en la tabla de §3.41.14; se construye aquí por encargo.
+ */
+export interface AgendaDayListProps {
+  /** Fechas civiles del rango, en orden. */
+  dates: readonly string[];
+  timeZone: string;
+  events: readonly CalendarEvent[];
+  now?: Date | undefined;
+  /** Festivos por fecha civil → nombre. */
+  holidays?: Readonly<Record<string, string>> | undefined;
+  onEventOpen?: ((event: CalendarEvent) => void) | undefined;
+  'aria-label'?: string | undefined;
+}
+
+export function AgendaDayList({
+  dates,
+  timeZone,
+  events,
+  now,
+  holidays,
+  onEventOpen,
+  'aria-label': ariaLabel = 'Agenda por día',
+}: AgendaDayListProps) {
+  const today = todayKey(now ?? new Date(), timeZone);
+  return (
+    <ul aria-label={ariaLabel} className="space-y-4">
+      {dates.map((date) => {
+        const slices = slicesOfDay(events, date, timeZone);
+        const holiday = holidays?.[date];
+        return (
+          <li key={date} className="space-y-2">
+            <h3 className="flex items-baseline justify-between gap-2 text-sm font-semibold text-iwana-primary dark:text-white/90">
+              <span className="flex flex-wrap items-center gap-2">
+                {civilDayLabel(date)}
+                {date === today ? <Badge variant="primary">Hoy</Badge> : null}
+                {holiday ? <Badge variant="warning">{holiday}</Badge> : null}
+              </span>
+              <span className="text-xs font-semibold tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-300">
+                {eventCountLabel(slices.length)}
+              </span>
+            </h3>
+            {slices.length > 0 ? (
+              <ul className="space-y-2">
+                {slices.map((slice) => (
+                  <li key={slice.event.id} className="flex items-start gap-2">
+                    {/* Hora de inicio y fin a la izquierda (mono, 48 px = 3 rem); el nombre de la tarjeta ya la dice. */}
+                    <span
+                      aria-hidden
+                      className="flex w-12 shrink-0 flex-col pt-2 font-mono text-xs font-medium tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                    >
+                      <span>{sliceTime(slice).start}</span>
+                      <span>{sliceTime(slice).end}</span>
+                    </span>
+                    <EventBlock
+                      view="list"
+                      state={slice.event.state}
+                      title={slice.event.title}
+                      time={sliceTime(slice)}
+                      technician={slice.event.technician}
+                      typeLabel={slice.event.typeLabel}
+                      className="min-w-0 flex-1 pointer-coarse:min-h-11"
+                      onClick={() => onEventOpen?.(slice.event)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-300">
+                Sin eventos.
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

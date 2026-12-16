@@ -26,23 +26,29 @@ const useAuthMock = jest.fn();
 const replaceMock = jest.fn();
 const pushMock = jest.fn();
 const useOperatingWindowMock = jest.fn();
+const useWeekWindowsMock = jest.fn((..._args: unknown[]) => ({}));
+const useDailyWindowMock = jest.fn((..._args: unknown[]) => undefined);
 let searchParamsMock = new URLSearchParams();
 let pathnameMock = '/dashboard/scheduling/agenda';
 const TECHNICIAN_ID = '11111111-1111-4111-8111-111111111111';
 
 jest.mock('./useOperatingWindow', () => ({
   useOperatingWindow: (...args: unknown[]) => useOperatingWindowMock(...args),
-  useDailyDisplayOperatingWindow: () => ({
-    operatingWindow: {
-      status: 'OPEN',
-      source: 'COMPANY_HOURS',
-      startTime: '08:00',
-      endTime: '18:00',
-      reason: null,
-    },
-    isLoadingOperatingWindow: false,
-    operatingWindowError: null,
-  }),
+  useOperatingWindowsByDate: (...args: unknown[]) => useWeekWindowsMock(...args),
+  useDailyDisplayOperatingWindow: (...args: unknown[]) => {
+    useDailyWindowMock(...args);
+    return {
+      operatingWindow: {
+        status: 'OPEN',
+        source: 'COMPANY_HOURS',
+        startTime: '08:00',
+        endTime: '18:00',
+        reason: null,
+      },
+      isLoadingOperatingWindow: false,
+      operatingWindowError: null,
+    };
+  },
   getOperatingWindowMessage: (
     window: {
       status?: 'OPEN' | 'CLOSED';
@@ -508,43 +514,53 @@ describe('SchedulingClient', () => {
     const viewLabels = within(agendaViews)
       .getAllByRole('radio')
       .map((button) => button.textContent?.trim());
-    expect(viewLabels).toEqual(['Día', 'Lista', 'Semana', 'Mes']);
+    expect(viewLabels).toEqual(['Día', 'Semana', 'Mes', 'Lista']);
     expect(within(agendaViews).getByRole('radio', { name: 'Día' })).toBeInTheDocument();
     expect(within(agendaViews).getByRole('radio', { name: 'Lista' })).toBeInTheDocument();
     expect(within(agendaViews).getByRole('radio', { name: 'Semana' })).toBeInTheDocument();
     expect(within(agendaViews).getByRole('radio', { name: 'Mes' })).toBeInTheDocument();
   });
 
-  it('recomienda lista cuando la jornada visible alcanza alta densidad', async () => {
-    wfmApiMock.events.list.mockResolvedValue({
-      data: buildHighDensityVisibleDayEvents(),
-      meta: {
-        nextCursor: null,
-        total: 20,
-        totalIsEstimate: false,
-        page: 1,
-        limit: 100,
-        totalPages: 1,
-        hasMore: false,
-        mode: 'page',
-        capabilities: { randomAccess: true, sortableFields: [] },
-        sort: null,
-      },
+  it('un enlace con ?view=list bajo md muestra la lista por día, sin tabla de Lista ni rejilla ni conmutador (§3.41.14)', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+      }),
     });
+    searchParamsMock = new URLSearchParams({ view: 'list' });
+    try {
+      wfmApiMock.events.list.mockResolvedValue({
+        data: buildHighDensityVisibleDayEvents(),
+        meta: {
+          nextCursor: null,
+          total: 20,
+          totalIsEstimate: false,
+          page: 1,
+          limit: 100,
+          totalPages: 1,
+          hasMore: false,
+          mode: 'page',
+          capabilities: { randomAccess: true, sortableFields: [] },
+          sort: null,
+        },
+      });
+      render(<SchedulingClient surface="agenda" />);
 
-    render(<SchedulingClient surface="agenda" />);
-
-    expect(await screen.findByText('Jornada de alto volumen')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Para revisar todas las tareas del día, usa Lista. Vuelve a Día para despachar y ajustar la jornada visible.',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(
-        'Lista queda recomendada para revisar el volumen completo cuando esta jornada cruza alta densidad.',
-      ),
-    ).not.toBeInTheDocument();
+      expect(await screen.findByRole('list', { name: 'Agenda por día' })).toBeInTheDocument();
+      expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+      // La «Lista» de escritorio es una tabla; bajo md no se monta.
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      // El conmutador de vistas se oculta bajo md (clase `hidden md:block` en su contenedor).
+      const switcher = screen.getByRole('radiogroup', { name: 'Vista de agenda', hidden: true });
+      expect(switcher.closest('.hidden.md\\:block')).not.toBeNull();
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
   });
 
   it('mantiene la vista elegida manualmente aunque el día tenga alta densidad', async () => {
@@ -579,12 +595,12 @@ describe('SchedulingClient', () => {
     });
   });
 
-  it('muestra lista como superficie recomendada cuando el usuario cambia desde una jornada densa', async () => {
+  it('con 22 eventos en el día, Día no muestra «Jornada de alto volumen» ni Lista «Superficie recomendada activa» (v2.45)', async () => {
     wfmApiMock.events.list.mockResolvedValue({
-      data: buildHighDensityVisibleDayEvents(),
+      data: buildHighDensityVisibleDayEvents(22),
       meta: {
         nextCursor: null,
-        total: 20,
+        total: 22,
         totalIsEstimate: false,
         page: 1,
         limit: 100,
@@ -598,21 +614,28 @@ describe('SchedulingClient', () => {
 
     render(<SchedulingClient surface="agenda" />);
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Lista' }));
+    // Día ya cargó los 22 eventos del día (el subtítulo los cuenta) y no hay aviso de alto volumen.
+    expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getAllByText(/22 eventos/).length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText('Jornada de alto volumen')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lista queda recomendada/)).not.toBeInTheDocument();
 
-    expect(await screen.findByText('Superficie recomendada activa')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Estás viendo la superficie recomendada para jornadas de alto volumen dentro del rango visible.',
-      ),
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Lista' }));
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Lista' })).toHaveAttribute('aria-checked', 'true');
+    });
+    expect(screen.getAllByText(/22 eventos/).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Superficie recomendada activa')).not.toBeInTheDocument();
+    expect(screen.queryByText(/superficie recomendada para jornadas/)).not.toBeInTheDocument();
   });
 
   it('mantiene disponible el CTA de tarea rápida sobre la jornada diaria', async () => {
     render(<SchedulingClient surface="agenda" />);
 
     expect(
-      await screen.findByRole('button', { name: /Crear evento para Luisa Campos a las 07:00/i }),
+      await screen.findByRole('gridcell', { name: /^Luisa Campos, 07:00/ }),
     ).toBeInTheDocument();
   });
 
@@ -623,9 +646,7 @@ describe('SchedulingClient', () => {
     try {
       render(<SchedulingClient surface="agenda" />);
 
-      fireEvent.click(
-        await screen.findByRole('button', { name: /Crear evento para Luisa Campos a las 07:00/i }),
-      );
+      fireEvent.click(await screen.findByRole('gridcell', { name: /^Luisa Campos, 07:00/ }));
 
       expect(await screen.findByText('Crear tarea con agenda sugerida')).toBeInTheDocument();
       const dialog = screen.getByRole('dialog');
@@ -667,9 +688,7 @@ describe('SchedulingClient', () => {
 
     try {
       render(<SchedulingClient surface="agenda" />);
-      fireEvent.click(
-        await screen.findByRole('button', { name: /Crear evento para Luisa Campos a las 07:00/i }),
-      );
+      fireEvent.click(await screen.findByRole('gridcell', { name: /^Luisa Campos, 07:00/ }));
       await screen.findByText('Crear tarea con agenda sugerida');
       const dialog = screen.getByRole('dialog');
 
@@ -723,8 +742,8 @@ describe('SchedulingClient', () => {
       try {
         render(<SchedulingClient surface="agenda" />);
         fireEvent.click(
-          await screen.findByRole('button', {
-            name: /Crear evento para Luisa Campos a las 07:00/i,
+          await screen.findByRole('gridcell', {
+            name: /^Luisa Campos, 07:00/,
           }),
         );
         await screen.findByText('Crear tarea con agenda sugerida');
@@ -891,7 +910,7 @@ describe('SchedulingClient', () => {
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: /Evento Instalación GPON barrio norte de/i,
+        name: /^\d\d:\d\d a \d\d:\d\d, Instalación GPON barrio norte,/,
       }),
     );
 
@@ -978,7 +997,9 @@ describe('SchedulingClient', () => {
 
     render(<SchedulingClient surface="agenda" />);
     fireEvent.click(
-      await screen.findByRole('button', { name: /Evento Instalación GPON barrio norte de/i }),
+      await screen.findByRole('button', {
+        name: /^\d\d:\d\d a \d\d:\d\d, Instalación GPON barrio norte,/,
+      }),
     );
 
     expect(await screen.findByText('OT-001')).toBeInTheDocument();
@@ -1040,8 +1061,8 @@ describe('SchedulingClient', () => {
       });
       expect(screen.getByText('María Gómez')).toBeInTheDocument();
 
-      const dropTarget = await screen.findByRole('button', {
-        name: /Crear evento para Luisa Campos a las 14:00/i,
+      const dropTarget = await screen.findByRole('gridcell', {
+        name: /^Luisa Campos, 14:00/,
       });
       const dragPayload = serializePendingVisitDragPayload({
         visitRequestId: 'vr-1',
@@ -1095,8 +1116,8 @@ describe('SchedulingClient', () => {
       try {
         render(<SchedulingClient surface="agenda" />);
 
-        const dropTarget = await screen.findByRole('button', {
-          name: /Crear evento para Luisa Campos a las 14:00/i,
+        const dropTarget = await screen.findByRole('gridcell', {
+          name: /^Luisa Campos, 14:00/,
         });
         const dragPayload = serializePendingVisitDragPayload({
           visitRequestId: 'vr-1',
@@ -1371,6 +1392,56 @@ describe('SchedulingClient', () => {
     expect(wfmApiMock.dashboard.getSummary).not.toHaveBeenCalled();
   });
 
+  it('sin `planning.read` la Agenda no pide la ventana operativa y con él sí (el endpoint la exige)', async () => {
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    wfmPermissionsTestState.override = new Set([AccessPermissionKey.WFM_SCHEDULE_READ]);
+    useDailyWindowMock.mockClear();
+    useWeekWindowsMock.mockClear();
+    const { unmount } = render(<SchedulingClient surface="agenda" />);
+    await screen.findByText('Despacho diario');
+    const enabledOf = (mock: jest.Mock) =>
+      mock.mock.calls.map((call) => (call[0] as { enabled?: boolean }).enabled);
+    expect(enabledOf(useDailyWindowMock)).not.toContain(true);
+    expect(enabledOf(useWeekWindowsMock)).not.toContain(true);
+    unmount();
+
+    useDailyWindowMock.mockClear();
+    wfmPermissionsTestState.override = new Set([
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.WFM_PLANNING_READ,
+    ]);
+    render(<SchedulingClient surface="agenda" />);
+    await screen.findByText('Despacho diario');
+    expect(enabledOf(useDailyWindowMock)).toContain(true);
+  });
+
+  it('Semana: sin `planning.read` no pide la ventana operativa de cada día y con él sí', async () => {
+    useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+    searchParamsMock = new URLSearchParams({ view: 'week' });
+    wfmPermissionsTestState.override = new Set([AccessPermissionKey.WFM_SCHEDULE_READ]);
+    useWeekWindowsMock.mockClear();
+    const enabledOf = (mock: jest.Mock) =>
+      mock.mock.calls.map((call) => (call[0] as { enabled?: boolean }).enabled);
+    const { unmount } = render(<SchedulingClient surface="agenda" />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Semana' })).toHaveAttribute('aria-checked', 'true');
+    });
+    expect(useWeekWindowsMock).toHaveBeenCalled();
+    expect(enabledOf(useWeekWindowsMock)).not.toContain(true);
+    unmount();
+
+    useWeekWindowsMock.mockClear();
+    wfmPermissionsTestState.override = new Set([
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.WFM_PLANNING_READ,
+    ]);
+    render(<SchedulingClient surface="agenda" />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Semana' })).toHaveAttribute('aria-checked', 'true');
+    });
+    expect(enabledOf(useWeekWindowsMock)).toContain(true);
+  });
+
   it('B4: el resumen de un usuario sin `dispatch.read` redirige a la agenda', async () => {
     pathnameMock = '/dashboard/scheduling';
     useAuthMock.mockReturnValue({
@@ -1498,7 +1569,7 @@ describe('SchedulingClient', () => {
       render(<SchedulingClient surface="agenda" />);
 
       expect(
-        await screen.findByRole('button', { name: /Crear evento para Luisa Campos a las 07:00/i }),
+        await screen.findByRole('gridcell', { name: /^Luisa Campos, 07:00/ }),
       ).toBeInTheDocument();
       expect(replaceMock).not.toHaveBeenCalled();
     });
@@ -1515,8 +1586,8 @@ describe('SchedulingClient', () => {
 
         render(<SchedulingClient surface="agenda" />);
 
-        const dropTarget = await screen.findByRole('button', {
-          name: /Crear evento para Luisa Campos a las 14:00/i,
+        const dropTarget = await screen.findByRole('gridcell', {
+          name: /^Luisa Campos, 14:00/,
         });
         const dragPayload = serializePendingVisitDragPayload({
           visitRequestId: 'vr-1',
@@ -1634,14 +1705,14 @@ describe('SchedulingClient', () => {
         jest.useRealTimers();
       });
 
-      const CELL = /Crear evento para Luisa Campos a las 07:00/i;
+      const CELL = /^Luisa Campos, 07:00/;
 
       it('con las tres claves abre la creación rápida con la franja de la celda', async () => {
         grantAgenda();
 
         render(<SchedulingClient surface="agenda" />);
 
-        fireEvent.click(await screen.findByRole('button', { name: CELL }));
+        fireEvent.click(await screen.findByRole('gridcell', { name: CELL }));
 
         expect(await screen.findByText('Crear tarea con agenda sugerida')).toBeInTheDocument();
       });
@@ -1651,7 +1722,7 @@ describe('SchedulingClient', () => {
 
         render(<SchedulingClient surface="agenda" />);
 
-        fireEvent.click(await screen.findByRole('button', { name: CELL }));
+        fireEvent.click(await screen.findByRole('gridcell', { name: CELL }));
 
         expect(screen.queryByText('Crear tarea con agenda sugerida')).not.toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -1666,7 +1737,10 @@ describe('SchedulingClient', () => {
 
         render(<SchedulingClient surface="agenda" />);
 
-        expect(await screen.findByRole('button', { name: CELL })).toBeDisabled();
+        expect(await screen.findByRole('gridcell', { name: CELL })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
       });
     });
 

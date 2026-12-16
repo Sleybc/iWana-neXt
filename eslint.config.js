@@ -171,15 +171,9 @@ export default [
     rules: { 'no-restricted-syntax': ['error', ...uiReuseSelectors] },
   },
   {
-    // §4.5 punto 5: U1/U2 en `error` en el portal (6b1 B5); `scheduling/` queda abajo en `warn`.
+    // §4.5 punto 5: U1/U2 en `error` en todo el portal, `scheduling/` incluida (6b2 B11).
     files: ['apps/portal/src/**/*.tsx'],
     ignores: uiReuseIgnores,
     rules: { 'no-restricted-syntax': ['error', ...uiReuseSelectors] },
-  },
-  {
-    // Excepción temporal: se quita en 6b2 B11 (la Agenda migra a CalendarGrid/DragHandle).
-    files: ['apps/portal/src/components/scheduling/**/*.tsx'],
-    ignores: uiReuseIgnores,
-    rules: { 'no-restricted-syntax': ['warn', ...uiReuseSelectors] },
   },
 ];

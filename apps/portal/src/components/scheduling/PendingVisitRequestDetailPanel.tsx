@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowRight, CircleAlert, ClipboardList, Info, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CircleAlert, ClipboardList, Info } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -47,6 +47,7 @@ import {
 } from './visit-request-field-access';
 import { formatInstantDate } from '@/lib/agenda-time';
 import { useAgendaTimeZone } from './agenda-zone';
+import { ScheduleTimeField } from './ScheduleTimeField';
 
 interface PendingVisitRequestDetailPanelProps {
   selectedVisitRequest: WfmVisitRequest | null;
@@ -209,356 +210,343 @@ export function PendingVisitRequestDetailPanel({
   }
 
   const panelBody = (
-    <Panel
-      title={displayTitle}
-      description="Prepara la solicitud y envíala a la agenda central para elegir técnico, fecha y hora."
-      actions={
-        isDrawer && onClose ? (
-          <Button
-            type="button"
-            onClick={onClose}
-            variant="secondary"
-            size="icon-lg"
-            aria-label="Cerrar panel"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        ) : undefined
-      }
-    >
-      <div className="space-y-4">
-        <section className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border dark:bg-dark-surface-2">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <p className="text-sm font-semibold text-gray-900 dark:text-white">{displayTitle}</p>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {getVisitRequestReferenceLabel(selectedVisitRequest)}
-              </p>
-            </div>
-            {presentationStatus && (
-              <Badge variant={getVisitRequestStatusVariant(presentationStatus)}>
-                {getVisitRequestStatusLabel(presentationStatus)}
-              </Badge>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="neutral">
-              {getVisitRequestOriginLabel(selectedVisitRequest.originContext)}
-            </Badge>
-            <Badge variant={getWorkOrderPriorityVariant(selectedVisitRequest.priority)}>
-              {getWorkOrderPriorityLabel(selectedVisitRequest.priority)}
-            </Badge>
-            <Badge variant="info">{getWfmWorkTypeLabel(selectedVisitRequest.workType)}</Badge>
-          </div>
-
-          {presentationStatus && (
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              {getVisitRequestStatusDescription(presentationStatus)}
-            </p>
-          )}
-        </section>
-
-        {missingFields.length > 0 && (
-          <Alert variant="warning" icon={<AlertTriangle />} live="polite">
-            <AlertTitle>Hace falta completar contexto</AlertTitle>
-            <AlertDescription>{`Aún faltan: ${missingFields.join(', ')}.`}</AlertDescription>
-          </Alert>
-        )}
-
-        {selectedVisitRequest.workType === 'INSTALLATION' && operatingWindowError && (
-          <Alert variant="warning" icon={<AlertTriangle />} live="polite">
-            <AlertTitle>No fue posible resolver la ventana operativa</AlertTitle>
-            <AlertDescription>{operatingWindowError}</AlertDescription>
-          </Alert>
-        )}
-
-        {selectedVisitRequest.workType === 'INSTALLATION' &&
-          !operatingWindowError &&
-          operatingWindowMessage && (
-            <Alert
-              variant={operatingWindow?.status === 'OPEN' ? 'neutral' : 'warning'}
-              icon={operatingWindow?.status === 'OPEN' ? <Info /> : <AlertTriangle />}
-              live="polite"
-            >
-              <AlertTitle>
-                {operatingWindow?.status === 'OPEN'
-                  ? 'Ventana operativa aplicada'
-                  : 'Fecha cerrada para recomendar'}
-              </AlertTitle>
-              <AlertDescription>{operatingWindowMessage}</AlertDescription>
-            </Alert>
-          )}
-
-        {saveError && (
-          <Alert variant="error" icon={<CircleAlert />} live="polite">
-            <AlertTitle>No fue posible guardar el contexto</AlertTitle>
-            <AlertDescription>{saveError}</AlertDescription>
-          </Alert>
-        )}
-
-        {isTerminalVisitRequest && (
-          <Alert variant="neutral" icon={<Info />} live="polite">
-            <AlertTitle>Solicitud cerrada para despacho</AlertTitle>
-            <AlertDescription>
-              Esta solicitud ya no permite edición ni envío a la agenda central.
-            </AlertDescription>
-          </Alert>
-        )}
-
-        <section className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
+    <div className="space-y-4">
+      <section className="space-y-3 rounded-2xl border border-line p-4 dark:border-dark-border dark:bg-dark-surface-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
-              Contexto operativo
+            <p className="text-sm font-semibold text-iwana-primary dark:text-white">
+              {displayTitle}
             </p>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-              Corrige la información mínima antes de abrir la agenda central.
+            <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              {getVisitRequestReferenceLabel(selectedVisitRequest)}
             </p>
           </div>
+          {presentationStatus && (
+            <Badge variant={getVisitRequestStatusVariant(presentationStatus)}>
+              {getVisitRequestStatusLabel(presentationStatus)}
+            </Badge>
+          )}
+        </div>
 
+        <div className="flex flex-wrap gap-2">
+          <Badge variant="neutral">
+            {getVisitRequestOriginLabel(selectedVisitRequest.originContext)}
+          </Badge>
+          <Badge variant={getWorkOrderPriorityVariant(selectedVisitRequest.priority)}>
+            {getWorkOrderPriorityLabel(selectedVisitRequest.priority)}
+          </Badge>
+          <Badge variant="info">{getWfmWorkTypeLabel(selectedVisitRequest.workType)}</Badge>
+        </div>
+
+        {presentationStatus && (
+          <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            {getVisitRequestStatusDescription(presentationStatus)}
+          </p>
+        )}
+      </section>
+
+      {missingFields.length > 0 && (
+        <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>Hace falta completar contexto</AlertTitle>
+          <AlertDescription>{`Aún faltan: ${missingFields.join(', ')}.`}</AlertDescription>
+        </Alert>
+      )}
+
+      {selectedVisitRequest.workType === 'INSTALLATION' && operatingWindowError && (
+        <Alert variant="warning" icon={<AlertTriangle />} live="polite">
+          <AlertTitle>No fue posible resolver la ventana operativa</AlertTitle>
+          <AlertDescription>{operatingWindowError}</AlertDescription>
+        </Alert>
+      )}
+
+      {selectedVisitRequest.workType === 'INSTALLATION' &&
+        !operatingWindowError &&
+        operatingWindowMessage && (
+          <Alert
+            variant={operatingWindow?.status === 'OPEN' ? 'neutral' : 'warning'}
+            icon={operatingWindow?.status === 'OPEN' ? <Info /> : <AlertTriangle />}
+            live="polite"
+          >
+            <AlertTitle>
+              {operatingWindow?.status === 'OPEN'
+                ? 'Ventana operativa aplicada'
+                : 'Fecha cerrada para recomendar'}
+            </AlertTitle>
+            <AlertDescription>{operatingWindowMessage}</AlertDescription>
+          </Alert>
+        )}
+
+      {saveError && (
+        <Alert variant="error" icon={<CircleAlert />} live="polite">
+          <AlertTitle>No fue posible guardar el contexto</AlertTitle>
+          <AlertDescription>{saveError}</AlertDescription>
+        </Alert>
+      )}
+
+      {isTerminalVisitRequest && (
+        <Alert variant="neutral" icon={<Info />} live="polite">
+          <AlertTitle>Solicitud cerrada para despacho</AlertTitle>
+          <AlertDescription>
+            Esta solicitud ya no permite edición ni envío a la agenda central.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <section className="space-y-3 rounded-2xl border border-line p-4 dark:border-dark-border">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Contexto operativo
+          </p>
+          <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            Corrige la información mínima antes de abrir la agenda central.
+          </p>
+        </div>
+
+        <Input
+          id="pending-visit-address"
+          label="Dirección operativa"
+          value={contextDraft.address}
+          disabled={isTerminalVisitRequest || addressRestricted}
+          helperText={addressRestricted ? VISIT_REQUEST_RESTRICTED_LABEL : undefined}
+          onChange={(event) => {
+            setContextDraft((current) => ({ ...current, address: event.target.value }));
+            setSaveError(null);
+          }}
+        />
+
+        <div className="grid gap-3">
           <Input
-            id="pending-visit-address"
-            label="Dirección operativa"
-            value={contextDraft.address}
-            disabled={isTerminalVisitRequest || addressRestricted}
-            helperText={addressRestricted ? VISIT_REQUEST_RESTRICTED_LABEL : undefined}
-            onChange={(event) => {
-              setContextDraft((current) => ({ ...current, address: event.target.value }));
-              setSaveError(null);
-            }}
-          />
-
-          <div className="grid gap-3">
-            <Input
-              id="pending-visit-municipality"
-              label="Municipio"
-              value={contextDraft.municipality}
-              disabled={isTerminalVisitRequest}
-              onChange={(event) => {
-                setContextDraft((current) => ({ ...current, municipality: event.target.value }));
-                setSaveError(null);
-              }}
-            />
-            <Input
-              id="pending-visit-sector"
-              label="Sector"
-              value={contextDraft.sector}
-              disabled={isTerminalVisitRequest}
-              onChange={(event) => {
-                setContextDraft((current) => ({ ...current, sector: event.target.value }));
-                setSaveError(null);
-              }}
-            />
-          </div>
-
-          <Input
-            id="pending-visit-description"
-            label="Nota operativa"
-            value={contextDraft.description}
+            id="pending-visit-municipality"
+            label="Municipio"
+            value={contextDraft.municipality}
             disabled={isTerminalVisitRequest}
             onChange={(event) => {
-              setContextDraft((current) => ({ ...current, description: event.target.value }));
+              setContextDraft((current) => ({ ...current, municipality: event.target.value }));
               setSaveError(null);
             }}
           />
+          <Input
+            id="pending-visit-sector"
+            label="Sector"
+            value={contextDraft.sector}
+            disabled={isTerminalVisitRequest}
+            onChange={(event) => {
+              setContextDraft((current) => ({ ...current, sector: event.target.value }));
+              setSaveError(null);
+            }}
+          />
+        </div>
 
-          <div className="grid gap-3">
-            <Input
-              id="pending-visit-window-start-date"
-              label="Inicio de ventana"
-              type="date"
-              value={contextDraft.requestedWindowStartDate}
-              disabled={isTerminalVisitRequest}
-              onChange={(event) => {
-                setContextDraft((current) => ({
-                  ...current,
-                  requestedWindowStartDate: event.target.value,
-                }));
-                setSaveError(null);
-              }}
-            />
-            <Input
-              id="pending-visit-window-start-time"
-              label="Hora inicio"
-              type="time"
-              value={contextDraft.requestedWindowStartTime}
-              disabled={isTerminalVisitRequest}
-              onChange={(event) => {
-                setContextDraft((current) => ({
-                  ...current,
-                  requestedWindowStartTime: event.target.value,
-                }));
-                setSaveError(null);
-              }}
-            />
-            <Input
-              id="pending-visit-window-end-date"
-              label="Fin de ventana"
-              type="date"
-              value={contextDraft.requestedWindowEndDate}
-              disabled={isTerminalVisitRequest}
-              onChange={(event) => {
-                setContextDraft((current) => ({
-                  ...current,
-                  requestedWindowEndDate: event.target.value,
-                }));
-                setSaveError(null);
-              }}
-            />
-            <Input
-              id="pending-visit-window-end-time"
-              label="Hora fin"
-              type="time"
-              value={contextDraft.requestedWindowEndTime}
-              disabled={isTerminalVisitRequest}
-              onChange={(event) => {
-                setContextDraft((current) => ({
-                  ...current,
-                  requestedWindowEndTime: event.target.value,
-                }));
-                setSaveError(null);
-              }}
-            />
-          </div>
-        </section>
+        <Input
+          id="pending-visit-description"
+          label="Nota operativa"
+          value={contextDraft.description}
+          disabled={isTerminalVisitRequest}
+          onChange={(event) => {
+            setContextDraft((current) => ({ ...current, description: event.target.value }));
+            setSaveError(null);
+          }}
+        />
 
-        {/* ADR-077 — historial de intentos */}
-        {(selectedVisitRequest.retryCount ?? 0) > 0 && (
-          <section className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
-                Intentos anteriores
-              </p>
-              <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                Causas registradas en cada intento fallido de esta visita.
-              </p>
-            </div>
-            {isLoadingAttempts ? (
-              <SkeletonBlock className="h-16" />
-            ) : attempts && attempts.length > 0 ? (
-              <ul className="space-y-2" role="list">
-                {attempts.map((attempt) => (
-                  <li
-                    key={attempt.eventId}
-                    className="rounded-xl border border-gray-200 px-3 py-2 text-sm dark:border-dark-border"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-medium text-gray-900 dark:text-white">
-                          {attempt.causeLabel ?? 'Causa no reportada'}
-                        </p>
-                        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                          {formatInstantDate(attempt.scheduledStartAt, timeZone)} ·{' '}
-                          {attempt.technicianName || 'Técnico no disponible'}
-                        </p>
-                        {attempt.reviewedCauseLabel &&
-                          attempt.reviewedCauseLabel !== attempt.causeLabel && (
-                            <p className="mt-0.5 text-xs text-warning-700 dark:text-warning-400">
-                              Reclasificada: {attempt.reviewedCauseLabel}
-                            </p>
-                          )}
-                      </div>
-                      <div className="flex flex-col items-end gap-1">
-                        {attempt.evidenceSubmitted ? (
-                          <Badge variant="info">Con evidencia</Badge>
-                        ) : (
-                          <Badge variant="warning">Sin evidencia</Badge>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                Sin intentos registrados para esta solicitud.
-              </p>
-            )}
-          </section>
-        )}
+        <div className="grid gap-3">
+          <Input
+            id="pending-visit-window-start-date"
+            label="Inicio de ventana"
+            type="date"
+            value={contextDraft.requestedWindowStartDate}
+            disabled={isTerminalVisitRequest}
+            onChange={(event) => {
+              setContextDraft((current) => ({
+                ...current,
+                requestedWindowStartDate: event.target.value,
+              }));
+              setSaveError(null);
+            }}
+          />
+          <ScheduleTimeField
+            id="pending-visit-window-start-time"
+            label="Hora inicio"
+            value={contextDraft.requestedWindowStartTime}
+            disabled={isTerminalVisitRequest}
+            onValueChange={(next) => {
+              setContextDraft((current) => ({
+                ...current,
+                requestedWindowStartTime: next,
+              }));
+              setSaveError(null);
+            }}
+          />
+          <Input
+            id="pending-visit-window-end-date"
+            label="Fin de ventana"
+            type="date"
+            value={contextDraft.requestedWindowEndDate}
+            disabled={isTerminalVisitRequest}
+            onChange={(event) => {
+              setContextDraft((current) => ({
+                ...current,
+                requestedWindowEndDate: event.target.value,
+              }));
+              setSaveError(null);
+            }}
+          />
+          <ScheduleTimeField
+            id="pending-visit-window-end-time"
+            label="Hora fin"
+            value={contextDraft.requestedWindowEndTime}
+            disabled={isTerminalVisitRequest}
+            onValueChange={(next) => {
+              setContextDraft((current) => ({
+                ...current,
+                requestedWindowEndTime: next,
+              }));
+              setSaveError(null);
+            }}
+          />
+        </div>
+      </section>
 
-        <section className="space-y-3 rounded-2xl border border-gray-200 p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      {/* ADR-077 — historial de intentos */}
+      {(selectedVisitRequest.retryCount ?? 0) > 0 && (
+        <section className="space-y-3 rounded-2xl border border-line p-4 dark:border-dark-border">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
-              Preparación para agenda
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              Intentos anteriores
             </p>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-              La elección de técnico, fecha y hora ocurre en la agenda central.
+            <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+              Causas registradas en cada intento fallido de esta visita.
             </p>
           </div>
-          <dl className="grid gap-2 text-sm text-gray-600 dark:text-gray-300">
-            <div>
-              <dt className="font-semibold text-gray-900 dark:text-white">Territorio</dt>
-              <dd>{formatVisitRequestTerritory(contextDraft.municipality, contextDraft.sector)}</dd>
-            </div>
-            <div>
-              <dt className="font-semibold text-gray-900 dark:text-white">Acción principal</dt>
-              <dd>Abrir la solicitud en la agenda central y completar el despacho allí.</dd>
-            </div>
-          </dl>
-
-          <div className="flex flex-col gap-2 pt-1">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isTerminalVisitRequest}
-              loading={isSavingContext}
-              onClick={async () => {
-                try {
-                  setSaveError(null);
-                  await onSaveContext(
-                    buildContextPayload(
-                      contextDraft,
-                      addressRestricted,
-                      selectedVisitRequest.organizationSiteId ?? null,
-                      timeZone,
-                    ),
-                  );
-                } catch (error) {
-                  setSaveError(
-                    error instanceof Error
-                      ? error.message
-                      : 'No fue posible guardar el contexto operativo.',
-                  );
-                }
-              }}
-            >
-              Guardar contexto
-            </Button>
-
-            {schedulingHref ? (
-              <Button asChild type="button" disabled={isTerminalVisitRequest}>
-                <Link href={schedulingHref}>
-                  Abrir en agenda
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              </Button>
-            ) : (
-              <Button type="button" disabled>
-                Abrir en agenda
-              </Button>
-            )}
-
-            {selectedVisitRequest.executionOrderId ? (
-              <Button asChild type="button" variant="secondary">
-                {/* Emisor actualizado a la URL canónica (F2, spec 2026-09-13 §4.2). */}
-                <Link
-                  href={`/dashboard/operations/execution-orders?executionOrderId=${selectedVisitRequest.executionOrderId}`}
+          {isLoadingAttempts ? (
+            <SkeletonBlock className="h-16" />
+          ) : attempts && attempts.length > 0 ? (
+            <ul className="space-y-2" role="list">
+              {attempts.map((attempt) => (
+                <li
+                  key={attempt.eventId}
+                  className="rounded-xl border border-line px-3 py-2 text-sm dark:border-dark-border"
                 >
-                  Abrir orden en Operaciones
-                </Link>
-              </Button>
-            ) : null}
-          </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-iwana-primary dark:text-white">
+                        {attempt.causeLabel ?? 'Causa no reportada'}
+                      </p>
+                      <p className="mt-0.5 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                        {formatInstantDate(attempt.scheduledStartAt, timeZone)} ·{' '}
+                        {attempt.technicianName || 'Técnico no disponible'}
+                      </p>
+                      {attempt.reviewedCauseLabel &&
+                        attempt.reviewedCauseLabel !== attempt.causeLabel && (
+                          <p className="mt-0.5 text-xs text-warning-700 dark:text-warning-400">
+                            Reclasificada: {attempt.reviewedCauseLabel}
+                          </p>
+                        )}
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      {attempt.evidenceSubmitted ? (
+                        <Badge variant="info">Con evidencia</Badge>
+                      ) : (
+                        <Badge variant="warning">Sin evidencia</Badge>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+              Sin intentos registrados para esta solicitud.
+            </p>
+          )}
         </section>
-      </div>
-    </Panel>
+      )}
+
+      <section className="space-y-3 rounded-2xl border border-line p-4 dark:border-dark-border dark:bg-dark-surface-2">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            Preparación para agenda
+          </p>
+          <p className="mt-1 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+            La elección de técnico, fecha y hora ocurre en la agenda central.
+          </p>
+        </div>
+        <dl className="grid gap-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+          <div>
+            <dt className="font-semibold text-iwana-primary dark:text-white">Territorio</dt>
+            <dd>{formatVisitRequestTerritory(contextDraft.municipality, contextDraft.sector)}</dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-iwana-primary dark:text-white">Acción principal</dt>
+            <dd>Abrir la solicitud en la agenda central y completar el despacho allí.</dd>
+          </div>
+        </dl>
+
+        <div className="flex flex-col gap-2 pt-1">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={isTerminalVisitRequest}
+            loading={isSavingContext}
+            onClick={async () => {
+              try {
+                setSaveError(null);
+                await onSaveContext(
+                  buildContextPayload(
+                    contextDraft,
+                    addressRestricted,
+                    selectedVisitRequest.organizationSiteId ?? null,
+                    timeZone,
+                  ),
+                );
+              } catch (error) {
+                setSaveError(
+                  error instanceof Error
+                    ? error.message
+                    : 'No fue posible guardar el contexto operativo.',
+                );
+              }
+            }}
+          >
+            Guardar contexto
+          </Button>
+
+          {schedulingHref ? (
+            <Button asChild type="button" disabled={isTerminalVisitRequest}>
+              <Link href={schedulingHref}>
+                Abrir en agenda
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </Button>
+          ) : (
+            <Button type="button" disabled>
+              Abrir en agenda
+            </Button>
+          )}
+
+          {selectedVisitRequest.executionOrderId ? (
+            <Button asChild type="button" variant="secondary">
+              {/* Emisor actualizado a la URL canónica (F2, spec 2026-09-13 §4.2). */}
+              <Link
+                href={`/dashboard/operations/execution-orders?executionOrderId=${selectedVisitRequest.executionOrderId}`}
+              >
+                Abrir orden en Operaciones
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      </section>
+    </div>
   );
 
   const panel = isDrawer ? (
-    <aside className="min-h-0 flex-1 overflow-y-auto">{panelBody}</aside>
-  ) : (
     panelBody
+  ) : (
+    <Panel
+      title={displayTitle}
+      description="Prepara la solicitud y envíala a la agenda central para elegir técnico, fecha y hora."
+    >
+      {panelBody}
+    </Panel>
   );
 
   if (presentation === 'inline') {
@@ -566,7 +554,12 @@ export function PendingVisitRequestDetailPanel({
   }
 
   return (
-    <DispatchDrawerPortal open={open} onClose={() => onClose?.()} title={displayTitle}>
+    <DispatchDrawerPortal
+      open={open}
+      onClose={() => onClose?.()}
+      title={displayTitle}
+      description="Prepara la solicitud y envíala a la agenda central para elegir técnico, fecha y hora."
+    >
       {panel}
     </DispatchDrawerPortal>
   );

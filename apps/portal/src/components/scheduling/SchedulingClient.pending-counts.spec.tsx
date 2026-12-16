@@ -29,6 +29,7 @@ jest.mock('./useOperatingWindow', () => {
   };
   return {
     useOperatingWindow: () => state,
+    useOperatingWindowsByDate: () => ({}),
     useDailyDisplayOperatingWindow: () => state,
     getOperatingWindowMessage: () => null,
   };

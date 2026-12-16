@@ -7,7 +7,7 @@ type QuickDurationOption = {
   minutes: number;
 };
 
-type TimeOption = {
+export type TimeOption = {
   value: string;
   label: string;
 };

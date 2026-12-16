@@ -43,8 +43,10 @@ export function ScheduleEventCard({
     <ListRow onClick={() => onSelect(event)} aria-label={`Evento ${event.title} ${rangeLabel}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-medium text-gray-900 dark:text-white">{event.title}</p>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{rangeLabel}</p>
+          <p className="font-medium text-iwana-primary dark:text-white">{event.title}</p>
+          <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {rangeLabel}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={getWfmWorkTypeVariant(event.type)}>
@@ -57,7 +59,7 @@ export function ScheduleEventCard({
       </div>
 
       {!isCompact && (
-        <div className="mt-3 grid gap-2 text-xs text-gray-500 dark:text-gray-400">
+        <div className="mt-3 grid gap-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
           {!isTimeline && (
             <p className="flex items-center gap-2">
               <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />

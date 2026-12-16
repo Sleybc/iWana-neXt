@@ -29,10 +29,10 @@ export function TaskSchedulingStep({
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+        <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
           Información de la Tarea
         </h3>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Registra el título, tipo, prioridad y define el responsable y destinatario de la tarea.
         </p>
       </div>

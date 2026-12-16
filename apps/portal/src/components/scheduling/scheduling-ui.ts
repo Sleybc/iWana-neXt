@@ -16,7 +16,6 @@ import type {
   WfmDashboardSummary,
   WfmScheduleEvent,
   WfmTechnicianAvailability,
-  WfmWorkOrder,
 } from '@/lib/api-client';
 import {
   addCivilMonths,
@@ -37,11 +36,8 @@ import {
   toZonedIso,
 } from '@/lib/agenda-time';
 import { formatExpedienteDisplayRef, formatExpedienteShortLabel } from '@/lib/expediente-labels';
-import { getPortalUserRoleLabel } from '@/lib/user-labels';
 
 export type SchedulingView = 'day' | 'week' | 'month' | 'list';
-
-export const HIGH_DENSITY_DAY_THRESHOLD = 20;
 
 type SchedulingViewMode = 'operational' | 'analytical';
 
@@ -73,10 +69,6 @@ export interface SchedulingTimelineGroup {
   technicianId: string;
   technicianName: string;
   events: WfmScheduleEvent[];
-}
-
-export function isHighDensityScheduleDay(taskCount: number): boolean {
-  return taskCount >= HIGH_DENSITY_DAY_THRESHOLD;
 }
 
 export function getDefaultSchedulingView(): SchedulingView {
@@ -359,14 +351,6 @@ export function getScheduleEventStatusVariant(status: ScheduleEventStatus): Badg
   return eventStatusMeta[status].badgeVariant;
 }
 
-export function getWorkOrderStatusLabel(status: WorkOrderStatus): string {
-  return workOrderStatusMeta[status].label;
-}
-
-export function getWorkOrderStatusVariant(status: WorkOrderStatus): BadgeVariant {
-  return workOrderStatusMeta[status].badgeVariant;
-}
-
 export function getWorkOrderPriorityLabel(priority: WorkOrderPriority): string {
   return workOrderPriorityMeta[priority].label;
 }
@@ -415,14 +399,6 @@ export function getSchedulingVisibleDescription(description: string | null | und
     .replace(/originado desde CRM /gi, 'originado ');
 }
 
-export function getTechnicianAvailabilityLabel(type: TechnicianAvailabilityType): string {
-  return availabilityMeta[type].label;
-}
-
-export function getTechnicianAvailabilityVariant(type: TechnicianAvailabilityType): BadgeVariant {
-  return availabilityMeta[type].badgeVariant;
-}
-
 export function isScheduleEventTerminalStatus(status: ScheduleEventStatus): boolean {
   return [
     ScheduleEventStatus.COMPLETED,
@@ -430,10 +406,6 @@ export function isScheduleEventTerminalStatus(status: ScheduleEventStatus): bool
     ScheduleEventStatus.NO_SHOW,
     ScheduleEventStatus.EXPIRED,
   ].includes(status);
-}
-
-export function isWorkOrderTerminalStatus(status: WorkOrderStatus): boolean {
-  return [WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED].includes(status);
 }
 
 export function filterSchedulableUsers(users: EligibleAssignee[]): EligibleAssignee[] {
@@ -475,11 +447,6 @@ export function getTechnicianDisplayName(
 ): string {
   const fullName = formatFullName(user.firstName, user.lastName).trim();
   return fullName || user.email || 'Responsable sin nombre';
-}
-
-export function getTechnicianSubtitle(user: Pick<EligibleAssignee, 'role' | 'email'>): string {
-  const role = user.role ? getPortalUserRoleLabel(user.role) : '';
-  return [role, user.email].filter(Boolean).join(' · ');
 }
 
 export function buildTechnicianOptions(users: EligibleAssignee[]): SelectOption[] {
@@ -665,17 +632,6 @@ export function buildSchedulingFiltersForViewSwitch(
   };
 }
 
-export function getRecommendedSchedulingViewForDensity(
-  filters: Pick<SchedulingFilters, 'fromDate' | 'toDate'>,
-  taskCount: number,
-): SchedulingView | null {
-  if (filters.fromDate !== filters.toDate) {
-    return null;
-  }
-
-  return isHighDensityScheduleDay(taskCount) ? 'list' : null;
-}
-
 export function shiftSchedulingAnchorDate(
   view: SchedulingView,
   anchorKey: string,
@@ -805,17 +761,6 @@ export function toIsoFromDatetimeLocal(value: string, timeZone: string): string 
   return iso;
 }
 
-export function getTechnicianLoadCount(
-  summary: WfmDashboardSummary | null,
-  userId: string,
-): number | null {
-  if (!summary) {
-    return null;
-  }
-
-  return summary.technicianLoad.find((item) => item.assignedUserId === userId)?.todayCount ?? 0;
-}
-
 export function getTechnicianLoadRiskLabel(
   riskLevel: WfmDashboardSummary['technicianLoad'][number]['riskLevel'],
 ): string {
@@ -830,51 +775,6 @@ export function getTechnicianLoadRiskVariant(
   if (riskLevel === 'HIGH') return 'error';
   if (riskLevel === 'MEDIUM') return 'warning';
   return 'success';
-}
-
-export function getTechnicianLoadRiskTitle(
-  riskLevel: WfmDashboardSummary['technicianLoad'][number]['riskLevel'],
-): string {
-  return `Saturación ${getTechnicianLoadRiskLabel(riskLevel).toLowerCase()}`;
-}
-
-export function getDashboardAlertVariant(
-  severity: WfmDashboardSummary['alerts'][number]['severity'],
-): BadgeVariant {
-  if (severity === 'critical') return 'error';
-  if (severity === 'warning') return 'warning';
-  return 'info';
-}
-
-export function getDashboardAlertSeverityLabel(
-  severity: WfmDashboardSummary['alerts'][number]['severity'],
-): string {
-  if (severity === 'critical') return 'Crítica';
-  if (severity === 'warning') return 'Advertencia';
-  return 'Informativa';
-}
-
-export function getActiveWorkOrdersForTechnician(
-  workOrders: WfmWorkOrder[],
-  userId: string,
-): WfmWorkOrder[] {
-  return workOrders
-    .filter(
-      (workOrder) =>
-        workOrder.assignedUserId === userId && !isWorkOrderTerminalStatus(workOrder.status),
-    )
-    .sort(
-      (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
-    );
-}
-
-export function getAvailabilityForTechnician(
-  availability: WfmTechnicianAvailability[],
-  userId: string,
-): WfmTechnicianAvailability[] {
-  return availability
-    .filter((item) => item.userId === userId)
-    .sort((left, right) => new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime());
 }
 
 export function parseOptionalCoordinate(
@@ -913,39 +813,11 @@ export function formatScheduleEventCoordinates(
   return `${latitude}, ${longitude}`;
 }
 
-export function getEventReferenceLabel(
-  event: WfmScheduleEvent,
-  workOrder?: WfmWorkOrder | null,
-): string {
+export function getEventReferenceLabel(event: WfmScheduleEvent): string {
   if (event.ticketId) return `Ticket ${event.ticketId}`;
   if (event.contractId) return 'Contrato vinculado';
   if (event.subscriberId) return 'Suscriptor vinculado';
   if (event.expedienteId) return formatExpedienteDisplayRef(event.expedienteId);
 
-  const crmExpedienteId = resolveCrmExpedienteIdFromWorkOrder(workOrder);
-  if (crmExpedienteId) {
-    return formatExpedienteDisplayRef(crmExpedienteId);
-  }
-
-  if (workOrder?.sourceRef?.trim()) {
-    return workOrder.sourceRef;
-  }
-
   return 'Sin referencia externa';
-}
-
-const CRM_EXPEDIENTE_ID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function resolveCrmExpedienteIdFromWorkOrder(workOrder?: WfmWorkOrder | null): string | null {
-  if (!workOrder || workOrder.sourceContext !== WorkOrderSourceContext.CRM) {
-    return null;
-  }
-
-  const sourceRef = workOrder.sourceRef?.trim();
-  if (!sourceRef || !CRM_EXPEDIENTE_ID_PATTERN.test(sourceRef)) {
-    return null;
-  }
-
-  return sourceRef;
 }

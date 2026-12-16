@@ -112,10 +112,10 @@ function SchedulingCapacityPanel({
                 <Link href={`${AGENDA_PATH}?technicianId=${item.assignedUserId}`}>
                   <span className="flex items-center justify-between gap-3">
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold text-gray-900 dark:text-white">
+                      <span className="block truncate text-sm font-semibold text-iwana-primary dark:text-white">
                         {technicianName}
                       </span>
-                      <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                      <span className="mt-1 block text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         {item.todayCount} tarea(s) · {Math.round(item.utilizationPercent)}% de
                         ocupación
                       </span>

@@ -19,6 +19,13 @@ interface ProgressMeterProps {
    * se lee al lado. El nombre accesible sigue siendo `ariaLabel` o `label` con el porcentaje.
    */
   compact?: boolean;
+  /**
+   * `error` (§3.41.14, carga sobre la capacidad): relleno liso `error-600` (oscuro `error-400`),
+   * sin degradado. El tono no basta solo: va con texto («· sobrecarga») y `valueText`.
+   */
+  tone?: 'default' | 'error';
+  /** Texto de `aria-valuetext` («sobre la capacidad»); sin él el lector dice el porcentaje. */
+  valueText?: string;
   className?: string;
 }
 
@@ -36,6 +43,8 @@ function ProgressMeter({
   ariaLabel,
   dimensions,
   compact = false,
+  tone = 'default',
+  valueText,
   className,
 }: ProgressMeterProps) {
   const pct = Math.max(0, Math.min(100, value));
@@ -44,13 +53,21 @@ function ProgressMeter({
       className={cn(
         'w-full appearance-none overflow-hidden rounded-full border border-line-control',
         '[&::-webkit-progress-bar]:bg-iwana-neutral-200 dark:[&::-webkit-progress-bar]:bg-dark-surface-4',
-        '[&::-webkit-progress-value]:bg-linear-to-r [&::-webkit-progress-value]:from-(--chart-1) [&::-webkit-progress-value]:to-(--chart-2)',
-        '[&::-moz-progress-bar]:bg-linear-to-r [&::-moz-progress-bar]:from-(--chart-1) [&::-moz-progress-bar]:to-(--chart-2)',
-        'dark:[&::-webkit-progress-value]:bg-none dark:[&::-webkit-progress-value]:bg-(--chart-1)',
-        'dark:[&::-moz-progress-bar]:bg-none dark:[&::-moz-progress-bar]:bg-(--chart-1)',
+        tone === 'error'
+          ? [
+              '[&::-webkit-progress-value]:bg-error-600 [&::-moz-progress-bar]:bg-error-600',
+              'dark:[&::-webkit-progress-value]:bg-error-400 dark:[&::-moz-progress-bar]:bg-error-400',
+            ]
+          : [
+              '[&::-webkit-progress-value]:bg-linear-to-r [&::-webkit-progress-value]:from-(--chart-1) [&::-webkit-progress-value]:to-(--chart-2)',
+              '[&::-moz-progress-bar]:bg-linear-to-r [&::-moz-progress-bar]:from-(--chart-1) [&::-moz-progress-bar]:to-(--chart-2)',
+              'dark:[&::-webkit-progress-value]:bg-none dark:[&::-webkit-progress-value]:bg-(--chart-1)',
+              'dark:[&::-moz-progress-bar]:bg-none dark:[&::-moz-progress-bar]:bg-(--chart-1)',
+            ],
         compact ? 'block h-2' : 'block h-3',
       )}
       aria-label={ariaLabel ?? `${label}: ${pct}%`}
+      aria-valuetext={valueText}
       value={pct}
       max={100}
     />

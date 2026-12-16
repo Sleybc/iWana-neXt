@@ -1,4 +1,5 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import {
   ScheduleEventStatus,
@@ -7,11 +8,8 @@ import {
   WorkOrderSourceContext,
   VisitRequestStatus,
 } from '@iwana/shared';
-import {
-  ScheduleCalendar,
-  getDailyDispatchTableMinWidth,
-  getDailyTimelineWidthPercent,
-} from './ScheduleCalendar';
+import { ScheduleCalendar } from './ScheduleCalendar';
+import { setTestAgendaTimeZone } from './agenda-zone.test-double';
 import { buildDailyDraftFromDrop, serializePendingVisitDragPayload } from './daily-schedule-draft';
 import type { InternalUser, WfmScheduleEvent, WfmVisitRequest } from '@/lib/api-client';
 
@@ -43,8 +41,9 @@ function buildEvent(overrides: Partial<ScheduleEventFixture> = {}): ScheduleEven
     title: 'Instalación agenda',
     type: WfmWorkType.INSTALLATION,
     status: ScheduleEventStatus.SCHEDULED,
-    scheduledStartAt: '2026-06-05T09:00:00.000Z',
-    scheduledEndAt: '2026-06-05T11:00:00.000Z',
+    // 08:00 a 10:00 de Bogotá (UTC−5).
+    scheduledStartAt: '2026-06-05T13:00:00.000Z',
+    scheduledEndAt: '2026-06-05T15:00:00.000Z',
     assignedUserId: 'tech-1',
     address: 'Cra 11',
     sector: 'Norte',
@@ -57,7 +56,7 @@ const day = {
   key: '2026-06-05',
   // Medianoche de Bogotá (UTC−5) del 5-jun: con Z no depende de la zona del navegador.
   date: new Date('2026-06-05T05:00:00.000Z'),
-  label: 'jueves 5 junio',
+  label: 'viernes 5 junio',
   shortLabel: 'JUE 05',
   events: [buildEvent()],
 };
@@ -102,6 +101,51 @@ function buildPendingVisitRequest(): WfmVisitRequest {
   };
 }
 
+const technician2 = { id: 'tech-2', firstName: 'Mario', lastName: 'Rojas' };
+const techniciansById = new Map<string, any>([
+  ['tech-1', technician],
+  ['tech-2', technician2],
+]);
+
+/** Evento del 5-jun a la hora (Bogotá) y duración dadas. */
+function eventAt(index: number, startHour: number, minutes = 30, extra = {}) {
+  const start = new Date(Date.UTC(2026, 5, 5, startHour + 5, index % 2 === 0 ? 0 : 30));
+  return buildEvent({
+    id: `evt-${index}`,
+    title: `Visita ${index}`,
+    scheduledStartAt: start.toISOString(),
+    scheduledEndAt: new Date(start.getTime() + minutes * 60_000).toISOString(),
+    ...extra,
+  });
+}
+
+const dayProps = {
+  days: [day as any],
+  technicians: [technician as any],
+  techniciansById,
+  onSelectEvent: jest.fn(),
+};
+
+function buildDraft(startAt = '2026-06-05T13:00:00.000Z', endAt = '2026-06-05T15:00:00.000Z') {
+  return {
+    ...buildDailyDraftFromDrop({
+      visitRequestId: 'visit-1',
+      organizationSiteId: 'site-1',
+      workType: WfmWorkType.INSTALLATION,
+      durationMinutes: 120,
+      customerDisplayName: 'Cliente Norte',
+      title: 'Instalación fibra',
+      assignedUserId: 'tech-1',
+      dayKey: '2026-06-05',
+      scheduledStartAt: startAt,
+      scheduledEndAt: endAt,
+    }),
+    validationState: 'valid' as const,
+  };
+}
+
+const cell = (name: RegExp | string) => screen.getByRole('gridcell', { name });
+
 describe('ScheduleCalendar', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -111,425 +155,763 @@ describe('ScheduleCalendar', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
+    setTestAgendaTimeZone(null);
   });
 
-  it('consulta el detalle del responsable sin abrir el evento', () => {
-    const onSelectEvent = jest.fn();
-    const responsible = technician as InternalUser;
-    render(
-      <ScheduleCalendar
-        view="day"
-        days={[{ ...day, events: day.events as WfmScheduleEvent[] }]}
-        technicians={[responsible]}
-        techniciansById={new Map([[responsible.id, responsible]])}
-        onSelectEvent={onSelectEvent}
-      />,
-    );
-    const label = 'Consultar detalles de la agenda de Luisa Campos';
-    fireEvent.click(screen.getByRole('button', { name: label }));
-    expect(screen.getByRole('dialog', { name: label })).toHaveTextContent('Instalación agenda');
-    expect(onSelectEvent).not.toHaveBeenCalled();
-  });
+  describe('Día (§3.19)', () => {
+    it('una fila por técnico con su nombre completo y su carga en horas', () => {
+      render(<ScheduleCalendar {...dayProps} view="day" />);
 
-  it('convierte semana en tablero de capacidad y deriva al detalle diario', () => {
-    const onOpenDay = jest.fn();
-    const denseWeekDay = {
-      ...day,
-      events: Array.from({ length: 20 }, (_, index) =>
-        buildEvent({
-          id: `evt-${index + 1}`,
-          title: `Instalación ${index + 1}`,
-          scheduledStartAt: `2026-06-05T${String(6 + Math.floor(index / 2)).padStart(2, '0')}:${index % 2 === 0 ? '00' : '30'}:00.000Z`,
-          scheduledEndAt: `2026-06-05T${String(6 + Math.floor(index / 2)).padStart(2, '0')}:${index % 2 === 0 ? '30' : '59'}:00.000Z`,
-          assignedUserId: index === 19 ? undefined : index % 2 === 0 ? 'tech-1' : 'tech-2',
-        }),
-      ),
-    };
+      expect(screen.getAllByRole('grid')).toHaveLength(1);
+      // v2.44 (ds-owner): «N eventos» va en el nombre accesible de la fila, además de la carga.
+      expect(
+        screen.getByRole('rowheader', { name: 'Luisa Campos, 1 evento, 2,0 h de 8,0 h' }),
+      ).toBeVisible();
+      expect(screen.getByTitle('Luisa Campos')).toBeInTheDocument();
+    });
 
-    render(
-      <ScheduleCalendar
-        days={[denseWeekDay as any]}
-        technicians={[technician as any]}
-        view="week"
-        techniciansById={
-          new Map([
-            ['tech-1', technician as any],
-            ['tech-2', { id: 'tech-2', firstName: 'Mario', lastName: 'Rojas' } as any],
-          ])
-        }
-        onSelectEvent={jest.fn()}
-        onOpenDay={onOpenDay}
-      />,
-    );
+    it('el bloque dice la hora de la empresa, título, técnico, estado y tipo, y abre el detalle', () => {
+      const onSelectEvent = jest.fn();
+      render(<ScheduleCalendar {...dayProps} view="day" onSelectEvent={onSelectEvent} />);
 
-    expect(screen.getByText('Alta densidad')).toBeInTheDocument();
-    expect(screen.getByText('20 tareas')).toBeInTheDocument();
-    expect(screen.getByText('Responsables')).toBeInTheDocument();
-    expect(screen.getByText('Ventana operativa')).toBeInTheDocument();
-    expect(screen.getByText('1 tarea por asignar')).toBeInTheDocument();
-    expect(screen.queryByText('Instalación 1')).not.toBeInTheDocument();
+      const block = screen.getByRole('button', {
+        name: '08:00 a 10:00, Instalación agenda, Luisa Campos, Programada, Instalación',
+      });
+      fireEvent.click(block);
+      expect(onSelectEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 'evt-1' }));
+    });
 
-    fireEvent.click(screen.getByRole('button', { name: /Abrir día jueves 5 junio/i }));
-    expect(onOpenDay).toHaveBeenCalledWith('2026-06-05');
-  });
+    it('la hora es la de la empresa aunque Jest corra en otra zona (Nueva York, 08:00 EDT)', () => {
+      setTestAgendaTimeZone('America/New_York');
+      // 12:00Z del 5-jun son las 08:00 en Nueva York (UTC−4) y las 07:00 en Bogotá.
+      const ny = buildEvent({
+        scheduledStartAt: '2026-06-05T12:00:00.000Z',
+        scheduledEndAt: '2026-06-05T13:00:00.000Z',
+      });
+      render(
+        <ScheduleCalendar {...dayProps} view="day" days={[{ ...day, events: [ny] } as any]} />,
+      );
+      expect(screen.getByRole('button', { name: /^08:00 a 09:00, / })).toBeInTheDocument();
+    });
 
-  it('muestra estado vacío cuando no hay días visibles', () => {
-    render(
-      <ScheduleCalendar
-        days={[]}
-        view="month"
-        technicians={[]}
-        techniciansById={new Map()}
-        onSelectEvent={jest.fn()}
-      />,
-    );
-    expect(screen.getByText('No hay días visibles')).toBeInTheDocument();
-  });
+    it('una celda libre abre la creación rápida con técnico, día y hora de la empresa', () => {
+      const onCreateEventSlot = jest.fn();
+      render(<ScheduleCalendar {...dayProps} view="day" onCreateEventSlot={onCreateEventSlot} />);
 
-  it('abre creación rápida al seleccionar una franja libre en vista diaria', () => {
-    const onCreateEventSlot = jest.fn();
+      fireEvent.click(cell(/^Luisa Campos, 12:00$/));
 
-    render(
-      <ScheduleCalendar
-        days={[day as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        onSelectEvent={jest.fn()}
-        onCreateEventSlot={onCreateEventSlot}
-      />,
-    );
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Crear evento para Luisa Campos a las 06:00/i }),
-    );
-    expect(
-      screen.getByRole('button', { name: /Crear evento para Luisa Campos a las 06:30/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /Crear evento para Luisa Campos a las 06:15/i }),
-    ).not.toBeInTheDocument();
-
-    expect(onCreateEventSlot).toHaveBeenCalledWith(
-      expect.objectContaining({
+      expect(onCreateEventSlot).toHaveBeenCalledWith({
         assignedUserId: 'tech-1',
         dayKey: '2026-06-05',
-      }),
-    );
-  });
-
-  it('muestra eventos agendados en la grilla diaria solo con hora y titulo visibles', () => {
-    render(
-      <ScheduleCalendar
-        days={[day as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        onSelectEvent={jest.fn()}
-      />,
-    );
-
-    expect(screen.getByText('Instalación agenda')).toBeInTheDocument();
-    expect(screen.queryByText('Programado')).not.toBeInTheDocument();
-    expect(screen.queryByText('Programada')).not.toBeInTheDocument();
-  });
-
-  it('calcula un mínimo de tabla diario con horas amplias y columna de responsable compacta', () => {
-    expect(getDailyDispatchTableMinWidth(14)).toBe(136 + 14 * 160);
-  });
-
-  it('mantiene el ancho de un bloque proporcional a su duración real', () => {
-    const dayMinutes = 14 * 60;
-
-    expect(getDailyTimelineWidthPercent(30, dayMinutes)).toBeCloseTo((30 / dayMinutes) * 100);
-    expect(getDailyTimelineWidthPercent(30, dayMinutes) * 2).toBeCloseTo(
-      getDailyTimelineWidthPercent(60, dayMinutes),
-    );
-    expect(getDailyTimelineWidthPercent(30, dayMinutes)).toBeLessThan(5);
-  });
-
-  it('compacta la columna de responsable y deja que las horas usen el ancho disponible', () => {
-    render(
-      <ScheduleCalendar
-        days={[day as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        onSelectEvent={jest.fn()}
-      />,
-    );
-
-    const table = screen.getByRole('table');
-    expect(table).toHaveClass('w-full', 'table-fixed');
-    expect(table).not.toHaveClass('min-w-[1912px]');
-    expect(table).toHaveStyle({
-      minWidth: `${getDailyDispatchTableMinWidth(14)}px`,
+        scheduledStartAt: '2026-06-05T17:00:00.000Z',
+        scheduledEndAt: '2026-06-05T18:00:00.000Z',
+      });
+      // Las franjas son de 30 min: no hay celda de las 12:15.
+      expect(screen.queryByRole('gridcell', { name: /12:15/ })).not.toBeInTheDocument();
     });
 
-    const responsibleCell = screen
-      .getByRole('button', { name: 'Ver nombre completo de Luisa Campos' })
-      .closest('td');
-    expect(responsibleCell).toHaveClass('sticky', 'left-0', 'z-30');
-    expect(responsibleCell).not.toHaveClass('z-10');
-  });
+    it('una franja que ya pasó se anuncia y no abre nada', () => {
+      const onCreateEventSlot = jest.fn();
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="day"
+          days={[{ ...day, key: '2026-06-04', events: [] } as any]}
+          onCreateEventSlot={onCreateEventSlot}
+        />,
+      );
 
-  it('muestra el nombre completo del responsable al hacer clic en la columna compacta', () => {
-    render(
-      <ScheduleCalendar
-        days={[day as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        onSelectEvent={jest.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Ver nombre completo de Luisa Campos' }));
-
-    expect(screen.getByRole('dialog', { name: 'Nombre completo' })).toHaveTextContent(
-      'Luisa Campos',
-    );
-  });
-
-  it('convierte mes en mapa de carga con drill-down al día', () => {
-    const onOpenDay = jest.fn();
-    const monthDay = {
-      ...day,
-      events: Array.from({ length: 14 }, (_, index) =>
-        buildEvent({
-          id: `month-evt-${index + 1}`,
-          title: `Visita ${index + 1}`,
-          scheduledStartAt: `2026-06-05T${String(7 + Math.floor(index / 2)).padStart(2, '0')}:${index % 2 === 0 ? '00' : '30'}:00.000Z`,
-          scheduledEndAt: `2026-06-05T${String(7 + Math.floor(index / 2)).padStart(2, '0')}:${index % 2 === 0 ? '30' : '59'}:00.000Z`,
-          assignedUserId: index % 3 === 0 ? 'tech-1' : 'tech-2',
-        }),
-      ),
-    };
-
-    render(
-      <ScheduleCalendar
-        days={[monthDay as any]}
-        view="month"
-        technicians={[]}
-        techniciansById={new Map()}
-        onSelectEvent={jest.fn()}
-        onOpenDay={onOpenDay}
-      />,
-    );
-
-    expect(screen.getByText('Jornada exigente')).toBeInTheDocument();
-    expect(screen.getByText('14')).toBeInTheDocument();
-    expect(screen.getByText('Responsables')).toBeInTheDocument();
-    expect(screen.getByText('Ventana operativa')).toBeInTheDocument();
-    expect(screen.queryByText('Visita 1')).not.toBeInTheDocument();
-    expect(screen.queryByText(/\+\d+ eventos más/i)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Abrir el detalle del jueves 5 junio/i }));
-
-    expect(onOpenDay).toHaveBeenCalledWith('2026-06-05');
-  });
-
-  it('muestra rail lateral sin texto descriptivo redundante', () => {
-    render(
-      <ScheduleCalendar
-        days={[day as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        pendingVisitRequests={[buildPendingVisitRequest()]}
-        onSelectEvent={jest.fn()}
-      />,
-    );
-
-    expect(screen.getByRole('heading', { name: 'Pendientes por programar' })).toBeInTheDocument();
-    expect(
-      screen.queryByText('Tareas listas para pasar a agenda desde la misma mesa de despacho.'),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText('Cliente Norte')).toBeInTheDocument();
-    expect(screen.getByText(/Creada /i)).toBeInTheDocument();
-    expect(screen.getByText('Instalación')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Abrir/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Programar/i })).not.toBeInTheDocument();
-  });
-
-  it('oculta solicitudes ya agendadas del rail de pendientes', () => {
-    render(
-      <ScheduleCalendar
-        days={[day as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        pendingVisitRequests={[
-          {
-            id: 'visit-scheduled',
-            status: VisitRequestStatus.SCHEDULED,
-            customerDisplayName: 'Cliente ya agendado',
-            title: 'Instalación cerrada',
-          } as any,
-        ]}
-        onSelectEvent={jest.fn()}
-      />,
-    );
-
-    expect(screen.getByText('Sin pendientes inmediatos')).toBeInTheDocument();
-    expect(screen.queryByText('Cliente ya agendado')).not.toBeInTheDocument();
-  });
-
-  it('oculta el rail de pendientes y el hint de despacho con showPendingVisitsRail=false', () => {
-    render(
-      <ScheduleCalendar
-        days={[{ ...day, events: [] } as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        pendingVisitRequests={[buildPendingVisitRequest()]}
-        showPendingVisitsRail={false}
-        onSelectEvent={jest.fn()}
-      />,
-    );
-
-    expect(screen.queryByText('Pendientes por programar')).not.toBeInTheDocument();
-    expect(screen.queryByText('Sin pendientes inmediatos')).not.toBeInTheDocument();
-    expect(screen.queryByText('Ver bandeja completa')).not.toBeInTheDocument();
-    expect(
-      screen.queryByText('Arrastra un pendiente o haz clic para crear.'),
-    ).not.toBeInTheDocument();
-
-    expect(screen.getByRole('table')).toBeInTheDocument();
-  });
-
-  it('muestra el rail de pendientes y el hint de despacho por defecto sin la prop', () => {
-    render(
-      <ScheduleCalendar
-        days={[{ ...day, events: [] } as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        pendingVisitRequests={[buildPendingVisitRequest()]}
-        onSelectEvent={jest.fn()}
-        onCreateEventSlot={jest.fn()}
-      />,
-    );
-
-    expect(screen.getByRole('heading', { name: 'Pendientes por programar' })).toBeInTheDocument();
-    expect(screen.getByText('Cliente Norte')).toBeInTheDocument();
-    expect(screen.getByText('Arrastra un pendiente o haz clic para crear.')).toBeInTheDocument();
-  });
-
-  it('dispara drop de pendiente sobre franja diaria', () => {
-    const onPendingVisitDrop = jest.fn();
-    const dragPayload = serializePendingVisitDragPayload({
-      visitRequestId: 'visit-1',
-      organizationSiteId: 'site-1',
-      workType: WfmWorkType.INSTALLATION,
-      durationMinutes: 120,
-      customerDisplayName: 'Cliente Norte',
-      title: 'Instalación fibra',
+      const past = cell(/^Luisa Campos, 12:00, ya pasó$/);
+      expect(past).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(past);
+      expect(onCreateEventSlot).not.toHaveBeenCalled();
     });
 
-    render(
-      <ScheduleCalendar
-        days={[day as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        onSelectEvent={jest.fn()}
-        onPendingVisitDrop={onPendingVisitDrop}
-      />,
-    );
-
-    const dropTarget = screen.getByRole('button', {
-      name: /Crear evento para Luisa Campos a las 09:00/i,
-    });
-    const dataTransfer = {
-      getData: jest.fn(() => dragPayload),
-      dropEffect: 'copy',
-    };
-
-    fireEvent.dragOver(dropTarget, { dataTransfer });
-    fireEvent.drop(dropTarget, { dataTransfer });
-
-    expect(onPendingVisitDrop).toHaveBeenCalledWith(
-      expect.objectContaining({
+    it('soltar un pendiente sobre una franja entrega la solicitud, el técnico y la hora', () => {
+      const onPendingVisitDrop = jest.fn();
+      const dragPayload = serializePendingVisitDragPayload({
         visitRequestId: 'visit-1',
-        assignedUserId: 'tech-1',
-        dayKey: '2026-06-05',
-      }),
-    );
-  });
+        organizationSiteId: 'site-1',
+        workType: WfmWorkType.INSTALLATION,
+        durationMinutes: 120,
+        customerDisplayName: 'Cliente Norte',
+        title: 'Instalación fibra',
+      });
+      render(<ScheduleCalendar {...dayProps} view="day" onPendingVisitDrop={onPendingVisitDrop} />);
 
-  it('renderiza borrador editable en la grilla diaria', () => {
-    const draft = buildDailyDraftFromDrop({
-      visitRequestId: 'visit-1',
-      organizationSiteId: 'site-1',
-      workType: WfmWorkType.INSTALLATION,
-      durationMinutes: 120,
-      customerDisplayName: 'Cliente Norte',
-      title: 'Instalación fibra',
-      assignedUserId: 'tech-1',
-      dayKey: '2026-06-05',
-      scheduledStartAt: '2026-06-05T09:00:00.000Z',
-      scheduledEndAt: '2026-06-05T11:00:00.000Z',
+      const target = cell(/^Luisa Campos, 14:00$/);
+      const dataTransfer = { getData: jest.fn(() => dragPayload), dropEffect: 'copy' };
+      fireEvent.dragOver(target, { dataTransfer });
+      fireEvent.drop(target, { dataTransfer });
+
+      expect(onPendingVisitDrop).toHaveBeenCalledWith(
+        expect.objectContaining({
+          visitRequestId: 'visit-1',
+          assignedUserId: 'tech-1',
+          dayKey: '2026-06-05',
+          scheduledStartAt: '2026-06-05T19:00:00.000Z',
+          scheduledEndAt: '2026-06-05T21:00:00.000Z',
+        }),
+      );
     });
 
-    render(
-      <ScheduleCalendar
-        days={[day as any]}
-        technicians={[technician as any]}
-        view="day"
-        techniciansById={new Map([['tech-1', technician as any]])}
-        dailyDraft={{ ...draft, validationState: 'valid' }}
-        onSelectEvent={jest.fn()}
-        onDailyDraftConfirm={jest.fn()}
-        onDailyDraftDiscard={jest.fn()}
-      />,
-    );
-
-    expect(screen.getByLabelText(/Instalación fibra/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Confirmar agenda' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Quitar borrador' })).toBeInTheDocument();
+    it('sin técnicos visibles lo dice en lugar de pintar la rejilla', () => {
+      render(<ScheduleCalendar {...dayProps} technicians={[]} view="day" />);
+      expect(screen.getByText('No hay responsables visibles')).toBeInTheDocument();
+      expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    });
   });
 
-  it('en Semana un día sin carga ocupa una línea con Abrir día y sin detalle (§3 D)', () => {
-    const onOpenDay = jest.fn();
+  describe('rail de pendientes', () => {
+    it('muestra rail lateral sin texto descriptivo redundante', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="day"
+          pendingVisitRequests={[buildPendingVisitRequest()]}
+        />,
+      );
 
-    render(
-      <ScheduleCalendar
-        days={[{ ...day, events: [] } as any]}
-        technicians={[]}
-        view="week"
-        techniciansById={new Map()}
-        onSelectEvent={jest.fn()}
-        onOpenDay={onOpenDay}
-      />,
-    );
+      expect(screen.getByRole('heading', { name: 'Pendientes por programar' })).toBeInTheDocument();
+      expect(
+        screen.queryByText('Tareas listas para pasar a agenda desde la misma mesa de despacho.'),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('Cliente Norte')).toBeInTheDocument();
+      expect(screen.getByText(/Creada /i)).toBeInTheDocument();
+      expect(screen.getByText('Instalación', { selector: 'span, p' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Programar/i })).not.toBeInTheDocument();
+    });
 
-    const emptyDay = screen.getByRole('region', { name: 'jueves 5 junio' });
-    expect(emptyDay).toHaveTextContent('Sin tareas');
-    expect(screen.queryByText('Responsables')).not.toBeInTheDocument();
-    expect(screen.queryByText('Ventana operativa')).not.toBeInTheDocument();
+    it('oculta solicitudes ya agendadas del rail de pendientes', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="day"
+          pendingVisitRequests={[
+            {
+              id: 'visit-scheduled',
+              status: VisitRequestStatus.SCHEDULED,
+              customerDisplayName: 'Cliente ya agendado',
+              title: 'Instalación cerrada',
+            } as any,
+          ]}
+        />,
+      );
 
-    fireEvent.click(screen.getByRole('button', { name: /Abrir día jueves 5 junio/i }));
-    expect(onOpenDay).toHaveBeenCalledWith('2026-06-05');
+      expect(screen.getByText('Sin pendientes inmediatos')).toBeInTheDocument();
+      expect(screen.queryByText('Cliente ya agendado')).not.toBeInTheDocument();
+    });
+
+    it('oculta el rail con showPendingVisitsRail=false y deja la rejilla', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="day"
+          pendingVisitRequests={[buildPendingVisitRequest()]}
+          showPendingVisitsRail={false}
+        />,
+      );
+
+      expect(screen.queryByText('Pendientes por programar')).not.toBeInTheDocument();
+      expect(screen.queryByText('Sin pendientes inmediatos')).not.toBeInTheDocument();
+      expect(screen.queryByText('Ver bandeja completa')).not.toBeInTheDocument();
+      expect(screen.getByRole('grid')).toBeInTheDocument();
+    });
+
+    it('muestra el rail y la ayuda de arrastre por defecto cuando se puede despachar', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="day"
+          pendingVisitRequests={[buildPendingVisitRequest()]}
+          onCreateEventSlot={jest.fn()}
+        />,
+      );
+
+      expect(screen.getByRole('heading', { name: 'Pendientes por programar' })).toBeInTheDocument();
+      expect(screen.getByText(/Arrastra un pendiente a una franja/)).toBeInTheDocument();
+      // La ayuda es la descripción de la rejilla (§3.19: aria-describedby).
+      expect(screen.getByRole('grid')).toHaveAccessibleDescription(
+        /Arrastra un pendiente a una franja/,
+      );
+    });
   });
 
-  it('en Mes un día sin carga muestra solo su número y Abrir día', () => {
-    render(
-      <ScheduleCalendar
-        days={[{ ...day, events: [] } as any]}
-        technicians={[]}
-        view="month"
-        techniciansById={new Map()}
-        onSelectEvent={jest.fn()}
-        onOpenDay={jest.fn()}
-      />,
-    );
+  describe('borrador de una visita nueva (§3.41.14)', () => {
+    const renderDraft = (props: Record<string, unknown> = {}) => {
+      const onDailyDraftChange = jest.fn();
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          technicians={[technician as any, technician2 as any]}
+          view="day"
+          dailyDraft={buildDraft()}
+          onDailyDraftChange={onDailyDraftChange}
+          onDailyDraftConfirm={jest.fn()}
+          onDailyDraftDiscard={jest.fn()}
+          {...props}
+        />,
+      );
+      return {
+        onDailyDraftChange,
+        group: screen.getByRole('group', { name: /^Instalación fibra, \d\d:\d\d a \d\d:\d\d$/ }),
+        live: () =>
+          Array.from(document.querySelectorAll('p[role="status"]'))
+            .map((node) => node.textContent)
+            .join(''),
+      };
+    };
 
-    expect(
-      screen.getByRole('button', { name: /Abrir el detalle del jueves 5 junio/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Abrir día jueves 5 junio/i })).toBeInTheDocument();
-    expect(screen.queryByText('Responsables')).not.toBeInTheDocument();
-    expect(screen.getByText('1 días despejados')).toBeInTheDocument();
+    it('es un grupo con teclado y conserva «Confirmar agenda» y «Quitar borrador»', () => {
+      const { group } = renderDraft();
+      expect(group).toHaveAttribute('tabindex', '0');
+      expect(group).toHaveAttribute('aria-keyshortcuts', expect.stringContaining('Alt+ArrowLeft'));
+      expect(screen.getByRole('button', { name: 'Confirmar agenda' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Quitar borrador' })).toBeEnabled();
+      // Las asas son decorativas: sin nombre, sin foco.
+      expect(group.querySelectorAll('[aria-hidden="true"][tabindex="-1"]')).toHaveLength(2);
+    });
+
+    it('Alt + ← → mueve 30 min en la hora de la empresa', () => {
+      const { group, onDailyDraftChange } = renderDraft();
+      fireEvent.keyDown(group, { key: 'ArrowRight', altKey: true });
+      expect(onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          scheduledStartAt: '2026-06-05T13:30:00.000Z',
+          scheduledEndAt: '2026-06-05T15:30:00.000Z',
+        }),
+      );
+      fireEvent.keyDown(group, { key: 'ArrowLeft', altKey: true });
+      expect(onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scheduledStartAt: '2026-06-05T12:30:00.000Z' }),
+      );
+    });
+
+    it('Alt + Mayús + → cambia la duración y respeta el mínimo de 30 minutos', () => {
+      const { group, onDailyDraftChange } = renderDraft();
+      fireEvent.keyDown(group, { key: 'ArrowRight', altKey: true, shiftKey: true });
+      expect(onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          scheduledStartAt: '2026-06-05T13:00:00.000Z',
+          scheduledEndAt: '2026-06-05T15:30:00.000Z',
+          durationMinutes: 150,
+        }),
+      );
+    });
+
+    it('al llegar al límite del horario lo dice en la región viva y no cambia el borrador', () => {
+      // 07:00 es el inicio del rango visible: moverlo antes no es posible.
+      const { group, onDailyDraftChange, live } = renderDraft({
+        dailyDraft: buildDraft('2026-06-05T12:00:00.000Z', '2026-06-05T14:00:00.000Z'),
+      });
+      fireEvent.keyDown(group, { key: 'ArrowLeft', altKey: true });
+      expect(onDailyDraftChange).not.toHaveBeenCalled();
+      expect(live()).toContain('No se puede mover antes de las 07:00');
+    });
+
+    it('Alt + ↓ pasa al técnico siguiente y desde el último dice que no hay más', () => {
+      const { group, onDailyDraftChange } = renderDraft();
+      fireEvent.keyDown(group, { key: 'ArrowDown', altKey: true });
+      expect(onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ assignedUserId: 'tech-2' }),
+      );
+    });
+
+    it('desde el último técnico Alt + ↓ lo dice y no cambia el borrador', () => {
+      const { group, onDailyDraftChange, live } = renderDraft({
+        dailyDraft: { ...buildDraft(), assignedUserId: 'tech-2' },
+      });
+      fireEvent.keyDown(group, { key: 'ArrowDown', altKey: true });
+      expect(onDailyDraftChange).not.toHaveBeenCalled();
+      expect(live()).toContain('Ya es el último técnico de la lista');
+    });
+
+    it('Alt + Mayús + ← quita 30 min hasta el mínimo de 30 y ahí lo dice sin cambiar el borrador', () => {
+      // 08:00 a 09:30 (90 min): quitar 30 queda en 60 y vuelve a bajar a 30, el mínimo permitido.
+      const ninety = buildDraft('2026-06-05T13:00:00.000Z', '2026-06-05T14:30:00.000Z');
+      const first = renderDraft({ dailyDraft: ninety });
+      fireEvent.keyDown(first.group, { key: 'ArrowLeft', altKey: true, shiftKey: true });
+      expect(first.onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          scheduledStartAt: '2026-06-05T13:00:00.000Z',
+          scheduledEndAt: '2026-06-05T14:00:00.000Z',
+          durationMinutes: 60,
+        }),
+      );
+      expect(first.live()).not.toContain('La duración mínima');
+    });
+
+    it('con 30 min de duración, Alt + Mayús + ← dice «La duración mínima es de 30 minutos» y no cambia nada', () => {
+      const thirty = buildDraft('2026-06-05T13:00:00.000Z', '2026-06-05T13:30:00.000Z');
+      const { group, onDailyDraftChange, live } = renderDraft({ dailyDraft: thirty });
+      fireEvent.keyDown(group, { key: 'ArrowLeft', altKey: true, shiftKey: true });
+      expect(onDailyDraftChange).not.toHaveBeenCalled();
+      expect(live()).toContain('La duración mínima es de 30 minutos');
+      // Y 30 → 60 sí se puede: el mínimo no bloquea agrandar.
+      fireEvent.keyDown(group, { key: 'ArrowRight', altKey: true, shiftKey: true });
+      expect(onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          scheduledEndAt: '2026-06-05T14:00:00.000Z',
+          durationMinutes: 60,
+        }),
+      );
+    });
+
+    it('Alt + → no extiende pasado el cierre de la rejilla y lo dice', () => {
+      // 18:30 a 19:00 de Bogotá: el borde del rango visible; estirar más no cabe.
+      const late = buildDraft('2026-06-05T23:30:00.000Z', '2026-06-06T00:00:00.000Z');
+      const { group, onDailyDraftChange, live } = renderDraft({ dailyDraft: late });
+      fireEvent.keyDown(group, { key: 'ArrowRight', altKey: true, shiftKey: true });
+      expect(onDailyDraftChange).not.toHaveBeenCalled();
+      expect(live()).toMatch(/No se puede (extender|mover) después de las \d\d:\d\d/);
+    });
+
+    it('Alt + ↑ pasa al técnico anterior; desde el primero dice que no hay más y no cambia el borrador', () => {
+      const last = renderDraft({ dailyDraft: { ...buildDraft(), assignedUserId: 'tech-2' } });
+      fireEvent.keyDown(last.group, { key: 'ArrowUp', altKey: true });
+      expect(last.onDailyDraftChange).toHaveBeenCalledTimes(1);
+      expect(last.onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ assignedUserId: 'tech-1' }),
+      );
+    });
+
+    it('desde el primer técnico Alt + ↑ dice «Ya es el primer técnico de la lista»', () => {
+      const { group, onDailyDraftChange, live } = renderDraft();
+      fireEvent.keyDown(group, { key: 'ArrowUp', altKey: true });
+      expect(onDailyDraftChange).not.toHaveBeenCalled();
+      expect(live()).toContain('Ya es el primer técnico de la lista');
+      expect(live()).not.toContain('último');
+    });
+
+    it('anuncia en la región viva el nuevo horario y el técnico tras cada cambio por teclado', () => {
+      function Controlled() {
+        const [draft, setDraft] = useState(buildDraft());
+        return (
+          <ScheduleCalendar
+            {...dayProps}
+            technicians={[technician as any, technician2 as any]}
+            view="day"
+            dailyDraft={draft}
+            onDailyDraftChange={(next) => setDraft({ ...next, validationState: 'valid' })}
+            onDailyDraftConfirm={jest.fn()}
+            onDailyDraftDiscard={jest.fn()}
+          />
+        );
+      }
+      render(<Controlled />);
+      const live = () =>
+        Array.from(document.querySelectorAll('p[role="status"]'))
+          .map((node) => node.textContent)
+          .join('');
+      const draft = () => screen.getByRole('group', { name: /^Instalación fibra/ });
+      // La región viva solo habla si el foco está en el borrador (quien lo opera con el teclado).
+      act(() => draft().focus());
+      // Mover 30 min: el nombre del borrador y la región viva dicen 08:30 a 10:30.
+      fireEvent.keyDown(draft(), { key: 'ArrowRight', altKey: true });
+      expect(draft()).toHaveAccessibleName('Instalación fibra, 08:30 a 10:30');
+      expect(live()).toContain('Instalación fibra, 08:30 a 10:30');
+      // Estirar 30 min: 08:30 a 11:00.
+      fireEvent.keyDown(draft(), { key: 'ArrowRight', altKey: true, shiftKey: true });
+      expect(live()).toContain('Instalación fibra, 08:30 a 11:00');
+      // Cambiar de técnico: el anuncio nombra al nuevo responsable con la misma hora.
+      fireEvent.keyDown(draft(), { key: 'ArrowDown', altKey: true });
+      expect(live()).toContain('Instalación fibra, 08:30 a 11:00, Mario Rojas');
+    });
+
+    it('el tacto no arrastra el borrador: un pointerdown táctil en el cuerpo no empieza ningún gesto', () => {
+      const { group, onDailyDraftChange } = renderDraft();
+      fireEvent.pointerDown(group, { pointerType: 'touch', clientX: 10, clientY: 10 });
+      fireEvent(document, new MouseEvent('pointermove', { clientX: 400, clientY: 10 }));
+      fireEvent(document, new MouseEvent('pointerup'));
+      expect(onDailyDraftChange).not.toHaveBeenCalled();
+    });
+
+    it('arrastrar con puntero fino sigue al puntero aunque el borrador cambie de celda', () => {
+      // jsdom no calcula cajas: cada celda mide 80 px de ancho por columna y 60 de alto por fila.
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const col = Number(this.dataset['col'] ?? -1);
+        const row = Number(this.dataset['row'] ?? -1);
+        const left = col * 80;
+        const top = row * 60;
+        return {
+          left,
+          right: left + 80,
+          top,
+          bottom: top + 60,
+          width: 80,
+          height: 60,
+          x: left,
+          y: top,
+          toJSON: () => ({}),
+        };
+      });
+      const seen: string[] = [];
+      function Controlled() {
+        const [draft, setDraft] = useState(buildDraft());
+        return (
+          <ScheduleCalendar
+            {...dayProps}
+            technicians={[technician as any, technician2 as any]}
+            view="day"
+            dailyDraft={draft}
+            onDailyDraftChange={(next) => {
+              seen.push(next.scheduledStartAt);
+              setDraft({ ...next, validationState: 'valid' });
+            }}
+            onDailyDraftConfirm={jest.fn()}
+            onDailyDraftDiscard={jest.fn()}
+          />
+        );
+      }
+      render(<Controlled />);
+      const group = screen.getByRole('group', { name: /^Instalación fibra/ });
+      fireEvent.pointerDown(group, { pointerType: 'mouse', clientX: 10, clientY: 10 });
+      // Columna 3 = 08:30 y columna 5 = 09:30 (el rango visible empieza a las 07:00).
+      fireEvent(document, new MouseEvent('pointermove', { clientX: 3 * 80 + 5, clientY: 10 }));
+      fireEvent(document, new MouseEvent('pointermove', { clientX: 5 * 80 + 5, clientY: 10 }));
+      fireEvent(document, new MouseEvent('pointerup'));
+
+      expect(seen).toEqual(['2026-06-05T13:30:00.000Z', '2026-06-05T14:30:00.000Z']);
+    });
+
+    it('un borrador inválido bloquea «Confirmar agenda» y explica por qué', () => {
+      renderDraft({ dailyDraft: { ...buildDraft(), validationState: 'conflict' } });
+      expect(screen.getByRole('button', { name: 'Confirmar agenda' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Quitar borrador' })).toBeEnabled();
+      expect(screen.getByRole('group', { name: /Instalación fibra/ })).toHaveAccessibleDescription(
+        /\S/,
+      );
+    });
+
+    it('confirmar y quitar llaman a sus acciones sin arrastrar el borrador', () => {
+      const onDailyDraftConfirm = jest.fn();
+      const onDailyDraftDiscard = jest.fn();
+      const { onDailyDraftChange } = renderDraft({ onDailyDraftConfirm, onDailyDraftDiscard });
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Confirmar agenda' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar agenda' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Quitar borrador' }));
+      expect(onDailyDraftConfirm).toHaveBeenCalledTimes(1);
+      expect(onDailyDraftDiscard).toHaveBeenCalledTimes(1);
+      expect(onDailyDraftChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Semana (§3.19)', () => {
+    it('un solo grid con siete días y el total del día en cada encabezado', () => {
+      const days = [
+        '2026-06-01',
+        '2026-06-02',
+        '2026-06-03',
+        '2026-06-04',
+        '2026-06-05',
+        '2026-06-06',
+        '2026-06-07',
+      ].map((key, index) => ({
+        ...day,
+        key,
+        date: new Date(`${key}T05:00:00.000Z`),
+        label: `día ${key}`,
+        events:
+          index === 4 ? [buildEvent(), buildEvent({ id: 'evt-2', title: 'Otra visita' })] : [],
+      }));
+      render(<ScheduleCalendar {...dayProps} days={days as any} view="week" />);
+
+      expect(screen.getAllByRole('grid')).toHaveLength(1);
+      // 7 días y la esquina «Hora».
+      expect(screen.getAllByRole('columnheader')).toHaveLength(8);
+      expect(screen.getByRole('columnheader', { name: /5 de junio/i })).toHaveTextContent(
+        /2 eventos/,
+      );
+    });
+
+    it('la suma de los totales de los siete encabezados es la cantidad de eventos del subtítulo (CA 16)', () => {
+      const keys = [
+        '2026-06-01',
+        '2026-06-02',
+        '2026-06-03',
+        '2026-06-04',
+        '2026-06-05',
+        '2026-06-06',
+        '2026-06-07',
+      ];
+      const counts = [0, 2, 1, 0, 3, 0, 1];
+      const days = keys.map((key, index) => ({
+        ...day,
+        key,
+        date: new Date(`${key}T05:00:00.000Z`),
+        events: Array.from({ length: counts[index] as number }, (_, n) =>
+          buildEvent({
+            id: `${key}-${n}`,
+            scheduledStartAt: `${key}T${String(13 + n).padStart(2, '0')}:00:00.000Z`,
+            scheduledEndAt: `${key}T${String(14 + n).padStart(2, '0')}:00:00.000Z`,
+          }),
+        ),
+      }));
+      render(<ScheduleCalendar {...dayProps} days={days as any} view="week" />);
+
+      const total = screen
+        .getAllByRole('columnheader')
+        .map((header) => /(\d+) eventos?/.exec(header.getAttribute('aria-label') ?? '')?.[1])
+        .reduce((sum, value) => sum + Number(value ?? 0), 0);
+      expect(total).toBe(7);
+    });
+
+    it('Al abrir un día desde Semana el foco pasa a la rejilla del día y no se pierde en el documento', () => {
+      // Regla: el botón «Abrir día» se desmonta al cambiar de vista (contrato §3.19, foco reubicado).
+      function Host() {
+        const [view, setView] = useState<'week' | 'day'>('week');
+        return <ScheduleCalendar {...dayProps} view={view} onOpenDay={() => setView('day')} />;
+      }
+      render(<Host />);
+
+      const open = screen.getByRole('button', { name: /Abrir día viernes 5 de junio/i });
+      open.focus();
+      fireEvent.click(open);
+
+      expect(screen.getByRole('grid').contains(document.activeElement)).toBe(true);
+    });
+
+    it('Abrir día lleva al día completo', () => {
+      const onOpenDay = jest.fn();
+      render(<ScheduleCalendar {...dayProps} view="week" onOpenDay={onOpenDay} />);
+
+      fireEvent.click(screen.getByRole('button', { name: /Abrir día viernes 5 de junio/i }));
+      expect(onOpenDay).toHaveBeenCalledWith('2026-06-05');
+    });
+
+    it('con eventos simultáneos muestra uno y «+N»; ninguno desaparece', () => {
+      const same = Array.from({ length: 3 }, (_, index) =>
+        buildEvent({ id: `s-${index}`, title: `Simultánea ${index}` }),
+      );
+      render(
+        <ScheduleCalendar {...dayProps} view="week" days={[{ ...day, events: same } as any]} />,
+      );
+      expect(screen.getByRole('button', { name: /^\+2/ })).toBeInTheDocument();
+      // Se muestra una sola de las tres (CA 12): ni dos ni las tres.
+      expect(document.querySelectorAll('[data-est]')).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: /Simultánea/ })).toHaveLength(1);
+    });
+  });
+
+  describe('Mes (§3.19)', () => {
+    it('muestra como máximo tres chips y «+n más» con el resto, y abre el día', () => {
+      const onOpenDay = jest.fn();
+      const many = Array.from({ length: 5 }, (_, index) => eventAt(index, 7 + index));
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="month"
+          days={[{ ...day, events: many } as any]}
+          onOpenDay={onOpenDay}
+        />,
+      );
+
+      expect(screen.getByText('+2 más')).toBeInTheDocument();
+      // CA 2: exactamente tres chips en la celda (ni 2 ni 4) y el resto en «+n más».
+      const cellOfDay = cell(/viernes 5 de junio/i);
+      expect(cellOfDay.querySelectorAll('[data-est]')).toHaveLength(3);
+      expect(
+        within(cellOfDay)
+          .getAllByRole('button', { name: /Visita \d/ })
+          .map((chip) => chip.getAttribute('aria-label')),
+      ).toEqual([
+        expect.stringContaining('Visita 0'),
+        expect.stringContaining('Visita 1'),
+        expect.stringContaining('Visita 2'),
+      ]);
+      fireEvent.click(screen.getByRole('button', { name: /Abrir día viernes 5 de junio/i }));
+      expect(onOpenDay).toHaveBeenCalledWith('2026-06-05');
+    });
+
+    it('sin días visibles lo dice', () => {
+      render(
+        <ScheduleCalendar
+          days={[]}
+          view="month"
+          technicians={[]}
+          techniciansById={new Map()}
+          onSelectEvent={jest.fn()}
+        />,
+      );
+      expect(screen.getByText('No hay días visibles')).toBeInTheDocument();
+    });
+  });
+
+  describe('estado vacío', () => {
+    it('sin eventos en el rango dice «Sin eventos en el rango» y ofrece «Nueva solicitud»', () => {
+      const onCreateRequest = jest.fn();
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="week"
+          days={[{ ...day, events: [] } as any]}
+          onCreateRequest={onCreateRequest}
+        />,
+      );
+      expect(screen.getByText('Sin eventos en el rango')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Nueva solicitud' }));
+      expect(onCreateRequest).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('bajo md (§3.41.14, regla 2)', () => {
+    const mobile = () =>
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: (query: string) => ({
+          matches: false,
+          media: query,
+          addEventListener: jest.fn(),
+          removeEventListener: jest.fn(),
+        }),
+      });
+    afterEach(() => {
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
+
+    it('monta solo la lista por día y ninguna rejilla', () => {
+      mobile();
+      render(<ScheduleCalendar {...dayProps} view="week" />);
+
+      expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+      expect(screen.getByText('Instalación agenda')).toBeInTheDocument();
+    });
+
+    it('en escritorio monta la rejilla y no la lista', () => {
+      render(<ScheduleCalendar {...dayProps} view="week" />);
+      expect(screen.getAllByRole('grid')).toHaveLength(1);
+    });
+  });
+
+  describe('Semana: celda libre, horario por día y festivos (§3.19)', () => {
+    const week = ['2026-06-05', '2026-06-06'].map((key) => ({
+      ...day,
+      key,
+      date: new Date(`${key}T05:00:00.000Z`),
+      events: [],
+    }));
+
+    it('una celda libre abre «Nueva visita» con día y hora, sin responsable', () => {
+      const onCreateEventSlot = jest.fn();
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          days={week as any}
+          view="week"
+          onCreateEventSlot={onCreateEventSlot}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('gridcell', { name: /^sábado 6 de junio, 12:00/ }));
+
+      expect(onCreateEventSlot).toHaveBeenCalledWith({
+        dayKey: '2026-06-06',
+        scheduledStartAt: '2026-06-06T17:00:00.000Z',
+        scheduledEndAt: '2026-06-06T18:00:00.000Z',
+      });
+    });
+
+    it('el horario cambia por día: el cerrado y el festivo se leen «fuera de horario» y «festivo»', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          days={week as any}
+          view="week"
+          operatingWindows={{
+            '2026-06-05': {
+              status: 'OPEN',
+              source: 'COMPANY_HOURS',
+              startTime: '09:00',
+              endTime: '17:00',
+              reason: null,
+            },
+            '2026-06-06': {
+              status: 'CLOSED',
+              source: 'HOLIDAY_BLACKOUT',
+              startTime: null,
+              endTime: null,
+              reason: 'Día de prueba',
+            },
+          }}
+        />,
+      );
+
+      // 08:00 del viernes queda fuera de su horario (09:00 a 17:00); 12:00 está dentro.
+      expect(
+        screen.getByRole('gridcell', { name: /^viernes 5 de junio, 08:00/ }),
+      ).toHaveAccessibleName(/fuera de horario/);
+      expect(
+        screen.getByRole('gridcell', { name: /^viernes 5 de junio, 12:00/ }),
+      ).not.toHaveAccessibleName(/fuera de horario/);
+      // El sábado es festivo cerrado: todo fuera de horario y con el nombre del festivo.
+      const saturday = screen.getByRole('gridcell', { name: /^sábado 6 de junio, 12:00/ });
+      expect(saturday).toHaveAccessibleName(/fuera de horario/);
+      expect(saturday).toHaveAccessibleName(/festivo Día de prueba/);
+    });
+
+    it('sin ventana conocida no inventa horas: ninguna celda dice «fuera de horario»', () => {
+      render(<ScheduleCalendar {...dayProps} days={week as any} view="week" />);
+      expect(screen.queryAllByRole('gridcell', { name: /fuera de horario/ })).toHaveLength(0);
+    });
+  });
+
+  describe('región viva (§3.19)', () => {
+    const live = () =>
+      Array.from(document.querySelectorAll('p[role="status"]'))
+        .map((node) => node.textContent)
+        .join('');
+    const weekDays = ['2026-06-05', '2026-06-06', '2026-06-07'].map((key) => ({
+      ...day,
+      key,
+      date: new Date(`${key}T05:00:00.000Z`),
+      events: [buildEvent()],
+    }));
+
+    it('dice la vista y el rango real al cambiar de vista, el rango y el responsable, y no al abrir', () => {
+      const { rerender } = render(
+        <ScheduleCalendar {...dayProps} view="day" selectedTechnicianName={null} />,
+      );
+      expect(live()).toBe('');
+
+      rerender(
+        <ScheduleCalendar
+          {...dayProps}
+          days={weekDays as any}
+          view="week"
+          selectedTechnicianName={null}
+        />,
+      );
+      expect(live()).toBe('Vista Semana. 5 al 7 de junio de 2026.');
+
+      rerender(
+        <ScheduleCalendar
+          {...dayProps}
+          days={weekDays.slice(1) as any}
+          view="week"
+          selectedTechnicianName={null}
+        />,
+      );
+      expect(live()).toBe('6 al 7 de junio de 2026.');
+
+      rerender(
+        <ScheduleCalendar
+          {...dayProps}
+          days={weekDays.slice(1) as any}
+          view="week"
+          selectedTechnicianName="Luisa Campos"
+        />,
+      );
+      expect(live()).toBe('Responsable: Luisa Campos.');
+    });
+
+    it('«Mostrando hoy» cuando el rango es el día de hoy de la empresa', () => {
+      const { rerender } = render(<ScheduleCalendar {...dayProps} view="month" />);
+      rerender(<ScheduleCalendar {...dayProps} view="day" />);
+      expect(live()).toBe('Vista Día. Mostrando hoy, viernes 5 de junio de 2026.');
+    });
   });
 });

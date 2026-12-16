@@ -159,7 +159,7 @@ export function ScheduleEventDrawer({
 
           {/* ── Contexto operativo ── */}
           <Panel variant="soft" title="Contexto operativo" headingLevel={3}>
-            <div className="space-y-3 text-sm text-gray-600 dark:text-gray-300">
+            <div className="space-y-3 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
               <p className="flex items-start gap-2">
                 <CalendarClock
                   className="mt-0.5 h-4 w-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
@@ -213,7 +213,7 @@ export function ScheduleEventDrawer({
               </p>
             </div>
             {event.description?.trim() ? (
-              <p className="mt-4 rounded-2xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-600 dark:border-dark-border dark:bg-dark-surface-2 dark:text-gray-300">
+              <p className="mt-4 rounded-2xl border border-line bg-white px-4 py-3 text-sm text-iwana-neutral-800 dark:border-dark-border dark:bg-dark-surface-2 dark:text-iwana-neutral-300">
                 {event.description}
               </p>
             ) : null}
@@ -238,7 +238,7 @@ export function ScheduleEventDrawer({
               ) : undefined
             }
           >
-            <p className="text-sm text-gray-600 dark:text-gray-300">
+            <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {terminalEvent
                 ? 'El evento está cerrado y solo puede consultarse.'
                 : 'Elige una acción de coordinación para mantener la visita al día.'}
@@ -287,7 +287,7 @@ export function ScheduleEventDrawer({
 
           {/* ── Historial de cambios — compacto ── */}
           <Panel title="Historial de cambios" headingLevel={3}>
-            <div className="space-y-0.5 text-xs leading-4 text-gray-500 dark:text-gray-400">
+            <div className="space-y-0.5 text-xs leading-4 text-iwana-neutral-700 dark:text-iwana-neutral-400">
               <p>
                 Creado: {formatChangeTimestamp(event.createdAt ?? event.scheduledStartAt, timeZone)}
               </p>

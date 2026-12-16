@@ -33,9 +33,9 @@ interface SchedulingToolbarProps {
 
 const calendarViewOptions: Array<{ value: SchedulingView; label: string }> = [
   { value: 'day', label: 'Día' },
-  { value: 'list', label: 'Lista' },
   { value: 'week', label: 'Semana' },
   { value: 'month', label: 'Mes' },
+  { value: 'list', label: 'Lista' },
 ];
 
 const allFilterOption = { value: '', label: 'Todos' };
@@ -142,15 +142,15 @@ export function SchedulingToolbar({
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>
-            {/* Bajo md no hay lista agrupada por día (§3.19): `wrap="scroll"` (v2.36) deja las cuatro
-                vistas en una fila; ya no hay override local del layout del primitive. */}
-            <SegmentedControl
-              aria-label="Vista de agenda"
-              options={calendarViewOptions}
-              value={filters.view}
-              onValueChange={(view) => setView(view as SchedulingView)}
-              wrap="scroll"
-            />
+            {/* Bajo md la Agenda es la lista por día (§3.19, §3.41.14): no hay conmutador de vistas. */}
+            <div className="hidden md:block">
+              <SegmentedControl
+                aria-label="Vista de agenda"
+                options={calendarViewOptions}
+                value={filters.view}
+                onValueChange={(view) => setView(view as SchedulingView)}
+              />
+            </div>
           </div>
 
           <div

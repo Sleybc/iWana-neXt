@@ -37,6 +37,7 @@ import {
 } from './schedule-event-time';
 import { civilDayToPickerDate, pickerDateToCivilDay } from '@/lib/civil-day-picker';
 import { useAgendaTimeZone } from './agenda-zone';
+import { ScheduleTimeField } from './ScheduleTimeField';
 import { getOperatingWindowMessage, useOperatingWindow } from './useOperatingWindow';
 
 export interface TaskAgendaStepProps {
@@ -122,12 +123,12 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
 
   return (
     <div className="space-y-5">
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
             Agenda - Tipo de Trabajo
           </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Define el tipo de trabajo de campo a realizar.
           </p>
         </div>
@@ -150,10 +151,10 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
         />
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
+      <section className="space-y-4 rounded-2xl border border-line bg-iwana-surface-soft p-4 dark:border-dark-border dark:bg-dark-surface-3">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Programación</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">Programación</h3>
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Define la fecha de visita y hora de llegada.
           </p>
         </div>
@@ -181,16 +182,18 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
             name="scheduledStartTimeLocal"
             control={control}
             render={({ field }) => (
-              <Select
+              <ScheduleTimeField
                 id="schedule-event-time"
                 label="Hora de llegada"
                 value={field.value}
                 placeholder="Selecciona una hora"
                 options={scheduleTimeOptions}
-                onChange={(event) => field.onChange(event.target.value)}
-                {...(errors.scheduledStartTimeLocal?.message
-                  ? { error: String(errors.scheduledStartTimeLocal.message) }
-                  : {})}
+                onValueChange={field.onChange}
+                error={
+                  errors.scheduledStartTimeLocal?.message
+                    ? String(errors.scheduledStartTimeLocal.message)
+                    : undefined
+                }
               />
             )}
           />
@@ -199,12 +202,12 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+              <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
                 Duración estimada
               </p>
             </div>
 
-            <div className="flex items-center gap-2 rounded-2xl border border-gray-200 bg-white p-1 dark:border-dark-border-2 dark:bg-dark-surface-2">
+            <div className="flex items-center gap-2 rounded-2xl border border-line bg-white p-1 dark:border-dark-border-2 dark:bg-dark-surface-2">
               <Button
                 type="button"
                 variant={durationMode === 'quick' ? 'primary' : 'ghost'}
@@ -335,10 +338,12 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
           )}
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Persona asignada</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
+            Persona asignada
+          </h3>
+          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
             Define quién atenderá la visita en campo.
           </p>
         </div>
@@ -362,9 +367,9 @@ export function TaskAgendaStep({ form, technicians }: TaskAgendaStepProps) {
         />
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
+      <section className="space-y-4 rounded-2xl border border-line bg-white p-4 dark:border-dark-border dark:bg-dark-surface-2">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+          <h3 className="text-sm font-semibold text-iwana-primary dark:text-white">
             Ubicación y Dirección
           </h3>
         </div>
