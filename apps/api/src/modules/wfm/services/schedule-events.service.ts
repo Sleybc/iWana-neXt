@@ -81,6 +81,9 @@ const MOVE_TO_PENDING_ALLOWED_STATUSES = new Set<ScheduleEventStatus>([
 /** Duracion minima del evento: 15 minutos en milisegundos. */
 const MIN_DURATION_MS = 15 * 60 * 1000;
 
+const nullableUuid = (value: string | null | undefined): string | null =>
+  value === undefined || value === null ? null : value.toLowerCase();
+
 /**
  * `executionOrderId` es la clave natural del acto E3: repetir el mismo vínculo
  * con el mismo contenido devuelve el evento dueño, sin crear otro.
@@ -104,8 +107,6 @@ function isSameExecutionOrderSchedule(
       persistedNumber.toFixed(7) === requested.toFixed(7)
     );
   };
-  const nullableUuid = (value: string | null | undefined): string | null =>
-    value === undefined || value === null ? null : value.toLowerCase();
 
   return (
     event.type === input.type &&
@@ -524,9 +525,10 @@ export class ScheduleEventsService {
   ): Promise<ScheduleEvent> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = UpdateScheduleEventSchema.parse(input);
+    const changesTime = Boolean(validated.scheduledStartAt || validated.scheduledEndAt);
     // Puede abrir su propia conexión: se lee antes de la transacción, sin conocer aún el tipo.
     const timezone =
-      validated.scheduledStartAt || validated.scheduledEndAt
+      changesTime || validated.assignedUserId || validated.organizationSiteId !== undefined
         ? await this.tenantSettingsReadPort.getTimezone(tenantId)
         : null;
 
@@ -549,21 +551,27 @@ export class ScheduleEventsService {
           ? validated.organizationSiteId
           : (event.organizationSiteId ?? null);
 
-      // Si se cambia el horario, verificar conflictos excluyendo el evento actual
-      if (validated.scheduledStartAt || validated.scheduledEndAt) {
+      const assignedUid = validated.assignedUserId ?? event.assignedUserId;
+      // Reenviar la misma persona o sede no es un cambio.
+      const changesAssignment =
+        nullableUuid(assignedUid) !== nullableUuid(event.assignedUserId) ||
+        nullableUuid(organizationSiteId) !== nullableUuid(event.organizationSiteId);
+
+      // Si cambia el horario, la persona o la sede, validar ventana y cruces sin contar este evento
+      if (changesTime || changesAssignment) {
         const startAt = validated.scheduledStartAt ?? event.scheduledStartAt.toISOString();
         const endAt = validated.scheduledEndAt ?? event.scheduledEndAt.toISOString();
-        const assignedUid = validated.assignedUserId ?? event.assignedUserId;
 
         const nextStartAt = new Date(startAt);
         const nextEndAt = new Date(endAt);
-        const startMs = nextStartAt.getTime();
-        const endMs = nextEndAt.getTime();
-        if (endMs - startMs < MIN_DURATION_MS) {
-          throw new BadRequestException('La duracion minima del evento es de 15 minutos');
-        }
+        // Reasignar no elige una hora nueva: vale también para un evento ya empezado.
+        if (changesTime) {
+          if (nextEndAt.getTime() - nextStartAt.getTime() < MIN_DURATION_MS) {
+            throw new BadRequestException('La duracion minima del evento es de 15 minutos');
+          }
 
-        assertScheduleStartNotInPast(nextStartAt);
+          assertScheduleStartNotInPast(nextStartAt);
+        }
 
         await this.assertInstallationScheduleWindow(
           event.type,

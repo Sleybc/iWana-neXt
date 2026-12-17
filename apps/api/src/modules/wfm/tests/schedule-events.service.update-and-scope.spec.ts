@@ -23,6 +23,7 @@ const EVENT_ID = '11111111-1111-4111-8111-111111111111';
 const OWNER_ID = '22222222-2222-4222-8222-222222222222';
 const OTHER_ID = '33333333-3333-4333-8333-333333333333';
 const SITE_ID = '44444444-4444-4444-8444-444444444444';
+const LETTERS_ID = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
 
 const actorOf = (sub: string): JwtPayload => ({
   sub,
@@ -406,6 +407,151 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
     });
   });
 
+  describe('cambiar solo la persona o la sede', () => {
+    const CONFLICT = 'La persona asignada ya tiene un evento activo en ese rango horario';
+    const OUTSIDE = 'La instalacion debe quedar dentro del horario operativo configurado.';
+    /** Ya empezado respecto del reloj de la suite (08:00Z) y sin terminar. */
+    const started = {
+      scheduledStartAt: new Date('2026-06-01T07:00:00Z'),
+      scheduledEndAt: new Date('2026-06-01T09:00:00Z'),
+    };
+    const closeWindow = () =>
+      windowResolver.resolveWithManager.mockResolvedValue({
+        status: 'CLOSED',
+        source: 'SITE_HOURS',
+        startTime: null,
+        endTime: null,
+        reason: 'Sede cerrada',
+      });
+    const expectNothingWritten = () => {
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(audit.logWithin).not.toHaveBeenCalled();
+    };
+
+    it('con cruce se rechaza, excluye el propio evento y no escribe ni audita', async () => {
+      manager.findOne.mockResolvedValue(buildEvent());
+      conflicts.hasConflictWithManager.mockResolvedValue(true);
+
+      await expect(
+        service.update(EVENT_ID, { assignedUserId: OTHER_ID }, actorOf(OWNER_ID)),
+      ).rejects.toThrow(new BadRequestException(CONFLICT));
+
+      expect(conflicts.hasConflictWithManager).toHaveBeenCalledWith(manager, {
+        tenantId: 'tenant-001',
+        assignedUserId: OTHER_ID,
+        scheduledStartAt: '2026-06-01T14:00:00.000Z',
+        scheduledEndAt: '2026-06-01T16:00:00.000Z',
+        excludeEventId: EVENT_ID,
+      });
+      expectNothingWritten();
+    });
+
+    it('sin cruce reasigna; un soporte no consulta la ventana', async () => {
+      manager.findOne.mockResolvedValue(buildEvent());
+
+      const result = await service.update(
+        EVENT_ID,
+        { assignedUserId: OTHER_ID },
+        actorOf(OWNER_ID),
+      );
+
+      expect(result.assignedUserId).toBe(OTHER_ID);
+      expect(conflicts.hasConflictWithManager).toHaveBeenCalledTimes(1);
+      expect(windowResolver.resolveWithManager).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['la persona', { assignedUserId: OTHER_ID }, SITE_ID, OTHER_ID],
+      ['la sede', { organizationSiteId: OTHER_ID }, OTHER_ID, OWNER_ID],
+      ['la sede, al quitarla', { organizationSiteId: null }, null, OWNER_ID],
+    ])(
+      'una instalación fuera de ventana se rechaza al cambiar %s',
+      async (_case, input, organizationSiteId, technicianId) => {
+        manager.findOne.mockResolvedValue(buildEvent({ type: WfmWorkType.INSTALLATION }));
+        closeWindow();
+
+        await expect(service.update(EVENT_ID, input, actorOf(OWNER_ID))).rejects.toThrow(
+          new BadRequestException(OUTSIDE),
+        );
+
+        expect(windowResolver.resolveWithManager).toHaveBeenCalledWith(
+          manager,
+          expect.objectContaining({ organizationSiteId, technicianId, dateLocal: '2026-06-01' }),
+        );
+        expectNothingWritten();
+      },
+    );
+
+    it('quitar la sede dentro de la ventana y sin cruce se acepta', async () => {
+      manager.findOne.mockResolvedValue(buildEvent({ type: WfmWorkType.INSTALLATION }));
+
+      const result = await service.update(
+        EVENT_ID,
+        { organizationSiteId: null },
+        actorOf(OWNER_ID),
+      );
+
+      expect(result.organizationSiteId).toBeNull();
+      expect(windowResolver.resolveWithManager).toHaveBeenCalledTimes(1);
+      expect(conflicts.hasConflictWithManager).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['sin reenviar persona ni sede', SITE_ID, {}],
+      [
+        'reenviando la misma persona y sede',
+        SITE_ID,
+        { assignedUserId: OWNER_ID, organizationSiteId: SITE_ID },
+      ],
+      [
+        'reenviándolas en mayúsculas',
+        LETTERS_ID,
+        {
+          assignedUserId: LETTERS_ID.toUpperCase(),
+          organizationSiteId: LETTERS_ID.toUpperCase(),
+        },
+      ],
+      ['reenviando la sede nula de un evento sin sede', null, { organizationSiteId: null }],
+    ])(
+      'editar título y dirección de una instalación ya empezada, %s, no valida',
+      async (_case, siteId, resent) => {
+        manager.findOne.mockResolvedValue(
+          buildEvent({
+            ...started,
+            type: WfmWorkType.INSTALLATION,
+            organizationSiteId: siteId,
+            assignedUserId: siteId === LETTERS_ID ? LETTERS_ID : OWNER_ID,
+          }),
+        );
+        closeWindow();
+        conflicts.hasConflictWithManager.mockResolvedValue(true);
+
+        await service.update(
+          EVENT_ID,
+          { title: 'Visita', address: 'Calle 1 # 2-3', ...resent },
+          actorOf(OWNER_ID),
+        );
+
+        expect(windowResolver.resolveWithManager).not.toHaveBeenCalled();
+        expect(conflicts.hasConflictWithManager).not.toHaveBeenCalled();
+        expect(manager.update).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('un evento ya empezado se puede reasignar, pero sigue comprobando el cruce', async () => {
+      manager.findOne.mockResolvedValue(buildEvent(started));
+
+      await service.update(EVENT_ID, { assignedUserId: OTHER_ID }, actorOf(OWNER_ID));
+      expect(manager.update).toHaveBeenCalledTimes(1);
+
+      conflicts.hasConflictWithManager.mockResolvedValue(true);
+      await expect(
+        service.update(EVENT_ID, { assignedUserId: OTHER_ID }, actorOf(OWNER_ID)),
+      ).rejects.toThrow(CONFLICT);
+      expect(manager.update).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('editar y reprogramar: una sola conexión a la vez', () => {
     const range = {
       scheduledStartAt: '2026-06-01T14:00:00Z',
@@ -456,13 +602,20 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       target.update(EVENT_ID, range, actorOf(OWNER_ID));
     const reschedule = (target: ScheduleEventsService) =>
       target.reschedule(EVENT_ID, { ...range, reason: 'Cambio de cita' }, actorOf(OWNER_ID));
+    const reassign = (target: ScheduleEventsService) =>
+      target.update(EVENT_ID, { assignedUserId: OTHER_ID }, actorOf(OWNER_ID));
+    const changeSite = (target: ScheduleEventsService) =>
+      target.update(EVENT_ID, { organizationSiteId: OTHER_ID }, actorOf(OWNER_ID));
 
     it.each([
-      ['editar', 'una instalación', WfmWorkType.INSTALLATION, edit],
-      ['editar', 'un soporte', WfmWorkType.SUPPORT, edit],
+      ['editar el horario de', 'una instalación', WfmWorkType.INSTALLATION, edit],
+      ['editar el horario de', 'un soporte', WfmWorkType.SUPPORT, edit],
       ['reprogramar', 'una instalación', WfmWorkType.INSTALLATION, reschedule],
       ['reprogramar', 'un soporte', WfmWorkType.SUPPORT, reschedule],
-    ])('%s el horario de %s', async (_action, _event, type, run) => {
+      ['cambiar solo la persona de', 'una instalación', WfmWorkType.INSTALLATION, reassign],
+      ['cambiar solo la persona de', 'un soporte', WfmWorkType.SUPPORT, reassign],
+      ['cambiar solo la sede de', 'una instalación', WfmWorkType.INSTALLATION, changeSite],
+    ])('%s %s', async (_action, _event, type, run) => {
       const { connections, getRawOne, target } = setup(type);
 
       await run(target);
@@ -474,7 +627,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       expect(connections.max).toBe(1);
     });
 
-    it('editar sin cambiar el horario no lee la zona horaria', async () => {
+    it('editar sin horario, persona ni sede no lee la zona horaria', async () => {
       const { getTimezone, target } = setup(WfmWorkType.INSTALLATION);
 
       await target.update(EVENT_ID, { title: 'Revisión de enlace' }, actorOf(OWNER_ID));

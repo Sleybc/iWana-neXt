@@ -23,6 +23,7 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { VisitRequestsService } from '../services/visit-requests.service';
 
@@ -180,7 +181,7 @@ describeWithDb('WFM deuda D2 — alcance de sede, sede nula y auditoría (Postgr
       dataSource,
       { getTimezone: async () => 'UTC' } as never,
       {} as never,
-      {} as never,
+      new ScheduleConflictService(dataSource),
       {} as never,
       { findExpedienteId: async () => null } as never,
       audit,

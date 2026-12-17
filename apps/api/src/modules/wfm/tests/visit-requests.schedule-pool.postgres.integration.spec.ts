@@ -421,6 +421,101 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
     },
   );
 
+  describe('cambiar solo la persona o la sede de un evento', () => {
+    const closedSite = randomUUID();
+    const update = (id: string, input: Parameters<ScheduleEventsService['update']>[1]) =>
+      inTenant(() => scheduleEvents.update(id, input, actor));
+    const rowOf = async (id: string) =>
+      (
+        (await dataSource.query(
+          `SELECT assigned_user_id AS person, organization_site_id AS site,
+                  (SELECT COUNT(*)::int FROM ${q('audit_logs')}
+                    WHERE entity_id = e.id::text AND action = 'UPDATE') AS audits
+             FROM ${q('schedule_events')} e WHERE id = $1`,
+          [id],
+        )) as Array<{ person: string; site: string | null; audits: number }>
+      )[0]!;
+
+    beforeAll(async () => {
+      await dataSource.query(
+        `INSERT INTO ${q('wfm_site_business_hours')}
+          (tenant_id, organization_site_id, weekday, start_time, end_time, is_enabled)
+         SELECT $1, $2, day, NULL, NULL, false
+           FROM unnest(enum_range(NULL::${q('business_hours_weekday_enum')})) AS day`,
+        [tenantId, closedSite],
+      );
+    });
+
+    it('rechaza a una persona con otro evento a esa hora sin escribir ni auditar, y acepta a una libre', async () => {
+      const id = await createEvent(WfmWorkType.SUPPORT, people[0]!, 20);
+      await createEvent(WfmWorkType.SUPPORT, people[1]!, 20);
+
+      await expect(update(id, { assignedUserId: people[1]! })).rejects.toThrow(
+        'La persona asignada ya tiene un evento activo en ese rango horario',
+      );
+      expect(await rowOf(id)).toEqual({ person: people[0], site: null, audits: 0 });
+
+      await update(id, { assignedUserId: people[2]! });
+      expect(await rowOf(id)).toEqual({ person: people[2], site: null, audits: 1 });
+    });
+
+    it('rechaza llevar una instalación a una sede cerrada y permite quitarle la sede', async () => {
+      const id = await createEvent(WfmWorkType.INSTALLATION, people[0]!, 21);
+
+      await expect(update(id, { organizationSiteId: closedSite })).rejects.toThrow(
+        'La instalacion debe quedar dentro del horario operativo configurado.',
+      );
+      expect(await rowOf(id)).toEqual({ person: people[0], site: null, audits: 0 });
+
+      await dataSource.query(
+        `UPDATE ${q('schedule_events')} SET organization_site_id = $2 WHERE id = $1`,
+        [id, closedSite],
+      );
+      await expect(update(id, { assignedUserId: people[1]! })).rejects.toThrow(
+        /horario operativo/u,
+      );
+      // Reenviar la misma sede, en mayúsculas, no es un cambio: no valida.
+      await update(id, { title: 'Otro título', organizationSiteId: closedSite.toUpperCase() });
+      expect(await rowOf(id)).toEqual({ person: people[0], site: closedSite, audits: 1 });
+
+      await update(id, { organizationSiteId: null });
+      expect(await rowOf(id)).toEqual({ person: people[0], site: null, audits: 2 });
+    });
+
+    it('reasigna un evento ya empezado', async () => {
+      const id = await createEvent(WfmWorkType.SUPPORT, people[0]!, 22);
+      await dataSource.query(
+        `UPDATE ${q('schedule_events')}
+            SET scheduled_start_at = now() - interval '1 hour',
+                scheduled_end_at = now() + interval '1 hour'
+          WHERE id = $1`,
+        [id],
+      );
+
+      await update(id, { assignedUserId: people[1]! });
+
+      expect((await rowOf(id)).person).toBe(people[1]);
+    });
+
+    it(`reasigna ${SIMULTANEOUS} instalaciones a la vez sin caché de zona horaria y con una conexión por petición`, async () => {
+      const ids: string[] = [];
+      for (const person of people) {
+        ids.push(await createEvent(WfmWorkType.INSTALLATION, person, 23));
+      }
+      const nextPeople = people.map(() => randomUUID());
+
+      const results = await Promise.allSettled(
+        ids.map((id, index) => update(id, { assignedUserId: nextPeople[index]! })),
+      );
+
+      expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
+      expect(await Promise.all(ids.map(async (id) => (await rowOf(id)).person))).toEqual(
+        nextPeople,
+      );
+      expect(await maxConnections(() => update(ids[0]!, { assignedUserId: randomUUID() }))).toBe(1);
+    });
+  });
+
   it('con el expediente en mayúsculas en originRef conserva el nombre en detalle, listado y OT', async () => {
     const id = await insertVisitRequest(null);
     // Sin código corto que resuelva por otra vía: el nombre solo puede salir de `originRef`.
