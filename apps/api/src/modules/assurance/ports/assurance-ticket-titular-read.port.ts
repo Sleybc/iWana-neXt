@@ -8,7 +8,10 @@ import type { TitularWriteReference } from '../../crm/ports/titular-write-refere
  * (ADR-119 D5). Corre con el `qr` del llamante y filtra por el tenant del contexto verificado.
  */
 export abstract class AssuranceTicketTitularReadPort {
-  /** Un id que no es UUID o que no existe en el tenant no aparece en el resultado. */
+  /**
+   * Un id que no es UUID, que no existe en el tenant o cuyo solicitante es un suscriptor sin
+   * referencia (nula o en blanco: titular no comprobable) no aparece en el resultado.
+   */
   abstract findTitularReferences(
     ticketIds: string[],
     qr: QueryRunner,

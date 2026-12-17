@@ -1,7 +1,6 @@
 import type { QueryRunner } from 'typeorm';
+import { canonicalTitularId } from './canonical-titular-id';
 import type { CrmSubscriberReadPort, CrmTicketPartyLookup } from './crm-subscriber-read.port';
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 /**
  * ADR-119 D5 para módulos que no son dueños de la parte: descarta las filas cuyo titular
@@ -10,9 +9,10 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  *
  * Falla cerrado: se descartan los titulares bloqueados o anonimizados (sin excepción por
  * permiso, como el detalle del ticket) y también una referencia con forma de UUID que el CRM no
- * encuentra (borrada lógicamente o inexistente: no se puede comprobar su estado). Una referencia
- * que no es UUID es un identificador externo, no una parte del CRM, y no oculta nada. Si el CRM no
- * puede verificar las marcas, o responde con menos referencias de las pedidas, lanza.
+ * encuentra (borrada lógicamente o inexistente: no se puede comprobar su estado), con espacios,
+ * mayúsculas o sin guiones incluidos. Una referencia que no es UUID es un identificador externo,
+ * no una parte del CRM, y no oculta nada. Si el CRM no puede verificar las marcas, o responde con
+ * menos referencias de las pedidas, lanza.
  */
 export async function withoutProtectedTitulars<T>(
   rows: readonly T[],
@@ -35,7 +35,7 @@ export async function withoutProtectedTitulars<T>(
     return own.every(
       (snapshot) =>
         snapshot.state === 'AVAILABLE' ||
-        (snapshot.state === 'NOT_FOUND' && !UUID_PATTERN.test(snapshot.id)),
+        (snapshot.state === 'NOT_FOUND' && canonicalTitularId(snapshot.id) === null),
     );
   });
 }

@@ -47,6 +47,41 @@ describe('withoutProtectedTitulars (ADR-119 D5, falla cerrado)', () => {
     expect(served.map((row) => row.id)).toEqual(['visible', 'externa']);
   });
 
+  it('descarta un NOT_FOUND con forma de UUID aunque venga con espacios, en mayúsculas o sin guiones', async () => {
+    const uuid = '00000000-0000-4000-8000-00000000000c';
+    const variants = {
+      conEspacios: ` ${uuid} `,
+      enMayusculas: uuid.toUpperCase(),
+      sinGuiones: uuid.replaceAll('-', ''),
+      sinGuionesConEspacios: `\t${uuid.replaceAll('-', '').toUpperCase()}\n`,
+      externa: 'CRM-EXTERNO-1',
+    };
+    const crm = crmReturning((references) => references.map((r) => answer(r, 'NOT_FOUND')));
+
+    const served = await withoutProtectedTitulars(
+      Object.keys(variants),
+      (key) => [subscriber(variants[key as keyof typeof variants])],
+      crm,
+      qr,
+    );
+
+    expect(served).toEqual(['externa']);
+  });
+
+  it('un contrato y un expediente no encontrados con forma de UUID tampoco se sirven', async () => {
+    const uuid = '00000000-0000-4000-8000-00000000000d';
+    const crm = crmReturning((references) => references.map((r) => answer(r, 'NOT_FOUND')));
+    const served = await withoutProtectedTitulars(
+      ['contrato', 'expediente'],
+      (key) => [
+        { type: key === 'contrato' ? 'CONTRACT' : 'EXPEDIENTE', id: ` ${uuid.toUpperCase()}` },
+      ],
+      crm,
+      qr,
+    );
+    expect(served).toEqual([]);
+  });
+
   it('si el CRM responde con menos referencias de las pedidas, lanza en vez de servir', async () => {
     const crm = crmReturning((references) =>
       references.slice(1).map((r) => answer(r, 'AVAILABLE')),

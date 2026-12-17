@@ -120,6 +120,17 @@ const ticket = {
   deletedRequester: { id: randomUUID(), number: 'TK-20261130-007' },
   visibleRequesterBlockedSubject: { id: randomUUID(), number: 'TK-20261130-008' },
   otherTenant: { id: randomUUID(), number: 'TK-20261130-009' },
+  // Huecos de titulares: referencias sin normalizar y solicitante suscriptor sin referencia.
+  subscriberNoRef: { id: randomUUID(), number: 'TK-20261130-010' },
+  subscriberBlankRef: { id: randomUUID(), number: 'TK-20261130-011' },
+  anonymousNoRef: { id: randomUUID(), number: 'TK-20261130-012' },
+  paddedDeleted: { id: randomUUID(), number: 'TK-20261130-013' },
+  dashlessBlocked: { id: randomUUID(), number: 'TK-20261130-014' },
+  externalRef: { id: randomUUID(), number: 'TK-20261130-015' },
+  upperVisible: { id: randomUUID(), number: 'TK-20261130-016' },
+  dashlessVisible: { id: randomUUID(), number: 'TK-20261130-017' },
+  dashlessAnonymized: { id: randomUUID(), number: 'TK-20261130-018' },
+  dashlessDeleted: { id: randomUUID(), number: 'TK-20261130-019' },
 };
 const order = {
   visible: { id: randomUUID(), number: 'OTE-20261130-001' },
@@ -161,6 +172,25 @@ const order = {
   viaVisitTicketDeletedRequester: { id: randomUUID(), number: 'OTE-20261130-038' },
   viaVisitTicketProvisioningOrigin: { id: randomUUID(), number: 'OTE-20261130-039' },
   viaVisitTicketOtherTenant: { id: randomUUID(), number: 'OTE-20261130-040' },
+  // E: solicitante suscriptor sin referencia (nula o en blanco), directo y por la visita.
+  viaTicketSubscriberNoRef: { id: randomUUID(), number: 'OTE-20261130-041' },
+  viaTicketSubscriberBlankRef: { id: randomUUID(), number: 'OTE-20261130-042' },
+  viaVisitTicketSubscriberNoRef: { id: randomUUID(), number: 'OTE-20261130-043' },
+  viaTicketAnonymousNoRef: { id: randomUUID(), number: 'OTE-20261130-044' },
+  // C: la referencia del ticket no se reconoce por su forma.
+  viaTicketPaddedDeleted: { id: randomUUID(), number: 'OTE-20261130-045' },
+  viaTicketDashlessBlocked: { id: randomUUID(), number: 'OTE-20261130-046' },
+  viaTicketExternalRef: { id: randomUUID(), number: 'OTE-20261130-047' },
+  viaTicketUpperVisible: { id: randomUUID(), number: 'OTE-20261130-048' },
+  // D: la visita tiene titular visible y un origen que no se sabe interpretar.
+  viaVisitSubscriberProvisioningOrigin: { id: randomUUID(), number: 'OTE-20261130-049' },
+  viaVisitSubscriberMigrationOrigin: { id: randomUUID(), number: 'OTE-20261130-050' },
+  viaVisitExpedienteCrmOriginNotUuid: { id: randomUUID(), number: 'OTE-20261130-051' },
+  viaVisitSubscriberCrmOriginExpediente: { id: randomUUID(), number: 'OTE-20261130-052' },
+  // B-1: la referencia del ticket sin guiones se resuelve por su titular real.
+  viaTicketDashlessVisible: { id: randomUUID(), number: 'OTE-20261130-053' },
+  viaTicketDashlessAnonymized: { id: randomUUID(), number: 'OTE-20261130-054' },
+  viaTicketDashlessDeleted: { id: randomUUID(), number: 'OTE-20261130-055' },
 };
 const expedientes = { linkedToBlocked: randomUUID(), open: randomUUID() };
 const visits = {
@@ -186,6 +216,11 @@ const visits = {
   ticketDeletedRequester: randomUUID(),
   ticketProvisioningOrigin: randomUUID(),
   ticketOtherTenant: randomUUID(),
+  ticketSubscriberNoRef: randomUUID(),
+  subscriberProvisioningOrigin: randomUUID(),
+  subscriberMigrationOrigin: randomUUID(),
+  expedienteCrmOriginNotUuid: randomUUID(),
+  subscriberCrmOriginExpediente: randomUUID(),
 };
 const invoice = {
   visible: { id: randomUUID(), number: 'FE-000001' },
@@ -678,6 +713,102 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
       originRefId: 'aprovisionamiento-sintetico',
     });
 
+    // Huecos de titulares (C, D, E).
+    await insertTicket({
+      ...ticket.subscriberNoRef,
+      type: 'PQR',
+      requester: { type: 'SUBSCRIBER', id: null },
+    });
+    await insertTicket({
+      ...ticket.subscriberBlankRef,
+      requester: { type: 'SUBSCRIBER', id: '   ' },
+    });
+    await insertTicket({ ...ticket.anonymousNoRef, requester: { type: 'ANONYMOUS', id: null } });
+    await insertTicket({
+      ...ticket.paddedDeleted,
+      requester: subscriberRef(` ${subscribers.deleted} `),
+    });
+    await insertTicket({
+      ...ticket.dashlessBlocked,
+      requester: subscriberRef(subscribers.blocked.replaceAll('-', '')),
+    });
+    await insertTicket({ ...ticket.externalRef, requester: subscriberRef('CRM-EXTERNO-1') });
+    await insertTicket({
+      ...ticket.upperVisible,
+      requester: subscriberRef(subscribers.visible.toUpperCase()),
+    });
+    for (const [row, subscriberId] of [
+      [ticket.dashlessVisible, subscribers.visible],
+      [ticket.dashlessAnonymized, subscribers.anonymized],
+      [ticket.dashlessDeleted, subscribers.deleted],
+    ] as const) {
+      await insertTicket({ ...row, requester: subscriberRef(subscriberId.replaceAll('-', '')) });
+    }
+    await insertVisitRequest({
+      id: visits.ticketSubscriberNoRef,
+      ticketId: ticket.subscriberNoRef.id,
+    });
+    await insertVisitRequest({
+      id: visits.subscriberProvisioningOrigin,
+      subscriberId: subscribers.visible,
+      originContext: 'PROVISIONING',
+      originRef: 'aprovisionamiento-con-titular-sintetico',
+    });
+    await insertVisitRequest({
+      id: visits.subscriberMigrationOrigin,
+      subscriberId: subscribers.visible,
+      originContext: 'MIGRATION',
+      originRef: 'migracion-con-titular-sintetica',
+    });
+    await insertVisitRequest({
+      id: visits.expedienteCrmOriginNotUuid,
+      expedienteId: expedientes.open,
+      originContext: 'CRM',
+      originRef: 'crm-con-expediente-no-uuid',
+    });
+    await insertVisitRequest({
+      id: visits.subscriberCrmOriginExpediente,
+      subscriberId: subscribers.visible,
+      originContext: 'CRM',
+      originRef: expedientes.open,
+    });
+    await insertOrder({ ...order.viaTicketSubscriberNoRef, ticketId: ticket.subscriberNoRef.id });
+    await insertOrder({
+      ...order.viaTicketSubscriberBlankRef,
+      ticketId: ticket.subscriberBlankRef.id,
+    });
+    await insertOrder({
+      ...order.viaVisitTicketSubscriberNoRef,
+      visitRequestId: visits.ticketSubscriberNoRef,
+    });
+    await insertOrder({ ...order.viaTicketAnonymousNoRef, ticketId: ticket.anonymousNoRef.id });
+    await insertOrder({ ...order.viaTicketPaddedDeleted, ticketId: ticket.paddedDeleted.id });
+    await insertOrder({ ...order.viaTicketDashlessBlocked, ticketId: ticket.dashlessBlocked.id });
+    await insertOrder({ ...order.viaTicketDashlessVisible, ticketId: ticket.dashlessVisible.id });
+    await insertOrder({
+      ...order.viaTicketDashlessAnonymized,
+      ticketId: ticket.dashlessAnonymized.id,
+    });
+    await insertOrder({ ...order.viaTicketDashlessDeleted, ticketId: ticket.dashlessDeleted.id });
+    await insertOrder({ ...order.viaTicketExternalRef, ticketId: ticket.externalRef.id });
+    await insertOrder({ ...order.viaTicketUpperVisible, ticketId: ticket.upperVisible.id });
+    await insertOrder({
+      ...order.viaVisitSubscriberProvisioningOrigin,
+      visitRequestId: visits.subscriberProvisioningOrigin,
+    });
+    await insertOrder({
+      ...order.viaVisitSubscriberMigrationOrigin,
+      visitRequestId: visits.subscriberMigrationOrigin,
+    });
+    await insertOrder({
+      ...order.viaVisitExpedienteCrmOriginNotUuid,
+      visitRequestId: visits.expedienteCrmOriginNotUuid,
+    });
+    await insertOrder({
+      ...order.viaVisitSubscriberCrmOriginExpediente,
+      visitRequestId: visits.subscriberCrmOriginExpediente,
+    });
+
     await insertInvoice({
       ...invoice.visible,
       subscriberId: subscribers.visible,
@@ -994,6 +1125,76 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
         expect(result.exactMatch).toBeNull();
         expect(group(result, 'execution_order')).toMatchObject({ total: 0, items: [] });
       }
+    });
+  });
+
+  describe('huecos de titulares: referencias sin normalizar, origen de la visita y solicitante sin referencia', () => {
+    const hidden = async (number: string) => {
+      const result = await search(support(), number);
+      expect(result.exactMatch).toBeNull();
+      expect(group(result, 'execution_order')).toMatchObject({ total: 0, items: [] });
+    };
+    const served = async (item: { id: string; number: string }) => {
+      const result = await search(support(), item.number);
+      expect(result.exactMatch).toMatchObject({ type: 'execution_order', id: item.id });
+    };
+
+    it('C: la referencia del ticket con espacios, o sin guiones, no se sirve como identificador externo', async () => {
+      await hidden(order.viaTicketPaddedDeleted.number);
+      await hidden(order.viaTicketDashlessBlocked.number);
+    });
+
+    it('C: un identificador externo y un titular visible con su id en mayúsculas se siguen sirviendo', async () => {
+      await served(order.viaTicketExternalRef);
+      await served(order.viaTicketUpperVisible);
+    });
+
+    it('B-1: referencia sin guiones de un titular visible: se sirven el ticket y la orden', async () => {
+      await served(order.viaTicketDashlessVisible);
+      const result = await search(support(), ticket.dashlessVisible.number);
+      expect(result.exactMatch).toMatchObject({ type: 'ticket', id: ticket.dashlessVisible.id });
+    });
+
+    it('B-1: referencia sin guiones de un titular bloqueado, anonimizado o borrado: no se sirve ninguno', async () => {
+      for (const [orderRow, ticketRow] of [
+        [order.viaTicketDashlessBlocked, ticket.dashlessBlocked],
+        [order.viaTicketDashlessAnonymized, ticket.dashlessAnonymized],
+        [order.viaTicketDashlessDeleted, ticket.dashlessDeleted],
+      ] as const) {
+        await hidden(orderRow.number);
+        const result = await search(support(), ticketRow.number);
+        expect(result.exactMatch).toBeNull();
+        expect(group(result, 'ticket')).toMatchObject({ total: 0, items: [] });
+      }
+    });
+
+    it('D: una visita con titular visible y origen que no se sabe interpretar oculta la orden', async () => {
+      await hidden(order.viaVisitSubscriberProvisioningOrigin.number);
+      await hidden(order.viaVisitSubscriberMigrationOrigin.number);
+      await hidden(order.viaVisitExpedienteCrmOriginNotUuid.number);
+    });
+
+    it('D: el origen CRM con el expediente por referencia y los orígenes sin referencia se siguen sirviendo', async () => {
+      await served(order.viaVisitSubscriberCrmOriginExpediente);
+      await served(order.viaVisitVisible);
+    });
+
+    it('E: un ticket con solicitante suscriptor sin referencia (nula o en blanco) oculta la orden', async () => {
+      await hidden(order.viaTicketSubscriberNoRef.number);
+      await hidden(order.viaTicketSubscriberBlankRef.number);
+      await hidden(order.viaVisitTicketSubscriberNoRef.number);
+    });
+
+    it('E: la búsqueda de tickets sigue encontrando esa PQR', async () => {
+      for (const found of [ticket.subscriberNoRef, ticket.subscriberBlankRef]) {
+        const result = await search(support(), found.number);
+        expect(result.exactMatch).toMatchObject({ type: 'ticket', id: found.id });
+      }
+    });
+
+    it('E: un ticket de solicitante anónimo o externo sin referencia se sigue sirviendo', async () => {
+      await served(order.viaTicketAnonymousNoRef);
+      await served(order.viaTicketNoTitular);
     });
   });
 

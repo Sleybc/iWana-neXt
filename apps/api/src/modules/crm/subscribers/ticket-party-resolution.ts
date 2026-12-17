@@ -2,12 +2,11 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import type { QueryRunner } from 'typeorm';
 import { TenantContext } from '@iwana/db';
 import type { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
+import { canonicalTitularId } from '../ports/canonical-titular-id';
 import type {
   CrmTicketPartyLookup,
   CrmTicketPartySnapshot,
 } from '../ports/crm-subscriber-read.port';
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 interface SubscriberNameRow {
   id: string;
@@ -34,11 +33,6 @@ interface ExpedienteNameRow {
   /** Partes de todos los suscriptores enlazados, borrados incluidos (S-8). */
   party_ids: string[] | null;
   subscriber_anonymized: boolean;
-}
-
-function normalizeId(id: string): string | null {
-  const normalized = id.trim().toLowerCase();
-  return UUID_PATTERN.test(normalized) ? normalized : null;
 }
 
 function subscriberDisplayName(row: SubscriberNameRow): string | null {
@@ -86,7 +80,7 @@ export async function resolveTicketParties(
     ...new Set(
       references
         .filter((reference) => reference.type === type)
-        .map((reference) => normalizeId(reference.id))
+        .map((reference) => canonicalTitularId(reference.id))
         .filter((id): id is string => id !== null),
     ),
   ];
@@ -182,7 +176,7 @@ export async function resolveTicketParties(
   };
 
   return references.map((reference): CrmTicketPartySnapshot => {
-    const id = normalizeId(reference.id);
+    const id = canonicalTitularId(reference.id);
     if (!id) return { ...reference, state: 'NOT_FOUND', displayName: null, profile: null };
 
     if (reference.type === 'SUBSCRIBER') return fromSubscriber(reference, subscriberById.get(id));

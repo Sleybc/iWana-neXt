@@ -1914,6 +1914,65 @@ describe('TicketsService', () => {
       expect(updateMock).not.toHaveBeenCalled();
     });
 
+    it('update valida el titular anterior y el nuevo en una sola llamada, antes de escribir', async () => {
+      const conflict = new Error('titular anonimizado');
+      crmSubscriberReadPort.assertWritableReferences.mockRejectedValueOnce(conflict);
+      const updateMock = jest.fn();
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({
+          manager: {
+            findOne: jest.fn().mockResolvedValue(storedTicket),
+            update: updateMock,
+            findOneByOrFail: jest.fn(),
+          },
+        } as never),
+      );
+      await expect(
+        service.update(
+          'ticket-b5r-001',
+          {
+            requesterRefId: 'subscriber-b5r-002',
+            subjectType: TicketSubjectType.EXPEDIENTE,
+            subjectRefId: 'expediente-b5r-001',
+          } as never,
+          actor,
+          'ALL',
+        ),
+      ).rejects.toBe(conflict);
+      expect(crmSubscriberReadPort.assertWritableReferences).toHaveBeenCalledTimes(1);
+      expect(crmSubscriberReadPort.assertWritableReferences).toHaveBeenCalledWith(
+        [
+          ...expectedRefs,
+          { type: 'SUBSCRIBER', id: 'subscriber-b5r-002' },
+          { type: 'EXPEDIENTE', id: 'expediente-b5r-001' },
+        ],
+        expect.anything(),
+      );
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('assign sin cambiar titulares valida solo el titular actual, en una llamada', async () => {
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({
+          manager: {
+            findOne: jest.fn().mockResolvedValue(storedTicket),
+            update: jest.fn(),
+            findOneByOrFail: jest.fn().mockResolvedValue(storedTicket),
+          },
+        } as never),
+      );
+      await service.assign(
+        'ticket-b5r-001',
+        { assignedUserId: '22222222-2222-4222-8222-222222222222' },
+        actor,
+      );
+      expect(crmSubscriberReadPort.assertWritableReferences).toHaveBeenCalledTimes(1);
+      expect(crmSubscriberReadPort.assertWritableReferences).toHaveBeenCalledWith(
+        expectedRefs,
+        expect.anything(),
+      );
+    });
+
     it('requestFieldService rechaza contra titular suprimido y no encola nada', async () => {
       const conflict = new Error('titular anonimizado');
       crmSubscriberReadPort.assertWritableReferences.mockRejectedValueOnce(conflict);

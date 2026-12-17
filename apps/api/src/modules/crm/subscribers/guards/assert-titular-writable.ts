@@ -1,6 +1,7 @@
 import type { QueryRunner } from 'typeorm';
 import { titularAnonymizedConflict } from './titular-anonymized-conflict';
 
+import { canonicalTitularId } from '../../ports/canonical-titular-id';
 import type { TitularWriteReference } from '../../ports/titular-write-reference';
 
 /** Bloquea las filas CRM en la misma transacción que escribirá el texto. */
@@ -8,9 +9,15 @@ export async function assertTitularWritable(
   references: TitularWriteReference[],
   qr: QueryRunner,
 ): Promise<void> {
-  const contractIds = references.filter((ref) => ref.type === 'CONTRACT').map((ref) => ref.id);
-  const subscriberIds = references.filter((ref) => ref.type === 'SUBSCRIBER').map((ref) => ref.id);
-  const expedienteIds = references.filter((ref) => ref.type === 'EXPEDIENTE').map((ref) => ref.id);
+  // Las referencias son texto libre: se comparan en forma canónica. Lo que no es UUID no coincide.
+  const idsOf = (type: TitularWriteReference['type']): string[] =>
+    references.flatMap((ref) => {
+      const id = ref.type === type ? canonicalTitularId(ref.id) : null;
+      return id ? [id] : [];
+    });
+  const contractIds = [...new Set(idsOf('CONTRACT'))];
+  const subscriberIds = idsOf('SUBSCRIBER');
+  const expedienteIds = idsOf('EXPEDIENTE');
   if (contractIds.length) {
     const contracts = (await qr.query(
       'SELECT subscriber_id::text AS subscriber_id FROM contracts WHERE id::text = ANY($1::text[])',

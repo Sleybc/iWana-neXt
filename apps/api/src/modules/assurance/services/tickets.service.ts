@@ -1004,10 +1004,28 @@ export class TicketsService {
 
       assertTicketWritable(ticket);
 
-      await this.crmSubscriberReadPort.assertWritableReferences(
-        ticketTitularReferences(ticket),
-        qr,
-      );
+      // Titular anterior y nuevo en una sola llamada: reenlazar no puede apuntar a uno suprimido.
+      const titularReferences = ticketTitularReferences(ticket);
+      if (
+        validated.requesterRefId !== undefined ||
+        validated.subjectType !== undefined ||
+        validated.subjectRefId !== undefined
+      ) {
+        titularReferences.push(
+          ...ticketTitularReferences({
+            requesterType: ticket.requesterType,
+            requesterRefId:
+              validated.requesterRefId !== undefined
+                ? validated.requesterRefId
+                : ticket.requesterRefId,
+            subjectType:
+              validated.subjectType !== undefined ? validated.subjectType : ticket.subjectType,
+            subjectRefId:
+              validated.subjectRefId !== undefined ? validated.subjectRefId : ticket.subjectRefId,
+          }),
+        );
+      }
+      await this.crmSubscriberReadPort.assertWritableReferences(titularReferences, qr);
 
       const updates: Partial<SupportTicket> = {};
       if (validated.subject !== undefined) updates.subject = validated.subject;

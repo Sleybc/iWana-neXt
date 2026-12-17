@@ -188,14 +188,9 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
                 references.push({ type: 'EXPEDIENTE', id: expediente.toLowerCase() });
               }
             }
-            // N-1: una visita sin suscriptor, contrato ni expediente que solo declara un origen
-            // que no se sabe interpretar tampoco tiene titular comprobable.
-            if (
-              visit.references.length === 0 &&
-              isUnresolvableOrigin(visit.originContext, visit.originRef)
-            ) {
-              unresolved = true;
-            }
+            // N-1: un origen de la visita que no se sabe interpretar no es comprobable, tenga o
+            // no otros enlaces: puede declarar un titular distinto del suscriptor o contrato.
+            if (isUnresolvableOrigin(visit.originContext, visit.originRef)) unresolved = true;
           } else unresolved = true;
         }
         if (

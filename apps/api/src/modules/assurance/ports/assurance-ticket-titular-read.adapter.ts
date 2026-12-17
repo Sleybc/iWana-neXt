@@ -32,15 +32,18 @@ export class AssuranceTicketTitularReadAdapter extends AssuranceTicketTitularRea
       [tenantId, valid],
     )) as TicketLinkRow[];
     return new Map(
-      rows.map((row) => [
-        row.id,
-        ticketTitularReferences({
-          requesterType: row.requester_type,
-          requesterRefId: row.requester_ref_id,
-          subjectType: row.subject_type,
-          subjectRefId: row.subject_ref_id,
-        }),
-      ]),
+      rows
+        // Solicitante suscriptor sin referencia: no se sabe quién es el titular, no se devuelve.
+        .filter((row) => row.requester_type !== 'SUBSCRIBER' || row.requester_ref_id?.trim())
+        .map((row) => [
+          row.id,
+          ticketTitularReferences({
+            requesterType: row.requester_type,
+            requesterRefId: row.requester_ref_id,
+            subjectType: row.subject_type,
+            subjectRefId: row.subject_ref_id,
+          }),
+        ]),
     );
   }
 }

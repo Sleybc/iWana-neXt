@@ -496,6 +496,23 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
       expect(JSON.stringify(result)).not.toContain('Carla');
     });
 
+    it('B-1: referencia sin guiones se resuelve por su titular: visible con nombre, protegido sin nombre', async () => {
+      const dashless = (id: string) => id.replaceAll('-', '');
+      const visible = await detail(
+        await insertTicket({ requesterRefId: dashless(ids.plainSubscriber) }),
+      );
+      expect(visible.requester).toMatchObject({
+        displayName: 'Ana Comercial',
+        nameState: 'AVAILABLE',
+        profile: { kind: 'SUBSCRIBER', id: ids.plainSubscriber },
+      });
+      for (const protectedId of [ids.blockedSubscriber, ids.anonymizedSubscriber]) {
+        const result = await detail(await insertTicket({ requesterRefId: dashless(protectedId) }));
+        expect(result.requester).toMatchObject({ displayName: null, nameState: 'PROTECTED' });
+        expect(JSON.stringify(result)).not.toMatch(/Bruno|Carla/u);
+      }
+    });
+
     it('expediente visible: nombre y ficha del expediente', async () => {
       const ticketId = await insertTicket({
         requesterType: TicketRequesterType.INTERNAL_USER,
