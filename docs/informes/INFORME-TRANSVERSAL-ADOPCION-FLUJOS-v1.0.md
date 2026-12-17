@@ -1,6 +1,6 @@
 # INFORME — Adopción de flujos
 
-**Versión:** 1.0 · **Estado:** vivo · **Plan:** [`2026-12-16-adopcion-de-flujos.md`](../plans/2026-12-16-adopcion-de-flujos.md)
+**Versión:** 1.0 · **Estado:** fase cerrada el 2026-12-17; falta G6.5 de dos arreglos (ver «Cierre de la fase») · **Plan:** [`2026-12-16-adopcion-de-flujos.md`](../plans/2026-12-16-adopcion-de-flujos.md)
 
 ## Ola 1 — Hora de la empresa y defectos visibles (2026-12-16)
 
@@ -86,7 +86,7 @@ Solo baja un conteo: la prueba de `CoverageMap`, borrada con su componente.
 
 - Citar cierres y festivos en la descripción de `wfm.schedule.read`: el texto vive en la base y pide migración.
 - Ayuda en el formulario de horarios: el nombre del cierre lo ve más gente y no debe llevar datos personales.
-- Contrato: en Mes, ↑ y ↓ en los bordes saltan a la primera o última celda; y §3.19 y §3.41.14 definen distinto las flechas del borrador en Semana (se decide en la ola 6).
+- Contrato: en Mes, ↑ y ↓ en los bordes saltan a la primera o última celda; falta decidir si se deja así. ~~§3.19 y §3.41.14 definen distinto las flechas en Semana.~~ Resuelto en la ola 6 (contrato v2.49): ↑ y ↓ cambian la hora; ← y →, el día.
 - «Cobertura parcial», título de los avisos de la Agenda, es jerga (`system-vocabulary-review`).
 - Bloqueo de las recomendaciones de agenda, hallado por `sec-eng`: corregido aparte en `8673325c`.
 
@@ -140,7 +140,7 @@ En la verificación final sobre `645c8492` solo se repitió el portal: los demá
 - El conteo de contratos por plan no tiene índice para `lower(plan_id)`; pide migración.
 - Se puede reactivar un combo con ítems inactivos; el tablero lo avisa después.
 - El Inicio y el contador lateral muestran cuántas ofertas están en riesgo a quien no puede verlas, sin nombrarlas. Previo a la ola.
-- **Dueño:** Reglas propone «19.00» como tarifa inicial, también para Retención e ICA; falta decidir si se retira.
+- ~~Reglas propone «19.00» como tarifa inicial, también para Retención e ICA.~~ Resuelto en `2431b9d3`: solo se propone para IVA.
 - Los combos desactivados antes de la ola conservan su fecha de fin y volverán como «Vencida».
 - Si falla el guardado de un plan, el error aparece dos veces.
 - Riesgo 305 del contrato DS: hueco de cabecera del tablero, filtro de precio en Productos y Servicios y diálogo de desactivar único.
@@ -236,16 +236,16 @@ Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA5-v1.0.md`](../prompts/PROMPT-T
 
 Se borraron dos specs con sus componentes. Sus casos pasaron a los specs nuevos, salvo los del velo del diálogo, que ya no existe.
 
-**No verificado:** la API real, lector de pantalla, navegadores distintos de Chromium, la entrada desde la página real de un caso (se probó su dirección) y G6.5.
+**No verificado:** la API real, lector de pantalla, navegadores distintos de Chromium, la entrada desde la página real de un caso (se probó su dirección).
 
 **Pendiente, fuera de la ola**
 
-- «Nueva tarea» no envía `Idempotency-Key`: si la conexión se corta al crear y se reenvía, puede duplicarse. Anterior a la ola.
+- ~~«Nueva tarea» puede duplicarse si la conexión se corta al crear y se reenvía.~~ Resuelto en `32b6816d`.
 - Sin prueba Jest: el enlace desde la página del caso, la duración «Personalizada» y «Termina», y el foco de «Nueva red IPv4» con varias direcciones base.
 - Contrato DS §3.2: exportar `FieldError` y admitir un grupo en `FormField`; hoy el error de «Duración» usa `FormField`.
 - Ajustes visuales menores de `ds-owner`: criterio único para «(opcional)», ubicación de «Modo de ejecución», aviso fijo de registros ya creados y botones «Continuar» y «Completar visita».
 
-**Estado:** gates en verde; commit, push y G6.5 pendientes.
+**Estado:** commit `b66e5f3e`, publicado con `e594f463`, cuyo CI (50088795819) salió en rojo por una prueba E2E del portal que corrigió `551e9d57`. G6.5 GO el 2026-12-17 sobre `5cae188f` (CI [50114975049](https://github.com/sleybc/appiw/actions/runs/50114975049) y E2E Web Admin Smoke [50114975094](https://github.com/sleybc/appiw/actions/runs/50114975094), en verde).
 
 ## Ola 6 — Reagendar visitas (2026-12-17)
 
@@ -257,7 +257,7 @@ Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA6-v1.0.md`](../prompts/PROMPT-T
 
 - Reagendar es una sola operación: cambia día, hora y responsable de la misma visita y de su orden, conserva el estado, comprueba choques y guarda el motivo en el historial. `GET /wfm/events/:id/reschedules` lo lee.
 - Si otra persona cambió la visita entretanto, se rechaza; repetir la misma petición no duplica el registro.
-- Crear, editar, agendar, reagendar y asignar desde la orden ya no pueden dejar dos visitas a la misma hora para un técnico, aunque lleguen a la vez.
+- Crear, editar, agendar, reagendar y asignar desde la orden ya no pueden dejar dos visitas con horarios cruzados para un técnico, aunque lleguen a la vez.
 - Migración tenant 241: responsable anterior y nuevo en `schedule_reschedule_logs`, opcionales y reversibles.
 
 **Decisiones**
@@ -290,7 +290,7 @@ Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA6-v1.0.md`](../prompts/PROMPT-T
 | Portal actual sin los cambios nuevos, agenda y cliente de la API               | `46252acd` | 52 suites, 673 pasan                                 |
 | Unitarios de worker, shared y database; integración de database                | `e594f463` | 365, 1054, 498 y 492 pasan; nada suyo cambió después |
 
-**No verificado:** la pantalla contra el servidor real, Redis real, las demás integraciones de la API, cuántas visitas «Reagendada» hay guardadas y G6.5.
+**No verificado:** la pantalla contra el servidor real, Redis real, las demás integraciones de la API, cuántas visitas «Reagendada» hay guardadas.
 
 **Despliegue:** la migración 241 va antes que la API, y este commit no se despliega sin el del diálogo. El servidor exige `expectedUpdatedAt`, que el portal actual no envía: con él, «Reprogramar» respondería siempre 400. Las pruebas del portal actual no lo muestran porque simulan el servidor.
 
@@ -329,7 +329,7 @@ Criterios CA-RG-01 a CA-RG-30. Base: el commit del servidor.
 | Cobertura de `scheduling`                            | Líneas 80,8 %, sentencias 79,9 %, funciones 78,1 %, ramas 72,2 %                                        |
 | Herramientas, reparto R4.1 y auditorías documentales | 411 pasan, 2 omitidas; sin bloqueantes                                                                  |
 
-**No verificado:** lector de pantalla, navegadores distintos de Chromium, y G6.5. El reparto R4.1 queda con un desvío estimado de 20,1 %; se ajusta con los tiempos reales de CI.
+**No verificado:** lector de pantalla, navegadores distintos de Chromium. El reparto R4.1 queda con un desvío estimado de 20,1 %, ajustado después en «Arrastre».
 
 **Pendiente, fuera de la ola**
 
@@ -361,11 +361,46 @@ Criterios CA-RG-31 a CA-RG-36. Base: `a05d019c`. Solo portal, `TimeGrid` y prueb
 | E2E con ratón real y red simulada    | 199 de 199 en reagendar y agenda; los otros cuatro specs pasaron antes de los últimos ajustes (292 en total) |
 | Diálogo contra el servidor real      | 6 de 6                                                                                                       |
 
-**No verificado:** el gesto de arrastre contra el servidor real (abre el mismo diálogo, que sí se probó), Firefox, Safari, lector de pantalla y G6.5.
+**No verificado:** el gesto de arrastre contra el servidor real (abre el mismo diálogo, que sí se probó), Firefox, Safari y lector de pantalla.
 
 **Pendiente**
 
 - Al arrastrar hasta el borde, la agenda no se desplaza sola; se usa la rueda o el diálogo.
 - Atajo: el estilo del bloque agarrado se pone directamente en el elemento (`RescheduleGhost.tsx`). Subir a estado de React si su clase llega a cambiar durante el gesto.
 
-**Estado de la ola 6:** servidor `f2cb9e68` y diálogo `73458757` en main local; arrastre con gates en verde. Push y G6.5 pendientes.
+**Estado de la ola 6:** commits `f2cb9e68` (servidor), `73458757` (diálogo y teclado) y `5cae188f` (arrastre). G6.5 GO el 2026-12-17 sobre `5cae188f` (CI [50114975049](https://github.com/sleybc/appiw/actions/runs/50114975049) y E2E Web Admin Smoke [50114975094](https://github.com/sleybc/appiw/actions/runs/50114975094), en verde).
+
+## Cierre de la fase (2026-12-17)
+
+El dueño autorizó el cierre el 2026-12-17. Las olas 1 a 6 están publicadas hasta `5cae188f`, con G6.5 GO. Por la decisión P6, las olas 7 a 12 pasan a la fase «Cuentas y administración».
+
+En el mismo tren salieron arreglos ajenos a las olas: búsqueda de órdenes y protección de titulares (`7dd3df90`, `46252acd`, `a05d019c`) y foco al activar promociones (`551e9d57`).
+
+**Defectos hallados por el dueño en el estable**, corregidos, desplegados y confirmados por él; sin push:
+
+| Commit     | Defecto                                                                                                                                                                                        | Arreglo y prueba                                                                                                                                                                                                                                                            |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `7d30d300` | Calcular recomendaciones daba error 500 en toda visita con coordenadas, desde junio. PostgreSQL entrega `numeric` como texto y Zod lo rechazaba; las pruebas usaban `null` o números simulados | La entidad `VisitRequest` convierte el valor. Prueba con PostgreSQL real                                                                                                                                                                                                    |
+| `59bb21a5` | Al agendar arrastrando no se veía cómo cambiar la duración, y el diálogo no decía por qué fallaba el agendamiento                                                                              | «Duración» en «Confirmar agendamiento», marca visible en los bordes del borrador, estirar llega al fin de la celda y el error se lee en el diálogo, también en «Visitas pendientes» (contrato DS v2.51). Portal, agenda: 655 pruebas; `ui`: 1435; E2E del archivo: 70 de 70 |
+
+**Estable:** `59bb21a5`, con 37 migraciones public y 236 tenant; CA-11, 93 de 93.
+
+**Atajos vigentes en el código de la fase**
+
+- `RescheduleGhost.tsx`: estilo del bloque agarrado (ver «Arrastre»).
+- `schedule-conflict.service.ts`: con varios choques informa uno cualquiera. Subir si la pantalla necesita el primero.
+
+**Pendientes abiertos.** Se suman los «Pendiente» de cada ola que no están tachados.
+
+| Pendiente                                                                                                                                                                               | Quién decide o actúa                |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Confirmar los cinco motivos de «Reagendar» con quien despacha                                                                                                                           | Dueño                               |
+| Huecos de la supresión de datos personales en visitas, órdenes y tareas: [runbook](../runbooks/RUNBOOK-PRIVACY-BLOQUEO-SUPRESION-MANUAL-v1.1.md) §A.1 bis, «Huecos que siguen abiertos» | Dueño, como CTO                     |
+| Órdenes que la búsqueda aún puede mostrar sin comprobar al titular: [informe de búsqueda](INFORME-TRANSVERSAL-BUSQUEDA-PORTAL-v1.0.md), deuda (e) a (h)                                 | Dueño, como CTO; luego `sr-backend` |
+| Coordenadas con el mismo tipo inexacto, sin síntoma encontrado: `party`, `expediente-record`, `coverage-check` y `subscriber`, donde la API entrega texto y OpenAPI dice número         | `sr-backend`                        |
+| `lock_timeout`, visitas vencidas y orden de bloqueos de la supresión (ola 6, «Servidor»)                                                                                                | `sr-backend`                        |
+| `pnpm release patch` con las frases de `unreleased` y su tag; publicar con él `7d30d300` y `59bb21a5`, y comprobar su G6.5                                                              | Sesión coordinadora                 |
+
+**Revisión `docs-governance`:** 3 bloqueantes (pendientes ya hechos en el plan y versión sin registrar aquí) y 5 menores, corregidos.
+
+**No verificado en la fase:** confirmar una visita y «Reagendar» en el estable con un usuario real (en la última comprobación había 0 eventos y 0 reagendamientos); Firefox, Safari y lector de pantalla; G6.5 de `7d30d300` y `59bb21a5`.

@@ -1,7 +1,18 @@
 {
   "unreleased": [
+    "Ya puedes reagendar una visita: cambia el día, la hora o el responsable y queda guardado el motivo. En el computador también puedes arrastrarla en la agenda.",
+    "La agenda ya no permite asignar a una misma persona dos visitas con horarios que se cruzan.",
+    "Al agendar una visita pendiente arrastrándola puedes elegir su duración, y si algo falla la pantalla te dice por qué.",
+    "Las recomendaciones de horario ya funcionan en las visitas que tienen ubicación en el mapa.",
+    "La agenda muestra los festivos y los días de cierre de tu empresa.",
+    "Nueva tarea, Nueva visita y Nueva red IPv4 se abren en su propia página y avisan antes de salir si hay cambios sin guardar.",
+    "Comercial abre con un resumen de lo que necesita atención. Ahora puedes desactivar y volver a activar planes, productos, servicios, combos y promociones. Si tu perfil puede ver precios, también consultas su historial.",
     "El precio de cada plan, producto o servicio vale ahora para todos los tipos de cliente, y las pantallas aclaran que va sin IVA.",
-    "El campo Estrato acepta 0 para clientes comerciales, como en el recibo de energía."
+    "El campo Estrato acepta 0 para clientes comerciales, como en el recibo de energía.",
+    "Las fechas y horas de tareas, órdenes de trabajo, promociones y combos usan siempre la hora de tu empresa.",
+    "Editar una promoción o un combo ya no cambia su fecha de fin.",
+    "Si se corta la conexión al crear una tarea, puedes volver a enviarla sin que se duplique.",
+    "El buscador ya encuentra las órdenes de trabajo de visitas que nacieron de un caso de Mesa de ayuda."
   ],
   "releases": [
     {

@@ -1,8 +1,8 @@
 # Plan — Adopción de flujos
 
-**Versión:** 1.0 · **Fecha:** 2026-12-16 · **Estado:** Aprobado por el dueño el 2026-12-16 («Apruebo todo»), con las recomendaciones P1 a P6 · **Emitido por:** AI-EM-ARCH (modo Orquestador)
+**Versión:** 1.0 · **Fecha:** 2026-12-16 · **Estado:** Cerrado el 2026-12-17 con la ola 6 ([informe](../informes/INFORME-TRANSVERSAL-ADOPCION-FLUJOS-v1.0.md), «Cierre de la fase»); las olas 7 a 12 pasan a la fase «Cuentas y administración» (P6). Aprobado por el dueño el 2026-12-16 («Apruebo todo»), con las recomendaciones P1 a P6 · **Emitido por:** AI-EM-ARCH (modo Orquestador)
 **Origen:** [plan de Lenguaje visual único](2026-12-08-lenguaje-visual-unico.md) («Trasladado a la fase «Adopción de flujos»»), [spec de diferidos](../specs/2026-12-13-lenguaje-visual-diferidos-red-tareas.md) v1.2 e [informe](../informes/INFORME-TRANSVERSAL-LENGUAJE-VISUAL-UNICO-v1.0.md) («Cierre de la fase»)
-**Contrato visual:** [`2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) v2.45, citado como §
+**Contrato visual:** [`2026-12-08-lenguaje-visual-unico-ds-contrato.md`](../specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) v2.45 al redactar el plan; la fase llegó a v2.51. Citado como §
 
 ## Objetivo
 
@@ -31,6 +31,8 @@ Tamaño: S, un bloque; M, 2 o 3; L, más. «Ola» remite a la sección siguiente
 
 ### Pendiente
 
+Lista del 2026-12-16, al aprobar el plan. **Al cierre (2026-12-17), las filas de las olas 1 a 6 están entregadas** (commits y lo que quedó abierto, en el informe); solo siguen pendientes las de las olas 7 a 12.
+
 | Punto                                                                                                                                                                                    | Evidencia                                                                                                                                                                                                                 | Valor     | Tam. | Depende de                                | Ola |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ---- | ----------------------------------------- | --- |
 | Vigencia de promociones y combos: cada edición corre el fin un día, **también en Bogotá**                                                                                                | `commercial/CreatePromotionForm.tsx:116,154,231`, `CreateBundleForm.tsx:92,208`                                                                                                                                           | Alto      | S    | —                                         | 1   |
@@ -55,7 +57,7 @@ Tamaño: S, un bloque; M, 2 o 3; L, más. «Ola» remite a la sección siguiente
 | Orden de compra como página §3.39 D3                                                                                                                                                     | `PurchaseOrderDrawer.tsx`; `orders/:id/close` no recibe motivo (`purchasing.controller.ts:324`)                                                                                                                           | Medio     | L    | Backend y spec                            | 12  |
 | Inventario: 4 KPI §3.21 (no dibuja la `AttentionQueue` que pedía el plan anterior; lo fija 12A), filtros bajo `md`, barra de adjudicación, foco del paso en Compras, Proveedor y Salidas | `InventoryDashboard.tsx:17`, `InventoryCatalogFilters.tsx:128`, `AwardSelectionBar.tsx:68`                                                                                                                                | Medio     | M    | Spec; el resumen no trae «bajo mínimo»    | 12  |
 
-**Fuera de la fase, o atendido de paso:**
+**Fuera de la fase, o atendido de paso** (los puntos asignados a las olas 2 y 3 están hechos):
 
 - Hallado en la ola 1, va en la ola 3: vaciar «Vigencia hasta» de un combo no hace nada ni avisa. `UpdateBundleDto` no admite `null` (`bundle.dto.ts:133`) y `bundle.service.ts:222` lo leería como 1970.
 - Hallado en la ola 1, va en la ola 2: el Inicio solo conoce 2 de los 12 permisos que leen la zona (`DashboardClient.tsx:1328`). Mesa de ayuda no se cambia: `AssuranceCreateTicketForm.tsx:218,309` fija Bogotá porque la [spec de PQR](../specs/2026-11-29-mod10-pqr-resolucion-registro.md) §3.7 fija la hora legal de Colombia, no configurable.
@@ -86,6 +88,8 @@ Cada ola cierra con commits locales y puede publicarse sola; el push sale por tr
 | **10 Privacidad e incidentes**               | Solo con plazos confirmados por fuente oficial                       | Tras 4                                |
 | **11 Consola**                               | Alta, ficha y directorio de empresas                                 | Tras 7                                |
 | **12 Compras e Inventario**                  | Orden de compra como página y tablero                                | Tras 4                                |
+
+**Cierre (2026-12-17):** las olas 1 a 6 están publicadas. Las olas 7 a 12 de esta tabla, sus filas de «Pendiente», su dispatch y sus riesgos son el punto de partida de «Cuentas y administración», que tendrá su propio plan.
 
 2, 3 y 4 no comparten pantallas y avanzan a la vez, cada una en su sesión; los archivos comunes (`api-client.ts`, índices de `shared` y `ui`, contrato, `r41-shards.json`) tienen un solo dueño, y los gates corren en serie.
 
