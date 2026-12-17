@@ -13,6 +13,7 @@ import {
   resolveMigrationDbCredentials,
   ScheduleEvent,
   ScheduleRescheduleLog,
+  TechnicianAvailability,
   TenantContext,
   User,
   VisitRequest,
@@ -48,6 +49,7 @@ import {
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
+import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { VisitRequestsService } from '../services/visit-requests.service';
 import { WorkOrdersService } from '../services/work-orders.service';
@@ -70,6 +72,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
   let dataSource: DataSource;
   let visitRequests: VisitRequestsService;
   let scheduleEvents: ScheduleEventsService;
+  let recommendations: ScheduleRecommendationsService;
   const people = Array.from({ length: SIMULTANEOUS }, () => randomUUID());
   const inactivePerson = randomUUID();
   const deletedPerson = randomUUID();
@@ -234,6 +237,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
         SalesAttribution,
         ScheduleEvent,
         ScheduleRescheduleLog,
+        TechnicianAvailability,
         StatusChange,
         User,
         VisitRequest,
@@ -344,6 +348,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       none,
       executionOrders,
     );
+    recommendations = new ScheduleRecommendationsService(dataSource, tenantSettings, windows);
     scheduleEvents = new ScheduleEventsService(
       dataSource,
       tenantSettings,
@@ -623,5 +628,37 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
     await expect(schedule(id, people[0]!, 14)).resolves.toMatchObject({
       status: VisitRequestStatus.SCHEDULED,
     });
+  });
+
+  it('lee las coordenadas como número y recomienda agenda para una solicitud con coordenadas guardadas', async () => {
+    const id = await insertVisitRequest();
+    await dataSource.query(
+      `UPDATE ${q('visit_requests')} SET latitude = 4.6097100, longitude = -74.0817500 WHERE id = $1`,
+      [id],
+    );
+
+    const [stored] = await dataSource.query(
+      `SELECT latitude, longitude FROM ${q('visit_requests')} WHERE id = $1`,
+      [id],
+    );
+    // El driver devuelve numeric como texto: la entidad es quien lo convierte.
+    expect(typeof stored.latitude).toBe('string');
+    const request = await inTenant(() =>
+      visitRequests.prepareVisitRequestRecommendation(
+        id,
+        {
+          durationMinutes: 60,
+          candidateUserIds: [people[0]!],
+          windowStartAt: '2099-11-03T13:00:00Z',
+          windowEndAt: '2099-11-03T22:00:00Z',
+        },
+        actor,
+        permissions,
+      ),
+    );
+
+    const result = await inTenant(() => recommendations.recommend(request));
+    expect(result.length).toBeGreaterThan(0);
+    expect(request).toMatchObject({ latitude: 4.60971, longitude: -74.08175 });
   });
 });

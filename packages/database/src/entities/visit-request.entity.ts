@@ -14,6 +14,12 @@ import {
   WorkOrderPriority,
 } from '@iwana/shared';
 
+/** numeric llega como string del driver pg; el tipo declarado es number. */
+const NUMERIC_COORDINATE_TRANSFORMER = {
+  to: (v: number | null) => v,
+  from: (v: string | null) => (v === null ? null : Number(v)),
+};
+
 /**
  * Entidad VisitRequest — schema por tenant (dinamico via search_path).
  *
@@ -90,10 +96,22 @@ export class VisitRequest {
   @Column({ type: 'varchar', length: 120, nullable: true })
   sector: string | null;
 
-  @Column({ type: 'numeric', precision: 10, scale: 7, nullable: true })
+  @Column({
+    type: 'numeric',
+    precision: 10,
+    scale: 7,
+    nullable: true,
+    transformer: NUMERIC_COORDINATE_TRANSFORMER,
+  })
   latitude: number | null;
 
-  @Column({ type: 'numeric', precision: 10, scale: 7, nullable: true })
+  @Column({
+    type: 'numeric',
+    precision: 10,
+    scale: 7,
+    nullable: true,
+    transformer: NUMERIC_COORDINATE_TRANSFORMER,
+  })
   longitude: number | null;
 
   /** FK logica a expediente_records.id — vinculo opcional de contexto CRM */
