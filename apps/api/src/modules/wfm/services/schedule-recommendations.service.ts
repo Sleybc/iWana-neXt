@@ -23,6 +23,8 @@ import {
 const ACTIVE_STATUSES: ScheduleEventStatus[] = [
   ScheduleEventStatus.DRAFT,
   ScheduleEventStatus.SCHEDULED,
+  // Heredada: reagendar ya no la escribe, pero las filas viejas siguen siendo visitas vivas.
+  ScheduleEventStatus.RESCHEDULED,
   ScheduleEventStatus.EN_ROUTE,
   ScheduleEventStatus.IN_PROGRESS,
 ];

@@ -63,6 +63,7 @@ describe('ScheduleEventsService', () => {
     resolve: jest.Mock;
     resolveWithManager: jest.Mock;
   };
+  const mockUsersService = { findAccountStateWithManager: jest.fn() };
   let mockRunInTenantSchema: jest.MockedFunction<typeof runInTenantSchema>;
 
   let mockExecutionOrdersService: {
@@ -170,6 +171,12 @@ describe('ScheduleEventsService', () => {
     };
     mockAuditService = { logWithin: jest.fn().mockResolvedValue(undefined) };
 
+    mockUsersService.findAccountStateWithManager.mockReset();
+    mockUsersService.findAccountStateWithManager.mockResolvedValue({
+      status: 'ACTIVE',
+      role: 'TECHNICIAN',
+      deletedAt: null,
+    });
     service = new ScheduleEventsService(
       mockDataSource as DataSource,
       mockTenantService as unknown as WfmTenantSettingsReadPort,
@@ -179,6 +186,7 @@ describe('ScheduleEventsService', () => {
       mockCrmSubscriberReadPort as unknown as CrmSubscriberReadPort,
       mockAuditService as unknown as AuditService,
       mockExecutionOrdersService,
+      mockUsersService as never,
     );
   });
 
@@ -198,6 +206,7 @@ describe('ScheduleEventsService', () => {
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
         const mockQr = {
           manager: {
+            query: jest.fn().mockResolvedValue(undefined), // bloqueo de la persona
             create: jest.fn().mockReturnValue(savedEvent),
             save: jest.fn().mockResolvedValue(savedEvent),
           },
@@ -230,6 +239,7 @@ describe('ScheduleEventsService', () => {
         subscriberId: '33333333-3333-4333-8333-333333333333',
       };
       const manager = {
+        query: jest.fn().mockResolvedValue(undefined), // bloqueo de la persona
         create: jest.fn().mockReturnValue(savedEvent),
         save: jest.fn().mockResolvedValue(savedEvent),
       };
@@ -275,10 +285,17 @@ describe('ScheduleEventsService', () => {
         ticketId: null,
         contractId: null,
       };
-      const manager = { findOne: jest.fn().mockResolvedValue(existing), create: jest.fn() };
+      const manager = {
+        query: jest.fn().mockResolvedValue(undefined), // bloqueo de la persona
+        findOne: jest.fn().mockResolvedValue(existing),
+        create: jest.fn(),
+      };
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
         fn({ manager } as any),
       );
+
+      // La persona del alta guardada ya no es elegible: repetir el alta no debe dar 400.
+      mockUsersService.findAccountStateWithManager.mockResolvedValue(null);
 
       const result = await service.create(
         {
@@ -291,6 +308,7 @@ describe('ScheduleEventsService', () => {
 
       expect(result.id).toBe('evt-replay');
       expect(manager.create).not.toHaveBeenCalled();
+      expect(mockUsersService.findAccountStateWithManager).not.toHaveBeenCalled();
       expect(mockAuditService.logWithin).not.toHaveBeenCalled();
     });
 
@@ -298,7 +316,7 @@ describe('ScheduleEventsService', () => {
       mockConflictService.hasConflictWithManager.mockResolvedValue(true);
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
         const mockQr = {
-          manager: {},
+          manager: { query: jest.fn().mockResolvedValue(undefined) },
         };
         return fn(mockQr as any);
       });
@@ -316,6 +334,7 @@ describe('ScheduleEventsService', () => {
       };
       mockConflictService.hasConflictWithManager.mockResolvedValue(true);
       const manager = {
+        query: jest.fn().mockResolvedValue(undefined), // bloqueo de la persona
         findOne: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
         save: jest.fn(),
@@ -349,6 +368,7 @@ describe('ScheduleEventsService', () => {
       const event = { id: 'evt-existing-order', ...input, executionOrderId: null };
       const linkedEvent = { ...event, executionOrderId: 'eo-linked', updatedBy: adminActor.sub };
       const manager = {
+        query: jest.fn().mockResolvedValue(undefined), // bloqueo de la persona
         findOne: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockReturnValue(event),
         save: jest.fn().mockResolvedValueOnce(event).mockResolvedValueOnce(linkedEvent),
@@ -414,6 +434,7 @@ describe('ScheduleEventsService', () => {
         contractId: canonicalContractId,
       };
       const manager = {
+        query: jest.fn().mockResolvedValue(undefined), // bloqueo de la persona
         findOne: jest.fn().mockResolvedValue(existingEvent),
         create: jest.fn(),
         save: jest.fn(),
@@ -497,6 +518,7 @@ describe('ScheduleEventsService', () => {
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
         const mockQr = {
           manager: {
+            query: jest.fn().mockResolvedValue(undefined), // bloqueo de la persona
             create: jest.fn().mockReturnValue(savedEvent),
             save: jest.fn().mockResolvedValueOnce(savedEvent).mockResolvedValueOnce(linkedEvent),
           },
@@ -523,6 +545,7 @@ describe('ScheduleEventsService', () => {
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
         const mockQr = {
           manager: {
+            query: jest.fn().mockResolvedValue(undefined), // bloqueo de la persona
             create: jest.fn().mockReturnValue(savedEvent),
             save: jest.fn().mockResolvedValue(savedEvent),
           },
@@ -924,129 +947,6 @@ describe('ScheduleEventsService', () => {
       await expect(
         service.getById('evt-005', contractorActor as any, CONTRACTOR_KEYS),
       ).rejects.toThrow(NotFoundException);
-    });
-  });
-
-  describe('reschedule', () => {
-    it('should throw BadRequestException when reason is missing', async () => {
-      await expect(
-        service.reschedule(
-          'evt-001',
-          {
-            scheduledStartAt: '2026-06-02T14:00:00Z',
-            scheduledEndAt: '2026-06-02T16:00:00Z',
-            reason: '',
-          } as any,
-          adminActor as any,
-        ),
-      ).rejects.toThrow(); // Zod o BadRequest
-    });
-
-    it('should create a reschedule log and update event', async () => {
-      const existingEvent = {
-        id: 'evt-001',
-        tenantId: 'tenant-001',
-        executionOrderId: 'eo-200',
-        assignedUserId: 'tech-001',
-        scheduledStartAt: new Date('2026-06-01T09:00:00Z'),
-        scheduledEndAt: new Date('2026-06-01T11:00:00Z'),
-        status: ScheduleEventStatus.SCHEDULED,
-      };
-
-      let logSaved = false;
-
-      const manager = {
-        findOne: jest.fn().mockResolvedValue(existingEvent),
-        create: jest.fn().mockImplementation((_entity, data) => data),
-        save: jest.fn().mockImplementation((_entity, data) => Promise.resolve(data)),
-        update: jest.fn().mockResolvedValue({ affected: 1 }),
-      };
-      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
-        const mockQr = {
-          manager,
-        };
-        return fn(mockQr as any);
-      });
-
-      manager.save.mockImplementation((_entity, data) => {
-        logSaved = true;
-        return Promise.resolve(data);
-      });
-
-      const result = await service.reschedule(
-        'evt-001',
-        {
-          scheduledStartAt: '2026-06-02T14:00:00Z',
-          scheduledEndAt: '2026-06-02T16:00:00Z',
-          reason: 'Solicitud del cliente',
-        },
-        adminActor as any,
-      );
-
-      expect(logSaved).toBe(true);
-      expect(result.status).toBe(ScheduleEventStatus.RESCHEDULED);
-      expect(mockConflictService.hasConflictWithManager).toHaveBeenCalledTimes(1);
-      expect(mockConflictService.hasConflictWithManager).toHaveBeenCalledWith(manager, {
-        tenantId: adminActor.tenantId,
-        assignedUserId: existingEvent.assignedUserId,
-        scheduledStartAt: '2026-06-02T14:00:00Z',
-        scheduledEndAt: '2026-06-02T16:00:00Z',
-        excludeEventId: 'evt-001',
-      });
-      expect(mockExecutionOrdersService.rescheduleFromSchedulingWithManager).toHaveBeenCalledWith(
-        manager,
-        adminActor.tenantId,
-        expect.objectContaining({
-          executionOrderId: 'eo-200',
-          scheduleEventId: 'evt-001',
-          plannedWindowStartAt: '2026-06-02T14:00:00Z',
-          plannedWindowEndAt: '2026-06-02T16:00:00Z',
-        }),
-        adminActor,
-      );
-    });
-
-    it('should reject installation reschedules outside tenant business hours', async () => {
-      const existingEvent = {
-        id: 'evt-010',
-        tenantId: 'tenant-001',
-        assignedUserId: 'tech-001',
-        type: 'INSTALLATION',
-        organizationSiteId: null,
-        scheduledStartAt: new Date('2026-06-01T09:00:00Z'),
-        scheduledEndAt: new Date('2026-06-01T11:00:00Z'),
-        status: ScheduleEventStatus.SCHEDULED,
-      };
-
-      mockOperatingWindowResolver.resolveWithManager.mockResolvedValueOnce({
-        status: 'CLOSED',
-        source: 'HOLIDAY_BLACKOUT',
-        startTime: null,
-        endTime: null,
-        reason: 'Festivo nacional',
-      });
-
-      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
-        const mockQr = {
-          manager: {
-            findOne: jest.fn().mockResolvedValue(existingEvent),
-          },
-        };
-        return fn(mockQr as any);
-      });
-
-      await expect(
-        service.reschedule(
-          'evt-010',
-          {
-            scheduledStartAt: '2026-06-02T11:00:00Z',
-            scheduledEndAt: '2026-06-02T13:00:00Z',
-            reason: 'Cliente indisponible en la manana',
-          },
-          adminActor as any,
-        ),
-      ).rejects.toThrow('La instalacion debe quedar dentro del horario operativo configurado.');
-      expect(mockConflictService.hasConflictWithManager).not.toHaveBeenCalled();
     });
   });
 

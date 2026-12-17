@@ -181,7 +181,7 @@ describe('ExpiredScheduleEventsProcessor', () => {
       expect(updateCalls.length).toBe(1);
 
       const updateQuery = String(updateCalls[0][0]);
-      expect(updateQuery).toContain("status IN ('SCHEDULED', 'DRAFT')");
+      expect(updateQuery).toContain("status IN ('SCHEDULED', 'DRAFT', 'RESCHEDULED')");
       expect(updateQuery).toContain('LIMIT 100');
       expect(updateQuery).toContain('EXPIRED');
 
@@ -273,8 +273,10 @@ describe('ExpiredScheduleEventsProcessor', () => {
           typeof call[0] === 'string' && String(call[0]).includes('UPDATE schedule_events'),
       );
       const updateQuery = String(updateCalls[0][0]);
-      expect(updateQuery).toContain("status IN ('SCHEDULED', 'DRAFT')");
+      expect(updateQuery).toContain("status IN ('SCHEDULED', 'DRAFT', 'RESCHEDULED')");
       expect(updateQuery).not.toContain('COMPLETED');
+      expect(updateQuery).not.toContain('CANCELLED');
+      expect(updateQuery).not.toContain('NO_SHOW');
     });
 
     it('debe limitar a 100 por tenant por ejecución', async () => {

@@ -426,6 +426,105 @@ describe('ExecutionOrdersService', () => {
     );
   });
 
+  describe('rescheduleFromSchedulingWithManager: cambio de responsable y de sede', () => {
+    const tenantId = 'tenant-001';
+    const newTechnician = '33333333-3333-4333-8333-333333333333';
+    const buildOrder = (overrides: Record<string, unknown> = {}) => ({
+      id: 'eo-001',
+      tenantId,
+      scheduleEventId: 'event-001',
+      plannedWindowStartAt: new Date('2030-01-01T10:00:00.000Z'),
+      plannedWindowEndAt: new Date('2030-01-01T11:00:00.000Z'),
+      status: ExecutionOrderStatus.ASSIGNED,
+      isAnnulled: false,
+      assignedTechnicianId: '22222222-2222-4222-8222-222222222222',
+      assignedCrewId: null as string | null,
+      organizationSiteId: 'site-old' as string | null,
+      version: 4,
+      updatedByUserId: null as string | null,
+      ...overrides,
+    });
+    const input = {
+      executionOrderId: 'eo-001',
+      scheduleEventId: 'event-001',
+      plannedWindowStartAt: '2030-01-02T10:00:00.000Z',
+      plannedWindowEndAt: '2030-01-02T11:00:00.000Z',
+    };
+    const buildManager = (order: ReturnType<typeof buildOrder>) => ({
+      findOne: jest.fn().mockResolvedValue(order),
+      save: jest.fn().mockImplementation(async (_entity, payload) => payload),
+      create: jest.fn().mockImplementation((_entity, payload) => payload),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+      query: jest.fn().mockResolvedValue([]),
+    });
+
+    it('cambia de responsable y deja la orden asignada, con versión nueva', async () => {
+      const order = buildOrder({ status: ExecutionOrderStatus.EN_ROUTE });
+      const manager = buildManager(order);
+
+      await service.rescheduleFromSchedulingWithManager(
+        manager as never,
+        tenantId,
+        { ...input, assignedTechnicianId: newTechnician },
+        actor,
+      );
+
+      expect(order.assignedTechnicianId).toBe(newTechnician);
+      expect(order.status).toBe(ExecutionOrderStatus.ASSIGNED);
+      expect(order.version).toBe(5);
+    });
+
+    it('no toca al responsable cuando la petición lo deja igual o no lo trae', async () => {
+      const order = buildOrder();
+      const manager = buildManager(order);
+
+      await service.rescheduleFromSchedulingWithManager(
+        manager as never,
+        tenantId,
+        { ...input, assignedTechnicianId: order.assignedTechnicianId },
+        actor,
+      );
+
+      expect(order.assignedTechnicianId).toBe('22222222-2222-4222-8222-222222222222');
+      expect(order.status).toBe(ExecutionOrderStatus.ASSIGNED);
+    });
+
+    it('reenviar el mismo técnico con otra mayúscula no es un cambio de responsable', async () => {
+      const order = buildOrder({ assignedTechnicianId: 'ABCDEF00-0000-4000-8000-000000000000' });
+      const manager = buildManager(order);
+
+      await service.rescheduleFromSchedulingWithManager(
+        manager as never,
+        tenantId,
+        { ...input, assignedTechnicianId: 'abcdef00-0000-4000-8000-000000000000' },
+        actor,
+      );
+
+      expect(order.status).toBe(ExecutionOrderStatus.ASSIGNED);
+      expect(order.assignedTechnicianId).toBe('ABCDEF00-0000-4000-8000-000000000000');
+    });
+
+    it('rechaza cambiar de persona una orden asignada a una cuadrilla', async () => {
+      const order = buildOrder({ assignedTechnicianId: null, assignedCrewId: 'crew-1' });
+      const manager = buildManager(order);
+
+      await expect(
+        service.rescheduleFromSchedulingWithManager(
+          manager as never,
+          tenantId,
+          { ...input, assignedTechnicianId: newTechnician },
+          actor,
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'EXECUTION_ORDER_CREW_ASSIGNMENT_UNSUPPORTED',
+        }),
+      });
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(order.assignedCrewId).toBe('crew-1');
+    });
+  });
+
   describe('cancelFromSchedulingWithManager', () => {
     const scheduleEventId = '22222222-2222-4222-8222-222222222222';
     const executionOrderId = 'eo-001';

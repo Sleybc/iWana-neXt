@@ -93,6 +93,7 @@ import {
   MoveScheduleEventToPendingDto,
   CreateTechnicianAvailabilityDto,
   RescheduleEventDto,
+  RescheduleHistoryItemDto,
   TransitionScheduleEventDto,
   TransitionWorkOrderDto,
   ResolveOperatingWindowDto,
@@ -502,8 +503,24 @@ export class WfmController {
 
   @Post('events/:id/reschedule')
   @Permissions(AccessPermissionKey.WFM_DISPATCH_MANAGE)
-  @ApiOperation({ summary: 'Reagendar un evento con motivo obligatorio' })
+  @ApiOperation({
+    summary:
+      'Reagendar una visita conservando su estado, con motivo y, si se pide, otra persona responsable',
+  })
   @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 201, description: 'La visita con su nuevo `updatedAt`.' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'VALIDATION_ERROR (cuerpo inválido), SCHEDULE_START_IN_PAST, INSTALLATION_OUTSIDE_WINDOW o SCHEDULE_ASSIGNEE_NOT_ELIGIBLE.',
+  })
+  @ApiResponse({ status: 404, description: 'La visita no existe.' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'SCHEDULE_EVENT_CONFLICT, SCHEDULE_EVENT_CHANGED, SCHEDULE_EVENT_NOT_RESCHEDULABLE, EXECUTION_ORDER_IN_EXECUTION, TERMINAL_EXECUTION_ORDER o EXECUTION_ORDER_ANNULLED.',
+  })
+  @ApiResponse({ status: 503, description: 'TENANT_SETTINGS_UNAVAILABLE.' })
   async rescheduleEvent(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RescheduleEventDto,
@@ -555,10 +572,35 @@ export class WfmController {
     );
   }
 
+  @Get('events/:id/reschedules')
+  @Permissions(AccessPermissionKey.WFM_SCHEDULE_READ)
+  @ApiOperation({
+    summary: 'Historial de reagendamientos de una visita, del más reciente al más antiguo',
+  })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 200, type: [RescheduleHistoryItemDto] })
+  @ApiResponse({ status: 404, description: 'La visita no existe o está fuera de tu alcance.' })
+  async listEventReschedules(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ) {
+    return this.scheduleEventsService.listReschedules(id, actor, permissions);
+  }
+
   @Patch('events/:id')
   @Permissions(AccessPermissionKey.WFM_DISPATCH_MANAGE)
   @ApiOperation({ summary: 'Actualizar campos editables del evento' })
   @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({
+    status: 400,
+    description: 'Datos inválidos, SCHEDULE_ASSIGNEE_NOT_ELIGIBLE o ventana de instalación.',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Choque de horario, EXECUTION_ORDER_SITE_MISMATCH (la sede de una visita con orden no se puede cambiar) o un rechazo de la orden vinculada.',
+  })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
   async updateEvent(

@@ -8,8 +8,10 @@ import {
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
+import { TenantContext } from '@iwana/db';
 import {
   AccessPermissionKey,
+  RESCHEDULE_VISIT_ERROR_CODE,
   UserRole,
   ScheduleEventStatus,
   WorkOrderStatus,
@@ -776,6 +778,7 @@ describe('WfmController HTTP', () => {
           scheduledStartAt: '2026-06-02T09:00:00Z',
           scheduledEndAt: '2026-06-02T11:00:00Z',
           reason: 'Solicitud del cliente',
+          expectedUpdatedAt: '2026-06-01T15:00:00.000Z',
         })
         .expect(403);
     });
@@ -788,14 +791,51 @@ describe('WfmController HTTP', () => {
           scheduledStartAt: '2026-06-02T09:00:00Z',
           scheduledEndAt: '2026-06-02T11:00:00Z',
           // reason ausente
+          expectedUpdatedAt: '2026-06-01T15:00:00.000Z',
         })
         .expect(400);
     });
 
-    it('returns 200 when NOC reschedules with reason', async () => {
+    it('returns 400 when expectedUpdatedAt is missing (contrato: obligatorio)', async () => {
+      await request(app.getHttpServer())
+        .post(`/api/v1/wfm/events/${EVENT_UUID}/reschedule`)
+        .set('Authorization', 'Bearer admin-token')
+        .send({
+          scheduledStartAt: '2026-06-02T09:00:00Z',
+          scheduledEndAt: '2026-06-02T11:00:00Z',
+          reason: 'Solicitud del cliente',
+        })
+        .expect(400);
+      expect(scheduleEventsServiceMock.reschedule).not.toHaveBeenCalled();
+    });
+
+    it('trims the reason and forwards the new assignee to the service', async () => {
+      scheduleEventsServiceMock.reschedule.mockResolvedValue({ ...mockEvent });
+      const assignedUserId = '6f1c2a7e-0b8d-4c1e-9f3a-1d2e3f4a5b6c';
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/wfm/events/${EVENT_UUID}/reschedule`)
+        .set('Authorization', 'Bearer noc-token')
+        .send({
+          scheduledStartAt: '2026-06-02T09:00:00Z',
+          scheduledEndAt: '2026-06-02T11:00:00Z',
+          reason: '  Solicitud del cliente  ',
+          assignedUserId,
+          expectedUpdatedAt: '2026-06-01T15:00:00.000Z',
+        })
+        .expect(201);
+
+      expect(scheduleEventsServiceMock.reschedule).toHaveBeenCalledWith(
+        EVENT_UUID,
+        expect.objectContaining({ reason: 'Solicitud del cliente', assignedUserId }),
+        expect.anything(),
+      );
+    });
+
+    it('returns 201 when NOC reschedules with reason and keeps the status', async () => {
       scheduleEventsServiceMock.reschedule.mockResolvedValue({
         ...mockEvent,
-        status: ScheduleEventStatus.RESCHEDULED,
+        status: ScheduleEventStatus.SCHEDULED,
         scheduledStartAt: new Date('2026-06-02T09:00:00Z'),
         scheduledEndAt: new Date('2026-06-02T11:00:00Z'),
       });
@@ -807,13 +847,18 @@ describe('WfmController HTTP', () => {
           scheduledStartAt: '2026-06-02T09:00:00Z',
           scheduledEndAt: '2026-06-02T11:00:00Z',
           reason: 'Solicitud del cliente',
+          expectedUpdatedAt: '2026-06-01T15:00:00.000Z',
         })
         .expect(201);
     });
 
-    it('returns 400 when installation reschedule is outside tenant business hours', async () => {
+    it('returns the contract body (code, message, details) when installation is outside the window', async () => {
       scheduleEventsServiceMock.reschedule.mockRejectedValue(
-        new BadRequestException('Las instalaciones solo pueden reagendarse entre 07:00 y 18:00.'),
+        new BadRequestException({
+          code: RESCHEDULE_VISIT_ERROR_CODE.INSTALLATION_OUTSIDE_WINDOW,
+          message: 'La instalacion debe quedar dentro del horario operativo configurado.',
+          details: { window: { startTime: '07:00', endTime: '18:00' } },
+        }),
       );
 
       await request(app.getHttpServer())
@@ -823,13 +868,104 @@ describe('WfmController HTTP', () => {
           scheduledStartAt: '2026-06-02T09:00:00Z',
           scheduledEndAt: '2026-06-02T11:00:00Z',
           reason: 'Solicitud del cliente',
+          expectedUpdatedAt: '2026-06-01T15:00:00.000Z',
         })
         .expect(400)
         .expect(({ body }) => {
-          expect(body.message).toBe(
-            'Las instalaciones solo pueden reagendarse entre 07:00 y 18:00.',
-          );
+          expect(body).toMatchObject({
+            code: 'INSTALLATION_OUTSIDE_WINDOW',
+            details: { window: { startTime: '07:00', endTime: '18:00' } },
+          });
         });
+    });
+
+    describe('con el servicio real detrás del controlador (cuerpo del contrato por HTTP)', () => {
+      const tenantContext = { tenantId: 'tenant-001', schemaName: 'tenant_http', tenantSlug: 't' };
+      const body = {
+        scheduledStartAt: '2099-06-02T09:00:00-05:00',
+        scheduledEndAt: '2099-06-02T11:00:00-05:00',
+        reason: 'Solicitud del cliente',
+        expectedUpdatedAt: '2026-06-01T15:00:00.000Z',
+      };
+      const eventRow = {
+        ...mockEvent,
+        organizationSiteId: null,
+        executionOrderId: null,
+        updatedAt: new Date('2026-06-01T15:00:00.000Z'),
+      };
+      let getTimezone: jest.Mock;
+
+      beforeEach(() => {
+        getTimezone = jest.fn().mockResolvedValue('America/Bogota');
+        const manager = {
+          findOne: jest.fn().mockResolvedValue(eventRow),
+          query: jest.fn().mockResolvedValue(undefined),
+        };
+        const queryRunner = {
+          connect: jest.fn(),
+          startTransaction: jest.fn(),
+          commitTransaction: jest.fn(),
+          rollbackTransaction: jest.fn(),
+          release: jest.fn(),
+          query: jest.fn(),
+          manager,
+        };
+        const real = new ScheduleEventsService(
+          { createQueryRunner: () => queryRunner } as never,
+          { getTimezone } as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          undefined,
+          {
+            findAccountStateWithManager: jest
+              .fn()
+              .mockResolvedValue({ status: 'ACTIVE', role: 'TECHNICIAN', deletedAt: null }),
+          } as never,
+        );
+        scheduleEventsServiceMock.reschedule.mockImplementation((...args: unknown[]) =>
+          TenantContext.run(tenantContext, () =>
+            (real.reschedule as (...a: unknown[]) => Promise<unknown>)(...args),
+          ),
+        );
+      });
+
+      it.each([
+        ['una duración menor a 15 minutos', { scheduledEndAt: '2099-06-02T09:10:00-05:00' }],
+        ['un instante sin desfase horario', { scheduledStartAt: '2099-06-02T09:00:00' }],
+      ])('%s responde 400 con la forma de validación del repo, no 500', async (_name, patch) => {
+        await request(app.getHttpServer())
+          .post(`/api/v1/wfm/events/${EVENT_UUID}/reschedule`)
+          .set('Authorization', 'Bearer admin-token')
+          .send({ ...body, ...patch })
+          .expect(400)
+          .expect(({ body: response }) => {
+            expect(response).toMatchObject({
+              code: 'VALIDATION_ERROR',
+              message: expect.any(String),
+              details: expect.any(Object),
+            });
+          });
+      });
+
+      it('sin ajustes de la empresa, reagendar una instalación responde 503 con TENANT_SETTINGS_UNAVAILABLE', async () => {
+        getTimezone.mockRejectedValue(new Error('sin ajustes'));
+        scheduleEventsServiceMock.reschedule.mockClear();
+
+        await request(app.getHttpServer())
+          .post(`/api/v1/wfm/events/${EVENT_UUID}/reschedule`)
+          .set('Authorization', 'Bearer admin-token')
+          .send(body)
+          .expect(503)
+          .expect(({ body: response }) => {
+            expect(response).toMatchObject({
+              code: RESCHEDULE_VISIT_ERROR_CODE.TENANT_SETTINGS_UNAVAILABLE,
+              message: expect.any(String),
+            });
+          });
+      });
     });
   });
 
@@ -1053,8 +1189,8 @@ describe('WfmController HTTP', () => {
         return [`${verb.toUpperCase()} /wfm/${path}`, verb, `/api/v1/wfm/${path}`] as const;
       });
 
-    it('cubre las 35 rutas del controlador', () => {
-      expect(routes).toHaveLength(35);
+    it('cubre las 36 rutas del controlador', () => {
+      expect(routes).toHaveLength(36);
     });
 
     it.each(routes)(

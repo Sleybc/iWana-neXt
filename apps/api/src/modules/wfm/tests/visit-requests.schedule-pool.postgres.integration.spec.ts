@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import {
   AuditLog,
   ExecutionOrder,
+  ExecutionOrderStatusTransition,
   ExecutionOrderTemplate,
   ExecutionOrderTemplateRequirement,
   ExecutionOrderTemplateVersion,
@@ -151,18 +152,24 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       ),
     );
 
-  const rescheduleEvent = (id: string, day: number) =>
-    inTenant(() =>
+  const rescheduleEvent = async (id: string, day: number) => {
+    const rows = (await dataSource.query(
+      `SELECT updated_at FROM ${q('schedule_events')} WHERE id = $1`,
+      [id],
+    )) as Array<{ updated_at: Date }>;
+    return inTenant(() =>
       scheduleEvents.reschedule(
         id,
         {
           scheduledStartAt: `2099-10-${day}T17:00:00Z`,
           scheduledEndAt: `2099-10-${day}T18:00:00Z`,
           reason: 'Cambio de cita sintético',
+          expectedUpdatedAt: rows[0]!.updated_at.toISOString(),
         },
         actor,
       ),
     );
+  };
 
   const ordersOf = async (ids: string[]) =>
     (await dataSource.query(
@@ -219,6 +226,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
         ExecutionOrder,
         ExecutionOrderTemplate,
         ExecutionOrderTemplateRequirement,
+        ExecutionOrderStatusTransition,
         ExecutionOrderTemplateVersion,
         ExpedienteRecord,
         OrganizationBusinessHoursException,
@@ -345,6 +353,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       none,
       audit,
       executionOrders,
+      users,
     );
   }, 180_000);
 
@@ -461,6 +470,12 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
 
     it('rechaza llevar una instalación a una sede cerrada y permite quitarle la sede', async () => {
       const id = await createEvent(WfmWorkType.INSTALLATION, people[0]!, 21);
+      // Con orden vinculada la sede ya no se cambia desde la agenda (H1); aquí se prueba la ventana
+      // de la sede en una visita suelta.
+      await dataSource.query(
+        `UPDATE ${q('schedule_events')} SET execution_order_id = NULL WHERE id = $1`,
+        [id],
+      );
 
       await expect(update(id, { organizationSiteId: closedSite })).rejects.toThrow(
         'La instalacion debe quedar dentro del horario operativo configurado.',
@@ -502,7 +517,24 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       for (const person of people) {
         ids.push(await createEvent(WfmWorkType.INSTALLATION, person, 23));
       }
+      // Personas activas de la empresa: pasar la visita a otra exige que sea agendable (M1).
       const nextPeople = people.map(() => randomUUID());
+      for (const [index, id] of nextPeople.entries()) {
+        await dataSource.query(
+          `INSERT INTO ${q('users')}
+            (id, email, email_hmac, password_hash, role, status, tenant_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            id,
+            `destino-${index}@example.invalid`,
+            `d${index}`.padStart(64, '0'),
+            'x'.repeat(60),
+            UserRole.TECHNICIAN,
+            UserStatus.ACTIVE,
+            tenantId,
+          ],
+        );
+      }
 
       const results = await Promise.allSettled(
         ids.map((id, index) => update(id, { assignedUserId: nextPeople[index]! })),
@@ -512,7 +544,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       expect(await Promise.all(ids.map(async (id) => (await rowOf(id)).person))).toEqual(
         nextPeople,
       );
-      expect(await maxConnections(() => update(ids[0]!, { assignedUserId: randomUUID() }))).toBe(1);
+      expect(await maxConnections(() => update(ids[0]!, { assignedUserId: people[0]! }))).toBe(1);
     });
   });
 

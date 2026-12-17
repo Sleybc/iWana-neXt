@@ -1,10 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { ZodError } from 'zod';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import {
@@ -18,7 +21,10 @@ import {
 } from '@iwana/db';
 import {
   AuditAction,
+  RESCHEDULE_VISIT_ERROR_CODE,
   NonRealizationCauseCategory,
+  RESCHEDULABLE_EVENT_STATUSES,
+  type RescheduleVisitHistoryItem,
   ScheduleEventStatus,
   VisitRequestStatus,
   WfmWorkType,
@@ -54,7 +60,10 @@ import {
   isScheduleRangeWithinOperatingWindow,
 } from './installation-schedule-window';
 import { OperatingWindowResolverService } from './operating-window-resolver.service';
+import { findInstallationWindowViolation } from './installation-window-violation';
+import { lockScheduleAssignee } from './schedule-assignee-lock';
 import { ScheduleConflictService } from './schedule-conflict.service';
+import { assertSchedulableAssignee } from './schedulable-assignee';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
 import { WorkOrdersService } from './work-orders.service';
 import {
@@ -64,6 +73,7 @@ import {
 } from './wfm-actor-permissions';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { AuditService } from '../../audit/audit.service';
+import { UsersService } from '../../users/users.service';
 
 /** Estados terminales — no se puede editar ni transicionar desde aqui. */
 const TERMINAL_STATUSES: ScheduleEventStatus[] = [
@@ -77,6 +87,9 @@ const MOVE_TO_PENDING_ALLOWED_STATUSES = new Set<ScheduleEventStatus>([
   ScheduleEventStatus.SCHEDULED,
   ScheduleEventStatus.RESCHEDULED,
 ]);
+
+/** Tope del historial de reagendamientos de una visita. */
+const RESCHEDULE_HISTORY_LIMIT = 200;
 
 /** Duracion minima del evento: 15 minutos en milisegundos. */
 const MIN_DURATION_MS = 15 * 60 * 1000;
@@ -142,7 +155,9 @@ export class ScheduleEventsService {
     private readonly auditService: AuditService,
     @Optional()
     @Inject(EXECUTION_ORDER_SCHEDULING_PORT)
-    private readonly executionOrdersService?: ExecutionOrderSchedulingPort,
+    private readonly executionOrdersService: ExecutionOrderSchedulingPort | undefined,
+    // Persona elegible al crear, editar o reagendar con otro responsable (mismas reglas que al agendar).
+    private readonly usersService: UsersService,
   ) {}
 
   /** Inyectado lazy para evitar dependencia circular — se setea desde WfmModule */
@@ -287,6 +302,44 @@ export class ScheduleEventsService {
     });
   }
 
+  /**
+   * Historial de reagendamientos, del más reciente al más antiguo (contrato `reschedule-visit.ts`).
+   * Mismo alcance que `getById`: fuera de él responde igual que una visita inexistente. Las notas
+   * no salen en la lectura.
+   */
+  async listReschedules(
+    id: string,
+    actor: JwtPayload,
+    permissions: WfmActorPermissions,
+  ): Promise<RescheduleVisitHistoryItem[]> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
+      if (!event || (!seesAllDispatch(permissions) && event.assignedUserId !== actor.sub)) {
+        throw new NotFoundException(`Evento ${id} no encontrado`);
+      }
+
+      const logs = await qr.manager.find(ScheduleRescheduleLog, {
+        where: { tenantId, scheduleEventId: id },
+        order: { createdAt: 'DESC', id: 'DESC' },
+        take: RESCHEDULE_HISTORY_LIMIT,
+      });
+      return logs.map((log) => ({
+        id: log.id,
+        changedAt: log.createdAt.toISOString(),
+        changedBy: log.changedBy,
+        fromStartAt: log.fromStartAt.toISOString(),
+        fromEndAt: log.fromEndAt.toISOString(),
+        toStartAt: log.toStartAt.toISOString(),
+        toEndAt: log.toEndAt.toISOString(),
+        reason: log.reason,
+        fromAssignedUserId: log.fromAssignedUserId,
+        toAssignedUserId: log.toAssignedUserId,
+      }));
+    });
+  }
+
   /** Estado del evento sin dirección, coordenadas ni referencias al suscriptor, para la auditoría. */
   private auditSnapshot(event: ScheduleEvent): Record<string, unknown> {
     return {
@@ -344,6 +397,8 @@ export class ScheduleEventsService {
     }
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      // Persona de destino antes del choque: dos altas a la misma persona se esperan entre sí.
+      await lockScheduleAssignee(qr.manager, tenantId, validated.assignedUserId);
       const existingExecutionOrderEvent = validated.executionOrderId
         ? await qr.manager.findOne(ScheduleEvent, {
             where: { tenantId, executionOrderId: validated.executionOrderId },
@@ -352,6 +407,10 @@ export class ScheduleEventsService {
       const exactExecutionOrderReplay =
         existingExecutionOrderEvent !== null &&
         isSameExecutionOrderSchedule(existingExecutionOrderEvent, validated);
+      // Repetir un alta ya guardada no vuelve a juzgar a la persona (podría haber quedado inactiva).
+      if (!exactExecutionOrderReplay) {
+        await assertSchedulableAssignee(this.usersService, qr.manager, validated.assignedUserId);
+      }
 
       const hasConflict = await this.conflictService.hasConflictWithManager(qr.manager, {
         tenantId,
@@ -533,7 +592,7 @@ export class ScheduleEventsService {
         : null;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
+      let event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
 
       if (!event) {
         throw new NotFoundException(`Evento ${id} no encontrado`);
@@ -543,6 +602,32 @@ export class ScheduleEventsService {
         throw new BadRequestException(
           `El evento esta en estado terminal (${event.status}) y no puede editarse`,
         );
+      }
+
+      if (changesTime || validated.assignedUserId || validated.organizationSiteId !== undefined) {
+        // Persona de destino → visita: dos cambios hacia la misma persona se esperan entre sí.
+        const lockedAssignee = validated.assignedUserId ?? event.assignedUserId;
+        await lockScheduleAssignee(qr.manager, tenantId, lockedAssignee);
+        // Lo leído antes de bloquear se vuelve a leer después.
+        const locked = await qr.manager.findOne(ScheduleEvent, {
+          where: { id, tenantId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) {
+          throw new NotFoundException(`Evento ${id} no encontrado`);
+        }
+        if (
+          nullableUuid(validated.assignedUserId ?? locked.assignedUserId) !==
+          nullableUuid(lockedAssignee)
+        ) {
+          throw new ConflictException('El evento cambió mientras se editaba. Vuelve a intentarlo.');
+        }
+        if (TERMINAL_STATUSES.includes(locked.status as ScheduleEventStatus)) {
+          throw new BadRequestException(
+            `El evento esta en estado terminal (${locked.status}) y no puede editarse`,
+          );
+        }
+        event = locked;
       }
 
       // `undefined` = sin cambio; `null` quita la sede (B-07).
@@ -556,6 +641,20 @@ export class ScheduleEventsService {
       const changesAssignment =
         nullableUuid(assignedUid) !== nullableUuid(event.assignedUserId) ||
         nullableUuid(organizationSiteId) !== nullableUuid(event.organizationSiteId);
+
+      // La orden manda sobre la sede: la agenda no la mueve (ni la quita) en una visita vinculada.
+      if (
+        event.executionOrderId &&
+        nullableUuid(organizationSiteId) !== nullableUuid(event.organizationSiteId)
+      ) {
+        throw new ConflictException({
+          code: RESCHEDULE_VISIT_ERROR_CODE.EXECUTION_ORDER_SITE_MISMATCH,
+          message: 'La sede de una visita con orden de trabajo no se puede cambiar.',
+        });
+      }
+      if (nullableUuid(assignedUid) !== nullableUuid(event.assignedUserId)) {
+        await assertSchedulableAssignee(this.usersService, qr.manager, assignedUid);
+      }
 
       // Si cambia el horario, la persona o la sede, validar ventana y cruces sin contar este evento
       if (changesTime || changesAssignment) {
@@ -630,6 +729,30 @@ export class ScheduleEventsService {
 
       await qr.manager.update(ScheduleEvent, { id, tenantId }, updates);
       const updated = { ...event, ...updates } as ScheduleEvent;
+      // La orden vinculada cambia de ventana y persona junto con la visita, o ninguna.
+      const movesOrder =
+        event.executionOrderId !== null &&
+        event.executionOrderId !== undefined &&
+        (updated.scheduledStartAt.getTime() !== event.scheduledStartAt.getTime() ||
+          updated.scheduledEndAt.getTime() !== event.scheduledEndAt.getTime() ||
+          changesAssignment);
+      if (movesOrder) {
+        await this.assertExecutionOrderPort().rescheduleFromSchedulingWithManager(
+          qr.manager,
+          tenantId,
+          {
+            executionOrderId: event.executionOrderId!,
+            scheduleEventId: id,
+            plannedWindowStartAt: updated.scheduledStartAt.toISOString(),
+            plannedWindowEndAt: updated.scheduledEndAt.toISOString(),
+            // Solo si la persona cambia: editar la hora no devuelve la orden al técnico de la visita.
+            ...(nullableUuid(updated.assignedUserId) !== nullableUuid(event.assignedUserId)
+              ? { assignedTechnicianId: updated.assignedUserId }
+              : {}),
+          },
+          actor,
+        );
+      }
       await this.auditWrite(qr.manager, actor, AuditAction.UPDATE, id, this.auditSnapshot(event), {
         ...this.auditSnapshot(updated),
         // Solo los nombres de los campos enviados: los valores pueden ser datos del suscriptor.
@@ -650,6 +773,10 @@ export class ScheduleEventsService {
   ): Promise<ScheduleEvent> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = TransitionScheduleEventSchema.parse(input);
+    // Reagendar tiene su acción (conserva el estado); `RESCHEDULED` queda solo como estado heredado.
+    if (validated.status === ScheduleEventStatus.RESCHEDULED) {
+      throw new BadRequestException('Para reagendar una visita usa la acción Reagendar.');
+    }
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
@@ -679,8 +806,13 @@ export class ScheduleEventsService {
   }
 
   /**
-   * Reagenda un evento: actualiza horario, cambia estado a RESCHEDULED
-   * y genera entrada de auditoria en schedule_reschedule_logs (append-only).
+   * Reagenda una visita (contrato `reschedule-visit.ts`). Conserva el estado (la heredada
+   * `RESCHEDULED` pasa a `SCHEDULED`), puede cambiar de responsable y deja una entrada en
+   * `schedule_reschedule_logs` (append-only). Visita y orden vinculada cambian juntas o ninguna.
+   *
+   * Orden de bloqueos: persona de destino → visita → orden (vía el puerto de MOD11). Orden de
+   * comprobación: existe → repetición → cambiada por otra persona → estado → pasado → persona
+   * elegible → ventana de instalación → choque → orden vinculada.
    */
   async reschedule(
     id: string,
@@ -688,94 +820,201 @@ export class ScheduleEventsService {
     actor: JwtPayload,
   ): Promise<ScheduleEvent> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
-    const validated = RescheduleEventSchema.parse(input);
+    const parsed = RescheduleEventSchema.safeParse(input);
+    if (!parsed.success) {
+      // Mismo cuerpo de validación que el resto del repo: 400, nunca 500.
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: 'Los datos enviados no cumplen con las reglas de validación.',
+        details: new ZodError(parsed.error.issues.slice(0, 50)).flatten(),
+      });
+    }
+    const validated = parsed.data;
+    const startAt = new Date(validated.scheduledStartAt);
+    const endAt = new Date(validated.scheduledEndAt);
+    const expectedUpdatedMs = new Date(validated.expectedUpdatedAt).getTime();
 
-    const startMs = new Date(validated.scheduledStartAt).getTime();
-    const endMs = new Date(validated.scheduledEndAt).getTime();
-    if (endMs - startMs < MIN_DURATION_MS) {
-      throw new BadRequestException('La duracion minima del evento es de 15 minutos');
+    // Puede abrir su propia conexión: se lee antes de la transacción. Sin ajustes de la empresa no se
+    // reagenda ninguna visita (spec §4, CA-RG-17).
+    const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId).catch(() => null);
+    if (timezone === null) {
+      throw new ServiceUnavailableException({
+        code: RESCHEDULE_VISIT_ERROR_CODE.TENANT_SETTINGS_UNAVAILABLE,
+        message: 'No se pudieron leer los ajustes de la empresa.',
+      });
     }
 
-    assertScheduleStartNotInPast(validated.scheduledStartAt);
-
-    // Puede abrir su propia conexión: se lee antes de la transacción, sin conocer aún el tipo.
-    const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
-
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
-
-      if (!event) {
+      const manager = qr.manager;
+      const found = await manager.findOne(ScheduleEvent, { where: { id, tenantId } });
+      if (!found) {
         throw new NotFoundException(`Evento ${id} no encontrado`);
       }
 
-      if (TERMINAL_STATUSES.includes(event.status as ScheduleEventStatus)) {
-        throw new BadRequestException(
-          `El evento esta en estado terminal (${event.status}) y no puede reagendarse`,
-        );
+      const destination = validated.assignedUserId ?? found.assignedUserId;
+      await lockScheduleAssignee(manager, tenantId, destination);
+      // Lo leído antes de bloquear se vuelve a leer después.
+      const event = await manager.findOne(ScheduleEvent, {
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!event) {
+        throw new NotFoundException(`Evento ${id} no encontrado`);
+      }
+      const changedByOther = (): ConflictException =>
+        new ConflictException({
+          code: RESCHEDULE_VISIT_ERROR_CODE.SCHEDULE_EVENT_CHANGED,
+          message: 'Otra persona cambió esta visita.',
+          details: {
+            scheduledStartAt: event.scheduledStartAt.toISOString(),
+            scheduledEndAt: event.scheduledEndAt.toISOString(),
+            assignedUserId: event.assignedUserId,
+            status: event.status,
+            updatedAt: event.updatedAt.toISOString(),
+          },
+        });
+      // Sin responsable en la petición, el bloqueo se tomó sobre el que se leyó antes.
+      if (
+        validated.assignedUserId === undefined &&
+        nullableUuid(event.assignedUserId) !== nullableUuid(destination)
+      ) {
+        throw changedByOther();
+      }
+      const changesAssignee = nullableUuid(destination) !== nullableUuid(event.assignedUserId);
+
+      // Repetición: la misma persona repite lo mismo tras perder la conexión.
+      const last = await manager.findOne(ScheduleRescheduleLog, {
+        where: { tenantId, scheduleEventId: id },
+        order: { createdAt: 'DESC', id: 'DESC' },
+      });
+      if (
+        last &&
+        !changesAssignee &&
+        event.scheduledStartAt.getTime() === startAt.getTime() &&
+        event.scheduledEndAt.getTime() === endAt.getTime() &&
+        last.changedBy === actor.sub &&
+        last.toStartAt.getTime() === startAt.getTime() &&
+        last.toEndAt.getTime() === endAt.getTime() &&
+        last.reason === validated.reason &&
+        (last.toAssignedUserId === null ||
+          nullableUuid(last.toAssignedUserId) === nullableUuid(event.assignedUserId))
+      ) {
+        return event;
       }
 
-      await this.assertInstallationScheduleWindow(
-        event.type,
-        tenantId,
-        event.organizationSiteId ?? null,
-        event.assignedUserId,
-        new Date(validated.scheduledStartAt),
-        new Date(validated.scheduledEndAt),
-        timezone,
-        qr.manager,
-      );
+      if (event.updatedAt.getTime() !== expectedUpdatedMs) {
+        throw changedByOther();
+      }
 
-      // Verificar conflicto real con el usuario asignado
-      const hasConflict = await this.conflictService.hasConflictWithManager(qr.manager, {
+      if (!(RESCHEDULABLE_EVENT_STATUSES as readonly string[]).includes(event.status)) {
+        throw new ConflictException({
+          code: RESCHEDULE_VISIT_ERROR_CODE.SCHEDULE_EVENT_NOT_RESCHEDULABLE,
+          message: 'La visita no se puede reagendar en su estado actual.',
+          details: { status: event.status },
+        });
+      }
+
+      if (startAt.getTime() < Date.now()) {
+        throw new BadRequestException({
+          code: RESCHEDULE_VISIT_ERROR_CODE.SCHEDULE_START_IN_PAST,
+          message: 'La hora de llegada ya pasó.',
+        });
+      }
+
+      // Siempre, también sin cambio de responsable: reagendar no deja la visita con una persona inactiva.
+      await assertSchedulableAssignee(this.usersService, manager, destination);
+
+      if (event.type === WfmWorkType.INSTALLATION) {
+        const violation = await findInstallationWindowViolation(
+          this.operatingWindowResolver,
+          manager,
+          {
+            tenantId,
+            organizationSiteId: event.organizationSiteId ?? null,
+            technicianId: destination,
+            startAt,
+            endAt,
+            timezone,
+          },
+        );
+        if (violation) {
+          throw new BadRequestException({
+            code: RESCHEDULE_VISIT_ERROR_CODE.INSTALLATION_OUTSIDE_WINDOW,
+            message: 'La instalación debe quedar dentro del horario operativo configurado.',
+            details: { window: violation.window },
+          });
+        }
+      }
+
+      const other = await this.conflictService.findConflictWithManager(manager, {
         tenantId,
-        assignedUserId: event.assignedUserId,
+        assignedUserId: destination,
         scheduledStartAt: validated.scheduledStartAt,
         scheduledEndAt: validated.scheduledEndAt,
         excludeEventId: id,
       });
-      if (hasConflict) {
-        throw new BadRequestException(
-          'La persona asignada ya tiene un evento activo en el nuevo rango horario',
-        );
+      if (other) {
+        throw new ConflictException({
+          code: RESCHEDULE_VISIT_ERROR_CODE.SCHEDULE_EVENT_CONFLICT,
+          message: 'La persona asignada ya tiene otra visita en ese horario.',
+          details: {
+            scheduledStartAt: other.scheduledStartAt.toISOString(),
+            scheduledEndAt: other.scheduledEndAt.toISOString(),
+          },
+        });
       }
 
-      // Registrar log de reagendamiento (append-only)
-      const log = qr.manager.create(ScheduleRescheduleLog, {
-        tenantId,
-        scheduleEventId: id,
-        fromStartAt: event.scheduledStartAt,
-        fromEndAt: event.scheduledEndAt,
-        toStartAt: new Date(validated.scheduledStartAt),
-        toEndAt: new Date(validated.scheduledEndAt),
-        reason: validated.reason,
-        notes: validated.notes ?? null,
-        changedBy: actor.sub,
-      });
-      await qr.manager.save(ScheduleRescheduleLog, log);
+      // Registro de reagendamiento (append-only); ni el motivo ni las notas van a la auditoría.
+      await manager.save(
+        ScheduleRescheduleLog,
+        manager.create(ScheduleRescheduleLog, {
+          tenantId,
+          scheduleEventId: id,
+          fromStartAt: event.scheduledStartAt,
+          fromEndAt: event.scheduledEndAt,
+          toStartAt: startAt,
+          toEndAt: endAt,
+          fromAssignedUserId: event.assignedUserId,
+          toAssignedUserId: destination,
+          reason: validated.reason,
+          notes: validated.notes ?? null,
+          changedBy: actor.sub,
+        }),
+      );
 
-      // Actualizar evento
       const updates: Partial<ScheduleEvent> = {
-        scheduledStartAt: new Date(validated.scheduledStartAt),
-        scheduledEndAt: new Date(validated.scheduledEndAt),
-        status: ScheduleEventStatus.RESCHEDULED,
+        scheduledStartAt: startAt,
+        scheduledEndAt: endAt,
+        // Reagendar conserva el estado; la heredada Reagendada vuelve a Programada.
+        status:
+          event.status === ScheduleEventStatus.RESCHEDULED
+            ? ScheduleEventStatus.SCHEDULED
+            : event.status,
         updatedBy: actor.sub,
+        ...(changesAssignee ? { assignedUserId: destination } : {}),
       };
+      await manager.update(ScheduleEvent, { id, tenantId }, updates);
 
-      await qr.manager.update(ScheduleEvent, { id, tenantId }, updates);
       if (event.executionOrderId) {
         await this.assertExecutionOrderPort().rescheduleFromSchedulingWithManager(
-          qr.manager,
+          manager,
           tenantId,
           {
             executionOrderId: event.executionOrderId,
             scheduleEventId: id,
             plannedWindowStartAt: validated.scheduledStartAt,
             plannedWindowEndAt: validated.scheduledEndAt,
+            assignedTechnicianId: destination,
           },
           actor,
         );
       }
-      return { ...event, ...updates } as ScheduleEvent;
+
+      // Con el `updatedAt` nuevo, que el cliente usa como `expectedUpdatedAt` de lo siguiente.
+      return (
+        (await manager.findOne(ScheduleEvent, { where: { id, tenantId } })) ??
+        ({ ...event, ...updates } as ScheduleEvent)
+      );
     });
   }
 
@@ -1259,7 +1498,11 @@ export class ScheduleEventsService {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
+      // Orden único de bloqueos: visita → orden (como reagendar, editar y asignar desde la orden).
+      const event = await qr.manager.findOne(ScheduleEvent, {
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
 
       if (!event) {
         throw new NotFoundException(`Evento ${id} no encontrado`);

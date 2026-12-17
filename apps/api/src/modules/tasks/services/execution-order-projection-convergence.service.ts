@@ -87,6 +87,11 @@ export interface ProjectionDiscrepancy {
  * Expone métricas de relay health y reconcilia el estado entre
  * MOD11 (execution_orders) y MOD09 (schedule_events, visit_requests, tasks).
  */
+/** La heredada `RESCHEDULED` cuenta como `SCHEDULED`: el reagendado ya no cambia el estado. */
+function scheduleMatches(actual: string | null, expected: string | null): boolean {
+  return actual === expected || (expected === 'SCHEDULED' && actual === 'RESCHEDULED');
+}
+
 @Injectable()
 export class ExecutionOrderProjectionConvergenceService {
   private readonly logger = new Logger(ExecutionOrderProjectionConvergenceService.name);
@@ -357,7 +362,7 @@ export class ExecutionOrderProjectionConvergenceService {
       const expectedScheduleStatus = order[0]!.schedule_event_id ? expectedSchedule : null;
       const hasDiscrepancy =
         (order[0]!.schedule_event_id !== null &&
-          (schedule[0]?.status ?? null) !== expectedSchedule) ||
+          !scheduleMatches(schedule[0]?.status ?? null, expectedSchedule)) ||
         (visit[0]?.status ?? null) !== expectedVisit ||
         taskStatus !== expectedTask;
 
@@ -541,7 +546,8 @@ export class ExecutionOrderProjectionConvergenceService {
         row.execution_order_result,
       );
       const scheduleDiffers =
-        row.schedule_event_id !== null && row.schedule_status !== expected.expectedSchedule;
+        row.schedule_event_id !== null &&
+        !scheduleMatches(row.schedule_status, expected.expectedSchedule);
       const otherProjectionDiffers =
         row.visit_status !== expected.expectedVisit || row.task_status !== expected.expectedTask;
       return count + (scheduleDiffers || otherProjectionDiffers ? 1 : 0);

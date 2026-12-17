@@ -117,6 +117,15 @@ function buildSchedulableVisitRequest(overrides: Record<string, unknown> = {}) {
  * F3.3 (visita adicional con motivo), F3.4 (normalización originRef),
  * y F3.5 (reagendar tras no ejecución no activa la guarda).
  */
+/**
+ * Candado de origen (`hashtext`). El de persona (`hashtextextended`, `wfm:assignee:*`) es otro: lo
+ * toma `scheduleVisitRequest` al agendar y no tiene que ver con la guarda de unicidad.
+ */
+const isOriginLock = (sql: unknown): boolean =>
+  typeof sql === 'string' &&
+  sql.includes('pg_advisory_xact_lock') &&
+  !sql.includes('hashtextextended');
+
 describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
   let service: VisitRequestsService;
   let workOrdersService: { createWithinManager: jest.Mock };
@@ -325,10 +334,9 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
     // La visita adicional NO debe tomar advisory lock ni verificar duplicados.
     // Verificamos que el createQueryBuilder NO fue llamado (no hubo búsqueda de duplicados).
     expect(manager.createQueryBuilder).not.toHaveBeenCalled();
-    expect(manager.query).not.toHaveBeenCalledWith(
-      expect.stringContaining('pg_advisory_xact_lock'),
-      expect.anything(),
-    );
+    expect(
+      (manager.query as jest.Mock).mock.calls.filter((call) => isOriginLock(call[0])),
+    ).toHaveLength(0);
     // Debe persistir el motivo
     expect((saveArg as unknown as Record<string, unknown>)?.additionalReason).toBe(
       'Refuerzo urgente de cuadrilla para terminar en el día',
@@ -414,7 +422,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
 
     // Sin originRef no debe tomarse advisory lock
     const advisoryCalls = (manager.query as jest.Mock).mock.calls.filter(
-      (call) => typeof call[0] === 'string' && call[0].includes('pg_advisory_xact_lock'),
+      (call) => typeof call[0] === 'string' && isOriginLock(call[0]),
     );
     expect(advisoryCalls).toHaveLength(0);
   });
@@ -466,7 +474,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
 
     // NO debe haberse tomado advisory lock (REQUIRES_RESCHEDULE salta la guarda)
     const advisoryCalls = (manager.query as jest.Mock).mock.calls.filter(
-      (call) => typeof call[0] === 'string' && call[0].includes('pg_advisory_xact_lock'),
+      (call) => typeof call[0] === 'string' && isOriginLock(call[0]),
     );
     expect(advisoryCalls).toHaveLength(0);
   });
@@ -504,7 +512,7 @@ describe('VisitRequestsService — Fase 3 guarda de unicidad', () => {
 
     // Debe haberse tomado advisory lock para visitas normales
     const advisoryCalls = (manager.query as jest.Mock).mock.calls.filter(
-      (call) => typeof call[0] === 'string' && call[0].includes('pg_advisory_xact_lock'),
+      (call) => typeof call[0] === 'string' && isOriginLock(call[0]),
     );
     expect(advisoryCalls).toHaveLength(1);
   });

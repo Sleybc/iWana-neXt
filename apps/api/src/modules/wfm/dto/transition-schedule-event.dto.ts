@@ -15,7 +15,7 @@ export class TransitionScheduleEventDto {
   @ApiProperty({
     enum: ScheduleEventStatus,
     description:
-      'Nuevo estado del evento: DRAFT | SCHEDULED | EN_ROUTE | IN_PROGRESS | COMPLETED | CANCELLED | RESCHEDULED | NO_SHOW',
+      'Nuevo estado del evento: DRAFT | SCHEDULED | EN_ROUTE | IN_PROGRESS | COMPLETED | CANCELLED | NO_SHOW (RESCHEDULED ya no es destino: reagendar conserva el estado)',
   })
   @IsEnum(ScheduleEventStatus)
   status: ScheduleEventStatus;

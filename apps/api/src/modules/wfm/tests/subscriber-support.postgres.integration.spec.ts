@@ -226,6 +226,8 @@ describeWithDb('MOD05 E6 — filtros WFM por suscriptor en PostgreSQL real', () 
       {} as never,
       crmSubscriberReadPort as never,
       {} as never,
+      undefined,
+      {} as never,
     );
 
     const result = await inTenant(() => service.list({ subscriberId }, actor, DISPATCH_ALL));

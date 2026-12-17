@@ -38,6 +38,7 @@ const actorOf = (sub: string): JwtPayload => ({
 type Manager = {
   findOne: jest.Mock;
   update: jest.Mock;
+  query: jest.Mock;
 };
 
 const buildEvent = (overrides: Record<string, unknown> = {}) => ({
@@ -49,6 +50,7 @@ const buildEvent = (overrides: Record<string, unknown> = {}) => ({
   organizationSiteId: SITE_ID,
   scheduledStartAt: new Date('2026-06-01T14:00:00Z'),
   scheduledEndAt: new Date('2026-06-01T16:00:00Z'),
+  updatedAt: new Date('2026-06-01T07:00:00.000Z'),
   ...overrides,
 });
 
@@ -60,11 +62,21 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
   let windowResolver: { resolve: jest.Mock; resolveWithManager: jest.Mock };
   let crmPort: { findExpedienteId: jest.Mock };
   let audit: { logWithin: jest.Mock };
+  const users = {
+    findAccountStateWithManager: jest
+      .fn()
+      .mockResolvedValue({ status: 'ACTIVE', role: 'TECHNICIAN', deletedAt: null }),
+  };
 
   beforeEach(() => {
     jest.useFakeTimers({ advanceTimers: true });
     jest.setSystemTime(new Date('2026-06-01T08:00:00Z'));
-    manager = { findOne: jest.fn(), update: jest.fn().mockResolvedValue(undefined) };
+    manager = {
+      findOne: jest.fn(),
+      update: jest.fn().mockResolvedValue(undefined),
+      // Bloqueo de la persona de destino (pg_advisory_xact_lock).
+      query: jest.fn().mockResolvedValue(undefined),
+    };
     runMock.mockReset();
     runMock.mockImplementation(async (_ds, _schema, fn) =>
       fn({ manager } as unknown as QueryRunner),
@@ -94,6 +106,8 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       {} as WorkOrdersService,
       crmPort as unknown as CrmSubscriberReadPort,
       audit as unknown as AuditService,
+      undefined,
+      users as never,
     );
   });
 
@@ -407,6 +421,113 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
     });
   });
 
+  describe('visita con orden vinculada: sede y persona (sec-eng H1 y M1)', () => {
+    const withOrder = (overrides: Record<string, unknown> = {}) =>
+      buildEvent({ executionOrderId: 'eo-1', ...overrides });
+
+    it.each([
+      ['otra sede', '55555555-5555-4555-8555-555555555555'],
+      ['quitar la sede', null],
+    ])(
+      'cambiar la sede (%s) se rechaza con EXECUTION_ORDER_SITE_MISMATCH y no escribe',
+      async (_name, next) => {
+        manager.findOne.mockResolvedValue(withOrder());
+
+        await expect(
+          service.update(EVENT_ID, { organizationSiteId: next }, actorOf(OWNER_ID)),
+        ).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'EXECUTION_ORDER_SITE_MISMATCH' }),
+        });
+        expect(manager.update).not.toHaveBeenCalled();
+      },
+    );
+
+    describe('lo que se envía a la orden al editar', () => {
+      const port = { rescheduleFromSchedulingWithManager: jest.fn().mockResolvedValue(undefined) };
+      beforeEach(() => {
+        port.rescheduleFromSchedulingWithManager.mockClear();
+        (service as unknown as { executionOrdersService: unknown }).executionOrdersService = port;
+        manager.findOne.mockResolvedValue(withOrder());
+      });
+
+      it('solo la hora: la orden recibe la ventana y no el técnico de la visita', async () => {
+        await service.update(
+          EVENT_ID,
+          {
+            scheduledStartAt: '2099-06-02T15:00:00.000Z',
+            scheduledEndAt: '2099-06-02T16:00:00.000Z',
+          },
+          actorOf(OWNER_ID),
+        );
+
+        const [, , input] = port.rescheduleFromSchedulingWithManager.mock.calls[0]!;
+        expect(input).not.toHaveProperty('assignedTechnicianId');
+        expect(input).toMatchObject({ executionOrderId: 'eo-1', scheduleEventId: EVENT_ID });
+      });
+
+      it('cambia la persona: la orden recibe al técnico nuevo', async () => {
+        await service.update(EVENT_ID, { assignedUserId: OTHER_ID }, actorOf(OWNER_ID));
+
+        const [, , input] = port.rescheduleFromSchedulingWithManager.mock.calls[0]!;
+        expect(input).toMatchObject({ assignedTechnicianId: OTHER_ID });
+      });
+    });
+
+    it('reenviar la misma sede (aunque cambie la mayúscula) no es un cambio', async () => {
+      manager.findOne.mockResolvedValue(withOrder({ organizationSiteId: SITE_ID }));
+
+      await expect(
+        service.update(
+          EVENT_ID,
+          { organizationSiteId: SITE_ID.toUpperCase(), title: 'Mismo sitio' },
+          actorOf(OWNER_ID),
+        ),
+      ).resolves.toBeDefined();
+      expect(manager.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('sin orden vinculada la sede sí se puede cambiar', async () => {
+      manager.findOne.mockResolvedValue(buildEvent());
+
+      await expect(
+        service.update(
+          EVENT_ID,
+          { organizationSiteId: '55555555-5555-4555-8555-555555555555' },
+          actorOf(OWNER_ID),
+        ),
+      ).resolves.toBeDefined();
+    });
+
+    it.each(['inexistente', 'inactiva'])(
+      'pasar la visita a una persona %s se rechaza con SCHEDULE_ASSIGNEE_NOT_ELIGIBLE',
+      async (kind) => {
+        manager.findOne.mockResolvedValue(buildEvent());
+        users.findAccountStateWithManager.mockResolvedValueOnce(
+          kind === 'inexistente'
+            ? null
+            : { status: 'INACTIVE', role: 'TECHNICIAN', deletedAt: null },
+        );
+
+        await expect(
+          service.update(EVENT_ID, { assignedUserId: OTHER_ID }, actorOf(OWNER_ID)),
+        ).rejects.toMatchObject({
+          response: expect.objectContaining({ code: 'SCHEDULE_ASSIGNEE_NOT_ELIGIBLE' }),
+        });
+        expect(manager.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('editar un campo ajeno a la persona no consulta ni rechaza por la persona actual', async () => {
+      users.findAccountStateWithManager.mockClear();
+      manager.findOne.mockResolvedValue(buildEvent());
+
+      await expect(
+        service.update(EVENT_ID, { title: 'Solo el título' }, actorOf(OWNER_ID)),
+      ).resolves.toBeDefined();
+      expect(users.findAccountStateWithManager).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cambiar solo la persona o la sede', () => {
     const CONFLICT = 'La persona asignada ya tiene un evento activo en ese rango horario';
     const OUTSIDE = 'La instalacion debe quedar dentro del horario operativo configurado.';
@@ -594,6 +715,8 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
         {} as WorkOrdersService,
         crmPort as unknown as CrmSubscriberReadPort,
         audit as unknown as AuditService,
+        undefined,
+        users as never,
       );
       return { connections, getRawOne, getTimezone, target };
     }
@@ -601,7 +724,11 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
     const edit = (target: ScheduleEventsService) =>
       target.update(EVENT_ID, range, actorOf(OWNER_ID));
     const reschedule = (target: ScheduleEventsService) =>
-      target.reschedule(EVENT_ID, { ...range, reason: 'Cambio de cita' }, actorOf(OWNER_ID));
+      target.reschedule(
+        EVENT_ID,
+        { ...range, reason: 'Cambio de cita', expectedUpdatedAt: '2026-06-01T07:00:00.000Z' },
+        actorOf(OWNER_ID),
+      );
     const reassign = (target: ScheduleEventsService) =>
       target.update(EVENT_ID, { assignedUserId: OTHER_ID }, actorOf(OWNER_ID));
     const changeSite = (target: ScheduleEventsService) =>
@@ -639,6 +766,20 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
 
   describe('transitionStatus: alcance por permiso (SR8-09)', () => {
     const input = { status: ScheduleEventStatus.IN_PROGRESS };
+
+    it('RESCHEDULED ya no es destino: reagendar tiene su acción y no se abre la transacción', async () => {
+      runMock.mockClear();
+
+      await expect(
+        service.transitionStatus(
+          EVENT_ID,
+          { status: ScheduleEventStatus.RESCHEDULED },
+          actorOf(OWNER_ID),
+          [AccessPermissionKey.WFM_DISPATCH_MANAGE],
+        ),
+      ).rejects.toThrow('Para reagendar una visita usa la acción Reagendar.');
+      expect(runMock).not.toHaveBeenCalled();
+    });
 
     it('un id inexistente responde 404', async () => {
       manager.findOne.mockResolvedValue(null);

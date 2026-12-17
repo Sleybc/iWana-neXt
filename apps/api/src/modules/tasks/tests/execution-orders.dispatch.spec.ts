@@ -159,8 +159,8 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
   // MOD11 H1: el puerto de alcance va siempre inyectado; por defecto autoriza
   // (equivale a "quien supervisa la sede despacha igual que antes"). Los casos
   // de negación lo deniegan explícitamente. Sin puerto, fail-closed (404).
-  const buildService = (port?: { canSuperviseExecutionOrder: jest.Mock } | null) =>
-    new ExecutionOrdersService(
+  const buildService = (port?: { canSuperviseExecutionOrder: jest.Mock } | null) => {
+    const built = new ExecutionOrdersService(
       {} as DataSource,
       {} as unknown as ExecutionOrderInventoryService,
       undefined,
@@ -173,6 +173,13 @@ describe('ExecutionOrdersService — puerta de despacho (E2)', () => {
         ? { canSuperviseExecutionOrder: jest.fn().mockResolvedValue(true) }
         : port) as never,
     );
+    // Asignar un técnico nuevo valida a la persona por el puerto de agenda; aquí no es lo que se prueba.
+    (built as unknown as { eventAssignment: unknown }).eventAssignment = {
+      resolveTimezone: async () => null,
+      reassignLinkedEventWithManager: async () => undefined,
+    };
+    return built;
+  };
 
   // ─── CA-05 ─────────────────────────────────────────────────────────────
 

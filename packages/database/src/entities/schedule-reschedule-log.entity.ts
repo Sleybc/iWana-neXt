@@ -43,6 +43,13 @@ export class ScheduleRescheduleLog {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
+  /** Responsable antes y después; null en los registros anteriores a la migración 241. */
+  @Column({ name: 'from_assigned_user_id', type: 'uuid', nullable: true })
+  fromAssignedUserId: string | null;
+
+  @Column({ name: 'to_assigned_user_id', type: 'uuid', nullable: true })
+  toAssignedUserId: string | null;
+
   @Column({ name: 'changed_by', type: 'uuid' })
   changedBy: string;
 

@@ -67,6 +67,7 @@ const ROUTE_PERMISSIONS: ReadonlyArray<
   ['rescheduleEvent', AccessPermissionKey.WFM_DISPATCH_MANAGE],
   ['moveEventToPending', AccessPermissionKey.WFM_DISPATCH_MANAGE],
   ['getEvent', AccessPermissionKey.WFM_SCHEDULE_READ],
+  ['listEventReschedules', AccessPermissionKey.WFM_SCHEDULE_READ],
   ['updateEvent', AccessPermissionKey.WFM_DISPATCH_MANAGE],
   ['deleteEvent', AccessPermissionKey.WFM_DISPATCH_MANAGE],
   ['listWorkOrders', AccessPermissionKey.WFM_SCHEDULE_READ],

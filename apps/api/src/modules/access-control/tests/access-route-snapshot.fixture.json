@@ -496,6 +496,7 @@
     "route GET /wfm/dispatch-sites :: @Permissions",
     "route GET /wfm/eligible-assignees :: @Permissions",
     "route GET /wfm/events/:id :: @Permissions",
+    "route GET /wfm/events/:id/reschedules :: added",
     "route GET /wfm/non-realization-causes :: @Permissions",
     "route GET /wfm/operational-eventualities :: @Permissions",
     "route GET /wfm/subscribers/:subscriberId/upcoming-visits :: @Permissions",

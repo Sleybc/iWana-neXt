@@ -9,6 +9,8 @@ import { ScheduleEventStatus } from '@iwana/shared';
 const ACTIVE_STATUSES: ScheduleEventStatus[] = [
   ScheduleEventStatus.DRAFT,
   ScheduleEventStatus.SCHEDULED,
+  // Heredada: reagendar ya no la escribe, pero las filas viejas siguen bloqueando al responsable.
+  ScheduleEventStatus.RESCHEDULED,
   ScheduleEventStatus.EN_ROUTE,
   ScheduleEventStatus.IN_PROGRESS,
 ];
@@ -23,6 +25,12 @@ export interface ConflictCheckParams {
   excludeEventId?: string;
 }
 
+/** Franja de la visita que choca. */
+export interface ConflictingSlot {
+  scheduledStartAt: Date;
+  scheduledEndAt: Date;
+}
+
 /** Servicio de deteccion de conflictos de agenda por tecnico. SPEC-MOD09 §10 regla 2. */
 @Injectable()
 export class ScheduleConflictService {
@@ -32,11 +40,22 @@ export class ScheduleConflictService {
     manager: Pick<EntityManager, 'createQueryBuilder'>,
     params: ConflictCheckParams,
   ): Promise<boolean> {
+    return (await this.findConflictWithManager(manager, params)) !== null;
+  }
+
+  /**
+   * Franja de la visita activa que choca, sin ningún dato del cliente; `null` si no hay choque.
+   * // atajo: con varios choques devuelve uno cualquiera; subir si la pantalla necesita el primero.
+   */
+  async findConflictWithManager(
+    manager: Pick<EntityManager, 'createQueryBuilder'>,
+    params: ConflictCheckParams,
+  ): Promise<ConflictingSlot | null> {
     const { tenantId, assignedUserId, scheduledStartAt, scheduledEndAt, excludeEventId } = params;
 
     const qb = manager
       .createQueryBuilder()
-      .select('1')
+      .select('se.scheduled_start_at AS "startAt", se.scheduled_end_at AS "endAt"')
       .from('schedule_events', 'se')
       .where('se.tenant_id = :tenantId', { tenantId })
       .andWhere('se.assigned_user_id = :uid', { uid: assignedUserId })
@@ -49,8 +68,14 @@ export class ScheduleConflictService {
       qb.andWhere('se.id != :excludeId', { excludeId: excludeEventId });
     }
 
-    const result = await qb.getRawOne();
-    return result !== undefined;
+    const row = (await qb.getRawOne()) as
+      | { startAt?: Date | string; endAt?: Date | string }
+      | undefined;
+    if (row === undefined) return null;
+    return {
+      scheduledStartAt: new Date(row.startAt as Date),
+      scheduledEndAt: new Date(row.endAt as Date),
+    };
   }
 
   /**

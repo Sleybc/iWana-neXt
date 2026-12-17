@@ -72,6 +72,8 @@ describe('WfmScheduleAssignmentReadAdapter', () => {
       USER_ID,
       [
         ScheduleEventStatus.SCHEDULED,
+        // N4: la heredada Reagendada sigue dando acceso al técnico asignado.
+        ScheduleEventStatus.RESCHEDULED,
         ScheduleEventStatus.EN_ROUTE,
         ScheduleEventStatus.IN_PROGRESS,
       ],

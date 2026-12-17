@@ -147,6 +147,11 @@ describeWithDb('Execution Orders E2 — despacho contra PostgreSQL real', () => 
       undefined,
       scopePort as never,
     );
+    // La orden despachada no tiene visita; el puerto de agenda no es lo que se prueba aquí.
+    (service as unknown as { eventAssignment: unknown }).eventAssignment = {
+      resolveTimezone: async () => null,
+      reassignLinkedEventWithManager: async () => undefined,
+    };
 
     // Precedente E1: la 135 se aplica aquí solo si el tenant de integración aún
     // tiene el esquema pre-E1 (NOT NULL) y únicamente en ese caso se revierte

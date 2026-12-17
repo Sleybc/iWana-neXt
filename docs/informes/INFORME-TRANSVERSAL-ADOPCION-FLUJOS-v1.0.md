@@ -246,3 +246,57 @@ Se borraron dos specs con sus componentes. Sus casos pasaron a los specs nuevos,
 - Ajustes visuales menores de `ds-owner`: criterio único para «(opcional)», ubicación de «Modo de ejecución», aviso fijo de registros ya creados y botones «Continuar» y «Completar visita».
 
 **Estado:** gates en verde; commit, push y G6.5 pendientes.
+
+## Ola 6 — Reagendar visitas (2026-12-17)
+
+Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA6-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA6-v1.0.md). Criterios: [spec de reagendar](../specs/2026-12-17-reagendar-visitas-ux-spec.md), CA-RG-01 a CA-RG-36. Base del servidor: `46252acd`. La ola va en tres commits: servidor, diálogo con teclado y arrastre.
+
+### Servidor
+
+**Entregado**
+
+- Reagendar es una sola operación: cambia día, hora y responsable de la misma visita y de su orden, conserva el estado, comprueba choques y guarda el motivo en el historial. `GET /wfm/events/:id/reschedules` lo lee.
+- Si otra persona cambió la visita entretanto, se rechaza; repetir la misma petición no duplica el registro.
+- Crear, editar, agendar, reagendar y asignar desde la orden ya no pueden dejar dos visitas a la misma hora para un técnico, aunque lleguen a la vez.
+- Migración tenant 241: responsable anterior y nuevo en `schedule_reschedule_logs`, opcionales y reversibles.
+
+**Decisiones**
+
+| Decisión                                                                                    | Motivo                                                                                                                             |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| No se reagenda una visita en ruta o en curso; cinco motivos; motivo siempre, sin «Deshacer» | Aprobado por el dueño (spec, D1 a D3)                                                                                              |
+| Quien gestiona la agenda, incluido Soporte, cambia el técnico de la visita y de su orden    | Aprobado por el dueño el 2026-12-17 (spec, D4). No autoriza cambiar la sede: en una visita con orden se rechaza                    |
+| No se asigna a personas inactivas, inexistentes o de otra empresa, tampoco desde la orden   | Aprobado por el dueño el 2026-12-17. Una visita de alguien que quedó inactivo se puede cancelar, mover a pendientes o pasar a otro |
+| Editar solo la hora de una visita conserva el técnico de la orden                           | La orden pudo pasar a otra persona después                                                                                         |
+| La visita guardada como «Reagendada» vuelve a «Programada» al reagendarla                   | El estado es heredado; no se convierten datos                                                                                      |
+
+**Defectos hallados por las revisiones y corregidos**
+
+- Editar la agenda podía mover la orden a otra sede sin supervisión.
+- Cancelar y reagendar a la vez se bloqueaban entre sí, y el barrido de vencidas podía vencer una visita recién movida.
+- Una de las correcciones impedía arrancar la API. Lo detecta `app.module.boot.spec.ts`, que las corridas por módulo no incluían.
+
+**Revisiones:** `sec-eng` y `boundary-reviewer`, NO-GO inicial y GO tras las correcciones. `contract-drift-reviewer` y `test-change-reviewer`, hallazgos cerrados.
+
+**Evidencia previa al commit**, sobre una copia con solo los archivos del servidor
+
+| Gate                                                                           | Base       | Resultado                                            |
+| ------------------------------------------------------------------------------ | ---------- | ---------------------------------------------------- |
+| Build, typecheck y ESLint de api y worker; typecheck del portal actual         | `46252acd` | Sin errores                                          |
+| API unitario completo, con arranque y arquitectura                             | `46252acd` | 771 suites, 11500 pasan, 11 omitidas                 |
+| API con PostgreSQL: wfm, tasks, search, assurance, privacy y crm/subscribers   | `46252acd` | 72 suites y 1 omitida; 620 pasan, 3 omitidas         |
+| Worker, visita reagendada con PostgreSQL; migración 241 arriba, abajo y arriba | `46252acd` | 3 y 1, en verde                                      |
+| Cobertura, líneas y ramas                                                      | `46252acd` | wfm 95,4 % y 88,2 %; tasks 84,9 % y 72,3 %           |
+| Portal actual sin los cambios nuevos, agenda y cliente de la API               | `46252acd` | 52 suites, 673 pasan                                 |
+| Unitarios de worker, shared y database; integración de database                | `e594f463` | 365, 1054, 498 y 492 pasan; nada suyo cambió después |
+
+**No verificado:** la pantalla contra el servidor real, Redis real, las demás integraciones de la API, cuántas visitas «Reagendada» hay guardadas y G6.5.
+
+**Despliegue:** la migración 241 va antes que la API, y este commit no se despliega sin el del diálogo. El servidor exige `expectedUpdatedAt`, que el portal actual no envía: con él, «Reprogramar» respondería siempre 400. Las pruebas del portal actual no lo muestran porque simulan el servidor.
+
+**Pendiente, fuera de la ola**
+
+- Los cinco motivos no se han validado con quien despacha.
+- Un cambio que retenga mucho tiempo a un técnico o una visita hace esperar a los demás: no hay límite propio de espera (`lock_timeout`).
+- Anteriores a la ola: pasar una visita de vencida a programada no comprueba choques, se puede editar una visita vencida, y la supresión de datos personales bloquea las filas en otro orden.
+- El historial se corta en los 200 cambios más recientes.

@@ -185,6 +185,14 @@ describeWithDb('WFM deuda D2 — alcance de sede, sede nula y auditoría (Postgr
       {} as never,
       { findExpedienteId: async () => null } as never,
       audit,
+      undefined,
+      {
+        findAccountStateWithManager: async () => ({
+          status: 'ACTIVE',
+          role: 'TECHNICIAN',
+          deletedAt: null,
+        }),
+      } as never,
     );
   }, 180_000);
 

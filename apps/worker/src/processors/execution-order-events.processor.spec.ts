@@ -574,6 +574,9 @@ describe('ExecutionOrderEventsProcessor', () => {
         (q: string) => q.includes('UPDATE schedule_events') && q.includes('IN_PROGRESS'),
       );
       expect(scheduleUpdate).toBeDefined();
+      // N4: la heredada Reagendada sí pasa a En curso; las visitas cerradas siguen excluidas.
+      expect(scheduleUpdate).not.toContain('RESCHEDULED');
+      expect(scheduleUpdate).toContain("NOT IN ('COMPLETED', 'CANCELLED', 'NO_SHOW')");
 
       const visitUpdate = queries.find(
         (q: string) => q.includes('UPDATE visit_requests') && q.includes('IN_EXECUTION'),

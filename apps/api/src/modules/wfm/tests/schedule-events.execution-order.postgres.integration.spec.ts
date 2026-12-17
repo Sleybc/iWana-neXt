@@ -98,11 +98,14 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
       }),
     );
 
+  const updatedAtOf = async (eventId: string) =>
+    ((await readEvent(eventId))['updated_at'] as Date).toISOString();
+
   const readEvent = async (eventId: string) =>
     TenantContext.run(tenantContext(), () =>
       runInTenantSchema(dataSource, schemaName, async (qr) => {
         const rows = (await qr.query(
-          `SELECT id, status, scheduled_start_at, scheduled_end_at
+          `SELECT id, status, scheduled_start_at, scheduled_end_at, updated_at
              FROM schedule_events
             WHERE id = $1 AND tenant_id = $2`,
           [eventId, tenantId],
@@ -211,6 +214,13 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
       { findExpedienteId: jest.fn().mockResolvedValue(null) } as never,
       new AuditService(dataSource, {} as never),
       executionOrders,
+      {
+        findAccountStateWithManager: async () => ({
+          status: 'ACTIVE',
+          role: 'TECHNICIAN',
+          deletedAt: null,
+        }),
+      } as never,
     );
   });
 
@@ -405,6 +415,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
     expect((await readOrder(order.id))['schedule_event_id']).toBe(event.id);
 
     const movedWindow = futureWindow(7);
+    const expectedUpdatedAt = await updatedAtOf(event.id);
     await TenantContext.run(tenantContext(), () =>
       scheduleEvents.reschedule(
         event.id,
@@ -412,6 +423,7 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
           scheduledStartAt: movedWindow.start,
           scheduledEndAt: movedWindow.end,
           reason: 'Cambio de disponibilidad',
+          expectedUpdatedAt,
         },
         actor,
       ),
@@ -486,6 +498,10 @@ describeWithDb('MOD11 E3 — vinculación de OT desde agenda en PostgreSQL real'
               scheduledStartAt: movedWindow.start,
               scheduledEndAt: movedWindow.end,
               reason: 'Coordinación de agenda E3',
+              expectedUpdatedAt:
+                eventBefore['updated_at'] instanceof Date
+                  ? eventBefore['updated_at'].toISOString()
+                  : '',
             },
             actor,
           )

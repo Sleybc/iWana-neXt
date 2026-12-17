@@ -798,7 +798,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
          SET status = 'IN_PROGRESS', updated_at = NOW()
          WHERE tenant_id = $1
            AND execution_order_id = $2
-           AND status NOT IN ('COMPLETED', 'CANCELLED', 'RESCHEDULED', 'NO_SHOW')`,
+           AND status NOT IN ('COMPLETED', 'CANCELLED', 'NO_SHOW')`,
         [tenantId, payload.executionOrderId],
       );
     }

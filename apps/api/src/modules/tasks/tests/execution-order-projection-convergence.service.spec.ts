@@ -264,6 +264,35 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
       expect(result.scheduleEventStatus).toBe('SCHEDULED');
     });
 
+    it('la heredada RESCHEDULED cuenta como SCHEDULED: no es discrepancia (reconciliación)', async () => {
+      queryRunner.query
+        .mockResolvedValueOnce([
+          { id: 'eo-001', status: 'ASSIGNED', result: null, schedule_event_id: 'event-001' },
+        ])
+        .mockResolvedValueOnce([{ status: 'RESCHEDULED' }])
+        .mockResolvedValueOnce([{ status: 'SCHEDULED' }])
+        .mockResolvedValueOnce([{ task_id: 'task-001' }])
+        .mockResolvedValueOnce([{ status: 'SCHEDULED' }]);
+
+      const result = await service.reconcileOrder('eo-001');
+
+      expect(result.hasDiscrepancy).toBe(false);
+      expect(result.expectedScheduleStatus).toBe('SCHEDULED');
+    });
+
+    it('RESCHEDULED no encubre una discrepancia real: una orden en curso la sigue marcando', async () => {
+      queryRunner.query
+        .mockResolvedValueOnce([
+          { id: 'eo-001', status: 'IN_PROGRESS', result: null, schedule_event_id: 'event-001' },
+        ])
+        .mockResolvedValueOnce([{ status: 'RESCHEDULED' }])
+        .mockResolvedValueOnce([{ status: 'IN_EXECUTION' }])
+        .mockResolvedValueOnce([{ task_id: 'task-001' }])
+        .mockResolvedValueOnce([{ status: 'IN_PROGRESS' }]);
+
+      expect((await service.reconcileOrder('eo-001')).hasDiscrepancy).toBe(true);
+    });
+
     it('no detecta discrepancia cuando todas las proyecciones están en sync', async () => {
       queryRunner.query
         .mockResolvedValueOnce([

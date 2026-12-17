@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
+import { ScheduleEventStatus } from '@iwana/shared';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { WfmDashboardService } from '../services/wfm-dashboard.service';
 
@@ -317,6 +318,19 @@ describe('WfmDashboardService', () => {
           ]),
         ]),
       );
+      // N4: la heredada Reagendada sigue siendo una visita viva en la carga del tablero.
+      for (const call of activeStatusCalls) {
+        const { statuses } = call[1] as { statuses: ScheduleEventStatus[] };
+        expect(statuses).toContain(ScheduleEventStatus.RESCHEDULED);
+        for (const closed of [
+          ScheduleEventStatus.COMPLETED,
+          ScheduleEventStatus.CANCELLED,
+          ScheduleEventStatus.NO_SHOW,
+          ScheduleEventStatus.EXPIRED,
+        ]) {
+          expect(statuses).not.toContain(closed);
+        }
+      }
     });
 
     describe('«hoy» y «próximos 7 días» en la zona de la empresa (riesgo 39)', () => {

@@ -176,6 +176,12 @@ describeWithDb('Execution Orders T0 — assign() persiste contra PostgreSQL real
       undefined,
       reliabilityService,
     );
+    // La visita de estas órdenes es sintética (no existe en agenda): el puerto no es lo que se prueba
+    // aquí; el movimiento real de la visita se prueba en schedule-flows.postgres.integration.spec.ts.
+    (service as unknown as { eventAssignment: unknown }).eventAssignment = {
+      resolveTimezone: async () => null,
+      reassignLinkedEventWithManager: async () => undefined,
+    };
   });
 
   afterAll(async () => {

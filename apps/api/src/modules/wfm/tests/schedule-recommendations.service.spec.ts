@@ -124,6 +124,44 @@ describe('ScheduleRecommendationsService', () => {
     expect(result[0]?.scoreBreakdown.sector).toBe(20);
   });
 
+  it('cuenta como activa la heredada Reagendada y no las visitas cerradas (N4)', async () => {
+    const eventsQb = buildQueryBuilder([]);
+    mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+      fn({
+        manager: {
+          createQueryBuilder: jest
+            .fn()
+            .mockReturnValueOnce(eventsQb)
+            .mockReturnValueOnce(buildQueryBuilder([])),
+        },
+      } as any),
+    );
+
+    await service.recommend(baseInput);
+
+    const statusCall = eventsQb.andWhere.mock.calls.find((call) =>
+      String(call[0]).includes(':...statuses'),
+    );
+    const statuses = (statusCall?.[1] as { statuses: ScheduleEventStatus[] }).statuses;
+    expect(statuses).toEqual(
+      expect.arrayContaining([
+        ScheduleEventStatus.DRAFT,
+        ScheduleEventStatus.SCHEDULED,
+        ScheduleEventStatus.RESCHEDULED,
+        ScheduleEventStatus.EN_ROUTE,
+        ScheduleEventStatus.IN_PROGRESS,
+      ]),
+    );
+    for (const closed of [
+      ScheduleEventStatus.COMPLETED,
+      ScheduleEventStatus.CANCELLED,
+      ScheduleEventStatus.NO_SHOW,
+      ScheduleEventStatus.EXPIRED,
+    ]) {
+      expect(statuses).not.toContain(closed);
+    }
+  });
+
   it('descarta franjas bloqueadas por disponibilidad del tecnico', async () => {
     const blockedAvailability = {
       userId: '11111111-1111-4111-8111-111111111111',

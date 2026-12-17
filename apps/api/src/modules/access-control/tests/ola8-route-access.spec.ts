@@ -115,6 +115,7 @@ const TWINS: Partial<Record<AccessPermissionKey, AccessPermissionKey[]>> = {
 const byId = new Map(OLA8_ROUTES.map((route) => [route.id, route]));
 const AGENDA_ROUTE = 'GET /wfm/agenda-settings';
 const CLOSURES_ROUTE = 'GET /wfm/calendar-closures';
+const RESCHEDULES_ROUTE = 'GET /wfm/events/:id/reschedules';
 
 const FIXTURE_ALLOWED = (
   JSON.parse(readFileSync(SNAPSHOT_FIXTURE_PATH, 'utf8')) as {
@@ -123,11 +124,16 @@ const FIXTURE_ALLOWED = (
 ).routes;
 
 describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => {
-  it('las 37 rutas declaran exactamente la clave de la tabla congelada y ninguna conserva @Roles', () => {
-    // `GET /wfm/agenda-settings` y `GET /wfm/calendar-closures` no están en la tabla: la primera lleva
-    // 12 claves congeladas y la segunda `wfm.schedule.read` (prueba propia más abajo).
+  it('las 38 rutas declaran exactamente la clave de la tabla congelada y ninguna conserva @Roles', () => {
+    // Fuera de la tabla: `GET /wfm/agenda-settings` (12 claves congeladas), `GET /wfm/calendar-closures`
+    // (`wfm.schedule.read`) y `GET /wfm/events/:id/reschedules` (`wfm.schedule.read`); cada una con su prueba.
     expect(
-      OLA8_ROUTES.filter((route) => route.id !== AGENDA_ROUTE && route.id !== CLOSURES_ROUTE)
+      OLA8_ROUTES.filter(
+        (route) =>
+          route.id !== AGENDA_ROUTE &&
+          route.id !== CLOSURES_ROUTE &&
+          route.id !== RESCHEDULES_ROUTE,
+      )
         .map((route) => [route.id, route.keys])
         .sort(),
     ).toEqual(
@@ -139,6 +145,7 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
     );
     expect(byId.get(AGENDA_ROUTE)?.keys).toEqual(AGENDA_ZONE_KEYS_FROZEN);
     expect(byId.get(CLOSURES_ROUTE)?.keys).toEqual([K.WFM_SCHEDULE_READ]);
+    expect(byId.get(RESCHEDULES_ROUTE)?.keys).toEqual([K.WFM_SCHEDULE_READ]);
     expect(AGENDA_ZONE_KEYS_FROZEN).toHaveLength(12);
     expect(
       OLA8_ROUTES.filter((route) => Reflect.getMetadata(ROLES_KEY, route.handler) !== undefined),
@@ -196,6 +203,14 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
         K.INVENTORY_PURCHASING_READ,
       ),
     ).toBe(false);
+  });
+
+  it('GET /wfm/events/:id/reschedules: la misma clave que GET /wfm/events/:id, wfm.schedule.read', async () => {
+    const route = byId.get(RESCHEDULES_ROUTE)!;
+    const holding = (...keys: AccessPermissionKey[]) => passes(route, UserRole.HR, new Set(keys));
+    expect(await holding(K.WFM_SCHEDULE_READ)).toBe(true);
+    expect(await holding()).toBe(false);
+    expect(await holding(K.WFM_DISPATCH_READ, K.WFM_SCHEDULE_MANAGE, K.TENANT_READ)).toBe(false);
   });
 
   it('GET /wfm/calendar-closures: basta wfm.schedule.read, sin wfm.planning.read; con otras claves de WFM da 403', async () => {

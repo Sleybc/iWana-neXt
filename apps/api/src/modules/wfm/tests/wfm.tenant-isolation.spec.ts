@@ -13,6 +13,7 @@ import { WfmController } from '../wfm.controller';
 import { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-read.port';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { AuditService } from '../../audit/audit.service';
+import { UsersService } from '../../users/users.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { WorkOrdersService } from '../services/work-orders.service';
@@ -185,6 +186,7 @@ describe('WfmController tenant isolation', () => {
           },
         },
         ScheduleEventsService,
+        { provide: UsersService, useValue: {} },
         { provide: AuditService, useValue: { logWithin: jest.fn() } },
         {
           provide: CrmSubscriberReadPort,

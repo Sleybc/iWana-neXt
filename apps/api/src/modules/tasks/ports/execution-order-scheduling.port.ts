@@ -20,6 +20,8 @@ export interface RescheduleExecutionOrderInput {
   scheduleEventId: string;
   plannedWindowStartAt: string;
   plannedWindowEndAt: string;
+  /** Responsable nuevo; ausente = no cambia. Se cambia en la misma transacción que la visita. */
+  assignedTechnicianId?: string;
 }
 
 /** Puerto tipado MOD09→MOD11; MOD09 no importa servicios ni entidades de MOD11. */

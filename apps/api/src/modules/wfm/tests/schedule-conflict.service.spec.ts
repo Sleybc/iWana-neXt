@@ -135,6 +135,47 @@ describe('ScheduleConflictService', () => {
       );
     });
 
+    it('cuenta como activa la heredada Reagendada y no las visitas cerradas ni vencidas (N4)', async () => {
+      const andWhereMock = jest.fn().mockReturnThis();
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({
+          manager: {
+            createQueryBuilder: () => ({
+              select: jest.fn().mockReturnThis(),
+              from: jest.fn().mockReturnThis(),
+              where: jest.fn().mockReturnThis(),
+              andWhere: andWhereMock,
+              getRawOne: jest.fn().mockResolvedValue(undefined),
+            }),
+          },
+        } as any),
+      );
+
+      await service.hasConflict(baseParams);
+
+      const statusCall = andWhereMock.mock.calls.find((call) =>
+        String(call[0]).includes(':statuses'),
+      );
+      const { statuses } = statusCall?.[1] as { statuses: ScheduleEventStatus[] };
+      expect(statuses).toEqual(
+        expect.arrayContaining([
+          ScheduleEventStatus.DRAFT,
+          ScheduleEventStatus.SCHEDULED,
+          ScheduleEventStatus.RESCHEDULED,
+          ScheduleEventStatus.EN_ROUTE,
+          ScheduleEventStatus.IN_PROGRESS,
+        ]),
+      );
+      for (const closed of [
+        ScheduleEventStatus.COMPLETED,
+        ScheduleEventStatus.CANCELLED,
+        ScheduleEventStatus.NO_SHOW,
+        ScheduleEventStatus.EXPIRED,
+      ]) {
+        expect(statuses).not.toContain(closed);
+      }
+    });
+
     it('should not query when COMPLETED/CANCELLED/NO_SHOW statuses — non-conflicting by design', async () => {
       // El servicio usa ACTIVE_STATUSES internamente; este test valida que la lista excluye terminales
       // probando indirectamente: si el mock devuelve undefined, hasConflict = false
@@ -155,6 +196,51 @@ describe('ScheduleConflictService', () => {
 
       const result = await service.hasConflict(baseParams);
       expect(result).toBe(false);
+    });
+  });
+
+  describe('findConflictWithManager', () => {
+    const managerReturning = (row: unknown) => ({
+      createQueryBuilder: () => ({
+        select: jest.fn().mockReturnThis(),
+        from: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getRawOne: jest.fn().mockResolvedValue(row),
+      }),
+    });
+
+    it('devuelve la franja de la otra visita, sin otros datos', async () => {
+      const slot = await service.findConflictWithManager(
+        managerReturning({
+          startAt: new Date('2026-06-01T10:00:00.000Z'),
+          endAt: '2026-06-01T11:00:00.000Z',
+        }) as never,
+        baseParams,
+      );
+
+      expect(slot).toEqual({
+        scheduledStartAt: new Date('2026-06-01T10:00:00.000Z'),
+        scheduledEndAt: new Date('2026-06-01T11:00:00.000Z'),
+      });
+    });
+
+    it('devuelve null sin choque y hasConflictWithManager sigue respondiendo boolean', async () => {
+      await expect(
+        service.findConflictWithManager(managerReturning(undefined) as never, baseParams),
+      ).resolves.toBeNull();
+      await expect(
+        service.hasConflictWithManager(managerReturning(undefined) as never, baseParams),
+      ).resolves.toBe(false);
+      await expect(
+        service.hasConflictWithManager(
+          managerReturning({
+            startAt: '2026-06-01T10:00:00Z',
+            endAt: '2026-06-01T11:00:00Z',
+          }) as never,
+          baseParams,
+        ),
+      ).resolves.toBe(true);
     });
   });
 });

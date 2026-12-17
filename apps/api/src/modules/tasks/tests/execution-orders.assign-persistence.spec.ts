@@ -182,8 +182,73 @@ describe('ExecutionOrdersService T0 — persistencia explícita por comando (CA-
       getItemCategoryReceipt: jest.fn(),
     } as unknown as jest.Mocked<ExecutionOrderInventoryService>;
     service = new ExecutionOrdersService({} as DataSource, inventoryService);
+    // La orden tiene visita vinculada; el puerto de agenda no es lo que se prueba aquí.
+    (service as unknown as { eventAssignment: unknown }).eventAssignment = {
+      resolveTimezone: async () => null,
+      reassignLinkedEventWithManager: async () => undefined,
+    };
     mockRunInTenantSchema = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
     jest.clearAllMocks();
+  });
+
+  describe('assign() y el puerto de agenda', () => {
+    const portOf = () => ({
+      resolveTimezone: jest.fn().mockResolvedValue(null),
+      reassignLinkedEventWithManager: jest.fn().mockResolvedValue(undefined),
+    });
+    const withPort = (port: ReturnType<typeof portOf> | undefined) => {
+      (service as unknown as { eventAssignment: unknown }).eventAssignment = port;
+    };
+
+    it('técnico nuevo sin visita: el puerto valida a la persona (technicianChanged)', async () => {
+      const port = portOf();
+      withPort(port);
+      runWithOrder(buildOrder({ status: ExecutionOrderStatus.ASSIGNED, scheduleEventId: null }));
+
+      await service.assign(
+        'eo-001',
+        { assigneeType: 'TECHNICIAN', assigneeId: NEW_TECH },
+        supervisor,
+      );
+
+      expect(port.reassignLinkedEventWithManager).toHaveBeenCalledWith(
+        expect.anything(),
+        'tenant-001',
+        expect.objectContaining({ scheduleEventId: null, technicianChanged: true }),
+        supervisor,
+      );
+    });
+
+    it('el mismo técnico (otra mayúscula) y sin visita no llama al puerto', async () => {
+      const port = portOf();
+      withPort(port);
+      runWithOrder(
+        buildOrder({
+          status: ExecutionOrderStatus.ASSIGNED,
+          scheduleEventId: null,
+          assignedTechnicianId: OLD_TECH.toUpperCase(),
+        }),
+      );
+
+      await service.assign(
+        'eo-001',
+        { assigneeType: 'TECHNICIAN', assigneeId: OLD_TECH },
+        supervisor,
+      );
+
+      expect(port.reassignLinkedEventWithManager).not.toHaveBeenCalled();
+    });
+
+    it('sin puerto y con técnico nuevo falla cerrado con 503', async () => {
+      withPort(undefined);
+      runWithOrder(buildOrder({ status: ExecutionOrderStatus.ASSIGNED, scheduleEventId: null }));
+
+      await expect(
+        service.assign('eo-001', { assigneeType: 'TECHNICIAN', assigneeId: NEW_TECH }, supervisor),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'WFM_EVENT_ASSIGNMENT_PORT_UNAVAILABLE' }),
+      });
+    });
   });
 
   it('assign() declara la asignación: el SET incluye técnico y cuadrilla', async () => {

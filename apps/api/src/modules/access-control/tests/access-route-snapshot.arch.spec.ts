@@ -110,6 +110,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // de pantallas con horas (`@AnyOfPermissions`, `agenda-zone-keys.ts`), solo `added`.
     // Adopción de flujos, ola 2: `GET /wfm/calendar-closures`, cierres y festivos por rango bajo
     // `wfm.schedule.read` (fecha y nombre, sin campos de cierre), solo `added`.
+    // 6B1: `GET /wfm/events/:id/reschedules`, el historial de reagendamientos de una visita, bajo la
+    // misma clave y el mismo alcance que `GET /wfm/events/:id`, solo `added`.
     const admittedDebtDifferences = new Set([
       'route GET /crm/contracts/:id/plan-price :: added',
       'route GET /crm/subscribers/:subscriberId/contracts/plan-price :: added',
@@ -117,6 +119,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'route GET /organization/business-hours/sites/:id :: added',
       'route GET /wfm/agenda-settings :: added',
       'route GET /wfm/calendar-closures :: added',
+      'route GET /wfm/events/:id/reschedules :: added',
       'route GET /wfm/visit-requests :: allowed[SALES] gained',
       'route GET /wfm/visit-requests :: scope',
     ]);
@@ -311,7 +314,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       (id) =>
         OLA8_ROUTE.test(id) &&
         id !== 'GET /wfm/agenda-settings' &&
-        id !== 'GET /wfm/calendar-closures',
+        id !== 'GET /wfm/calendar-closures' &&
+        id !== 'GET /wfm/events/:id/reschedules',
     );
     expect(ids).toHaveLength(35);
     // 31 sin `@Permissions` hasta hoy más las dos que pasan de `schedule.read` a `dispatch.read` (SR8-06).

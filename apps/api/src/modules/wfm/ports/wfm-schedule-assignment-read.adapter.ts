@@ -7,6 +7,7 @@ import { WfmScheduleAssignmentReadPort } from './wfm-schedule-assignment-read.po
 
 const ACTIVE_STATUSES: readonly string[] = [
   ScheduleEventStatus.SCHEDULED,
+  ScheduleEventStatus.RESCHEDULED,
   ScheduleEventStatus.EN_ROUTE,
   ScheduleEventStatus.IN_PROGRESS,
 ];

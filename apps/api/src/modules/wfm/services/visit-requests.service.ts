@@ -14,7 +14,6 @@ import {
   AccessPermissionKey,
   addCivilDays,
   AuditAction,
-  isPlatformOnlyRole,
   ScheduleEventStatus,
   UserStatus,
   VisitRequestStatus,
@@ -57,6 +56,8 @@ import {
 } from './installation-schedule-window';
 import { OperatingWindowResolverService } from './operating-window-resolver.service';
 import { ScheduleConflictService } from './schedule-conflict.service';
+import { lockScheduleAssignee } from './schedule-assignee-lock';
+import { assertSchedulableAssignee, isSchedulableAssignee } from './schedulable-assignee';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
 import { WorkOrdersService } from './work-orders.service';
 import { seesAllDispatch, type WfmActorPermissions } from './wfm-actor-permissions';
@@ -904,6 +905,9 @@ export class VisitRequestsService {
         // FORCE_RESCHEDULE → continúa el agendamiento
       }
 
+      // Persona de destino antes del choque: dos agendamientos a la misma persona se esperan.
+      await lockScheduleAssignee(qr.manager, tenantId, validated.assignedUserId);
+
       await this.assertEligibleOperationalAssignee(qr.manager, validated.assignedUserId);
 
       const organizationSiteId =
@@ -1376,13 +1380,7 @@ export class VisitRequestsService {
     manager: EntityManager,
     assignedUserId: string,
   ): Promise<void> {
-    const user = await this.usersService.findAccountStateWithManager(manager, assignedUserId);
-
-    if (!user || !this.isSchedulableAssignee(user)) {
-      throw new BadRequestException(
-        'La persona asignada debe ser una persona activa y agendable del tenant.',
-      );
-    }
+    await assertSchedulableAssignee(this.usersService, manager, assignedUserId);
   }
 
   private async loadSchedulableAssignees(): Promise<TenantUserSummary[]> {
@@ -1410,13 +1408,7 @@ export class VisitRequestsService {
   private isSchedulableAssignee(
     user: Pick<TenantUserSummary, 'status' | 'role' | 'deletedAt'>,
   ): boolean {
-    return (
-      user.status === UserStatus.ACTIVE &&
-      user.deletedAt === null &&
-      // Frontera de procedencia (ADR-061 §4): la fila puede ser anterior al
-      // estrechamiento del dominio, asi que se comprueba el literal persistido.
-      !isPlatformOnlyRole(user.role)
-    );
+    return isSchedulableAssignee(user);
   }
 
   /** En minúsculas, como PostgreSQL devuelve un `uuid`: `originRef` es texto libre. */

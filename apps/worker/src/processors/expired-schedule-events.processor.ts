@@ -115,12 +115,16 @@ export class ExpiredScheduleEventsProcessor extends WorkerHost implements OnAppl
          SET status = 'EXPIRED', updated_at = NOW()
          WHERE id IN (
            SELECT id FROM schedule_events
-           WHERE status IN ('SCHEDULED', 'DRAFT')
+           WHERE status IN ('SCHEDULED', 'DRAFT', 'RESCHEDULED')
              AND scheduled_end_at < NOW() - ($1::int * INTERVAL '1 minute')
              AND deleted_at IS NULL
            ORDER BY scheduled_end_at ASC
            LIMIT 100
          )
+           -- Se repite el filtro: una visita reagendada entre el SELECT y el UPDATE no vence (READ COMMITTED).
+           AND status IN ('SCHEDULED', 'DRAFT', 'RESCHEDULED')
+           AND scheduled_end_at < NOW() - ($1::int * INTERVAL '1 minute')
+           AND deleted_at IS NULL
          RETURNING id`,
         [this.graceMinutes],
       );

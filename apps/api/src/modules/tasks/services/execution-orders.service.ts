@@ -98,6 +98,7 @@ import {
 } from '../ports/evidence-asset.port';
 import { OrganizationOperationalAccessPort } from '../../organization/ports/organization-operational-access.port';
 import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
+import { WfmEventAssignmentPort } from '../../wfm/ports/wfm-event-assignment.port';
 import {
   buildExecutionOrderQueuePredicate,
   escapeLikePattern,
@@ -413,6 +414,12 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     // cerrado (503) sin él.
     @Optional()
     private readonly tenantSettingsReadPort?: SettingsPriorityTenantReadPort,
+    // Asignar desde la orden mueve también su visita activa (ampliación 2026-12-17, punto 3). Opcional
+    // porque el módulo fino de scheduling no lo provee (no puede importar wfm); `assign` falla
+    // cerrado con 503 cuando lo necesita y falta.
+    @Optional()
+    @Inject(WfmEventAssignmentPort)
+    private readonly eventAssignment?: WfmEventAssignmentPort,
   ) {}
 
   async getById(id: string): Promise<ExecutionOrder> {
@@ -1799,15 +1806,43 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       });
     }
 
+    const changesTechnician =
+      input.assignedTechnicianId !== undefined &&
+      (order.assignedTechnicianId ?? '').toLowerCase() !== input.assignedTechnicianId.toLowerCase();
+    // Misma regla que al vincular: la agenda exige una persona, no una cuadrilla.
+    if (changesTechnician && order.assignedCrewId) {
+      throw new ConflictException({
+        code: 'EXECUTION_ORDER_CREW_ASSIGNMENT_UNSUPPORTED',
+        message: 'La agenda requiere una persona asignada a la orden de trabajo.',
+      });
+    }
+
     const expectedVersion = order.version ?? 1;
+    const fromStatus = order.status;
     order.plannedWindowStartAt = new Date(input.plannedWindowStartAt);
     order.plannedWindowEndAt = new Date(input.plannedWindowEndAt);
+    if (changesTechnician) {
+      order.assignedTechnicianId = input.assignedTechnicianId ?? null;
+      // Como al asignar: quien llega no estaba en ruta ni había confirmado nada.
+      order.status = ExecutionOrderStatus.ASSIGNED;
+    }
     order.version = expectedVersion + 1;
     order.updatedByUserId = actor.sub;
 
     const saved = await this.persistOrderOptimistically(manager, order, expectedVersion, {
       scheduling: true,
+      ...(changesTechnician ? { assignment: true } : {}),
     });
+    if (changesTechnician) {
+      // Mismo asiento que deja `assign`: el cambio de responsable queda en el historial de la OT.
+      await this.recordStatusTransition(manager, tenantId, {
+        executionOrderId: saved.id,
+        fromStatus,
+        toStatus: saved.status,
+        actorUserId: actor.sub,
+        reason: 'Responsable cambiado al reagendar la visita.',
+      });
+    }
     return { id: saved.id, status: saved.status };
   }
 
@@ -2664,8 +2699,10 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       });
     }
     const { tenantId, schemaName } = TenantContext.getOrThrow();
+    // La zona de la empresa se lee antes de la transacción: una sola conexión por operación.
+    const timezone = (await this.eventAssignment?.resolveTimezone(tenantId)) ?? null;
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const order = await this.requireOrder(qr.manager, tenantId, id);
+      let order = await this.requireOrder(qr.manager, tenantId, id);
       const receipt = await this.beginCommand(
         qr.manager,
         tenantId,
@@ -2677,6 +2714,45 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       if (receipt?.replay) return order;
       this.assertVersion(order, context?.ifMatch);
       this.assertMutable(order);
+      const linkedEventId = order.scheduleEventId;
+      const technicianChanged =
+        (order.assignedTechnicianId ?? '').toLowerCase() !== input.assigneeId.toLowerCase();
+      // Una cuadrilla o un proveedor no son personas de la agenda: solo el técnico se valida y mueve la visita.
+      if (input.assigneeType === 'TECHNICIAN' && (linkedEventId || technicianChanged)) {
+        if (!this.eventAssignment) {
+          throw new ServiceUnavailableException({
+            code: 'WFM_EVENT_ASSIGNMENT_PORT_UNAVAILABLE',
+            message: 'El puerto de asignación de visitas no está disponible.',
+          });
+        }
+        // Orden único de bloqueos: persona de destino → visita (dentro del puerto) → orden.
+        await this.eventAssignment.reassignLinkedEventWithManager(
+          qr.manager,
+          tenantId,
+          {
+            scheduleEventId: linkedEventId ?? null,
+            technicianChanged,
+            executionOrderId: order.id,
+            assigneeUserId: input.assigneeId,
+            timezone,
+          },
+          actor,
+        );
+        // Lo leído antes de bloquear se vuelve a leer después.
+        const locked = await qr.manager.findOne(ExecutionOrder, {
+          where: { id, tenantId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked || locked.scheduleEventId !== linkedEventId) {
+          throw new ConflictException({
+            code: 'VERSION_CONFLICT',
+            message: 'La OT fue modificada por otro actor.',
+          });
+        }
+        order = locked;
+        this.assertVersion(order, context?.ifMatch);
+        this.assertMutable(order);
+      }
       const expectedVersion = order.version ?? 1;
       const fromStatus = order.status;
       if (input.assigneeType === 'TECHNICIAN') order.assignedTechnicianId = input.assigneeId;
@@ -4555,7 +4631,11 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     manager: EntityManager,
     order: ExecutionOrder,
     expectedVersion: number,
-    options?: { assignment?: boolean; annulment?: boolean; scheduling?: boolean },
+    options?: {
+      assignment?: boolean;
+      annulment?: boolean;
+      scheduling?: boolean;
+    },
   ): Promise<ExecutionOrder> {
     if (typeof manager.createQueryBuilder !== 'function') {
       return manager.save(ExecutionOrder, order);

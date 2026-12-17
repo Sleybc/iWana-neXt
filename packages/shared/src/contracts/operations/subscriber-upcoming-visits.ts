@@ -26,6 +26,8 @@ export const SUBSCRIBER_UPCOMING_VISIT_REQUEST_STATUSES = [
 export const SUBSCRIBER_UPCOMING_VISIT_EVENT_STATUSES = [
   ScheduleEventStatus.DRAFT,
   ScheduleEventStatus.SCHEDULED,
+  // Heredada: una visita reagendada antes de conservar el estado sigue siendo próxima.
+  ScheduleEventStatus.RESCHEDULED,
   ScheduleEventStatus.EN_ROUTE,
   ScheduleEventStatus.IN_PROGRESS,
 ] as const;

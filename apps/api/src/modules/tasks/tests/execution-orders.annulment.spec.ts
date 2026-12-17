@@ -145,8 +145,8 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
   const buildService = (
     reliability?: unknown,
     scopeAllowed: boolean | null = true,
-  ): ExecutionOrdersService =>
-    new ExecutionOrdersService(
+  ): ExecutionOrdersService => {
+    const built = new ExecutionOrdersService(
       {} as DataSource,
       {} as unknown as ExecutionOrderInventoryService,
       undefined,
@@ -157,6 +157,13 @@ describe('ExecutionOrdersService — anulación por error (T2)', () => {
       undefined,
       (scopeAllowed === null ? null : scopeAllowed === true ? port(true) : port(false)) as never,
     );
+    // La orden de estas pruebas tiene visita vinculada; el puerto de agenda no es lo que se prueba aquí.
+    (built as unknown as { eventAssignment: unknown }).eventAssignment = {
+      resolveTimezone: async () => null,
+      reassignLinkedEventWithManager: async () => undefined,
+    };
+    return built;
+  };
 
   let mockRunInTenantSchema: jest.MockedFunction<typeof runInTenantSchema>;
 

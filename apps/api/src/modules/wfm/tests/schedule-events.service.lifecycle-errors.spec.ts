@@ -4,6 +4,7 @@ import { runInTenantSchema, ScheduleEvent, VisitRequest, WorkOrder } from '@iwan
 import {
   NonRealizationCauseCategory,
   ScheduleEventStatus,
+  UserStatus,
   VisitRequestStatus,
   WfmWorkType,
   WorkOrderSourceContext,
@@ -13,6 +14,7 @@ import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import type { AuditService } from '../../audit/audit.service';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import type { ExecutionOrderSchedulingPort } from '../../tasks/ports/execution-order-scheduling.port';
+import type { UsersService } from '../../users/users.service';
 import type { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import type { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import type { ScheduleConflictService } from '../services/schedule-conflict.service';
@@ -112,6 +114,12 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     cancelFromSchedulingWithManager: jest.Mock;
   };
 
+  const eligibleUsers = {
+    findAccountStateWithManager: jest
+      .fn()
+      .mockResolvedValue({ status: UserStatus.ACTIVE, role: 'TECHNICIAN', deletedAt: null }),
+  };
+
   const build = (withEoPort: boolean): ScheduleEventsService =>
     new ScheduleEventsService(
       {} as DataSource,
@@ -127,6 +135,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
       { findExpedienteId: jest.fn().mockResolvedValue(null) } as unknown as CrmSubscriberReadPort,
       { logWithin: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       withEoPort ? (eoPort as unknown as ExecutionOrderSchedulingPort) : undefined,
+      eligibleUsers as unknown as UsersService,
     );
 
   beforeEach(() => {
@@ -249,51 +258,6 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     });
   });
 
-  describe('reschedule', () => {
-    const input = {
-      scheduledStartAt: '2026-06-02T14:00:00Z',
-      scheduledEndAt: '2026-06-02T16:00:00Z',
-      reason: 'Solicitud del cliente',
-    };
-
-    it('rechaza una duración menor a 15 minutos', async () => {
-      await expect(
-        service.reschedule(EVENT_ID, { ...input, scheduledEndAt: '2026-06-02T14:10:00Z' }, actor),
-      ).rejects.toThrow('La duracion minima del evento es de 15 minutos');
-      expect(runMock).not.toHaveBeenCalled();
-    });
-
-    it('un evento inexistente responde 404', async () => {
-      manager.findOne.mockResolvedValue(null);
-
-      await expect(service.reschedule(EVENT_ID, input, actor)).rejects.toThrow(NotFoundException);
-    });
-
-    it('un evento terminal no puede reagendarse', async () => {
-      manager.findOne.mockResolvedValue(buildEvent({ status: ScheduleEventStatus.NO_SHOW }));
-
-      await expect(service.reschedule(EVENT_ID, input, actor)).rejects.toThrow(
-        /no puede reagendarse/,
-      );
-      expect(manager.update).not.toHaveBeenCalled();
-    });
-
-    it('un cruce con otro evento de la persona asignada se rechaza sin tocar el evento ni el log', async () => {
-      manager.findOne.mockResolvedValue(buildEvent());
-      conflicts.hasConflictWithManager.mockResolvedValue(true);
-
-      await expect(service.reschedule(EVENT_ID, input, actor)).rejects.toThrow(
-        'La persona asignada ya tiene un evento activo en el nuevo rango horario',
-      );
-      expect(conflicts.hasConflictWithManager).toHaveBeenCalledWith(
-        manager,
-        expect.objectContaining({ excludeEventId: EVENT_ID, assignedUserId: USER_ID }),
-      );
-      expect(manager.save).not.toHaveBeenCalled();
-      expect(manager.update).not.toHaveBeenCalled();
-    });
-  });
-
   describe('cancel', () => {
     it('un evento inexistente responde 404', async () => {
       manager.findOne.mockResolvedValue(null);
@@ -306,6 +270,18 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
 
       await expect(service.cancel(EVENT_ID, actor)).rejects.toThrow(/no puede cancelarse/);
       expect(manager.softDelete).not.toHaveBeenCalled();
+    });
+
+    it('bloquea la visita antes de cancelar la orden (orden visita → orden, igual que reagendar)', async () => {
+      manager.findOne.mockResolvedValue(buildEvent({ executionOrderId: 'eo-1' }));
+
+      await service.cancel(EVENT_ID, actor);
+
+      const firstRead = manager.findOne.mock.calls[0]!;
+      expect(firstRead[1]).toMatchObject({ lock: { mode: 'pessimistic_write' } });
+      expect(manager.findOne.mock.invocationCallOrder[0]).toBeLessThan(
+        eoPort.cancelFromSchedulingWithManager.mock.invocationCallOrder[0]!,
+      );
     });
 
     it('con una orden de ejecución y sin el puerto de MOD11 falla antes de cerrar el evento', async () => {

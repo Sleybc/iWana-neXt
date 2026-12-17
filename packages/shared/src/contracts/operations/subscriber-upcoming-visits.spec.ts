@@ -66,5 +66,6 @@ describe('SubscriberUpcomingVisitsResponseSchema', () => {
     expect(SUBSCRIBER_UPCOMING_VISIT_REQUEST_STATUSES).not.toContain(VisitRequestStatus.CANCELLED);
     expect(SUBSCRIBER_UPCOMING_VISIT_EVENT_STATUSES).not.toContain(ScheduleEventStatus.COMPLETED);
     expect(SUBSCRIBER_UPCOMING_VISIT_EVENT_STATUSES).toContain(ScheduleEventStatus.DRAFT);
+    expect(SUBSCRIBER_UPCOMING_VISIT_EVENT_STATUSES).toContain(ScheduleEventStatus.RESCHEDULED);
   });
 });

@@ -5,7 +5,7 @@
  */
 export abstract class WfmScheduleAssignmentReadPort {
   /**
-   * Activo: `SCHEDULED`, `EN_ROUTE` o `IN_PROGRESS`, con `assigned_user_id` del usuario y su
+   * Activo: `SCHEDULED` (o la heredada `RESCHEDULED`), `EN_ROUTE` o `IN_PROGRESS`, con `assigned_user_id` del usuario y su
    * horario a menos de `windowHours` horas de ahora (antes del inicio o después del fin).
    */
   abstract hasActiveEvent(input: {
