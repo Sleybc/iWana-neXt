@@ -34,9 +34,11 @@ jest.mock('@/components/scheduling/visit-request-origin-orchestration', () => ({
 jest.mock('@/lib/api-client', () => ({
   ApiError: class ApiError extends Error {
     status: number;
-    constructor(message: string, status: number) {
+    code: string | undefined;
+    constructor(message: string, status: number, code?: string) {
       super(message);
       this.status = status;
+      this.code = code;
     }
   },
   crmApi: {
@@ -182,6 +184,12 @@ describe('TaskIntakeClient', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    // La llave del envío usa `crypto.randomUUID`, que jsdom no trae.
+    let uuidCount = 0;
+    Object.defineProperty(globalThis.crypto, 'randomUUID', {
+      configurable: true,
+      value: () => `00000000-0000-4000-8000-${String(++uuidCount).padStart(12, '0')}`,
+    });
     searchParamsMock = new URLSearchParams();
     window.history.replaceState(null, '', '/dashboard/operations/tasks/new');
     jest.mocked(tasksApi.create).mockResolvedValue(CREATED_TASK);
@@ -190,6 +198,7 @@ describe('TaskIntakeClient', () => {
   afterEach(() => {
     jest.runOnlyPendingTimers();
     jest.useRealTimers();
+    Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
   });
 
   describe('estructura', () => {
@@ -250,21 +259,24 @@ describe('TaskIntakeClient', () => {
       await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
 
       await waitFor(() => expect(tasksApi.create).toHaveBeenCalledTimes(1));
-      expect(tasksApi.create).toHaveBeenCalledWith({
-        type: 'INTERNAL_OPERATION',
-        priority: 'NORMAL',
-        title: 'Validar equipo retirado',
-        originContext: TaskOriginContext.MANUAL,
-        ticketId: null,
-        responsibleType: 'USER',
-        responsibleRefId: 'user-123',
-        recipientType: 'INTERNAL_AREA',
-        recipientRefId: 'operations-area',
-        recipientLabel: 'Operaciones',
-        executionMode: TaskExecutionMode.IMMEDIATE,
-        dueAt: null,
-        scheduledRequired: false,
-      });
+      expect(tasksApi.create).toHaveBeenCalledWith(
+        {
+          type: 'INTERNAL_OPERATION',
+          priority: 'NORMAL',
+          title: 'Validar equipo retirado',
+          originContext: TaskOriginContext.MANUAL,
+          ticketId: null,
+          responsibleType: 'USER',
+          responsibleRefId: 'user-123',
+          recipientType: 'INTERNAL_AREA',
+          recipientRefId: 'operations-area',
+          recipientLabel: 'Operaciones',
+          executionMode: TaskExecutionMode.IMMEDIATE,
+          dueAt: null,
+          scheduledRequired: false,
+        },
+        expect.any(String),
+      );
     });
 
     it('D-A3 + R6: el alta exitosa avisa con un Toast y reemplaza a /tasks?taskId=<nuevo>', async () => {
@@ -324,6 +336,7 @@ describe('TaskIntakeClient', () => {
             originContext: TaskOriginContext.ASSURANCE,
             title: 'Escalar revisión de avería',
           }),
+          expect.any(String),
         ),
       );
       await waitFor(() =>
@@ -417,6 +430,98 @@ describe('TaskIntakeClient', () => {
       expect(screen.getByRole('radio', { name: 'Enviar a pendientes' })).toBeInTheDocument();
       // CA-TR-15: la orden de trabajo no existe en esta página.
       expect(screen.queryByText('Crear orden de trabajo')).not.toBeInTheDocument();
+    });
+
+    describe('reintentos con la misma llave', () => {
+      const keyOf = (call: number) => jest.mocked(tasksApi.create).mock.calls[call]![1];
+
+      it('un fallo de red y el reenvío mandan la misma llave y el mismo cuerpo, y navega a la tarea', async () => {
+        const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+        jest.mocked(tasksApi.create).mockRejectedValueOnce(new Error('Failed to fetch'));
+        setup();
+
+        await fillValid(user);
+        await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+        expect(await screen.findByText('No se pudo crear la tarea')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+
+        await waitFor(() =>
+          expect(mockReplace).toHaveBeenCalledWith(
+            '/dashboard/operations/tasks?taskId=task-new-001',
+          ),
+        );
+        expect(tasksApi.create).toHaveBeenCalledTimes(2);
+        expect(keyOf(0)).toEqual(expect.any(String));
+        expect(keyOf(0)).not.toBe('');
+        expect(keyOf(1)).toBe(keyOf(0));
+        expect(jest.mocked(tasksApi.create).mock.calls[1]![0]).toEqual(
+          jest.mocked(tasksApi.create).mock.calls[0]![0],
+        );
+      });
+
+      it('editar el título entre intentos conserva la llave', async () => {
+        const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+        jest.mocked(tasksApi.create).mockRejectedValueOnce(new Error('Failed to fetch'));
+        setup();
+
+        await fillValid(user);
+        await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+        await screen.findByText('No se pudo crear la tarea');
+        await user.type(field('Título'), ' (corregido)');
+        await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+
+        await waitFor(() => expect(tasksApi.create).toHaveBeenCalledTimes(2));
+        expect(keyOf(0)).toEqual(expect.any(String));
+        expect(keyOf(1)).toBe(keyOf(0));
+        expect(jest.mocked(tasksApi.create).mock.calls[1]![0]).toMatchObject({
+          title: 'Validar equipo retirado (corregido)',
+        });
+      });
+
+      it('dos altas a propósito con el mismo contenido usan llaves distintas', async () => {
+        const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+        const first = setup();
+        await fillValid(user);
+        await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+        await waitFor(() => expect(tasksApi.create).toHaveBeenCalledTimes(1));
+        first.unmount();
+
+        setup();
+        await fillValid(user);
+        await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+        await waitFor(() => expect(tasksApi.create).toHaveBeenCalledTimes(2));
+
+        expect(keyOf(0)).toEqual(expect.any(String));
+        expect(keyOf(1)).toEqual(expect.any(String));
+        expect(keyOf(1)).not.toBe(keyOf(0));
+      });
+
+      it('el 409 de idempotencia avisa que la tarea ya existe, sin navegar ni decir que falló', async () => {
+        const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+        const MockApiError = ApiError as unknown as new (
+          message: string,
+          status: number,
+          code?: string,
+        ) => Error;
+        jest
+          .mocked(tasksApi.create)
+          .mockRejectedValue(
+            new MockApiError('Conflicto interno', 409, 'IDEMPOTENCY_CONFLICT') as never,
+          );
+        setup();
+
+        await fillValid(user);
+        await user.click(screen.getByRole('button', { name: 'Crear tarea' }));
+
+        expect(await screen.findByText('La tarea ya existe')).toBeInTheDocument();
+        expect(
+          screen.getByText(
+            'La tarea ya se creó en un intento anterior y no se creará otra. Revísala en Tareas.',
+          ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText('No se pudo crear la tarea')).not.toBeInTheDocument();
+        expect(mockReplace).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -684,6 +789,7 @@ describe('TaskIntakeClient', () => {
             recipientRefId: 'pros-1',
             recipientLabel: 'Acme Prospecto',
           }),
+          expect.any(String),
         ),
       );
     });
@@ -722,6 +828,7 @@ describe('TaskIntakeClient', () => {
             recipientRefId: 'sub-1',
             recipientLabel: 'Suscriptor Demo',
           }),
+          expect.any(String),
         ),
       );
     });

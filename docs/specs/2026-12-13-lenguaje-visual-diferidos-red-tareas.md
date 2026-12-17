@@ -615,6 +615,7 @@ Sin la guardia, CA-RG-14 no se cumple. Sin `FormPage`, fallan CA-RG-02 y, por R4
 
 - ~~**Tarea duplicada al reenviar (orquestador de visitas):** `createTaskWithOptionalScheduling` no distingue un fallo antes o después de crear la tarea; reenviar puede duplicarla.~~ **Resuelta** en `5344337a`: llave `Idempotency-Key` en `POST /tasks` y reanudación desde el paso que falló; la OT solo en `FIELD_SERVICE`. No cambia ningún CA de los flujos 1, 3 y 4.
 - **Deuda que queda del orquestador de visitas:** (1) recargar la página pierde la llave y el reenvío cuenta como envío nuevo; (2) si se pierde la respuesta de `POST /wfm/events`, puede quedar un evento huérfano y el reintento chocar con él por agenda (WFM no tiene llave).
+- **«Nueva tarea» (`TaskIntakeClient`) envía también la llave** `Idempotency-Key` en `POST /tasks`, la misma en todos los reintentos de la página montada; el 409 `IDEMPOTENCY_CONFLICT` muestra «La tarea ya existe». Queda la misma deuda que en visitas: recargar la página pierde la llave y el reenvío cuenta como envío nuevo.
 
 ## 9. Impacto en pruebas
 

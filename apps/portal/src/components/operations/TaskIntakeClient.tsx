@@ -40,9 +40,11 @@ import { leaveAfterSave } from '@/components/shared/leave-after-save';
 import { useInvalidSubmitFocus } from '@/components/shared/use-invalid-submit-focus';
 import { splitPathAndQuery } from '@/components/shared/return-to';
 import { dateTimeLocalToExactZonedIso, NONEXISTENT_TIME_MESSAGE } from '@/lib/agenda-time';
-import { tasksApi } from '@/lib/api-client';
+import { ApiError, tasksApi } from '@/lib/api-client';
 import type { CreateOperationalTaskDto, OperationalTaskRecord } from '@/lib/api-client';
+import { ensureIdempotencyKey } from '@/lib/idempotency-key';
 import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
+import { mapSchedulingError } from '@/components/scheduling/scheduling-errors';
 import { createTaskVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
 import type { VisitRequestNextAction } from '@/components/scheduling/visit-request-origin-orchestration';
 import { mapOperationsError } from './execution-order-requirements';
@@ -92,11 +94,14 @@ function TaskIntakePage() {
   const submittingRef = useRef(false);
   // La tarea ya creada cuando el seguimiento de la visita falla: reenviar no la duplica.
   const createdTaskRef = useRef<OperationalTaskRecord | null>(null);
+  // Misma llave en todos los reintentos de esta página, aunque se edite el formulario; solo en memoria.
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const [followUpAction, setFollowUpAction] = useState<VisitRequestNextAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [partial, setPartial] = useState(false);
+  const [alreadyCreated, setAlreadyCreated] = useState(false);
   const [saved, setSaved] = useState(false);
   const [attempted, setAttempted] = useState(false);
 
@@ -176,6 +181,7 @@ function TaskIntakePage() {
       if (submittingRef.current) return;
       setAttempted(true);
       setSubmitError(null);
+      setAlreadyCreated(false);
 
       // La fecha se escribe y se guarda en la hora de la empresa; una hora que el cambio de horario
       // salta se avisa en el campo y no se envía.
@@ -216,7 +222,10 @@ function TaskIntakePage() {
       submittingRef.current = true;
       setIsSubmitting(true);
       try {
-        const createdTask = (createdTaskRef.current ??= await tasksApi.create(payload));
+        const createdTask = (createdTaskRef.current ??= await tasksApi.create(
+          payload,
+          ensureIdempotencyKey(idempotencyKeyRef),
+        ));
 
         let destination: string;
         if (requiresVisit(values.executionMode) && followUpAction) {
@@ -249,7 +258,10 @@ function TaskIntakePage() {
       } catch (error) {
         // Con la tarea ya creada, salir pide confirmación aunque no haya cambios nuevos.
         if (createdTaskRef.current) setPartial(true);
-        setSubmitError(mapOperationsError(error));
+        // La tarea de un intento anterior sí existe: no es un fallo de este envío.
+        const conflict = error instanceof ApiError && error.code === 'IDEMPOTENCY_CONFLICT';
+        setAlreadyCreated(conflict);
+        setSubmitError(conflict ? mapSchedulingError(error) : mapOperationsError(error));
       } finally {
         submittingRef.current = false;
         setIsSubmitting(false);
@@ -303,9 +315,11 @@ function TaskIntakePage() {
         {submitError ? (
           <Alert variant="error">
             <AlertTitle as="p">
-              {partial
-                ? 'La tarea se creó, pero no se pudo seguir con la visita'
-                : 'No se pudo crear la tarea'}
+              {alreadyCreated
+                ? 'La tarea ya existe'
+                : partial
+                  ? 'La tarea se creó, pero no se pudo seguir con la visita'
+                  : 'No se pudo crear la tarea'}
             </AlertTitle>
             <AlertDescription>{submitError}</AlertDescription>
           </Alert>
