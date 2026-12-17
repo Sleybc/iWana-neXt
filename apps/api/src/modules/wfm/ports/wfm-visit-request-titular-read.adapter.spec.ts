@@ -85,6 +85,39 @@ describe('WfmVisitRequestTitularReadAdapter', () => {
     expect(links).toMatchObject({ originContext: 'CRM', originRef: EXPEDIENTE_ID });
   });
 
+  it('enlaza el expediente de origen escrito en mayúsculas o con espacios', async () => {
+    query.mockResolvedValue([
+      row({
+        origin_context: WorkOrderSourceContext.CRM,
+        origin_ref: `  ${VISIT_A.toUpperCase()} `,
+      }),
+    ]);
+
+    const links = (await adapter.findLinks([VISIT_A], qr)).get(VISIT_A);
+
+    expect(links?.references).toEqual([{ type: 'EXPEDIENTE', id: VISIT_A }]);
+  });
+
+  it('enlaza el expediente de origen si falta expediente_id, aunque la visita tenga otros vínculos', async () => {
+    query.mockResolvedValue([
+      row({
+        subscriber_id: SUBSCRIBER_ID,
+        contract_id: CONTRACT_ID,
+        ticket_id: 'ticket-fixture-1',
+        origin_context: WorkOrderSourceContext.CRM,
+        origin_ref: EXPEDIENTE_ID,
+      }),
+    ]);
+
+    const links = (await adapter.findLinks([VISIT_A], qr)).get(VISIT_A);
+
+    expect(links?.references).toEqual([
+      { type: 'SUBSCRIBER', id: SUBSCRIBER_ID },
+      { type: 'CONTRACT', id: CONTRACT_ID },
+      { type: 'EXPEDIENTE', id: EXPEDIENTE_ID },
+    ]);
+  });
+
   it('en origen CRM con una referencia que no es UUID no inventa un expediente', async () => {
     query.mockResolvedValue([
       row({ origin_context: WorkOrderSourceContext.CRM, origin_ref: 'texto-libre' }),
@@ -113,6 +146,33 @@ describe('WfmVisitRequestTitularReadAdapter', () => {
     const links = (await adapter.findLinks([VISIT_A], qr)).get(VISIT_A);
 
     expect(links?.ticketId).toBe('ticket-fixture-9');
+  });
+
+  it.each(['', '   '])('un ticket en blanco («%s») cuenta como ausente', async (ticketId) => {
+    query.mockResolvedValue([
+      row({
+        ticket_id: ticketId,
+        origin_context: WorkOrderSourceContext.ASSURANCE,
+        origin_ref: VISIT_B,
+      }),
+    ]);
+
+    const links = (await adapter.findLinks([VISIT_A], qr)).get(VISIT_A);
+
+    expect(links?.ticketId).toBe(VISIT_B);
+  });
+
+  it('enlaza el ticket de origen escrito en mayúsculas y con espacios', async () => {
+    query.mockResolvedValue([
+      row({
+        origin_context: WorkOrderSourceContext.ASSURANCE,
+        origin_ref: `  ${VISIT_A.toUpperCase()} `,
+      }),
+    ]);
+
+    const links = (await adapter.findLinks([VISIT_A], qr)).get(VISIT_A);
+
+    expect(links?.ticketId).toBe(VISIT_A);
   });
 
   it('el ticket propio de la visita prevalece sobre la referencia de origen', async () => {

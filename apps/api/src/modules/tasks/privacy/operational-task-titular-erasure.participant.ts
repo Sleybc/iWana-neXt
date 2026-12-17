@@ -6,6 +6,7 @@ import {
   loadErasureKeys,
   readTenantColumns,
   selectErasureIds,
+  textMembership,
   type FieldRule,
   type TenantColumn,
 } from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
@@ -33,18 +34,6 @@ function uuidMembership(
   if (ids.length === 0 || !columns.has(`${table}.${column}`)) return undefined;
   parameters.push(ids);
   return `"${column}" = ANY($${parameters.length}::uuid[])`;
-}
-
-function textMembership(
-  table: string,
-  column: string,
-  ids: string[],
-  columns: Map<string, TenantColumn>,
-  parameters: unknown[],
-): string | undefined {
-  if (ids.length === 0 || !columns.has(`${table}.${column}`)) return undefined;
-  parameters.push(ids);
-  return `"${column}"::text = ANY($${parameters.length}::text[])`;
 }
 
 @Injectable()

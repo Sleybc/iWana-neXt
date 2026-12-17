@@ -69,6 +69,39 @@ export async function readTenantColumns(qr: QueryRunner): Promise<Map<string, Te
   return new Map(rows.map((row) => [`${row.table_name}.${row.column_name}`, row]));
 }
 
+/** Forma en que se compara una referencia guardada como texto: en minúsculas y sin espacios alrededor. */
+export function normalizeReference(value: string): string {
+  // Solo espacios, igual que `btrim`: las dos formas deben coincidir.
+  return value.replace(/^ +| +$/gu, '').toLowerCase();
+}
+
+function normalizedReferenceSql(column: string): string {
+  return `lower(btrim(${quoteErasureIdentifier(column)}::text))`;
+}
+
+/** Igualdad completa y como texto: una referencia libre no se convierte a `uuid` (22P02). */
+export function textMembership(
+  table: string,
+  column: string,
+  ids: readonly string[],
+  columns: Map<string, TenantColumn>,
+  parameters: unknown[],
+): string | undefined {
+  if (ids.length === 0 || !columnOf(columns, table, column)) return undefined;
+  parameters.push(ids.map(normalizeReference));
+  return `${normalizedReferenceSql(column)} = ANY($${parameters.length}::text[])`;
+}
+
+/** La columna no declara ningún vínculo: falta, es nula o está en blanco. */
+export function emptyReference(
+  table: string,
+  column: string,
+  columns: Map<string, TenantColumn>,
+): string {
+  if (!columnOf(columns, table, column)) return 'TRUE';
+  return `COALESCE(${normalizedReferenceSql(column)}, '') = ''`;
+}
+
 export async function selectErasureIds(
   qr: QueryRunner,
   table: string,

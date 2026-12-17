@@ -7,6 +7,7 @@ import {
   readTenantColumns,
   selectErasureColumnValues,
   selectErasureIds,
+  textMembership,
   type FieldRule,
   type TenantColumn,
 } from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
@@ -15,6 +16,7 @@ import type {
   TitularErasureScope,
   TitularErasureTableResult,
 } from '../../crm/privacy-adapters/titular-erasure/titular-erasure.types';
+import { visitRequestOriginPredicate } from './visit-request-titular-link';
 
 const VISIT_RULES: FieldRule[] = [
   { column: 'title', kind: 'marker' },
@@ -69,18 +71,6 @@ function uuidMembership(
   return `"${column}" = ANY($${parameters.length}::uuid[])`;
 }
 
-function textMembership(
-  column: string,
-  ids: string[],
-  parameters: unknown[],
-  columns: Map<string, TenantColumn>,
-  table: string,
-): string | undefined {
-  if (ids.length === 0 || !columns.has(`${table}.${column}`)) return undefined;
-  parameters.push(ids);
-  return `"${column}"::text = ANY($${parameters.length}::text[])`;
-}
-
 @Injectable()
 export class WfmTitularErasureParticipant implements TitularErasureParticipant {
   constructor(private readonly config: ConfigService) {}
@@ -108,11 +98,13 @@ export class WfmTitularErasureParticipant implements TitularErasureParticipant {
       ['contract_id', related.contractIds ?? []],
       ['ticket_id', related.ticketIds ?? []],
     ] as const) {
-      const predicate = textMembership(column, ids, visitParameters, columns, 'visit_requests');
+      const predicate = textMembership('visit_requests', column, ids, columns, visitParameters);
       if (predicate) visitPredicates.push(predicate);
     }
     if (visitExpedientes) visitPredicates.push(visitExpedientes);
     if (visitSubscribers) visitPredicates.push(visitSubscribers);
+    const visitOrigin = visitRequestOriginPredicate(scope.expedienteIds, columns, visitParameters);
+    if (visitOrigin) visitPredicates.push(visitOrigin);
     related.visitRequestIds = await selectErasureIds(
       qr,
       'visit_requests',
@@ -153,11 +145,11 @@ export class WfmTitularErasureParticipant implements TitularErasureParticipant {
         'schedule_events',
       ),
       textMembership(
+        'schedule_events',
         'ticket_id',
         related.ticketIds ?? [],
-        scheduleParameters,
         columns,
-        'schedule_events',
+        scheduleParameters,
       ),
     ].filter((value): value is string => Boolean(value));
     related.scheduleEventIds = await selectErasureIds(
@@ -207,21 +199,21 @@ export class WfmTitularErasureParticipant implements TitularErasureParticipant {
       ),
     ].filter((value): value is string => Boolean(value));
     const sourceRef = textMembership(
+      'work_orders',
       'source_ref',
       sourceRefIds,
-      workParameters,
       columns,
-      'work_orders',
+      workParameters,
     );
     if (sourceRef && columns.has('work_orders.source_context')) {
       workPredicates.push(`("source_context" = 'CRM' AND ${sourceRef})`);
     }
     const assuranceRef = textMembership(
+      'work_orders',
       'source_ref',
       related.ticketIds ?? [],
-      workParameters,
       columns,
-      'work_orders',
+      workParameters,
     );
     if (assuranceRef && columns.has('work_orders.source_context')) {
       workPredicates.push(`("source_context"::text = 'ASSURANCE' AND ${assuranceRef})`);

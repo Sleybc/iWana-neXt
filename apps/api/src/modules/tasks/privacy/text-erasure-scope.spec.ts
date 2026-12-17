@@ -61,7 +61,7 @@ describe('B3 — alcance operativo y texto libre', () => {
       qr,
       'execution_orders',
       columns,
-      expect.arrayContaining(['"subscriber_id"::text = ANY($1::text[])']),
+      expect.arrayContaining(['lower(btrim("subscriber_id"::text)) = ANY($1::text[])']),
       [['subscriber']],
     );
   });

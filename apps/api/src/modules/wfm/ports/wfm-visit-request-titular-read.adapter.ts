@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { QueryRunner } from 'typeorm';
 import { TenantContext } from '@iwana/db';
-import { WorkOrderSourceContext } from '@iwana/shared';
 import type { TitularWriteReference } from '../../crm/ports/titular-write-reference';
+import { normalizeReference } from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
+import { originExpedienteId, originTicketId } from '../privacy/visit-request-titular-link';
 import {
   WfmVisitRequestTitularReadPort,
   type VisitRequestTitularLinks,
@@ -40,25 +41,21 @@ export class WfmVisitRequestTitularReadAdapter extends WfmVisitRequestTitularRea
     )) as VisitRequestRow[];
     return new Map(
       rows.map((row) => {
+        const origin = { originContext: row.origin_context, originRef: row.origin_ref };
+        // El origen solo suple al expediente (CRM) o al ticket (Mesa de ayuda) que falte. Los demás
+        // vínculos no lo impiden: aquí se protege, no se suprime.
+        const expedienteId = row.expediente_id ?? originExpedienteId(origin);
+        // Un ticket en blanco es un ticket ausente, igual que en la supresión.
+        const ticketId =
+          row.ticket_id && normalizeReference(row.ticket_id)
+            ? row.ticket_id
+            : originTicketId(origin);
         const references: TitularWriteReference[] = [
           ...(row.subscriber_id ? [{ type: 'SUBSCRIBER' as const, id: row.subscriber_id }] : []),
           ...(row.contract_id ? [{ type: 'CONTRACT' as const, id: row.contract_id }] : []),
-          // Solo en origen CRM la referencia de origen es el expediente (`resolveCrmExpedienteId`).
-          ...(row.expediente_id
-            ? [{ type: 'EXPEDIENTE' as const, id: row.expediente_id }]
-            : row.origin_context === WorkOrderSourceContext.CRM &&
-                row.origin_ref &&
-                UUID_PATTERN.test(row.origin_ref)
-              ? [{ type: 'EXPEDIENTE' as const, id: row.origin_ref }]
-              : []),
+          ...(expedienteId ? [{ type: 'EXPEDIENTE' as const, id: expedienteId }] : []),
         ];
-        const ticketId =
-          row.ticket_id ??
-          (row.origin_context === WorkOrderSourceContext.ASSURANCE ? row.origin_ref : null);
-        return [
-          row.id,
-          { references, ticketId, originContext: row.origin_context, originRef: row.origin_ref },
-        ];
+        return [row.id, { references, ticketId, ...origin }];
       }),
     );
   }

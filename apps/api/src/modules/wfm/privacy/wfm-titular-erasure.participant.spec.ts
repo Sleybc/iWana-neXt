@@ -52,6 +52,11 @@ const ALL_COLUMNS = buildColumns(
   'work_orders.source_context',
 );
 
+/** Expediente, suscriptor, contrato y ticket vacíos: el origen es el único vínculo. */
+const NO_OWN_LINKS = ['expediente_id', 'subscriber_id', 'contract_id', 'ticket_id']
+  .map((column) => `COALESCE(lower(btrim("${column}"::text)), '') = ''`)
+  .join(' AND ');
+
 const buildScope = (overrides: Partial<TitularErasureScope> = {}): TitularErasureScope => ({
   partyId: null,
   subscriberIds: [SUBSCRIBER_ID],
@@ -106,7 +111,7 @@ describe('WfmTitularErasureParticipant', () => {
   afterEach(() => jest.restoreAllMocks());
 
   describe('resolveScope', () => {
-    it('une por expediente, suscriptor, contrato y ticket para hallar las solicitudes del titular', async () => {
+    it('une por expediente, suscriptor, contrato, ticket y origen único para hallar las solicitudes del titular', async () => {
       const scope = buildScope();
 
       await participant.resolveScope(scope, qr);
@@ -114,10 +119,11 @@ describe('WfmTitularErasureParticipant', () => {
       const [, table, , predicates, parameters] = selectIds.mock.calls[0];
       expect(table).toBe('visit_requests');
       expect(predicates).toEqual([
-        '"contract_id"::text = ANY($3::text[])',
-        '"ticket_id"::text = ANY($4::text[])',
+        'lower(btrim("contract_id"::text)) = ANY($3::text[])',
+        'lower(btrim("ticket_id"::text)) = ANY($4::text[])',
         '"expediente_id" = ANY($1::uuid[])',
         '"subscriber_id" = ANY($2::uuid[])',
+        `("origin_context"::text = 'CRM' AND ${NO_OWN_LINKS} AND lower(btrim("origin_ref"::text)) = ANY($5::text[]))`,
       ]);
       // Cada predicado apunta por posición al parámetro de su propio vínculo.
       expect(parameters).toEqual([
@@ -125,6 +131,7 @@ describe('WfmTitularErasureParticipant', () => {
         [SUBSCRIBER_ID],
         [CONTRACT_ID],
         ['ticket-fixture-1'],
+        [EXPEDIENTE_ID],
       ]);
       expect(scope.relatedIds?.visitRequestIds).toEqual([VISIT_ID]);
     });
@@ -142,7 +149,10 @@ describe('WfmTitularErasureParticipant', () => {
 
       const schedulePredicates = selectIds.mock.calls.find(([, t]) => t === 'schedule_events')?.[3];
       expect(schedulePredicates).toEqual(
-        expect.arrayContaining(['"id" = ANY($3::uuid[])', '"ticket_id"::text = ANY($5::text[])']),
+        expect.arrayContaining([
+          '"id" = ANY($3::uuid[])',
+          'lower(btrim("ticket_id"::text)) = ANY($5::text[])',
+        ]),
       );
       const workCall = selectIds.mock.calls.find(([, t]) => t === 'work_orders');
       expect(workCall?.[4][0]).toEqual(
@@ -151,8 +161,8 @@ describe('WfmTitularErasureParticipant', () => {
       expect(workCall?.[3]).toEqual(
         expect.arrayContaining([
           '"scheduled_event_id" = ANY($2::uuid[])',
-          `("source_context" = 'CRM' AND "source_ref"::text = ANY($3::text[]))`,
-          `("source_context"::text = 'ASSURANCE' AND "source_ref"::text = ANY($4::text[]))`,
+          `("source_context" = 'CRM' AND lower(btrim("source_ref"::text)) = ANY($3::text[]))`,
+          `("source_context"::text = 'ASSURANCE' AND lower(btrim("source_ref"::text)) = ANY($4::text[]))`,
         ]),
       );
       expect(scope.relatedIds?.scheduleEventIds).toEqual([EVENT_ID]);

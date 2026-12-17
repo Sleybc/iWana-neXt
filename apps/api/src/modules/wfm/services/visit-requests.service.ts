@@ -50,6 +50,7 @@ import {
   WfmEligibleAssigneeDto,
 } from '../dto';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
+import { originExpedienteId } from '../privacy/visit-request-titular-link';
 import {
   getLocalDateString,
   isScheduleRangeWithinOperatingWindow,
@@ -1426,16 +1427,8 @@ export class VisitRequestsService {
       return visitRequest.expedienteId.toLowerCase();
     }
 
-    // Solo en CRM el originRef es el expediente; en Mesa de ayuda es el ticket.
-    if (
-      visitRequest.originContext === WorkOrderSourceContext.CRM &&
-      visitRequest.originRef &&
-      idPattern.test(visitRequest.originRef)
-    ) {
-      return visitRequest.originRef.toLowerCase();
-    }
-
-    return null;
+    const originId = originExpedienteId(visitRequest);
+    return originId && idPattern.test(originId) ? originId : null;
   }
 
   private resolveCrmOpportunityCode(originLabel: string | null): string | null {

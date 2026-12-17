@@ -202,7 +202,7 @@ El CLI toma el `party_id` únicamente de la solicitud. Los expedientes son IDs U
 | `execution_order_activities` (D1 Fase 1b) | Alcance: actividades de órdenes del alcance. `description` → `ANONIMIZADO` (es `NOT NULL`; ver A.1 bis). Se conservan tipo, actor y fechas. |
 | `execution_order_evidence` (D1 Fase 1b) | Alcance: evidencias de órdenes del alcance. `notes`, `file_name` → `NULL`. El vínculo `media_asset_id` lo trata Media (soft-delete si no compartida). Se conservan tipo, `requirement_key`, `asset_status`, `captured_at`, actor y fechas. |
 | `execution_order_status_transitions` (D1) | Alcance: asientos de órdenes del alcance. `reason` → `NULL`; `changed_by` se conserva (actor técnico; la purga de retención distingue centinela/NULL). Se conservan estados, instante, `correction_of_id` y fechas. |
-| `operational_tasks` (D1 Fase 1b) | Alcance: tareas referenciadas por `execution_orders.task_id` del alcance o por `origin_ref` de visitas del alcance con origen TASKS. `title` → `ANONIMIZADO`; `description`, `recipient_label` → `NULL`. Se conservan `task_number`, type, status, priority, orígenes, destinatario (`recipient_type`, `recipient_ref_id`) y fechas. |
+| `operational_tasks` (D1 Fase 1b) | Alcance: tareas con origen CRM o destinatario del titular, con evento u orden de trabajo del alcance, o referenciadas por `origin_ref` de visitas del alcance con origen TASKS. `execution_orders.task_id` no las alcanza. `title` → `ANONIMIZADO`; `description`, `recipient_label` → `NULL`. Se conservan `task_number`, type, status, priority, orígenes, destinatario (`recipient_type`, `recipient_ref_id`) y fechas. |
 | `task_timeline_events`, `task_assignment_history` (D1) | Alcance: filas de tareas del alcance. `payload` → `'{}'` (su DEFAULT); `reason` → `NULL`. Se conservan tipo, actores y fechas. |
 
 > **Alcance WFM/tasks (D1, Fase 1b):** las claves de vínculo (`expediente_id`, `subscriber_id`, `contract_id`, `ticket_id`, `task_id`, `origin_ref_id`, `visit_request_id`, `schedule_event_id`, `work_order_id`, `execution_order_id`, `organization_site_id`, `recipient_ref_id`) se conservan: son el vínculo operativo, no dato del titular. Evaluadas sin dato del titular y sin regla: `technician_availability`, `execution_order_item_usage` y tablas de confiabilidad/outbox (envoltorios efímeros con purga; se incluyen en la verificación de residuales), `organization_sites` (contacto del ISP) y el catálogo `execution_order_templates`. Detalle y decisiones en `docs/informes/INFORME-PRIVACY-FASE-1B-D1-v1.0.md`; si difieren de la Fase 1b §2.5, prevalece el informe D1 y AI-EM-ARCH emite el delta.
@@ -231,6 +231,31 @@ Ampliación por la [spec del barrido](../specs/2026-11-03-privacy-barrido-texto-
 | `schedule_reschedule_logs` | `reason` → `ANONIMIZADO`. **Sustituye** el «se conserva» de A.1: es texto libre sin catálogo (R-13) | WFM |
 
 **Alcance ampliado (A-1 a A-4):** órdenes de ejecución directas por `subscriber_id`; visitas y agenda ligadas solo por `contract_id` o `ticket_id`; work orders y tareas operativas ligadas a tickets del alcance.
+
+**Vínculos que identifican al titular (2026-12-17).** Regla de diseño de esta corrección, **ratificada por el CTO el 2026-12-17**. Prevalecen sobre la columna «Alcance» de A.1. En visitas, órdenes y tareas, las referencias guardadas como texto se comparan completas, sin distinguir mayúsculas ni contar los espacios de los extremos; en `support_tickets`, tal como están escritas. Una etiqueta, un código corto o un texto libre no identifican a nadie.
+
+| Registro | Vínculo directo | Vínculo por origen CRM, solo si el registro no apunta a nada más |
+| --- | --- | --- |
+| `visit_requests` | `expediente_id`, `subscriber_id`, `contract_id` o `ticket_id` | `origin_ref` con el expediente, con los cuatro vínculos directos vacíos |
+| `execution_orders` | Visita, evento o `subscriber_id` del alcance | `origin_ref_id` con el expediente o suscriptor; sin visita, evento, tarea, suscriptor ni ticket, aunque este sea suyo |
+| `operational_tasks` | Origen CRM, destinatario, evento, orden de trabajo, ticket o visita del alcance | No aplica |
+| `support_tickets` | Solicitante o asunto del titular, con su tipo | No aplica |
+
+**Huecos que siguen abiertos.** `--verify-only` delata los dos primeros, pero no los demás:
+
+- prospectos ya vencidos antes de este cambio: el job no los reprocesa y su marca no corresponde a una solicitud, así que `--request` no los alcanza;
+- visitas, eventos, órdenes y tareas creados después de suprimir al titular: el alta no lo impide. Solo los delata si tienen un vínculo que la supresión alcance;
+- expediente enlazado al suscriptor cuyo HMAC no coincide con el de la solicitud;
+- visitas y órdenes que nacen de una tarea (origen `TASKS`), y tareas de Mesa de ayuda con el ticket solo en `origin_ref_id`;
+- evento directo con el expediente solo en `workOrder.sourceRef` (origen CRM): se suprime su orden de trabajo, pero el evento conserva título y dirección, y su orden de ejecución, nombre y dirección;
+- orden directa del titular enlazada a una tarea, aunque la tarea sea suya: se conserva;
+- tareas ligadas al titular solo por `execution_orders.task_id`: se conservan, porque pueden ser de otro;
+- ticket con la referencia del titular en mayúsculas o con espacios: ni se suprime ni cuenta para el deber de conservación de la PQR;
+- visitas ligadas solo por un ticket en `origin_ref` (origen Mesa de ayuda) y órdenes directas ligadas solo por un ticket (en `origin_ref_id` o `ticket_id`): se conservan, porque el ticket del titular puede tener otro solicitante;
+- visitas y órdenes directas que declaran al titular en su origen y además apuntan a otro registro: se conservan y exigen revisión manual;
+- visita sin vínculos directos cuyo evento sí es del titular, posible al editar el evento después de agendar: se conserva;
+- visita de origen CRM con el suscriptor, y no el expediente, en `origin_ref`: se conserva;
+- `origin_ref` admite texto libre y se conserva.
 
 **Correcciones a A.1:** `execution_order_activities.description` usa la marca `ANONIMIZADO`, no `NULL`. El outbox no entra en la verificación de residuos.
 

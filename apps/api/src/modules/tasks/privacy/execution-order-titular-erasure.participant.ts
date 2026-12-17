@@ -3,10 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import type { QueryRunner } from 'typeorm';
 import {
   anonymizeConfiguredTable,
+  emptyReference,
   loadErasureKeys,
   readTenantColumns,
   selectErasureColumnValues,
   selectErasureIds,
+  textMembership,
   type FieldRule,
   type TenantColumn,
 } from '../../crm/privacy-adapters/titular-erasure/titular-erasure-sql';
@@ -79,10 +81,16 @@ export class ExecutionOrderTitularErasureParticipant implements TitularErasurePa
         parameters,
       ),
     ].filter((value): value is string => Boolean(value));
-    if (scope.subscriberIds.length > 0 && columns.has('execution_orders.subscriber_id')) {
-      parameters.push(scope.subscriberIds);
-      predicates.push(`"subscriber_id"::text = ANY($${parameters.length}::text[])`);
-    }
+    const subscriber = textMembership(
+      'execution_orders',
+      'subscriber_id',
+      scope.subscriberIds,
+      columns,
+      parameters,
+    );
+    if (subscriber) predicates.push(subscriber);
+    const crmOrigin = this.crmOriginPredicate(scope, columns, parameters);
+    if (crmOrigin) predicates.push(crmOrigin);
     related.executionOrderIds = await selectErasureIds(
       qr,
       'execution_orders',
@@ -103,6 +111,29 @@ export class ExecutionOrderTitularErasureParticipant implements TitularErasurePa
       evidenceIds,
       columns,
     );
+  }
+
+  /**
+   * Órdenes de despacho directo cuyo único vínculo es su origen CRM. Cualquier otro registro
+   * enlazado puede ser de otro; también el ticket, cuyo solicitante puede no ser el titular.
+   */
+  private crmOriginPredicate(
+    scope: TitularErasureScope,
+    columns: Map<string, TenantColumn>,
+    parameters: unknown[],
+  ): string | undefined {
+    const table = 'execution_orders';
+    if (!columns.has(`${table}.origin_context`)) return undefined;
+    const sourceIds = [...new Set([...scope.expedienteIds, ...scope.subscriberIds])];
+    const reference = textMembership(table, 'origin_ref_id', sourceIds, columns, parameters);
+    if (!reference) return undefined;
+    return `(${[
+      `"origin_context"::text = 'CRM'`,
+      ...['visit_request_id', 'schedule_event_id', 'task_id', 'subscriber_id', 'ticket_id'].map(
+        (column) => emptyReference(table, column, columns),
+      ),
+      reference,
+    ].join(' AND ')})`;
   }
 
   async plan(scope: TitularErasureScope, qr: QueryRunner): Promise<TitularErasureTableResult[]> {
