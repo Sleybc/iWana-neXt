@@ -330,14 +330,17 @@ export class ScheduleEventsService {
 
     assertScheduleStartNotInPast(startAt);
 
-    await this.assertInstallationScheduleWindow(
-      validated.type,
-      tenantId,
-      organizationSiteId,
-      validated.assignedUserId,
-      startAt,
-      endAt,
-    );
+    if (validated.type === WfmWorkType.INSTALLATION) {
+      await this.assertInstallationScheduleWindow(
+        validated.type,
+        tenantId,
+        organizationSiteId,
+        validated.assignedUserId,
+        startAt,
+        endAt,
+        await this.tenantSettingsReadPort.getTimezone(tenantId),
+      );
+    }
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const existingExecutionOrderEvent = validated.executionOrderId
@@ -521,6 +524,11 @@ export class ScheduleEventsService {
   ): Promise<ScheduleEvent> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const validated = UpdateScheduleEventSchema.parse(input);
+    // Puede abrir su propia conexión: se lee antes de la transacción, sin conocer aún el tipo.
+    const timezone =
+      validated.scheduledStartAt || validated.scheduledEndAt
+        ? await this.tenantSettingsReadPort.getTimezone(tenantId)
+        : null;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
@@ -564,6 +572,7 @@ export class ScheduleEventsService {
           assignedUid,
           nextStartAt,
           nextEndAt,
+          timezone,
           qr.manager,
         );
 
@@ -681,6 +690,9 @@ export class ScheduleEventsService {
 
     assertScheduleStartNotInPast(validated.scheduledStartAt);
 
+    // Puede abrir su propia conexión: se lee antes de la transacción, sin conocer aún el tipo.
+    const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
+
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
 
@@ -701,6 +713,7 @@ export class ScheduleEventsService {
         event.assignedUserId,
         new Date(validated.scheduledStartAt),
         new Date(validated.scheduledEndAt),
+        timezone,
         qr.manager,
       );
 
@@ -1181,16 +1194,16 @@ export class ScheduleEventsService {
     technicianId: string,
     startAt: Date,
     endAt: Date,
+    timezone: string | null,
     manager?: EntityManager,
   ): Promise<void> {
     if (type !== WfmWorkType.INSTALLATION) {
       return;
     }
 
-    const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
-    const dateLocal = getLocalDateString(startAt, timezone);
+    const dateLocal = timezone ? getLocalDateString(startAt, timezone) : null;
 
-    if (!dateLocal) {
+    if (!timezone || !dateLocal) {
       throw new BadRequestException(
         'La fecha de instalacion no pudo resolverse en el timezone del tenant.',
       );

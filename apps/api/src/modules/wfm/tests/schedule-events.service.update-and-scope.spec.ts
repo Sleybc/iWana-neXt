@@ -182,46 +182,6 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       expect(manager.update).not.toHaveBeenCalled();
     });
 
-    it('cambia el horario de un soporte con una sola conexión: el cruce se lee con la transacción abierta', async () => {
-      let open = 0;
-      let maxOpen = 0;
-      runMock.mockImplementation(async (_ds, _schema, fn) => {
-        open += 1;
-        maxOpen = Math.max(maxOpen, open);
-        try {
-          return await fn({ manager } as unknown as QueryRunner);
-        } finally {
-          open -= 1;
-        }
-      });
-      manager.findOne.mockResolvedValue(buildEvent());
-      const getRawOne = jest.fn().mockResolvedValue(undefined);
-      const queryBuilder: Record<string, jest.Mock> = { getRawOne };
-      for (const step of ['select', 'from', 'where', 'andWhere']) {
-        queryBuilder[step] = jest.fn().mockReturnValue(queryBuilder);
-      }
-      const realConflicts = new ScheduleConflictService({} as DataSource);
-      const serviceWithRealConflicts = new ScheduleEventsService(
-        {} as DataSource,
-        { getTimezone: jest.fn() } as unknown as WfmTenantSettingsReadPort,
-        windowResolver as unknown as OperatingWindowResolverService,
-        realConflicts,
-        {} as WorkOrdersService,
-        crmPort as unknown as CrmSubscriberReadPort,
-        audit as unknown as AuditService,
-      );
-      Object.assign(manager, { createQueryBuilder: jest.fn().mockReturnValue(queryBuilder) });
-
-      await serviceWithRealConflicts.update(
-        EVENT_ID,
-        { scheduledStartAt: '2026-06-01T14:00:00Z', scheduledEndAt: '2026-06-01T16:00:00Z' },
-        actorOf(OWNER_ID),
-      );
-
-      expect(getRawOne).toHaveBeenCalledTimes(1);
-      expect(maxOpen).toBe(1);
-    });
-
     it('mantiene la persona asignada del evento cuando solo cambia una de las dos horas', async () => {
       manager.findOne.mockResolvedValue(buildEvent());
 
@@ -443,6 +403,84 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
         service.update(EVENT_ID, { latitude: 120 }, actorOf(OWNER_ID)),
       ).rejects.toThrow();
       expect(runMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('editar y reprogramar: una sola conexión a la vez', () => {
+    const range = {
+      scheduledStartAt: '2026-06-01T14:00:00Z',
+      scheduledEndAt: '2026-06-01T16:00:00Z',
+    };
+
+    /** Cuenta las conexiones abiertas a la vez; leer la zona horaria abre una, como sin caché. */
+    function setup(type: WfmWorkType) {
+      let open = 0;
+      const connections = { max: 0 };
+      const withConnection = async <T>(work: () => Promise<T>): Promise<T> => {
+        open += 1;
+        connections.max = Math.max(connections.max, open);
+        try {
+          return await work();
+        } finally {
+          open -= 1;
+        }
+      };
+      const getRawOne = jest.fn().mockResolvedValue(undefined);
+      const queryBuilder: Record<string, jest.Mock> = { getRawOne };
+      for (const step of ['select', 'from', 'where', 'andWhere']) {
+        queryBuilder[step] = jest.fn().mockReturnValue(queryBuilder);
+      }
+      Object.assign(manager, {
+        create: jest.fn((_entity, data) => data),
+        save: jest.fn(async (_entity, data) => data),
+        createQueryBuilder: jest.fn().mockReturnValue(queryBuilder),
+      });
+      manager.findOne.mockResolvedValue(buildEvent({ type }));
+      runMock.mockImplementation((_ds, _schema, fn) =>
+        withConnection(() => fn({ manager } as unknown as QueryRunner)),
+      );
+      const getTimezone = jest.fn(() => withConnection(async () => 'America/Bogota'));
+      const target = new ScheduleEventsService(
+        {} as DataSource,
+        { getTimezone } as unknown as WfmTenantSettingsReadPort,
+        windowResolver as unknown as OperatingWindowResolverService,
+        new ScheduleConflictService({} as DataSource),
+        {} as WorkOrdersService,
+        crmPort as unknown as CrmSubscriberReadPort,
+        audit as unknown as AuditService,
+      );
+      return { connections, getRawOne, getTimezone, target };
+    }
+
+    const edit = (target: ScheduleEventsService) =>
+      target.update(EVENT_ID, range, actorOf(OWNER_ID));
+    const reschedule = (target: ScheduleEventsService) =>
+      target.reschedule(EVENT_ID, { ...range, reason: 'Cambio de cita' }, actorOf(OWNER_ID));
+
+    it.each([
+      ['editar', 'una instalación', WfmWorkType.INSTALLATION, edit],
+      ['editar', 'un soporte', WfmWorkType.SUPPORT, edit],
+      ['reprogramar', 'una instalación', WfmWorkType.INSTALLATION, reschedule],
+      ['reprogramar', 'un soporte', WfmWorkType.SUPPORT, reschedule],
+    ])('%s el horario de %s', async (_action, _event, type, run) => {
+      const { connections, getRawOne, target } = setup(type);
+
+      await run(target);
+
+      expect(getRawOne).toHaveBeenCalledTimes(1);
+      expect(windowResolver.resolveWithManager).toHaveBeenCalledTimes(
+        type === WfmWorkType.INSTALLATION ? 1 : 0,
+      );
+      expect(connections.max).toBe(1);
+    });
+
+    it('editar sin cambiar el horario no lee la zona horaria', async () => {
+      const { getTimezone, target } = setup(WfmWorkType.INSTALLATION);
+
+      await target.update(EVENT_ID, { title: 'Revisión de enlace' }, actorOf(OWNER_ID));
+
+      expect(getTimezone).not.toHaveBeenCalled();
+      expect(manager.update).toHaveBeenCalledTimes(1);
     });
   });
 

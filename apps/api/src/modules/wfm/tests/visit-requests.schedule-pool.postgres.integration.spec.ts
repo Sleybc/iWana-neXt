@@ -11,6 +11,7 @@ import {
   OrganizationCompanyBusinessHours,
   resolveMigrationDbCredentials,
   ScheduleEvent,
+  ScheduleRescheduleLog,
   TenantContext,
   User,
   VisitRequest,
@@ -61,7 +62,7 @@ const SIMULTANEOUS = 12;
 const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
 
 /**
- * Agendar, ver el detalle CRM y cambiar el horario de un soporte usan una sola conexión a la vez. Con dos, tantas
+ * Agendar, ver el detalle CRM y editar o reprogramar un evento usan una sola conexión a la vez. Con dos, tantas
  * peticiones simultáneas como conexiones tiene el pool se esperan entre sí hasta agotar la espera.
  */
 describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL real)', () => {
@@ -119,6 +120,47 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
         },
         actor,
         permissions,
+      ),
+    );
+
+  const createEvent = async (type: WfmWorkType, assignedUserId: string, day: number) =>
+    (
+      await inTenant(() =>
+        scheduleEvents.create(
+          {
+            type,
+            title: 'Evento sintético',
+            scheduledStartAt: `2099-10-${day}T15:00:00Z`,
+            scheduledEndAt: `2099-10-${day}T16:00:00Z`,
+            assignedUserId,
+          },
+          actor,
+        ),
+      )
+    ).id;
+
+  const editEvent = (id: string, day: number) =>
+    inTenant(() =>
+      scheduleEvents.update(
+        id,
+        {
+          scheduledStartAt: `2099-10-${day}T15:30:00Z`,
+          scheduledEndAt: `2099-10-${day}T16:30:00Z`,
+        },
+        actor,
+      ),
+    );
+
+  const rescheduleEvent = (id: string, day: number) =>
+    inTenant(() =>
+      scheduleEvents.reschedule(
+        id,
+        {
+          scheduledStartAt: `2099-10-${day}T17:00:00Z`,
+          scheduledEndAt: `2099-10-${day}T18:00:00Z`,
+          reason: 'Cambio de cita sintético',
+        },
+        actor,
       ),
     );
 
@@ -183,6 +225,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
         OrganizationCompanyBusinessHours,
         SalesAttribution,
         ScheduleEvent,
+        ScheduleRescheduleLog,
         StatusChange,
         User,
         VisitRequest,
@@ -330,7 +373,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
     expect(orders.filter((order) => order.template === null)).toEqual([]);
   });
 
-  it('agendar, ver el detalle CRM y cambiar el horario de un soporte toman una sola conexión a la vez', async () => {
+  it('agendar, ver el detalle CRM y editar o reprogramar un evento toman una sola conexión a la vez', async () => {
     const byId = await insertVisitRequest();
     const byCode = await insertVisitRequest(null);
     const detail = (id: string) =>
@@ -345,27 +388,38 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
       ).toBe(1);
     }
 
-    const eventId = randomUUID();
-    await dataSource.query(
-      `INSERT INTO ${q('schedule_events')}
-        (id, tenant_id, type, status, title, scheduled_start_at, scheduled_end_at,
-         assigned_user_id, created_by)
-       VALUES ($1, $2, $3, 'SCHEDULED', 'Evento sintético', '2099-10-12T15:00:00Z',
-               '2099-10-12T16:00:00Z', $4, $4)`,
-      [eventId, tenantId, WfmWorkType.SUPPORT, people[0]],
-    );
-    expect(
-      await maxConnections(() =>
-        inTenant(() =>
-          scheduleEvents.update(
-            eventId,
-            { scheduledStartAt: '2099-10-12T15:30:00Z', scheduledEndAt: '2099-10-12T16:30:00Z' },
-            actor,
-          ),
-        ),
-      ),
-    ).toBe(1);
+    for (const [type, day] of [
+      [WfmWorkType.SUPPORT, 16],
+      [WfmWorkType.INSTALLATION, 17],
+    ] as const) {
+      const eventId = await createEvent(type, people[0]!, day);
+      expect(await maxConnections(() => editEvent(eventId, day))).toBe(1);
+      expect(await maxConnections(() => rescheduleEvent(eventId, day))).toBe(1);
+    }
   });
+
+  it.each([
+    ['editar', 18, (id: string, day: number) => editEvent(id, day)],
+    ['reprogramar', 19, (id: string, day: number) => rescheduleEvent(id, day)],
+  ])(
+    `%s ${SIMULTANEOUS} instalaciones a la vez sin caché de zona horaria y un pool de ${POOL_SIZE}`,
+    async (_action, day, run) => {
+      const ids: string[] = [];
+      for (const person of people) {
+        ids.push(await createEvent(WfmWorkType.INSTALLATION, person, day));
+      }
+
+      const results = await Promise.allSettled(ids.map((id) => run(id, day)));
+
+      expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
+      const moved = (await dataSource.query(
+        `SELECT id FROM ${q('schedule_events')}
+          WHERE id = ANY($1::uuid[]) AND scheduled_start_at <> $2`,
+        [ids, `2099-10-${day}T15:00:00Z`],
+      )) as unknown[];
+      expect(moved).toHaveLength(SIMULTANEOUS);
+    },
+  );
 
   it('con el expediente en mayúsculas en originRef conserva el nombre en detalle, listado y OT', async () => {
     const id = await insertVisitRequest(null);
