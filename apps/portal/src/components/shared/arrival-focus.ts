@@ -14,10 +14,14 @@ export function requestArrivalFocus(): void {
   pending = true;
 }
 
-export function useArrivalFocus(headingRef: RefObject<HTMLElement | null>): void {
+/**
+ * `ready` retrasa el foco hasta que el `h1` exista (una pantalla que carga datos antes de pintarlo
+ * lo recrea al terminar); mientras tanto la marca sigue pendiente.
+ */
+export function useArrivalFocus(headingRef: RefObject<HTMLElement | null>, ready = true): void {
   useEffect(() => {
-    if (!pending) return;
+    if (!ready || !pending) return;
     pending = false;
     headingRef.current?.focus();
-  }, [headingRef]);
+  }, [headingRef, ready]);
 }

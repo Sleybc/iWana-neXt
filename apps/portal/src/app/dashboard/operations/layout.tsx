@@ -4,11 +4,9 @@
 // (mecanismo 1 de §4.4). El PageHeader sube desde OperationsClient.tsx:1121;
 // eso preserva la aserción e2e `heading 'Operaciones'` de
 // e2e/tests/portal-field-flow-ticket-ot-inventory.spec.ts:877 sin tocar el
-// test. Server Component: solo los fragmentos cliente (pestañas, CTA) lo son.
+// test. Server Component: el marco (con su ocultamiento en «Nueva tarea») es un fragmento cliente.
 import type { ReactNode } from 'react';
-import { PageHeader } from '@iwana/ui';
-import { OperationsCreateTaskAction } from '@/components/operations/OperationsCreateTaskAction';
-import { OperationsModuleTabs } from '@/components/operations/OperationsModuleTabs';
+import { OperationsFrame } from '@/components/operations/OperationsFrame';
 
 export const metadata = {
   title: 'Operaciones | Portal Empresarial',
@@ -16,15 +14,5 @@ export const metadata = {
 };
 
 export default function OperationsLayout({ children }: { children: ReactNode }) {
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Operaciones"
-        description="Crea, despacha y sigue tareas con responsable y destinatario explícitos."
-        actions={<OperationsCreateTaskAction />}
-      />
-      <OperationsModuleTabs />
-      {children}
-    </div>
-  );
+  return <OperationsFrame>{children}</OperationsFrame>;
 }

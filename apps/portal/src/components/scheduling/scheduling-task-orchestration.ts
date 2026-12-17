@@ -34,7 +34,7 @@ import type {
   OperationalTaskRecord,
   WfmScheduleEvent,
 } from '@/lib/api-client';
-import type { CreateTaskSchedulingValues } from './CreateTaskSchedulingDialog';
+import type { CreateTaskSchedulingValues } from './visit-create-schema';
 
 function parseCoordinates(value: string | undefined): {
   latitude: number | null;
@@ -100,7 +100,7 @@ export class TaskSchedulingStepError extends Error {
 }
 
 export interface CreateTaskWithOptionalSchedulingArgs {
-  /** Valores del formulario wizard CreateTaskSchedulingDialog. */
+  /** Valores del formulario de «Nueva visita». */
   values: CreateTaskSchedulingValues;
   /** Zona de la empresa: la fecha y hora del formulario son las de su pared. */
   timeZone: string;

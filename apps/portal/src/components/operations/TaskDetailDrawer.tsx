@@ -17,6 +17,7 @@ import {
 } from './operations-labels';
 import { TaskAssignmentHistory } from './TaskAssignmentHistory';
 import { TaskTimeline } from './TaskTimeline';
+import { getTaskRecipientLabel } from './task-recipient-label';
 
 export interface TaskDetailDrawerProps {
   open: boolean;
@@ -81,7 +82,7 @@ export function TaskDetailDrawer({
           <div>
             <dt className="text-iwana-neutral-700 dark:text-iwana-neutral-400">Destinatario</dt>
             <dd className="font-medium text-iwana-primary dark:text-white/90">
-              {task.recipientLabel ?? task.recipientRefId ?? '—'}
+              {getTaskRecipientLabel(task)}
             </dd>
           </div>
           <div>

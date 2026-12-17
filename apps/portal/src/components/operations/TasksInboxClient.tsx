@@ -505,7 +505,7 @@ function TasksInbox() {
                 action={
                   canCreateTasks ? (
                     <Button asChild={true} variant="primary" size="sm">
-                      <Link href={createTaskHref}>Crear tarea</Link>
+                      <Link href={createTaskHref}>Nueva tarea</Link>
                     </Button>
                   ) : (
                     <Button

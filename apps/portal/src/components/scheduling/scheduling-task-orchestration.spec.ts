@@ -17,7 +17,7 @@ import {
   WorkOrderSourceContext,
 } from '@iwana/shared';
 import { tasksApi, wfmApi } from '@/lib/api-client';
-import type { CreateTaskSchedulingValues } from './CreateTaskSchedulingDialog';
+import type { CreateTaskSchedulingValues } from './visit-create-schema';
 import {
   buildOrchestrationFeedback,
   createTaskWithOptionalScheduling,

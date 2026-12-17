@@ -104,7 +104,7 @@ describe('OnboardingAlerts', () => {
     );
     expect(screen.getByRole('link', { name: /Programa tu primera visita/i })).toHaveAttribute(
       'href',
-      '/dashboard/scheduling?open=create',
+      '/dashboard/scheduling/agenda/new',
     );
   });
 

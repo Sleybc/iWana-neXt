@@ -14,6 +14,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ApiError, usersApi } from '@/lib/api-client';
 
 import { SearchablePicker, type SearchablePickerItem } from '@/components/shared/SearchablePicker';
@@ -27,7 +28,8 @@ const USER_RESOURCE = { singular: 'persona', plural: 'personas' } as const;
 
 export interface OperationsUserPickerProps {
   id?: string;
-  label?: string;
+  /** Texto o nodo (p. ej. con el asterisco de obligatorio, que no entra en el nombre accesible). */
+  label?: ReactNode;
   /** id seleccionado o null. Controlado puro. */
   value: string | null;
   /** Etiqueta del valor actual para S0 cuando el ítem no está en la última query. */
@@ -35,8 +37,11 @@ export interface OperationsUserPickerProps {
   onChange: (next: SearchablePickerItem | null) => void;
   disabled?: boolean;
   placeholder?: string;
-  /** Mensaje de validación del campo (debajo del control). */
+  /** Mensaje de validación del campo (debajo del control). Dentro de `FormField`, usa sus props ARIA. */
   error?: string | undefined;
+  /** Los inyecta `FormField` cuando el picker va dentro: borde de error y vínculo al mensaje. */
+  'aria-describedby'?: string | undefined;
+  'aria-invalid'?: boolean | 'true' | 'false' | undefined;
   /** Título del aviso visible cuando el perfil no puede buscar personas (403). */
   unavailableTitle: string;
   /** Descripción del aviso: qué pasó y qué salida tiene el usuario. */
@@ -52,6 +57,8 @@ export function OperationsUserPicker({
   disabled = false,
   placeholder,
   error,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
   unavailableTitle,
   unavailableDescription,
 }: OperationsUserPickerProps) {
@@ -87,6 +94,8 @@ export function OperationsUserPicker({
         onChange={onChange}
         onSearch={searchUsers}
         disabled={disabled}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
         {...(placeholder ? { placeholder } : {})}
         labels={{
           empty: () => 'Sin resultados de la búsqueda',

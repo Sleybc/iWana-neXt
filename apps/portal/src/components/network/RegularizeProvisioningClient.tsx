@@ -39,7 +39,7 @@ import { ShieldCheck } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { ApiError, networkApi } from '@/lib/api-client';
 import { collectListPages } from '@/lib/list-meta';
-import { requestArrivalFocus } from './arrival-focus';
+import { requestArrivalFocus } from '@/components/shared/arrival-focus';
 import {
   getControlMethodProductLabel,
   getProvisioningErrorMessage,

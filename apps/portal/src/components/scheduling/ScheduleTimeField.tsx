@@ -20,6 +20,8 @@ interface ScheduleTimeFieldProps {
   placeholder?: string | undefined;
   disabled?: boolean | undefined;
   error?: string | undefined;
+  /** Pinta el asterisco de obligatorio junto a la etiqueta. */
+  required?: boolean | undefined;
 }
 
 /** Hora de la Agenda: `TimePicker` con paso de 15 min (contrato DS §3.19 y §3.41.2). */
@@ -32,10 +34,11 @@ export function ScheduleTimeField({
   placeholder,
   disabled = false,
   error,
+  required = false,
 }: ScheduleTimeFieldProps) {
   const closed = options !== undefined && options.length === 0;
   return (
-    <FormField label={label} {...(error ? { error } : {})}>
+    <FormField label={label} required={required} {...(error ? { error } : {})}>
       <TimePicker
         id={id}
         value={value}

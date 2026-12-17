@@ -322,7 +322,7 @@ describe('TasksInboxClient', () => {
 
     render(<TasksInboxClient />);
 
-    const action = await screen.findByRole('link', { name: 'Crear tarea' });
+    const action = await screen.findByRole('link', { name: 'Nueva tarea' });
     const href = action.getAttribute('href') ?? '';
     expect(href).toContain('/dashboard/operations/tasks/new?returnTo=');
     expect(decodeURIComponent(href.split('returnTo=')[1] ?? '')).toBe(

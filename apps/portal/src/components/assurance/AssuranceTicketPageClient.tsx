@@ -9,8 +9,13 @@ import { Button, Card, EmptyState, SkeletonBlock, PageHeader } from '@iwana/ui';
 import type { InternalUser } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { buildLinkedTaskHref } from '@/components/operations/task-return-to';
 import { AssuranceTicketDetail } from './AssuranceTicketDetail';
-import { ASSURANCE_PATH, getAssuranceCreateFromTicketPath } from './assurance-routes';
+import {
+  ASSURANCE_PATH,
+  getAssuranceCreateFromTicketPath,
+  getAssuranceTicketPath,
+} from './assurance-routes';
 import { AssuranceAccessState } from './assurance-ui';
 import {
   canOperateAssuranceTicket,
@@ -117,9 +122,8 @@ export function AssuranceTicketPageClient() {
         canManage ? (source) => router.push(getAssuranceCreateFromTicketPath(source.id)) : undefined
       }
       onCreateLinkedTask={() => {
-        router.push(
-          `/dashboard/operations/tasks/new?ticketId=${encodeURIComponent(ticketId)}&fromAssurance=1`,
-        );
+        // D5-3: «Cancelar» en la tarea nueva vuelve a este caso.
+        router.push(buildLinkedTaskHref(ticketId, getAssuranceTicketPath(ticketId)));
       }}
     >
       {({ content, composer }) => (

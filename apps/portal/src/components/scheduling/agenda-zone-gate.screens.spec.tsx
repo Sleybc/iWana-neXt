@@ -167,7 +167,7 @@ describe('las tres pantallas de la Agenda sin la zona de la empresa (Gate real)'
         expect(screen.queryByRole('grid')).not.toBeInTheDocument();
         // Sin acciones de agendar ni de abrir una franja.
         for (const action of [
-          /Nueva solicitud/i,
+          /Nueva (solicitud|visita)/i,
           /Crear evento/i,
           /Confirmar agenda/i,
           /Abrir despacho/i,
@@ -209,6 +209,7 @@ describe('las tres pantallas de la Agenda sin la zona de la empresa (Gate real)'
       expect(
         screen.queryByRole('button', { name: /Nueva solicitud|Crear evento/i }),
       ).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Nueva visita/i })).not.toBeInTheDocument();
     });
   });
 

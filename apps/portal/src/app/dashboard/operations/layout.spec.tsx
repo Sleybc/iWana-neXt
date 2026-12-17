@@ -46,7 +46,7 @@ describe('operations/layout', () => {
     expect(
       screen.getByRole('navigation', { name: 'Secciones de Operaciones' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Crear tarea' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Nueva tarea' })).toHaveAttribute(
       'href',
       '/dashboard/operations/tasks/new',
     );

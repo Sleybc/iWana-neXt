@@ -107,6 +107,12 @@ export interface SearchablePickerProps extends SearchablePickerBaseProps {
   selectedItem?: Pick<SearchablePickerItem, 'label' | 'sublabel'> | null | undefined;
   /** null = limpiar. */
   onChange: (next: SearchablePickerItem | null) => void;
+  /**
+   * Estado de error del campo (opcional): borde de error, `aria-invalid` y `aria-describedby` al
+   * mensaje que pinta el consumidor (p. ej. dentro de `FormField`). Sin estas props no cambia nada.
+   */
+  'aria-describedby'?: string | undefined;
+  'aria-invalid'?: boolean | 'true' | 'false' | undefined;
 }
 
 export interface SearchableMultiPickerProps extends SearchablePickerBaseProps {
@@ -226,9 +232,12 @@ export function SearchablePicker({
   disabled,
   id,
   className,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
   ...rest
 }: SearchablePickerProps) {
   const adapter = useComboboxAdapter({ ...rest, minChars });
+  const invalid = ariaInvalid === true || ariaInvalid === 'true';
   const current: SearchablePickerItem | null =
     value === null
       ? null
@@ -250,6 +259,8 @@ export function SearchablePicker({
       id={id}
       className={className}
       labels={adapter.labels}
+      invalid={invalid}
+      aria-describedby={ariaDescribedBy}
     />
   );
 }

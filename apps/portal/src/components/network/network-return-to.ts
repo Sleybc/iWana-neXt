@@ -7,21 +7,7 @@ export const NETWORK_PATHS = {
   regularize: '/dashboard/network/provisioning/regularize',
 } as const;
 
-/**
- * Devuelve `value` solo si es una ruta interna cuyo camino está en `allowed` (con o sin `?query`:
- * los filtros del destino viajan en su URL y se conservan); cualquier otro valor se descarta para
- * no navegar a un destino arbitrario (otro origen, `//host`, `javascript:`, caracteres de control).
- */
-export function resolveNetworkReturnTo(
-  value: string | null | undefined,
-  allowed: readonly string[],
-): string | null {
-  if (!value || value.length > 512) return null;
-  if (/[\\\u0000-\u001f\u007f#]/u.test(value)) return null;
-  const queryIndex = value.indexOf('?');
-  const path = queryIndex === -1 ? value : value.slice(0, queryIndex);
-  return allowed.includes(path) ? value : null;
-}
+export { resolveReturnTo as resolveNetworkReturnTo } from '@/components/shared/return-to';
 
 /** Página «Nueva red IPv4»: preselecciona el router y recuerda a dónde volver. */
 export function buildNewIpv4NetworkHref(routerId: string | null, returnTo?: string): string {

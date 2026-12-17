@@ -51,7 +51,7 @@ function renderToolbar(props: Partial<ComponentProps<typeof TasksToolbar>> = {})
 describe('TasksToolbar', () => {
   // El typeahead de personas espera 300 ms de debounce (CA-PICK-02): reloj falso
   // para que `findByRole` no dependa de la carga del runner (ver
-  // CreateTaskSchedulingDialog.spec).
+  // NewVisitClient.spec).
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();

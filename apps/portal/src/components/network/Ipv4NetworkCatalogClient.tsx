@@ -29,7 +29,7 @@ import {
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { Network as NetworkIcon, Pencil, Plus, ToggleLeft } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { useArrivalFocus } from '@/components/network/arrival-focus';
+import { useArrivalFocus } from '@/components/shared/arrival-focus';
 import { Ipv4NetworkEditDialog } from '@/components/network/Ipv4NetworkEditDialog';
 import { buildNewIpv4NetworkHref, NETWORK_PATHS } from '@/components/network/network-return-to';
 import {

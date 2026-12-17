@@ -1,12 +1,12 @@
 // apps/portal/src/app/dashboard/operations/tasks/new/page.tsx
-// Alta de tarea (spec 2026-09-13 §4.5; CA-07: entrar a crear no monta el
-// árbol de la OT). El gate hereda de tasks/layout (lectura de tareas: `read`, `read_assigned` o `read_own`).
-// Suspense alrededor del cliente: `TaskIntakeClient` lee la query
-// (`?ticketId=&fromAssurance=1`) vía `useSearchParams` (D-A8).
+// Alta de tarea (spec 2026-12-13 §5.3; CA-07: entrar a crear no monta el árbol de la OT). El gate
+// de lectura viene de tasks/layout y el de alta de new/layout. Suspense alrededor del cliente:
+// `TaskIntakeClient` lee la query (`?ticketId=&fromAssurance=1&returnTo=`) vía `useSearchParams`.
 import { Suspense } from 'react';
+import { SkeletonBlock } from '@iwana/ui';
 import { TaskIntakeClient } from '@/components/operations/TaskIntakeClient';
 
-import { SkeletonBlock } from '@iwana/ui';
+export const metadata = { title: 'Nueva tarea | Portal Empresarial' };
 
 export default function OperationsNewTaskPage() {
   return (

@@ -10,7 +10,7 @@ import type {
 } from '@iwana/shared';
 import { emptyPageListMeta } from '@/lib/list-meta';
 import { ApiError, networkApi } from '@/lib/api-client';
-import { useArrivalFocus } from './arrival-focus';
+import { useArrivalFocus } from '@/components/shared/arrival-focus';
 import { NewIpv4NetworkClient } from './NewIpv4NetworkClient';
 
 const mockReplace = jest.fn();

@@ -41,6 +41,7 @@ import {
 import type { OperationalTaskRecord } from '@/lib/api-client';
 import { OperationsTableFooter } from './OperationsTableFooter';
 import type { OperationsTablePagination } from './operations-table-pagination';
+import { getTaskRecipientLabel } from './task-recipient-label';
 import {
   formatTaskDateTime,
   getTaskPriorityLabel,
@@ -204,7 +205,7 @@ export function TasksTable({
                     </Badge>
                   </TableCell>
                   <TableCell>{getTaskPriorityLabel(task.priority)}</TableCell>
-                  <TableCell>{task.recipientLabel ?? '—'}</TableCell>
+                  <TableCell>{getTaskRecipientLabel(task)}</TableCell>
                   <TableCell {...(dueCell.fullLabel ? { title: dueCell.fullLabel } : {})}>
                     <span
                       className={`inline-flex items-center gap-1 font-mono text-xs ${DUE_TONE_CLASS_NAME[dueCell.tone]}`}

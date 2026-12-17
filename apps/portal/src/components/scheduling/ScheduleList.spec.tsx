@@ -119,7 +119,7 @@ describe('ScheduleList', () => {
     );
     expect(screen.getByText('Sin eventos en el rango')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Evento' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Nueva solicitud' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nueva visita' })).not.toBeInTheDocument();
     expect(
       screen.getByText('Prueba otro rango o vuelve a Día para revisar una jornada específica.'),
     ).toBeInTheDocument();

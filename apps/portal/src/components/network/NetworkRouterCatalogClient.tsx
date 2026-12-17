@@ -41,7 +41,7 @@ import {
   type RouterStatusTarget,
 } from '@/components/network/NetworkRouterStatusConfirmDialog';
 import { NetworkRouterDetailSidePeek } from '@/components/network/NetworkRouterDetailSidePeek';
-import { useArrivalFocus } from '@/components/network/arrival-focus';
+import { useArrivalFocus } from '@/components/shared/arrival-focus';
 import { NETWORK_PATHS, buildNewIpv4NetworkHref } from '@/components/network/network-return-to';
 import { useNetworkCatalogQuery } from '@/components/network/use-network-catalog-query';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';

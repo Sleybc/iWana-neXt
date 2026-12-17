@@ -41,7 +41,7 @@ describe('OperationsCreateTaskAction (M3.1)', () => {
 
     render(<OperationsCreateTaskAction />);
 
-    const href = screen.getByRole('link', { name: 'Crear tarea' }).getAttribute('href') ?? '';
+    const href = screen.getByRole('link', { name: 'Nueva tarea' }).getAttribute('href') ?? '';
     expect(href).toContain('/dashboard/operations/tasks/new?returnTo=');
     expect(decodeURIComponent(href.split('returnTo=')[1] ?? '')).toBe(
       '/dashboard/operations/tasks?status=OPEN&page=3',
@@ -54,7 +54,7 @@ describe('OperationsCreateTaskAction (M3.1)', () => {
 
     render(<OperationsCreateTaskAction />);
 
-    expect(screen.getByRole('link', { name: 'Crear tarea' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Nueva tarea' })).toHaveAttribute(
       'href',
       '/dashboard/operations/tasks/new',
     );
@@ -66,7 +66,7 @@ describe('OperationsCreateTaskAction (M3.1)', () => {
 
     render(<OperationsCreateTaskAction />);
 
-    expect(screen.getByRole('link', { name: 'Crear tarea' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Nueva tarea' })).toHaveAttribute(
       'href',
       '/dashboard/operations/tasks/new',
     );
@@ -84,7 +84,7 @@ describe('OperationsCreateTaskAction (M3.1)', () => {
 
     render(<OperationsCreateTaskAction />);
 
-    expect(screen.queryByRole('link', { name: 'Crear tarea' }) !== null).toBe(shown);
+    expect(screen.queryByRole('link', { name: 'Nueva tarea' }) !== null).toBe(shown);
   });
 
   it('sin permiso de creación no pinta el CTA', () => {
@@ -96,6 +96,6 @@ describe('OperationsCreateTaskAction (M3.1)', () => {
 
     render(<OperationsCreateTaskAction />);
 
-    expect(screen.queryByRole('link', { name: 'Crear tarea' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Nueva tarea' })).not.toBeInTheDocument();
   });
 });

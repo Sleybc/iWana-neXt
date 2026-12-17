@@ -40,6 +40,34 @@ describe('TaskDetailDrawer — cierre visible (OLA 4.1)', () => {
     expect(close).toHaveClass('min-h-11', 'min-w-11');
   });
 
+  it('el destinatario guardado como «NOC» se ve como «Monitoreo operativo»; sin etiqueta, el área', () => {
+    const { rerender } = render(
+      <TaskDetailDrawer
+        open
+        task={{ ...(TASK as object), recipientRefId: 'noc-area', recipientLabel: 'NOC' } as never}
+        timeline={[]}
+        assignmentHistory={[]}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('Monitoreo operativo')).toBeInTheDocument();
+    expect(screen.queryByText('NOC')).not.toBeInTheDocument();
+
+    rerender(
+      <TaskDetailDrawer
+        open
+        task={
+          { ...(TASK as object), recipientRefId: 'operations-area', recipientLabel: null } as never
+        }
+        timeline={[]}
+        assignmentHistory={[]}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('Operaciones')).toBeInTheDocument();
+    expect(screen.queryByText('operations-area')).not.toBeInTheDocument();
+  });
+
   it('el control «Cerrar» invoca onClose a través de DialogClose', async () => {
     const user = userEvent.setup();
     const onClose = jest.fn();

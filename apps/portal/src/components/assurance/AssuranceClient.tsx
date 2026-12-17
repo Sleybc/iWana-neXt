@@ -62,9 +62,11 @@ import {
 import type { AssuranceInboxQueue } from './assurance-labels';
 import { AssuranceAccessState } from './assurance-ui';
 import { createAssuranceVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
+import { buildLinkedTaskHref } from '@/components/operations/task-return-to';
 import {
   ASSURANCE_CREATE_FROM_QUERY_KEY,
   ASSURANCE_DASHBOARD_PATH,
+  ASSURANCE_PATH,
   ASSURANCE_TICKET_QUERY_KEY,
 } from './assurance-routes';
 import { TICKET_CLIENT_SEARCH_PERMISSIONS } from './assurance-ticket-links';
@@ -1029,11 +1031,10 @@ function AssuranceClientInner() {
         onCreateLinkedTask={() => {
           const ticketId = ticketDetail.ticketId;
           if (!ticketId) return;
+          // D5-3: «Cancelar» en la tarea nueva vuelve al caso, con el panel abierto como ahora.
+          const returnTo = withSearchParams(ASSURANCE_PATH, searchParams.toString());
           closeTicket();
-          router.push(
-            // Emisor actualizado a la URL canónica (F2, spec 2026-09-13 §4.2).
-            `/dashboard/operations/tasks/new?ticketId=${encodeURIComponent(ticketId)}&fromAssurance=1`,
-          );
+          router.push(buildLinkedTaskHref(ticketId, returnTo));
         }}
         onClose={() => {
           closeTicket();

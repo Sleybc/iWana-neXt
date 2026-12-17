@@ -94,7 +94,7 @@ interface ScheduleCalendarProps {
   onDailyDraftConfirm?: (() => void) | undefined;
   onDailyDraftDiscard?: (() => void) | undefined;
   onOpenDay?: ((dayKey: string) => void) | undefined;
-  /** Acción del estado vacío del rango («Nueva solicitud»); sin ella el vacío no lleva acción. */
+  /** Acción del estado vacío del rango («Nueva visita»); sin ella el vacío no lleva acción. */
   onCreateRequest?: (() => void) | undefined;
 }
 
@@ -754,7 +754,7 @@ export function ScheduleCalendar({
         action={
           onCreateRequest ? (
             <Button type="button" variant="secondary" onClick={onCreateRequest}>
-              Nueva solicitud
+              Nueva visita
             </Button>
           ) : undefined
         }

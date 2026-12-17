@@ -402,6 +402,7 @@ describe('AssuranceClient', () => {
 
   it('navigates to operations with assurance prefill when creating a linked task from the drawer', async () => {
     const user = userEvent.setup();
+    searchParamsMock = new URLSearchParams('status=IN_PROGRESS&page=2');
     listTicketsMock.mockResolvedValue({
       data: [
         {
@@ -452,11 +453,19 @@ describe('AssuranceClient', () => {
     await user.click(await screen.findByRole('button', { name: 'TK-123' }));
     await user.click(await screen.findByRole('button', { name: 'Crear tarea vinculada' }));
 
-    expect(mockRouterPush).toHaveBeenCalledWith(
-      // URL canónica desde F2 (spec 2026-09-13 §4.2): el despachador de la
-      // raíz mantiene vivo el deep link legado con redirect 307.
-      '/dashboard/operations/tasks/new?ticketId=ticket-123&fromAssurance=1',
-    );
+    // URL canónica desde F2 (spec 2026-09-13 §4.2) y, desde la ola 5 (D5-3), con el destino de
+    // retorno: «Cancelar» en la tarea nueva vuelve a la mesa de ayuda.
+    // La última navegación es la del alta; antes hubo la del ticket abierto desde la bandeja.
+    const href = new URL(mockRouterPush.mock.calls.at(-1)![0] as string, 'https://portal.test');
+    expect(href.pathname).toBe('/dashboard/operations/tasks/new');
+    expect(href.searchParams.get('ticketId')).toBe('ticket-123');
+    expect(href.searchParams.get('fromAssurance')).toBe('1');
+    // D5-3: el destino de retorno conserva el ticket abierto y los filtros y la página de la bandeja.
+    const returnTo = new URL(href.searchParams.get('returnTo')!, 'https://portal.test');
+    expect(returnTo.pathname).toBe('/dashboard/assurance');
+    expect(returnTo.searchParams.get('ticketId')).toBe('ticket-123');
+    expect(returnTo.searchParams.get('status')).toBe('IN_PROGRESS');
+    expect(returnTo.searchParams.get('page')).toBe('2');
   });
 
   it('ADR-065: con total>20 muestra pie numerado y reemplaza la página (sin acumular)', async () => {

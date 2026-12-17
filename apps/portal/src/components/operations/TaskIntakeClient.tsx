@@ -1,147 +1,374 @@
-// apps/portal/src/components/operations/TaskIntakeClient.tsx
-// Extracción del intake de OperationsClient.tsx (:1130-1175) — split F2
-// (spec 2026-09-13 §4.5). Vive en su propia ruta /dashboard/operations/tasks/new
-// (CA-07: entrar a crear no monta el árbol de la OT).
+// «Nueva tarea» como página de formulario (flujo 5 de la spec 2026-12-13, §5.3; contrato DS §3.13 y
+// §3.28). Vive en /dashboard/operations/tasks/new (CA-07: entrar a crear no monta el árbol de la OT).
 //
-// Fin del crawl (spec §4.8, F5): el formulario ya no recibe un directorio de
-// usuarios; responsable y destinatario interno usan el typeahead
-// `GET /users/search` con degradación 403 visible (D-P1, Salida 2).
-//
-// D-A3 (única excepción autorizada al refactor puro): el alta exitosa redirige
-// a /tasks?taskId=<nuevo> con el detalle abierto — spec de diseño §4.4
-// (mecanismo 3) y UX spec §5.3: el detalle abierto ES la confirmación, de modo
-// que el PortalAlert de éxito del monolito (:1145-1163) desaparece junto con
-// `lastCreatedTask` y `requiresScheduling`, cuyos únicos consumidores eran esa
-// alerta. La llamada `loadTasks()` del alta (:766) es imposible aquí: la
-// bandeja está en otra ruta y desmontada.
+// D-A3 (única excepción autorizada al refactor puro): el alta exitosa lleva a la bandeja con el
+// detalle abierto (`?taskId=`): el detalle abierto ES la confirmación. D5-3: desde un caso de Mesa
+// de ayuda «Cancelar» vuelve al caso, pero el éxito abre la tarea en la bandeja (el caso no puede
+// mostrarla abierta).
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { TaskOriginContext } from '@iwana/shared';
-import type { CreateOperationalTaskDto } from '@/lib/api-client';
-import { tasksApi } from '@/lib/api-client';
-import { CompanyZoneGate } from '@/components/shared/company-zone';
-import { TaskForm } from './TaskForm';
-import type { TaskFormSubmitOptions } from './TaskForm';
-import { createTaskVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
-import { mapOperationsError } from './execution-order-requirements';
-import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Info } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle, Panel } from '@iwana/ui';
+import {
+  TaskExecutionMode,
+  TaskOriginContext,
+  TaskPriority,
+  TaskRecipientType,
+  TaskResponsibleType,
+  TaskType,
+} from '@iwana/shared';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  FormActionBar,
+  FormErrorSummary,
+  FormPage,
+  FormPageSection,
+  PageHeader,
+  SegmentedControl,
+  guardLeave,
+  useToast,
+} from '@iwana/ui';
+import { CompanyZoneGate, useCompanyTimeZone } from '@/components/shared/company-zone';
+import { requestArrivalFocus } from '@/components/shared/arrival-focus';
+import { leaveAfterSave } from '@/components/shared/leave-after-save';
+import { useInvalidSubmitFocus } from '@/components/shared/use-invalid-submit-focus';
+import { splitPathAndQuery } from '@/components/shared/return-to';
+import { dateTimeLocalToExactZonedIso, NONEXISTENT_TIME_MESSAGE } from '@/lib/agenda-time';
+import { tasksApi } from '@/lib/api-client';
+import type { CreateOperationalTaskDto, OperationalTaskRecord } from '@/lib/api-client';
+import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
+import { createTaskVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
+import type { VisitRequestNextAction } from '@/components/scheduling/visit-request-origin-orchestration';
+import { mapOperationsError } from './execution-order-requirements';
+import { TaskCoreFields } from './TaskCoreFields';
+import { collectErrorItems, taskErrorFields } from './task-intake-fields';
+import {
+  INTERNAL_AREA_OPTIONS,
+  INTERNAL_RECIPIENT_TYPES,
+  taskIntakeSchema,
+} from './task-intake-schema';
+import type { TaskIntakeValues } from './task-intake-schema';
+import { TASKS_PATH, resolveTaskReturnTo } from './task-return-to';
 
-const TASKS_PATH = '/dashboard/operations/tasks';
+const DEFAULT_VALUES: TaskIntakeValues = {
+  title: '',
+  type: TaskType.INTERNAL_OPERATION,
+  priority: TaskPriority.NORMAL,
+  executionMode: TaskExecutionMode.IMMEDIATE,
+  dueAt: '',
+  responsibleRefId: '',
+  recipientType: TaskRecipientType.INTERNAL_AREA,
+  recipientRefId: '',
+  recipientLabel: '',
+};
 
-/**
- * M3.1 (UX spec §5.4): el `returnTo` solo puede apuntar a la bandeja de tareas
- * —la URL de retorno se escribe desde el CTA de origen—; cualquier otro valor
- * se descarta para no navegar a un destino arbitrario.
- */
-function resolveReturnTo(value: string | null): string | null {
-  if (!value) {
-    return null;
-  }
-  return value === TASKS_PATH || value.startsWith(`${TASKS_PATH}?`) ? value : null;
+function requiresVisit(mode: TaskExecutionMode): boolean {
+  return mode === TaskExecutionMode.SCHEDULED || mode === TaskExecutionMode.FIELD_SERVICE;
 }
-
-/** Separa `path` y `query` de la URL de retorno para fusionar por merge. */
-function splitPathAndQuery(url: string): { path: string; query: string } {
-  const queryIndex = url.indexOf('?');
-  return queryIndex === -1
-    ? { path: url, query: '' }
-    : { path: url.slice(0, queryIndex), query: url.slice(queryIndex + 1) };
-}
-
-// Deuda registrada (spec §10.2): catálogo de negocio hardcodeado en un
-// componente; se mantiene verbatim hasta su resolución.
-const INTERNAL_AREA_OPTIONS = [
-  { value: 'operations-area', label: 'Operaciones' },
-  { value: 'noc-area', label: 'NOC' },
-  { value: 'support-area', label: 'Soporte' },
-];
 
 export function TaskIntakeClient() {
+  return (
+    <CompanyZoneGate title="Nueva tarea">
+      <TaskIntakePage />
+    </CompanyZoneGate>
+  );
+}
+
+function TaskIntakePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { toast } = useToast();
+  const timeZone = useCompanyTimeZone();
+  const formId = `new-task-${useId()}`;
+  const headingId = `${formId}-title`;
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const summaryRef = useRef<HTMLDivElement | null>(null);
+  const submittingRef = useRef(false);
+  // La tarea ya creada cuando el seguimiento de la visita falla: reenviar no la duplica.
+  const createdTaskRef = useRef<OperationalTaskRecord | null>(null);
+
+  const [followUpAction, setFollowUpAction] = useState<VisitRequestNextAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [partial, setPartial] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [attempted, setAttempted] = useState(false);
 
-  const linkedTicketId = searchParams.get('ticketId');
+  const linkedTicketId = searchParams.get('ticketId')?.trim() || null;
   const fromAssurance = searchParams.get('fromAssurance') === '1';
-  const initialTicketId = linkedTicketId?.trim() ? linkedTicketId : null;
-  const initialOriginContext =
-    initialTicketId && fromAssurance ? TaskOriginContext.ASSURANCE : undefined;
-  // Estado de la bandeja de origen cuando el alta se inició desde ella (M3.1).
-  const returnTo = resolveReturnTo(searchParams.get('returnTo'));
+  const originContext =
+    linkedTicketId && fromAssurance ? TaskOriginContext.ASSURANCE : TaskOriginContext.MANUAL;
+  const returnTo = resolveTaskReturnTo(searchParams.get('returnTo'));
 
-  async function handleCreate(payload: CreateOperationalTaskDto, options?: TaskFormSubmitOptions) {
-    setIsSubmitting(true);
-    setCreateError(null);
-    try {
-      const createdTask = await tasksApi.create(payload);
+  const {
+    control,
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    setError,
+    clearErrors,
+    formState: { errors, isDirty, submitCount },
+  } = useForm<TaskIntakeValues>({
+    resolver: zodResolver(taskIntakeSchema),
+    defaultValues: DEFAULT_VALUES,
+    // El foco al primer campo inválido lo decide `useInvalidSubmitFocus` (R4).
+    shouldFocusError: false,
+  });
+  const executionMode = watch('executionMode');
+  const recipientType = watch('recipientType');
+  const showVisit = requiresVisit(executionMode);
 
-      if (options?.followUpAction) {
-        const result = await createTaskVisitRequestAndRoute({
-          taskId: createdTask.id,
-          taskType: createdTask.type,
-          title: createdTask.title,
-          ticketId: createdTask.ticketId ?? null,
-          municipality: null,
-          address: null,
-          nextAction: options.followUpAction,
-        });
-        router.push(result.href);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
+  // Sin visita no hay seguimiento que elegir.
+  useEffect(() => {
+    if (!showVisit) setFollowUpAction(null);
+  }, [showVisit]);
+
+  // «Vence» solo existe con «Con fecha límite»: al salir de ese modo se limpia su valor y su error.
+  useEffect(() => {
+    if (executionMode === TaskExecutionMode.DUE_DATE) return;
+    setValue('dueAt', '');
+    clearErrors('dueAt');
+  }, [clearErrors, executionMode, setValue]);
+
+  // R4: solo los campos que se ven; un campo oculto no entra en el resumen.
+  const errorItems = collectErrorItems(errors, taskErrorFields(executionMode, recipientType));
+  // Con 2 o más errores el foco va al resumen; con 1, al campo (R4): al publicarse los errores.
+  const { request: requestErrorFocus } = useInvalidSubmitFocus({
+    items: errorItems,
+    summaryRef,
+    submitCount,
+  });
+
+  const markAttempt = () => {
+    setAttempted(true);
+    requestErrorFocus();
+  };
+
+  // «Cancelar» y la salida sin cambios vuelven al origen (sin `taskId` si era la bandeja).
+  const cancelHref = useMemo(() => {
+    if (!returnTo) return TASKS_PATH;
+    const { path, query } = splitPathAndQuery(returnTo);
+    return path === TASKS_PATH
+      ? withSearchParams(path, mergeUrlSearchParams(query, { taskId: null }))
+      : returnTo;
+  }, [returnTo]);
+
+  const replaceTo = (href: string) => {
+    if (splitPathAndQuery(href).path === TASKS_PATH) requestArrivalFocus();
+    router.replace(href);
+  };
+
+  const cancel = () => guardLeave(() => replaceTo(cancelHref));
+
+  const submit = handleSubmit(
+    async (values) => {
+      if (submittingRef.current) return;
+      setAttempted(true);
+      setSubmitError(null);
+
+      // La fecha se escribe y se guarda en la hora de la empresa; una hora que el cambio de horario
+      // salta se avisa en el campo y no se envía.
+      const dueAt =
+        values.executionMode === TaskExecutionMode.DUE_DATE && values.dueAt?.trim()
+          ? dateTimeLocalToExactZonedIso(values.dueAt, timeZone)
+          : null;
+      if (dueAt === undefined) {
+        setError('dueAt', { type: 'validate', message: NONEXISTENT_TIME_MESSAGE });
+        markAttempt();
         return;
       }
 
-      // D-A3 + M3.1: redirección post-alta con el detalle abierto sobre el
-      // estado de la bandeja de origen (UX spec §5.3–§5.4) o sobre la bandeja
-      // por defecto en llegada directa. `replace` consume la pantalla de
-      // creación, que ya no tiene estado que conservar.
-      const { path, query } = splitPathAndQuery(returnTo ?? TASKS_PATH);
-      router.replace(
-        withSearchParams(path, mergeUrlSearchParams(query, { taskId: createdTask.id })),
-      );
-    } catch (createTaskError) {
-      setCreateError(mapOperationsError(createTaskError));
-      throw createTaskError;
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
+      // El destinatario de área usa el catálogo fijo; el de usuario fija su etiqueta en el buscador.
+      const recipientLabel = INTERNAL_RECIPIENT_TYPES.includes(values.recipientType)
+        ? values.recipientType === TaskRecipientType.INTERNAL_USER
+          ? values.recipientLabel?.trim() || null
+          : (INTERNAL_AREA_OPTIONS.find((option) => option.value === values.recipientRefId)
+              ?.label ?? null)
+        : values.recipientLabel?.trim() || null;
 
-  function handleCancel() {
-    // UX spec §5.4.3: cancelar vuelve al estado de origen sin parámetro de
-    // detalle (o a la bandeja por defecto en llegada directa).
-    const { path, query } = splitPathAndQuery(returnTo ?? TASKS_PATH);
-    router.replace(withSearchParams(path, mergeUrlSearchParams(query, { taskId: null })));
-  }
+      const payload: CreateOperationalTaskDto = {
+        type: values.type,
+        priority: values.priority,
+        title: values.title.trim(),
+        originContext,
+        ticketId: linkedTicketId,
+        responsibleType: TaskResponsibleType.USER,
+        responsibleRefId: values.responsibleRefId,
+        recipientType: values.recipientType,
+        recipientRefId: values.recipientRefId?.trim() ? values.recipientRefId.trim() : null,
+        recipientLabel,
+        executionMode: values.executionMode,
+        dueAt,
+        scheduledRequired: requiresVisit(values.executionMode),
+      };
+
+      submittingRef.current = true;
+      setIsSubmitting(true);
+      try {
+        const createdTask = (createdTaskRef.current ??= await tasksApi.create(payload));
+
+        let destination: string;
+        if (requiresVisit(values.executionMode) && followUpAction) {
+          const result = await createTaskVisitRequestAndRoute({
+            taskId: createdTask.id,
+            taskType: createdTask.type,
+            title: createdTask.title,
+            ticketId: createdTask.ticketId ?? null,
+            municipality: null,
+            address: null,
+            nextAction: followUpAction,
+          });
+          destination = result.href;
+        } else {
+          // D-A3: el detalle abierto en la bandeja es la confirmación. D5-3: desde un caso se abre
+          // en la bandeja por defecto, no en el caso.
+          const { path, query } = splitPathAndQuery(
+            returnTo && splitPathAndQuery(returnTo).path === TASKS_PATH ? returnTo : TASKS_PATH,
+          );
+          destination = withSearchParams(
+            path,
+            mergeUrlSearchParams(query, { taskId: createdTask.id }),
+          );
+        }
+
+        // R6: la pantalla cambia, así que el aviso es un Toast (sobrevive a la navegación).
+        toast({ title: 'Tarea creada.' });
+        setSaved(true);
+        leaveAfterSave(() => router.replace(destination));
+      } catch (error) {
+        // Con la tarea ya creada, salir pide confirmación aunque no haya cambios nuevos.
+        if (createdTaskRef.current) setPartial(true);
+        setSubmitError(mapOperationsError(error));
+      } finally {
+        submittingRef.current = false;
+        setIsSubmitting(false);
+      }
+    },
+    () => markAttempt(),
+  );
+
+  const dirty = (isDirty || followUpAction !== null || partial) && !saved;
 
   return (
-    <Panel
-      title="Crear tarea"
-      description="Registra el trabajo primero en Operaciones para conservar trazabilidad, responsable y destinatario."
-    >
-      {initialTicketId && fromAssurance && (
-        <Alert variant="primary" icon={<Info />} live="polite" className="mb-4">
-          <AlertTitle>Tarea vinculada a ticket</AlertTitle>
-          <AlertDescription>
-            El formulario quedó prellenado para crear una tarea asociada al ticket de mesa de ayuda.
-          </AlertDescription>
-        </Alert>
-      )}
+    <div className="space-y-6">
+      <PageHeader
+        headingId={headingId}
+        headingRef={headingRef}
+        title="Nueva tarea"
+        description="Registra el trabajo, a quién se asigna y para quién es. Los campos con * son obligatorios."
+      />
+      <FormPage
+        id={formId}
+        labelledBy={headingId}
+        dirty={dirty}
+        busy={isSubmitting}
+        onSubmit={(event) => void submit(event)}
+        actions={
+          <FormActionBar
+            message={dirty ? 'Cambios sin guardar' : ''}
+            secondary={
+              <Button type="button" variant="secondary" disabled={isSubmitting} onClick={cancel}>
+                Cancelar
+              </Button>
+            }
+            primary={
+              <Button type="submit" variant="primary" loading={isSubmitting}>
+                {partial ? 'Continuar' : 'Crear tarea'}
+              </Button>
+            }
+          />
+        }
+      >
+        <FormErrorSummary errors={errorItems} attempted={attempted} ref={summaryRef} />
+        {linkedTicketId && fromAssurance ? (
+          <Alert variant="primary" icon={<Info />} live="polite">
+            <AlertTitle as="p">Tarea vinculada a un caso</AlertTitle>
+            <AlertDescription>
+              El formulario quedó prellenado para crear una tarea asociada al caso de la mesa de
+              ayuda.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {submitError ? (
+          <Alert variant="error">
+            <AlertTitle as="p">
+              {partial
+                ? 'La tarea se creó, pero no se pudo seguir con la visita'
+                : 'No se pudo crear la tarea'}
+            </AlertTitle>
+            <AlertDescription>{submitError}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      <CompanyZoneGate>
-        <TaskForm
-          internalAreaOptions={INTERNAL_AREA_OPTIONS}
-          {...(initialTicketId ? { initialTicketId } : {})}
-          {...(initialOriginContext ? { initialOriginContext } : {})}
-          onSubmit={handleCreate}
-          onCancel={handleCancel}
-          isSubmitting={isSubmitting}
-          error={createError}
-        />
-      </CompanyZoneGate>
-    </Panel>
+        <FormPageSection titleAs="h2" title="Datos de la tarea">
+          <TaskCoreFields
+            parts="task"
+            control={control}
+            register={register}
+            watch={watch}
+            setValue={setValue}
+            errors={errors}
+            internalAreaOptions={INTERNAL_AREA_OPTIONS}
+            disabled={isSubmitting || partial}
+          />
+        </FormPageSection>
+
+        <FormPageSection
+          titleAs="h2"
+          title="Responsable y destinatario"
+          description="Quién hace la tarea y para quién es. Son personas distintas, aunque a veces coincidan."
+        >
+          <TaskCoreFields
+            parts="responsible"
+            control={control}
+            register={register}
+            watch={watch}
+            setValue={setValue}
+            errors={errors}
+            internalAreaOptions={INTERNAL_AREA_OPTIONS}
+            disabled={isSubmitting || partial}
+          />
+        </FormPageSection>
+
+        {showVisit ? (
+          <FormPageSection
+            titleAs="h2"
+            title="Visita"
+            description="Esta tarea requiere coordinar una visita. Después de crearla, elige cómo seguir."
+          >
+            <div className="space-y-2 md:col-span-2">
+              <SegmentedControl
+                shape="pill"
+                aria-label="Cómo seguir después de crear la tarea"
+                aria-describedby={`${formId}-follow-up-help`}
+                value={followUpAction ?? ''}
+                onValueChange={(value) => setFollowUpAction(value as VisitRequestNextAction)}
+                options={[
+                  { value: 'schedule-now', label: 'Agendar ahora' },
+                  { value: 'send-to-pending', label: 'Enviar a pendientes' },
+                ]}
+              />
+              <p
+                id={`${formId}-follow-up-help`}
+                className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
+                Si no eliges, la tarea se crea sin solicitud de visita.
+              </p>
+            </div>
+          </FormPageSection>
+        ) : null}
+      </FormPage>
+    </div>
   );
 }

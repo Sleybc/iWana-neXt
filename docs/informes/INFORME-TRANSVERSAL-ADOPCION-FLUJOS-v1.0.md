@@ -68,15 +68,15 @@ Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA2-v1.0.md`](../prompts/PROMPT-T
 
 **Evidencia previa al commit**
 
-| Gate                                                        | Resultado                                                                                                                 |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Lint y typecheck de `shared`, `ui`, `api` y `portal`        | Sin errores                                                                                                               |
-| `ui` / `shared`                                             | 107 suites, 1424 pruebas (base 100 / 1291) / 78, 1041 (base 76 / 1028); incluyen las olas 3 y 4                           |
-| `api`: `organization`, `wfm`, `access-control` y paginación | 99 suites, 1527 pruebas                                                                                                   |
-| Portal, carpetas afectadas                                  | 166 suites, 2207 pruebas; 1 fallo de la ola 3 (`CatalogPriceSection.tsx`, `ui-reuse`). Los Ángeles y Madrid, 695 por zona |
-| PostgreSQL, base `test`                                     | 4 de 4: dos empresas con esquemas reales                                                                                  |
-| E2E                                                         | Tras los ajustes visuales, 116 de 116 (Agenda e Inicio); antes, otras 4 specs, 37 de 37                                   |
-| Cobertura de los cinco componentes                          | 92,5 % o más en las cuatro métricas                                                                                       |
+| Gate                                                        | Resultado                                                                                                                                       |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lint y typecheck de `shared`, `ui`, `api` y `portal`        | Sin errores                                                                                                                                     |
+| `ui` / `shared`                                             | 107 suites, 1424 pruebas (base 100 / 1291) / 78, 1041 (base 76 / 1028); incluyen las olas 3 y 4                                                 |
+| `api`: `organization`, `wfm`, `access-control` y paginación | 99 suites, 1527 pruebas                                                                                                                         |
+| Portal, carpetas afectadas                                  | 166 suites, 2207 pruebas; 1 fallo de la ola 3 (`CatalogPriceSection.tsx`, `ui-reuse`), ya corregido en ella. Los Ángeles y Madrid, 695 por zona |
+| PostgreSQL, base `test`                                     | 4 de 4: dos empresas con esquemas reales                                                                                                        |
+| E2E                                                         | Tras los ajustes visuales, 116 de 116 (Agenda e Inicio); antes, otras 4 specs, 37 de 37                                                         |
+| Cobertura de los cinco componentes                          | 92,5 % o más en las cuatro métricas                                                                                                             |
 
 Solo baja un conteo: la prueba de `CoverageMap`, borrada con su componente.
 
@@ -90,7 +90,62 @@ Solo baja un conteo: la prueba de `CoverageMap`, borrada con su componente.
 - «Cobertura parcial», título de los avisos de la Agenda, es jerga (`system-vocabulary-review`).
 - Bloqueo de las recomendaciones de agenda, hallado por `sec-eng`: corregido aparte en `8673325c`.
 
-**Estado:** commit local `6ef1de44`; push y G6.5 pendientes.
+**Estado:** commit `6ef1de44`; arreglos posteriores de agenda en `83d7e003`, `645c8492` y `2d1b1efa`. G6.5 GO el 2026-12-17 sobre `2d1b1efa` (CI 49977182716 y E2E Web Admin Smoke 49977182681, en verde).
+
+## Ola 3 — Comercial (2026-12-16)
+
+Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA3-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA3-v1.0.md). Base: `8e072842`.
+
+**Entregado**
+
+- Comercial abre en un tablero con cuatro cifras y una cola de pendientes; cada fila lleva a la lista de su tipo.
+- «Eliminar» pasa a «Desactivar», reversible, en planes, productos, servicios, combos y promociones. Al desactivar un plan se dice cuántos contratos activos lo tienen.
+- Historial de precios en el panel, solo con `commercial.prices.read`. Al cambiar el precio de un plan con contratos activos se avisa de que conservan el precio pactado.
+- La vigencia se calcula (Programada, Vigente, Por vencer, Vencida, Inactiva) con los umbrales de la API.
+- «Vigencia hasta» de un combo se puede vaciar. Ninguna ayuda escribe una tarifa de IVA.
+
+**Decisiones**
+
+| Decisión                                                                                                    | Motivo                                                                |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Los contratos activos conservan su precio, y un borrador se activa aunque su plan esté inactivo o eliminado | P1 y P7 del plan, del dueño                                           |
+| La API rechaza activar una promoción que agotó sus usos (409 `PROMOTION_USES_EXHAUSTED`)                    | El tope no es editable                                                |
+| Un producto en comodato admite precio 0                                                                     | Decisión de la ola, para conocimiento del dueño                       |
+| El precio solo se cambia desde su diálogo                                                                   | Conserva el cargo de instalación; antes, editar podía ponerlo en cero |
+
+**Defectos hallados y corregidos:** con el plan desactivado no se podía reactivar un contrato suspendido ni activar un borrador, y el router perdía las velocidades; Promociones dejaba acciones fuera de la ventana a 1280 px y cortaba textos a 390 px; un registro de error de la API no usaba el resumidor seguro.
+
+**Revisiones:** límites y tenancy, deriva de contratos, pruebas ajustadas, trazabilidad regulatoria y diseño. Sin bloqueantes; los hallazgos mayores están corregidos.
+
+**Evidencia previa al commit**, sobre una copia con solo los archivos de la ola
+
+| Gate                                                      | Resultado                                                                                                |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Lint y typecheck                                          | Sin errores: typecheck de `shared`, `ui`, `api`, `portal`, `web` y `worker`; lint de los cuatro primeros |
+| `api` completa                                            | 764 suites, 11.324 pruebas, 11 omitidas (base 759 / 11.248 / 11)                                         |
+| Portal completo, sobre `645c8492`                         | 532 suites, 6.740 pasan, 1 omitida (base 521 / 6.639 / 1); Los Ángeles y Madrid, 1.814 por zona          |
+| `ui` / `shared`                                           | 107 suites, 1.424 pruebas (base 107 / 1.417) / 78, 1.041 (base 77 / 1.040)                               |
+| PostgreSQL real                                           | 163 pruebas: 157 pasan y las 6 que piden Redis pasan aparte                                              |
+| E2E de Comercial, Inicio e impuestos, con datos simulados | 115 de 115                                                                                               |
+| Accesibilidad automática                                  | 0 hallazgos en 32 capturas, claro y oscuro, 1280 y 390 px                                                |
+| Cobertura de Comercial, líneas                            | Portal 82,07 % (base 76,02); API 83,2 %                                                                  |
+
+En la verificación final sobre `645c8492` solo se repitió el portal: los demás paquetes no cambiaron, salvo dos archivos ajenos de wfm. En el portal, la cobertura de ramas (75,76 %) y funciones (73,73 %) sigue bajo el 80 %; en la API, la de funciones (70,3 %).
+
+**No verificado:** las pantallas contra la API real; por HTTP real, `activeContractsCount`, los cinco conteos nuevos y el 409 de promoción agotada; emitir una factura con el plan inactivo (sí se comprobó que facturación lee el precio de la copia del contrato); el historial de un servicio a 390 px; los textos del Estatuto Tributario, citados por ADR-093.
+
+**Pendiente, fuera de la ola**
+
+- Las velocidades del router toman antes el plan de interés que el del contrato; tras un cambio de plan pueden ser las anteriores. Previo a la ola.
+- El conteo de contratos por plan no tiene índice para `lower(plan_id)`; pide migración.
+- Se puede reactivar un combo con ítems inactivos; el tablero lo avisa después.
+- El Inicio y el contador lateral muestran cuántas ofertas están en riesgo a quien no puede verlas, sin nombrarlas. Previo a la ola.
+- **Dueño:** Reglas propone «19.00» como tarifa inicial, también para Retención e ICA; falta decidir si se retira.
+- Los combos desactivados antes de la ola conservan su fecha de fin y volverán como «Vencida».
+- Si falla el guardado de un plan, el error aparece dos veces.
+- Riesgo 305 del contrato DS: hueco de cabecera del tablero, filtro de precio en Productos y Servicios y diálogo de desactivar único.
+
+**Estado:** commit `ad61654d`. G6.5 GO el 2026-12-17 sobre `2d1b1efa` (CI 49977182716 y E2E Web Admin Smoke 49977182681, en verde).
 
 ## Ola 4 — Red como página (2026-12-16)
 
@@ -136,4 +191,58 @@ Se borraron dos specs con sus paneles (8 pruebas). Su cobertura pasó a los spec
 - `main` anidado en varias páginas del portal, anterior a la ola.
 - La spec titula la cola «Aprovisionamiento»; la pantalla dice «Bandeja de aprovisionamiento».
 
-**Estado:** push y G6.5 pendientes.
+**Estado:** commit `8e072842`. G6.5 GO el 2026-12-17 sobre `2d1b1efa` (CI 49977182716 y E2E Web Admin Smoke 49977182681, en verde).
+
+## Ola 5 — Tarea y visita como página (2026-12-17)
+
+Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA5-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA5-v1.0.md). Criterios: [spec de diferidos](../specs/2026-12-13-lenguaje-visual-diferidos-red-tareas.md) §5, CA-TR-01 a CA-TR-18. Base: `2d1b1efa`.
+
+**Entregado**
+
+- «Nueva tarea» y «Nueva visita» (`/dashboard/scheduling/agenda/new`) son páginas con guardia de salida. Se retiraron el asistente de tres pasos y el diálogo de alta rápida de la agenda.
+- A «Nueva visita» se llega desde la agenda, una franja libre (fecha, hora, duración, técnico y «Operaciones» prellenados) e Inicio. Los enlaces `?open=create` redirigen.
+- Desde un caso de Mesa de ayuda, «Cancelar» vuelve al caso.
+- Si la tarea se crea y la visita falla, los datos ya creados se bloquean y reenviar completa lo que falta sin duplicar la tarea.
+- Los resultados de búsqueda de destinatarios no muestran documento ni correo.
+- Lo que se envía a la API no cambia, salvo la etiqueta del área «Monitoreo operativo», antes «NOC» (§5.7).
+
+**Decisiones**
+
+| Decisión                                                                                | Motivo                                                                                        |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Las tareas guardadas con «NOC» se muestran como «Monitoreo operativo», sin migrar datos | Decisión del dueño. Las visitas a un área interna dejan de verse como «—» o `operations-area` |
+| Sin nombre de destinatario, el detalle muestra «—» y no el identificador interno        | Mismo criterio que la lista                                                                   |
+| La orden de trabajo solo se ofrece con «Trabajo de campo»                               | El servidor la rechaza en otro modo                                                           |
+| En una instalación de CRM no se muestra «Referencia externa»                            | Era un identificador interno; se sigue enviando                                               |
+
+**Defectos hallados por las pruebas y corregidos**
+
+- Tras un envío con errores el foco no llegaba al resumen ni al campo, también en «Nueva red IPv4» (ola 4). react-hook-form publica los errores después de `onInvalid`; Jest no lo reproducía. Arreglo común en `use-invalid-submit-focus.ts`.
+- A 390 px los campos de «Visita» se salían de su tarjeta, y la prueba solo medía el ancho de la página. Ahora mide cada campo.
+- Contraste en oscuro de «Duración» y «Crear orden de trabajo» (2,37 y 3,16).
+- La página consultaba la lista de técnicos sin `wfm.planning.read`, y la franja libre había perdido el destinatario.
+
+**Revisiones:** `ds-owner`, NO-GO inicial por el desborde y GO condicionado a repetir las capturas oscuras, ya repetidas con el tema asentado y comprobadas por AI-EM-ARCH. `test-change-reviewer`, sin regresiones. Sin backend, no aplican `boundary-reviewer` ni `contract-drift-reviewer`.
+
+**Evidencia previa al commit**, sobre una copia de `2d1b1efa` con solo los archivos de la ola
+
+| Gate                                                   | Resultado                                                                                                                       |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Lint y typecheck del portal                            | Sin errores; 33 avisos anteriores, en archivos ajenos a la ola                                                                  |
+| Portal completo                                        | 541 suites, 6852 pasan, 1 omitida (base 532 / 6740 / 1); Los Ángeles y Madrid, 1894 por zona (base 1814)                        |
+| Cobertura de `operations` y `scheduling`               | Líneas 84,85 %, sentencias 83,73 %, funciones 81,22 %, ramas 75,74 %                                                            |
+| E2E con red simulada, 13 specs                         | 254 de 255; el fallo era de la prueba, corregida y en verde. Spec nuevo, repetido al final: 34 de 34, con axe en claro y oscuro |
+| Reparto R4.1, auditorías documentales y `sync:*:check` | Sin hallazgos bloqueantes                                                                                                       |
+
+Se borraron dos specs con sus componentes. Sus casos pasaron a los specs nuevos, salvo los del velo del diálogo, que ya no existe.
+
+**No verificado:** la API real, lector de pantalla, navegadores distintos de Chromium, la entrada desde la página real de un caso (se probó su dirección) y G6.5.
+
+**Pendiente, fuera de la ola**
+
+- «Nueva tarea» no envía `Idempotency-Key`: si la conexión se corta al crear y se reenvía, puede duplicarse. Anterior a la ola.
+- Sin prueba Jest: el enlace desde la página del caso, la duración «Personalizada» y «Termina», y el foco de «Nueva red IPv4» con varias direcciones base.
+- Contrato DS §3.2: exportar `FieldError` y admitir un grupo en `FormField`; hoy el error de «Duración» usa `FormField`.
+- Ajustes visuales menores de `ds-owner`: criterio único para «(opcional)», ubicación de «Modo de ejecución», aviso fijo de registros ya creados y botones «Continuar» y «Completar visita».
+
+**Estado:** gates en verde; commit, push y G6.5 pendientes.

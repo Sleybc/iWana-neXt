@@ -40,7 +40,9 @@ import type { Resolver } from 'react-hook-form';
 import { z } from 'zod';
 import { ApiError, networkApi } from '@/lib/api-client';
 import { collectListPages } from '@/lib/list-meta';
-import { requestArrivalFocus, useArrivalFocus } from './arrival-focus';
+import { requestArrivalFocus, useArrivalFocus } from '@/components/shared/arrival-focus';
+import { leaveAfterSave } from '@/components/shared/leave-after-save';
+import { useInvalidSubmitFocus } from '@/components/shared/use-invalid-submit-focus';
 import { countAssignable, deriveAssignableCidr, splitExcludedIps } from './ipv4-network-form';
 import {
   getCatalogIpProtectionState,
@@ -241,7 +243,6 @@ export function NewIpv4NetworkClient() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [attempted, setAttempted] = useState(false);
-  const [submitAttempt, setSubmitAttempt] = useState(0);
   const [requestedRouterMissing, setRequestedRouterMissing] = useState(false);
 
   const {
@@ -257,7 +258,7 @@ export function NewIpv4NetworkClient() {
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema) as Resolver<FormValues>,
     defaultValues: INITIAL_VALUES,
-    // El foco al primer campo inválido lo decide el efecto de `submitAttempt` (R4): resumen con 2 o más errores.
+    // El foco al primer campo inválido lo decide `useInvalidSubmitFocus` (R4): resumen con 2 o más errores.
     shouldFocusError: false,
   });
   const values = watch();
@@ -582,42 +583,24 @@ export function NewIpv4NetworkClient() {
         : [];
     },
   );
-  const errorItemsRef = useRef(errorItems);
-  errorItemsRef.current = errorItems;
-
-  // Con 2 o más errores el foco va al resumen; con 1, al campo (R4). Tras el render de los errores.
-  useEffect(() => {
-    if (submitAttempt === 0) return;
-    const items = errorItemsRef.current;
-    if (items.length >= 2) summaryRef.current?.focus();
-    else if (items.length === 1) document.getElementById(items[0]!.fieldId)?.focus();
-  }, [submitAttempt]);
+  // Con 2 o más errores el foco va al resumen; con 1, al campo (R4): al publicarse los errores.
+  const { request: requestErrorFocus, requestNow: requestErrorFocusNow } = useInvalidSubmitFocus({
+    items: errorItems,
+    summaryRef,
+    submitCount: formState.submitCount,
+  });
 
   const markAttempt = () => {
     setAttempted(true);
-    setSubmitAttempt((count) => count + 1);
+    requestErrorFocus();
   };
 
-  // Tras guardar, la guardia retira su entrada de historial de forma asíncrona (`history.go(-1)`);
-  // se navega al terminar para que «atrás» desde el destino no caiga en una copia del formulario.
-  const leaveAfterSave = () => {
-    let done = false;
-    const go = () => {
-      if (done) return;
-      done = true;
+  const leaveSaved = () =>
+    leaveAfterSave(() => {
       requestArrivalFocus();
       // `replace`, como «Cancelar»: «atrás» desde el destino vuelve a la pantalla previa al formulario.
       appRouter.replace(destination);
-    };
-    const onSentinel =
-      (window.history.state as Record<string, unknown> | null)?.__iwanaLeaveGuard === true;
-    if (!onSentinel) {
-      go();
-      return;
-    }
-    window.addEventListener('popstate', go, { once: true });
-    window.setTimeout(go, 800);
-  };
+    });
 
   const saveForm = handleSubmit(
     async (formValues) => {
@@ -693,7 +676,7 @@ export function NewIpv4NetworkClient() {
         // R6: la pantalla cambia, así que el aviso es un Toast (sobrevive a la navegación).
         toast({ title: 'Red IPv4 creada.' });
         setSaved(true);
-        leaveAfterSave();
+        leaveSaved();
         return;
       } catch (error) {
         if (error instanceof z.ZodError) {
@@ -702,7 +685,7 @@ export function NewIpv4NetworkClient() {
             if (field) setError(field, { type: 'manual', message: issue.message });
           }
           setSubmitError('Revisa los campos señalados antes de guardar.');
-          setSubmitAttempt((count) => count + 1);
+          requestErrorFocus();
         } else {
           if (error instanceof ApiError && error.code === 'IP_PROTECTION_PENDING') {
             setCatalogMetaState('pending');
@@ -732,7 +715,9 @@ export function NewIpv4NetworkClient() {
     if (multipleCandidateChoiceRequired) {
       void trigger().then(() => {
         setError('sourceAddressId', { type: 'manual', message: CHOOSE_BASE_MESSAGE });
-        markAttempt();
+        // Fuera de `handleSubmit` no hay `submitCount` que esperar: los errores ya están publicados.
+        setAttempted(true);
+        requestErrorFocusNow();
       });
       return;
     }

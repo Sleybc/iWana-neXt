@@ -1,5 +1,5 @@
 // apps/portal/src/components/operations/OperationsCreateTaskAction.tsx
-// CTA "Crear tarea" del encabezado del módulo (UX spec §4.3, D2 — ratificado
+// CTA "Nueva tarea" del encabezado del módulo (UX spec §4.3, D2 — ratificado
 // por AI-PROD-UX): es una acción del PageHeader, no una tercera pestaña.
 // Visible solo con el permiso de creación de tareas (el mismo que protege
 // POST /tasks: `create` o `create_crm_installation`); sin permiso no se pinta, nunca se
@@ -39,7 +39,7 @@ export function OperationsCreateTaskAction() {
 
   return (
     <Button asChild={true} variant="primary">
-      <Link href={href}>Crear tarea</Link>
+      <Link href={href}>Nueva tarea</Link>
     </Button>
   );
 }

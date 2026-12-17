@@ -33,7 +33,7 @@ const FIRST_OPERATION_ACTIONS = [
   {
     title: 'Programa tu primera visita',
     meta: 'Lleva tu primera visita a la agenda.',
-    href: '/dashboard/scheduling?open=create',
+    href: '/dashboard/scheduling/agenda/new',
   },
 ] as const;
 

@@ -633,7 +633,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/operations/tasks/new');
 
-    await expect(page.getByRole('heading', { name: 'Crear tarea' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nueva tarea' })).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'Bandeja de órdenes de ejecución' }),
     ).toHaveCount(0);
@@ -710,7 +710,7 @@ test.describe('Operaciones — sub-rutas y bandeja de OT (CA-01…CA-07)', () =>
     await page.goto('/dashboard/operations/tasks?status=OPEN&page=2');
     await expect(page.getByRole('button', { name: 'Tarea P2-0' })).toBeVisible();
 
-    await page.getByRole('link', { name: 'Crear tarea' }).click();
+    await page.getByRole('link', { name: 'Nueva tarea' }).click();
     await expect(page).toHaveURL(/\/dashboard\/operations\/tasks\/new\?returnTo=/);
 
     await page.getByRole('button', { name: 'Cancelar' }).click();

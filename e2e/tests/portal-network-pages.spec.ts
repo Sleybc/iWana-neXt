@@ -235,6 +235,21 @@ test.describe('Nueva red IPv4', () => {
     await expect(page.getByRole('button', { name: 'Guardar red' })).toHaveCount(0);
   });
 
+  test('CA-RD-07 (foco): enviar con dos o más errores lleva el foco al resumen; con uno, al campo', async ({
+    page,
+  }) => {
+    await installMocks(page);
+    await page.goto(`/dashboard/network/ipv4-networks/new?routerId=${ROUTER_ID}`);
+    await page.getByRole('button', { name: 'Guardar red' }).click();
+    await expect(page.getByRole('group', { name: /campos por corregir/u })).toBeFocused();
+
+    await fillNewNetwork(page);
+    await page.getByRole('textbox', { name: /Puerta de enlace/u }).fill('');
+    await page.getByRole('button', { name: 'Guardar red' }).click();
+    await expect(page.getByRole('textbox', { name: /Puerta de enlace/u })).toBeFocused();
+    await expect(page.getByRole('group', { name: /campos por corregir/u })).toHaveCount(0);
+  });
+
   test('CA-RD-10: guarda, navega a la lista con el Toast, foco en el h1 y el payload de hoy; «atrás» no deja atrapada a la persona', async ({
     page,
   }) => {

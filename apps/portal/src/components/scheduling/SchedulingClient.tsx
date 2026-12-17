@@ -37,22 +37,15 @@ import {
   canScheduleInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
 import { AgendaZoneGate, AgendaZoneLabel, useAgendaTimeZone } from './agenda-zone';
+import { mapSchedulingError } from './scheduling-errors';
+import { buildNewVisitHref } from './new-visit-link';
+import { useArrivalFocus } from '@/components/shared/arrival-focus';
+import { loadSchedulableUsers } from './scheduling-users';
 import { ScheduleCalendar } from './ScheduleCalendar';
 import type { PendingVisitDropPayload, ScheduleCalendarSlotSelection } from './ScheduleCalendar';
 import { SchedulingDashboard } from './SchedulingDashboard';
 import { ScheduleEventDrawer } from './ScheduleEventDrawer';
-import type { ScheduleEventFormInitialValues } from './ScheduleEventForm';
 import { ScheduleList } from './ScheduleList';
-import { SchedulingQuickCreateDialog } from './SchedulingQuickCreateDialog';
-import {
-  CreateTaskSchedulingDialog,
-  type CreateTaskSchedulingValues,
-} from './CreateTaskSchedulingDialog';
-import {
-  buildOrchestrationFeedback,
-  submitTaskWithAttempt,
-  type TaskSubmitAttempt,
-} from './scheduling-task-orchestration';
 import { SchedulingToolbar } from './SchedulingToolbar';
 import { MoveEventToPendingDialog } from './MoveEventToPendingDialog';
 import { ScheduleVisitRequestConfirmDialog } from './ScheduleVisitRequestConfirmDialog';
@@ -116,73 +109,6 @@ import {
   getVisitRequestTitle,
 } from './pending-visits-ui';
 import type { MatrixManualScheduleDraft } from './matrix-scheduling-selection';
-
-const CRM_EXPEDIENTE_ID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-const INTERNAL_AREA_OPTIONS = [
-  { value: 'operations-area', label: 'Operaciones' },
-  { value: 'noc-area', label: 'NOC' },
-  { value: 'support-area', label: 'Soporte' },
-];
-
-function mapSchedulingError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente para continuar.';
-    if (error.status === 403) return 'No tienes permisos para consultar esta vista del portal.';
-    if (error.status === 404) return 'El registro solicitado ya no está disponible.';
-    if (error.code === 'IDEMPOTENCY_CONFLICT') {
-      return 'La tarea ya se creó en un intento anterior y no se creará otra. Revísala en Tareas.';
-    }
-    return error.message;
-  }
-
-  return 'No fue posible completar la operación. Intenta de nuevo.';
-}
-
-async function loadSchedulableUsers(): Promise<EligibleAssignee[]> {
-  const response = await wfmApi.eligibleAssignees.list();
-  return Array.isArray(response) ? response : [];
-}
-
-function buildExpedienteInitialValues(
-  response: Awaited<ReturnType<typeof crmApi.getExpediente>>,
-): ScheduleEventFormInitialValues {
-  const expedienteShortLabel = formatSchedulingExpedienteLabel(response.data.id);
-  const title = `Instalación - ${response.data.fullName}`.slice(0, 160);
-  const description = `Evento originado desde CRM para la oportunidad ${expedienteShortLabel}.`;
-  const workOrderSummary = `Instalación asociada al expediente ${response.data.fullName}`.slice(
-    0,
-    200,
-  );
-  const workOrderNotes = [response.data.specialAccessNotes, response.data.technicalObservations]
-    .filter((value): value is string => Boolean(value?.trim()))
-    .join(' | ')
-    .slice(0, 500);
-
-  return {
-    type: WfmWorkType.INSTALLATION,
-    title,
-    description,
-    address: response.data.address ?? '',
-    municipality: response.data.municipality ?? '',
-    sector: response.data.neighborhood ?? response.data.zoneType ?? '',
-    coordinates: (() => {
-      const lat = response.data.latitude;
-      const lng = response.data.longitude;
-      return lat !== null && lat !== undefined && lng !== null && lng !== undefined
-        ? `${lat}, ${lng}`
-        : '';
-    })(),
-    expedienteId: response.data.id,
-    createWorkOrder: true,
-    workOrderType: WfmWorkType.INSTALLATION,
-    workOrderSourceContext: WorkOrderSourceContext.CRM,
-    workOrderSourceRef: response.data.id,
-    workOrderSummary,
-    workOrderNotes,
-  };
-}
 
 function SchedulingSkeleton() {
   return (
@@ -281,28 +207,9 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const [readAt, setReadAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
-  // Aviso del enlace de CRM (`open=create`): la carga de datos reemplaza `infoMessage` y no debe borrarlo.
-  const [linkMessage, setLinkMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
 
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-  // Llave y progreso del envío en curso de cada diálogo; se descartan al cerrar o tras el éxito.
-  const createAttemptRef = useRef<TaskSubmitAttempt | null>(null);
-  const quickCreateAttemptRef = useRef<TaskSubmitAttempt | null>(null);
-  const [isCreateSubmitting, setIsCreateSubmitting] = useState(false);
-  const [createInitialValues, setCreateInitialValues] = useState<
-    ScheduleEventFormInitialValues | undefined
-  >(undefined);
-  const [isQuickCreateOpen, setIsQuickCreateOpen] = useState(false);
-  const [quickCreateInitialValues, setQuickCreateInitialValues] =
-    useState<ScheduleEventFormInitialValues | null>(null);
-  const [quickCreateError, setQuickCreateError] = useState<string | null>(null);
-  const [isQuickCreateSubmitting, setIsQuickCreateSubmitting] = useState(false);
-  const [createContextLabel, setCreateContextLabel] = useState<string | null>(null);
-  const [expedienteContextId, setExpedienteContextId] = useState<string | null>(null);
-  const [installationTicketId, setInstallationTicketId] = useState<string | null>(null);
   const [selectedPendingVisitRequest, setSelectedPendingVisitRequest] =
     useState<WfmVisitRequest | null>(null);
   const [pendingVisitRecommendations, setPendingVisitRecommendations] = useState<
@@ -344,7 +251,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   // borrador o devolver a pendientes; no al cambiar de vista, fecha o filtro.
   const [pendingCountsRefreshKey, setPendingCountsRefreshKey] = useState(0);
   const hasLoadedDataRef = useRef(false);
-  const handledCreateQueryRef = useRef<string | null>(null);
   const handledPendingVisitQueryRef = useRef<string | null>(null);
   const canView = hasPermission(AccessPermissionKey.WFM_SCHEDULE_READ);
   // Sin `dispatch.read` el despacho solo muestra lo asignado al propio usuario.
@@ -362,6 +268,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const canManageRequests = hasPermission(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE);
   const isAgendaSurface = surface === 'agenda';
   const isDashboardSurface = surface === 'dashboard';
+  const agendaHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const agendaPath = '/dashboard/scheduling/agenda';
   const currentQuery = searchParams.toString();
   const isOwnWorkOnly = !canDispatchRead;
@@ -369,9 +276,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     isAgendaSurface && !authLoading && Boolean(user) && canView && canDispatchRead,
     pendingCountsRefreshKey,
   );
-  const hasAgendaQueryContext =
-    searchParams.get('open') === 'create' ||
-    Boolean(readPendingVisitSchedulingHandoff(searchParams));
+  const hasAgendaQueryContext = Boolean(readPendingVisitSchedulingHandoff(searchParams));
   const shouldRedirectDashboardToAgenda =
     isDashboardSurface && (isOwnWorkOnly || hasAgendaQueryContext);
   const { techniciansById, assigneeOptions, calendarDays, selectedTechnician } =
@@ -382,15 +287,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       selectedEvent,
     });
   const operationalUsers = useMemo(() => filterOperationalTechnicians(technicians), [technicians]);
-  // Etiquetas para precargar el responsable del wizard (del catálogo de
-  // técnicos ya cargado por la agenda; CA-08: no es un directorio nuevo).
-  const schedulingResponsibleLabelById = useMemo(
-    () =>
-      new Map(
-        technicians.map((technician) => [technician.id, getTechnicianDisplayName(technician)]),
-      ),
-    [technicians],
-  );
   const visibleTechnicians = useMemo(() => {
     if (!filters.technicianId) {
       return operationalUsers;
@@ -464,29 +360,12 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     () => new Map(workOrders.map((workOrder) => [workOrder.id, workOrder])),
     [workOrders],
   );
-  const hasPendingCreateQueryContext =
-    searchParams.get('open') === 'create' && Boolean(searchParams.get('expedienteId'));
   const selectedPendingRecommendation =
     pendingVisitRecommendations.find(
       (recommendation) =>
         `${recommendation.technicianId}::${recommendation.scheduledStartAt}` ===
         selectedPendingRecommendationId,
     ) ?? null;
-
-  const clearCreateContext = useCallback(() => {
-    setCreateInitialValues(undefined);
-    setCreateContextLabel(null);
-    setExpedienteContextId(null);
-    setInstallationTicketId(null);
-    setCreateError(null);
-    createAttemptRef.current = null;
-  }, []);
-
-  const clearQuickCreateContext = useCallback(() => {
-    setQuickCreateInitialValues(null);
-    setQuickCreateError(null);
-    quickCreateAttemptRef.current = null;
-  }, []);
 
   const handlePendingVisitDrop = useCallback(
     (payload: PendingVisitDropPayload) => {
@@ -559,20 +438,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     });
   }, [dailyOperatingWindow, events, timeZone]);
 
-  const clearCreateQueryParams = useCallback(() => {
-    if (!pathname) {
-      return;
-    }
-
-    const nextParams = new URLSearchParams(searchParams.toString());
-    nextParams.delete('open');
-    nextParams.delete('type');
-    nextParams.delete('expedienteId');
-
-    const nextQuery = nextParams.toString();
-    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname);
-  }, [pathname, router, searchParams]);
-
   const clearPendingVisitQueryParams = useCallback(() => {
     if (!pathname) {
       return;
@@ -594,82 +459,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
 
   const showPendingPanelBesideCalendar =
     Boolean(selectedPendingVisitRequest) && filters.view !== 'day';
-
-  const hydrateCreateFromExpediente = useCallback(
-    async (expedienteId: string, options?: { clearQueryOnFinish?: boolean }) => {
-      try {
-        const response = await crmApi.getExpediente(expedienteId);
-        const canSchedule = canScheduleInstallation({
-          status: response.data.status,
-          overallProgress:
-            response.completeness?.overall ??
-            response.data.completenessOverall ??
-            response.data.pipelineProgress ??
-            0,
-          canTransition:
-            response.completeness?.installationReadiness?.canTransition ??
-            response.installationReadiness?.canTransition ??
-            false,
-        });
-
-        if (!canSchedule) {
-          setLinkMessage(
-            `El expediente aún no está habilitado para agendar instalación. Debe estar en Listo para instalación y alcanzar al menos el ${INSTALLATION_SCHEDULING_MIN_PROGRESS}% de avance.`,
-          );
-          return false;
-        }
-
-        const expedienteEventsResponse = await wfmApi.events.list({
-          expedienteId: response.data.id,
-          page: 1,
-          limit: 100,
-        });
-        const existingActiveEvent = expedienteEventsResponse.data.find(
-          (event) => !isScheduleEventTerminalStatus(event.status),
-        );
-
-        if (existingActiveEvent) {
-          setLinkMessage(
-            'Este expediente ya tiene un evento activo en Programación. Revisa el evento existente antes de crear uno nuevo.',
-          );
-          await loadEventDetails(existingActiveEvent.id);
-          return false;
-        }
-
-        // Asegurar ticket operativo en Assurance (idempotente)
-        let resolvedTicketId: string | null = null;
-        try {
-          const ticketResult = await assuranceApi.tickets.findOrCreateInstallation({
-            expedienteId: response.data.id,
-            expedienteFullName: response.data.fullName,
-          });
-          resolvedTicketId = ticketResult.ticket.id;
-          setInstallationTicketId(ticketResult.ticket.id);
-        } catch (ticketError) {
-          setLinkMessage(
-            `No fue posible asegurar el ticket de instalación. ${mapSchedulingError(ticketError)}`,
-          );
-          return false;
-        }
-
-        const baseInitialValues = buildExpedienteInitialValues(response);
-        setCreateInitialValues({ ...baseInitialValues, ticketId: resolvedTicketId ?? '' });
-        setCreateContextLabel(`Agendando instalación para ${response.data.fullName}.`);
-        setExpedienteContextId(response.data.id);
-        setCreateError(null);
-        setIsCreateOpen(true);
-        return true;
-      } catch (prefillError) {
-        setLinkMessage(mapSchedulingError(prefillError));
-        return false;
-      } finally {
-        if (options?.clearQueryOnFinish) {
-          clearCreateQueryParams();
-        }
-      }
-    },
-    [clearCreateQueryParams],
-  );
 
   const loadEventDetails = useCallback(
     async (eventId: string, options?: { fromLink?: boolean }) => {
@@ -880,93 +669,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     ],
   );
 
-  const finalizeTaskSchedulingCreate = useCallback(
-    async (
-      values: CreateTaskSchedulingValues,
-      setErrorMessage: (message: string | null) => void,
-      attemptRef: { current: TaskSubmitAttempt | null },
-    ) => {
-      setErrorMessage(null);
-
-      const result = await submitTaskWithAttempt(attemptRef, {
-        values,
-        timeZone,
-        sourceContext: expedienteContextId ? TaskOriginContext.CRM : TaskOriginContext.MANUAL,
-        linkedTicketId: installationTicketId,
-        linkedExpedienteId: expedienteContextId,
-      });
-
-      let feedbackMessage = buildOrchestrationFeedback(result);
-      let transitionWarning: string | null = null;
-
-      if (installationTicketId && result.event?.workOrderId) {
-        try {
-          await assuranceApi.tickets.linkWorkOrder(installationTicketId, {
-            workOrderId: result.event.workOrderId,
-          });
-        } catch (linkWoError) {
-          console.warn(
-            'No fue posible vincular la orden de trabajo al ticket de instalación:',
-            linkWoError,
-          );
-        }
-      }
-
-      if (expedienteContextId && result.event) {
-        if (installationTicketId) {
-          try {
-            await crmApi.linkInstallationOperationalRefs(expedienteContextId, {
-              ticketId: installationTicketId,
-              workOrderId: result.event.workOrderId ?? '',
-            });
-          } catch (linkRefsError) {
-            console.warn(
-              'No fue posible persistir las refs operativas en el expediente:',
-              linkRefsError,
-            );
-          }
-        }
-
-        try {
-          await syncExpedienteAfterScheduleEvent({
-            expedienteContextId,
-            payloadExpedienteId: expedienteContextId,
-            transitionExpedienteStatus: crmApi.transitionExpedienteStatus,
-          });
-          feedbackMessage += ' El expediente quedó marcado como instalación agendada.';
-        } catch (transitionError) {
-          transitionWarning = `La tarea se creó, pero no fue posible actualizar el expediente automáticamente. ${mapSchedulingError(transitionError)}`;
-        }
-      }
-
-      setFeedback(feedbackMessage);
-      setIsCreateOpen(false);
-      setIsQuickCreateOpen(false);
-      clearCreateContext();
-      clearQuickCreateContext();
-      await loadData();
-
-      if (result.event) {
-        await loadEventDetails(result.event.id);
-      }
-
-      if (transitionWarning) {
-        setInfoMessage((current) =>
-          current ? `${current} ${transitionWarning}` : transitionWarning,
-        );
-      }
-    },
-    [
-      clearCreateContext,
-      clearQuickCreateContext,
-      expedienteContextId,
-      installationTicketId,
-      loadData,
-      loadEventDetails,
-      timeZone,
-    ],
-  );
-
   const loadPendingVisitFromHandoff = useCallback(
     async (visitRequestId: string, focusDate?: string | null) => {
       if (!canReadRequests) {
@@ -1004,20 +706,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     },
     [canReadRequests, clearPendingVisitQueryParams],
   );
-
-  useEffect(() => {
-    if (!linkMessage) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      setLinkMessage((current) => (current === linkMessage ? null : current));
-    }, 8000);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [linkMessage]);
 
   useEffect(() => {
     if (!infoMessage) {
@@ -1076,66 +764,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   ]);
 
   useEffect(() => {
-    if (authLoading || !user || !isAgendaSurface) {
-      return;
-    }
-
-    const open = searchParams.get('open');
-    const type = searchParams.get('type');
-    const expedienteId = searchParams.get('expedienteId');
-    const queryKey = getSchedulingQueryKeyWithoutViewState(searchParams);
-
-    if (open !== 'create') {
-      return;
-    }
-
-    if (!canCreateRequest) {
-      setLinkMessage('Tu acceso actual no permite crear agendamientos desde CRM en Programación.');
-      clearCreateQueryParams();
-      return;
-    }
-
-    if (!type && !expedienteId) {
-      if (handledCreateQueryRef.current === queryKey) {
-        return;
-      }
-
-      handledCreateQueryRef.current = queryKey;
-      clearCreateQueryParams();
-      if (!createInitialValues && !expedienteContextId) {
-        clearCreateContext();
-      }
-      setIsCreateOpen(true);
-      return;
-    }
-
-    if (type !== WfmWorkType.INSTALLATION || !expedienteId) {
-      return;
-    }
-
-    if (!CRM_EXPEDIENTE_ID_PATTERN.test(expedienteId)) {
-      setLinkMessage('El identificador del expediente no es válido para abrir el agendamiento.');
-      clearCreateQueryParams();
-      return;
-    }
-
-    if (handledCreateQueryRef.current === queryKey) {
-      return;
-    }
-
-    handledCreateQueryRef.current = queryKey;
-
-    void hydrateCreateFromExpediente(expedienteId, { clearQueryOnFinish: true });
-  }, [
-    authLoading,
-    canCreateRequest,
-    hydrateCreateFromExpediente,
-    isAgendaSurface,
-    searchParams,
-    user,
-  ]);
-
-  useEffect(() => {
     if (authLoading || !user || !canView || !canReadRequests || !isAgendaSurface) {
       return;
     }
@@ -1168,26 +796,26 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     ? 'Coordina visitas agendadas, pendientes por asignar y solicitudes manuales excepcionales.'
     : 'Dashboard inicial del módulo para ubicar prioridades, revisar presión operativa y decidir dónde entrar a trabajar.';
 
-  const openQuickCreateFromSlot = useCallback(
+  // §5.4: «Nueva visita» es una página; la celda libre la abre con fecha, hora, duración y técnico.
+  const newVisitHref = buildNewVisitHref({ agendaQuery: currentQuery });
+  const openNewVisitFromSlot = useCallback(
     (selection: ScheduleCalendarSlotSelection) => {
       if (!canCreateRequest) {
         return;
       }
 
-      setQuickCreateError(null);
-      setQuickCreateInitialValues({
-        title: '',
-        type: WfmWorkType.TECHNICAL_VISIT,
-        ...(selection.assignedUserId ? { assignedUserId: selection.assignedUserId } : {}),
-        recipientRefId: 'operations-area',
-        scheduledDateLocal: toLocalDateValue(selection.scheduledStartAt, timeZone),
-        scheduledStartTimeLocal: toLocalTimeValue(selection.scheduledStartAt, timeZone),
-        durationMinutes:
-          deriveDurationMinutes(selection.scheduledStartAt, selection.scheduledEndAt) || 60,
-      } as ScheduleEventFormInitialValues);
-      setIsQuickCreateOpen(true);
+      router.push(
+        buildNewVisitHref({
+          agendaQuery: currentQuery,
+          date: toLocalDateValue(selection.scheduledStartAt, timeZone),
+          start: toLocalTimeValue(selection.scheduledStartAt, timeZone),
+          durationMinutes:
+            deriveDurationMinutes(selection.scheduledStartAt, selection.scheduledEndAt) || 60,
+          ...(selection.assignedUserId ? { technicianId: selection.assignedUserId } : {}),
+        }),
+      );
     },
-    [canCreateRequest, timeZone],
+    [canCreateRequest, currentQuery, router, timeZone],
   );
 
   // Spec MOD09 agenda §3 E: vista, fecha base y filtros viajan en la dirección sin recargar.
@@ -1356,6 +984,10 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     );
   };
 
+  // R6: al volver de «Nueva visita» el foco llega al `h1` de la agenda (si abre un evento, su panel
+  // lo toma después). Espera a que el `h1` definitivo exista.
+  useArrivalFocus(agendaHeadingRef, !authLoading && Boolean(user) && canView && isAgendaSurface);
+
   if (authLoading) {
     return (
       <div className="space-y-6">
@@ -1413,23 +1045,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     );
   }
 
-  const openCreateDialog = () => {
-    if (hasPendingCreateQueryContext && !createInitialValues) {
-      const pendingExpedienteId = searchParams.get('expedienteId');
-
-      if (pendingExpedienteId) {
-        void hydrateCreateFromExpediente(pendingExpedienteId, {
-          clearQueryOnFinish: true,
-        });
-        return;
-      }
-    }
-
-    if (!createInitialValues && !expedienteContextId && !hasPendingCreateQueryContext) {
-      clearCreateContext();
-    }
-    setIsCreateOpen(true);
-  };
   const agendaEventCount = events.length;
   const isInitialLoad = isLoading && !hasLoadedOnce;
   const loadErrorAlert =
@@ -1453,6 +1068,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     <div className={isAgendaSurface ? 'space-y-4' : 'space-y-6'}>
       {isAgendaSurface ? (
         <PageHeader
+          headingRef={agendaHeadingRef}
           title={pageTitle}
           description={
             <span className="tabular-nums">
@@ -1465,13 +1081,11 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             <>
               <PendingShortcutLinks counts={pendingCounts} />
               {canCreateRequest ? (
-                <Button
-                  type="button"
-                  onClick={openCreateDialog}
-                  aria-label="Nueva solicitud manual"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  Nueva solicitud
+                <Button asChild>
+                  <Link href={newVisitHref}>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    Nueva visita
+                  </Link>
                 </Button>
               ) : null}
             </>
@@ -1507,11 +1121,11 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
           <AlertDescription>{eventLinkNotice}</AlertDescription>
         </Alert>
       ) : null}
-      {(linkMessage || infoMessage || closuresFailed) && (
+      {(infoMessage || closuresFailed) && (
         <Alert variant="neutral" icon={<Info />} live="polite">
           <AlertTitle>Cobertura parcial</AlertTitle>
           <AlertDescription>
-            {[linkMessage, infoMessage, closuresFailed ? CLOSURES_FAILED_MESSAGE : null]
+            {[infoMessage, closuresFailed ? CLOSURES_FAILED_MESSAGE : null]
               .filter(Boolean)
               .join(' ')}
           </AlertDescription>
@@ -1609,7 +1223,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       onOpenPendingVisitsInbox={() => {
                         router.push('/dashboard/scheduling/pending-visits');
                       }}
-                      onCreateEventSlot={canCreateRequest ? openQuickCreateFromSlot : undefined}
+                      onCreateEventSlot={canCreateRequest ? openNewVisitFromSlot : undefined}
                       onPendingVisitDrop={canManageRequests ? handlePendingVisitDrop : undefined}
                       onDailyDraftChange={canManageRequests ? handleDailyDraftChange : undefined}
                       onDailyDraftConfirm={
@@ -1617,7 +1231,9 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       }
                       onDailyDraftDiscard={canManageRequests ? handleDailyDraftDiscard : undefined}
                       onOpenDay={openAgendaDay}
-                      onCreateRequest={canCreateRequest ? openCreateDialog : undefined}
+                      onCreateRequest={
+                        canCreateRequest ? () => router.push(newVisitHref) : undefined
+                      }
                     />
                   )}
                 </div>
@@ -1701,59 +1317,6 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             setPendingRecommendationError(mapSchedulingError(pendingError));
           } finally {
             setIsPendingScheduling(false);
-          }
-        }}
-      />
-
-      <CreateTaskSchedulingDialog
-        open={isCreateOpen}
-        contextTitle={createContextLabel ?? 'Solicitud manual de visita'}
-        initialValues={createInitialValues ?? null}
-        technicians={technicians}
-        internalAreaOptions={INTERNAL_AREA_OPTIONS}
-        responsibleLabelById={schedulingResponsibleLabelById}
-        error={createError}
-        isSubmitting={isCreateSubmitting}
-        onOpenChange={(open) => {
-          setIsCreateOpen(open);
-          if (!open) {
-            clearCreateContext();
-          }
-        }}
-        onSubmit={async (values) => {
-          setIsCreateSubmitting(true);
-          try {
-            await finalizeTaskSchedulingCreate(values, setCreateError, createAttemptRef);
-          } catch (createTaskError) {
-            setCreateError(mapSchedulingError(createTaskError));
-          } finally {
-            setIsCreateSubmitting(false);
-          }
-        }}
-      />
-
-      <SchedulingQuickCreateDialog
-        open={isQuickCreateOpen}
-        initialValues={quickCreateInitialValues}
-        technicians={visibleTechnicians}
-        internalAreaOptions={INTERNAL_AREA_OPTIONS}
-        responsibleLabelById={schedulingResponsibleLabelById}
-        error={quickCreateError}
-        isSubmitting={isQuickCreateSubmitting}
-        onOpenChange={(open) => {
-          setIsQuickCreateOpen(open);
-          if (!open) {
-            clearQuickCreateContext();
-          }
-        }}
-        onSubmit={async (values) => {
-          setIsQuickCreateSubmitting(true);
-          try {
-            await finalizeTaskSchedulingCreate(values, setQuickCreateError, quickCreateAttemptRef);
-          } catch (createTaskError) {
-            setQuickCreateError(mapSchedulingError(createTaskError));
-          } finally {
-            setIsQuickCreateSubmitting(false);
           }
         }}
       />

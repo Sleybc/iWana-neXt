@@ -44,7 +44,7 @@ import {
 } from '@iwana/ui';
 import { ExternalLink } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { useArrivalFocus } from '@/components/network/arrival-focus';
+import { useArrivalFocus } from '@/components/shared/arrival-focus';
 import { buildRegularizeHref, NETWORK_PATHS } from '@/components/network/network-return-to';
 import {
   collectListPages,

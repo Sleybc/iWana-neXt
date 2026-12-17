@@ -218,7 +218,7 @@ test.describe('CA-3 · tarea con vencimiento 09:00 en la empresa, navegador en L
     await page.getByLabel('Título').fill('Revisar nodo CA3');
     await page.getByRole('combobox', { name: 'Modo de ejecución' }).click();
     await page.getByRole('option', { name: 'Con fecha límite', exact: true }).click();
-    await page.getByLabel('Fecha objetivo').fill(`${day}T09:00`);
+    await page.locator('#task-due-at').fill(`${day}T09:00`);
     await page.getByRole('combobox', { name: 'Responsable' }).fill('Ana');
     await page.getByRole('option', { name: /Ana Responsable/ }).click();
     await page.getByRole('combobox', { name: 'Destinatario', exact: true }).click();

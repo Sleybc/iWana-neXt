@@ -96,6 +96,31 @@ describe('TasksTable', () => {
     expect(screen.getByText('Operaciones')).toBeInTheDocument();
   });
 
+  it('el destinatario «NOC» guardado y el de etiqueta nula se ven con el nombre vigente del área', () => {
+    renderTable({
+      tasks: [
+        buildTask({
+          id: 'task-noc',
+          title: 'Tarea antigua',
+          recipientType: 'INTERNAL_AREA',
+          recipientRefId: 'noc-area',
+          recipientLabel: 'NOC',
+        } as never),
+        buildTask({
+          id: 'task-agenda',
+          title: 'Visita de agenda',
+          recipientType: 'INTERNAL_AREA',
+          recipientRefId: 'operations-area',
+          recipientLabel: null,
+        } as never),
+      ],
+    });
+
+    expect(screen.getByText('Monitoreo operativo')).toBeInTheDocument();
+    expect(screen.getByText('Operaciones')).toBeInTheDocument();
+    expect(screen.queryByText('NOC')).not.toBeInTheDocument();
+  });
+
   it('abre el detalle de la tarea con el callback onOpenRow (spec §4.6)', async () => {
     const user = userEvent.setup();
     const onOpenRow = jest.fn();

@@ -964,7 +964,7 @@ describe('ScheduleCalendar', () => {
   });
 
   describe('estado vacío', () => {
-    it('sin eventos en el rango dice «Sin eventos en el rango» y ofrece «Nueva solicitud»', () => {
+    it('sin eventos en el rango dice «Sin eventos en el rango» y ofrece «Nueva visita»', () => {
       const onCreateRequest = jest.fn();
       render(
         <ScheduleCalendar
@@ -975,7 +975,7 @@ describe('ScheduleCalendar', () => {
         />,
       );
       expect(screen.getByText('Sin eventos en el rango')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Nueva solicitud' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Nueva visita' }));
       expect(onCreateRequest).toHaveBeenCalledTimes(1);
     });
   });
