@@ -113,7 +113,7 @@ export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props
       contractsApi.getPlanPriceForChange(contract.id, selection.id).then(
         (price) => ({ amount: price.monthlyPrice, unavailable: false }),
         (cause: unknown) => {
-          // 422 PLAN_PRICE_REQUIRED: sin tarifa vigente para el segmento. 404 es contrato inexistente.
+          // 422 PLAN_PRICE_REQUIRED: sin precio vigente. 404 es contrato inexistente.
           if (cause instanceof ApiError && cause.code === 'PLAN_PRICE_REQUIRED')
             return { amount: null, unavailable: false };
           if (cause instanceof ApiError && cause.code === 'PLAN_UNAVAILABLE')
@@ -296,7 +296,7 @@ export function ChangeContractPlanDialog({ contract, onClose, onUpdated }: Props
                 </Alert>
               ) : !hasPrice ? (
                 <Alert variant="warning">
-                  <AlertTitle>Este plan no tiene una tarifa vigente. Elige otro.</AlertTitle>
+                  <AlertTitle>Este plan no tiene un precio vigente. Elige otro plan.</AlertTitle>
                 </Alert>
               ) : null}
             </section>

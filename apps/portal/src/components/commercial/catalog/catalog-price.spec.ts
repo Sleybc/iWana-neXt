@@ -38,7 +38,7 @@ describe('parsePriceInput', () => {
 });
 
 describe('residentialPriceRows', () => {
-  it('deja solo el segmento residencial, del más reciente al más antiguo y un único vigente', () => {
+  it('deja solo el precio base, del más reciente al más antiguo y un único vigente', () => {
     const rows = residentialPriceRows([
       entry({
         id: 'old',

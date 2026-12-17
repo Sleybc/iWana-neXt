@@ -554,8 +554,7 @@ export class ContractsService {
         if (!planId || !planSnapshot) {
           throw new UnprocessableEntityException({
             code: 'PLAN_PRICE_REQUIRED',
-            message:
-              'El plan de la oportunidad no está disponible o no tiene una tarifa vigente para el segmento del servicio.',
+            message: 'El plan de la oportunidad no está disponible o no tiene un precio vigente.',
           });
         }
 
@@ -1391,7 +1390,7 @@ export class ContractsService {
    * fuente de `plan_snapshot_json` en el alta por HTTP (vía `resolveCreationPlanSnapshot`) y en
    * `changePlan`; ambos aceptan precio 0 (cortesía, H5). 422
    * `PLAN_UNAVAILABLE` si el plan no existe o está inactivo; `PLAN_PRICE_REQUIRED` si no hay
-   * tarifa vigente para el segmento o no es un número finito no negativo.
+   * precio vigente (el del segmento o, si no hay, el base) o no es un número finito no negativo.
    */
   private async resolvePlanSnapshot(
     manager: EntityManager,
@@ -1424,7 +1423,7 @@ export class ContractsService {
     const priceRequired = () =>
       new UnprocessableEntityException({
         code: 'PLAN_PRICE_REQUIRED',
-        message: 'El plan no tiene una tarifa vigente para el segmento del servicio.',
+        message: 'El plan no tiene un precio vigente.',
       });
     let snapshot;
     try {

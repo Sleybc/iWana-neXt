@@ -213,7 +213,7 @@ describe('Cambio de plan del contrato', () => {
     setupDialog();
     await choosePlan();
     expect(
-      await screen.findByText('Este plan no tiene una tarifa vigente. Elige otro.'),
+      await screen.findByText('Este plan no tiene un precio vigente. Elige otro plan.'),
     ).toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
   });
@@ -238,7 +238,7 @@ describe('Cambio de plan del contrato', () => {
       await screen.findByText('No fue posible cargar el plan seleccionado'),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText('Este plan no tiene una tarifa vigente. Elige otro.'),
+      screen.queryByText('Este plan no tiene un precio vigente. Elige otro plan.'),
     ).not.toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
   });

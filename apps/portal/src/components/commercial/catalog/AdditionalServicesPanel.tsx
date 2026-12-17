@@ -989,6 +989,7 @@ export function AdditionalServicesPanel({
                 ) : (
                   <Input
                     label="Precio base (COP)"
+                    helperText="Sin IVA. El IVA se suma al facturar."
                     disabled={!canEditPrice || saving}
                     type="number"
                     min={0}
@@ -1007,9 +1008,11 @@ export function AdditionalServicesPanel({
                     saving ||
                     (!!editingService && editingService.basePrice == null)
                   }
-                  {...(editingService && editingService.basePrice == null
-                    ? { helperText: 'Define el precio antes de cambiar la instalación.' }
-                    : {})}
+                  helperText={
+                    editingService && editingService.basePrice == null
+                      ? 'Define el precio antes de cambiar la instalación.'
+                      : 'Sin IVA. El IVA se suma al facturar.'
+                  }
                   type="number"
                   min={0}
                   step="100"

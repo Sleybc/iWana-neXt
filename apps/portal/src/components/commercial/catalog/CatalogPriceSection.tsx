@@ -27,7 +27,7 @@ function dateText(iso: string, timeZone: string | null): string {
   return timeZone ? formatInstantDate(iso, timeZone) : 'Fecha no disponible';
 }
 
-/** Segmento que maneja el portal, del más reciente al más antiguo y con un único «Vigente». */
+/** Precio base (registro residencial, válido para todos los clientes), del más reciente al más antiguo y con un único «Vigente». */
 export function residentialPriceRows(
   entries: readonly CommercialPriceHistoryEntry[],
 ): Array<CommercialPriceHistoryEntry & { current: boolean }> {
@@ -139,7 +139,7 @@ export function CatalogPriceHistory({
           Historial de precios
         </h3>
         <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-          Precios del segmento residencial.
+          Precio para todos los clientes, sin IVA.
         </p>
       </div>
       {state === 'loading' ? (

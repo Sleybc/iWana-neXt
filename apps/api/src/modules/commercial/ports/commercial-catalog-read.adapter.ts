@@ -7,6 +7,7 @@ import { CatalogItem } from '../entities/catalog-item.entity';
 import { PlanDetail } from '../entities/plan-detail.entity';
 import { ProductDetail } from '../entities/product-detail.entity';
 import { CatalogPriceHistory } from '../entities/catalog-price-history.entity';
+import { BASE_PRICE_SEGMENT, findCurrentPrice, segmentPriceTailSql } from '../utils/segment-price';
 import {
   CommercialCatalogItem,
   CommercialCatalogReadPort,
@@ -215,19 +216,8 @@ export class CommercialCatalogReadAdapter extends CommercialCatalogReadPort {
     });
     if (!item) throw new NotFoundException(`Ítem de catálogo ${itemId} no encontrado o inactivo`);
 
-    const price = await manager.findOne(CatalogPriceHistory, {
-      where: {
-        itemId,
-        tenantId,
-        customerSegment: segment,
-        isCurrent: true,
-      },
-    });
-    if (!price) {
-      throw new NotFoundException(
-        `No hay precio vigente para ítem ${itemId} en segmento ${segment}`,
-      );
-    }
+    const price = await findCurrentPrice(manager, tenantId, itemId, segment);
+    if (!price) throw new NotFoundException(`No hay precio vigente para el ítem ${itemId}`);
 
     const detail = await manager.findOne(PlanDetail, { where: { itemId } });
 
@@ -263,12 +253,11 @@ export class CommercialCatalogReadAdapter extends CommercialCatalogReadPort {
                 pd.installation_vat_treatment, pd.installation_vat_legal_basis,
                 (SELECT ph.base_price::text FROM catalog_price_history ph
                   WHERE ph.item_id = ci.id AND ph.tenant_id = ci.tenant_id
-                    AND ph.customer_segment = $3 AND ph.is_current = true
-                  ORDER BY ph.valid_from DESC LIMIT 1) AS current_base_price
+                  ${segmentPriceTailSql('ph', '$3', '$4')}) AS current_base_price
            FROM catalog_items ci
            LEFT JOIN plan_details pd ON pd.item_id = ci.id AND ci.type = 'PLAN'
           WHERE ci.tenant_id = $1 AND ci.id = ANY($2::uuid[])`,
-        [scope.tenantId, validIds, segment ?? null],
+        [scope.tenantId, validIds, segment ?? BASE_PRICE_SEGMENT, BASE_PRICE_SEGMENT],
       )) as Array<{
         item_id: string;
         name: string;

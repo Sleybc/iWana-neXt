@@ -52,6 +52,8 @@ Tabla `catalog_price_history` con `valid_from`, `valid_to`, `is_current`. Nunca 
 
 Cada ítem puede tener N precios vigentes simultáneos, uno por `CustomerSegment` (RESIDENTIAL, SOHO, PYME, CORPORATE, GOVERNMENT, WHOLESALE).
 
+> Modificada por la enmienda v1.1: el precio base cubre todos los segmentos.
+
 ### D4: Clasificación tributaria configurable
 
 Tabla `tax_classifications` + `tax_rules` administrables por UI. El catálogo define **qué impuestos aplican y bajo qué condiciones**; Billing (futuro) calcula montos finales. Las reglas son modificables sin intervención técnica para adaptarse a cambios regulatorios.
@@ -178,3 +180,20 @@ flowchart LR
 - `CommercialNode` y `CoverageZone` permanecen en TenantModule — pertenecen al dominio de infraestructura/cobertura, no al comercial.
 - El enum `AdditionalProductCategory` en `@iwana/shared` se renombra a `ProductCategory` y se extiende con `NETWORKING` y `CPE`.
 - El seed de clasificaciones tributarias debe incluir las 3 clasificaciones base colombianas (IVA_FULL, IVA_EXEMPT, IVA_EXCLUDED) con las reglas por defecto documentadas en RF-BIL-09.
+
+---
+
+## Enmienda v1.1 (2026-12-17): precio base para todos los segmentos
+
+**Aprobada por:** dueño del producto, 2026-12-17. Modifica D3.
+
+**Motivo:** el portal solo registra el precio `RESIDENTIAL`, pero el contrato exigía uno del segmento del titular. Ningún cliente de otro segmento podía tener contrato.
+
+**Decisión:**
+
+1. Cada ítem tiene un **precio base** que vale para todos los segmentos: el registro vigente `RESIDENTIAL` de `catalog_price_history`. Sin migración.
+2. Un precio vigente del segmento del titular, si existe, prevalece como excepción. El portal no lo ofrece por ahora.
+3. Sin precio del segmento ni base, la lectura falla cerrado.
+4. El precio va **sin IVA**. El IVA se suma al facturar según [ADR-093](ADR-093-Tratamiento-IVA-Internet-por-Punto-y-Linea-de-Servicio.md): depende del uso y del estrato, no del precio.
+
+**Alternativa descartada:** exigir un precio por segmento en el portal. Obliga a repetir el mismo valor en cada plan y bloquea la venta cuando falta uno.

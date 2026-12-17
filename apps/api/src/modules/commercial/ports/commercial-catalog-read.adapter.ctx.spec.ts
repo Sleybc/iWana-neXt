@@ -209,7 +209,8 @@ describe('CommercialCatalogReadAdapter · contexto de transacción (D3)', () => 
     expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('ci.tenant_id = $1'), [
       TENANT.tenantId,
       [PLAN_ID],
-      null,
+      'RESIDENTIAL',
+      'RESIDENTIAL',
     ]);
     expect(mockRunInTenantSchema).not.toHaveBeenCalled();
   });
@@ -239,10 +240,12 @@ describe('CommercialCatalogReadAdapter · contexto de transacción (D3)', () => 
     );
 
     expect(row).toMatchObject({ name: 'IP fija', currentBasePrice: '30000.00' });
-    expect(manager.query).toHaveBeenCalledWith(
-      expect.stringContaining('ph.customer_segment = $3'),
-      [TENANT.tenantId, [PLAN_ID], 'BUSINESS'],
-    );
+    // Segmento y precio base (RESIDENTIAL): el propio prevalece, si no, el base.
+    const [sql, params] = manager.query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('ph.customer_segment IN ($3, $4)');
+    expect(sql).toContain('ORDER BY (ph.customer_segment = $3) DESC');
+    expect(sql).toContain('ph.tenant_id = ci.tenant_id');
+    expect(params).toEqual([TENANT.tenantId, [PLAN_ID], 'BUSINESS', 'RESIDENTIAL']);
   });
 
   it('MOD14: getItemVatTreatments sin ctx abre su transacción tenant', async () => {

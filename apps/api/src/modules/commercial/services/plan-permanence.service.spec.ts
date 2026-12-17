@@ -81,6 +81,14 @@ describe('PlanPermanenceService (bloque H; fase 2 D1: installation_fee)', () => 
     expect(offer?.installationFee).toBe(200_000);
   });
 
+  it('un segmento sin precio propio lee el cargo del precio base RESIDENTIAL', async () => {
+    const { service } = build({ item: true, detail: detail() });
+    const offer = await inTenant(() =>
+      service.getOffer(PLAN_ID, { segment: CustomerSegment.GOVERNMENT }),
+    );
+    expect(offer?.installationFee).toBe(150_000);
+  });
+
   it('sin precio vigente para el segmento, installationFee null', async () => {
     const { service } = build({ item: true, detail: detail(), prices: [] });
     const offer = await inTenant(() => service.getOffer(PLAN_ID));

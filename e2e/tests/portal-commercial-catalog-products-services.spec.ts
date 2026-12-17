@@ -947,14 +947,14 @@ test.describe('Planes: estado, precio e historial desde el panel', () => {
     });
   }
 
-  test('con `commercial.prices.read` el historial muestra solo el segmento residencial y un único «Vigente»', async ({
+  test('con `commercial.prices.read` el historial muestra el precio base y un único «Vigente»', async ({
     page,
   }) => {
     const { reads } = await startPlanSession(page, { contracts: 12 });
     const { peek } = await openPlanPeek(page);
 
     await expect(peek.getByRole('heading', { name: 'Historial de precios' })).toBeVisible();
-    await expect(peek.getByText('Precios del segmento residencial.')).toBeVisible();
+    await expect(peek.getByText('Precio para todos los clientes, sin IVA.')).toBeVisible();
     const history = peek.getByRole('table', { name: `Historial de precios de ${PLAN_NAME}` });
     await expect(history).toBeVisible();
     // Solo los planes llevan «Instalación»; el segmento corporativo no se muestra.

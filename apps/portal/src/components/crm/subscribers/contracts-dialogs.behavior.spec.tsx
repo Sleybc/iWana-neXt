@@ -467,9 +467,7 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
     await renderAndPickPlan(CustomerSegment.PYME);
 
     expect(
-      await screen.findByText(
-        'Este plan no tiene una tarifa vigente para el segmento Pyme. Elige otro plan.',
-      ),
+      await screen.findByText('Este plan no tiene un precio vigente. Elige otro plan.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crear servicio en borrador' })).toBeDisabled();
     expect(create).not.toHaveBeenCalled();
@@ -533,9 +531,7 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
     submit();
 
     expect(
-      await screen.findByText(
-        'Este plan no tiene una tarifa vigente para el segmento del cliente. Elige otro plan.',
-      ),
+      await screen.findByText('Este plan no tiene un precio vigente. Elige otro plan.'),
     ).toBeInTheDocument();
   });
 
@@ -560,10 +556,7 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
       'CUSTOMER_SEGMENT_REQUIRED',
       'El cliente no tiene segmento. Complétalo en sus datos para crear el servicio.',
     ],
-    [
-      'PLAN_PRICE_REQUIRED',
-      'Este plan no tiene una tarifa vigente para el segmento Pyme. Elige otro plan.',
-    ],
+    ['PLAN_PRICE_REQUIRED', 'Este plan no tiene un precio vigente. Elige otro plan.'],
   ])(
     'si la consulta de tarifa responde %s muestra su texto y bloquea el alta',
     async (code, message) => {

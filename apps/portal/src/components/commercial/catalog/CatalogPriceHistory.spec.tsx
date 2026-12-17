@@ -108,7 +108,7 @@ describe('CatalogPriceHistory', () => {
     expect(table).not.toHaveTextContent('Sin cargo');
   });
 
-  it('solo el segmento residencial y un único vigente aunque haya dos marcados', async () => {
+  it('solo el precio base y un único vigente aunque haya dos marcados', async () => {
     mockGetPriceHistory.mockResolvedValue([
       entry({ id: 'corp', customerSegment: CustomerSegment.CORPORATE, basePrice: '250000.00' }),
       entry({ id: 'a', isCurrent: true }),
@@ -123,6 +123,7 @@ describe('CatalogPriceHistory', () => {
     render(<CatalogPriceHistory {...baseProps} />);
 
     const table = await screen.findByRole('table');
+    expect(screen.getByText('Precio para todos los clientes, sin IVA.')).toBeInTheDocument();
     expect(table).not.toHaveTextContent('250.000');
     expect(within(table).getAllByText('Vigente')).toHaveLength(1);
     expect(within(table).getAllByRole('row')).toHaveLength(4);

@@ -1,5 +1,8 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    "El precio de cada plan, producto o servicio vale ahora para todos los tipos de cliente, y las pantallas aclaran que va sin IVA.",
+    "El campo Estrato acepta 0 para clientes comerciales, como en el recibo de energía."
+  ],
   "releases": [
     {
       "version": "0.1.2",

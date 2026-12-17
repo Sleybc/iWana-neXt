@@ -7,6 +7,7 @@ import { CustomerSegment } from '@iwana/shared';
 import { CatalogPriceHistory } from '../entities/catalog-price-history.entity';
 import { CreatePriceDto } from '../dto/create-price.dto';
 import { COMMERCIAL_EVENTS } from '../events/commercial.events';
+import { findCurrentPrice } from '../utils/segment-price';
 import { isPostgresUniqueViolation } from '../utils/postgres-unique';
 
 function sameMoney(left: string, right: string): boolean {
@@ -23,15 +24,9 @@ export class PriceHistoryService {
   async getCurrentPrice(itemId: string, segment: CustomerSegment): Promise<CatalogPriceHistory> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     const price = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
-      qr.manager.findOne(CatalogPriceHistory, {
-        where: { itemId, tenantId, customerSegment: segment, isCurrent: true },
-      }),
+      findCurrentPrice(qr.manager, tenantId, itemId, segment),
     );
-    if (!price) {
-      throw new NotFoundException(
-        `No hay precio vigente para item ${itemId} en segmento ${segment}`,
-      );
-    }
+    if (!price) throw new NotFoundException(`No hay precio vigente para el item ${itemId}`);
     return price;
   }
 

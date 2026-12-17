@@ -11,6 +11,7 @@ import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditLog, dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
 import {
+  calculateNitVerificationDigit,
   CustomerSegment,
   NetworkType,
   PersonType,
@@ -33,6 +34,10 @@ import { ConsentRecord } from '../../expedientes/entities/consent-record-v2.enti
 import { CoverageCheck } from '../../expedientes/entities/coverage-check.entity';
 import { StatusChange } from '../../expedientes/entities/status-change.entity';
 import { SalesAttribution } from '../../attributions/entities/sales-attribution.entity';
+import { CommercialCatalogReadAdapter } from '../../../commercial/ports/commercial-catalog-read.adapter';
+import { CatalogItem } from '../../../commercial/entities/catalog-item.entity';
+import { CatalogPriceHistory } from '../../../commercial/entities/catalog-price-history.entity';
+import { PlanDetail } from '../../../commercial/entities/plan-detail.entity';
 import type { CommercialCatalogReadPort } from '../../../commercial/ports/commercial-catalog-read.port';
 import type { IInternetVatResolverPort } from '../../../taxation/ports/internet-vat-resolver.port';
 import type { AuditService } from '../../../audit/audit.service';
@@ -108,11 +113,47 @@ describeWithDb('Contrato automático desde la oportunidad (fase 2, A+B) con Post
     getItemVatTreatments: jest.fn().mockResolvedValue([]),
   };
 
+  const config = {
+    get: (key: string, fallback?: unknown) =>
+      key === 'PII_ENCRYPTION_KEY' ? integrationCryptoKeyHex : fallback,
+    getOrThrow: () => integrationCryptoKeyHex,
+  } as unknown as ConfigService;
+
+  function buildServices(catalogPort: CommercialCatalogReadPort) {
+    const contractsService = new ContractsService(
+      dataSource,
+      catalogPort,
+      {} as IInternetVatResolverPort,
+      audit as unknown as AuditService,
+      {} as MediaService,
+      config,
+      new SubscriberFiscalCompletenessService(),
+      {} as SubscriberLifecycleService,
+      privacyAuthorization as unknown as IPrivacyAuthorizationReadPort,
+      {
+        activeMarks: jest.fn().mockResolvedValue({}),
+        partyIdsWithActiveMark: jest.fn().mockResolvedValue([]),
+      } as unknown as IPrivacyMarksReadPort,
+    );
+    return {
+      contracts: contractsService,
+      autoCreation: new ContractAutoCreationService(
+        dataSource,
+        contractsService,
+        audit as unknown as AuditService,
+        mailer as unknown as MailerService,
+        config,
+        userEmails as unknown as IActiveUserEmailReadPort,
+      ),
+    };
+  }
+
   async function insertSale(input: {
     planId?: string | null;
     billingCycle?: string | null;
     authorized?: boolean;
     segment?: CustomerSegment;
+    personType?: PersonType;
     /** Estrato del expediente (el del suscriptor es siempre 3). */
     stratum?: number | null;
     subscriberAddress?: string;
@@ -167,6 +208,23 @@ describeWithDb('Contrato automático desde la oportunidad (fase 2, A+B) con Post
           input.vatResponsibility === undefined ? 'RESPONSABLE' : input.vatResponsibility,
         ],
       );
+      if (input.personType === PersonType.JURIDICA) {
+        // Se convierte tras insertar: la fila nace natural y pasa a jurídica completa (NIT con
+        // dígito, razón social y representante legal) sin tocar el insert común.
+        const nit = '900123456';
+        const [rep] = (await qr.query(
+          `INSERT INTO party (party_type, document_type, document_number, display_name)
+           VALUES ('NATURAL', 'CC', $1, 'Representante sintético') RETURNING id`,
+          ['rep-' + tag],
+        )) as Array<{ id: string }>;
+        await qr.query(
+          `UPDATE subscribers
+              SET person_type = 'JURIDICA', nit = $2, nit_verification_digit = $3,
+                  business_name = 'Entidad sintética', legal_representative_party_id = $4
+            WHERE id = $1`,
+          [subscriberId, nit, calculateNitVerificationDigit(nit), rep!.id],
+        );
+      }
     });
     return { subscriberId, expedienteId };
   }
@@ -199,6 +257,9 @@ describeWithDb('Contrato automático desde la oportunidad (fase 2, A+B) con Post
         StatusChange,
         SalesAttribution,
         AuditLog,
+        CatalogItem,
+        CatalogPriceHistory,
+        PlanDetail,
       ],
       migrations: [],
       logging: false,
@@ -219,34 +280,7 @@ describeWithDb('Contrato automático desde la oportunidad (fase 2, A+B) con Post
       await tenantDataSource.destroy();
     }
 
-    const config = {
-      get: (key: string, fallback?: unknown) =>
-        key === 'PII_ENCRYPTION_KEY' ? integrationCryptoKeyHex : fallback,
-      getOrThrow: () => integrationCryptoKeyHex,
-    } as unknown as ConfigService;
-    contracts = new ContractsService(
-      dataSource,
-      catalog as unknown as CommercialCatalogReadPort,
-      {} as IInternetVatResolverPort,
-      audit as unknown as AuditService,
-      {} as MediaService,
-      config,
-      new SubscriberFiscalCompletenessService(),
-      {} as SubscriberLifecycleService,
-      privacyAuthorization as unknown as IPrivacyAuthorizationReadPort,
-      {
-        activeMarks: jest.fn().mockResolvedValue({}),
-        partyIdsWithActiveMark: jest.fn().mockResolvedValue([]),
-      } as unknown as IPrivacyMarksReadPort,
-    );
-    autoCreation = new ContractAutoCreationService(
-      dataSource,
-      contracts,
-      audit as unknown as AuditService,
-      mailer as unknown as MailerService,
-      config,
-      userEmails as unknown as IActiveUserEmailReadPort,
-    );
+    ({ contracts, autoCreation } = buildServices(catalog as unknown as CommercialCatalogReadPort));
   });
 
   afterAll(async () => {
@@ -532,5 +566,125 @@ describeWithDb('Contrato automático desde la oportunidad (fase 2, A+B) con Post
       serviceUsage: ServiceUsage.RESIDENTIAL,
     });
     expect(await issueOf(subscriberId)).toBeNull();
+  });
+  describe('catálogo real: precio base RESIDENTIAL para otros segmentos', () => {
+    const REAL_PLAN_ID = randomUUID();
+
+    async function seedPlan(prices: Array<{ segment: CustomerSegment; price: string }>) {
+      await runInTenantSchema(dataSource, schemaName, async (qr) => {
+        await qr.query(
+          `INSERT INTO catalog_items (id, tenant_id, type, name, vat_concept)
+           VALUES ($1, $2, 'PLAN', 'Plan solo base', 'INTERNET_ACCESS')`,
+          [REAL_PLAN_ID, tenantId],
+        );
+        await qr.query(
+          `INSERT INTO plan_details (item_id, download_speed_mbps, upload_speed_mbps, technology)
+           VALUES ($1, 200, 100, 'FTTH')`,
+          [REAL_PLAN_ID],
+        );
+        for (const { segment, price } of prices) {
+          await qr.query(
+            `INSERT INTO catalog_price_history
+               (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+             VALUES ($1, $2, $3, $4, 50000, $5)`,
+            [REAL_PLAN_ID, tenantId, segment, price, actorId],
+          );
+        }
+      });
+    }
+
+    afterEach(async () => {
+      await runInTenantSchema(dataSource, schemaName, async (qr) => {
+        await qr.query('DELETE FROM catalog_price_history WHERE item_id = $1', [REAL_PLAN_ID]);
+        await qr.query('DELETE FROM plan_details WHERE item_id = $1', [REAL_PLAN_ID]);
+        await qr.query('DELETE FROM catalog_items WHERE id = $1', [REAL_PLAN_ID]);
+      });
+    });
+
+    const realServices = () =>
+      buildServices(new CommercialCatalogReadAdapter(dataSource)).autoCreation;
+
+    it('persona jurídica GOVERNMENT con plan de precio solo RESIDENTIAL: crea el borrador con ese precio e IVA STANDARD', async () => {
+      await seedPlan([{ segment: CustomerSegment.RESIDENTIAL, price: '120000.00' }]);
+      const { subscriberId, expedienteId } = await insertSale({
+        planId: REAL_PLAN_ID,
+        billingCycle: '15',
+        segment: CustomerSegment.GOVERNMENT,
+        personType: PersonType.JURIDICA,
+      });
+
+      await TenantContext.run(ctx(), () =>
+        realServices().createForExpediente({ subscriberId, expedienteId, actorId }),
+      );
+
+      expect(await issueOf(subscriberId)).toBeNull();
+      const [contract] = await liveContracts(subscriberId);
+      expect(contract).toMatchObject({
+        status: ContractStatus.DRAFT,
+        planId: REAL_PLAN_ID,
+        serviceUsage: ServiceUsage.NON_RESIDENTIAL,
+        installationVatSnapshot: expect.objectContaining({
+          treatment: 'STANDARD',
+          ratePercent: 19,
+        }),
+      });
+      expect(contract!.planSnapshotJson).toMatchObject({
+        monthlyPrice: 120000,
+        installationFee: 50000,
+      });
+    });
+
+    it('el precio propio vigente del segmento prevalece sobre el base', async () => {
+      await seedPlan([
+        { segment: CustomerSegment.RESIDENTIAL, price: '120000.00' },
+        { segment: CustomerSegment.GOVERNMENT, price: '90000.00' },
+      ]);
+      const { subscriberId, expedienteId } = await insertSale({
+        planId: REAL_PLAN_ID,
+        billingCycle: '15',
+        segment: CustomerSegment.GOVERNMENT,
+        personType: PersonType.JURIDICA,
+      });
+
+      await TenantContext.run(ctx(), () =>
+        realServices().createForExpediente({ subscriberId, expedienteId, actorId }),
+      );
+
+      const [contract] = await liveContracts(subscriberId);
+      expect(contract!.planSnapshotJson).toMatchObject({ monthlyPrice: 90000 });
+    });
+
+    it('sin precio del segmento ni base (ni vigente, ni del tenant) no crea y avisa PLAN', async () => {
+      // El precio RESIDENTIAL vencido y el de otra empresa no cuentan como base.
+      await seedPlan([]);
+      await runInTenantSchema(dataSource, schemaName, async (qr) => {
+        await qr.query(
+          `INSERT INTO catalog_price_history
+             (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by,
+              is_current, valid_to)
+           VALUES ($1, $2, 'RESIDENTIAL', 1000, 0, $3, false, now())`,
+          [REAL_PLAN_ID, tenantId, actorId],
+        );
+        await qr.query(
+          `INSERT INTO catalog_price_history
+             (item_id, tenant_id, customer_segment, base_price, installation_fee, created_by)
+           VALUES ($1, $2, 'RESIDENTIAL', 2000, 0, $3)`,
+          [REAL_PLAN_ID, randomUUID(), actorId],
+        );
+      });
+      const { subscriberId, expedienteId } = await insertSale({
+        planId: REAL_PLAN_ID,
+        billingCycle: '15',
+        segment: CustomerSegment.GOVERNMENT,
+        personType: PersonType.JURIDICA,
+      });
+
+      await TenantContext.run(ctx(), () =>
+        realServices().createForExpediente({ subscriberId, expedienteId, actorId }),
+      );
+
+      expect(await liveContracts(subscriberId)).toHaveLength(0);
+      expect(await issueOf(subscriberId)).toMatchObject({ missing: ['PLAN'] });
+    });
   });
 });

@@ -96,6 +96,65 @@ describe('PriceHistoryService', () => {
       expect(soho.basePrice).toBe('129900.00');
       expect(residential.basePrice).not.toBe(soho.basePrice);
     });
+
+    describe('regla segmento → precio base', () => {
+      const priceOf = (customerSegment: CustomerSegment, basePrice: string) => ({
+        basePrice,
+        customerSegment,
+        isCurrent: true,
+      });
+      const withPrices = (prices: Array<ReturnType<typeof priceOf>>) => {
+        const findOne = jest.fn(
+          async (
+            _e: unknown,
+            o: { where: { customerSegment: CustomerSegment; tenantId: string } },
+          ) => prices.find((p) => p.customerSegment === o.where.customerSegment) ?? null,
+        );
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+          cb({ manager: { findOne } }),
+        );
+        return findOne;
+      };
+
+      it('un segmento sin precio propio usa el base RESIDENTIAL', async () => {
+        withPrices([priceOf(CustomerSegment.RESIDENTIAL, '89900.00')]);
+        const result = await service.getCurrentPrice('item-1', CustomerSegment.GOVERNMENT);
+        expect(result.basePrice).toBe('89900.00');
+      });
+
+      it('el precio propio del segmento prevalece sobre el base', async () => {
+        withPrices([
+          priceOf(CustomerSegment.RESIDENTIAL, '89900.00'),
+          priceOf(CustomerSegment.GOVERNMENT, '70000.00'),
+        ]);
+        const result = await service.getCurrentPrice('item-1', CustomerSegment.GOVERNMENT);
+        expect(result.basePrice).toBe('70000.00');
+      });
+
+      it('sin precio del segmento ni base falla cerrado', async () => {
+        withPrices([priceOf(CustomerSegment.PYME, '1.00')]);
+        await expect(service.getCurrentPrice('item-1', CustomerSegment.GOVERNMENT)).rejects.toThrow(
+          NotFoundException,
+        );
+      });
+
+      it('filtra por tenant e ítem y solo precios vigentes en ambas lecturas', async () => {
+        const findOne = withPrices([]);
+        await expect(service.getCurrentPrice('item-1', CustomerSegment.SOHO)).rejects.toThrow(
+          NotFoundException,
+        );
+        const wheres = findOne.mock.calls.map(([, o]) => o.where);
+        expect(wheres).toEqual([
+          expect.objectContaining({ itemId: 'item-1', isCurrent: true, customerSegment: 'SOHO' }),
+          expect.objectContaining({
+            itemId: 'item-1',
+            isCurrent: true,
+            customerSegment: 'RESIDENTIAL',
+          }),
+        ]);
+        for (const w of wheres) expect(w.tenantId).toBe('ten-1');
+      });
+    });
   });
 
   describe('createPrice — SCD Tipo 2', () => {

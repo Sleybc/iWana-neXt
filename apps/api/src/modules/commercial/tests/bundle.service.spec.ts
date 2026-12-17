@@ -508,11 +508,14 @@ describe('BundleService', () => {
         where: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         select: jest.fn().mockReturnThis(),
-        getRawMany: jest
-          .fn()
-          .mockResolvedValue([
-            { item_id: 'required-item', base_price: '12500.00', name: 'Plan básico' },
-          ]),
+        getRawMany: jest.fn().mockResolvedValue([
+          {
+            item_id: 'required-item',
+            customer_segment: CustomerSegment.RESIDENTIAL,
+            base_price: '12500.00',
+            name: 'Plan básico',
+          },
+        ]),
       };
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, cb) =>
         cb({
@@ -550,8 +553,18 @@ describe('BundleService', () => {
 
       // Precios raw: 50000 + 10000 = 60000 - 20% = 48000
       const rawPrices = [
-        { item_id: 'item-1', base_price: '50000.00', name: 'Plan A' },
-        { item_id: 'item-2', base_price: '10000.00', name: 'Servicio B' },
+        {
+          item_id: 'item-1',
+          customer_segment: CustomerSegment.RESIDENTIAL,
+          base_price: '50000.00',
+          name: 'Plan A',
+        },
+        {
+          item_id: 'item-2',
+          customer_segment: CustomerSegment.RESIDENTIAL,
+          base_price: '10000.00',
+          name: 'Servicio B',
+        },
       ];
 
       mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) => {
@@ -586,8 +599,18 @@ describe('BundleService', () => {
         { itemId: 'item-2', isRequired: true },
       ];
       const rawPrices = [
-        { item_id: 'item-1', base_price: '50000.00', name: 'Plan A' },
-        { item_id: 'item-2', base_price: '10000.00', name: 'Servicio B' },
+        {
+          item_id: 'item-1',
+          customer_segment: CustomerSegment.RESIDENTIAL,
+          base_price: '50000.00',
+          name: 'Plan A',
+        },
+        {
+          item_id: 'item-2',
+          customer_segment: CustomerSegment.RESIDENTIAL,
+          base_price: '10000.00',
+          name: 'Servicio B',
+        },
       ];
 
       mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
@@ -644,6 +667,73 @@ describe('BundleService', () => {
       await expect(
         service.calculatePrice('non-existent', CustomerSegment.RESIDENTIAL, []),
       ).rejects.toThrow(NotFoundException);
+    });
+    describe('regla segmento → precio base', () => {
+      const bundle = {
+        id: 'bun-1',
+        discountType: DiscountType.FIXED_AMOUNT,
+        discountValue: '0',
+        tenantId: 'ten-1',
+      };
+      const run = async (rows: unknown[], segment: CustomerSegment) => {
+        const andWhere = jest.fn().mockReturnThis();
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+          cb({
+            manager: {
+              findOne: async () => bundle,
+              find: async () => [
+                { itemId: 'item-1', isRequired: true },
+                { itemId: 'item-2', isRequired: true },
+              ],
+              createQueryBuilder: () => ({
+                innerJoin: jest.fn().mockReturnThis(),
+                where: jest.fn().mockReturnThis(),
+                andWhere,
+                select: jest.fn().mockReturnThis(),
+                getRawMany: jest.fn().mockResolvedValue(rows),
+              }),
+            },
+          }),
+        );
+        return { result: await service.calculatePrice('bun-1', segment, []), andWhere };
+      };
+      const row = (item: string, seg: CustomerSegment, price: string) => ({
+        item_id: item,
+        customer_segment: seg,
+        base_price: price,
+        name: item,
+      });
+
+      it('usa el precio base del ítem que no tiene precio propio del segmento', async () => {
+        const { result, andWhere } = await run(
+          [row('item-1', CustomerSegment.RESIDENTIAL, '100.00')],
+          CustomerSegment.GOVERNMENT,
+        );
+        expect(result.subtotal).toBe('100.00');
+        expect(andWhere).toHaveBeenCalledWith('ph.customer_segment IN (:...segments)', {
+          segments: [CustomerSegment.GOVERNMENT, CustomerSegment.RESIDENTIAL],
+        });
+      });
+
+      it('el precio propio del segmento prevalece sobre el base, ítem por ítem', async () => {
+        const { result } = await run(
+          [
+            row('item-1', CustomerSegment.RESIDENTIAL, '100.00'),
+            row('item-1', CustomerSegment.GOVERNMENT, '80.00'),
+            row('item-2', CustomerSegment.RESIDENTIAL, '50.00'),
+          ],
+          CustomerSegment.GOVERNMENT,
+        );
+        expect(result.subtotal).toBe('130.00');
+      });
+
+      it('omite el ítem sin precio del segmento ni base', async () => {
+        const { result } = await run(
+          [row('item-1', CustomerSegment.PYME, '70.00')],
+          CustomerSegment.GOVERNMENT,
+        );
+        expect(result.breakdown).toEqual([]);
+      });
     });
   });
 });

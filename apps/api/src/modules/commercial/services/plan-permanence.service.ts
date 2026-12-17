@@ -14,6 +14,7 @@ import { CatalogPriceHistory } from '../entities/catalog-price-history.entity';
 import { PlanDetail } from '../entities/plan-detail.entity';
 import { AuditService } from '../../audit/audit.service';
 import { PlanPermanenceOfferReadPort } from '../ports/plan-permanence-offer-read.port';
+import { pickSegmentValue } from '../utils/segment-price';
 
 export function toPlanPermanenceOffer(
   detail: PlanDetail,
@@ -54,7 +55,7 @@ export class PlanPermanenceService extends PlanPermanenceOfferReadPort {
       const detail = await this.findPlanDetail(manager, tenantId, planId);
       if (!detail) return null;
       const fees = await this.currentInstallationFees(manager, tenantId, planId);
-      return toPlanPermanenceOffer(detail, fees.get(segment) ?? null);
+      return toPlanPermanenceOffer(detail, pickSegmentValue(fees, segment) ?? null);
     };
     if (ctx?.manager) return read(ctx.manager);
     return runInTenantSchema(this.dataSource, schemaName, (qr) => read(qr.manager));

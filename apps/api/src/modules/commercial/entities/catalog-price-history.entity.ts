@@ -18,6 +18,8 @@ import { CatalogItem } from './catalog-item.entity';
  *
  * El UNIQUE INDEX parcial (item_id, customer_segment) WHERE is_current = true
  * garantiza un único precio vigente por ítem/segmento en la DB.
+ * El registro vigente RESIDENTIAL es el precio base de todos los segmentos; uno vigente de otro
+ * segmento lo sustituye solo para ese segmento (`utils/segment-price.ts`).
  */
 @Entity({ name: 'catalog_price_history' })
 @Index('idx_price_history_item_from', ['itemId', 'validFrom'])

@@ -345,7 +345,7 @@ export class ContractsController {
   @ApiResponse({
     status: 422,
     description:
-      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente para el segmento del titular), entre otros',
+      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (el plan no tiene un precio vigente), entre otros',
   })
   @ApiResponse({
     status: 400,
@@ -376,7 +376,7 @@ export class ContractsController {
   @ApiResponse({
     status: 422,
     description:
-      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente para el segmento del titular)',
+      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (el plan no tiene un precio vigente)',
   })
   async getPlanPrice(
     @Param('subscriberId', ParseUUIDPipe) subscriberId: string,
@@ -445,7 +445,7 @@ export class ContractsController {
   @ApiResponse({
     status: 422,
     description:
-      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente para el segmento del titular), entre otros',
+      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (el plan no tiene un precio vigente), entre otros',
   })
   @ApiResponse({
     status: 400,
@@ -703,7 +703,7 @@ export class ContractsController {
   @ApiResponse({
     status: 422,
     description:
-      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (sin tarifa vigente para el segmento del titular)',
+      'CUSTOMER_SEGMENT_REQUIRED (el titular no tiene segmento), PLAN_UNAVAILABLE o PLAN_PRICE_REQUIRED (el plan no tiene un precio vigente)',
   })
   async getPlanChangePrice(
     @Param('id', ParseUUIDPipe) id: string,

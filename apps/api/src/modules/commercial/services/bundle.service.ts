@@ -11,6 +11,7 @@ import { CatalogItem } from '../entities/catalog-item.entity';
 import { CreateBundleDto, UpdateBundleDto } from '../dto/bundle.dto';
 import { CommercialOfferListQueryDto } from '../dto/commercial-offer-list-query.dto';
 import { COMMERCIAL_EVENTS } from '../events/commercial.events';
+import { BASE_PRICE_SEGMENT, preferSegmentPrice } from '../utils/segment-price';
 import {
   BUNDLE_EXPIRING_SQL,
   commercialExpiringParams,
@@ -246,7 +247,7 @@ export class BundleService {
 
   /**
    * Calcula el precio total de un bundle para un segmento dado.
-   * Suma precios vigentes de ítems requeridos + opcionales seleccionados,
+   * Suma precios vigentes (el del segmento o, si no hay, el base) de ítems requeridos + opcionales seleccionados,
    * luego aplica el descuento configurado del bundle.
    */
   async calculatePrice(
@@ -273,16 +274,34 @@ export class BundleService {
       }
       const itemIdsToPrice = [...new Set([...requiredItemIds, ...selectedOptionalItemIds])];
 
-      // Obtener precios vigentes para todos los ítems
-      const prices = await qr.manager
+      // Precios vigentes del segmento y del base; `preferSegmentPrice` deja uno por ítem.
+      const rows = await qr.manager
         .createQueryBuilder(CatalogPriceHistory, 'ph')
         .innerJoin(CatalogItem, 'ci', 'ci.id = ph.item_id')
         .where('ph.item_id = ANY(:ids)', { ids: itemIdsToPrice })
-        .andWhere('ph.customer_segment = :segment', { segment })
+        .andWhere('ph.customer_segment IN (:...segments)', {
+          segments: [...new Set([segment, BASE_PRICE_SEGMENT])],
+        })
         .andWhere('ph.is_current = true')
         .andWhere('ci.tenant_id = :tenantId', { tenantId })
-        .select(['ph.item_id AS item_id', 'ph.base_price AS base_price', 'ci.name AS name'])
-        .getRawMany<{ item_id: string; base_price: string; name: string }>();
+        .select([
+          'ph.item_id AS item_id',
+          'ph.customer_segment AS customer_segment',
+          'ph.base_price AS base_price',
+          'ci.name AS name',
+        ])
+        .getRawMany<{
+          item_id: string;
+          customer_segment: CustomerSegment;
+          base_price: string;
+          name: string;
+        }>();
+      const prices = [
+        ...preferSegmentPrice(
+          rows.map((r) => ({ ...r, itemId: r.item_id, customerSegment: r.customer_segment })),
+          segment,
+        ).values(),
+      ];
 
       let subtotalCents = 0;
       const breakdown = prices.map((p) => {

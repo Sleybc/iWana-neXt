@@ -174,7 +174,7 @@ export function CatalogPriceDialog({
                 className="tabular-nums"
                 value={value}
                 disabled={saving}
-                helperText={`Escribe solo números, sin puntos ni comas. Rige desde hoy${todayText}.`}
+                helperText={`Escribe solo números, sin puntos ni comas. Sin IVA: el IVA se suma al facturar. Rige desde hoy${todayText}.`}
                 error={fieldError ?? undefined}
                 onChange={(event) => {
                   setValue(event.target.value);

@@ -623,6 +623,7 @@ export function PlanCatalogFormPeek({
                 min={0}
                 step="1000"
                 label="Precio base (COP)"
+                helperText="Sin IVA. El IVA se suma al facturar."
                 disabled={!canEditPrice || isSubmitting}
                 error={errors.basePrice?.message}
                 {...register('basePrice', { valueAsNumber: true })}
@@ -680,9 +681,11 @@ export function PlanCatalogFormPeek({
                     isSubmitting ||
                     (!!editingPlan && editingPlan.basePrice == null)
                   }
-                  {...(editingPlan && editingPlan.basePrice == null
-                    ? { helperText: 'Define el precio mensual antes de cambiar la instalación.' }
-                    : {})}
+                  helperText={
+                    editingPlan && editingPlan.basePrice == null
+                      ? 'Define el precio mensual antes de cambiar la instalación.'
+                      : 'Sin IVA. El IVA se suma al facturar.'
+                  }
                   error={errors.installationFee?.message}
                   {...register('installationFee', { valueAsNumber: true })}
                 />

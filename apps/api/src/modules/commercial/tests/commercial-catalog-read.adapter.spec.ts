@@ -340,6 +340,52 @@ describe('CommercialCatalogReadAdapter', () => {
     expect(findOne).toHaveBeenCalledTimes(2);
   });
 
+  it('snapshot de un segmento sin precio propio usa el precio base RESIDENTIAL', async () => {
+    const price = {
+      itemId: 'plan-1',
+      customerSegment: CustomerSegment.RESIDENTIAL,
+      basePrice: '99000.00',
+      installationFee: '10000.00',
+    };
+    const findOne = jest
+      .fn()
+      .mockResolvedValueOnce({ id: 'plan-1', name: 'Plan', isActive: true, tenantId: 'ten-1' })
+      .mockResolvedValueOnce(null) // GOVERNMENT
+      .mockResolvedValueOnce(price) // RESIDENTIAL
+      .mockResolvedValueOnce(null); // detalle
+    mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
+      callback({ manager: { findOne } }),
+    );
+
+    const result = await adapter.createSnapshot(
+      'ten-1',
+      'tenant_test',
+      'plan-1',
+      CustomerSegment.GOVERNMENT,
+    );
+
+    expect(result).toMatchObject({ monthlyPrice: 99000, installationFee: 10000 });
+    const segments = findOne.mock.calls
+      .filter(([entity]) => entity?.name === 'CatalogPriceHistory')
+      .map(([, o]) => o.where.customerSegment);
+    expect(segments).toEqual([CustomerSegment.GOVERNMENT, CustomerSegment.RESIDENTIAL]);
+  });
+
+  it('el snapshot falla cerrado si el segmento no tiene precio propio ni base', async () => {
+    const findOne = jest
+      .fn()
+      .mockResolvedValueOnce({ id: 'plan-1', name: 'Plan', isActive: true })
+      .mockResolvedValue(null);
+    mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
+      callback({ manager: { findOne } }),
+    );
+
+    await expect(
+      adapter.createSnapshot('ten-1', 'tenant_test', 'plan-1', CustomerSegment.GOVERNMENT),
+    ).rejects.toThrow(NotFoundException);
+    expect(findOne).toHaveBeenCalledTimes(3);
+  });
+
   it('expone productos adicionales activos para referencias de inventario', async () => {
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
       callback({

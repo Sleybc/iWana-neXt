@@ -20,7 +20,7 @@ export interface CommercialItemSnapshot {
   downloadSpeed: number;
   uploadSpeed: number;
   technology: string;
-  /** Precio mensual vigente para el segmento consultado */
+  /** Precio mensual vigente: el del segmento consultado o, si no tiene, el base (RESIDENTIAL) */
   monthlyPrice: number;
   installationFee: number;
   /** Concepto fiscal leído del catálogo de Commercial, nunca del caller. */
@@ -68,8 +68,9 @@ export interface CommercialItemVatReference {
   /** Nombre del ítem (bloque C: el contrato lo congela para la línea del cobro). */
   name?: string;
   /**
-   * Precio base vigente (`catalog_price_history.is_current`) para el segmento pedido, en texto con
-   * dos decimales. Solo cuando la consulta trae `segment`; null sin precio vigente.
+   * Precio base vigente (`catalog_price_history.is_current`) del segmento pedido o, si no tiene
+   * uno propio, el base RESIDENTIAL, en texto con dos decimales. Solo cuando la consulta trae
+   * `segment`; null sin precio vigente.
    */
   currentBasePrice?: string | null;
 }

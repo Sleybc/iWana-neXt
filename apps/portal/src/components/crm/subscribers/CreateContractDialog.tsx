@@ -385,9 +385,7 @@ export function CreateContractForm({
         setSaveError('La tarifa del plan cambió. Revisa el nuevo valor y confirma de nuevo.');
       } else if (err instanceof ApiError && err.code === 'PLAN_PRICE_REQUIRED') {
         setPriceReload((value) => value + 1);
-        setSaveError(
-          'Este plan no tiene una tarifa vigente para el segmento del cliente. Elige otro plan.',
-        );
+        setSaveError('Este plan no tiene un precio vigente. Elige otro plan.');
       } else if (err instanceof ApiError && err.code === 'PLAN_UNAVAILABLE') {
         setSaveError(PLAN_UNAVAILABLE_MESSAGE);
       } else if (err instanceof ApiError && err.code === 'CUSTOMER_SEGMENT_REQUIRED') {
@@ -468,7 +466,7 @@ export function CreateContractForm({
             </Alert>
           ) : priceState.status === 'ready' && monthlyPrice == null ? (
             <Alert variant="warning">
-              <AlertTitle>{`Este plan no tiene una tarifa vigente para el segmento ${segmentLabel}. Elige otro plan.`}</AlertTitle>
+              <AlertTitle>Este plan no tiene un precio vigente. Elige otro plan.</AlertTitle>
             </Alert>
           ) : monthlyPrice != null ? (
             <p className="text-sm font-medium tabular-nums text-iwana-primary dark:text-white/90">

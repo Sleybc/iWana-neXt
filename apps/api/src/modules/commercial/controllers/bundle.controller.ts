@@ -94,7 +94,10 @@ export class BundleController {
 
   @Get(':id/price')
   @Permissions(AccessPermissionKey.COMMERCIAL_PRICES_READ)
-  @ApiOperation({ summary: 'Calcular precio dinámico del bundle para un segmento' })
+  @ApiOperation({
+    summary:
+      'Calcular precio dinámico del bundle para un segmento (con el precio base si falta el propio)',
+  })
   @ApiQuery({ name: 'segment', enum: CustomerSegment, required: true })
   @ApiQuery({
     name: 'optionalItemIds',

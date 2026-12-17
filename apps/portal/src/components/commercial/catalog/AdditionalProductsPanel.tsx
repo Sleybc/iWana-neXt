@@ -1098,7 +1098,7 @@ export function AdditionalProductsPanel({
                   {...register('basePrice', { valueAsNumber: true })}
                   aria-invalid={errors.basePrice ? 'true' : 'false'}
                   error={errors.basePrice?.message}
-                  helperText="En comodato puedes registrar 0 si no hay cargo recurrente."
+                  helperText="Sin IVA. El IVA se suma al facturar. En comodato puedes registrar 0 si no hay cargo recurrente."
                 />
               )}
 

@@ -180,7 +180,9 @@ export class CatalogController {
 
   @Get(':id/price')
   @Permissions(AccessPermissionKey.COMMERCIAL_PRICES_READ)
-  @ApiOperation({ summary: 'Precio vigente de un ítem para un segmento' })
+  @ApiOperation({
+    summary: 'Precio vigente de un ítem para un segmento (el propio o, si no tiene, el base)',
+  })
   async getCurrentPrice(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('segment', new ParseEnumPipe(CustomerSegment)) segment: CustomerSegment,
