@@ -143,11 +143,26 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
       rows.flatMap((row) => (row.visit_request_id ? [row.visit_request_id] : [])),
       queryRunner,
     );
-    const ticketIdsOf = (row: ExecutionOrderRow): string[] => [
-      ...(row.ticket_id ? [row.ticket_id] : []),
-      ...(row.origin_context === 'ASSURANCE' && row.origin_ref_id ? [row.origin_ref_id] : []),
-      ...((row.visit_request_id ? visits.get(row.visit_request_id)?.ticketId : null) ?? []),
-    ];
+    // Misma clave que la del puerto (uuid::text en minúsculas) en ambas lecturas: una discrepancia
+    // perdería el ticket de la visita y la visita sí resolvería (fallo abierto).
+    const visitOf = (row: ExecutionOrderRow) =>
+      row.visit_request_id ? visits.get(row.visit_request_id.toLowerCase()) : undefined;
+    // El puerto devuelve el ticket o expediente de origen solo cuando falta el propio; aquí se
+    // consulta siempre, porque un origen divergente del propio también es un titular.
+    const visitOrigin = (row: ExecutionOrderRow, context: string): string[] => {
+      const visit = visitOf(row);
+      const ref = visit?.originContext === context ? visit.originRef?.trim() : null;
+      return ref ? [ref] : [];
+    };
+    const ticketIdsOf = (row: ExecutionOrderRow): string[] => {
+      const visitTicket = visitOf(row)?.ticketId;
+      return [
+        ...(row.ticket_id ? [row.ticket_id] : []),
+        ...(row.origin_context === 'ASSURANCE' && row.origin_ref_id ? [row.origin_ref_id] : []),
+        ...(visitTicket ? [visitTicket] : []),
+        ...visitOrigin(row, 'ASSURANCE'),
+      ];
+    };
     const tickets = await this.tickets.findTitularReferences(
       rows.flatMap(ticketIdsOf),
       queryRunner,
@@ -165,9 +180,14 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
           else unresolved = true;
         }
         if (row.visit_request_id) {
-          const visit = visits.get(row.visit_request_id.toLowerCase());
+          const visit = visitOf(row);
           if (visit) {
             references.push(...visit.references);
+            for (const expediente of visitOrigin(row, 'CRM')) {
+              if (UUID_PATTERN.test(expediente)) {
+                references.push({ type: 'EXPEDIENTE', id: expediente.toLowerCase() });
+              }
+            }
             // N-1: una visita sin suscriptor, contrato ni expediente que solo declara un origen
             // que no se sabe interpretar tampoco tiene titular comprobable.
             if (

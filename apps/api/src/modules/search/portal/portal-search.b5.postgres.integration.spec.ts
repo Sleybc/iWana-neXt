@@ -118,6 +118,8 @@ const ticket = {
   other: { id: randomUUID(), number: 'TK-20261130-005' },
   contractBlocked: { id: randomUUID(), number: 'TK-20261130-006' },
   deletedRequester: { id: randomUUID(), number: 'TK-20261130-007' },
+  visibleRequesterBlockedSubject: { id: randomUUID(), number: 'TK-20261130-008' },
+  otherTenant: { id: randomUUID(), number: 'TK-20261130-009' },
 };
 const order = {
   visible: { id: randomUUID(), number: 'OTE-20261130-001' },
@@ -144,6 +146,21 @@ const order = {
   viaVisitProvisioningOrigin: { id: randomUUID(), number: 'OTE-20261130-024' },
   viaVisitMigrationOrigin: { id: randomUUID(), number: 'OTE-20261130-025' },
   viaVisitCrmOriginNotUuid: { id: randomUUID(), number: 'OTE-20261130-026' },
+  // Visita con ticket: sin el ticket de la visita la orden no resolvía (cadena partida en letras).
+  viaVisitTicketVisible: { id: randomUUID(), number: 'OTE-20261130-027' },
+  viaVisitTicketUpperVisible: { id: randomUUID(), number: 'OTE-20261130-028' },
+  viaVisitOriginTicketVisible: { id: randomUUID(), number: 'OTE-20261130-029' },
+  viaVisitTicketNoTitular: { id: randomUUID(), number: 'OTE-20261130-030' },
+  viaTicketNoTitular: { id: randomUUID(), number: 'OTE-20261130-031' },
+  viaVisitTicketAnonymized: { id: randomUUID(), number: 'OTE-20261130-032' },
+  viaVisitTicketUnknown: { id: randomUUID(), number: 'OTE-20261130-033' },
+  viaVisitTicketNotUuid: { id: randomUUID(), number: 'OTE-20261130-034' },
+  viaVisitTicketOriginTicketBlocked: { id: randomUUID(), number: 'OTE-20261130-035' },
+  viaVisitExpedienteOriginExpedienteBlocked: { id: randomUUID(), number: 'OTE-20261130-036' },
+  viaVisitTicketSubjectBlocked: { id: randomUUID(), number: 'OTE-20261130-037' },
+  viaVisitTicketDeletedRequester: { id: randomUUID(), number: 'OTE-20261130-038' },
+  viaVisitTicketProvisioningOrigin: { id: randomUUID(), number: 'OTE-20261130-039' },
+  viaVisitTicketOtherTenant: { id: randomUUID(), number: 'OTE-20261130-040' },
 };
 const expedientes = { linkedToBlocked: randomUUID(), open: randomUUID() };
 const visits = {
@@ -155,6 +172,20 @@ const visits = {
   provisioningOrigin: randomUUID(),
   migrationOrigin: randomUUID(),
   crmOriginNotUuid: randomUUID(),
+  ticketVisible: randomUUID(),
+  ticketUpperVisible: randomUUID(),
+  originTicketVisible: randomUUID(),
+  ticketNoTitular: randomUUID(),
+  ticketAnonymized: randomUUID(),
+  ticketUnknown: randomUUID(),
+  ticketNotUuid: randomUUID(),
+  // Divergencias: `ticket_id`/`expediente_id` de un titular visible y origen de uno bloqueado.
+  ticketVisibleOriginTicketBlocked: randomUUID(),
+  expedienteOpenOriginExpedienteBlocked: randomUUID(),
+  ticketSubjectBlocked: randomUUID(),
+  ticketDeletedRequester: randomUUID(),
+  ticketProvisioningOrigin: randomUUID(),
+  ticketOtherTenant: randomUUID(),
 };
 const invoice = {
   visible: { id: randomUUID(), number: 'FE-000001' },
@@ -255,6 +286,7 @@ async function insertTicket(row: {
   requester?: { type: string; id: string | null };
   subject?: { type: string; id: string };
   assignedTo?: string;
+  tenant?: string;
 }): Promise<void> {
   await dataSource.query(
     `INSERT INTO "${schemaName}".support_tickets (
@@ -263,7 +295,7 @@ async function insertTicket(row: {
      ) VALUES ($1, $2, $3, $4, 'Asunto sintético confidencial', $5, $6, $7, $8, $9, $10, $11)`,
     [
       row.id,
-      tenantId,
+      row.tenant ?? tenantId,
       row.number,
       row.type ?? 'CUSTOMER_INCIDENT',
       row.requester?.type ?? 'EXTERNAL',
@@ -502,7 +534,96 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
       originContext: 'CRM',
       originRef: 'crm-sintetico-no-uuid',
     });
+    await insertVisitRequest({ id: visits.ticketVisible, ticketId: ticket.visible.id });
+    await insertVisitRequest({
+      id: visits.ticketUpperVisible,
+      ticketId: ticket.visible.id.toUpperCase(),
+    });
+    await insertVisitRequest({
+      id: visits.originTicketVisible,
+      originContext: 'ASSURANCE',
+      originRef: ticket.visible.id,
+    });
+    await insertVisitRequest({ id: visits.ticketNoTitular, ticketId: ticket.other.id });
+    await insertVisitRequest({ id: visits.ticketAnonymized, ticketId: ticket.anonymized.id });
+    await insertVisitRequest({ id: visits.ticketUnknown, ticketId: randomUUID() });
+    await insertVisitRequest({ id: visits.ticketNotUuid, ticketId: 'ticket-sintetico-no-uuid' });
+    await insertVisitRequest({
+      id: visits.ticketVisibleOriginTicketBlocked,
+      ticketId: ticket.visible.id,
+      originContext: 'ASSURANCE',
+      originRef: ticket.blocked.id.toUpperCase(),
+    });
+    await insertVisitRequest({
+      id: visits.expedienteOpenOriginExpedienteBlocked,
+      expedienteId: expedientes.open,
+      originContext: 'CRM',
+      originRef: expedientes.linkedToBlocked,
+    });
     await insertOrder({ ...order.viaTicketBlocked, ticketId: ticket.blocked.id });
+    await insertOrder({ ...order.viaTicketNoTitular, ticketId: ticket.other.id });
+    await insertOrder({ ...order.viaVisitTicketVisible, visitRequestId: visits.ticketVisible });
+    await insertOrder({
+      ...order.viaVisitTicketUpperVisible,
+      visitRequestId: visits.ticketUpperVisible,
+    });
+    await insertOrder({
+      ...order.viaVisitOriginTicketVisible,
+      visitRequestId: visits.originTicketVisible,
+    });
+    await insertOrder({ ...order.viaVisitTicketNoTitular, visitRequestId: visits.ticketNoTitular });
+    await insertOrder({
+      ...order.viaVisitTicketAnonymized,
+      visitRequestId: visits.ticketAnonymized,
+    });
+    await insertOrder({ ...order.viaVisitTicketUnknown, visitRequestId: visits.ticketUnknown });
+    await insertOrder({ ...order.viaVisitTicketNotUuid, visitRequestId: visits.ticketNotUuid });
+    await insertTicket({
+      ...ticket.visibleRequesterBlockedSubject,
+      requester: subscriberRef(subscribers.visible),
+      subject: { type: 'CONTRACT', id: contracts.blocked },
+    });
+    // Ticket de otra empresa: existe en la tabla pero no en el tenant de la consulta.
+    await insertTicket({ ...ticket.otherTenant, tenant: randomUUID() });
+    await insertVisitRequest({
+      id: visits.ticketSubjectBlocked,
+      ticketId: ticket.visibleRequesterBlockedSubject.id,
+    });
+    await insertVisitRequest({
+      id: visits.ticketDeletedRequester,
+      ticketId: ticket.deletedRequester.id,
+    });
+    await insertVisitRequest({
+      id: visits.ticketProvisioningOrigin,
+      ticketId: ticket.visible.id,
+      originContext: 'PROVISIONING',
+      originRef: 'aprovisionamiento-con-ticket-sintetico',
+    });
+    await insertVisitRequest({ id: visits.ticketOtherTenant, ticketId: ticket.otherTenant.id });
+    await insertOrder({
+      ...order.viaVisitTicketSubjectBlocked,
+      visitRequestId: visits.ticketSubjectBlocked,
+    });
+    await insertOrder({
+      ...order.viaVisitTicketDeletedRequester,
+      visitRequestId: visits.ticketDeletedRequester,
+    });
+    await insertOrder({
+      ...order.viaVisitTicketProvisioningOrigin,
+      visitRequestId: visits.ticketProvisioningOrigin,
+    });
+    await insertOrder({
+      ...order.viaVisitTicketOtherTenant,
+      visitRequestId: visits.ticketOtherTenant,
+    });
+    await insertOrder({
+      ...order.viaVisitTicketOriginTicketBlocked,
+      visitRequestId: visits.ticketVisibleOriginTicketBlocked,
+    });
+    await insertOrder({
+      ...order.viaVisitExpedienteOriginExpedienteBlocked,
+      visitRequestId: visits.expedienteOpenOriginExpedienteBlocked,
+    });
     await insertOrder({ ...order.viaVisitTicketBlocked, visitRequestId: visits.ticketBlocked });
     await insertOrder({
       ...order.viaVisitProvisioningOrigin,
@@ -829,6 +950,13 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
         order.viaTicketVisible,
         order.viaVisitVisible,
         order.viaExpedienteOpen,
+        // Ticket de la visita: por el campo, en mayúsculas, por el origen Mesa de ayuda, y un
+        // ticket sin referencia de titular se trata como el ticket directo de la orden.
+        order.viaVisitTicketVisible,
+        order.viaVisitTicketUpperVisible,
+        order.viaVisitOriginTicketVisible,
+        order.viaVisitTicketNoTitular,
+        order.viaTicketNoTitular,
       ]) {
         const result = await search(support(), visibleOrder.number);
         expect(result.exactMatch).toMatchObject({ type: 'execution_order', id: visibleOrder.id });
@@ -844,6 +972,19 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
         order.viaAssuranceOriginNotUuid,
         order.viaCrmOriginNotUuid,
         order.viaVisitTicketBlocked,
+        // El ticket de la visita no se anula por existir: anonimizado, inexistente o sin forma de UUID.
+        order.viaVisitTicketAnonymized,
+        order.viaVisitTicketUnknown,
+        order.viaVisitTicketNotUuid,
+        // El origen de la visita declara otro titular que su ticket o su expediente.
+        order.viaVisitTicketOriginTicketBlocked,
+        order.viaVisitExpedienteOriginExpedienteBlocked,
+        // Ticket de la visita con solicitante visible y asunto bloqueado, con solicitante borrado,
+        // con origen sin titular comprobable y de otra empresa.
+        order.viaVisitTicketSubjectBlocked,
+        order.viaVisitTicketDeletedRequester,
+        order.viaVisitTicketProvisioningOrigin,
+        order.viaVisitTicketOtherTenant,
         // N-1: la visita no trae suscriptor, contrato ni expediente, solo su origen.
         order.viaVisitProvisioningOrigin,
         order.viaVisitMigrationOrigin,
