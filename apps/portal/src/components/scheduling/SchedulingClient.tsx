@@ -82,6 +82,8 @@ import {
   buildDailyDraftFromDrop,
   buildDisplayWindowFromOperatingWindow,
   isSameDailyDraft,
+  getDailyDraftValidationMessage,
+  moveDailyDraftToTime,
   validateDailyDraft,
   type DailyDraftEvent,
 } from './daily-schedule-draft';
@@ -233,10 +235,14 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const [pendingManualSelectionDraft, setPendingManualSelectionDraft] =
     useState<MatrixManualScheduleDraft | null>(null);
   const [isPendingConfirmOpen, setIsPendingConfirmOpen] = useState(false);
+  // La franja del diálogo viene del borrador de la agenda: ahí se puede cambiar la duración.
+  const [isConfirmingDailyDraft, setIsConfirmingDailyDraft] = useState(false);
   const [isPendingContextSaving, setIsPendingContextSaving] = useState(false);
   const [isPendingScheduling, setIsPendingScheduling] = useState(false);
   const [isLoadingPendingRecommendations, setIsLoadingPendingRecommendations] = useState(false);
   const [pendingRecommendationError, setPendingRecommendationError] = useState<string | null>(null);
+  // Por qué falló «Confirmar agendamiento»: se ve dentro del diálogo y no en el panel.
+  const [pendingConfirmError, setPendingConfirmError] = useState<string | null>(null);
   const [pendingScheduleCreateWorkOrder, setPendingScheduleCreateWorkOrder] = useState(true);
   const [pendingScheduleWorkOrderNotes, setPendingScheduleWorkOrderNotes] = useState('');
   const [dailyDraft, setDailyDraft] = useState<DailyDraftEvent | null>(null);
@@ -411,6 +417,34 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     [dailyOperatingWindow, events, timeZone],
   );
 
+  // La duración elegida en el diálogo se aplica al borrador de la rejilla y a lo que se envía.
+  const handleDailyDraftDurationChange = useCallback(
+    (durationMinutes: number) => {
+      if (!dailyDraft) {
+        return;
+      }
+
+      const moved = moveDailyDraftToTime(
+        { ...dailyDraft, durationMinutes },
+        dailyDraft.dayKey,
+        dailyDraft.assignedUserId,
+        toLocalTimeValue(dailyDraft.scheduledStartAt, timeZone),
+        timeZone,
+      );
+      // Sin franja válida para esa duración (hora inexistente): el borrador se queda como estaba.
+      if (deriveDurationMinutes(moved.scheduledStartAt, moved.scheduledEndAt) !== durationMinutes) {
+        return;
+      }
+
+      setDailyDraft(validateDailyDraft(moved, dailyOperatingWindow, events, timeZone));
+      setPendingConfirmError(null);
+      setPendingManualSelectionDraft((current) =>
+        current ? { ...current, duration: String(durationMinutes) } : current,
+      );
+    },
+    [dailyDraft, dailyOperatingWindow, events, timeZone],
+  );
+
   const handleDailyDraftDiscard = useCallback(() => {
     setDailyDraft(null);
   }, []);
@@ -444,6 +478,8 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       });
       setPendingVisitRecommendations([]);
       setSelectedPendingRecommendationId(null);
+      setIsConfirmingDailyDraft(true);
+      setPendingConfirmError(null);
       setIsPendingConfirmOpen(true);
     } catch (confirmError) {
       setError(
@@ -1162,7 +1198,11 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             setIsPendingContextSaving(false);
           }
         }}
-        onOpenConfirm={() => setIsPendingConfirmOpen(true)}
+        onOpenConfirm={() => {
+          setIsConfirmingDailyDraft(false);
+          setPendingConfirmError(null);
+          setIsPendingConfirmOpen(true);
+        }}
         onClose={clearPendingVisitSelection}
       />
     );
@@ -1453,9 +1493,24 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
         isSubmitting={isPendingScheduling}
         createWorkOrder={pendingScheduleCreateWorkOrder}
         workOrderNotes={pendingScheduleWorkOrderNotes}
-        onOpenChange={setIsPendingConfirmOpen}
+        error={pendingConfirmError}
+        onOpenChange={(open) => {
+          setPendingConfirmError(null);
+          setIsPendingConfirmOpen(open);
+        }}
         onCreateWorkOrderChange={setPendingScheduleCreateWorkOrder}
         onWorkOrderNotesChange={setPendingScheduleWorkOrderNotes}
+        {...(isConfirmingDailyDraft &&
+        dailyDraft &&
+        dailyDraft.visitRequestId === selectedPendingVisitRequest?.id
+          ? {
+              onDurationChange: handleDailyDraftDurationChange,
+              durationProblem:
+                dailyDraft.validationState === 'valid'
+                  ? null
+                  : getDailyDraftValidationMessage(dailyDraft.validationState),
+            }
+          : {})}
         onConfirm={async () => {
           if (!selectedPendingVisitRequest) {
             return;
@@ -1477,6 +1532,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             return;
           }
 
+          setPendingConfirmError(null);
           setIsPendingScheduling(true);
           const scheduledVisitRequestId = selectedPendingVisitRequest.id;
           try {
@@ -1514,7 +1570,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             clearPendingVisitQueryParams();
             await loadData();
           } catch (pendingError) {
-            setPendingRecommendationError(mapSchedulingError(pendingError));
+            setPendingConfirmError(mapSchedulingError(pendingError));
           } finally {
             setIsPendingScheduling(false);
           }

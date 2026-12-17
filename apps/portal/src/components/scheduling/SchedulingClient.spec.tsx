@@ -1242,6 +1242,195 @@ describe('SchedulingClient', () => {
     },
   );
 
+  // «Duración» del diálogo «Confirmar agendamiento» cuando la franja viene del borrador de la agenda:
+  // la rejilla y lo que viaja a `visitRequests.schedule` quedan en la misma duración.
+  describe('duración elegida al confirmar el borrador de la agenda', () => {
+    const NOW = '2026-06-23T11:00:00.000Z';
+    const START = '2026-06-23T19:00:00.000Z'; // 14:00 de Bogotá
+
+    async function dropDraftAndOpenConfirm(events: ReturnType<typeof buildEvent>[] = []) {
+      wfmApiMock.events.list.mockResolvedValue({
+        data: events,
+        meta: {
+          nextCursor: null,
+          total: events.length,
+          totalIsEstimate: false,
+          page: 1,
+          limit: 100,
+          totalPages: 1,
+          hasMore: false,
+          mode: 'page',
+          capabilities: { randomAccess: true, sortableFields: [] },
+          sort: null,
+        },
+      });
+      wfmApiMock.visitRequests.list.mockResolvedValue({
+        items: [buildPendingVisitRequest()],
+        meta: { total: 1, page: 1, limit: 8, totalPages: 1 },
+      });
+      wfmApiMock.visitRequests.schedule.mockResolvedValue({
+        ...buildPendingVisitRequest(),
+        expedienteId: null,
+      });
+      render(<SchedulingClient surface="agenda" />);
+
+      const dropTarget = await screen.findByRole('gridcell', { name: /^Luisa Campos, 14:00/ });
+      const dragPayload = serializePendingVisitDragPayload({
+        visitRequestId: 'vr-1',
+        organizationSiteId: '77777777-7777-4777-8777-777777777777',
+        workType: WfmWorkType.INSTALLATION,
+        durationMinutes: 90,
+        customerDisplayName: 'María Gómez',
+        title: 'Instalación GPON barrio norte',
+      });
+      const dataTransfer = {
+        getData: jest.fn((type: string) => (type === PENDING_VISIT_DRAG_MIME ? dragPayload : '')),
+        dropEffect: 'copy',
+      };
+      fireEvent.dragOver(dropTarget, { dataTransfer });
+      fireEvent.drop(dropTarget, { dataTransfer });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmar agenda' }));
+      return screen.findByRole('dialog', { name: /Confirmar agendamiento/i });
+    }
+
+    async function chooseDuration(dialog: HTMLElement, label: string) {
+      fireEvent.click(within(dialog).getByRole('combobox', { name: 'Duración' }));
+      fireEvent.click(await screen.findByRole('option', { name: label }));
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(NOW));
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it.each([
+      ['1 h', 60],
+      ['45 min', 45],
+    ])(
+      'al elegir %s, el POST termina a inicio + %i min y el borrador queda igual',
+      async (label, minutes) => {
+        const dialog = await dropDraftAndOpenConfirm();
+        // El borrador nace con la duración del pendiente (90 min).
+        expect(within(dialog).getByRole('combobox', { name: 'Duración' })).toHaveTextContent(
+          '1 h 30 min',
+        );
+
+        await chooseDuration(dialog, label);
+        const end = new Date(new Date(START).getTime() + minutes * 60_000);
+        expect(within(dialog).getByText('Franja:').parentElement).toHaveTextContent(
+          end.toLocaleTimeString('es-CO', {
+            hour: 'numeric',
+            minute: '2-digit',
+            timeZone: 'America/Bogota',
+          }),
+        );
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+        await screen.findByText(/quedó agendada correctamente/);
+        expect(wfmApiMock.visitRequests.schedule).toHaveBeenCalledWith(
+          'vr-1',
+          expect.objectContaining({
+            scheduledStartAt: START,
+            scheduledEndAt: end.toISOString(),
+          }),
+        );
+      },
+    );
+
+    describe('si el agendamiento falla', () => {
+      const CONFLICT = 'La persona ya tiene otra visita en esa franja.';
+      const failOnce = () =>
+        wfmApiMock.visitRequests.schedule.mockRejectedValueOnce(
+          new ApiError(409, 'SCHEDULE_CONFLICT', CONFLICT),
+        );
+
+      it('el motivo se ve una sola vez dentro del diálogo, que sigue abierto', async () => {
+        const dialog = await dropDraftAndOpenConfirm();
+        failOnce();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(CONFLICT);
+        expect(screen.getAllByText(CONFLICT)).toHaveLength(1);
+        expect(within(dialog).getByRole('button', { name: 'Confirmar agenda' })).toBeEnabled();
+      });
+
+      it('al cambiar la duración el aviso desaparece', async () => {
+        const dialog = await dropDraftAndOpenConfirm();
+        failOnce();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+        await within(dialog).findByRole('alert');
+
+        await chooseDuration(dialog, '1 h');
+        await waitFor(() => expect(screen.queryByText(CONFLICT)).not.toBeInTheDocument());
+      });
+
+      it('al cerrar y volver a abrir no queda el aviso viejo', async () => {
+        const dialog = await dropDraftAndOpenConfirm();
+        failOnce();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+        await within(dialog).findByRole('alert');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Confirmar agenda' }));
+        const reopened = await screen.findByRole('dialog', { name: /Confirmar agendamiento/i });
+        expect(within(reopened).queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.queryByText(CONFLICT)).not.toBeInTheDocument();
+      });
+
+      it('el reintento correcto agenda y cierra el diálogo', async () => {
+        const dialog = await dropDraftAndOpenConfirm();
+        failOnce();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+        await within(dialog).findByRole('alert');
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+        await screen.findByText(/quedó agendada correctamente/);
+        expect(wfmApiMock.visitRequests.schedule).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText(CONFLICT)).not.toBeInTheDocument();
+      });
+    });
+
+    it('«Volver» conserva el borrador con la duración elegida', async () => {
+      const dialog = await dropDraftAndOpenConfirm();
+      await chooseDuration(dialog, '1 h');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(
+        screen.getByRole('group', { name: /Instalación GPON barrio norte, 14:00 a 15:00/ }),
+      ).toBeInTheDocument();
+    });
+
+    it('una duración que choca con otra visita muestra el motivo y no deja confirmar', async () => {
+      // Otra visita de la misma persona de 15:30 a 16:30: 90 min (hasta 15:30) caben, 2 h no.
+      const dialog = await dropDraftAndOpenConfirm([
+        {
+          ...buildEvent(),
+          id: 'evt-choque',
+          scheduledStartAt: '2026-06-23T20:30:00.000Z',
+          scheduledEndAt: '2026-06-23T21:30:00.000Z',
+        },
+      ]);
+      expect(within(dialog).getByRole('button', { name: 'Confirmar agenda' })).toBeEnabled();
+
+      await chooseDuration(dialog, '2 h');
+      expect(await within(dialog).findByText('Cruce con otra agenda')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Confirmar agenda' })).toBeDisabled();
+
+      await chooseDuration(dialog, '1 h');
+      await waitFor(() =>
+        expect(within(dialog).queryByText('Cruce con otra agenda')).not.toBeInTheDocument(),
+      );
+      expect(within(dialog).getByRole('button', { name: 'Confirmar agenda' })).toBeEnabled();
+      expect(wfmApiMock.visitRequests.schedule).not.toHaveBeenCalled();
+    });
+  });
+
   it('renderiza el resumen operativo y no muestra calendario completo en dashboard', async () => {
     pathnameMock = '/dashboard/scheduling';
     wfmApiMock.events.list.mockResolvedValue({

@@ -53,6 +53,7 @@ import { PendingVisitRailCard } from './PendingVisitRailCard';
 import {
   DAILY_DRAFT_MIN_DURATION_MINUTES,
   DAILY_TIMELINE_SLOT_MINUTES,
+  getDailyDraftValidationMessage,
   moveDailyDraftToTime,
   PENDING_VISIT_DRAG_MIME,
   buildDisplayWindowFromOperatingWindow,
@@ -260,21 +261,6 @@ function buildSlotSelection(
   };
 }
 
-function getDraftValidationMessage(validationState: DailyDraftEvent['validationState']): string {
-  switch (validationState) {
-    case 'out-of-window':
-      return 'Fuera de ventana operativa';
-    case 'conflict':
-      return 'Cruce con otra agenda';
-    case 'in-the-past':
-      return 'La franja ya pasó';
-    case 'incomplete':
-      return 'Borrador incompleto';
-    default:
-      return 'Listo para confirmar';
-  }
-}
-
 function PendingVisitsRail({
   pendingVisitRequests,
   selectedPendingVisitRequestId,
@@ -358,14 +344,17 @@ interface DraftGestureHandle {
 
 type DraftGesture = 'move' | 'resize-start' | 'resize-end';
 
-/** Celda de la rejilla bajo el puntero: sus cajas son las reales, aunque el borrador las cubra. */
+/**
+ * Celda de la rejilla bajo el puntero: sus cajas son las reales, aunque el borrador las cubra.
+ * `timeValue` es su inicio y `endTimeValue` su fin: estirar el final termina donde acaba la celda.
+ */
 function slotAtPoint(
   grid: Element,
   clientX: number,
   clientY: number,
   rangeStartMin: number,
   rows: readonly AgendaRow[],
-): { technicianId: string; timeValue: string } | null {
+): { technicianId: string; timeValue: string; endTimeValue: string } | null {
   for (const cell of grid.querySelectorAll<HTMLElement>('[role="gridcell"]')) {
     const box = cell.getBoundingClientRect();
     if (clientX < box.left || clientX >= box.right || clientY < box.top || clientY >= box.bottom) {
@@ -373,11 +362,15 @@ function slotAtPoint(
     }
     const technician = rows[Number(cell.dataset['row'])];
     if (!technician?.dispatchable) return null;
+    const slotStartMin = rangeStartMin + Number(cell.dataset['col']) * DAILY_TIMELINE_SLOT_MINUTES;
     return {
       technicianId: technician.id,
-      timeValue: formatClock(
-        rangeStartMin + Number(cell.dataset['col']) * DAILY_TIMELINE_SLOT_MINUTES,
-      ),
+      timeValue: formatClock(slotStartMin),
+      // La última celda del día termina a medianoche: `formatClock` la escribiría «00:00».
+      endTimeValue:
+        slotStartMin + DAILY_TIMELINE_SLOT_MINUTES >= MINUTES_PER_DAY
+          ? '24:00'
+          : formatClock(slotStartMin + DAILY_TIMELINE_SLOT_MINUTES),
     };
   }
   return null;
@@ -482,7 +475,7 @@ function DailyDraft({
             )
           : mode === 'resize-start'
             ? resizeDailyDraftStart(current, slot.timeValue, timeZone)
-            : resizeDailyDraftEnd(current, slot.timeValue, timeZone),
+            : resizeDailyDraftEnd(current, slot.endTimeValue, timeZone),
       );
     };
     const stop = () => {
@@ -561,7 +554,7 @@ function DailyDraft({
           className="flex items-center gap-1 text-xs font-semibold text-error-700 dark:text-error-400"
         >
           <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />
-          <span className="truncate">{getDraftValidationMessage(draft.validationState)}</span>
+          <span className="truncate">{getDailyDraftValidationMessage(draft.validationState)}</span>
         </span>
       ) : null}
     </DraftEventBlock>
@@ -899,7 +892,7 @@ export function ScheduleCalendar({
       )}
     >
       {view === 'day' && canDispatch
-        ? 'Arrastra un pendiente a una franja o haz clic en una franja libre; ajusta el borrador y confírmalo. '
+        ? 'Arrastra un pendiente a una franja o haz clic en una franja libre; estira el borrador por sus bordes o cambia la duración al confirmar. '
         : ''}
       {KEYBOARD_HELP}
       {view === 'day'

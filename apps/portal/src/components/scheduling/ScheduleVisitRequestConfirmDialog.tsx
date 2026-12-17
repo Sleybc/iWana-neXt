@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Select,
 } from '@iwana/ui';
 import type {
   EligibleAssignee,
@@ -29,6 +30,7 @@ import {
   getVisitRequestTitle,
 } from './pending-visits-ui';
 import { toIsoFromLocalDateAndTime } from './schedule-event-time';
+import { buildDurationSelectOptions } from './reschedule-visit-ui';
 import type { MatrixManualScheduleDraft } from './matrix-scheduling-selection';
 import { useAgendaTimeZone } from './agenda-zone';
 
@@ -60,6 +62,12 @@ interface ScheduleVisitRequestConfirmDialogProps {
   onWorkOrderNotesChange: (value: string) => void;
   /** ADR-076 — callback para el motivo de visita adicional. */
   onAdditionalReasonChange?: (value: string) => void;
+  /** Solo la franja que viene del borrador de la agenda: con ella se puede cambiar la duración. */
+  onDurationChange?: (minutes: number) => void;
+  /** Motivo por el que la franja con la duración elegida no se puede confirmar. */
+  durationProblem?: string | null;
+  /** Por qué falló el agendamiento; el diálogo sigue abierto para reintentar. */
+  error?: string | null;
   onConfirm: () => Promise<void>;
 }
 
@@ -78,6 +86,9 @@ export function ScheduleVisitRequestConfirmDialog({
   onCreateWorkOrderChange,
   onWorkOrderNotesChange,
   onAdditionalReasonChange,
+  onDurationChange,
+  durationProblem = null,
+  error = null,
   onConfirm,
 }: ScheduleVisitRequestConfirmDialogProps) {
   const timeZone = useAgendaTimeZone();
@@ -98,7 +109,9 @@ export function ScheduleVisitRequestConfirmDialog({
   const hasSelection = Boolean(recommendation) || Boolean(manualSelectionDraft && manualStartAt);
   const confirmTitle = recommendation ? 'Franja sugerida por el sistema' : 'Agenda manual validada';
   const hasOriginCollision = collisionInfo?.hasOriginCollision === true;
-  const canConfirm = hasSelection && (!hasOriginCollision || additionalReason.trim().length > 0);
+  const canEditDuration = Boolean(manualSelectionDraft && onDurationChange && !recommendation);
+  const canConfirm =
+    hasSelection && !durationProblem && (!hasOriginCollision || additionalReason.trim().length > 0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -183,6 +196,20 @@ export function ScheduleVisitRequestConfirmDialog({
                       ? `${formatWfmDateTime(manualStartAt, timeZone)} - ${formatWfmDateTime(manualEndAt, timeZone)}`
                       : 'Sin franja válida'}
                 </p>
+                {canEditDuration && manualSelectionDraft ? (
+                  <div className="max-w-xs">
+                    <Select
+                      id="confirm-visit-request-duration"
+                      label="Duración"
+                      value={manualSelectionDraft.duration}
+                      options={buildDurationSelectOptions([Number(manualSelectionDraft.duration)])}
+                      disabled={isSubmitting}
+                      {...(durationProblem ? { error: durationProblem } : {})}
+                      errorOrigin="blur"
+                      onChange={(event) => onDurationChange?.(Number(event.target.value))}
+                    />
+                  </div>
+                ) : null}
                 {recommendation ? (
                   <p>
                     <span className="font-semibold text-iwana-primary dark:text-white">Score:</span>{' '}
@@ -234,6 +261,13 @@ export function ScheduleVisitRequestConfirmDialog({
                   onChange={(event) => onWorkOrderNotesChange(event.target.value)}
                 />
               </div>
+
+              {error ? (
+                <Alert variant="error" icon={<AlertTriangle />}>
+                  <AlertTitle>No se pudo agendar la visita</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
             </DialogBody>
 
             <DialogFooter>

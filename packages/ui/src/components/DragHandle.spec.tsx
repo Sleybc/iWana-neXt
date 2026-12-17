@@ -67,6 +67,24 @@ describe('DragHandle: asa del borrador (§3.19, §3.41.14 CA 5)', () => {
     expect(handle().className).toContain('top-0');
   });
 
+  it('pinta una marca de agarre decorativa que no intercepta el puntero ni cambia las medidas', () => {
+    act(() => root.render(<DragHandle edge="end" />));
+    const grip = handle().querySelector<HTMLElement>('[data-grip]')!;
+    expect(grip.getAttribute('aria-hidden')).toBe('true');
+    expect(grip.className).toContain('pointer-events-none');
+    // Tokens existentes: neutral-800 en claro y neutral-400 en oscuro (contraste ≥ 3:1).
+    expect(grip.className).toContain('bg-iwana-neutral-800');
+    expect(grip.className).toContain('dark:bg-iwana-neutral-400');
+    // Cabe en los 8 px del asa: 4 px de ancho en Día y 4 px de alto en Semana.
+    expect(grip.className).toContain('w-1');
+    expect(handle().className).toContain('w-2');
+    act(() => root.render(<DragHandle edge="end" orientation="vertical" />));
+    const vertical = handle().querySelector<HTMLElement>('[data-grip]')!;
+    expect(vertical.className).toContain('h-1');
+    expect(vertical.className).toContain('w-5');
+    expect(handle().className).toContain('h-2');
+  });
+
   it('entrega el puntero al arrastre: respeta `onPointerDown`, `className` y el resto de atributos', () => {
     const onPointerDown = jest.fn();
     act(() =>

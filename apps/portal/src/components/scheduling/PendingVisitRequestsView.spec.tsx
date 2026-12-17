@@ -890,5 +890,43 @@ describe('PendingVisitRequestsView', () => {
         }),
       );
     });
+
+    it('si el agendamiento falla, el motivo se ve una sola vez dentro del diálogo y se puede reintentar', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-06-01T11:00:00.000Z'));
+      const conflict = 'La persona ya tiene otra visita en esa franja.';
+      const { ApiError } = jest.requireMock('@/lib/api-client') as {
+        ApiError: new (status: number, code: string, message: string) => Error;
+      };
+      const request = buildVisitRequest({
+        expedienteId: null,
+        requestedWindowStartAt: '2026-06-02T14:00:00.000Z',
+        requestedWindowEndAt: '2026-06-02T18:00:00.000Z',
+      });
+      wfmApi.visitRequests.list.mockResolvedValue({
+        items: [request],
+        meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+      });
+      wfmApi.visitRequests.schedule
+        .mockRejectedValueOnce(new ApiError(409, 'SCHEDULE_CONFLICT', conflict))
+        .mockResolvedValue(request);
+
+      render(<PendingVisitRequestsView />);
+      fireEvent.click((await screen.findAllByRole('button', { name: /Abrir despacho para/ }))[0]!);
+      fireEvent.click(await screen.findByRole('button', { name: /Prefiero agendar manualmente/i }));
+      fireEvent.click(await screen.findByRole('combobox', { name: 'Técnico' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Luisa Campos' }));
+      fireEvent.click(screen.getByRole('button', { name: '10:00' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Revisar agenda manual' }));
+      const dialog = await screen.findByRole('dialog', { name: /Confirmar agendamiento/i });
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(conflict);
+      expect(screen.getAllByText(conflict)).toHaveLength(1);
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar agenda' }));
+      await screen.findByText(/quedó agendada correctamente/);
+      expect(wfmApi.visitRequests.schedule).toHaveBeenCalledTimes(2);
+    });
   });
 });

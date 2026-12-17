@@ -325,6 +325,8 @@ function PendingVisitRequestsContent() {
     useState<MatrixManualScheduleDraft | null>(null);
   const [isLoadingRecommendations, setIsLoadingRecommendations] = useState(false);
   const [recommendationError, setRecommendationError] = useState<string | null>(null);
+  // Por qué falló «Confirmar agendamiento»: se ve dentro del diálogo y no en el panel.
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleCreateWorkOrder, setScheduleCreateWorkOrder] = useState(true);
@@ -1321,7 +1323,11 @@ function PendingVisitRequestsContent() {
         workOrderNotes={scheduleWorkOrderNotes}
         collisionInfo={scheduleCollisionInfo}
         additionalReason={scheduleAdditionalReason}
-        onOpenChange={setIsConfirmOpen}
+        error={confirmError}
+        onOpenChange={(open) => {
+          setConfirmError(null);
+          setIsConfirmOpen(open);
+        }}
         onCreateWorkOrderChange={setScheduleCreateWorkOrder}
         onWorkOrderNotesChange={setScheduleWorkOrderNotes}
         onAdditionalReasonChange={setScheduleAdditionalReason}
@@ -1346,6 +1352,7 @@ function PendingVisitRequestsContent() {
             return;
           }
 
+          setConfirmError(null);
           setIsScheduling(true);
           try {
             const feedbackMessage = await scheduleVisitRequestWithFollowUp({
@@ -1371,7 +1378,7 @@ function PendingVisitRequestsContent() {
             resetRecommendationState();
             await loadInbox();
           } catch (schedulingError) {
-            setRecommendationError(mapPendingVisitError(schedulingError));
+            setConfirmError(mapPendingVisitError(schedulingError));
           } finally {
             setIsScheduling(false);
           }

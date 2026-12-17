@@ -14,6 +14,7 @@ import {
 import { ApiError } from '@/lib/api-client';
 import type { WfmOperatingWindowResult, WfmScheduleEvent } from '@/lib/api-client';
 import { formatInstant, minutesOfDay, timeOfDay } from '@/lib/agenda-time';
+import { QUICK_DURATION_OPTIONS } from './schedule-event-time';
 
 export const RESCHEDULE_DIALOG_TITLE = 'Reagendar visita';
 export const RESCHEDULE_DIALOG_DESCRIPTION =
@@ -59,6 +60,28 @@ export function formatDurationLabel(minutes: number): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/**
+ * Opciones del campo «Duración»: las rápidas más las duraciones dadas que no estén en la lista
+ * (la actual de la visita o del borrador), de menor a mayor. La usan «Reagendar visita» y
+ * «Confirmar agendamiento».
+ */
+export function buildDurationSelectOptions(
+  currentMinutes: readonly number[],
+): { value: string; label: string }[] {
+  const options = QUICK_DURATION_OPTIONS.map((option) => ({
+    value: String(option.minutes),
+    label: option.label,
+  }));
+  const known = new Set(options.map((option) => option.value));
+  for (const minutes of currentMinutes) {
+    if (minutes > 0 && !known.has(String(minutes))) {
+      known.add(String(minutes));
+      options.push({ value: String(minutes), label: formatDurationLabel(minutes) });
+    }
+  }
+  return options.sort((left, right) => Number(left.value) - Number(right.value));
 }
 
 // ── Qué visitas se pueden reagendar ─────────────────────────────────────────────────────────────

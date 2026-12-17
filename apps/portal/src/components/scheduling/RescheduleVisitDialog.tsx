@@ -34,7 +34,6 @@ import { useInvalidSubmitFocus } from '@/components/shared/use-invalid-submit-fo
 import { useAgendaTimeZone } from './agenda-zone';
 import { ScheduleTimeField } from './ScheduleTimeField';
 import {
-  QUICK_DURATION_OPTIONS,
   buildScheduleWindow,
   deriveDurationMinutes,
   getScheduleTimeOptionsForWorkType,
@@ -56,9 +55,9 @@ import {
   RESCHEDULE_OTHER_REASON,
   RESCHEDULE_OTHER_REASON_MAX,
   RESCHEDULE_REASON_OPTIONS,
+  buildDurationSelectOptions,
   conflictMessage,
   findKnownConflict,
-  formatDurationLabel,
   formatRescheduleRange,
   getRescheduleBlock,
   getScheduleWarnings,
@@ -366,23 +365,14 @@ function RescheduleVisitForm({
       ? options
       : [{ value: event.assignedUserId, label: nameOfUser(event.assignedUserId) }, ...options];
   }, [technicians, event.assignedUserId, nameOfUser]);
-  const durationOptions = useMemo<SelectOption[]>(() => {
-    const options = QUICK_DURATION_OPTIONS.map((option) => ({
-      value: String(option.minutes),
-      label: option.label,
-    }));
-    const known = new Set(options.map((option) => option.value));
-    for (const minutes of [
-      Number(defaults.duration),
-      deriveDurationMinutes(event.scheduledStartAt, event.scheduledEndAt),
-    ]) {
-      if (minutes > 0 && !known.has(String(minutes))) {
-        known.add(String(minutes));
-        options.push({ value: String(minutes), label: formatDurationLabel(minutes) });
-      }
-    }
-    return options.sort((left, right) => Number(left.value) - Number(right.value));
-  }, [defaults.duration, event.scheduledStartAt, event.scheduledEndAt]);
+  const durationOptions = useMemo<SelectOption[]>(
+    () =>
+      buildDurationSelectOptions([
+        Number(defaults.duration),
+        deriveDurationMinutes(event.scheduledStartAt, event.scheduledEndAt),
+      ]),
+    [defaults.duration, event.scheduledStartAt, event.scheduledEndAt],
+  );
 
   const knownConflict = useMemo(
     () =>

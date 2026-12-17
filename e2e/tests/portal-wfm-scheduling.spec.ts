@@ -1602,6 +1602,183 @@ test.describe('B6b · puntero táctil', () => {
   });
 });
 
+// ── Duración del borrador de la Agenda: asas y campo «Duración» del diálogo de confirmación ─────
+// Reloj fijo de AGENDA_NOW: el pendiente (instalación, 2 h) se suelta a las 14:00 de Bogotá (19:00Z).
+
+const DRAFT_START_UTC = `${AGENDA_TODAY}T19:00:00.000Z`;
+
+async function dropPendingAtFourteen(page: import('@playwright/test').Page) {
+  await page
+    .locator('[draggable="true"]')
+    .filter({ hasText: PENDING_VISIT_DISPLAY_NAME })
+    .first()
+    .dragTo(page.getByRole('gridcell', { name: /^Luisa Campos, 14:00/ }));
+  const draft = page.getByRole('group', { name: new RegExp(PENDING_VISIT_TITLE, 'i') });
+  await expect(draft).toBeVisible();
+  return draft;
+}
+
+function confirmDialogOf(page: import('@playwright/test').Page) {
+  return page.getByRole('dialog').filter({
+    has: page.getByRole('heading', { name: 'Confirmar agendamiento' }),
+  });
+}
+
+async function chooseDialogDuration(page: import('@playwright/test').Page, label: string) {
+  await confirmDialogOf(page).getByRole('combobox', { name: 'Duración' }).click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
+
+function waitForScheduleRequest(page: import('@playwright/test').Page) {
+  return page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      /\/visit-requests\/[^/]+\/schedule$/.test(new URL(request.url()).pathname),
+  );
+}
+
+test.describe('Agenda · duración del borrador de una visita nueva', () => {
+  for (const [label, minutes] of [
+    ['1 h', 60],
+    ['45 min', 45],
+  ] as const) {
+    test(`al confirmar se puede cambiar la duración a ${label}: el POST termina a inicio + ${minutes} min`, async ({
+      page,
+    }) => {
+      await openAgendaAtFixedClock(page);
+      const draft = await dropPendingAtFourteen(page);
+      await expect(draft).toHaveAccessibleName(/14:00 a 16:00/);
+      await page.getByRole('button', { name: 'Confirmar agenda', exact: true }).click();
+
+      const dialog = confirmDialogOf(page);
+      await expect(dialog.getByRole('combobox', { name: 'Duración' })).toContainText('2 h');
+      await chooseDialogDuration(page, label);
+      const end = new Date(new Date(DRAFT_START_UTC).getTime() + minutes * 60_000);
+      const endLabel = `${String(end.getUTCHours() - 5).padStart(2, '0')}:${String(end.getUTCMinutes()).padStart(2, '0')}`;
+
+      // Volver conserva el borrador con la duración elegida.
+      await dialog.getByRole('button', { name: 'Volver' }).click();
+      await expect(draft).toHaveAccessibleName(new RegExp(`14:00 a ${endLabel}`));
+
+      await page.getByRole('button', { name: 'Confirmar agenda', exact: true }).click();
+      await expect(dialog.getByRole('combobox', { name: 'Duración' })).toBeVisible();
+      const scheduleRequest = waitForScheduleRequest(page);
+      await dialog.getByRole('button', { name: 'Confirmar agenda' }).click();
+      const payload = (await scheduleRequest).postDataJSON() as {
+        scheduledStartAt: string;
+        scheduledEndAt: string;
+      };
+      expect(payload.scheduledStartAt).toBe(DRAFT_START_UTC);
+      expect(payload.scheduledEndAt).toBe(end.toISOString());
+    });
+  }
+
+  test('una duración que choca con otra visita muestra el motivo y no deja confirmar', async ({
+    page,
+  }) => {
+    await openAgendaAtFixedClock(page, {
+      extraEvents: [
+        agendaEvent(
+          'evt-choque',
+          'Visita de las 16:30',
+          `${AGENDA_TODAY}T21:30:00.000Z`,
+          `${AGENDA_TODAY}T22:30:00.000Z`,
+        ),
+      ],
+    });
+    await dropPendingAtFourteen(page);
+    await page.getByRole('button', { name: 'Confirmar agenda', exact: true }).click();
+
+    const dialog = confirmDialogOf(page);
+    const confirm = dialog.getByRole('button', { name: 'Confirmar agenda' });
+    await expect(confirm).toBeEnabled();
+    await chooseDialogDuration(page, '3 h');
+    await expect(dialog.getByText('Cruce con otra agenda')).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await chooseDialogDuration(page, '2 h 30 min');
+    await expect(dialog.getByText('Cruce con otra agenda')).toHaveCount(0);
+    await expect(confirm).toBeEnabled();
+  });
+
+  test('si el servidor responde 409 por choque, el motivo se ve una sola vez dentro del diálogo y se puede reintentar', async ({
+    page,
+  }) => {
+    const conflict = 'La persona ya tiene otra visita en esa franja.';
+    await openAgendaAtFixedClock(page);
+    let attempts = 0;
+    // Registrada después de los mocks de la suite: responde primero.
+    await page.route(/\/visit-requests\/[^/]+\/schedule$/, async (route) => {
+      if (route.request().method() === 'POST' && attempts++ === 0) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 409, code: 'SCHEDULE_CONFLICT', message: conflict }),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+    await dropPendingAtFourteen(page);
+    await page.getByRole('button', { name: 'Confirmar agenda', exact: true }).click();
+
+    const dialog = confirmDialogOf(page);
+    await dialog.getByRole('button', { name: 'Confirmar agenda' }).click();
+    await expect(dialog.getByRole('alert').filter({ hasText: conflict })).toBeVisible();
+    await expect(page.getByText(conflict)).toHaveCount(1);
+    await expect(dialog.getByRole('button', { name: 'Confirmar agenda' })).toBeEnabled();
+
+    // Cambiar la duración borra el aviso; el reintento agenda.
+    await chooseDialogDuration(page, '1 h');
+    await expect(page.getByText(conflict)).toHaveCount(0);
+    const scheduleRequest = waitForScheduleRequest(page);
+    await dialog.getByRole('button', { name: 'Confirmar agenda' }).click();
+    await scheduleRequest;
+    await expect(
+      page.getByText('La solicitud Instalación GPON barrio norte quedó agendada correctamente.'),
+    ).toBeVisible();
+    expect(attempts).toBe(2);
+  });
+
+  test('con el ratón se estira el borde derecho hasta el fin de la celda y se llega al cierre', async ({
+    page,
+  }) => {
+    await openAgendaAtFixedClock(page);
+    const draft = await dropPendingAtFourteen(page);
+    // Con el borrador y las celdas de la tarde a la vista (la rejilla abre en la hora actual).
+    await agendaScroller(page).evaluate((node) => {
+      node.scrollLeft = node.scrollWidth;
+    });
+    const handle = draft.locator('[data-edge="end"]');
+    // La marca de agarre se pinta dentro de los 8 px del asa.
+    await expect(handle.locator('[data-grip]')).toBeVisible();
+    expect((await box(handle)).width).toBe(8);
+
+    const dragEndTo = async (cellName: RegExp) => {
+      const from = await box(handle);
+      const to = await box(page.getByRole('gridcell', { name: cellName }));
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+      await page.mouse.up();
+    };
+
+    // La celda de las 16:30 termina a las 17:00: el borrador termina ahí, no a las 16:30.
+    await dragEndTo(/^Luisa Campos, 16:30/);
+    await expect(draft).toHaveAccessibleName(/14:00 a 17:00/);
+    // La última celda (17:30) termina en el cierre de las 18:00.
+    await dragEndTo(/^Luisa Campos, 17:30/);
+    await expect(draft).toHaveAccessibleName(/14:00 a 18:00/);
+
+    await page.getByRole('button', { name: 'Confirmar agenda', exact: true }).click();
+    const dialog = confirmDialogOf(page);
+    await expect(dialog.getByRole('combobox', { name: 'Duración' })).toContainText('4 h');
+    const scheduleRequest = waitForScheduleRequest(page);
+    await dialog.getByRole('button', { name: 'Confirmar agenda' }).click();
+    const payload = (await scheduleRequest).postDataJSON() as { scheduledEndAt: string };
+    expect(payload.scheduledEndAt).toBe(`${AGENDA_TODAY}T23:00:00.000Z`);
+  });
+});
+
 test('B6b · un perfil que ve la Agenda sin leer el horario operativo la ve sin error, sin horas inventadas y sin leer la ventana operativa', async ({
   page,
 }) => {

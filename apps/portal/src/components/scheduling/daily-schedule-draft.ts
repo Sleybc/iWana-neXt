@@ -210,6 +210,24 @@ export function validateDailyDraft(
   return { ...draft, validationState: 'valid' };
 }
 
+/** Motivo visible de un borrador que no se puede confirmar. */
+export function getDailyDraftValidationMessage(
+  validationState: DailyDraftEvent['validationState'],
+): string {
+  switch (validationState) {
+    case 'out-of-window':
+      return 'Fuera de ventana operativa';
+    case 'conflict':
+      return 'Cruce con otra agenda';
+    case 'in-the-past':
+      return 'La franja ya pasó';
+    case 'incomplete':
+      return 'Borrador incompleto';
+    default:
+      return 'Listo para confirmar';
+  }
+}
+
 export function isSameDailyDraft(left: DailyDraftEvent, right: DailyDraftEvent): boolean {
   return (
     left.visitRequestId === right.visitRequestId &&

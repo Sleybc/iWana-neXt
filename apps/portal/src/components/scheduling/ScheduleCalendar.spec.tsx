@@ -801,6 +801,59 @@ describe('ScheduleCalendar', () => {
       expect(seen).toEqual(['2026-06-05T13:30:00.000Z', '2026-06-05T14:30:00.000Z']);
     });
 
+    it('estirar el final termina donde acaba la celda bajo el puntero; estirar el inicio sigue en su inicio', () => {
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const col = Number(this.dataset['col'] ?? -1);
+        const row = Number(this.dataset['row'] ?? -1);
+        return {
+          left: col * 80,
+          right: col * 80 + 80,
+          top: row * 60,
+          bottom: row * 60 + 60,
+          width: 80,
+          height: 60,
+          x: col * 80,
+          y: row * 60,
+          toJSON: () => ({}),
+        };
+      });
+      const { group, onDailyDraftChange } = renderDraft();
+      const handle = (edge: 'start' | 'end') =>
+        group.querySelector<HTMLElement>(`[data-edge="${edge}"]`)!;
+      const press = (edge: 'start' | 'end') => {
+        const down = new MouseEvent('pointerdown', { bubbles: true, clientX: 1, clientY: 10 });
+        Object.defineProperty(down, 'pointerType', { value: 'mouse' });
+        fireEvent(handle(edge), down);
+      };
+
+      // El rango visible empieza a las 07:00: la columna 7 es 10:30-11:00 y el borrador (08:00 a
+      // 10:00 de la empresa) pasa a terminar a las 11:00, no a las 10:30.
+      press('end');
+      fireEvent(document, new MouseEvent('pointermove', { clientX: 7 * 80 + 5, clientY: 10 }));
+      fireEvent(document, new MouseEvent('pointerup'));
+      expect(onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          durationMinutes: 180,
+          scheduledStartAt: '2026-06-05T13:00:00.000Z',
+          scheduledEndAt: '2026-06-05T16:00:00.000Z',
+        }),
+      );
+
+      // Estirar el inicio no cambia: sigue en el inicio de la celda (columna 1 = 07:30).
+      press('start');
+      fireEvent(document, new MouseEvent('pointermove', { clientX: 1 * 80 + 5, clientY: 10 }));
+      fireEvent(document, new MouseEvent('pointerup'));
+      expect(onDailyDraftChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          durationMinutes: 150,
+          scheduledStartAt: '2026-06-05T12:30:00.000Z',
+          scheduledEndAt: '2026-06-05T15:00:00.000Z',
+        }),
+      );
+    });
+
     it('un borrador inválido bloquea «Confirmar agenda» y explica por qué', () => {
       renderDraft({ dailyDraft: { ...buildDraft(), validationState: 'conflict' } });
       expect(screen.getByRole('button', { name: 'Confirmar agenda' })).toBeDisabled();
