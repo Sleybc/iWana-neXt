@@ -24,6 +24,7 @@ import {
   TablePager,
   TableRow,
   TableSkeletonRows,
+  useToast,
 } from '@iwana/ui';
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { Eye, Pencil, Plus, Router as RouterIcon, ToggleLeft, ToggleRight } from 'lucide-react';
@@ -40,7 +41,8 @@ import {
   type RouterStatusTarget,
 } from '@/components/network/NetworkRouterStatusConfirmDialog';
 import { NetworkRouterDetailSidePeek } from '@/components/network/NetworkRouterDetailSidePeek';
-import { Ipv4NetworkDrawer } from '@/components/network/Ipv4NetworkDrawer';
+import { useArrivalFocus } from '@/components/network/arrival-focus';
+import { NETWORK_PATHS, buildNewIpv4NetworkHref } from '@/components/network/network-return-to';
 import { useNetworkCatalogQuery } from '@/components/network/use-network-catalog-query';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { networkApi } from '@/lib/api-client';
@@ -58,6 +60,7 @@ const ROUTER_STATUS_OPTIONS = [
 
 export function NetworkRouterCatalogClient() {
   const appRouter = useRouter();
+  const { toast } = useToast();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { hasPermission } = usePermissions();
@@ -72,12 +75,11 @@ export function NetworkRouterCatalogClient() {
   const [statusTarget, setStatusTarget] = useState<RouterStatusTarget | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRouter, setEditingRouter] = useState<RouterDto | null>(null);
-  const [networkDrawerOpen, setNetworkDrawerOpen] = useState(false);
-  const [networkRouterContext, setNetworkRouterContext] = useState<RouterDto | null>(null);
   const loadRequestId = useRef(0);
   const openedDetailFromList = useRef(false);
   const listHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const selectedRouterId = searchParams.get('routerId');
+  useArrivalFocus(listHeadingRef);
 
   const requestParams = useMemo((): NetworkCatalogListParams => {
     const status =
@@ -486,9 +488,9 @@ export function NetworkRouterCatalogClient() {
         onClose={() => setDrawerOpen(false)}
         onStale={() => void loadRouters()}
         onRouterCreated={(createdRouter) => {
-          setNetworkRouterContext(createdRouter);
-          setNetworkDrawerOpen(true);
-          setSuccessMessage('Router guardado. Completa su red IPv4.');
+          // CA-RT-10: «Guardar y agregar red» sigue en la página de red; el Toast sobrevive a la navegación.
+          toast({ title: 'Router guardado.' });
+          appRouter.push(buildNewIpv4NetworkHref(createdRouter.id, NETWORK_PATHS.routers));
         }}
         onSaved={async (saved) => {
           await loadRouters();
@@ -504,21 +506,6 @@ export function NetworkRouterCatalogClient() {
           setSuccessMessage(
             `Router ${target.name} ${nextStatus === 'ACTIVE' ? 'activado' : 'desactivado'}.`,
           );
-        }}
-      />
-      <Ipv4NetworkDrawer
-        open={networkDrawerOpen}
-        network={null}
-        routerContext={networkRouterContext}
-        onClose={() => {
-          setNetworkDrawerOpen(false);
-          setNetworkRouterContext(null);
-        }}
-        onSaved={async () => {
-          await loadRouters();
-          setNetworkDrawerOpen(false);
-          setNetworkRouterContext(null);
-          setSuccessMessage('Red IPv4 guardada.');
         }}
       />
       <NetworkRouterDetailSidePeek

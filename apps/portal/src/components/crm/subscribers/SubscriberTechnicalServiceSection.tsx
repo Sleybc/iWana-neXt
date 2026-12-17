@@ -6,7 +6,6 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   Card,
   CardContent,
@@ -14,6 +13,8 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  ProvisioningStatusBadge,
+  RegularizedBadge,
   SkeletonBlock,
 } from '@iwana/ui';
 import { ApiError, networkApi } from '@/lib/api-client';
@@ -22,7 +23,6 @@ import {
   getCommercialActivationDetailLabel,
   getCommercialActivationLabel,
   getControlMethodProductLabel,
-  getProvisioningStatusLabel,
   NETWORK_PROVISIONING_COPY,
 } from '@/components/network/network-provisioning-labels';
 
@@ -31,15 +31,6 @@ interface SubscriberTechnicalServiceSectionProps {
   /** Detalle de un contrato (página de servicio): solo su aprovisionamiento. */
   contractId?: string;
   density?: 'default' | 'dense';
-}
-
-function statusVariant(
-  status: ServiceProvisioningDto['status'],
-): 'success' | 'warning' | 'error' | 'neutral' {
-  if (status === 'ACTIVE' || status === 'CERTIFIED') return 'success';
-  if (status === 'RESERVED') return 'warning';
-  if (status === 'FAILED') return 'error';
-  return 'neutral';
 }
 
 export function SubscriberTechnicalServiceSection({
@@ -136,12 +127,8 @@ export function SubscriberTechnicalServiceSection({
                     <span className="font-mono text-sm font-semibold text-iwana-primary dark:text-white/90">
                       {service.executionOrderNumber}
                     </span>
-                    <Badge variant={statusVariant(service.status)}>
-                      {getProvisioningStatusLabel(service.status)}
-                    </Badge>
-                    {service.origin === 'REGULARIZED' ? (
-                      <Badge variant="info">Regularizado</Badge>
-                    ) : null}
+                    <ProvisioningStatusBadge status={service.status} />
+                    {service.origin === 'REGULARIZED' ? <RegularizedBadge /> : null}
                   </header>
                   <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                     <Field label="Dirección IP" value={service.ip ?? '—'} mono />

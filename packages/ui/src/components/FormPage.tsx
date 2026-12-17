@@ -96,18 +96,28 @@ export function FormPage({
 
 export interface FormPageSectionProps {
   title: string;
+  /** Nivel del título según la página; por defecto `h3`. Bajo un `h1` sin `h2` intermedio, `h2`. */
+  titleAs?: 'h2' | 'h3' | 'h4';
   description?: React.ReactNode;
   /** Campos: rejilla de dos columnas desde `md`; un campo ancho lleva `md:col-span-2`. */
   children: React.ReactNode;
   className?: string;
 }
 
-export function FormPageSection({ title, description, children, className }: FormPageSectionProps) {
+export function FormPageSection({
+  title,
+  titleAs,
+  description,
+  children,
+  className,
+}: FormPageSectionProps) {
   const titleId = React.useId();
   return (
     <Card role="group" aria-labelledby={titleId} className={className}>
       <CardHeader className="flex-col gap-0">
-        <CardTitle id={titleId}>{title}</CardTitle>
+        <CardTitle id={titleId} {...(titleAs ? { as: titleAs } : {})}>
+          {title}
+        </CardTitle>
         {description ? <CardDescription>{description}</CardDescription> : null}
       </CardHeader>
       <CardContent className="grid gap-x-6 gap-y-5 md:grid-cols-2">{children}</CardContent>

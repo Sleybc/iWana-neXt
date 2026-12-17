@@ -2,7 +2,7 @@
 'use client';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ShellLayout, TooltipProvider } from '@iwana/ui';
+import { ShellLayout, ToastRegion, TooltipProvider } from '@iwana/ui';
 import {
   PermissionsProvider,
   usePermissions,
@@ -227,6 +227,8 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
               {/* Dentro del marco: así el `Dialog` vuelve inerte el contenido del shell
                   (`useShellContentInert`). Escucha `iwana:session-expired` y re-autentica sin recargar. */}
               <SessionRecoveryModal />
+              {/* Región única de avisos (R6): «Router guardado», «Red IPv4 creada»… sobreviven a la navegación. */}
+              <ToastRegion />
               <div className="mx-auto max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
             </ShellLayout>
           </TooltipProvider>

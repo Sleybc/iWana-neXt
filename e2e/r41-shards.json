@@ -2,9 +2,9 @@
   "version": 1,
   "shards": 2,
   "balance": {
-    "method": "Duración real por parte de la corrida 46537880506 (main, be439517, agregador): parte 1 = 357,4 s y parte 2 = 436,3 s de pruebas (desvío 18,1 %). A la parte 1, la más corta, se asignó portal-busqueda-global (≈45 s estimados: 17,5 s medidos del bloque simulado en «E2E portal» 46621257169 más ≈28 s del bloque con API real, a ≈3,1 s por prueba como los specs vivos comparables de esa corrida; rango 28-60 s). Estimado resultante: parte 1 ≈ 403 s, parte 2 = 436 s (desvío ≈ 7,7 %); en la parte 2 daría ≈ 25,8 %. También a la parte 1 se asignó portal-importacion-uisp-zona-carga (red simulada, 6 pruebas, ≈3,5 s medidos en la corrida local de la ola 6b1): parte 1 ≈ 407 s, desvío ≈ 6,7 %. A la parte 1 también se asignó portal-company-time-zone (red simulada, 2 pruebas, ≈4 s medidos en la corrida local de la ola 1 de adopción de flujos): parte 1 ≈ 411 s. Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %.",
+    "method": "Duración real por parte de la corrida 46537880506 (main, be439517, agregador): parte 1 = 357,4 s y parte 2 = 436,3 s de pruebas (desvío 18,1 %). A la parte 1, la más corta, se asignó portal-busqueda-global (≈45 s estimados: 17,5 s medidos del bloque simulado en «E2E portal» 46621257169 más ≈28 s del bloque con API real, a ≈3,1 s por prueba como los specs vivos comparables de esa corrida; rango 28-60 s). Estimado resultante: parte 1 ≈ 403 s, parte 2 = 436 s (desvío ≈ 7,7 %); en la parte 2 daría ≈ 25,8 %. También a la parte 1 se asignó portal-importacion-uisp-zona-carga (red simulada, 6 pruebas, ≈3,5 s medidos en la corrida local de la ola 6b1): parte 1 ≈ 407 s, desvío ≈ 6,7 %. A la parte 1 también se asignó portal-company-time-zone (red simulada, 2 pruebas, ≈4 s medidos en la corrida local de la ola 1 de adopción de flujos): parte 1 ≈ 411 s. A la parte 1 también se asignó portal-network-pages (red simulada, 31 pruebas, ≈38 s medidos en la corrida local de la ola 4 de adopción de flujos): parte 1 ≈ 449 s, parte 2 = 436 s (desvío ≈ 3 %). Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %.",
     "estimatedSeconds": {
-      "1": 411,
+      "1": 449,
       "2": 436
     }
   },
@@ -234,6 +234,10 @@
     {
       "file": "portal-network-interfaces-a11y.spec.ts",
       "shard": 2
+    },
+    {
+      "file": "portal-network-pages.spec.ts",
+      "shard": 1
     },
     {
       "file": "portal-network-provisioning-live.spec.ts",

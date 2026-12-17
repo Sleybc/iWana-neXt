@@ -180,7 +180,7 @@ Hoy edita el panel de `LegacyIpv4NetworkEditor`. Quedan 6 campos editables (Inte
 | Validación                               | R4. Textos: «Selecciona un router.», «Ingresa el bloque IPv4.», «Ingresa la puerta de enlace.», «Ingresa la primera dirección asignable.», «Ingresa la última dirección asignable.», «Esta dirección no define un bloque para los servicios. Ingresa el bloque IPv4 y confirma la puerta de enlace.» |
 | Envío                                    | R3                                                                                                                                                                                                                                                                                                   |
 | Error del servidor                       | R5, sobre la primera sección, con el foco en el botón. `NETWORK_POOL_EXHAUSTED` e `IP_IN_USE` con los textos de §3.29; el campo que el servidor señala recibe su error                                                                                                                               |
-| Permisos                                 | R9. Sin `network.catalog.manage`, bloque `forbidden`: «No tienes acceso para registrar redes IPv4» · «Tu perfil de acceso no incluye esta acción. Pide el cambio a quien administra tu empresa.» (texto propuesto)                                                                                   |
+| Permisos                                 | R9. Sin `network.catalog.manage`, el bloque de acceso restringido de `PagePermissionGate`, con su texto único del portal (decisión de la ola 4: una sola pantalla de 403, sin texto propio por página)                                                                                   |
 | 390 px                                   | Una columna; `SegmentedControl` con una fila desplazable no se usa: se apila por la regla de §3.9; la barra con `flex-1`                                                                                                                                                                             |
 
 ### 2.6 Textos visibles (revisados)
@@ -211,9 +211,9 @@ Hoy edita el panel de `LegacyIpv4NetworkEditor`. Quedan 6 campos editables (Inte
 - **CA-RD-11.** Con `returnTo` al detalle de un router, el detalle se reabre y lista la red nueva.
 - **CA-RD-12.** Un error del servidor aparece sobre la primera sección con mensaje traducido; lo escrito se conserva y el foco queda en el botón.
 - **CA-RD-13.** Sin routers activos se pinta el `EmptyState` de §2.5 y no el formulario.
-- **CA-RD-14.** Sin `network.catalog.manage`, ni el enlace ni la página (bloque `forbidden`) se ofrecen.
+- **CA-RD-14.** Sin `network.catalog.manage`, ni el enlace ni la página se ofrecen; por URL se ve el bloque de acceso restringido de `PagePermissionGate`.
 - **CA-RD-15.** Ningún texto de la página contiene «Gateway», «Registrar red», una IP `10.x` o `192.168.x`, ni código de error.
-- **CA-RD-16.** A 390 px la página no desborda, la barra de acciones queda fija y los controles miden 44 px o más.
+- **CA-RD-16.** A 390 px la página no desborda, la barra de acciones queda fija y los controles miden 44 px o más; el `SegmentedControl` se mide por su pista (contrato §3.9).
 - **CA-RD-17.** (Edición, §2.3) «Editar red» abre un `Dialog md` con foco en el primer campo editable, bloque y puerta de enlace solo lectura, velo inerte con cambios y payload sin cambios.
 
 ---
@@ -272,7 +272,7 @@ El `ConfirmDialog` es la **última** confirmación: no puede recoger router, red
 | Envío                                | `ConfirmDialog` con `loading` (§3.16): «Regularizar» `aria-busy`, «Cancelar» `disabled`, Escape ignorado                                                         |
 | Error del servidor                   | Mensaje traducido **dentro del diálogo**; el motivo se conserva; el foco queda en «Regularizar»                                                                  |
 | Copia de la instrucción              | Éxito «Instrucción copiada.» en región viva; fallo `Alert error` «No pudimos copiar» · «Selecciona el texto y cópialo manualmente.»                              |
-| Permisos                             | R9: sin `network.provisioning.regularize` no hay botón; por URL, bloque `forbidden` «No tienes acceso al aprovisionamiento de esta orden»                        |
+| Permisos                             | R9: sin `network.provisioning.regularize` no hay botón; por URL, el bloque de acceso restringido de `PagePermissionGate`, con su texto único del portal (decisión de la ola 4)                        |
 | 390 px                               | Una columna; `ConfirmDialog` centrado con 16 px de margen; instrucción con `break-words`; barra de acciones a `flex-1`                                           |
 
 ### 3.5 Textos visibles (revisados)
@@ -301,7 +301,7 @@ El `ConfirmDialog` es la **última** confirmación: no puede recoger router, red
 - **CA-RG-10.** Tras el éxito la página muestra la vista de resultado con foco en «Servicio regularizado», los datos y la instrucción manual con «Copiar instrucción»; no hay Toast que sustituya a la instrucción.
 - **CA-RG-11.** «Volver a la cola» regresa al `queue` y `page` de origen, con foco en el `h1` «Aprovisionamiento»; la orden regularizada ya no aparece en la cola.
 - **CA-RG-12.** Con las reservas pausadas, «Regularizar servicio» queda en `aria-disabled` y la alerta es visible.
-- **CA-RG-13.** Sin `network.provisioning.regularize` no hay botón; por URL se ve el bloque `forbidden`.
+- **CA-RG-13.** Sin `network.provisioning.regularize` no hay botón; por URL se ve el bloque de acceso restringido de `PagePermissionGate`.
 - **CA-RG-14.** Con cambios sin guardar, «Cancelar» y los enlaces internos piden confirmación (R7); tras el resultado ya no.
 - **CA-RG-15.** A 390 px la página y el diálogo no desbordan y todos los controles miden 44 px o más.
 - **CA-RG-16.** El flujo no contiene «Guardar regularización», «Reintentar», «Gateway», «OT» ni códigos de error.

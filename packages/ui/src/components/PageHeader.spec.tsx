@@ -87,4 +87,21 @@ describe('PageHeader (contrato DS §3.5ter, E9)', () => {
     expect(container.querySelectorAll('header > div')).toHaveLength(2);
     expect(container.querySelector('header > div:last-child button')?.textContent).toBe('Nuevo');
   });
+
+  it('headingRef y headingId: el h1 es enfocable por código (tabIndex -1) y se enlaza por id', () => {
+    const ref = { current: null as HTMLHeadingElement | null };
+    render({ headingRef: ref, headingId: 'titulo' });
+
+    const h1 = container.querySelector('h1')!;
+    expect(ref.current).toBe(h1);
+    expect(h1.id).toBe('titulo');
+    expect(h1.getAttribute('tabindex')).toBe('-1');
+    act(() => ref.current?.focus());
+    expect(document.activeElement).toBe(h1);
+  });
+
+  it('sin headingRef el h1 no recibe tabindex (comportamiento anterior)', () => {
+    render();
+    expect(container.querySelector('h1')!.hasAttribute('tabindex')).toBe(false);
+  });
 });

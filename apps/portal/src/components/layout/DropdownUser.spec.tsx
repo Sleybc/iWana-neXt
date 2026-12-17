@@ -8,8 +8,8 @@
  */
 
 import React from 'react';
-import { fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
-import { TooltipProvider } from '@iwana/ui';
+import { act, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { TooltipProvider, setLeaveInterceptor } from '@iwana/ui';
 import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { DropdownUser } from './DropdownUser';
@@ -152,5 +152,25 @@ describe('DropdownUser portal (CA-S1-12-R / CA-S1-13-R / CA-S1-ROV / asChild)', 
     expect(settings.tagName).toBe('A');
     expect(settings).toHaveAttribute('href', '/dashboard/settings');
     expect(logout.tagName).toBe('BUTTON');
+  });
+
+  it('con cambios sin guardar, «Cerrar sesión» espera la confirmación de la pantalla', async () => {
+    const user = userEvent.setup();
+    let pending: (() => void) | null = null;
+    const release = setLeaveInterceptor((proceed) => {
+      pending = proceed;
+      return true;
+    });
+    try {
+      render(<DropdownUser />);
+      await openUserMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: /Cerrar sesión/i }));
+      expect(logoutMock).not.toHaveBeenCalled();
+      expect(pending).not.toBeNull();
+      await act(async () => pending?.());
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+    }
   });
 });

@@ -1062,14 +1062,19 @@ test.describe('MOD13 · interfaces IPv4, pausa de reservas y accesibilidad', () 
       initialProvisioning: null,
     });
     await page.goto('/dashboard/network/provisioning?queue=CLOSED_UNPROVISIONED');
-    await page.getByRole('button', { name: 'Regularizar', exact: true }).click();
+    // Ola 4 (CA-RG-01): «Regularizar» es un enlace a una página, con el número de la orden en su nombre.
+    await page.getByRole('link', { name: 'Regularizar OT-MOD13-E2E', exact: true }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Regularizar OT-MOD13-E2E' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('status').filter({ hasText: 'Reservas pausadas' })).toBeVisible();
     await expect(
-      dialog.getByRole('button', { name: 'Guardar regularización', exact: true }),
-    ).toBeDisabled();
+      page.getByRole('heading', { level: 1, name: 'Regularizar OT-MOD13-E2E' }),
+    ).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Reservas pausadas' })).toBeVisible();
+    // CA-RG-12: queda en `aria-disabled` (no `disabled`); pulsarlo no abre la confirmación ni emite POST.
+    const submit = page.getByRole('button', { name: 'Regularizar servicio', exact: true });
+    await expect(submit).toHaveAttribute('aria-disabled', 'true');
+    // Playwright trata `aria-disabled` como no habilitado: se fuerza el clic para probar que no hace nada.
+    await submit.click({ force: true });
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
     expect(state.regularizeRequests).toBe(0);
     expect(state.unhandledMod13Requests).toEqual([]);
   });

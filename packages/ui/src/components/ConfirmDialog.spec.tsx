@@ -195,10 +195,23 @@ describe('ConfirmDialog (§3.16)', () => {
       expect(document.activeElement).toBe(field());
       expect(field().maxLength).toBe(500);
       expect(dialog()?.textContent).toContain('Motivo');
-      expect(dialog()?.textContent).toContain('Queda en el historial del router.');
-      expect(dialog()?.textContent).toContain('0/500 caracteres');
+      // §3.16: el texto de la pantalla va antes, en la misma ayuda, y el conteo no se pierde.
+      expect(dialog()?.textContent).toContain(
+        'Queda en el historial del router. Entre 10 y 500 caracteres. Llevas 0.',
+      );
       write('Cambio de equipo');
-      expect(dialog()?.textContent).toContain('16/500 caracteres');
+      expect(dialog()?.textContent).toContain(
+        'Queda en el historial del router. Entre 10 y 500 caracteres. Llevas 16.',
+      );
+    });
+
+    it('sin helperText propio la ayuda dice «Entre 10 y 500 caracteres. Llevas N.», sin contador ni aria-live', () => {
+      render({ reason: {}, confirmLabel: 'Desactivar' });
+      expect(dialog()?.textContent).toContain('Entre 10 y 500 caracteres. Llevas 0.');
+      write('Cambio de equipo');
+      expect(dialog()?.textContent).toContain('Entre 10 y 500 caracteres. Llevas 16.');
+      expect(dialog()?.textContent).not.toContain('/500 caracteres');
+      expect(dialog()?.querySelector('[aria-live]')).toBeNull();
     });
 
     it('un motivo de menos de 10 caracteres no confirma, marca el error en el campo y no apaga el botón', () => {
@@ -208,11 +221,24 @@ describe('ConfirmDialog (§3.16)', () => {
       act(() => button('Desactivar').click());
       expect(onConfirm).not.toHaveBeenCalled();
       expect(field().getAttribute('aria-invalid')).toBe('true');
-      expect(dialog()?.textContent).toContain('Escribe al menos 10 caracteres.');
+      expect(dialog()?.textContent).toContain('Escribe un motivo de 10 a 500 caracteres.');
       expect(button('Desactivar').disabled).toBe(false);
       expect(document.activeElement).toBe(field());
       write('motivo suficiente');
-      expect(dialog()?.textContent).not.toContain('Escribe al menos 10 caracteres.');
+      expect(dialog()?.textContent).not.toContain('Escribe un motivo de 10 a 500 caracteres.');
+    });
+
+    it('un motivo de más de 500 caracteres tampoco confirma y deja el error en el campo', () => {
+      const onConfirm = jest.fn();
+      render({ reason, onConfirm, confirmLabel: 'Desactivar' });
+      write('x'.repeat(501));
+      act(() => button('Desactivar').click());
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(dialog()?.textContent).toContain('Escribe un motivo de 10 a 500 caracteres.');
+      expect(document.activeElement).toBe(field());
+      write('x'.repeat(500));
+      act(() => button('Desactivar').click());
+      expect(onConfirm).toHaveBeenCalledWith('x'.repeat(500));
     });
 
     it('con 10 caracteres confirma y entrega el motivo recortado', () => {
@@ -261,7 +287,7 @@ describe('ConfirmDialog (§3.16)', () => {
         description: 'El servicio se corta hasta que lo reactives.',
         confirmLabel: 'Suspender',
         onConfirm: jest.fn(),
-        reason,
+        reason: {},
       };
       // Mismo árbol y misma clave: el estado interno sobrevive al cierre, como en producción.
       const show = (open: boolean) => {
@@ -274,14 +300,14 @@ describe('ConfirmDialog (§3.16)', () => {
       };
       show(true);
       write('motivo escrito aquí');
-      expect(dialog()?.textContent).toContain('19/500 caracteres');
+      expect(dialog()?.textContent).toContain('Llevas 19.');
       act(() => button('Cancelar').click());
       show(false);
       expect(dialog()).toBeNull();
       show(true);
       expect(dialog()).not.toBeNull();
       expect(field().value).toBe('');
-      expect(dialog()?.textContent).toContain('0/500 caracteres');
+      expect(dialog()?.textContent).toContain('Llevas 0.');
     });
   });
 

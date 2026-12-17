@@ -89,3 +89,51 @@ Solo baja un conteo: la prueba de `CoverageMap`, borrada con su componente.
 - Contrato: en Mes, ↑ y ↓ en los bordes saltan a la primera o última celda; y §3.19 y §3.41.14 definen distinto las flechas del borrador en Semana (se decide en la ola 6).
 - «Cobertura parcial», título de los avisos de la Agenda, es jerga (`system-vocabulary-review`).
 - Bloqueo de las recomendaciones de agenda, hallado por `sec-eng`: corregido aparte en `8673325c`.
+
+**Estado:** commit local `6ef1de44`; push y G6.5 pendientes.
+
+## Ola 4 — Red como página (2026-12-16)
+
+Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA4-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA4-v1.0.md). Criterios: [spec de diferidos](../specs/2026-12-13-lenguaje-visual-diferidos-red-tareas.md) §2 y §3.
+
+**Entregado**
+
+- «Nueva red IPv4» y «Regularizar» son páginas, las primeras con `FormPage`; «Editar red» es un diálogo. Se retiraron los dos paneles laterales de red.
+- Con cambios sin guardar, piden confirmación «Cancelar», los enlaces, el buscador, «Cerrar sesión» y el botón «atrás».
+- `ProvisioningStatusBadge`, `RegularizedBadge` y `NetworkAddressCell` en `@iwana/ui`, con un solo mapa de estados. «Certificado» deja de ser verde y «Cerrado sin certificar» pasa a «Cerrada sin certificar».
+- Lo que se envía a la API no cambia.
+
+**Decisiones**
+
+| Decisión                                                                               | Motivo                                                                     |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Ayuda y error del motivo en `ConfirmDialog` con los textos de la spec (contrato v2.48) | El contador anterior se anunciaba en cada pulsación y duplicaba el límite  |
+| Secciones en `h2`, asterisco en `Select` y `PageHeader` con foco de llegada            | Son las primeras páginas de formulario y fijan el patrón de las siguientes |
+| Sin permiso, el texto único de `PagePermissionGate`                                    | Evita una excepción para dos pantallas                                     |
+
+**Defectos hallados por las pruebas y corregidos:** un motivo de más de 500 caracteres llegaba a la API; tras un error del servidor el foco saltaba de «Guardar red»; no se leía por qué una dirección /32 no sirve; sin router elegido se listaban errores de campos ocultos; «atrás» reabría el formulario ya guardado.
+
+**Revisiones:** `ds-owner`, NO-GO inicial y GO tras las correcciones. `test-change-reviewer`: huecos de cobertura cerrados y cambios justificados por la spec. Sin backend, no aplican `boundary-reviewer` ni `contract-drift-reviewer`.
+
+**Evidencia previa al commit**, sobre una copia de `90cdbf66` con solo los archivos de la ola
+
+| Gate                                                  | Resultado                                                                                |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Lint y typecheck de `ui` y `portal`                   | Sin errores                                                                              |
+| `ui` completo                                         | 102 suites, 1313 pruebas (base 100 / 1291)                                               |
+| Portal, carpetas afectadas                            | 157 suites, 2333 pruebas                                                                 |
+| E2E con red simulada                                  | 53 de 53 (31 nuevas); antes de los últimos ajustes, otras 35 de 35 en órdenes de trabajo |
+| E2E con API real (`portal-network-provisioning-live`) | 1 de 1                                                                                   |
+| Contraste en navegador, claro y oscuro                | Mínimo 4,74 («Activo»); sin desborde a 375 ni 390 px                                     |
+
+Se borraron dos specs con sus paneles (8 pruebas). Su cobertura pasó a los specs nuevos.
+
+**No verificado:** lector de pantalla, navegadores distintos de Chromium y la edición de red contra la API real.
+
+**Pendiente, fuera de la ola**
+
+- Llevar `NetworkAddressCell` y `ProvisioningStatusBadge` a las tablas de Red y al detalle del router (CA-DT-02 sigue parcial).
+- `main` anidado en varias páginas del portal, anterior a la ola.
+- La spec titula la cola «Aprovisionamiento»; la pantalla dice «Bandeja de aprovisionamiento».
+
+**Estado:** push y G6.5 pendientes.

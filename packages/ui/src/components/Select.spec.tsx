@@ -39,6 +39,24 @@ describe('Select', () => {
   });
 });
 
+describe('Select requiredIndicator', () => {
+  it('pinta el asterisco decorativo (aria-hidden) en la etiqueta, como Input', () => {
+    const html = renderToStaticMarkup(
+      <Select label="Router" options={options} requiredIndicator defaultValue="" />,
+    );
+
+    expect(html).toMatch(/<label[^>]*>Router<span[^>]*aria-hidden="true">\*<\/span><\/label>/);
+  });
+
+  it('sin la prop no hay asterisco, aunque el campo sea required', () => {
+    const html = renderToStaticMarkup(
+      <Select label="Router" options={options} required defaultValue="" />,
+    );
+
+    expect(html).not.toContain('>*<');
+  });
+});
+
 describe('Select size="lg" (v2.39, A)', () => {
   it('mide h-11 con cualquier puntero y md no cambia', () => {
     const lg = combobox(

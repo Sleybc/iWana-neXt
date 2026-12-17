@@ -180,7 +180,12 @@ describe('network provisioning portal surfaces', () => {
     render(<NetworkProvisioningInboxClient />);
 
     expect(await screen.findByText('OT-1001')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Regularizar' })).toBeInTheDocument();
+    // CA-RG-01: es un enlace a la página de regularizar (no un panel) y su nombre lleva la orden.
+    expect(screen.getByRole('link', { name: 'Regularizar OT-1001' })).toHaveAttribute(
+      'href',
+      '/dashboard/network/provisioning/regularize?executionOrderId=order-1&returnTo=%2Fdashboard%2Fnetwork%2Fprovisioning%3Fqueue%3DCLOSED_UNPROVISIONED%26page%3D1',
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(networkApi.listProvisioningInbox).toHaveBeenCalledWith({
       queue: 'CLOSED_UNPROVISIONED',
       page: 1,
@@ -193,89 +198,12 @@ describe('network provisioning portal surfaces', () => {
     render(<NetworkProvisioningInboxClient />);
 
     expect(await screen.findByText('OT-1001')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Regularizar' })).not.toBeInTheDocument();
+    // CA-RG-13: sin permiso no hay acción.
+    expect(screen.queryByRole('link', { name: /^Regularizar/ })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Abrir OT/ })).toHaveAttribute(
       'href',
       '/dashboard/operations/execution-orders?executionOrderId=order-1',
     );
-  });
-
-  it('deshabilita la regularización cuando el metadato autorizado indica pausa', async () => {
-    mockHasPermission.mockReturnValue(true);
-    jest.spyOn(networkApi, 'getProvisioningContext').mockResolvedValue(executionOrderContext);
-    jest.spyOn(networkApi, 'getProvisioningMeta').mockResolvedValue({ reservationsPaused: true });
-    jest.spyOn(networkApi, 'listRouters').mockResolvedValue(listPage([router]));
-    jest.spyOn(networkApi, 'listIpv4Networks').mockResolvedValue(listPage([ipv4Network]));
-    render(<NetworkProvisioningInboxClient />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Regularizar' }));
-    expect(
-      await screen.findByText('Las reservas están pausadas temporalmente. Inténtalo más tarde.'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Guardar regularización' })).toBeDisabled();
-  });
-
-  it('usa el 409 de pausa si quien regulariza no tiene permiso para leer el metadato', async () => {
-    mockHasPermission.mockImplementation(
-      (key) => key === AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE,
-    );
-    jest.spyOn(networkApi, 'getProvisioningContext').mockResolvedValue(executionOrderContext);
-    const getPauseMetadata = jest
-      .spyOn(networkApi, 'getProvisioningMeta')
-      .mockResolvedValue({ reservationsPaused: false });
-    jest.spyOn(networkApi, 'listRouters').mockResolvedValue(listPage([router]));
-    jest.spyOn(networkApi, 'listIpv4Networks').mockResolvedValue(listPage([ipv4Network]));
-    const regularize = jest
-      .spyOn(networkApi, 'regularizeProvisioning')
-      .mockRejectedValue(new ApiError(409, 'RESERVATIONS_PAUSED', 'Pausa vigente'));
-    render(<NetworkProvisioningInboxClient />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Regularizar' }));
-    const reason = await screen.findByLabelText('Motivo de regularización');
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Router' })).toHaveTextContent(router.name),
-    );
-    fireEvent.change(reason, { target: { value: 'Revisión técnica completada.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar regularización' }));
-
-    expect(
-      await screen.findByText('Las reservas están pausadas temporalmente. Inténtalo más tarde.'),
-    ).toBeInTheDocument();
-    expect(getPauseMetadata).not.toHaveBeenCalled();
-    expect(regularize).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Guardar regularización' })).toBeDisabled();
-  });
-
-  it('conserva la pausa autoritativa si falla una consulta de metadatos anterior', async () => {
-    mockHasPermission.mockReturnValue(true);
-    jest.spyOn(networkApi, 'getProvisioningContext').mockResolvedValue(executionOrderContext);
-    let rejectMetadata: (cause: Error) => void = () => undefined;
-    jest.spyOn(networkApi, 'getProvisioningMeta').mockImplementation(
-      () =>
-        new Promise((_resolve, reject) => {
-          rejectMetadata = reject;
-        }),
-    );
-    jest.spyOn(networkApi, 'listRouters').mockResolvedValue(listPage([router]));
-    jest.spyOn(networkApi, 'listIpv4Networks').mockResolvedValue(listPage([ipv4Network]));
-    jest
-      .spyOn(networkApi, 'regularizeProvisioning')
-      .mockRejectedValue(new ApiError(409, 'RESERVATIONS_PAUSED', 'Pausa vigente'));
-    render(<NetworkProvisioningInboxClient />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Regularizar' }));
-    const reason = await screen.findByLabelText('Motivo de regularización');
-    fireEvent.change(reason, { target: { value: 'Revisión técnica completada.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar regularización' }));
-    expect(
-      await screen.findByText('Las reservas están pausadas temporalmente. Inténtalo más tarde.'),
-    ).toBeInTheDocument();
-
-    await act(async () => rejectMetadata(new Error('No fue posible leer el estado.')));
-    expect(screen.getByRole('button', { name: 'Guardar regularización' })).toBeDisabled();
-    expect(
-      screen.getByText('Las reservas están pausadas temporalmente. Inténtalo más tarde.'),
-    ).toBeInTheDocument();
   });
 
   it('presenta las listas de la bandeja con las pestañas del sistema de diseño', async () => {
@@ -327,6 +255,34 @@ describe('network provisioning portal surfaces', () => {
     expect(screen.queryByRole('button', { name: 'Reservar dirección IP' })).not.toBeInTheDocument();
     expect(screen.queryByText('Dirección de gestión')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['REGULARIZED', true],
+    ['NORMAL', false],
+  ] as const)(
+    'la cabecera del servicio técnico de la OT muestra «Regularizado» solo con origen %s',
+    async (origin, expected) => {
+      mockHasPermission.mockReturnValue(true);
+      jest.spyOn(networkApi, 'getProvisioningContext').mockResolvedValue({
+        ...executionOrderContext,
+        provisioning: { ...provisioningService, origin },
+      });
+      jest.spyOn(networkApi, 'getSettings').mockResolvedValue({
+        enforceProvisioningOnInstallClose: true,
+        updatedAt: '2026-10-22T12:00:00.000Z',
+        updatedBy: { id: 'operator-1', name: null },
+      });
+      jest
+        .spyOn(networkApi, 'getProvisioningMeta')
+        .mockResolvedValue({ reservationsPaused: false });
+      jest.spyOn(networkApi, 'listRouters').mockResolvedValue(listPage([router]));
+      jest.spyOn(networkApi, 'listIpv4Networks').mockResolvedValue(listPage([ipv4Network]));
+      render(<ExecutionOrderProvisioningPanel executionOrderId="order-1" />);
+
+      expect(await screen.findByText('Activo')).toBeInTheDocument();
+      expect(screen.queryByText('Regularizado') !== null).toBe(expected);
+    },
+  );
 
   it('deshabilita una reserva nueva cuando el metadato autorizado indica pausa', async () => {
     mockHasPermission.mockReturnValue(true);

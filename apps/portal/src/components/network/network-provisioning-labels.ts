@@ -4,6 +4,7 @@ import type {
   ControlMethod,
   ServiceProvisioningStatus,
 } from '@iwana/shared';
+import { PROVISIONING_NO_SERVICE_DISPLAY, PROVISIONING_STATUS_DISPLAY } from '@iwana/ui';
 import { ApiError } from '@/lib/api-client';
 
 export const NETWORK_PROVISIONING_COPY = {
@@ -70,15 +71,8 @@ export function getControlMethodProductLabel(method: ControlMethod): string {
 }
 
 export function getProvisioningStatusLabel(status: ServiceProvisioningStatus | null): string {
-  if (status === null) return 'Sin reserva';
-  const labels: Record<ServiceProvisioningStatus, string> = {
-    RESERVED: 'Reservado',
-    CERTIFIED: 'Certificado',
-    ACTIVE: 'Activo',
-    FAILED: 'Cerrado sin certificar',
-    RELEASED: 'Liberado',
-  };
-  return labels[status];
+  return (status === null ? PROVISIONING_NO_SERVICE_DISPLAY : PROVISIONING_STATUS_DISPLAY[status])
+    .label;
 }
 
 export function getCommercialActivationLabel(status: CommercialActivationStatus): string {

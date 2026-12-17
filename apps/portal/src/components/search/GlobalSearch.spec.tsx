@@ -2,7 +2,7 @@ import '@testing-library/jest-dom';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { useRef, useState } from 'react';
-import { useGlobalSearchShortcut, type GlobalSearchHandle } from '@iwana/ui';
+import { setLeaveInterceptor, useGlobalSearchShortcut, type GlobalSearchHandle } from '@iwana/ui';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
@@ -419,6 +419,28 @@ describe('GlobalSearch (capa 0 de la spec de búsqueda del portal)', () => {
       expect(hrefs).toContain(`/dashboard/crm/expedientes/${fixtureId(2)}`);
       for (const href of hrefs) {
         expect(href).not.toMatch(/@|search=|\?|ana/i);
+      }
+    });
+
+    it('con cambios sin guardar, abrir un resultado espera la confirmación', async () => {
+      const user = setup();
+      let pending: (() => void) | null = null;
+      const release = setLeaveInterceptor((proceed) => {
+        pending = proceed;
+        return true;
+      });
+      try {
+        render(<Harness />);
+        await typeAndSettle(user, 'ana');
+        await screen.findByRole('option', { name: /Ana Gómez/ });
+        await user.keyboard('{ArrowDown}{Enter}');
+
+        expect(pushMock).not.toHaveBeenCalled();
+        expect(pending).not.toBeNull();
+        act(() => pending?.());
+        await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+      } finally {
+        release();
       }
     });
 

@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { AccessPermissionKey } from '@iwana/shared';
 import type { Ipv4NetworkExtendedDto, RouterDto } from '@iwana/shared';
 import {
@@ -28,7 +29,9 @@ import {
 import { PortalActionHintButton } from '@/components/shared/PortalActionHintButton';
 import { Network as NetworkIcon, Pencil, Plus, ToggleLeft } from 'lucide-react';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { Ipv4NetworkDrawer } from '@/components/network/Ipv4NetworkDrawer';
+import { useArrivalFocus } from '@/components/network/arrival-focus';
+import { Ipv4NetworkEditDialog } from '@/components/network/Ipv4NetworkEditDialog';
+import { buildNewIpv4NetworkHref, NETWORK_PATHS } from '@/components/network/network-return-to';
 import {
   getCatalogStatusLabel,
   getCatalogStatusVariant,
@@ -45,7 +48,7 @@ import {
 import { networkApi } from '@/lib/api-client';
 import type { NetworkCatalogListParams } from '@/lib/api-client';
 import { ApiError } from '@/lib/api-client';
-import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-params';
+import { withSearchParams } from '@/lib/merge-url-search-params';
 
 const NETWORK_FILTER_KEYS = ['status', 'routerId'] as const;
 const NETWORK_STATUS_OPTIONS = [
@@ -55,8 +58,6 @@ const NETWORK_STATUS_OPTIONS = [
 ] as const;
 
 export function Ipv4NetworkCatalogClient() {
-  const appRouter = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { hasPermission } = usePermissions();
   const canManage = hasPermission(AccessPermissionKey.NETWORK_CATALOG_MANAGE);
@@ -72,10 +73,10 @@ export function Ipv4NetworkCatalogClient() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [pendingNetworkId, setPendingNetworkId] = useState<string | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingNetwork, setEditingNetwork] = useState<Ipv4NetworkExtendedDto | null>(null);
-  const [routerContext, setRouterContext] = useState<RouterDto | null>(null);
   const loadRequestId = useRef(0);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  useArrivalFocus(headingRef);
 
   const requestParams = useMemo((): NetworkCatalogListParams => {
     const status =
@@ -180,18 +181,14 @@ export function Ipv4NetworkCatalogClient() {
   const pageCount = Math.max(1, meta.totalPages ?? 1);
   const hasFilters = query.hasActiveFilters;
 
-  const openCreate = () => {
-    setEditingNetwork(null);
-    setRouterContext(routers.find((router) => router.id === query.filters.routerId) ?? null);
-    setDrawerOpen(true);
-    setSuccessMessage(null);
-    setMutationError(null);
-  };
+  // La alta es una página (flujo 2); conserva el router filtrado y los filtros de esta lista al volver.
+  const newNetworkHref = buildNewIpv4NetworkHref(
+    routers.find((router) => router.id === query.filters.routerId)?.id ?? null,
+    withSearchParams(NETWORK_PATHS.networks, searchParams.toString()),
+  );
 
   const openEdit = (network: Ipv4NetworkExtendedDto) => {
     setEditingNetwork(network);
-    setRouterContext(null);
-    setDrawerOpen(true);
     setSuccessMessage(null);
     setMutationError(null);
   };
@@ -219,18 +216,6 @@ export function Ipv4NetworkCatalogClient() {
     }
   };
 
-  useEffect(() => {
-    if (searchParams.get('networks.create') !== '1' || isLoadingRouters) return;
-    const requestedRouterId = searchParams.get('networks.routerId');
-    setEditingNetwork(null);
-    setRouterContext(routers.find((router) => router.id === requestedRouterId) ?? null);
-    setDrawerOpen(true);
-    setSuccessMessage(null);
-    setMutationError(null);
-    const nextParams = mergeUrlSearchParams(searchParams, { 'networks.create': null });
-    appRouter.replace(withSearchParams(pathname, nextParams), { scroll: false });
-  }, [appRouter, isLoadingRouters, pathname, routers, searchParams]);
-
   if (accessDenied) {
     return (
       <Alert variant="warning">
@@ -244,7 +229,13 @@ export function Ipv4NetworkCatalogClient() {
     <main className="space-y-6">
       <header className="space-y-2">
         <p className="portal-eyebrow">Red</p>
-        <h1 className="text-xl font-semibold text-iwana-primary dark:text-white">Redes IPv4</h1>
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-xl font-semibold text-iwana-primary dark:text-white"
+        >
+          Redes IPv4
+        </h1>
         <p className="max-w-3xl text-sm leading-6 text-iwana-neutral-800 dark:text-iwana-neutral-300">
           Consulta los bloques de direcciones, sus rangos asignables y la ocupación actual.
         </p>
@@ -270,9 +261,11 @@ export function Ipv4NetworkCatalogClient() {
         busy={isLoading}
         actions={
           canManage ? (
-            <Button type="button" variant="primary" onClick={openCreate}>
-              <Plus aria-hidden="true" />
-              Registrar red
+            <Button asChild variant="primary">
+              <Link href={newNetworkHref}>
+                <Plus aria-hidden="true" />
+                Nueva red IPv4
+              </Link>
             </Button>
           ) : undefined
         }
@@ -318,7 +311,7 @@ export function Ipv4NetworkCatalogClient() {
                 variant="error"
                 action={
                   <Button type="button" variant="secondary" onClick={() => void loadNetworks()}>
-                    Reintentar
+                    Volver a cargar
                   </Button>
                 }
               >
@@ -349,8 +342,8 @@ export function Ipv4NetworkCatalogClient() {
                   Limpiar filtros
                 </Button>
               ) : canManage ? (
-                <Button type="button" variant="primary" onClick={openCreate}>
-                  Registrar red
+                <Button asChild variant="primary">
+                  <Link href={newNetworkHref}>Nueva red IPv4</Link>
                 </Button>
               ) : undefined
             }
@@ -367,8 +360,8 @@ export function Ipv4NetworkCatalogClient() {
                 <TableRow>
                   <TableHead>Red IPv4</TableHead>
                   <TableHead>Router</TableHead>
-                  <TableHead>CIDR</TableHead>
-                  <TableHead>Gateway</TableHead>
+                  <TableHead>Bloque de direcciones</TableHead>
+                  <TableHead>Puerta de enlace</TableHead>
                   <TableHead>Rango asignable</TableHead>
                   <TableHead>Método por defecto</TableHead>
                   <TableHead>Estado</TableHead>
@@ -480,14 +473,11 @@ export function Ipv4NetworkCatalogClient() {
         ) : null}
       </Panel>
 
-      <Ipv4NetworkDrawer
-        open={drawerOpen}
+      <Ipv4NetworkEditDialog
+        open={editingNetwork !== null}
         network={editingNetwork}
-        routerContext={routerContext}
-        onClose={() => {
-          setDrawerOpen(false);
-          setRouterContext(null);
-        }}
+        onClose={() => setEditingNetwork(null)}
+        returnFocusFallbackRef={headingRef}
         onSaved={async () => {
           await loadNetworks();
           setSuccessMessage('Red IPv4 guardada.');

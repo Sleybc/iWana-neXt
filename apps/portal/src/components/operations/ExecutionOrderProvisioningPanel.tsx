@@ -10,7 +10,6 @@ import type {
   ServiceProvisioningDto,
 } from '@iwana/shared';
 import {
-  Badge,
   Button,
   Dialog,
   DialogBody,
@@ -19,6 +18,9 @@ import {
   DialogFooter,
   DialogTitle,
   Input,
+  NetworkAddressCell,
+  ProvisioningStatusBadge,
+  RegularizedBadge,
   Radio,
   RadioGroup,
   Select,
@@ -59,15 +61,6 @@ interface ExecutionOrderProvisioningPanelProps {
 
 const PAGE_SIZE = 100;
 const EMPTY_CONTROL_METHODS: readonly ControlMethod[] = [];
-
-function getProvisioningBadgeVariant(
-  status: ServiceProvisioningDto['status'] | null,
-): 'success' | 'warning' | 'error' | 'neutral' {
-  if (status === 'CERTIFIED' || status === 'ACTIVE') return 'success';
-  if (status === 'RESERVED') return 'warning';
-  if (status === 'FAILED') return 'error';
-  return 'neutral';
-}
 
 /**
  * Panel autónomo: lee el aprovisionamiento y lo pinta. Fuera de la consola de la
@@ -562,13 +555,14 @@ export function ExecutionOrderProvisioningBody({
                 <h4 className="font-semibold text-iwana-primary dark:text-white/90">
                   Servicio técnico
                 </h4>
-                <Badge variant={getProvisioningBadgeVariant(provisioning.status)}>
-                  {getProvisioningStatusLabel(provisioning.status)}
-                </Badge>
+                <ProvisioningStatusBadge status={provisioning.status} size="md" />
+                {provisioning.origin === 'REGULARIZED' ? <RegularizedBadge /> : null}
                 {provisioning.ip ? (
-                  <span className="font-mono text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-                    {provisioning.ip}
-                  </span>
+                  <NetworkAddressCell
+                    value={provisioning.ip}
+                    copyLabel="dirección IP"
+                    className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300"
+                  />
                 ) : null}
               </div>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">

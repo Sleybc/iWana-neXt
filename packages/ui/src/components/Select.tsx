@@ -44,6 +44,8 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
   menuHorizontalAlign?: 'start' | 'center' | 'end' | undefined;
   /** Muestra burbuja con el texto completo al pasar el mouse sobre el valor seleccionado. */
   selectedHoverHint?: boolean | 'whenTruncated';
+  /** Asterisco decorativo junto a la etiqueta (como en `Input`); `required` fija la semántica. */
+  requiredIndicator?: boolean;
 }
 
 interface NormalizedOption {
@@ -119,6 +121,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       menuMaxHeight,
       menuHorizontalAlign = 'start',
       selectedHoverHint,
+      requiredIndicator = false,
       children,
       value,
       defaultValue,
@@ -408,7 +411,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         }}
       >
         {label && (
-          <FieldLabel id={labelId} htmlFor={selectId}>
+          <FieldLabel id={labelId} htmlFor={selectId} required={requiredIndicator}>
             {label}
           </FieldLabel>
         )}

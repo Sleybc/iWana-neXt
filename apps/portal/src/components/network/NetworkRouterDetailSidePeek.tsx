@@ -48,6 +48,7 @@ import {
 } from './NetworkRouterDetailDialogs';
 import type { InterfaceFormValues } from './NetworkRouterDetailDialogs';
 import { NetworkRouterFormDialog } from './NetworkRouterFormDialog';
+import { NETWORK_PATHS, buildNewIpv4NetworkHref } from './network-return-to';
 import {
   NetworkRouterStatusConfirmDialog,
   type RouterStatusTarget,
@@ -840,8 +841,12 @@ export function NetworkRouterDetailSidePeek({
                       type="button"
                       variant="primary"
                       onClick={() =>
+                        // D2-3: tras crear la red vuelve a este detalle, que se reabre con la red nueva.
                         router.push(
-                          `/dashboard/network/ipv4-networks?networks.routerId=${encodeURIComponent(detail.id)}&networks.create=1`,
+                          buildNewIpv4NetworkHref(
+                            detail.id,
+                            `${NETWORK_PATHS.routers}?routerId=${encodeURIComponent(detail.id)}`,
+                          ),
                         )
                       }
                     >

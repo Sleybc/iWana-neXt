@@ -396,7 +396,7 @@ describe('NetworkRouterCatalogClient', () => {
     },
   );
 
-  it('conserva el router recién guardado al continuar con el registro de su primera red', async () => {
+  it('CA-RT-10: «Guardar y agregar red» crea el router y abre la página de red con retorno a la lista', async () => {
     mockHasPermission.mockReturnValue(true);
     jest
       .mocked(networkApi.listRouters)
@@ -406,11 +406,6 @@ describe('NetworkRouterCatalogClient', () => {
       })
       .mockResolvedValue(routerPage(buildRouter()));
     jest.spyOn(networkApi, 'createRouter').mockResolvedValue(buildRouter());
-    jest.spyOn(networkApi, 'listRouterInterfaces').mockResolvedValue({
-      data: [],
-      meta: emptyPageListMeta({ page: 1, total: 0, totalPages: 0 }, 100),
-    });
-    jest.spyOn(networkApi, 'getCatalogMeta').mockResolvedValue({ ipProtection: 'PENDING' });
     render(<NetworkRouterCatalogClient />);
 
     fireEvent.click((await screen.findAllByRole('button', { name: 'Nuevo router' }))[0]!);
@@ -422,9 +417,12 @@ describe('NetworkRouterCatalogClient', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar y agregar red' }));
 
-    expect(await screen.findByRole('dialog', { name: 'Registrar red IPv4' })).toBeInTheDocument();
-    expect(screen.getByText(/Router: Router de prueba · Activo/)).toBeInTheDocument();
-    expect(screen.getByText('Este router aún no tiene interfaces registradas')).toBeInTheDocument();
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledTimes(1));
+    const url = new URL(mockRouterPush.mock.calls[0]?.[0] as string, 'http://localhost');
+    expect(url.pathname).toBe('/dashboard/network/ipv4-networks/new');
+    expect(url.searchParams.get('routerId')).toBe('router-test');
+    expect(url.searchParams.get('returnTo')).toBe('/dashboard/network/routers');
     expect(networkApi.createRouter).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Registrar red IPv4' })).toBeNull();
   });
 });

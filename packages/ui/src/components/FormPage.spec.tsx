@@ -200,4 +200,22 @@ describe('FormPage, FormPageSection y FormActionBar (§3.13)', () => {
     window.dispatchEvent(guarded);
     expect(guarded.defaultPrevented).toBe(true);
   });
+
+  it('FormPageSection: el título es h3 por defecto y titleAs lo cambia', () => {
+    act(() =>
+      root.render(
+        <>
+          <FormPageSection title="Uno">
+            <input aria-label="a" />
+          </FormPageSection>
+          <FormPageSection title="Dos" titleAs="h2">
+            <input aria-label="b" />
+          </FormPageSection>
+        </>,
+      ),
+    );
+
+    expect(container.querySelector('h3')?.textContent).toBe('Uno');
+    expect(container.querySelector('h2')?.textContent).toBe('Dos');
+  });
 });

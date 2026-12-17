@@ -22,19 +22,12 @@ export function getCatalogIpProtectionState(
 }
 
 export const NETWORK_CATALOG_FIELD_HINTS = {
-  lanInterface:
-    'Opcional. Nombre de referencia de una interfaz o bridge, por ejemplo bridge-clientes. Las redes y sus gateways se registran en Redes IPv4. Si el router tiene varias interfaces, este campo solo guarda una referencia.',
-  organizationSite:
-    'Opcional. Sede física donde está el equipo. Se administra en Organización > Sedes registradas; puede ser una base técnica o una sede de monitoreo operativo.',
-  commercialNode:
-    'Opcional. Nodo del catálogo de cobertura comercial al que presta servicio el router.',
   networkName:
-    'Etiqueta para distinguir esta red dentro del router, por ejemplo Clientes sector norte. Un router puede tener varias redes, cada una con su nombre.',
-  cidr: 'Bloque de direcciones para los servicios, por ejemplo 192.168.10.0/24. Es distinto de la dirección de administración del router. Usa una máscara entre /16 y /30.',
+    'Etiqueta para distinguir esta red dentro del router, por ejemplo Clientes sector norte.',
+  cidr: 'Por ejemplo, 192.0.2.0/24. Usa un prefijo entre /16 y /30.',
   gateway:
-    'IP de la puerta de enlace configurada para esta red, por ejemplo 192.168.10.1. Confírmala en el router: el bloque CIDR y la dirección de administración no permiten deducirla.',
-  excludedIps:
-    'Opcional. IP del bloque reservadas para equipos u otros usos que no se asignarán a servicios. El gateway, la dirección de red y la de difusión (broadcast) ya se omiten automáticamente. Hasta 256 IP separadas por comas.',
+    'La puerta de enlace configurada para esta red, por ejemplo 192.0.2.1. Confírmala en el router: el bloque y la dirección de gestión no permiten deducirla.',
+  excludedIps: 'Opcional. Hasta 256 direcciones del bloque, separadas por comas.',
 } as const;
 
 export function getControlMethodLabel(method: ControlMethod): string {

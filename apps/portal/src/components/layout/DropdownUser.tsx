@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
   Tooltip,
   cn,
+  guardLeave,
 } from '@iwana/ui';
 import { useAuth } from '@/components/auth/AuthProvider';
 
@@ -94,7 +95,8 @@ export const DropdownUser = () => {
           disabled={isLoggingOut}
           onClick={(event) => {
             event.preventDefault();
-            void handleLogout();
+            // Con cambios sin guardar se cierra el menú para dejar paso al diálogo de confirmación.
+            if (guardLeave(() => void handleLogout())) setOpen(false);
           }}
         >
           <LogOut className="w-4 h-4" aria-hidden="true" />

@@ -217,6 +217,20 @@ describe('NetworkRouterDetailSidePeek · detalle de solo lectura con edición ap
       }
     });
 
+    it('CA-RD-11: «Agregar red» abre la página de red con el router y el retorno a este detalle', async () => {
+      mockPush.mockClear();
+      await openPeek();
+
+      fireEvent.click(within(peek()).getByRole('button', { name: 'Agregar red' }));
+
+      const url = new URL(mockPush.mock.calls[0]?.[0] as string, 'http://localhost');
+      expect(url.pathname).toBe('/dashboard/network/ipv4-networks/new');
+      expect(url.searchParams.get('routerId')).toBe(router.id);
+      expect(url.searchParams.get('returnTo')).toBe(
+        `/dashboard/network/routers?routerId=${router.id}`,
+      );
+    });
+
     it('CA-DT-14: un router inexistente o de otra empresa muestra «No encontramos este router» sin datos', async () => {
       jest
         .spyOn(networkApi, 'getRouter')

@@ -21,6 +21,7 @@ export const CONFIRM_REASON_MAX_LENGTH = 500;
 export interface ConfirmDialogReason {
   /** Defecto «Motivo». */
   label?: string;
+  /** Texto de la pantalla; va ANTES de «Entre 10 y 500 caracteres. Llevas N.» en la misma ayuda (§3.16). */
   helperText?: string;
 }
 
@@ -105,8 +106,14 @@ export function ConfirmDialog({
     // R3: con una acción en curso el segundo envío se ignora.
     if (loading) return;
     const trimmed = reasonText.trim();
-    if (reason && trimmed.length < CONFIRM_REASON_MIN_LENGTH) {
-      setReasonError(`Escribe al menos ${CONFIRM_REASON_MIN_LENGTH} caracteres.`);
+    // El tope también se valida: `maxLength` no frena un valor puesto por código ni uno que ya llegó largo.
+    if (
+      reason &&
+      (trimmed.length < CONFIRM_REASON_MIN_LENGTH || trimmed.length > CONFIRM_REASON_MAX_LENGTH)
+    ) {
+      setReasonError(
+        `Escribe un motivo de ${CONFIRM_REASON_MIN_LENGTH} a ${CONFIRM_REASON_MAX_LENGTH} caracteres.`,
+      );
       reasonRef.current?.focus();
       return;
     }
@@ -163,10 +170,15 @@ export function ConfirmDialog({
                 ref={reasonRef}
                 label={reason.label ?? 'Motivo'}
                 requiredIndicator
-                {...(reason.helperText ? { helperText: reason.helperText } : {})}
+                // Sin `aria-live`: el conteo no se reanuncia en cada pulsación (spec 2026-12-13 CA-RG-06).
+                helperText={[
+                  reason.helperText,
+                  `Entre ${CONFIRM_REASON_MIN_LENGTH} y ${CONFIRM_REASON_MAX_LENGTH} caracteres. Llevas ${reasonText.length}.`,
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 value={reasonText}
                 maxLength={CONFIRM_REASON_MAX_LENGTH}
-                showCount
                 rows={3}
                 error={reasonError ?? undefined}
                 errorOrigin="submit"

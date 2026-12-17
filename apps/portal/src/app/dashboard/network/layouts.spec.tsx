@@ -1,9 +1,11 @@
-// Cada layout de Red exige su clave de lectura (ADR-120 ola 2): con ella monta la página y sin ella
-// muestra el estado restringido sin montar el contenido.
+// Cada layout de Red exige su clave (lectura; gestión en «Nueva red IPv4»): con ella monta la página y
+// sin ella muestra el estado restringido sin montar el contenido.
 import { render, screen } from '@testing-library/react';
 import { AccessPermissionKey } from '@iwana/shared';
 import Ipv4NetworksLayout from './ipv4-networks/layout';
+import NewIpv4NetworkLayout from './ipv4-networks/new/layout';
 import NetworkProvisioningLayout from './provisioning/layout';
+import RegularizeProvisioningLayout from './provisioning/regularize/layout';
 import NetworkRoutersLayout from './routers/layout';
 import NetworkSettingsLayout from './settings/layout';
 
@@ -35,7 +37,13 @@ jest.mock('next/link', () => ({
 
 const LAYOUTS = [
   ['ipv4-networks', Ipv4NetworksLayout, AccessPermissionKey.NETWORK_CATALOG_READ],
+  ['ipv4-networks/new', NewIpv4NetworkLayout, AccessPermissionKey.NETWORK_CATALOG_MANAGE],
   ['provisioning', NetworkProvisioningLayout, AccessPermissionKey.NETWORK_PROVISIONING_READ],
+  [
+    'provisioning/regularize',
+    RegularizeProvisioningLayout,
+    AccessPermissionKey.NETWORK_PROVISIONING_REGULARIZE,
+  ],
   ['routers', NetworkRoutersLayout, AccessPermissionKey.NETWORK_CATALOG_READ],
   ['settings', NetworkSettingsLayout, AccessPermissionKey.NETWORK_CATALOG_READ],
 ] as const;

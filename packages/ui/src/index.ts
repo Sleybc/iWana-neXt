@@ -59,6 +59,8 @@ export * from './components/Card';
 export * from './components/Panel';
 export * from './components/ListRow';
 export * from './components/ContractStatusBadge';
+export * from './components/ProvisioningStatusBadge';
+export * from './components/NetworkAddressCell';
 export * from './components/ServiceSummaryRow';
 export * from './components/Tone';
 export * from './components/MetricCard';

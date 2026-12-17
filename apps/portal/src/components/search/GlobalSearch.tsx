@@ -7,6 +7,7 @@ import {
   sanitizeGlobalSearchInput,
   type GlobalSearchHandle,
   type GlobalSearchRow,
+  guardLeave,
 } from '@iwana/ui';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { useAuth } from '@/components/auth/AuthProvider';
@@ -82,10 +83,9 @@ export function GlobalSearch({
     links: navLinks,
   });
 
+  // Con cambios sin guardar la salida espera la confirmación (`guardLeave`).
   const openRow = (row: GlobalSearchRow) => {
-    startTransition(() => {
-      router.push(row.href);
-    });
+    guardLeave(() => startTransition(() => router.push(row.href)));
   };
 
   return (
