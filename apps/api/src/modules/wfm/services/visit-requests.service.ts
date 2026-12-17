@@ -719,7 +719,7 @@ export class VisitRequestsService {
     const validated = RecommendVisitRequestSchema.parse(input);
     const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const recommendation = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const visitRequest = await qr.manager.findOne(VisitRequest, {
         where: { id, tenantId },
       });
@@ -776,7 +776,6 @@ export class VisitRequestsService {
 
       const organizationSiteId =
         validated.organizationSiteId ?? visitRequest.organizationSiteId ?? null;
-      await this.assertEligibleOperationalCandidates(validated.candidateUserIds);
 
       return {
         workType: visitRequest.workType,
@@ -792,6 +791,10 @@ export class VisitRequestsService {
         maxResults: validated.maxResults,
       };
     });
+
+    // Abre su propia conexión: va con la transacción anterior ya cerrada.
+    await this.assertEligibleOperationalCandidates(validated.candidateUserIds);
+    return recommendation;
   }
 
   async scheduleVisitRequest(

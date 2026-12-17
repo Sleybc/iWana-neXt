@@ -2055,6 +2055,79 @@ describe('VisitRequestsService', () => {
     }
   });
 
+  describe('prepareVisitRequestRecommendation: validación de candidatos fuera de la transacción', () => {
+    const eligibleId = '550e8400-e29b-41d4-a716-446655440000';
+    const ineligibleId = '550e8400-e29b-41d4-a716-446655440099';
+    const readyRequest = {
+      id: 'vr-ready',
+      tenantId: TENANT_CONTEXT.tenantId,
+      status: VisitRequestStatus.READY_TO_SCHEDULE,
+      workType: WfmWorkType.INSTALLATION,
+      address: 'Cra 1 # 2-3',
+      municipality: 'Bogotá',
+      originContext: WorkOrderSourceContext.MANUAL,
+    };
+    const prepare = (candidateUserIds: string[], permissions: string[]) =>
+      service.prepareVisitRequestRecommendation(
+        'vr-ready',
+        { durationMinutes: 120, candidateUserIds, searchHorizonDays: 7 },
+        { sub: 'admin-001', role: UserRole.ADMIN } as never,
+        permissions,
+      );
+
+    it('lee los usuarios con la conexión de la solicitud ya liberada', async () => {
+      let open = 0;
+      let maxOpen = 0;
+      const withConnection = async <T>(work: () => Promise<T>): Promise<T> => {
+        open += 1;
+        maxOpen = Math.max(maxOpen, open);
+        try {
+          return await work();
+        } finally {
+          open -= 1;
+        }
+      };
+      const manager = buildManager({ findOne: jest.fn().mockResolvedValue(readyRequest) });
+      mockRunInTenantSchema.mockImplementation((_ds, _schemaName, callback) =>
+        withConnection(() => callback({ manager })),
+      );
+      // `findAll` abre su propia conexión.
+      usersService.findAll.mockImplementation(() =>
+        withConnection(async () => ({
+          data: [buildUserResponse({ id: eligibleId })],
+          meta: { nextCursor: null, total: 1 },
+        })),
+      );
+
+      await prepare([eligibleId], permsOf({ role: UserRole.ADMIN }));
+
+      expect(usersService.findAll).toHaveBeenCalledTimes(1);
+      expect(maxOpen).toBe(1);
+    });
+
+    it.each([
+      ['inexistente', null, 'Visit request not found'],
+      ['sin acceso', readyRequest, 'Sin el permiso wfm.dispatch.read'],
+      [
+        'terminal',
+        { ...readyRequest, status: VisitRequestStatus.CANCELLED },
+        'La solicitud esta cerrada',
+      ],
+      ['incompleta', { ...readyRequest, address: null }, 'La solicitud no esta lista'],
+    ])(
+      'el error de la solicitud %s precede al de candidatos no válidos',
+      async (caseName, visitRequest, message) => {
+        const manager = buildManager({ findOne: jest.fn().mockResolvedValue(visitRequest) });
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
+          callback({ manager }),
+        );
+        const permissions = caseName === 'sin acceso' ? [] : permsOf({ role: UserRole.ADMIN });
+
+        await expect(prepare([ineligibleId], permissions)).rejects.toThrow(message);
+      },
+    );
+  });
+
   describe('ADR-120 ola 8: origen por permiso, no por rol (D-1, SR8-08)', () => {
     function crmAndAssurance(originContext: WorkOrderSourceContext) {
       return {
