@@ -514,6 +514,11 @@ async function setupDashboardMocks(page: Page, options: MockOptions = {}) {
         activeCompatibilityRulesCount: 0,
         taxRulesCount: 0,
         activeTaxRulesCount: 0,
+        missingPricePlansCount: 2,
+        missingPriceProductsCount: 0,
+        missingPriceServicesCount: 0,
+        bundlesExpiringSoonCount: 0,
+        promotionsExpiringSoonCount: 0,
         offersExpiringSoonCount: 0,
         offersNearUseLimitCount: 0,
         offersAtRiskCount: 4,
@@ -999,6 +1004,74 @@ test.describe('D-3 · Composición por roles representativos', () => {
     await expect(page.getByRole('link', { name: /\d+ planes? sin precio vigente/i })).toBeVisible();
     await expect(page.getByText(/Panel en preparación/i)).toHaveCount(0);
   });
+
+  // Ola 3 (adopción de flujos): sin filas en la cola, «completo» solo si no hay ofertas en riesgo.
+  for (const scenario of [
+    {
+      label: 'con ofertas en riesgo dice que requieren atención y no «completo»',
+      atRisk: 4,
+      shown: 'Hay ofertas que requieren atención',
+      hidden: 'Tu catálogo está completo',
+    },
+    {
+      label: 'sin ofertas en riesgo dice que el catálogo está completo',
+      atRisk: 0,
+      shown: 'Tu catálogo está completo',
+      hidden: 'Hay ofertas que requieren atención',
+    },
+  ]) {
+    test(`SALES: cola comercial vacía ${scenario.label}`, async ({ page }) => {
+      await setupDashboardMocks(page, { role: 'SALES' });
+      // La última ruta registrada gana: solo cambia el resumen comercial.
+      await page.route('**/api/v1/commercial/dashboard/summary', async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        return json(route, {
+          plansCount: 1,
+          activePlansCount: 1,
+          productsCount: 0,
+          activeProductsCount: 0,
+          servicesCount: 0,
+          activeServicesCount: 0,
+          bundlesCount: 0,
+          activeBundlesCount: 0,
+          promotionsCount: 0,
+          activePromotionsCount: 0,
+          compatibilityRulesCount: 0,
+          activeCompatibilityRulesCount: 0,
+          taxRulesCount: 0,
+          activeTaxRulesCount: 0,
+          missingPricePlansCount: 0,
+          missingPriceProductsCount: 0,
+          missingPriceServicesCount: 0,
+          bundlesExpiringSoonCount: 0,
+          promotionsExpiringSoonCount: 0,
+          offersExpiringSoonCount: 0,
+          offersNearUseLimitCount: 0,
+          offersAtRiskCount: scenario.atRisk,
+          catalogActiveCount: 1,
+          catalogSellableActiveCount: 1,
+          catalogIncompleteActiveCount: 0,
+          missingCurrentPriceCount: 0,
+          activeBundlesWithInactiveItemsCount: 0,
+          taxRulesCoverageGapCount: 0,
+          rulesGapCount: 0,
+          activeOffersCount: 0,
+          attentionItems: [],
+          recentChanges: [],
+        });
+      });
+      await setAuthSession(page, 'SALES');
+      await gotoDashboard(page);
+      await expectLoadedDashboard(page);
+
+      await expect(page.getByText(scenario.shown)).toBeVisible();
+      await expect(page.getByText(scenario.hidden)).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Ver el catálogo' })).toHaveAttribute(
+        'href',
+        '/dashboard/commercial',
+      );
+    });
+  }
 
   test('TECHNICIAN (rol base): agenda útil sin indicadores operativos ajenos', async ({ page }) => {
     await setupDashboardMocks(page, { role: 'TECHNICIAN' });

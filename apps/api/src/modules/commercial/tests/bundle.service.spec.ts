@@ -207,6 +207,77 @@ describe('BundleService', () => {
       );
     });
 
+    describe('filtro de estado `status`', () => {
+      function listQbWith(rows: unknown[] = []) {
+        const qb = {
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          orderBy: jest.fn().mockReturnThis(),
+          addOrderBy: jest.fn().mockReturnThis(),
+          take: jest.fn().mockReturnThis(),
+          select: jest.fn().mockReturnThis(),
+          addSelect: jest.fn().mockReturnThis(),
+          groupBy: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue([]),
+          clone: jest.fn(),
+          getCount: jest.fn().mockResolvedValue(rows.length),
+          getMany: jest.fn().mockResolvedValue(rows),
+        };
+        qb.clone.mockReturnValue(qb);
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+          cb({ manager: { createQueryBuilder: () => qb } }),
+        );
+        return qb;
+      }
+      const statesApplied = (qb: ReturnType<typeof listQbWith>) =>
+        qb.andWhere.mock.calls
+          .map((call) => call[0])
+          .filter((sql) => /is_active/u.test(String(sql)));
+
+      it('sin parámetro lista solo activos, como antes', async () => {
+        const qb = listQbWith();
+        await service.findAll({ limit: 20 });
+        expect(statesApplied(qb)).toEqual(['bundle.is_active = true']);
+      });
+
+      it('inactive lista solo inactivos', async () => {
+        const qb = listQbWith([{ id: 'bun-off', name: 'Combo apagado', isActive: false }]);
+        const result = await service.findAll({ limit: 20, status: 'inactive' });
+        expect(statesApplied(qb)).toEqual(['bundle.is_active = false']);
+        expect(result.meta.total).toBe(1);
+      });
+
+      it('all no filtra por estado', async () => {
+        const qb = listQbWith();
+        await service.findAll({ limit: 20, status: 'all' });
+        expect(statesApplied(qb)).toEqual([]);
+      });
+
+      it('es compatible con offerStatus=expiring: solo cuentan los activos por vencer', async () => {
+        const qb = listQbWith();
+        await service.findAll({ limit: 20, status: 'all', offerStatus: 'expiring' });
+        expect(qb.andWhere).toHaveBeenCalledWith(
+          expect.stringContaining('bundle.is_active = true'),
+          expect.objectContaining({ offerNow: expect.any(Date) }),
+        );
+        expect(qb.andWhere.mock.calls.filter((call) => call[1] === undefined)).toEqual([]);
+      });
+
+      it('conserva cursor y total con el filtro', async () => {
+        const qb = listQbWith([{ id: 'bun-2', name: 'Combo B', isActive: false }]);
+        await service.findAll({
+          limit: 1,
+          status: 'inactive',
+          cursor: encodeNameIdCursor('Combo A', 'bun-1'),
+        });
+        expect(qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('bundle.name >'), {
+          cursorName: 'Combo A',
+          cursorId: 'bun-1',
+        });
+        expect(qb.getCount).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('continúa el cursor y devuelve cero ítems cuando el conteo no trae fila', async () => {
       const bundles = [
         { id: 'bun-2', name: 'Combo B', isActive: true },
@@ -339,6 +410,33 @@ describe('BundleService', () => {
       expect(result.name).toBe('Bundle nuevo');
     });
 
+    it('validTo null deja el combo sin vencimiento', async () => {
+      const bundle = { id: 'bun-1', isActive: true, validTo: new Date('2026-12-31T00:00:00.000Z') };
+      const saveMock = jest.fn().mockImplementation(async (_entity, value) => value);
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({ manager: { findOne: async () => bundle, save: saveMock } }),
+      );
+
+      const result = await service.update('bun-1', { validTo: null });
+
+      expect(result.validTo).toBeNull();
+    });
+
+    it('validTo con fecha la guarda y omitido conserva la que había', async () => {
+      const previous = new Date('2026-12-31T00:00:00.000Z');
+      const bundle = { id: 'bun-1', isActive: true, validTo: previous };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: { findOne: async () => bundle, save: async (_e: unknown, v: unknown) => v },
+        }),
+      );
+
+      expect((await service.update('bun-1', { name: 'Otro' })).validTo).toBe(previous);
+      expect(
+        (await service.update('bun-1', { validTo: '2027-01-15T00:00:00.000Z' })).validTo,
+      ).toEqual(new Date('2027-01-15T00:00:00.000Z'));
+    });
+
     it('lanza NotFoundException si bundle no existe en update', async () => {
       mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
         cb({ manager: { findOne: async () => null } }),
@@ -362,6 +460,30 @@ describe('BundleService', () => {
         expect.anything(),
         expect.objectContaining({ isActive: false }),
       );
+    });
+
+    it('no escribe fecha de fin: un combo sin vencimiento sigue sin vencimiento', async () => {
+      const bundle = { id: 'bun-1', isActive: true, validTo: null };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({ manager: { findOne: async () => bundle, save: jest.fn() } }),
+      );
+
+      await service.deactivate('bun-1');
+
+      expect(bundle.isActive).toBe(false);
+      expect(bundle.validTo).toBeNull();
+    });
+
+    it('conserva la fecha de fin que ya tenía', async () => {
+      const validTo = new Date('2026-12-31T00:00:00.000Z');
+      const bundle = { id: 'bun-1', isActive: true, validTo };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({ manager: { findOne: async () => bundle, save: jest.fn() } }),
+      );
+
+      await service.deactivate('bun-1');
+
+      expect(bundle.validTo).toBe(validTo);
     });
 
     it('lanza NotFoundException si bundle no existe en deactivate', async () => {

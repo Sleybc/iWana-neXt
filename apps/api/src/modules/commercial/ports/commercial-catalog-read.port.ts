@@ -133,6 +133,21 @@ export abstract class CommercialCatalogReadPort {
   ): Promise<CommercialCatalogItem | null>;
 
   /**
+   * Plan de un contrato que ya existe, esté activo, inactivo o borrado: desactivarlo solo impide
+   * elegirlo en contratos nuevos. Quien lo usa lee el concepto fiscal y las velocidades del
+   * contrato vigente; no sirve para ofrecer ni validar un plan nuevo (para eso, `getPlanById`).
+   * Un identificador que no es UUID o de otra empresa devuelve null.
+   *
+   * Solo lee (D3): con `ctx` reutiliza la conexión de la transacción del llamante.
+   */
+  abstract getPlanForExistingContract(
+    tenantId: string,
+    schemaName: string,
+    planId: string,
+    ctx?: { manager: EntityManager },
+  ): Promise<CommercialCatalogItem | null>;
+
+  /**
    * IVA propio de los ítems pedidos, activos o no (el contrato ya los referencia). Los
    * identificadores que no son UUID o no existen en el tenant se omiten del resultado.
    *

@@ -4,15 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CircleAlert, Plus } from 'lucide-react';
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Badge,
-  Button,
-  ConfirmDialog,
-  Panel,
-} from '@iwana/ui';
+import { Alert, AlertDescription, AlertTitle, Button, Panel } from '@iwana/ui';
 import {
   commercialApi,
   type CommercialListMeta,
@@ -32,7 +24,9 @@ import {
   PLAN_CATALOG_PAGE_OUT_OF_RANGE_NOTICE,
   PLAN_CATALOG_PAGE_SIZE_OPTIONS,
 } from '@/components/commercial/catalog/plan-catalog-pagination';
-import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
+import { catalogMessages } from '@/components/commercial/catalog/catalog-copy';
+import { useCatalogItemActions } from '@/components/commercial/catalog/useCatalogItemActions';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
 import { useTableQueryState } from '@/lib/use-table-query-state';
@@ -65,6 +59,8 @@ interface PlanCatalogPanelProps {
   canEdit: boolean;
   /** Precio del plan (`commercial.pricing.manage`); por defecto sigue a `canEdit`. */
   canEditPrice?: boolean | undefined;
+  /** Historial de precios (`commercial.prices.read`); con ella sola el panel es de solo lectura. */
+  canReadPrices?: boolean | undefined;
   focusId?: string | null | undefined;
   onFocusConsumed?: (() => void) | undefined;
 }
@@ -74,11 +70,14 @@ const PLAN_FILTER_KEYS = ['q', 'status', 'missingPrice', 'missingVatConcept'] as
 export function PlanCatalogPanel({
   canEdit,
   canEditPrice = canEdit,
+  canReadPrices = false,
   focusId = null,
   onFocusConsumed,
 }: PlanCatalogPanelProps) {
   // Crear un plan registra estructura y precio: pide los dos permisos.
   const canCreate = canEdit && canEditPrice;
+  const canOpen = canEdit || canEditPrice || canReadPrices;
+  const timeZone = useOptionalCompanyTimeZone();
   const {
     page,
     pageSize,
@@ -113,9 +112,7 @@ export function PlanCatalogPanel({
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
-  const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<PlanCatalogItem | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   // Inicialmente vacío para evitar mismatch SSR/cliente. El useEffect de mount carga desde localStorage.
   const [technologyOptions, setTechnologyOptions] = useState<string[]>([]);
   const [technologyDraft, setTechnologyDraft] = useState('');
@@ -129,11 +126,11 @@ export function PlanCatalogPanel({
   const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const prevPageRef = useRef(page);
 
+  const statusFilter = catalogFilters.status;
   const missingPriceFilter = catalogFilters.missingPrice;
   const missingVatConceptFilter = catalogFilters.missingVatConcept ?? false;
   const searchValue = searchDraft;
 
-  const activePlansCount = useMemo(() => plans.filter((item) => item.isActive).length, [plans]);
   const totalPlans = meta.total;
   const { from, to } = listPageWindow({
     page: meta.page ?? page,
@@ -143,7 +140,10 @@ export function PlanCatalogPanel({
   const pageCount = Math.max(1, meta.totalPages ?? 1);
 
   const hasActiveFilters =
-    Boolean(searchDraft.trim()) || missingPriceFilter || missingVatConceptFilter;
+    Boolean(searchDraft.trim()) ||
+    statusFilter !== 'ALL' ||
+    missingPriceFilter ||
+    missingVatConceptFilter;
 
   const editingPlan = useMemo(
     () => plans.find((plan) => plan.id === editingPlanId) ?? null,
@@ -174,7 +174,7 @@ export function PlanCatalogPanel({
     reset,
     watch,
     setValue,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<PlanFormValues>({
     resolver: zodResolver(planFormSchema),
     defaultValues: {
@@ -243,6 +243,11 @@ export function PlanCatalogPanel({
       if (q) {
         params.name = q;
       }
+      if (statusFilter === 'ACTIVE') {
+        params.isActive = true;
+      } else if (statusFilter === 'INACTIVE') {
+        params.isActive = false;
+      }
       if (missingPriceFilter) {
         params.missingPrice = true;
       }
@@ -305,6 +310,7 @@ export function PlanCatalogPanel({
       setQuery,
       sortBy,
       sortDir,
+      statusFilter,
     ],
   );
 
@@ -362,13 +368,13 @@ export function PlanCatalogPanel({
   function persistPlanCatalogFilters(next: Partial<PlanCatalogFilters>) {
     const merged: PlanCatalogFilters = {
       q: next.q ?? catalogFilters.q,
-      status: 'ALL',
+      status: next.status ?? catalogFilters.status,
       missingPrice: next.missingPrice ?? catalogFilters.missingPrice,
       missingVatConcept: next.missingVatConcept ?? missingVatConceptFilter,
     };
     setFilters({
       q: merged.q.trim() || null,
-      status: null,
+      status: merged.status === 'ALL' ? null : merged.status,
       missingPrice: merged.missingPrice ? '1' : null,
       missingVatConcept: merged.missingVatConcept ? '1' : null,
     });
@@ -376,6 +382,7 @@ export function PlanCatalogPanel({
 
   function updateFilters(patch: Partial<PlanCatalogFilters>) {
     setServerMessage(null);
+    setSuccessMessage(null);
 
     if (patch.q !== undefined) {
       const nextQ = patch.q;
@@ -409,6 +416,7 @@ export function PlanCatalogPanel({
   const handleOpenCreateDialog = () => {
     setEditingPlanId(null);
     setServerMessage(null);
+    setSuccessMessage(null);
     setTechnologyDraft('');
     setEditingTechnologyOriginal(null);
     setEditingTechnologyDraft('');
@@ -532,21 +540,22 @@ export function PlanCatalogPanel({
     }
   };
 
-  const handleDeletePlan = async (plan: PlanCatalogItem) => {
-    setDeletingPlanId(plan.id);
-    setDeleteError(null);
-    setServerMessage(null);
-    try {
-      await commercialApi.deletePlan(plan.id);
-      setDeleteTarget(null);
-      void loadPlans();
-      handleCloseFormPeek();
-    } catch (error) {
-      setDeleteError(mapMutationError(error));
-    } finally {
-      setDeletingPlanId(null);
-    }
-  };
+  const catalogActions = useCatalogItemActions<PlanCatalogItem>({
+    kind: 'plan',
+    getItem: (id) => plans.find((plan) => plan.id === id),
+    setActive: (plan, isActive) => commercialApi.setPlanActive(plan.id, isActive),
+    // Fijar el precio envía siempre el mensual y la instalación juntos: aquí cambia el mensual.
+    setPrice: (plan, price) =>
+      commercialApi.setPlanPrice(plan.id, {
+        basePrice: price,
+        installationFee: parseMoneyFromApi(plan.installationFee),
+      }),
+    readContracts: async (plan) => (await commercialApi.getPlan(plan.id)).activeContractsCount,
+    timeZone,
+    reload: () => void loadPlans(),
+    onSuccess: setSuccessMessage,
+    onError: setServerMessage,
+  });
 
   const onSubmit = async (values: PlanFormValues) => {
     setServerMessage(null);
@@ -642,25 +651,28 @@ export function PlanCatalogPanel({
           updatePayload.installationRule = normalizedInstallationRule;
         }
 
-        const currentBasePrice = parseMoneyFromApi(current.basePrice);
-        const currentInstallationFee = parseMoneyFromApi(current.installationFee);
-        const priceChanged =
-          payload.basePrice !== currentBasePrice || nextInstallationFee !== currentInstallationFee;
-
-        if (priceChanged) {
-          // El endpoint de precios requiere un snapshot completo; enviamos ambos campos juntos.
-          updatePayload.basePrice = payload.basePrice;
-          updatePayload.installationFee = nextInstallationFee;
-        }
+        // El precio mensual se cambia aparte («Cambiar precio»). Fijar un precio envía siempre el
+        // mensual y la instalación juntos: aquí el mensual es el vigente, nunca un cero.
+        const installationFeeChanged =
+          canEditPrice &&
+          current.basePrice != null &&
+          nextInstallationFee !== parseMoneyFromApi(current.installationFee);
 
         const allowedPayload = restrictCatalogUpdate(updatePayload, {
           structure: canEdit,
-          price: canEditPrice,
+          price: false,
         });
 
         if (Object.keys(allowedPayload).length > 0) {
           await commercialApi.updatePlan(editingPlanId, allowedPayload);
         }
+        if (installationFeeChanged) {
+          await commercialApi.setPlanPrice(editingPlanId, {
+            basePrice: current.basePrice as number,
+            installationFee: nextInstallationFee,
+          });
+        }
+        setSuccessMessage(catalogMessages.saved(payload.name));
       }
 
       void loadPlans();
@@ -678,9 +690,6 @@ export function PlanCatalogPanel({
       description="Administra planes de conectividad, velocidades y precios vigentes para venta."
       actions={
         <>
-          <Badge variant={portalActiveCountBadgeVariant}>
-            {activePlansCount} activo{activePlansCount === 1 ? '' : 's'}
-          </Badge>
           {canCreate && (
             <Button variant="primary" onClick={handleOpenCreateDialog}>
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -690,8 +699,14 @@ export function PlanCatalogPanel({
         </>
       }
     >
-      {loadError || (serverMessage && !loadError) || outOfRangeNotice ? (
+      {loadError || (serverMessage && !loadError) || outOfRangeNotice || successMessage ? (
         <div className="space-y-3 px-4 pt-4 md:px-5">
+          {successMessage ? (
+            <Alert variant="success" live="polite" onClose={() => setSuccessMessage(null)}>
+              <AlertDescription>{successMessage}</AlertDescription>
+            </Alert>
+          ) : null}
+
           {loadError ? (
             <Alert
               variant="error"
@@ -730,13 +745,15 @@ export function PlanCatalogPanel({
 
       <div ref={tableShellRef}>
         <PlanCatalogTable
-          canEdit={canEdit || canEditPrice}
+          canOpen={canOpen}
+          readOnly={!canEdit && !canEditPrice}
           canCreate={canCreate}
           isLoading={isLoading}
           totalPlans={totalPlans}
           filteredPlans={plans}
           focusId={focusId}
           searchValue={searchValue}
+          statusFilter={statusFilter}
           missingPriceFilter={missingPriceFilter}
           missingVatConceptFilter={missingVatConceptFilter}
           hasActiveFilters={hasActiveFilters}
@@ -763,10 +780,16 @@ export function PlanCatalogPanel({
         returnFocusFallbackRef={panelTitleRef}
         canEdit={canEdit}
         canEditPrice={canEditPrice}
+        canReadPrices={canReadPrices}
+        timeZone={timeZone}
         editingPlan={editingPlan}
-        editingPlanId={editingPlanId}
-        deletingPlanId={deletingPlanId}
         serverMessage={serverMessage}
+        isDirty={isDirty}
+        onToggleActive={() => editingPlan && void catalogActions.toggleActive(editingPlan)}
+        statusBusy={catalogActions.statusBusy}
+        statusButtonRef={catalogActions.statusButtonRef}
+        onChangePrice={() => editingPlan && catalogActions.openPrice(editingPlan)}
+        priceRefreshKey={catalogActions.priceRefreshKey}
         control={control}
         register={register}
         handleSubmit={handleSubmit}
@@ -789,46 +812,9 @@ export function PlanCatalogPanel({
         onStartEditTechnology={handleStartEditTechnology}
         onSaveEditedTechnology={handleSaveEditedTechnology}
         onDeleteTechnology={handleDeleteTechnology}
-        onRequestDelete={() => {
-          if (!editingPlan) {
-            return;
-          }
-          setDeleteError(null);
-          setDeleteTarget(editingPlan);
-        }}
       />
 
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTarget(null);
-            setDeleteError(null);
-          }
-        }}
-        title="Eliminar plan"
-        description={
-          <>
-            ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible. Los
-            clientes asociados no se eliminan, pero perderán la referencia a este plan.
-          </>
-        }
-        confirmLabel="Eliminar"
-        tone="destructive"
-        loading={!!deletingPlanId}
-        onConfirm={() => {
-          if (deleteTarget) {
-            void handleDeletePlan(deleteTarget);
-          }
-        }}
-      >
-        {deleteError ? (
-          <Alert variant="error" icon={<CircleAlert />}>
-            <AlertTitle>No fue posible eliminar</AlertTitle>
-            <AlertDescription>{deleteError}</AlertDescription>
-          </Alert>
-        ) : null}
-      </ConfirmDialog>
+      {catalogActions.dialogs}
     </Panel>
   );
 }

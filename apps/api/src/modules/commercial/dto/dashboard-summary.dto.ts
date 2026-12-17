@@ -93,20 +93,48 @@ export class CommercialDashboardSummaryDto implements CommercialDashboardSummary
   @ApiProperty() taxRulesCount: number;
   @ApiProperty() activeTaxRulesCount: number;
 
-  @ApiProperty({ description: 'Ofertas que vencen en los próximos 7 días' })
+  @ApiProperty({
+    description:
+      'Combos y promociones activos que vencen en la ventana de por vencer (7 × 24 h desde ahora). Excluye las programadas (aún sin iniciar), las inactivas y las agotadas. Es la suma de bundlesExpiringSoonCount y promotionsExpiringSoonCount',
+  })
   offersExpiringSoonCount: number;
 
-  @ApiProperty({ description: 'Promociones cerca del límite de usos (≥80% o ≤2 restantes)' })
+  @ApiProperty({ description: 'Combos por vencer; parte de offersExpiringSoonCount' })
+  bundlesExpiringSoonCount: number;
+
+  @ApiProperty({ description: 'Promociones por vencer; parte de offersExpiringSoonCount' })
+  promotionsExpiringSoonCount: number;
+
+  @ApiProperty({
+    description:
+      'Promociones activas cerca del límite de usos; umbrales en COMMERCIAL_NEAR_USE_RATIO y COMMERCIAL_NEAR_USE_REMAINING de @iwana/shared',
+  })
   offersNearUseLimitCount: number;
 
-  @ApiProperty({ description: 'Unión de ofertas en riesgo temporal' })
+  @ApiProperty({
+    description:
+      'Unión de ofertas en riesgo (por vencer o cerca del límite de usos). Excluye las programadas, las inactivas y las agotadas',
+  })
   offersAtRiskCount: number;
 
   @ApiProperty() catalogActiveCount: number;
   @ApiProperty({ description: 'Activos con ≥1 precio is_current' })
   catalogSellableActiveCount: number;
   @ApiProperty() catalogIncompleteActiveCount: number;
-  @ApiProperty() missingCurrentPriceCount: number;
+  @ApiProperty({
+    description:
+      'Suma de missingPricePlansCount, missingPriceProductsCount y missingPriceServicesCount',
+  })
+  missingCurrentPriceCount: number;
+
+  @ApiProperty({ description: 'Planes activos sin precio residencial vigente' })
+  missingPricePlansCount: number;
+
+  @ApiProperty({ description: 'Productos activos sin precio residencial vigente' })
+  missingPriceProductsCount: number;
+
+  @ApiProperty({ description: 'Servicios activos sin precio residencial vigente' })
+  missingPriceServicesCount: number;
 
   @ApiProperty() activeBundlesWithInactiveItemsCount: number;
   @ApiProperty({

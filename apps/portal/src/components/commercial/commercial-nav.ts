@@ -1,10 +1,23 @@
-import { Boxes, Layers, Package, Sparkles, Tag } from 'lucide-react';
+import { Boxes, LayoutDashboard, Layers, Package, Sparkles, Tag } from 'lucide-react';
 import type { ModuleSubnavGroup } from '@iwana/ui';
 import type { CommercialTab, TaxationSubTab } from '@/components/commercial/commercial-tab-params';
 
-export type CommercialNavId = 'plans' | 'products' | 'services' | 'bundles' | 'promotions';
+export type CommercialNavId =
+  | 'dashboard'
+  | 'plans'
+  | 'products'
+  | 'services'
+  | 'bundles'
+  | 'promotions';
 
 export const COMMERCIAL_NAV_GROUPS: ModuleSubnavGroup[] = [
+  {
+    // Grupo anclado sin eyebrow, como la vista general de Inventario; el tablero es un panel, no una ruta.
+    id: 'overview',
+    label: 'Tablero',
+    hideLabel: true,
+    items: [{ id: 'dashboard', label: 'Tablero', icon: LayoutDashboard }],
+  },
   {
     id: 'catalog',
     label: 'Catálogo',
@@ -29,6 +42,7 @@ export function resolveCommercialNavId(
   _taxationSubTab: TaxationSubTab,
 ): CommercialNavId {
   if (
+    tab === 'dashboard' ||
     tab === 'plans' ||
     tab === 'products' ||
     tab === 'services' ||
@@ -39,17 +53,6 @@ export function resolveCommercialNavId(
   }
 
   return 'plans';
-}
-
-export function findCommercialNavLabel(id: string): string {
-  for (const group of COMMERCIAL_NAV_GROUPS) {
-    const item = group.items.find((entry) => entry.id === id);
-    if (item) {
-      return item.label;
-    }
-  }
-
-  return 'Planes';
 }
 
 /** Ofertas (combos y promociones) solo con `commercial.offers.read`; sin ella no hay pestaña que lleve a un 403. */

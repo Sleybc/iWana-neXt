@@ -120,17 +120,31 @@ export interface CommercialDashboardSummary {
   activeTaxRulesCount: number;
 
   // ── H8 aditivos (Fase E) ─────────────────────────────────────────────────
-  /** Combos/promos con validTo en los próximos 7 días. */
+  /**
+   * Combos y promociones activos, ya iniciados, con fin de vigencia dentro de la ventana
+   * (COMMERCIAL_EXPIRING_WINDOW_DAYS × 24 h desde ahora). Es la suma de los dos conteos por tipo.
+   */
   offersExpiringSoonCount: number;
-  /** Promos activas cerca del cupo (≥80% usos o ≤2 restantes). */
+  /** Parte de `offersExpiringSoonCount` que son combos. */
+  bundlesExpiringSoonCount: number;
+  /** Parte de `offersExpiringSoonCount` que son promociones. */
+  promotionsExpiringSoonCount: number;
+  /**
+   * Promos activas cerca del cupo; los umbrales viven en `COMMERCIAL_NEAR_USE_RATIO` y
+   * `COMMERCIAL_NEAR_USE_REMAINING` (offer-risk-thresholds.ts).
+   */
   offersNearUseLimitCount: number;
-  /** Unión de ofertas en riesgo (expiran pronto o cerca de usos). */
+  /** Unión de ofertas en riesgo (por vencer o cerca del cupo); excluye programadas, inactivas y agotadas. */
   offersAtRiskCount: number;
 
   catalogActiveCount: number;
   catalogSellableActiveCount: number;
   catalogIncompleteActiveCount: number;
   missingCurrentPriceCount: number;
+  /** Partes de `missingCurrentPriceCount` por tipo: planes, productos y servicios activos sin precio residencial vigente. */
+  missingPricePlansCount: number;
+  missingPriceProductsCount: number;
+  missingPriceServicesCount: number;
 
   activeBundlesWithInactiveItemsCount: number;
   /**

@@ -30,6 +30,10 @@ describe('useCommercialAccess', () => {
       canReadOffers: false,
     });
 
+    grant([K.COMMERCIAL_PRICES_READ]);
+    const { result: prices } = renderHook(() => useCommercialAccess());
+    expect(prices.current).toMatchObject({ canReadPrices: true, canEditPrice: false });
+
     grant([K.COMMERCIAL_OFFERS_READ, K.TAXATION_MANAGE, K.TAXATION_READ]);
     const { result: offers } = renderHook(() => useCommercialAccess());
     expect(offers.current).toMatchObject({

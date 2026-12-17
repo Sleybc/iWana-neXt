@@ -111,6 +111,28 @@ describe('CreateBundleForm — vigencia en la zona de la empresa', () => {
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('validFrom');
   });
 
+  it('CA 7: vaciar «Vigencia hasta» de un combo que la tenía envía null, no la omite', async () => {
+    const onSubmit = renderForm({ mode: 'edit', initialBundle: BUNDLE });
+
+    await userEvent.click(await screen.findByRole('button', { name: /Vigencia hasta/i }));
+    // Pulsar el día elegido lo deselecciona.
+    await userEvent.click(await screen.findByRole('button', { name: /30 de abril/i }));
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toHaveProperty('validTo', null);
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('validFrom');
+  });
+
+  it('un combo sin vencimiento que se guarda sin tocar la fecha no envía validTo', async () => {
+    const onSubmit = renderForm({ mode: 'edit', initialBundle: { ...BUNDLE, validTo: null } });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Enviar' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('validTo');
+  });
+
   it('CA-2: a las 20:00 de Bogotá «hoy» es el 16 de diciembre, no el 17 de UTC', async () => {
     jest.useFakeTimers({
       now: new Date('2026-12-17T01:00:00.000Z'),

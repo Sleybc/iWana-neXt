@@ -117,6 +117,32 @@ export class TenantPlanCatalogReadAdapter extends PlanCatalogReadPort {
     return plans.find((item) => item.id === planId) ?? null;
   }
 
+  async getPlanForExistingContract(
+    _tenantId: string,
+    _schemaName: string,
+    planId: string,
+  ): Promise<PlanCatalogItem | null> {
+    if (!UUID_PATTERN.test(planId)) return null;
+    const ctx = TenantContext.getOrThrow();
+    return runInTenantSchema(this.dataSource, ctx.schemaName, async (qr) => {
+      const item = await qr.manager.findOne(TenantPlanCatalogItem, {
+        where: { tenantId: ctx.tenantId, id: planId },
+      });
+      return item
+        ? {
+            id: item.id,
+            name: item.name,
+            technology: item.technology,
+            downloadSpeedMbps: item.downloadSpeedMbps,
+            uploadSpeedMbps: item.uploadSpeedMbps,
+            basePrice: Number(item.basePrice),
+            installationFee: Number(item.installationFee),
+            isActive: item.isActive,
+          }
+        : null;
+    });
+  }
+
   async createSnapshot(
     tenantId: string,
     schemaName: string,

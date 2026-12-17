@@ -4,6 +4,30 @@ import { useForm } from 'react-hook-form';
 import { InstallationRule, NetworkType, VatTreatment } from '@iwana/shared';
 import { PlanCatalogFormPeek } from './PlanCatalogFormPeek';
 import type { PlanFormValues } from './plan-catalog-helpers';
+import type { PlanCatalogItem } from '@/lib/api-client';
+
+const api = { getPriceHistory: jest.fn() };
+jest.mock('@/lib/api-client', () => ({
+  commercialApi: { getPriceHistory: (...args: unknown[]) => api.getPriceHistory(...args) },
+}));
+
+const existingPlan = {
+  id: 'plan-1',
+  name: 'Hogar 300',
+  technology: 'GPON',
+  vatConcept: null,
+  networkType: NetworkType.FIXED,
+  installationRule: InstallationRule.ON_DEMAND,
+  downloadSpeedMbps: 300,
+  uploadSpeedMbps: 300,
+  basePrice: 89900,
+  installationFee: 0,
+  currentPrice: '89900',
+  isActive: true,
+  activeContractsCount: 12,
+  createdAt: '2026-05-01T10:00:00.000Z',
+  updatedAt: '2026-05-02T11:00:00.000Z',
+} as PlanCatalogItem;
 
 /**
  * Spec de regresión de la modalidad de velocidad con radios nativos.
@@ -32,14 +56,18 @@ function RenderFormPeek({
   speedMode = 'SYMMETRIC',
   technologyInUse = false,
   onClose = () => undefined,
-  editingPlanId = null,
-  deletingPlanId = null,
+  editingPlan = null,
+  canEdit = true,
+  canEditPrice = true,
+  canReadPrices = false,
 }: {
   speedMode?: PlanFormValues['speedMode'];
   technologyInUse?: boolean;
   onClose?: () => void;
-  editingPlanId?: string | null;
-  deletingPlanId?: string | null;
+  editingPlan?: PlanCatalogItem | null;
+  canEdit?: boolean;
+  canEditPrice?: boolean;
+  canReadPrices?: boolean;
 }) {
   const { control, register, handleSubmit, setValue, formState } = useForm<PlanFormValues>({
     defaultValues: { ...baseFormValues, speedMode },
@@ -50,11 +78,18 @@ function RenderFormPeek({
     <PlanCatalogFormPeek
       open
       onClose={onClose}
-      canEdit
-      editingPlan={null}
-      editingPlanId={editingPlanId}
-      deletingPlanId={deletingPlanId}
+      canEdit={canEdit}
+      canEditPrice={canEditPrice}
+      canReadPrices={canReadPrices}
+      timeZone={null}
+      editingPlan={editingPlan}
       serverMessage={null}
+      isDirty={false}
+      onToggleActive={noop}
+      statusBusy={false}
+      statusButtonRef={{ current: null }}
+      onChangePrice={noop}
+      priceRefreshKey={0}
       control={control}
       register={register}
       handleSubmit={handleSubmit}
@@ -77,7 +112,6 @@ function RenderFormPeek({
       onStartEditTechnology={noop}
       onSaveEditedTechnology={noop}
       onDeleteTechnology={noop}
-      onRequestDelete={noop}
     />
   );
 }
@@ -182,10 +216,56 @@ describe('PlanCatalogFormPeek — guarda del velo', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('mientras se elimina el plan abierto «Cancelar» queda deshabilitado; si se elimina otro, no', () => {
-    const { rerender } = render(<RenderFormPeek editingPlanId="plan-1" deletingPlanId="plan-1" />);
-    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
-    rerender(<RenderFormPeek editingPlanId="plan-1" deletingPlanId="plan-2" />);
-    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+  it('en edición «Cancelar» pasa a «Cerrar»', () => {
+    render(<RenderFormPeek editingPlan={existingPlan} />);
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
+  });
+});
+
+describe('PlanCatalogFormPeek — panel de un plan existente', () => {
+  beforeEach(() => api.getPriceHistory.mockResolvedValue([]));
+
+  it('titula con el nombre, ofrece «Desactivar» y «Cambiar precio»; ya no elimina', () => {
+    render(<RenderFormPeek editingPlan={existingPlan} />);
+
+    expect(screen.getByRole('dialog', { name: 'Hogar 300' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Desactivar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cambiar precio' })).toBeInTheDocument();
+    expect(screen.queryByText(/Eliminar plan/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/irreversible/i)).not.toBeInTheDocument();
+  });
+
+  it('un plan inactivo ofrece «Activar»', () => {
+    render(<RenderFormPeek editingPlan={{ ...existingPlan, isActive: false }} />);
+    expect(screen.getByRole('button', { name: 'Activar' })).toBeInTheDocument();
+  });
+
+  it('el historial se pide solo con prices.read', async () => {
+    const { unmount } = render(<RenderFormPeek editingPlan={existingPlan} />);
+    await act(async () => {});
+    expect(api.getPriceHistory).not.toHaveBeenCalled();
+    unmount();
+
+    render(<RenderFormPeek editingPlan={existingPlan} canReadPrices />);
+    await act(async () => {});
+    expect(api.getPriceHistory).toHaveBeenCalledWith('plan-1');
+  });
+
+  it('sin ninguna clave de edición es de solo lectura: «Solo lectura», «Cerrar» y sin acciones', () => {
+    render(
+      <RenderFormPeek
+        editingPlan={existingPlan}
+        canEdit={false}
+        canEditPrice={false}
+        canReadPrices
+      />,
+    );
+
+    expect(screen.getByText('Solo lectura')).toBeInTheDocument();
+    expect(screen.getByText('Contratos activos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Desactivar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cambiar precio' })).not.toBeInTheDocument();
   });
 });

@@ -11,9 +11,9 @@ import {
  * la regla del estrato; aquí solo se elige el IVA de productos, servicios y de la instalación.
  */
 export const CATALOG_VAT_TREATMENT_OPTIONS = [
-  { value: VatTreatment.STANDARD, label: 'IVA general (19 %)' },
-  { value: VatTreatment.EXEMPT, label: 'Exento (0 %, se declara)' },
-  { value: VatTreatment.EXCLUDED, label: 'Excluido (no causa IVA)' },
+  { value: VatTreatment.STANDARD, label: 'General' },
+  { value: VatTreatment.EXEMPT, label: 'Exento' },
+  { value: VatTreatment.EXCLUDED, label: 'Excluido' },
 ] as const;
 
 /** Bases legales conocidas; el campo admite otro código del Estatuto Tributario. */
@@ -29,7 +29,7 @@ export function catalogVatTreatmentLabel(treatment: VatTreatment | null | undefi
 
 /**
  * Error visible del código de base legal, o null si es válido para el tratamiento. La regla
- * (patrón del código y base obligatoria si no es 19 %) es la del contrato compartido
+ * (patrón del código y base obligatoria si no es general) es la del contrato compartido
  * `catalogItemVatInputSchema`; aquí solo se traduce a un mensaje del formulario.
  */
 export function catalogVatLegalBasisError(
@@ -45,10 +45,10 @@ export function catalogVatLegalBasisError(
   });
   return parsed.success
     ? null
-    : 'Usa un código como ET_476_7: letras mayúsculas, números y guion bajo.';
+    : 'Usa un código como ET_476_7: letras mayúsculas, números, punto, guion y guion bajo.';
 }
 
-/** Campos que se envían a la API: el 19 % no lleva base legal propia (la resuelve el backend). */
+/** Campos que se envían a la API: el IVA general no lleva base legal propia (la resuelve el backend). */
 export function catalogVatPayload({ treatment, legalBasis }: CatalogVatFormValue): {
   treatment: VatTreatment;
   legalBasis: string | null;
@@ -87,7 +87,7 @@ export const catalogVatFormSchema = z
   });
 export type CatalogVatFormValue = z.infer<typeof catalogVatFormSchema>;
 
-/** Valor inicial: sin tratamiento registrado el ítem causa 19 % (D2). */
+/** Valor inicial: sin tratamiento registrado el ítem es de IVA general (D2). */
 export function toCatalogVatFormValue(
   treatment: VatTreatment | null | undefined,
   legalBasis: string | null | undefined,

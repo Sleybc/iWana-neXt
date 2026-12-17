@@ -12,6 +12,7 @@ import {
 } from 'class-validator';
 import { DiscountType } from '@iwana/shared';
 import { IsCommercialDiscountValue } from '../utils/commercial-money';
+import { IsOptionalNotNull } from '../utils/optional-not-null';
 
 export class CreateBundleDto {
   @ApiProperty({ maxLength: 200 })
@@ -39,11 +40,12 @@ export class CreateBundleDto {
   validFrom: string;
 
   @ApiPropertyOptional({
+    nullable: true,
     description: 'ISO 8601 fecha de fin de vigencia (null = sin vencimiento)',
   })
   @IsOptional()
   @IsDateString()
-  validTo?: string;
+  validTo?: string | null;
 
   /** UUIDs de los ítems que componen el bundle (al menos 2) */
   @ApiProperty({ type: [String] })
@@ -102,8 +104,8 @@ export class BundleListItemDto {
 }
 
 export class UpdateBundleDto {
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptionalNotNull()
   @IsString()
   @MaxLength(200)
   name?: string;
@@ -114,28 +116,33 @@ export class UpdateBundleDto {
   description?: string;
 
   @ApiPropertyOptional({ enum: DiscountType })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsEnum(DiscountType)
   discountType?: DiscountType;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @IsCommercialDiscountValue()
   discountValue?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiPropertyOptional({
+    description: 'ISO 8601; no admite null (el inicio de vigencia es obligatorio)',
+  })
+  @IsOptionalNotNull()
   @IsDateString()
   validFrom?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'ISO 8601; null deja el combo sin vencimiento, omitido conserva la fecha',
+  })
   @IsOptional()
   @IsDateString()
-  validTo?: string;
+  validTo?: string | null;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsBoolean()
   isActive?: boolean;
 }

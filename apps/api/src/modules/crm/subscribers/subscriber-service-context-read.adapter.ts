@@ -7,6 +7,7 @@ import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { DataSource } from 'typeorm';
 import { PlanCatalogReadPort } from '../../commercial/ports/plan-catalog-read.port';
 import { Contract } from '../contracts/entities/contract.entity';
+import { normalizeContractPlanId } from '../contracts/utils/contract-plan-id.util';
 import { ExpedienteRecord } from '../expedientes/entities/expediente-record.entity';
 import { Subscriber } from './entities/subscriber.entity';
 import {
@@ -70,8 +71,19 @@ export class SubscriberServiceContextReadAdapter extends SubscriberServiceContex
     });
     if (!base) return null;
 
+    // Un plan desactivado no quita las velocidades de quien ya lo contrató; un plan de interés que
+    // ningún contrato del cliente usa sigue sujeto a la lectura de planes disponibles.
+    const sameContractPlan = (id: string | null) => id?.toLowerCase() ?? null;
+    const basePlanId = sameContractPlan(normalizeContractPlanId(base.planId));
+    const isContractPlan =
+      basePlanId !== null &&
+      base.contracts.some(
+        (contract) => sameContractPlan(normalizeContractPlanId(contract.planId)) === basePlanId,
+      );
     const plan = base.planId
-      ? await this.planCatalogReadPort.getPlanById(tenantId, schemaName, base.planId)
+      ? await (isContractPlan
+          ? this.planCatalogReadPort.getPlanForExistingContract(tenantId, schemaName, base.planId)
+          : this.planCatalogReadPort.getPlanById(tenantId, schemaName, base.planId))
       : null;
     return {
       ...base,

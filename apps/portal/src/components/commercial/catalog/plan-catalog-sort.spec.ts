@@ -37,7 +37,7 @@ describe('plan-catalog-sort', () => {
 
   it('resuelve el rótulo visible a partir del campo lógico', () => {
     expect(planCatalogSortLabel('name')).toBe('Plan');
-    expect(planCatalogSortLabel('basePrice')).toBe('Precio base');
+    expect(planCatalogSortLabel('basePrice')).toBe('Precio mensual');
     expect(planCatalogSortLabel('unknown')).toBe('unknown');
   });
 });

@@ -11,7 +11,11 @@ import { CatalogItem } from '../entities/catalog-item.entity';
 import { CreateBundleDto, UpdateBundleDto } from '../dto/bundle.dto';
 import { CommercialOfferListQueryDto } from '../dto/commercial-offer-list-query.dto';
 import { COMMERCIAL_EVENTS } from '../events/commercial.events';
-import { BUNDLE_EXPIRING_SQL, commercialExpiringParams } from '../utils/commercial-offer-filters';
+import {
+  BUNDLE_EXPIRING_SQL,
+  commercialExpiringParams,
+  offerActiveStateSql,
+} from '../utils/commercial-offer-filters';
 import {
   buildNameIdNextCursor,
   clampCommercialLimit,
@@ -50,22 +54,23 @@ export class BundleService {
   ) {}
 
   /**
-   * Lista bundles activos con paginación cursor (ADR-064).
-   * Orden: name ASC, id ASC. Incluye itemCount por bundle de la página.
-   * `offerStatus=expiring` → vigencia en ventana de 7 días.
+   * Lista bundles con paginación cursor (ADR-064); `status` elige activos (default), inactivos o
+   * todos. Orden: name ASC, id ASC. Incluye itemCount por bundle de la página.
+   * `offerStatus=expiring` → activos con vigencia en ventana de 7 días.
    */
   async findAll(
     query: CommercialOfferListQueryDto = {},
   ): Promise<CommercialPaginatedResult<BundleListItem>> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     const limit = clampCommercialLimit(query.limit);
-    const { cursor, offerStatus } = query;
+    const { cursor, offerStatus, status } = query;
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const qb = qr.manager
         .createQueryBuilder(CatalogBundle, 'bundle')
-        .where('bundle.tenant_id = :tenantId', { tenantId })
-        .andWhere('bundle.is_active = true');
+        .where('bundle.tenant_id = :tenantId', { tenantId });
+      const stateSql = offerActiveStateSql('bundle', status);
+      if (stateSql) qb.andWhere(stateSql);
 
       if (offerStatus === 'expiring') {
         qb.andWhere(BUNDLE_EXPIRING_SQL, commercialExpiringParams());
@@ -219,7 +224,10 @@ export class BundleService {
         ...(dto.discountValue !== undefined && { discountValue: dto.discountValue }),
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),
         ...(dto.validFrom !== undefined && { validFrom: new Date(dto.validFrom) }),
-        ...(dto.validTo !== undefined && { validTo: new Date(dto.validTo) }),
+        // null deja el combo sin vencimiento; omitido conserva la fecha.
+        ...(dto.validTo !== undefined && {
+          validTo: dto.validTo === null ? null : new Date(dto.validTo),
+        }),
       });
       return qr.manager.save(CatalogBundle, entity);
     });
@@ -230,8 +238,8 @@ export class BundleService {
     await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const bundle = await qr.manager.findOne(CatalogBundle, { where: { id, tenantId } });
       if (!bundle) throw new NotFoundException(`Bundle ${id} no encontrado`);
+      // No escribe fecha de fin: al reactivarlo volvería vencido.
       bundle.isActive = false;
-      bundle.validTo = bundle.validTo ?? new Date();
       await qr.manager.save(CatalogBundle, bundle);
     });
   }

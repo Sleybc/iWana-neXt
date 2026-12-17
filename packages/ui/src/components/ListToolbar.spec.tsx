@@ -154,6 +154,12 @@ describe('ListToolbar · buscador', () => {
 });
 
 describe('ListToolbar · chips de estado', () => {
+  it('sin buscador, más filtros, orden ni densidad no pinta la primera fila vacía', () => {
+    render({ statusFilter: statusFilter() });
+    expect(container.querySelector('.flex-wrap.items-center.gap-2:empty')).toBeNull();
+    expect(container.firstElementChild?.children).toHaveLength(1);
+  });
+
   const statusFilter = (onValueChange = jest.fn()) => ({
     label: 'Filtrar por estado',
     value: 'all',
@@ -425,5 +431,77 @@ describe('ListToolbar size="lg" (v2.39, G)', () => {
     container
       .querySelectorAll<HTMLButtonElement>('[aria-pressed]')
       .forEach((chip) => expect(chip.className).toContain('h-8 pointer-coarse:h-11'));
+  });
+});
+
+describe('ListToolbar · toggleFilters (v2.46, ola 3)', () => {
+  const toggles = (value: string[], onValueChange = jest.fn()) => ({
+    label: 'Filtrar por datos pendientes',
+    value,
+    onValueChange,
+    options: [
+      { value: 'missingPrice', label: 'Sin precio vigente' },
+      { value: 'missingVatConcept', label: 'Sin concepto fiscal' },
+    ],
+  });
+  const status = {
+    label: 'Filtrar por estado',
+    value: 'all',
+    onValueChange: jest.fn(),
+    options: [
+      { value: 'all', label: 'Todos' },
+      { value: 'active', label: 'Activos' },
+    ],
+  };
+  const group = (name: string) =>
+    container.querySelector<HTMLElement>(`[role="group"][aria-label="${name}"]`)!;
+
+  it('es un grupo con su nombre y chips independientes: 0, 1 o varios pulsados', () => {
+    render({ statusFilter: status, toggleFilters: toggles([]) });
+    const chips = () =>
+      Array.from(group('Filtrar por datos pendientes').querySelectorAll('button')).map((c) =>
+        c.getAttribute('aria-pressed'),
+      );
+    expect(chips()).toEqual(['false', 'false']);
+    render({ statusFilter: status, toggleFilters: toggles(['missingPrice', 'missingVatConcept']) });
+    expect(chips()).toEqual(['true', 'true']);
+  });
+
+  it('entrega los pulsados en el orden de options, sin importar el orden de pulsación', () => {
+    const onValueChange = jest.fn();
+    render({ toggleFilters: toggles(['missingVatConcept'], onValueChange) });
+    act(() => button('Sin precio vigente').click());
+    expect(onValueChange).toHaveBeenLastCalledWith(['missingPrice', 'missingVatConcept']);
+    act(() => button('Sin concepto fiscal').click());
+    expect(onValueChange).toHaveBeenLastCalledWith([]);
+  });
+
+  it('no lleva conteo ni nombre accesible distinto del texto visible, y busy no lo deshabilita', () => {
+    render({ statusFilter: status, toggleFilters: toggles([]), busy: true });
+    const chip = button('Sin precio vigente');
+    expect(chip.hasAttribute('aria-label')).toBe(false);
+    expect(chip.querySelector('.tabular-nums')).toBeNull();
+    expect(chip.disabled).toBe(false);
+  });
+
+  it('con estado, ambos grupos van en un contenedor con separador decorativo; sin estado no hay separador', () => {
+    render({ statusFilter: status, toggleFilters: toggles([]) });
+    const wrapper = group('Filtrar por datos pendientes').parentElement!;
+    expect(wrapper.className).toContain('md:flex-row');
+    expect(wrapper.contains(group('Filtrar por estado'))).toBe(true);
+    expect(group('Filtrar por datos pendientes').className).toContain('md:border-l');
+
+    render({ toggleFilters: toggles([]) });
+    expect(group('Filtrar por datos pendientes').className).not.toContain('md:border-l');
+  });
+
+  it('propaga size lg a los toggles y sin toggleFilters el marcado no cambia', () => {
+    render({ statusFilter: status, toggleFilters: toggles([]), size: 'lg' });
+    group('Filtrar por datos pendientes')
+      .querySelectorAll('button')
+      .forEach((chip) => expect(/(?<![:-])h-11\b/.test(chip.className)).toBe(true));
+
+    render({ statusFilter: status });
+    expect(group('Filtrar por estado').parentElement).toBe(container.firstElementChild);
   });
 });

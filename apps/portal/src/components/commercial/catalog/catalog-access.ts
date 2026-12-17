@@ -5,7 +5,7 @@
  */
 const PRICE_KEYS = ['basePrice', 'installationFee'] as const;
 
-export function restrictCatalogUpdate<T extends { basePrice?: number; installationFee?: number }>(
+export function restrictCatalogUpdate<T extends object>(
   payload: T,
   allow: { structure: boolean; price: boolean },
 ): Partial<T> {

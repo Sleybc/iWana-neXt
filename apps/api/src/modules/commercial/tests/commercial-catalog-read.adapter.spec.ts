@@ -173,6 +173,33 @@ describe('CommercialCatalogReadAdapter', () => {
     expect(mockRunInTenantSchema).not.toHaveBeenCalled();
   });
 
+  it('getPlanForExistingContract incluye borrados, filtra por la empresa del contexto y descarta no UUID', async () => {
+    const planId = '00000000-0000-4000-8000-0000000000a1';
+    const base = mockPlanManager();
+    const findOne = jest.fn(base.findOne);
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+      callback({ manager: { ...base, findOne } }),
+    );
+
+    const plan = await adapter.getPlanForExistingContract('ten-caller', 'tenant_caller', planId);
+
+    expect(plan).toEqual(
+      expect.objectContaining({ id: 'plan-1', vatConcept: VatConcept.INTERNET_ACCESS }),
+    );
+    const options = (
+      findOne.mock.calls as unknown as Array<[unknown, Record<string, unknown>]>
+    )[0]![1];
+    expect(options).toMatchObject({
+      where: { id: planId, tenantId: 'ten-ctx' },
+      withDeleted: true,
+    });
+    expect(options['where']).not.toHaveProperty('isActive');
+    await expect(
+      adapter.getPlanForExistingContract('ten-ctx', 'tenant_ctx', 'plan-heredado'),
+    ).resolves.toBeNull();
+    expect(findOne).toHaveBeenCalledTimes(1);
+  });
+
   it('devuelve null cuando getPlanById no encuentra el plan', async () => {
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
       callback({

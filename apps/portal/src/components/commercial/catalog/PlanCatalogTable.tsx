@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CheckCircle2, CircleAlert, Columns3, Pencil, Plus } from 'lucide-react';
+import { Check, CheckCircle2, CircleAlert, Columns3, Plus } from 'lucide-react';
 import {
   Button,
   DataList,
@@ -34,7 +34,12 @@ import {
   hasMissingCurrentPrice,
   MissingCurrentPriceBadge,
 } from '@/components/commercial/catalog/MissingCurrentPriceBadge';
-import type { PlanCatalogFilters } from '@/components/commercial/catalog/catalog-filter-params';
+import type {
+  CatalogStatusFilter,
+  PlanCatalogFilters,
+} from '@/components/commercial/catalog/catalog-filter-params';
+import { CatalogRowLink } from '@/components/commercial/catalog/CatalogPanelParts';
+import { formatGroupedNumber } from '@/components/commercial/commercial-format';
 import {
   formatInstallationText,
   formatSpeed,
@@ -61,6 +66,12 @@ import {
 
 const PLAN_RESOURCE = { singular: 'plan', plural: 'planes' } as const;
 
+const STATUS_FILTER_OPTIONS = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'ACTIVE', label: 'Activos' },
+  { value: 'INACTIVE', label: 'Inactivos' },
+] as const;
+
 const PLAN_TOGGLE_FILTERS = [
   { value: 'missingPrice', label: 'Sin precio vigente' },
   { value: 'missingVatConcept', label: 'Sin concepto fiscal' },
@@ -75,28 +86,24 @@ function formatPlanDate(value: string): string {
 }
 
 interface PlanCellOptions {
-  canEdit: boolean;
+  /** El nombre abre el panel (editar, precio o historial); si no, es texto. */
+  openable: boolean;
+  /** Sin edición el enlace dice «Ver» y el panel es de solo lectura. */
+  readOnly: boolean;
   showTechnologySubtitle: boolean;
+  showDescriptionSubtitle: boolean;
   onOpenEdit: (plan: PlanCatalogItem) => void;
 }
 
-function renderPlanActions(plan: PlanCatalogItem, options: PlanCellOptions) {
-  if (!options.canEdit) {
-    return null;
-  }
-
+function renderPlanLink(plan: PlanCatalogItem, options: PlanCellOptions) {
   return (
-    <Tooltip label="Editar" side="top">
-      <Button
-        type="button"
-        variant="secondary"
-        size="icon"
-        aria-label={`Editar plan ${plan.name}`}
-        onClick={() => options.onOpenEdit(plan)}
-      >
-        <Pencil aria-hidden="true" />
-      </Button>
-    </Tooltip>
+    <CatalogRowLink
+      kind="plan"
+      name={plan.name}
+      openable={options.openable}
+      readOnly={options.readOnly}
+      onOpen={() => options.onOpenEdit(plan)}
+    />
   );
 }
 
@@ -111,6 +118,10 @@ function renderPlanDataValue(plan: PlanCatalogItem, column: PlanCatalogColumnId)
       ) : (
         <Money value={parseMoneyFromApi(plan.basePrice)} bold />
       );
+    case 'contracts':
+      return plan.activeContractsCount == null
+        ? 'Sin dato'
+        : formatGroupedNumber(plan.activeContractsCount);
     case 'installation':
       return formatInstallationText(plan);
     case 'status':
@@ -150,17 +161,22 @@ function renderPlanColumnCell(
   if (column === 'plan') {
     return (
       <>
-        <p className="font-semibold">{plan.name}</p>
+        <p>{renderPlanLink(plan, options)}</p>
         {options.showTechnologySubtitle ? (
           <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {plan.technology}
+          </p>
+        ) : null}
+        {options.showDescriptionSubtitle && plan.description?.trim() ? (
+          <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+            {plan.description.trim()}
           </p>
         ) : null}
       </>
     );
   }
   if (column === 'actions') {
-    return renderPlanActions(plan, options);
+    return null;
   }
   return renderPlanDataValue(plan, column);
 }
@@ -168,12 +184,10 @@ function renderPlanColumnCell(
 function PlanCatalogColumnsMenu({
   rows,
   prefs,
-  canEdit,
   onToggle,
 }: {
   rows: readonly PlanCatalogItem[];
   prefs: PlanCatalogColumnPrefs;
-  canEdit: boolean;
   onToggle: (id: PlanCatalogColumnId) => void;
 }) {
   return (
@@ -209,27 +223,24 @@ function PlanCatalogColumnsMenu({
             </DropdownMenuItem>
           );
         })}
-        {canEdit ? (
-          <DropdownMenuItem disabled aria-checked className="justify-between gap-3">
-            <span>Acciones</span>
-            <Check className="size-4 shrink-0" aria-hidden="true" />
-          </DropdownMenuItem>
-        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 export interface PlanCatalogTableProps {
-  /** Acciones por fila (editar el plan o su precio). */
-  canEdit: boolean;
-  /** Alta de planes; por defecto sigue a `canEdit`. */
-  canCreate?: boolean | undefined;
+  /** El nombre de la fila abre el panel (estructura, precio o historial). */
+  canOpen: boolean;
+  /** Sin edición el panel es de solo lectura: el enlace dice «Ver». */
+  readOnly: boolean;
+  /** Alta de planes. */
+  canCreate: boolean;
   isLoading: boolean;
   totalPlans: number;
   filteredPlans: PlanCatalogItem[];
   focusId?: string | null | undefined;
   searchValue: string;
+  statusFilter: CatalogStatusFilter;
   missingPriceFilter: boolean;
   missingVatConceptFilter: boolean;
   hasActiveFilters: boolean;
@@ -250,13 +261,15 @@ export interface PlanCatalogTableProps {
 }
 
 export function PlanCatalogTable({
-  canEdit,
-  canCreate = canEdit,
+  canOpen,
+  readOnly,
+  canCreate,
   isLoading,
   totalPlans,
   filteredPlans,
   focusId = null,
   searchValue,
+  statusFilter,
   missingPriceFilter,
   missingVatConceptFilter,
   hasActiveFilters,
@@ -282,11 +295,16 @@ export function PlanCatalogTable({
   }, []);
 
   const visibleColumns = useMemo(
-    () => resolveVisibleColumns(filteredPlans, columnPrefs, canEdit),
-    [canEdit, columnPrefs, filteredPlans],
+    () => resolveVisibleColumns(filteredPlans, columnPrefs, false),
+    [columnPrefs, filteredPlans],
   );
-  const showTechnologySubtitle = !visibleColumns.includes('technology');
-  const cellOptions: PlanCellOptions = { canEdit, showTechnologySubtitle, onOpenEdit };
+  const cellOptions: PlanCellOptions = {
+    openable: canOpen,
+    readOnly,
+    showTechnologySubtitle: !visibleColumns.includes('technology'),
+    showDescriptionSubtitle: !visibleColumns.includes('description'),
+    onOpenEdit,
+  };
 
   const minPageSize = PLAN_CATALOG_PAGE_SIZE_OPTIONS[0];
   const showPageSizeSelect = totalPlans > minPageSize;
@@ -320,7 +338,7 @@ export function PlanCatalogTable({
     const label = column === 'actions' ? 'Acciones' : PLAN_CATALOG_COLUMN_LABELS[column];
     const field = planCatalogSortField(column);
     const fixed = column === 'plan';
-    const align = column === 'price' ? 'right' : 'left';
+    const align = column === 'price' || column === 'contracts' ? 'right' : 'left';
     if (canSort && field && sortableFieldSet.has(field) && onSortChange) {
       return (
         <TableSortableHead
@@ -383,14 +401,19 @@ export function PlanCatalogTable({
       <ListToolbar
         busy={isLoading}
         search={{
-          label: 'Buscar plan',
+          label: 'Buscar plan por nombre',
           placeholder: 'Buscar por nombre',
           value: searchValue,
           onSearchChange: (value) => onUpdateFilters({ q: value }),
         }}
         statusFilter={{
-          multiple: true,
-          label: 'Filtros del catálogo',
+          label: 'Filtrar por estado',
+          options: STATUS_FILTER_OPTIONS,
+          value: statusFilter,
+          onValueChange: (value) => onUpdateFilters({ status: value as CatalogStatusFilter }),
+        }}
+        toggleFilters={{
+          label: 'Filtrar por datos pendientes',
           options: PLAN_TOGGLE_FILTERS,
           value: [
             ...(missingPriceFilter ? ['missingPrice'] : []),
@@ -431,19 +454,14 @@ export function PlanCatalogTable({
           ) : null}
         </div>
 
-        <PlanCatalogColumnsMenu
-          rows={filteredPlans}
-          prefs={columnPrefs}
-          canEdit={canEdit}
-          onToggle={toggleColumn}
-        />
+        <PlanCatalogColumnsMenu rows={filteredPlans} prefs={columnPrefs} onToggle={toggleColumn} />
       </div>
 
       {filteredPlans.length === 0 ? (
         <EmptyState
           variant="embedded"
           title="No hay planes para los filtros seleccionados"
-          message="Ajusta la búsqueda o el filtro «Sin precio vigente» para ver otros resultados."
+          message="Ajusta la búsqueda o los filtros para ver otros resultados."
           icon={<CircleAlert />}
           action={
             <Button type="button" variant="secondary" size="sm" onClick={onClearFilters}>
@@ -472,7 +490,11 @@ export function PlanCatalogTable({
                   selected={focusId === plan.id}
                 >
                   {visibleColumns.map((column) => (
-                    <TableCell key={column} fixed={column === 'plan'} numeric={column === 'price'}>
+                    <TableCell
+                      key={column}
+                      fixed={column === 'plan'}
+                      numeric={column === 'price' || column === 'contracts'}
+                    >
                       {renderPlanColumnCell(plan, column, cellOptions)}
                     </TableCell>
                   ))}
@@ -490,9 +512,8 @@ export function PlanCatalogTable({
               <DataListItem
                 key={plan.id}
                 selected={focusId === plan.id}
-                title={plan.name}
-                {...(showTechnologySubtitle ? { subtitle: plan.technology } : {})}
-                actions={renderPlanActions(plan, cellOptions)}
+                title={renderPlanLink(plan, cellOptions)}
+                {...(cellOptions.showTechnologySubtitle ? { subtitle: plan.technology } : {})}
                 meta={
                   <>
                     <CatalogStatusBadge isActive={plan.isActive} />
@@ -508,7 +529,7 @@ export function PlanCatalogTable({
                   .map((column) => ({
                     label: PLAN_CATALOG_COLUMN_LABELS[column],
                     value: renderPlanDataValue(plan, column),
-                    numeric: column === 'price',
+                    numeric: column === 'price' || column === 'contracts',
                   }))}
               />
             ))}

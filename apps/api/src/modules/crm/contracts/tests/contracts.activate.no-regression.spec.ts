@@ -148,6 +148,11 @@ describe('W0 activación manual — servicio', () => {
               vatConcept: VatConcept.INTERNET_ACCESS,
               networkType: NetworkType.FIXED,
             }),
+            getPlanForExistingContract: jest.fn().mockResolvedValue({
+              id: 'plan-w0',
+              vatConcept: VatConcept.INTERNET_ACCESS,
+              networkType: NetworkType.FIXED,
+            }),
           },
         },
         {

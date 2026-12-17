@@ -129,6 +129,7 @@ async function setupCommercialEvidenceMocks(page: Page) {
     }
 
     if (pathname.endsWith('/commercial/dashboard/summary') && method === 'GET') {
+      // Resumen completo: el tablero (entrada sin `tab`) pinta las cuatro tarjetas y una fila por tipo.
       await json({
         plansCount: 2,
         activePlansCount: 2,
@@ -144,6 +145,22 @@ async function setupCommercialEvidenceMocks(page: Page) {
         activeCompatibilityRulesCount: 3,
         taxRulesCount: 5,
         activeTaxRulesCount: 4,
+        offersExpiringSoonCount: 1,
+        bundlesExpiringSoonCount: 0,
+        promotionsExpiringSoonCount: 1,
+        offersNearUseLimitCount: 0,
+        offersAtRiskCount: 1,
+        catalogActiveCount: 5,
+        catalogSellableActiveCount: 4,
+        catalogIncompleteActiveCount: 1,
+        missingCurrentPriceCount: 1,
+        missingPricePlansCount: 0,
+        missingPriceProductsCount: 1,
+        missingPriceServicesCount: 0,
+        activeBundlesWithInactiveItemsCount: 0,
+        taxRulesCoverageGapCount: 0,
+        rulesGapCount: 0,
+        activeOffersCount: 2,
         attentionItems: [],
         recentChanges: [],
       });
@@ -320,19 +337,20 @@ async function captureCommercialEvidence(page: Page, viewport: 'desktop' | 'mobi
 
   const shots: Array<{ route: string; filename: string; heading: string }> = [
     {
+      // Sin `tab`: el tablero. Conserva el nombre de archivo de la evidencia anterior («summary»).
       route: '/dashboard/commercial',
       filename: `commercial-summary-${viewport}.png`,
-      heading: 'Comercial',
+      heading: 'Catálogo comercial',
     },
     {
       route: '/dashboard/commercial?tab=plans',
       filename: `commercial-plans-${viewport}.png`,
-      heading: 'Comercial',
+      heading: 'Catálogo comercial',
     },
     {
       route: '/dashboard/commercial?tab=products',
       filename: `commercial-products-${viewport}.png`,
-      heading: 'Comercial',
+      heading: 'Catálogo comercial',
     },
     {
       route: '/dashboard/settings/rules?tab=tax-simulator',
@@ -347,6 +365,17 @@ async function captureCommercialEvidence(page: Page, viewport: 'desktop' | 'mobi
     await expect(
       page.getByRole('heading', { name: shot.heading, exact: true }).first(),
     ).toBeVisible();
+    if (shot.route.startsWith('/dashboard/commercial')) {
+      // Un solo h1 «Catálogo comercial» y, a 390 px, sin desborde horizontal.
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      const { scroll, client } = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        client: document.documentElement.clientWidth,
+      }));
+      expect(scroll, `${shot.route} (${viewport}): desborde horizontal`).toBeLessThanOrEqual(
+        client,
+      );
+    }
     await captureEvidenceScreenshot(page, shot.filename);
   }
 }

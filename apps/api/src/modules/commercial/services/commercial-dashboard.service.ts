@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   CatalogItemType,
+  COMMERCIAL_EXPIRING_WINDOW_DAYS,
+  COMMERCIAL_NEAR_USE_RATIO,
+  COMMERCIAL_NEAR_USE_REMAINING,
   CustomerSegment,
   type CommercialAttentionDestinoTab,
   type CommercialAttentionEntityType,
@@ -16,18 +19,29 @@ import {
 import { DataSource, EntityManager } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
 import {
-  COMMERCIAL_EXPIRING_WINDOW_DAYS,
-  COMMERCIAL_NEAR_USE_RATIO,
-  COMMERCIAL_NEAR_USE_REMAINING,
+  bundleExpiringSql,
+  promotionExpiringSoonSql,
+  promotionExpiringSql,
+  promotionNearUseSql,
+  type OfferRiskPlaceholders,
 } from '../utils/commercial-offer-filters';
 import { ITaxApplicationReadPort } from '../../taxation/ports/tax-application-read.port';
 
-/** Ventana fija de producto (UX H8 / Q4): 7 días calendario. */
+/** Ventana de «por vencer» (UX H8): 7 × 24 h desde ahora, no días calendario. */
 const EXPIRING_WINDOW_DAYS = COMMERCIAL_EXPIRING_WINDOW_DAYS;
+/** Ventana de «cambios recientes» (Q4): 7 días hacia atrás; independiente de la de vencimiento. */
+const RECENT_CHANGES_WINDOW_DAYS = 7;
 /** Umbral G2b: cerca del límite si ratio ≥ 0.8. */
 const NEAR_USE_RATIO = COMMERCIAL_NEAR_USE_RATIO;
 /** Umbral G2b: cerca del límite si quedan ≤ 2 usos. */
 const NEAR_USE_REMAINING = COMMERCIAL_NEAR_USE_REMAINING;
+/** Parámetros posicionales de las consultas de ofertas: $2 ahora, $3 fin de ventana, $4 y $5 usos. */
+const RISK: OfferRiskPlaceholders = {
+  now: '$2',
+  windowEnd: '$3',
+  nearUseRatio: '$4',
+  nearUseRemaining: '$5',
+};
 const ATTENTION_LIMIT = 5;
 const RECENT_CHANGES_LIMIT = 5;
 
@@ -160,6 +174,10 @@ function mapRecentDestinoTab(
   }
 }
 
+function isOfferKind(kind: string): boolean {
+  return kind === 'bundle' || kind === 'promotion';
+}
+
 function isRecentAction(value: string): value is CommercialRecentChangeAction {
   return value in RECENT_ACTION_PRIORITY;
 }
@@ -171,11 +189,17 @@ export class CommercialDashboardService {
     private readonly taxApplicationPort: ITaxApplicationReadPort,
   ) {}
 
-  async getSummary(): Promise<CommercialDashboardSummary> {
+  /**
+   * `canReadOffers` (commercial.offers.read): sin él, las filas con nombre de combo o promoción
+   * (`attentionItems`, `recentChanges`) se descartan; los conteos no nombran ninguna oferta.
+   */
+  async getSummary(access: { canReadOffers: boolean }): Promise<CommercialDashboardSummary> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
     const now = new Date();
     const windowEnd = new Date(now.getTime() + EXPIRING_WINDOW_DAYS * 24 * 60 * 60 * 1000);
-    const recentWindowStart = new Date(now.getTime() - EXPIRING_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    const recentWindowStart = new Date(
+      now.getTime() - RECENT_CHANGES_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+    );
     const hasTaxCoverage = await this.taxApplicationPort.hasActiveCoverage();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
@@ -227,16 +251,25 @@ export class CommercialDashboardService {
         catalogCounts.products.sellable +
         catalogCounts.services.sellable;
 
+      const bundlesExpiringSoonCount = toInt(kpi.bundles_expiring_soon);
+      const promotionsExpiringSoonCount = toInt(kpi.promotions_expiring_soon);
+
       const hasTaxCoverageFlag = hasTaxCoverage;
       const activeBundlesWithInactiveItemsCount = toInt(kpi.inactive_bundle_items);
       const taxRulesCoverageGapCount = hasTaxCoverageFlag ? 0 : 1;
       const rulesGapCount = activeBundlesWithInactiveItemsCount + taxRulesCoverageGapCount;
 
       const attentionItems = this.prioritizeAttentionItems(
-        attentionCandidates,
+        access.canReadOffers
+          ? attentionCandidates
+          : attentionCandidates.filter((row) => !isOfferKind(row.entity_kind)),
         taxRulesCoverageGapCount > 0,
       );
-      const recentChanges = this.prioritizeRecentChanges(recentChangeRows);
+      const recentChanges = this.prioritizeRecentChanges(
+        access.canReadOffers
+          ? recentChangeRows
+          : recentChangeRows.filter((row) => !isOfferKind(row.entity_kind)),
+      );
 
       return {
         plansCount,
@@ -254,7 +287,9 @@ export class CommercialDashboardService {
         taxRulesCount: toInt(kpi.tax_total),
         activeTaxRulesCount: toInt(kpi.tax_active),
 
-        offersExpiringSoonCount: toInt(kpi.offers_expiring_soon),
+        offersExpiringSoonCount: bundlesExpiringSoonCount + promotionsExpiringSoonCount,
+        bundlesExpiringSoonCount,
+        promotionsExpiringSoonCount,
         offersNearUseLimitCount: toInt(kpi.offers_near_use_limit),
         offersAtRiskCount: toInt(kpi.offers_at_risk),
 
@@ -262,6 +297,9 @@ export class CommercialDashboardService {
         catalogSellableActiveCount: catalogSellable,
         catalogIncompleteActiveCount,
         missingCurrentPriceCount,
+        missingPricePlansCount: catalogCounts.plans.missingResidentialPrice,
+        missingPriceProductsCount: catalogCounts.products.missingResidentialPrice,
+        missingPriceServicesCount: catalogCounts.services.missingResidentialPrice,
 
         activeBundlesWithInactiveItemsCount,
         taxRulesCoverageGapCount,
@@ -345,44 +383,23 @@ export class CommercialDashboardService {
         (SELECT COUNT(*) FILTER (WHERE is_active = true)::int FROM catalog_compatibility_rules WHERE tenant_id = $1) AS compatibility_active,
         (SELECT COUNT(*)::int FROM tax_rules WHERE tenant_id = $1) AS tax_total,
         (SELECT COUNT(*) FILTER (WHERE is_active = true)::int FROM tax_rules WHERE tenant_id = $1) AS tax_active,
+        (SELECT COUNT(*)::int FROM catalog_bundles b
+          WHERE b.tenant_id = $1 AND ${bundleExpiringSql('b', RISK)}
+        ) AS bundles_expiring_soon,
+        (SELECT COUNT(*)::int FROM catalog_promotions p
+          WHERE p.tenant_id = $1 AND ${promotionExpiringSoonSql('p', RISK)}
+        ) AS promotions_expiring_soon,
+        (SELECT COUNT(*)::int FROM catalog_promotions p
+          WHERE p.tenant_id = $1 AND ${promotionNearUseSql('p', RISK)}
+        ) AS offers_near_use_limit,
+        -- Mismo predicado que las listas offerStatus=expiring: combos + promociones.
         (
           (SELECT COUNT(*)::int FROM catalog_bundles b
-            WHERE b.tenant_id = $1 AND b.is_active = true
-              AND b.valid_to IS NOT NULL AND b.valid_to >= $2 AND b.valid_to <= $3)
+            WHERE b.tenant_id = $1 AND ${bundleExpiringSql('b', RISK)})
           +
           (SELECT COUNT(*)::int FROM catalog_promotions p
-            WHERE p.tenant_id = $1 AND p.is_active = true
-              AND p.valid_to >= $2 AND p.valid_to <= $3
-              AND (p.max_uses IS NULL OR p.current_uses < p.max_uses))
-        ) AS offers_expiring_soon,
-        (SELECT COUNT(*)::int FROM catalog_promotions p
-          WHERE p.tenant_id = $1 AND p.is_active = true
-            AND p.valid_from <= $2 AND p.valid_to >= $2
-            AND p.max_uses IS NOT NULL AND p.current_uses < p.max_uses
-            AND (
-              (p.current_uses::numeric / p.max_uses::numeric) >= $4
-              OR (p.max_uses - p.current_uses) <= $5
-            )
-        ) AS offers_near_use_limit,
-        (SELECT COUNT(*)::int FROM (
-          SELECT b.id::text AS oid FROM catalog_bundles b
-          WHERE b.tenant_id = $1 AND b.is_active = true
-            AND b.valid_to IS NOT NULL AND b.valid_to >= $2 AND b.valid_to <= $3
-          UNION
-          SELECT p.id::text AS oid FROM catalog_promotions p
-          WHERE p.tenant_id = $1 AND p.is_active = true
-            AND p.valid_to >= $2 AND p.valid_to <= $3
-            AND (p.max_uses IS NULL OR p.current_uses < p.max_uses)
-          UNION
-          SELECT p.id::text AS oid FROM catalog_promotions p
-          WHERE p.tenant_id = $1 AND p.is_active = true
-            AND p.valid_from <= $2 AND p.valid_to >= $2
-            AND p.max_uses IS NOT NULL AND p.current_uses < p.max_uses
-            AND (
-              (p.current_uses::numeric / p.max_uses::numeric) >= $4
-              OR (p.max_uses - p.current_uses) <= $5
-            )
-        ) at_risk) AS offers_at_risk,
+            WHERE p.tenant_id = $1 AND ${promotionExpiringSql('p', RISK)})
+        ) AS offers_at_risk,
         (
           (SELECT COUNT(*)::int FROM catalog_bundles b
             WHERE b.tenant_id = $1 AND b.is_active = true
@@ -464,15 +481,7 @@ export class CommercialDashboardService {
                (p.max_uses - p.current_uses)::int
         FROM catalog_promotions p
         WHERE p.tenant_id = $1
-          AND p.is_active = true
-          AND p.valid_from <= $2
-          AND p.valid_to >= $2
-          AND p.max_uses IS NOT NULL
-          AND p.current_uses < p.max_uses
-          AND (
-            (p.current_uses::numeric / p.max_uses::numeric) >= $4
-            OR (p.max_uses - p.current_uses) <= $5
-          )
+          AND ${promotionNearUseSql('p', RISK)}
         ORDER BY p.name ASC
         LIMIT $6
       )
@@ -486,10 +495,7 @@ export class CommercialDashboardService {
                NULL::int
         FROM catalog_bundles b
         WHERE b.tenant_id = $1
-          AND b.is_active = true
-          AND b.valid_to IS NOT NULL
-          AND b.valid_to >= $2
-          AND b.valid_to <= $3
+          AND ${bundleExpiringSql('b', RISK)}
         ORDER BY b.valid_to ASC
         LIMIT $6
       )
@@ -506,10 +512,7 @@ export class CommercialDashboardService {
                END
         FROM catalog_promotions p
         WHERE p.tenant_id = $1
-          AND p.is_active = true
-          AND p.valid_to >= $2
-          AND p.valid_to <= $3
-          AND (p.max_uses IS NULL OR p.current_uses < p.max_uses)
+          AND ${promotionExpiringSoonSql('p', RISK)}
         ORDER BY p.valid_to ASC
         LIMIT $6
       )

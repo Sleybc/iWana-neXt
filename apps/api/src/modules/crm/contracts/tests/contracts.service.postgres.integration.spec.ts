@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_INTERCEPTOR } from '@nestjs/core';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import {
   AuditLog,
   dataSourceOptions,
@@ -18,6 +19,7 @@ import { STORAGE_PORT } from '@iwana/storage';
 import {
   AuditAction,
   AccessPermissionKey,
+  CatalogItemType,
   CustomerSegment,
   DocumentTypeParty,
   NetworkType,
@@ -47,6 +49,8 @@ import { Subscriber } from '../../subscribers/entities/subscriber.entity';
 import { CommercialCatalogReadPort } from '../../../commercial/ports/commercial-catalog-read.port';
 import { CommercialCatalogReadAdapter } from '../../../commercial/ports/commercial-catalog-read.adapter';
 import { CatalogItem } from '../../../commercial/entities/catalog-item.entity';
+import { CatalogService } from '../../../commercial/services/catalog.service';
+import { PriceHistoryService } from '../../../commercial/services/price-history.service';
 import { CatalogPriceHistory } from '../../../commercial/entities/catalog-price-history.entity';
 import { PlanDetail } from '../../../commercial/entities/plan-detail.entity';
 import { IInternetVatResolverPort } from '../../../taxation/ports/internet-vat-resolver.port';
@@ -82,6 +86,7 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
   const testSchemaName = ephemeralSchemaName('tenant_iva_contract_');
   let vatConcept: VatConcept | null = VatConcept.INTERNET_ACCESS;
   let uploadedMediaAssetIds: string[] = [];
+  const realPlanIds = new Set<string>();
 
   const storagePort = {
     putObject: jest.fn().mockResolvedValue(undefined),
@@ -180,6 +185,8 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
     personType?: PersonType;
     status?: ContractStatus;
     billingCycleDay?: number | null;
+    planId?: string;
+    planSnapshot?: Record<string, unknown>;
   }): Promise<string> {
     const { id: subscriberId } = await insertSubscriber({ personType: input.personType });
     const contractId = randomUUID();
@@ -189,8 +196,8 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
         tenantId,
         quoteId: null,
         subscriberId,
-        planId: 'plan-integration-fixed',
-        planSnapshotJson: { id: 'plan-integration-fixed' },
+        planId: input.planId ?? 'plan-integration-fixed',
+        planSnapshotJson: input.planSnapshot ?? { id: 'plan-integration-fixed' },
         status: input.status ?? ContractStatus.DRAFT,
         alias: 'Servicio de integración',
         installationAddress: null,
@@ -267,22 +274,42 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
 
     // createSnapshot real (MOD06) para congelar installation_fee de planes UUID (fase 2, D1).
     const realCatalog = new CommercialCatalogReadAdapter(dataSource);
+    // Planes creados por el catálogo real en este spec: se leen con el adaptador real, no con el doble.
+    const real = (planId: string) => realPlanIds.has(planId);
+    const syntheticPlan = (planId: string) => ({
+      id: planId,
+      name: 'Plan de integración',
+      technology: 'FIBER',
+      downloadSpeedMbps: 300,
+      uploadSpeedMbps: 100,
+      basePrice: 100,
+      installationFee: 0,
+      vatConcept,
+      networkType: NetworkType.FIXED,
+      isActive: true,
+    });
     const planPort = {
       createSnapshot: realCatalog.createSnapshot.bind(realCatalog),
       // MOD14 R2: el IVA de la instalación y de los adicionales sale del catálogo real.
       getItemVatTreatments: realCatalog.getItemVatTreatments.bind(realCatalog),
-      getPlanById: async (_tenantId: string, _schemaName: string, planId: string) => ({
-        id: planId,
-        name: 'Plan de integración',
-        technology: 'FIBER',
-        downloadSpeedMbps: 300,
-        uploadSpeedMbps: 100,
-        basePrice: 100,
-        installationFee: 0,
-        vatConcept,
-        networkType: NetworkType.FIXED,
-        isActive: true,
-      }),
+      getPlanById: async (
+        tenantId: string,
+        schemaName: string,
+        planId: string,
+        ctx?: { manager: EntityManager },
+      ) =>
+        real(planId)
+          ? realCatalog.getPlanById(tenantId, schemaName, planId, ctx)
+          : syntheticPlan(planId),
+      getPlanForExistingContract: async (
+        tenantId: string,
+        schemaName: string,
+        planId: string,
+        ctx?: { manager: EntityManager },
+      ) =>
+        real(planId)
+          ? realCatalog.getPlanForExistingContract(tenantId, schemaName, planId, ctx)
+          : syntheticPlan(planId),
     };
     const moduleRef = await Test.createTestingModule({
       controllers: [ContractsController, BillingCyclesController, MediaController],
@@ -468,6 +495,77 @@ describeWithDb('Contratos: IVA por punto de servicio con PostgreSQL real', () =>
     const id = await createContract({ usage: ServiceUsage.NON_RESIDENTIAL, stratum: null });
     await expect(activate(id)).rejects.toMatchObject({ status: 422 });
     vatConcept = VatConcept.INTERNET_ACCESS;
+  });
+
+  it('plan eliminado del catálogo real: el borrador se activa con su precio pactado y un contrato nuevo se rechaza', async () => {
+    const emitter = new EventEmitter2();
+    const catalog = new CatalogService(dataSource, emitter, {
+      countActiveByPlanIds: async (ids) => new Map(ids.map((id) => [id, 0])),
+    });
+    const prices = new PriceHistoryService(dataSource, emitter);
+    const inContext = <T>(fn: () => Promise<T>) => TenantContext.run(tenantContext(), fn);
+
+    const plan = await inContext(() =>
+      catalog.create({
+        type: CatalogItemType.PLAN,
+        name: 'Plan que se elimina',
+        vatConcept: VatConcept.INTERNET_ACCESS,
+        downloadSpeedMbps: 200,
+        uploadSpeedMbps: 100,
+        technology: 'FTTH',
+      } as never),
+    );
+    realPlanIds.add(plan.id);
+    const price = (basePrice: string) =>
+      inContext(() =>
+        prices.createPrice(
+          plan.id,
+          { customerSegment: CustomerSegment.RESIDENTIAL, basePrice, installationFee: '0.00' },
+          actor.sub,
+        ),
+      );
+    await price('80000.00');
+
+    // Borrador con la copia del precio pactado (80.000).
+    const agreed = { id: plan.id, monthlyPrice: 80000, installationFee: 0 };
+    const draftId = await createContract({
+      usage: ServiceUsage.RESIDENTIAL,
+      stratum: 2,
+      planId: plan.id,
+      planSnapshot: agreed,
+    });
+
+    // El precio vigente cambia y el plan se elimina (deletedAt + isActive = false).
+    await price('95000.00');
+    await inContext(() => catalog.remove(plan.id));
+    const stored = await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query('SELECT deleted_at, is_active FROM catalog_items WHERE id = $1', [plan.id]),
+    );
+    expect(stored[0].deleted_at).not.toBeNull();
+    expect(stored[0].is_active).toBe(false);
+
+    const result = await activate(draftId);
+
+    expect(result.status).toBe(ContractStatus.ACTIVE);
+    expect(result.planSnapshotJson).toEqual(agreed);
+    expect(result.vatSnapshot).toMatchObject({
+      treatment: VatTreatment.STANDARD,
+      legalBasis: VatLegalBasis.ET_468,
+      ratePercent: 19,
+    });
+
+    // Un contrato nuevo con ese plan se rechaza.
+    const { id: subscriberId } = await insertSubscriber();
+    await expect(
+      inContext(() =>
+        app
+          .get(ContractsService)
+          .create(
+            { subscriberId, planId: plan.id, expectedMonthlyPrice: 95000, billingCycleDay: 1 },
+            actor.sub,
+          ),
+      ),
+    ).rejects.toMatchObject({ status: 422, response: { code: 'PLAN_UNAVAILABLE' } });
   });
 
   it('falla con 422 si el contrato no tiene uso', async () => {

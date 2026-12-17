@@ -93,6 +93,7 @@ const TRANSACTIONAL_RULES: readonly Rule[] = [
   { callee: 'requireContractualAuthorization', managerArgument: 1 },
   // D3 (B1-R): catálogo comercial y ayuda de IVA en la misma ruta.
   { callee: 'getPlanById', managerArgument: 3 },
+  { callee: 'getPlanForExistingContract', managerArgument: 3 },
   { callee: 'createSnapshot', managerArgument: 4 },
   { callee: '_resolveVatSnapshot', managerArgument: 2 },
   { callee: 'resolvePlanSnapshot', managerArgument: 0 },
@@ -154,8 +155,9 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
       walk(node, (child) => {
         if (!ts.isCallExpression(child)) return;
         const name = callName(child, source);
-        if (name === 'getPlanById') checkManager(child, name, 3);
-        else if (name === 'createSnapshot') checkManager(child, name, 4);
+        if (name === 'getPlanById' || name === 'getPlanForExistingContract') {
+          checkManager(child, name, 3);
+        } else if (name === 'createSnapshot') checkManager(child, name, 4);
         else if (name === '_resolveVatSnapshot') checkManager(child, name, 2);
         else if (name === 'findOne' && callTargetText(child, source).includes('mediaService')) {
           checkManager(child, name, 2);
@@ -182,11 +184,13 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
       const name = callName(node, source);
       const target = callTargetText(node, source);
       if (
-        (name === 'getPlanById' || name === 'createSnapshot') &&
+        (name === 'getPlanById' ||
+          name === 'getPlanForExistingContract' ||
+          name === 'createSnapshot') &&
         target.includes('commercialCatalogPort')
       ) {
         checked.set(name, (checked.get(name) ?? 0) + 1);
-        const argument = argumentText(node, name === 'getPlanById' ? 3 : 4, source);
+        const argument = argumentText(node, name === 'createSnapshot' ? 4 : 3, source);
         if (argument === null || !isTransactionalManager(argument)) {
           violations.push(`${describeSite(node, source)} · ${name} sin manager`);
         }
@@ -213,7 +217,9 @@ describe('CRM · lecturas de Privacy dentro de la transacción (CA-6)', () => {
     });
 
     expect(violations).toEqual([]);
-    expect(checked.get('getPlanById') ?? 0).toBeGreaterThanOrEqual(3);
+    expect(checked.get('getPlanById') ?? 0).toBeGreaterThanOrEqual(2);
+    // `_resolveVatSnapshot` lee el plan del contrato existente con el manager de la transacción.
+    expect(checked.get('getPlanForExistingContract') ?? 0).toBeGreaterThanOrEqual(1);
     // resolvePlanSnapshot (alta, cambio de plan y su tarifa) y loadExpedientePlanSnapshot.
     expect(checked.get('createSnapshot') ?? 0).toBeGreaterThanOrEqual(2);
     expect(checked.get('findOne') ?? 0).toBeGreaterThanOrEqual(1);

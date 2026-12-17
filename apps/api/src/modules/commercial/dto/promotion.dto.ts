@@ -14,6 +14,7 @@ import {
 } from 'class-validator';
 import { CustomerSegment, DiscountType, PromotionScope } from '@iwana/shared';
 import { IsCommercialDiscountValue } from '../utils/commercial-money';
+import { IsOptionalNotNull } from '../utils/optional-not-null';
 
 export class CreatePromotionDto {
   @ApiProperty({ maxLength: 200 })
@@ -77,8 +78,8 @@ export class CreatePromotionDto {
 }
 
 export class UpdatePromotionDto {
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptionalNotNull()
   @IsString()
   @MaxLength(200)
   name?: string;
@@ -89,12 +90,14 @@ export class UpdatePromotionDto {
   description?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsBoolean()
   isActive?: boolean;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiPropertyOptional({
+    description: 'ISO 8601; no admite null (toda promoción tiene fin de vigencia)',
+  })
+  @IsOptionalNotNull()
   @IsDateString()
   validTo?: string;
 }

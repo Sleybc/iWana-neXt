@@ -676,7 +676,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                   <InfoHint label="Ayuda sobre definición">
                     <p className="text-xs">
                       Impuesto del catálogo que se aplicará cuando la regla coincida (ej: IVA
-                      estándar 19%). Solo se muestran definiciones activas.
+                      estándar). Solo se muestran definiciones activas.
                     </p>
                   </InfoHint>
                 }

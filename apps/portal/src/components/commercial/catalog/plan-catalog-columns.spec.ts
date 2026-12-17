@@ -64,6 +64,7 @@ describe('plan-catalog-columns', () => {
         'plan',
         'speed',
         'price',
+        'contracts',
         'installation',
         'status',
         'technology',

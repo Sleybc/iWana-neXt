@@ -91,6 +91,18 @@ function buildCommercialCatalogDouble() {
       networkType: 'FIXED',
       isActive: true,
     }),
+    getPlanForExistingContract: async (_tenantId: string, _schemaName: string, planId: string) => ({
+      id: planId,
+      name: 'Plan sintético de integración',
+      technology: 'FIBER',
+      downloadSpeedMbps: 100,
+      uploadSpeedMbps: 50,
+      basePrice: 100,
+      installationFee: 0,
+      vatConcept: 'INTERNET_ACCESS',
+      networkType: 'FIXED',
+      isActive: true,
+    }),
   };
 }
 

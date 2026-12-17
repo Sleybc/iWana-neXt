@@ -36,6 +36,7 @@ import { CommercialCompatibilityReadAdapter } from './ports/commercial-compatibi
 
 import { TaxationModule } from '../taxation/taxation.module';
 import { AccessControlModule } from '../access-control/access-control.module';
+import { PlanActiveContractsCountReadModule } from '../crm/contracts/plan-active-contracts-count-read.module';
 
 @Module({
   imports: [
@@ -55,6 +56,8 @@ import { AccessControlModule } from '../access-control/access-control.module';
     AuditModule,
     // Puerto del catálogo en módulo fino (M3): una sola instancia del adaptador, reexportada.
     CommercialCatalogReadModule,
+    // Conteo de contratos activos por plan: el puerto lo define Comercial y lo implementa CRM.
+    PlanActiveContractsCountReadModule,
   ],
   controllers: [
     CatalogController,

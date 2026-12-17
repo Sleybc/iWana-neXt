@@ -12,13 +12,13 @@ import {
 } from './catalog-item-vat';
 
 describe('IVA por ítem del catálogo (spec MOD14 2026-11-12 R1, D2)', () => {
-  it('sin tratamiento registrado propone el 19 % general', () => {
+  it('sin tratamiento registrado propone el IVA general', () => {
     expect(toCatalogVatFormValue(null, null)).toEqual({
       treatment: VatTreatment.STANDARD,
       legalBasis: '',
     });
-    expect(catalogVatTreatmentLabel(null)).toBe('IVA general (19 %)');
-    expect(catalogVatTreatmentLabel(VatTreatment.EXCLUDED)).toBe('Excluido (no causa IVA)');
+    expect(catalogVatTreatmentLabel(null)).toBe('General');
+    expect(catalogVatTreatmentLabel(VatTreatment.EXCLUDED)).toBe('Excluido');
   });
 
   it('exige base legal válida solo para exento o excluido', () => {
@@ -31,7 +31,7 @@ describe('IVA por ítem del catálogo (spec MOD14 2026-11-12 R1, D2)', () => {
     ).toBe(false);
   });
 
-  it('envía el 19 % sin base legal y normaliza el código del exento', () => {
+  it('envía el IVA general sin base legal y normaliza el código del exento', () => {
     expect(catalogVatPayload({ treatment: VatTreatment.STANDARD, legalBasis: 'ET_468' })).toEqual({
       treatment: VatTreatment.STANDARD,
       legalBasis: null,
@@ -58,7 +58,7 @@ function Harness({ initial }: { initial: CatalogVatFormValue }) {
 }
 
 describe('CatalogVatTreatmentField', () => {
-  it('pide la base legal solo cuando el ítem no es del 19 %', () => {
+  it('pide la base legal solo cuando el ítem no es de IVA general', () => {
     render(<Harness initial={{ treatment: VatTreatment.STANDARD, legalBasis: '' }} />);
     expect(screen.queryByLabelText(/Base legal/u)).not.toBeInTheDocument();
   });

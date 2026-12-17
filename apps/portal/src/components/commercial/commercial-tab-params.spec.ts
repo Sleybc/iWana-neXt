@@ -3,36 +3,45 @@ import {
   applyCommercialOfferStatusToSearchParams,
   buildCommercialTabQuery,
   isCommercialTabParam,
-  isCommercialValidToExpiringSoon,
-  matchesCommercialExpiringOfferFilter,
   needsCommercialUrlCanonicalization,
   parseCommercialFocusId,
   parseCommercialOfferStatus,
   parseCommercialOfferStatusFromSearchParams,
+  hasCommercialListingParams,
   resolveCommercialRoute,
 } from './commercial-tab-params';
 
 describe('commercial-tab-params', () => {
-  it('aterriza en planes cuando no hay tab en la URL', () => {
-    expect(resolveCommercialRoute(null)).toEqual({
-      tab: 'plans',
+  it('aterriza en el tablero cuando no hay tab ni parámetros de listado', () => {
+    expect(resolveCommercialRoute(null, { hasListingParams: false })).toEqual({
+      tab: 'dashboard',
       taxationSubTab: 'tax-catalog',
       status: null,
     });
   });
 
-  it('redirige el deep link legacy de resumen a planes', () => {
+  it('un marcador antiguo sin tab pero con filtros de listado abre planes', () => {
+    expect(resolveCommercialRoute(null, { hasListingParams: true }).tab).toBe('plans');
+    expect(hasCommercialListingParams(new URLSearchParams('missingPrice=1&page=2'))).toBe(true);
+    expect(hasCommercialListingParams(new URLSearchParams('tab=plans'))).toBe(false);
+  });
+
+  it('el deep link legacy de resumen y un tab desconocido abren planes', () => {
     expect(resolveCommercialRoute('summary').tab).toBe('plans');
+    expect(resolveCommercialRoute('desconocido').tab).toBe('plans');
   });
 
   it('deja de reconocer summary como tab del modulo', () => {
     expect(isCommercialTabParam('summary')).toBe(false);
   });
 
-  it('omite el parametro tab cuando la ruta es la de aterrizaje', () => {
+  it('omite el parámetro tab solo en el tablero; planes lo escribe explícito', () => {
+    expect(
+      buildCommercialTabQuery({ tab: 'dashboard', taxationSubTab: 'tax-catalog', status: null }),
+    ).toBeUndefined();
     expect(
       buildCommercialTabQuery({ tab: 'plans', taxationSubTab: 'tax-catalog', status: null }),
-    ).toBeUndefined();
+    ).toBe('plans');
   });
 
   it('detecta URL no canonica para summary y offers', () => {
@@ -52,7 +61,7 @@ describe('commercial-tab-params', () => {
     ).toBe(true);
     expect(
       needsCommercialUrlCanonicalization(null, {
-        tab: 'plans',
+        tab: 'dashboard',
         taxationSubTab: 'tax-catalog',
         status: null,
       }),
@@ -118,13 +127,6 @@ describe('commercial-tab-params', () => {
   it('construye query canónica sin reescribir a offers', () => {
     expect(
       buildCommercialTabQuery({
-        tab: 'plans',
-        taxationSubTab: 'tax-catalog',
-      }),
-    ).toBeUndefined();
-
-    expect(
-      buildCommercialTabQuery({
         tab: 'products',
         taxationSubTab: 'tax-catalog',
       }),
@@ -174,17 +176,18 @@ describe('commercial-tab-params', () => {
     expect(params.has('focus')).toBe(false);
   });
 
-  it('escribe offerStatus=expiring sin borrar ACTIVE del catálogo', () => {
+  it('escribe status=expiring y retira el offerStatus anterior; sin riesgo no borra ACTIVE', () => {
     const withCatalog = new URLSearchParams('tab=products&status=ACTIVE');
     applyCommercialOfferStatusToSearchParams(withCatalog, null);
     expect(withCatalog.get('status')).toBe('ACTIVE');
 
-    const params = new URLSearchParams('tab=bundles');
+    const params = new URLSearchParams('tab=bundles&offerStatus=expiring');
     applyCommercialOfferStatusToSearchParams(params, 'expiring');
-    expect(params.get('offerStatus')).toBe('expiring');
-    expect(params.has('status')).toBe(false);
+    expect(params.get('status')).toBe('expiring');
+    expect(params.has('offerStatus')).toBe(false);
 
     applyCommercialOfferStatusToSearchParams(params, null);
+    expect(params.has('status')).toBe(false);
     expect(params.has('offerStatus')).toBe(false);
   });
 
@@ -198,32 +201,5 @@ describe('commercial-tab-params', () => {
     expect(
       parseCommercialOfferStatusFromSearchParams(new URLSearchParams('status=ACTIVE')),
     ).toBeNull();
-  });
-
-  it('detecta vigencia en ventana de 7 días y usos cerca del límite', () => {
-    const now = new Date('2026-07-23T12:00:00.000Z');
-    expect(isCommercialValidToExpiringSoon('2026-07-28T00:00:00.000Z', now)).toBe(true);
-    expect(isCommercialValidToExpiringSoon('2026-08-20T00:00:00.000Z', now)).toBe(false);
-    expect(isCommercialValidToExpiringSoon(null, now)).toBe(false);
-
-    expect(
-      matchesCommercialExpiringOfferFilter(
-        { validTo: '2026-12-01T00:00:00.000Z', maxUses: 10, currentUses: 9 },
-        'promotion',
-        now,
-      ),
-    ).toBe(true);
-
-    expect(
-      matchesCommercialExpiringOfferFilter(
-        { validTo: '2026-12-01T00:00:00.000Z', maxUses: 10, currentUses: 1 },
-        'promotion',
-        now,
-      ),
-    ).toBe(false);
-
-    expect(
-      matchesCommercialExpiringOfferFilter({ validTo: '2026-07-25T00:00:00.000Z' }, 'bundle', now),
-    ).toBe(true);
   });
 });

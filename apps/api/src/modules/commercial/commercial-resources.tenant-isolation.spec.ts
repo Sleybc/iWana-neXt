@@ -22,6 +22,7 @@ import { BundleService } from './services/bundle.service';
 import { PromotionService } from './services/promotion.service';
 import { CommercialDashboardService } from './services/commercial-dashboard.service';
 import { CatalogService } from './services/catalog.service';
+import { PlanActiveContractsCountReadPort } from './ports/plan-active-contracts-count-read.port';
 import { CompatibilityService } from './services/compatibility.service';
 import { ITaxApplicationReadPort } from '../taxation/ports/tax-application-read.port';
 
@@ -241,6 +242,10 @@ describe('Commercial resources tenant isolation', () => {
         PromotionService,
         CommercialDashboardService,
         CatalogService,
+        {
+          provide: PlanActiveContractsCountReadPort,
+          useValue: { countActiveByPlanIds: jest.fn().mockResolvedValue(new Map()) },
+        },
         CompatibilityService,
         {
           provide: ITaxApplicationReadPort,

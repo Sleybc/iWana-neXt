@@ -4,6 +4,7 @@ export const PLAN_CATALOG_COLUMN_IDS = [
   'plan',
   'speed',
   'price',
+  'contracts',
   'installation',
   'status',
   'technology',
@@ -20,7 +21,8 @@ export type PlanCatalogColumnPrefs = Partial<Record<PlanCatalogColumnId, PlanCat
 export const PLAN_CATALOG_COLUMN_LABELS: Record<PlanCatalogColumnId, string> = {
   plan: 'Plan',
   speed: 'Velocidad',
-  price: 'Precio base',
+  price: 'Precio mensual',
+  contracts: 'Contratos activos',
   installation: 'Instalación',
   status: 'Estado',
   technology: 'Tecnología',
@@ -37,6 +39,7 @@ const CORE_DEFAULT_ON: ReadonlySet<PlanCatalogColumnId> = new Set([
   'plan',
   'speed',
   'price',
+  'contracts',
   'installation',
   'status',
 ]);

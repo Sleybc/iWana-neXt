@@ -2,6 +2,12 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { CatalogItemType, CustomerSegment } from '@iwana/shared';
 import { CommercialDashboardService } from '../services/commercial-dashboard.service';
+import {
+  bundleExpiringSql,
+  promotionExpiringSoonSql,
+  promotionExpiringSql,
+  promotionNearUseSql,
+} from '../utils/commercial-offer-filters';
 import { ITaxApplicationReadPort } from '../../taxation/ports/tax-application-read.port';
 
 const tenantId = 'tenant-uuid-test';
@@ -140,21 +146,21 @@ describe('CommercialDashboardService', () => {
             total: 2,
             active: 1,
             sellable: 1,
-            missing_residential_price: 1,
+            missing_residential_price: 3,
           },
           {
             type: CatalogItemType.PRODUCT,
             total: 1,
             active: 1,
             sellable: 1,
-            missing_residential_price: 0,
+            missing_residential_price: 2,
           },
           {
             type: CatalogItemType.SERVICE,
             total: 1,
             active: 1,
             sellable: 0,
-            missing_residential_price: 0,
+            missing_residential_price: 1,
           },
         ];
       }
@@ -169,7 +175,8 @@ describe('CommercialDashboardService', () => {
             compatibility_active: 1,
             tax_total: 2,
             tax_active: 1,
-            offers_expiring_soon: 1,
+            bundles_expiring_soon: 2,
+            promotions_expiring_soon: 1,
             offers_near_use_limit: 1,
             offers_at_risk: 2,
             active_offers: 3,
@@ -181,7 +188,7 @@ describe('CommercialDashboardService', () => {
       return [{ count: 0, total: 0, active: 0 }];
     };
 
-    const summary = await service.getSummary();
+    const summary = await service.getSummary({ canReadOffers: true });
 
     // Legacy intactos
     expect(summary).toMatchObject({
@@ -202,13 +209,18 @@ describe('CommercialDashboardService', () => {
     });
 
     // H8
-    expect(summary.offersExpiringSoonCount).toBe(1);
+    expect(summary.offersExpiringSoonCount).toBe(3);
+    expect(summary.bundlesExpiringSoonCount).toBe(2);
+    expect(summary.promotionsExpiringSoonCount).toBe(1);
     expect(summary.offersNearUseLimitCount).toBe(1);
     expect(summary.offersAtRiskCount).toBe(2);
     expect(summary.catalogActiveCount).toBe(3);
     expect(summary.catalogSellableActiveCount).toBe(2);
-    expect(summary.catalogIncompleteActiveCount).toBe(1);
-    expect(summary.missingCurrentPriceCount).toBe(1);
+    expect(summary.catalogIncompleteActiveCount).toBe(6);
+    expect(summary.missingPricePlansCount).toBe(3);
+    expect(summary.missingPriceProductsCount).toBe(2);
+    expect(summary.missingPriceServicesCount).toBe(1);
+    expect(summary.missingCurrentPriceCount).toBe(6);
     expect(summary.activeBundlesWithInactiveItemsCount).toBe(1);
     expect(summary.taxRulesCoverageGapCount).toBe(0);
     expect(summary.rulesGapCount).toBe(1);
@@ -286,7 +298,8 @@ describe('CommercialDashboardService', () => {
             compatibility_active: 0,
             tax_total: 0,
             tax_active: 0,
-            offers_expiring_soon: 0,
+            bundles_expiring_soon: 0,
+            promotions_expiring_soon: 0,
             offers_near_use_limit: 0,
             offers_at_risk: 0,
             active_offers: 0,
@@ -298,7 +311,7 @@ describe('CommercialDashboardService', () => {
       return [{ count: 0, total: 0, active: 0 }];
     };
 
-    const summary = await service.getSummary();
+    const summary = await service.getSummary({ canReadOffers: true });
 
     expect(summary.activePlansCount).toBe(4);
     expect(summary.taxRulesCoverageGapCount).toBe(1);
@@ -349,7 +362,8 @@ describe('CommercialDashboardService', () => {
             compatibility_active: 0,
             tax_total: 0,
             tax_active: 0,
-            offers_expiring_soon: 0,
+            bundles_expiring_soon: 0,
+            promotions_expiring_soon: 0,
             offers_near_use_limit: 0,
             offers_at_risk: 0,
             active_offers: 0,
@@ -361,7 +375,7 @@ describe('CommercialDashboardService', () => {
       return [{ count: 0, total: 0, active: 0 }];
     };
 
-    const summary = await service.getSummary();
+    const summary = await service.getSummary({ canReadOffers: true });
     expect(summary.attentionItems).toHaveLength(5);
     expect(summary.recentChanges).toHaveLength(5);
   });
@@ -398,7 +412,8 @@ describe('CommercialDashboardService', () => {
             compatibility_active: 0,
             tax_total: 0,
             tax_active: 0,
-            offers_expiring_soon: 0,
+            bundles_expiring_soon: 0,
+            promotions_expiring_soon: 0,
             offers_near_use_limit: 0,
             offers_at_risk: 0,
             active_offers: 0,
@@ -410,7 +425,7 @@ describe('CommercialDashboardService', () => {
       return [{ count: 0, total: 0, active: 0 }];
     };
 
-    const summary = await service.getSummary();
+    const summary = await service.getSummary({ canReadOffers: true });
 
     expect(captured).toHaveLength(4);
     expect(captured.length).toBeLessThan(15);
@@ -424,5 +439,161 @@ describe('CommercialDashboardService', () => {
     const attentionQuery = captured.find((row) => isAttentionSql(row.sql));
     expect(attentionQuery).toBeDefined();
     expect(attentionQuery!.params).toContain(CustomerSegment.RESIDENTIAL);
+  });
+  describe('permiso commercial.offers.read', () => {
+    function stubSummary(capture?: string[]) {
+      queryImpl = async (sql: string) => {
+        capture?.push(sql);
+        if (isRecentChangesSql(sql)) {
+          return [
+            {
+              entity_id: 'bundle-1',
+              entity_name: 'Combo hogar',
+              entity_kind: 'bundle',
+              action: 'updated',
+              occurred_at: new Date('2026-07-23T09:00:00.000Z'),
+            },
+            {
+              entity_id: 'promo-1',
+              entity_name: 'Promo verano',
+              entity_kind: 'promotion',
+              action: 'promotion_started',
+              occurred_at: new Date('2026-07-22T09:00:00.000Z'),
+            },
+            {
+              entity_id: 'plan-1',
+              entity_name: 'Plan 100',
+              entity_kind: CatalogItemType.PLAN,
+              action: 'updated',
+              occurred_at: new Date('2026-07-21T09:00:00.000Z'),
+            },
+          ];
+        }
+        if (isAttentionSql(sql)) {
+          return [
+            {
+              id: 'bundle-bad',
+              name: 'Combo roto',
+              entity_kind: 'bundle',
+              reason: 'bundle_inactive_items',
+              valid_to: null,
+              uses_remaining: null,
+            },
+            {
+              id: 'promo-near',
+              name: 'Promo casi agotada',
+              entity_kind: 'promotion',
+              reason: 'near_use_limit',
+              valid_to: new Date('2026-08-01T00:00:00.000Z'),
+              uses_remaining: 2,
+            },
+            {
+              id: 'plan-no-price',
+              name: 'Plan sin precio',
+              entity_kind: CatalogItemType.PLAN,
+              reason: 'missing_current_price',
+              valid_to: null,
+              uses_remaining: null,
+            },
+          ];
+        }
+        if (has(sql, 'GROUP BY ci.type')) {
+          return [
+            {
+              type: CatalogItemType.PLAN,
+              total: 3,
+              active: 3,
+              sellable: 1,
+              missing_residential_price: 2,
+            },
+            {
+              type: CatalogItemType.PRODUCT,
+              total: 2,
+              active: 2,
+              sellable: 1,
+              missing_residential_price: 1,
+            },
+          ];
+        }
+        if (has(sql, 'bundles_total')) {
+          return [
+            {
+              offers_at_risk: 2,
+              active_offers: 3,
+              bundles_expiring_soon: 2,
+              promotions_expiring_soon: 1,
+            },
+          ];
+        }
+        return [];
+      };
+    }
+
+    it('sin él, ni attentionItems ni recentChanges nombran un combo o una promoción; los conteos siguen', async () => {
+      stubSummary();
+
+      const summary = await service.getSummary({ canReadOffers: false });
+
+      expect(summary.attentionItems.map((row) => row.name)).toEqual(['Plan sin precio']);
+      expect(summary.recentChanges.map((row) => row.entityName)).toEqual(['Plan 100']);
+      expect(JSON.stringify(summary)).not.toMatch(
+        /Combo (hogar|roto)|Promo (verano|casi agotada)/u,
+      );
+      expect(summary.offersAtRiskCount).toBe(2);
+      expect(summary.activeOffersCount).toBe(3);
+    });
+
+    it.each([true, false])(
+      'los conteos por tipo no dependen del permiso (canReadOffers=%s) y suman su total',
+      async (canReadOffers) => {
+        stubSummary();
+
+        const summary = await service.getSummary({ canReadOffers });
+
+        expect(summary).toMatchObject({
+          bundlesExpiringSoonCount: 2,
+          promotionsExpiringSoonCount: 1,
+          offersExpiringSoonCount: 3,
+          missingPricePlansCount: 2,
+          missingPriceProductsCount: 1,
+          missingPriceServicesCount: 0,
+          missingCurrentPriceCount: 3,
+        });
+      },
+    );
+
+    it('con él conserva las filas de ofertas', async () => {
+      stubSummary();
+
+      const summary = await service.getSummary({ canReadOffers: true });
+
+      expect(summary.attentionItems.map((row) => row.name)).toEqual(
+        expect.arrayContaining(['Combo roto', 'Promo casi agotada', 'Plan sin precio']),
+      );
+      expect(summary.recentChanges.map((row) => row.entityName)).toEqual(
+        expect.arrayContaining(['Combo hogar', 'Promo verano']),
+      );
+    });
+  });
+
+  it('«Ofertas en riesgo» usa el mismo predicado SQL que las listas offerStatus=expiring', async () => {
+    const captured: string[] = [];
+    queryImpl = async (sql: string) => {
+      captured.push(sql);
+      return [];
+    };
+
+    await service.getSummary({ canReadOffers: true });
+
+    const risk = { now: '$2', windowEnd: '$3', nearUseRatio: '$4', nearUseRemaining: '$5' };
+    const kpiSql = norm(captured.find((sql) => has(sql, 'offers_at_risk')) ?? '');
+    for (const predicate of [
+      bundleExpiringSql('b', risk),
+      promotionExpiringSql('p', risk),
+      promotionExpiringSoonSql('p', risk),
+      promotionNearUseSql('p', risk),
+    ]) {
+      expect(kpiSql).toContain(norm(predicate));
+    }
   });
 });

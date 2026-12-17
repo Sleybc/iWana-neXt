@@ -74,7 +74,9 @@ export class CatalogController {
       '`charge` (servicios). Planes en modo page: `sortBy`/`sortDir` y ' +
       '`sortableFields` de columnas de dato. Cada fila incluye vatConcept; los planes también incluyen ' +
       'networkType. Productos/servicios y modo cursor: `sortableFields: []`. ' +
-      'Productos y servicios incluyen vatTreatment y vatLegalBasis (IVA propio; STANDARD 19 % por defecto); los planes incluyen installationVatTreatment e installationVatLegalBasis (IVA del cargo de instalación) y su internet sigue el estrato (ADR-093).',
+      'Productos y servicios incluyen vatTreatment y vatLegalBasis (IVA propio; STANDARD 19 % por defecto); los planes incluyen installationVatTreatment e installationVatLegalBasis (IVA del cargo de instalación) y su internet sigue el estrato (ADR-093). ' +
+      'Las filas de plan incluyen `activeContractsCount`: contratos ACTIVE sin borrar de la empresa (una consulta agrupada por página); ' +
+      '`null` si esa lectura falla, sin tumbar el listado; ausente en productos y servicios.',
   })
   @ApiResponse({
     status: 200,
@@ -92,7 +94,8 @@ export class CatalogController {
     summary: 'Obtener ítem del catálogo por ID',
     description:
       'La respuesta incluye vatConcept; los planes también incluyen networkType. ' +
-      'Productos y servicios incluyen vatTreatment y vatLegalBasis (IVA propio; STANDARD 19 % por defecto); los planes incluyen installationVatTreatment e installationVatLegalBasis (IVA del cargo de instalación) y su internet sigue el estrato (ADR-093).',
+      'Productos y servicios incluyen vatTreatment y vatLegalBasis (IVA propio; STANDARD 19 % por defecto); los planes incluyen installationVatTreatment e installationVatLegalBasis (IVA del cargo de instalación) y su internet sigue el estrato (ADR-093). ' +
+      'Un plan incluye `activeContractsCount` (contratos ACTIVE sin borrar de la empresa; `null` si la lectura falla).',
   })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.catalogService.findOne(id);

@@ -1,4 +1,5 @@
 export type CommercialTab =
+  | 'dashboard'
   | 'plans'
   | 'products'
   | 'services'
@@ -15,14 +16,8 @@ export type OffersSubTab = 'bundles' | 'promotions';
 /** Filtro de listado de ofertas (query `status`); no colisiona con ACTIVE/INACTIVE del catálogo. */
 export type CommercialOfferStatusFilter = 'expiring';
 
-/** Ventana de “vencen pronto” alineada al resumen operativo (Q1). */
-export const COMMERCIAL_EXPIRING_WINDOW_DAYS = 7;
-
-/** Umbrales de “cerca del límite de usos” (mismo criterio que el dashboard API). */
-export const COMMERCIAL_NEAR_USE_RATIO = 0.8;
-export const COMMERCIAL_NEAR_USE_REMAINING = 2;
-
 const COMMERCIAL_TABS: CommercialTab[] = [
+  'dashboard',
   'plans',
   'products',
   'services',
@@ -51,11 +46,30 @@ export interface ResolvedCommercialRoute {
   focus?: string | null;
 }
 
-const DEFAULT_ROUTE: ResolvedCommercialRoute = {
+const PLANS_ROUTE: ResolvedCommercialRoute = {
   tab: 'plans',
   taxationSubTab: 'tax-catalog',
   status: null,
 };
+
+const DASHBOARD_ROUTE: ResolvedCommercialRoute = { ...PLANS_ROUTE, tab: 'dashboard' };
+
+/** Parámetros de un listado: un marcador viejo sin `tab` que los trae abre Planes, no el tablero. */
+const LISTING_PARAM_KEYS = [
+  'q',
+  'status',
+  'missingPrice',
+  'missingVatConcept',
+  'focus',
+  'page',
+  'size',
+  'sortBy',
+  'sortDir',
+] as const;
+
+export function hasCommercialListingParams(params: { get(name: string): string | null }): boolean {
+  return LISTING_PARAM_KEYS.some((key) => params.get(key) !== null);
+}
 
 const FOCUS_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -100,25 +114,24 @@ function parseOffersAliasSubTab(value: string | undefined): OffersSubTab {
 }
 
 /**
- * Resuelve `?tab=` a ruta canónica.
- * Mapa legacy → canónico:
+ * Resuelve `?tab=` a ruta canónica. Sin `tab` abre el tablero, salvo que la URL traiga parámetros
+ * de listado (marcadores viejos), que abren Planes. Mapa legacy → canónico:
  * - `offers` | `offers/bundles` → `bundles`
  * - `offers/promotions` → `promotions`
  */
-export function resolveCommercialRoute(value: string | null | undefined): ResolvedCommercialRoute {
+export function resolveCommercialRoute(
+  value: string | null | undefined,
+  options: { hasListingParams?: boolean } = {},
+): ResolvedCommercialRoute {
   if (!value) {
-    return DEFAULT_ROUTE;
+    return options.hasListingParams ? PLANS_ROUTE : DASHBOARD_ROUTE;
   }
 
   const decoded = decodeURIComponent(value.trim());
   const [baseTab, subTab] = decoded.split('/');
 
-  if (!baseTab) {
-    return DEFAULT_ROUTE;
-  }
-
-  if (baseTab === LEGACY_SUMMARY_BASE) {
-    return DEFAULT_ROUTE;
+  if (!baseTab || baseTab === LEGACY_SUMMARY_BASE) {
+    return PLANS_ROUTE;
   }
 
   if (baseTab === LEGACY_OFFERS_BASE) {
@@ -130,7 +143,7 @@ export function resolveCommercialRoute(value: string | null | undefined): Resolv
   }
 
   if (!COMMERCIAL_TABS.includes(baseTab as CommercialTab)) {
-    return DEFAULT_ROUTE;
+    return PLANS_ROUTE;
   }
 
   const tab = baseTab as CommercialTab;
@@ -151,23 +164,17 @@ export function resolveCommercialRoute(value: string | null | undefined): Resolv
 }
 
 /**
- * Escribe/limpia `offerStatus=expiring` (canónico).
- * Compat: si queda `status=expiring` legacy, lo migra al borrar.
+ * Escribe/limpia `status=expiring` (§3.40 «Ola 3», el mismo que escribe «En riesgo»). El
+ * `offerStatus=expiring` anterior se lee, pero al escribir o limpiar se borra.
  */
 export function applyCommercialOfferStatusToSearchParams(
   params: URLSearchParams,
   status: CommercialOfferStatusFilter | null | undefined,
 ): void {
-  if (status === 'expiring') {
-    params.set('offerStatus', 'expiring');
-    if (params.get('status') === 'expiring') {
-      params.delete('status');
-    }
-    return;
-  }
-
   params.delete('offerStatus');
-  if (params.get('status') === 'expiring') {
+  if (status === 'expiring') {
+    params.set('status', 'expiring');
+  } else if (params.get('status') === 'expiring') {
     params.delete('status');
   }
 }
@@ -182,7 +189,7 @@ export function parseCommercialOfferStatus(
   return null;
 }
 
-/** Lee `offerStatus` canónico o `status=expiring` legacy. */
+/** Lee `status=expiring` o el `offerStatus=expiring` anterior. */
 export function parseCommercialOfferStatusFromSearchParams(
   params: URLSearchParams,
 ): CommercialOfferStatusFilter | null {
@@ -190,60 +197,6 @@ export function parseCommercialOfferStatusFromSearchParams(
     parseCommercialOfferStatus(params.get('offerStatus')) ??
     parseCommercialOfferStatus(params.get('status') === 'expiring' ? 'expiring' : null)
   );
-}
-
-export function isCommercialValidToExpiringSoon(
-  validTo: string | null | undefined,
-  now: Date = new Date(),
-): boolean {
-  if (!validTo) {
-    return false;
-  }
-
-  const end = new Date(validTo);
-  if (Number.isNaN(end.getTime()) || end < now) {
-    return false;
-  }
-
-  const windowEnd = new Date(now);
-  windowEnd.setDate(windowEnd.getDate() + COMMERCIAL_EXPIRING_WINDOW_DAYS);
-  return end <= windowEnd;
-}
-
-export function isCommercialPromotionNearUseLimit(promotion: {
-  maxUses: number | null;
-  currentUses: number;
-}): boolean {
-  if (promotion.maxUses == null || promotion.currentUses >= promotion.maxUses) {
-    return false;
-  }
-
-  const ratio = promotion.currentUses / promotion.maxUses;
-  const remaining = promotion.maxUses - promotion.currentUses;
-  return ratio >= COMMERCIAL_NEAR_USE_RATIO || remaining <= COMMERCIAL_NEAR_USE_REMAINING;
-}
-
-export function matchesCommercialExpiringOfferFilter(
-  item: {
-    validTo: string | null;
-    maxUses?: number | null;
-    currentUses?: number;
-  },
-  kind: 'bundle' | 'promotion',
-  now: Date = new Date(),
-): boolean {
-  if (isCommercialValidToExpiringSoon(item.validTo, now)) {
-    return true;
-  }
-
-  if (kind !== 'promotion') {
-    return false;
-  }
-
-  return isCommercialPromotionNearUseLimit({
-    maxUses: item.maxUses ?? null,
-    currentUses: item.currentUses ?? 0,
-  });
 }
 
 export function extractCommercialTabBase(value: string | null | undefined): string | null {
@@ -271,7 +224,8 @@ export function isCommercialTabParam(value: string | null | undefined): boolean 
 
 /** Query canónica: `bundles` / `promotions` (no reescribe a `offers`). */
 export function buildCommercialTabQuery(route: ResolvedCommercialRoute): string | undefined {
-  if (route.tab === 'plans') {
+  // El tablero es la entrada sin `tab`; Planes lo lleva explícito para no confundirse con ella.
+  if (route.tab === 'dashboard') {
     return undefined;
   }
 
@@ -288,7 +242,7 @@ export function buildCommercialTabQuery(route: ResolvedCommercialRoute): string 
 
 /**
  * True si el `tab` de la URL no coincide con la forma canónica de la ruta resuelta
- * (p. ej. `?tab=summary` → aterrizaje sin `tab`, `?tab=offers` → `bundles`).
+ * (p. ej. `?tab=summary` → `plans`, `?tab=dashboard` → sin `tab`, `?tab=offers` → `bundles`).
  */
 export function needsCommercialUrlCanonicalization(
   rawTabParam: string | null,
@@ -297,14 +251,3 @@ export function needsCommercialUrlCanonicalization(
   const canonicalTab = buildCommercialTabQuery(route) ?? null;
   return rawTabParam !== canonicalTab;
 }
-
-export interface CommercialNavigateOptions {
-  status?: CommercialOfferStatusFilter | null;
-  focus?: string | null;
-  taxationSubTab?: TaxationSubTab | null;
-}
-
-export type CommercialNavigateHandler = (
-  tab: CommercialTab,
-  options?: CommercialNavigateOptions,
-) => void;

@@ -224,6 +224,7 @@ describe('ContractsService', () => {
   let service: ContractsService;
   const commercialCatalogPort = {
     getPlanById: jest.fn(),
+    getPlanForExistingContract: jest.fn(),
     createSnapshot: jest.fn(),
     getItemVatTreatments: jest.fn(),
   };
@@ -287,6 +288,10 @@ describe('ContractsService', () => {
       async (...args: [string, string, string]) => planSnapshotOf(...args),
     );
     commercialCatalogPort.getPlanById.mockResolvedValue({ id: 'plan', isActive: true });
+    commercialCatalogPort.getPlanForExistingContract.mockResolvedValue({
+      id: 'plan',
+      isActive: true,
+    });
     commercialCatalogPort.getItemVatTreatments.mockResolvedValue([]);
     mockRunInTenantSchema.mockReset();
     mockLockedContractStatus = ContractStatus.DRAFT;
@@ -711,7 +716,7 @@ describe('ContractsService', () => {
       mediaService.uploadStratumEvidence.mockResolvedValue({ id: 'asset-new' });
       mediaService.findOne.mockResolvedValue({ usage: MediaUsage.STRATUM_EVIDENCE });
       mediaService.softDeleteStratumEvidence.mockResolvedValue(undefined);
-      commercialCatalogPort.getPlanById.mockResolvedValue({
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValue({
         id: contract.planId,
         name: 'Plan prueba',
         vatConcept: VatConcept.INTERNET_ACCESS,
@@ -879,7 +884,7 @@ describe('ContractsService', () => {
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, cb) =>
         cb({ manager: { findOne, save } }),
       );
-      commercialCatalogPort.getPlanById.mockResolvedValue({
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValue({
         id: contract.planId,
         name: 'Plan pyme',
         vatConcept: VatConcept.INTERNET_ACCESS,
@@ -935,7 +940,7 @@ describe('ContractsService', () => {
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, cb) =>
         cb({ manager: { findOne, save } }),
       );
-      commercialCatalogPort.getPlanById.mockResolvedValue({
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValue({
         id: contract.planId,
         name: 'Plan pyme',
         vatConcept: VatConcept.INTERNET_ACCESS,
@@ -2482,7 +2487,7 @@ describe('ContractsService', () => {
         stratumEvidenceMediaId: '00000000-0000-4000-8000-000000000002',
       });
       const savedSubscriber = { id: 'sub-1', tenantId: 'ten-1', personType: PersonType.NATURAL };
-      commercialCatalogPort.getPlanById.mockResolvedValue({
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValue({
         id: 'plan-fibra-300',
         name: 'Plan prueba',
         vatConcept: VatConcept.INTERNET_ACCESS,
@@ -2513,7 +2518,7 @@ describe('ContractsService', () => {
         legalBasis: VatLegalBasis.ET_481_H,
         ratePercent: 0,
       });
-      expect(commercialCatalogPort.getPlanById).toHaveBeenCalledWith(
+      expect(commercialCatalogPort.getPlanForExistingContract).toHaveBeenCalledWith(
         'ten-1',
         'tenant_test',
         contract.planId,
@@ -2539,7 +2544,7 @@ describe('ContractsService', () => {
         alias: 'Alias vigente',
         serviceUsage: ServiceUsage.NON_RESIDENTIAL,
       });
-      commercialCatalogPort.getPlanById.mockResolvedValue({
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValue({
         id: locked.planId,
         vatConcept: VatConcept.INTERNET_ACCESS,
         networkType: NetworkType.FIXED,
@@ -2583,6 +2588,7 @@ describe('ContractsService', () => {
       );
       await expect(service.activate('ctr-1')).rejects.toThrow(UnprocessableEntityException);
       expect(commercialCatalogPort.getPlanById).not.toHaveBeenCalled();
+      expect(commercialCatalogPort.getPlanForExistingContract).not.toHaveBeenCalled();
     });
 
     it('responde 422 cuando el plan no tiene concepto fiscal', async () => {
@@ -2595,7 +2601,7 @@ describe('ContractsService', () => {
         .mockImplementationOnce(async (_ds, _schema, cb) =>
           cb({ manager: { findOne: async () => subscriber } }),
         );
-      commercialCatalogPort.getPlanById.mockResolvedValue({
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValue({
         id: contract.planId,
         name: 'Legado',
         vatConcept: null,
@@ -2620,6 +2626,7 @@ describe('ContractsService', () => {
         );
       await expect(service.activate('ctr-1')).rejects.toThrow(UnprocessableEntityException);
       expect(commercialCatalogPort.getPlanById).not.toHaveBeenCalled();
+      expect(commercialCatalogPort.getPlanForExistingContract).not.toHaveBeenCalled();
     });
   });
 
@@ -3390,7 +3397,7 @@ describe('ContractsService', () => {
           resolvedAt: '2026-10-01T00:00:00.000Z',
         },
       });
-      commercialCatalogPort.getPlanById.mockResolvedValueOnce(planWithConcept());
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(planWithConcept());
       internetVatResolver.resolve.mockReturnValueOnce({
         status: 'RESOLVED',
         treatment: VatTreatment.STANDARD,
@@ -3428,7 +3435,7 @@ describe('ContractsService', () => {
     });
 
     it('no recalcula el IVA de un contrato activo sin uso y responde SERVICE_USAGE_REQUIRED', async () => {
-      commercialCatalogPort.getPlanById.mockResolvedValueOnce(planWithConcept());
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(planWithConcept());
       queueTransactions({
         findOne: async () =>
           buildContract({
@@ -3515,8 +3522,101 @@ describe('ContractsService', () => {
       expect(internetVatResolver.resolve).not.toHaveBeenCalled();
     });
 
+    describe('plan desactivado: el contrato existente sigue su curso (3B parte 2)', () => {
+      const inactivePlan = (overrides: Record<string, unknown> = {}) => ({
+        ...planWithConcept(),
+        isActive: false,
+        // Precio vigente del plan distinto del pactado en la copia del contrato.
+        basePrice: 99_999,
+        ...overrides,
+      });
+      const standardVat = () =>
+        internetVatResolver.resolve.mockReturnValueOnce({
+          status: 'RESOLVED',
+          treatment: VatTreatment.STANDARD,
+          legalBasis: VatLegalBasis.ET_468,
+          ratePercent: 19,
+          requiresAccountantReview: false,
+        });
+      const agreedCopy = { id: 'plan-fibra-300', monthlyPrice: 80_000 };
+
+      beforeEach(() => {
+        // Plan inactivo: protege a los contratos nuevos (getPlanById) y no a los existentes.
+        commercialCatalogPort.getPlanById.mockResolvedValue(null);
+      });
+
+      it.each([ContractStatus.DRAFT, ContractStatus.SUSPENDED])(
+        'activa desde %s con el plan inactivo y conserva el precio de su copia',
+        async (status) => {
+          commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(inactivePlan());
+          standardVat();
+          queueTransactions(
+            {
+              findOne: async () =>
+                residentialContract({ status, planSnapshotJson: { ...agreedCopy } }),
+            },
+            { findOne: async () => subscriberOf() },
+            { save: async (_entity: unknown, data: unknown) => data },
+          );
+
+          const result = await service.activate('ctr-1', 'actor-1');
+
+          expect(result.status).toBe(ContractStatus.ACTIVE);
+          expect(result.vatSnapshot).toMatchObject({ treatment: VatTreatment.STANDARD });
+          expect(result.planSnapshotJson).toEqual(agreedCopy);
+          expect(commercialCatalogPort.getPlanById).not.toHaveBeenCalled();
+        },
+      );
+
+      it('recalcula el IVA al cambiar el punto de servicio de un contrato activo', async () => {
+        mockRunInTenantSchema.mockReset();
+        const contract = buildContract({
+          status: ContractStatus.ACTIVE,
+          serviceUsage: ServiceUsage.NON_RESIDENTIAL,
+          // Parte de otro tratamiento: si no se recalcula, el resultado no cambia a STANDARD.
+          vatSnapshot: { treatment: VatTreatment.EXEMPT } as Contract['vatSnapshot'],
+        });
+        const findOne = jest
+          .fn()
+          .mockResolvedValueOnce(contract)
+          .mockResolvedValueOnce(subscriberOf());
+        mockMutationPrecheck();
+        mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, cb) =>
+          cb({ manager: { findOne, save: async (_entity: unknown, data: Contract) => data } }),
+        );
+        commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(inactivePlan());
+        standardVat();
+
+        const result = await service.updateServicePoint(
+          'ctr-1',
+          { installationStratum: null },
+          'actor-1',
+        );
+
+        expect(internetVatResolver.resolve).toHaveBeenCalledTimes(1);
+        expect(result.vatSnapshot).toMatchObject({ treatment: VatTreatment.STANDARD });
+        expect(commercialCatalogPort.getPlanById).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['plan inactivo sin concepto fiscal', inactivePlan({ vatConcept: null })],
+        ['plan de otra empresa o inexistente (el puerto devuelve null)', null],
+      ])('sigue bloqueando con VAT_CONCEPT_REQUIRED: %s', async (_name, plan) => {
+        commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(plan);
+        queueTransactions(
+          { findOne: async () => residentialContract({ status: ContractStatus.DRAFT }) },
+          { findOne: async () => subscriberOf() },
+        );
+
+        const error = await errorOf(service.activate('ctr-1', 'actor-1'));
+
+        expect(error).toBeInstanceOf(UnprocessableEntityException);
+        expect(responseOf(error)).toMatchObject({ code: 'VAT_CONCEPT_REQUIRED' });
+      });
+    });
+
     it('traduce un RangeError del resolvedor de IVA a STRATUM_REQUIRED', async () => {
-      commercialCatalogPort.getPlanById.mockResolvedValueOnce(planWithConcept());
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(planWithConcept());
       internetVatResolver.resolve.mockImplementationOnce(() => {
         throw new RangeError('estrato fuera de rango');
       });
@@ -3532,7 +3632,7 @@ describe('ContractsService', () => {
     });
 
     it('propaga los errores del resolvedor de IVA que no son de rango', async () => {
-      commercialCatalogPort.getPlanById.mockResolvedValueOnce(planWithConcept());
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(planWithConcept());
       internetVatResolver.resolve.mockImplementationOnce(() => {
         throw new Error('fallo del resolvedor');
       });
@@ -3545,7 +3645,7 @@ describe('ContractsService', () => {
     });
 
     it('deja el snapshot de IVA en null cuando el resolvedor no encuentra tratamiento canónico', async () => {
-      commercialCatalogPort.getPlanById.mockResolvedValueOnce(planWithConcept());
+      commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(planWithConcept());
       internetVatResolver.resolve.mockReturnValueOnce({ status: 'NOT_CANONICAL' });
       queueTransactions(
         { findOne: async () => residentialContract({ status: ContractStatus.DRAFT }) },
@@ -3561,7 +3661,7 @@ describe('ContractsService', () => {
     it('avisa y aplica el tratamiento estándar cuando el asset heredado tiene uso GENERAL', async () => {
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       try {
-        commercialCatalogPort.getPlanById.mockResolvedValueOnce(planWithConcept());
+        commercialCatalogPort.getPlanForExistingContract.mockResolvedValueOnce(planWithConcept());
         mediaService.findOne.mockResolvedValueOnce({ usage: MediaUsage.GENERAL });
         internetVatResolver.resolve.mockReturnValueOnce({
           status: 'RESOLVED',

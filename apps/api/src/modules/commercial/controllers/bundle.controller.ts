@@ -44,10 +44,11 @@ export class BundleController {
   @Get()
   @Permissions(AccessPermissionKey.COMMERCIAL_OFFERS_READ)
   @ApiOperation({
-    summary: 'Listar bundles activos del tenant (paginación cursor)',
+    summary: 'Listar bundles del tenant (paginación cursor)',
     description:
       'Incluye itemCount. ADR-064: limit default 20, max 100; meta.nextCursor + meta.total. Orden: name ASC, id ASC. ' +
-      'Filtro `offerStatus=expiring`: vigencia en ≤7 días.',
+      'Filtro `status`: `active` (default, solo activos), `inactive` o `all`. ' +
+      'Filtro `offerStatus=expiring`: activos con vigencia en ≤7 días (compatible con `status`; con `inactive` no devuelve filas).',
   })
   @ApiResponse({
     status: 200,

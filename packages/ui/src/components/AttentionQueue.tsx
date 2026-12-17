@@ -16,7 +16,8 @@ export interface AttentionRow {
   severity: AttentionSeverity;
   title: string;
   area: string;
-  href: string;
+  /** Destino de la fila; sin él la fila solo informa y no pinta botón. */
+  href?: string | undefined;
   /** Rótulo del botón de la fila; por defecto `labels.action`. El nombre accesible es «{acción}: {asunto}». */
   actionLabel?: string | undefined;
 }
@@ -190,11 +191,13 @@ export function AttentionQueue({
                     {row.area}
                   </span>
                 </span>
-                <Button asChild variant="secondary" size="sm">
-                  <LinkComponent href={row.href} aria-label={`${action}: ${row.title}`}>
-                    {action}
-                  </LinkComponent>
-                </Button>
+                {row.href ? (
+                  <Button asChild variant="secondary" size="sm">
+                    <LinkComponent href={row.href} aria-label={`${action}: ${row.title}`}>
+                      {action}
+                    </LinkComponent>
+                  </Button>
+                ) : null}
               </li>
             );
           })}

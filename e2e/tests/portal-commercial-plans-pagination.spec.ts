@@ -238,6 +238,11 @@ async function setupMocks(page: Page) {
           activeCompatibilityRulesCount: 0,
           taxRulesCount: 0,
           activeTaxRulesCount: 0,
+          missingPricePlansCount: 0,
+          missingPriceProductsCount: 0,
+          missingPriceServicesCount: 0,
+          bundlesExpiringSoonCount: 0,
+          promotionsExpiringSoonCount: 0,
           offersExpiringSoonCount: 0,
           offersNearUseLimitCount: 0,
           offersAtRiskCount: 0,
@@ -322,16 +327,20 @@ test.describe('MOD06 — Planes paginación numerada', () => {
     await seedSession(page);
     await page.setViewportSize({ width: 1280, height: 800 });
 
-    await page.goto('/dashboard/commercial');
+    // Sin `tab` abriría el tablero: Planes es `?tab=plans` explícito y la paginación lo conserva.
+    await page.goto('/dashboard/commercial?tab=plans');
     await expect(page.getByRole('heading', { name: 'Planes' })).toBeVisible();
-    await expect(page).not.toHaveURL(/tab=plans/);
+    await expect(page).toHaveURL(/tab=plans/);
+    await expect(page.getByLabel('Buscar plan por nombre')).toBeVisible();
+    // El encabezado de planes ya no lleva la insignia «N activos» (el conteo vive en el tablero).
+    await expect(page.getByText(/^\d+ activos?$/)).toHaveCount(0);
     // DataList (§3.15): la copia móvil queda en `display:none` pero `getByText` la cuenta; se pide la visible.
     await expect(page.getByText('Plan Uno 0').filter({ visible: true })).toBeVisible();
     await expect(visiblePagerCount(page, 'Mostrando 1–20 de 45 planes')).toBeVisible();
 
     await page.getByRole('button', { name: 'Siguiente' }).click();
     await expect(page).toHaveURL(/page=2/);
-    await expect(page).not.toHaveURL(/tab=plans/);
+    await expect(page).toHaveURL(/tab=plans/);
     await expect(page.getByText('Plan Dos 0').filter({ visible: true })).toBeVisible();
     await expect(visiblePagerCount(page, 'Mostrando 21–40 de 45 planes')).toBeVisible();
 
@@ -362,7 +371,8 @@ test.describe('MOD06 — Planes paginación numerada', () => {
     await expect(page).toHaveURL(/page=2/);
     await expect(page).toHaveURL(/size=10/);
     await expect(page).toHaveURL(/q=Dos/);
-    await expect(page).not.toHaveURL(/tab=plans/);
+    // Sin `tab` pero con página, tamaño o búsqueda, la entrada es Planes y la URL se canoniza con `tab=plans`.
+    await expect(page).toHaveURL(/tab=plans/);
 
     await page.getByRole('button', { name: 'Productos' }).first().click();
     await expect(page).toHaveURL(/tab=products/);
@@ -375,7 +385,7 @@ test.describe('MOD06 — Planes paginación numerada', () => {
     await setupMocks(page);
     await seedSession(page);
 
-    await page.goto('/dashboard/commercial');
+    await page.goto('/dashboard/commercial?tab=plans');
     await expect(page.getByRole('heading', { name: 'Planes' })).toBeVisible();
     await expectDataListSingleCopy(page, {
       table: 'Planes del catálogo',
@@ -392,12 +402,12 @@ test.describe('MOD06 — Planes paginación numerada', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
 
     // Comercial → Inicio (menú) → Atrás: Comercial vuelve montado y «Adelante» lo desmonta con la capa abierta.
-    await page.goto('/dashboard/commercial');
+    await page.goto('/dashboard/commercial?tab=plans');
     await expect(page.getByText('Plan Uno 0').filter({ visible: true })).toBeVisible();
     await page.locator('#sidebar').getByRole('link', { name: 'Inicio', exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await page.goBack();
-    await expect(page).toHaveURL(/\/dashboard\/commercial/);
+    await expect(page).toHaveURL(/\/dashboard\/commercial\?tab=plans/);
     await expect(page.getByText('Plan Uno 0').filter({ visible: true })).toBeVisible();
 
     await expectShellLayerCycle(page, {

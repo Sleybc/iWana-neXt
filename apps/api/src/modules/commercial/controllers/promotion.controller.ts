@@ -38,10 +38,11 @@ export class PromotionController {
   @Get()
   @Permissions(AccessPermissionKey.COMMERCIAL_OFFERS_READ)
   @ApiOperation({
-    summary: 'Listar promociones activas del tenant (paginación cursor)',
+    summary: 'Listar promociones del tenant (paginación cursor)',
     description:
       'ADR-064: limit default 20, max 100; meta.nextCursor + meta.total. Orden: validFrom DESC, id DESC. ' +
-      'Filtro `offerStatus=expiring`: vigencia ≤7 días o cerca del límite de usos.',
+      'Filtro `status`: `active` (default, solo activas), `inactive` o `all`. ' +
+      'Filtro `offerStatus=expiring`: activas con vigencia ≤7 días o cerca del límite de usos (compatible con `status`; con `inactive` no devuelve filas).',
   })
   @ApiResponse({
     status: 200,
@@ -72,6 +73,11 @@ export class PromotionController {
   @Patch(':id')
   @Permissions(AccessPermissionKey.COMMERCIAL_PRICING_MANAGE)
   @ApiOperation({ summary: 'Actualizar promoción' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'PROMOTION_USES_EXHAUSTED: se pidió activar una promoción inactiva que ya agotó sus usos (maxUses no es editable)',
+  })
   async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePromotionDto) {
     const data = await this.promotionService.update(id, dto);
     return { data };

@@ -105,6 +105,11 @@ test.describe('CA-1 · promoción editada con el navegador en Bogotá', () => {
             activeCompatibilityRulesCount: 0,
             taxRulesCount: 0,
             activeTaxRulesCount: 0,
+            missingPricePlansCount: 0,
+            missingPriceProductsCount: 0,
+            missingPriceServicesCount: 0,
+            bundlesExpiringSoonCount: 0,
+            promotionsExpiringSoonCount: 0,
           }),
         );
       }
@@ -116,10 +121,12 @@ test.describe('CA-1 · promoción editada con el navegador en Bogotá', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
 
     await page.goto('/dashboard/commercial?tab=promotions');
-    // La lista dice el 30 de abril, el día de la empresa, no el 1 de mayo de UTC.
+    // La vigencia se deriva en la zona de la empresa: el apoyo de la insignia dice «Venció el 30 abr
+    // 2026» (formato `d mmm aaaa` de §3.40, «Ola 3»), no el 1 de mayo de UTC.
     const row = page.getByRole('row', { name: /Promoción abril CA1/ });
-    await expect(row).toContainText('30/4/2026');
-    await expect(row).not.toContainText('1/5/2026');
+    await expect(row).toContainText('Vencida');
+    await expect(row).toContainText('Venció el 30 abr 2026');
+    await expect(row).not.toContainText('1 may 2026');
 
     await page.getByRole('button', { name: 'Editar promoción Promoción abril CA1' }).click();
     const peek = page.getByRole('dialog', { name: 'Editar promoción' });

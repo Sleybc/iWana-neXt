@@ -260,6 +260,13 @@ describe('AttentionQueue (contrato DS v1.3 §7bis.3)', () => {
     expect(container.querySelectorAll('li')).toHaveLength(4);
   });
 
+  it('una fila sin href informa y no pinta botón; las demás conservan el suyo', () => {
+    queue({ rows: [{ ...row(1), href: undefined }, row(2)] });
+    expect(container.querySelectorAll('li')).toHaveLength(2);
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/r/2');
+  });
+
   it('vacío: «Todo al día» con su frase y sin contador', () => {
     queue();
     expect(text()).toContain('Todo al día');

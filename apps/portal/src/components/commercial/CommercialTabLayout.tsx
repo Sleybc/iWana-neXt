@@ -8,6 +8,7 @@ import {
 } from '@/components/commercial/commercial-nav';
 import type { CommercialAccess } from '@/components/commercial/commercial-access';
 import type { CommercialTab, TaxationSubTab } from '@/components/commercial/commercial-tab-params';
+import { CommercialDashboard } from '@/components/commercial/CommercialDashboard';
 import { PlanCatalogPanel } from '@/components/commercial/catalog/PlanCatalogPanel';
 
 export type { CommercialTab, TaxationSubTab };
@@ -62,7 +63,7 @@ export function CommercialTabLayout({
   onFocusConsumed,
   onTabChange,
 }: CommercialTabLayoutProps) {
-  const { canEditStructure, canEditPrice, canReadOffers, loading } = access;
+  const { canEditStructure, canEditPrice, canReadOffers, canReadPrices, loading } = access;
   const isOffersTab = requestedTab === 'bundles' || requestedTab === 'promotions';
   // Sin `commercial.offers.read` la pestaña de ofertas no existe: se cae a Planes en vez de un 403.
   const activeTab: CommercialTab =
@@ -84,10 +85,13 @@ export function CommercialTabLayout({
       <div className="min-w-0 space-y-6">
         {isOffersTab && loading ? <TabPanelFallback /> : null}
 
+        {activeTab === 'dashboard' ? <CommercialDashboard /> : null}
+
         {activeTab === 'plans' ? (
           <PlanCatalogPanel
             canEdit={canEditStructure}
             canEditPrice={canEditPrice}
+            canReadPrices={canReadPrices}
             focusId={catalogFocus}
             onFocusConsumed={onFocusConsumed}
           />
@@ -97,6 +101,7 @@ export function CommercialTabLayout({
           <AdditionalProductsPanel
             canEdit={canEditStructure}
             canEditPrice={canEditPrice}
+            canReadPrices={canReadPrices}
             focusId={catalogFocus}
             onFocusConsumed={onFocusConsumed}
           />
@@ -106,6 +111,7 @@ export function CommercialTabLayout({
           <AdditionalServicesPanel
             canEdit={canEditStructure}
             canEditPrice={canEditPrice}
+            canReadPrices={canReadPrices}
             focusId={catalogFocus}
             onFocusConsumed={onFocusConsumed}
           />

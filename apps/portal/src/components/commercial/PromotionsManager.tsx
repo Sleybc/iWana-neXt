@@ -1,21 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { CheckCircle2, CircleAlert, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, CircleAlert, Pencil, Plus } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
+  cn,
   Badge,
   Button,
-  ConfirmDialog,
   DataList,
   DataListItem,
   EmptyState,
   Money,
   OperationalSidePeek,
   Panel,
+  ProgressMeter,
   SkeletonBlock,
   Table,
   TableBody,
@@ -43,18 +43,18 @@ import {
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { CompanyZoneScope, useCompanyZoneState } from '@/components/shared/company-zone';
-import { formatValidityRange } from '@/components/commercial/commercial-validity';
+import { isNearUseLimit, deriveValidity } from '@/components/commercial/commercial-validity';
+import { OfferDeactivateDialog } from '@/components/commercial/OfferDeactivateDialog';
+import { OfferFilterBar } from '@/components/commercial/OfferFilterBar';
+import { OfferStateButton } from '@/components/commercial/OfferStateButton';
+import { ValidityBadge } from '@/components/commercial/ValidityBadge';
+import { useOfferActivation } from '@/components/commercial/useOfferActivation';
+import { useOfferFilters } from '@/components/commercial/useOfferFilters';
 import {
   CreatePromotionForm,
   type PromotionTargetItem,
 } from '@/components/commercial/CreatePromotionForm';
-import {
-  applyCommercialOfferStatusToSearchParams,
-  parseCommercialOfferStatusFromSearchParams,
-} from '@/components/commercial/commercial-tab-params';
-import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
-import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import { useCommercialFocusConsume } from '@/components/commercial/useCommercialFocusConsume';
 
 interface PromotionsManagerProps {
@@ -87,23 +87,11 @@ function formatScope(scope: PromotionScope): string {
 }
 
 function mapLoadError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403) {
-      return 'No tienes acceso para consultar promociones.';
-    }
-
-    return error.message;
+  if (error instanceof ApiError && error.status === 403) {
+    return 'No tienes acceso para consultar promociones.';
   }
 
-  return 'No fue posible cargar las promociones de la empresa.';
-}
-
-function mapActionError(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.message;
-  }
-
-  return 'No fue posible desactivar la promoción. Intenta de nuevo.';
+  return 'Revisa la conexión e inténtalo de nuevo. Si el problema sigue, avisa al equipo de sistemas.';
 }
 
 /** Una sola lectura de la zona de la empresa para el listado y el formulario de vigencia. */
@@ -122,10 +110,7 @@ function PromotionsManagerContent({
 }: PromotionsManagerProps) {
   const zoneState = useCompanyZoneState();
   const timeZone = zoneState.status === 'ready' ? zoneState.timeZone : null;
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const offerStatusFilter = parseCommercialOfferStatusFromSearchParams(searchParams);
+  const { offerState, atRisk, setOfferState, setAtRisk, clearFilters } = useOfferFilters();
 
   const [promotions, setPromotions] = useState<CommercialPromotion[]>([]);
   const [bundles, setBundles] = useState<CommercialBundle[]>([]);
@@ -134,33 +119,17 @@ function PromotionsManagerContent({
   const [loadingMore, setLoadingMore] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPeekOpen, setIsPeekOpen] = useState(false);
   const [editingPromotion, setEditingPromotion] = useState<CommercialPromotion | null>(null);
-  const [deletingPromotionId, setDeletingPromotionId] = useState<string | null>(null);
   const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
-  const [deactivateTarget, setDeactivateTarget] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [focusFirstChip, setFocusFirstChip] = useState(false);
 
   const isEditMode = editingPromotion !== null;
 
-  const activePromotions = useMemo(
-    () => promotions.filter((promotion) => promotion.isActive),
-    [promotions],
-  );
-
   const visiblePromotions = promotions;
-
-  const clearExpiringFilter = () => {
-    const nextSearchParams = new URLSearchParams(searchParams.toString());
-    applyCommercialOfferStatusToSearchParams(nextSearchParams, null);
-    const nextQuery = nextSearchParams.toString();
-    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
-  };
 
   const [meta, setMeta] = useState<CommercialListMeta | null>(null);
   const [listParams, setListParams] = useState<CommercialListParams>({
@@ -168,94 +137,114 @@ function PromotionsManagerContent({
   });
 
   function buildPromotionListParams(): CommercialListParams {
-    const params: CommercialListParams = { limit: COMMERCIAL_LIST_PAGE_SIZE };
-    if (offerStatusFilter === 'expiring') {
+    const params: CommercialListParams = { limit: COMMERCIAL_LIST_PAGE_SIZE, offerState };
+    if (atRisk) {
       params.offerStatus = 'expiring';
     }
     return params;
   }
 
-  const loadContext = useCallback(async (params: CommercialListParams, append = false) => {
-    // En append solo se marca loadingMore: la tabla permanece visible durante la paginación.
-    if (append) {
-      setLoadingMore(true);
-    } else {
-      setIsLoading(true);
-      // El filtro de ofertas cambia la ventana; el cursor solo vive en memoria.
-      setPromotions([]);
-      setMeta(null);
-    }
-    setLoadError(null);
-    setActionError(null);
-
-    try {
-      const picker = { limit: COMMERCIAL_PICKER_LIMIT };
-      const [promotionResult, bundleResult, plans, products, services] = await Promise.all([
-        commercialApi.getPromotions(params),
-        append
-          ? Promise.resolve(null)
-          : commercialApi.getBundles({ limit: COMMERCIAL_PICKER_LIMIT }),
-        append ? Promise.resolve(null) : commercialApi.getPlans(picker),
-        append ? Promise.resolve(null) : commercialApi.getAdditionalProducts(picker),
-        append ? Promise.resolve(null) : commercialApi.getAdditionalServices(picker),
-      ]);
-
-      setPromotions((prev) => {
-        const page = promotionResult.data ?? [];
-        return append ? [...prev, ...page] : page;
-      });
-      setMeta(
-        promotionResult.meta ?? {
-          ...EMPTY_LIST_META,
-          nextCursor: null,
-          total: promotionResult.data?.length ?? 0,
-        },
-      );
-      setListParams(params);
-
-      if (!append && bundleResult && plans && products && services) {
-        setBundles(bundleResult.data ?? []);
-        const allItems: PromotionTargetItem[] = [
-          ...(plans.data ?? []).map((item: PlanCatalogItem) => ({
-            id: item.id,
-            name: item.name,
-            type: CatalogItemType.PLAN,
-          })),
-          ...(products.data ?? []).map((item: AdditionalProduct) => ({
-            id: item.id,
-            name: item.name,
-            type: CatalogItemType.PRODUCT,
-          })),
-          ...(services.data ?? []).map((item: AdditionalService) => ({
-            id: item.id,
-            name: item.name,
-            type: CatalogItemType.SERVICE,
-          })),
-        ];
-        setTargetItems(allItems);
+  const loadContext = useCallback(
+    async (params: CommercialListParams, mode: 'replace' | 'append' | 'refresh' = 'replace') => {
+      // `append` carga solo la página siguiente; `replace` también trae los combos y los ítems del formulario.
+      const append = mode !== 'replace';
+      // En append solo se marca loadingMore: la tabla permanece visible durante la paginación.
+      // En refresh (tras activar o desactivar) la tabla no se vacía, para no perder el foco.
+      if (mode === 'append') {
+        setLoadingMore(true);
+      } else if (mode === 'replace') {
+        setIsLoading(true);
+        // El filtro de ofertas cambia la ventana; el cursor solo vive en memoria.
+        setPromotions([]);
+        setMeta(null);
       }
-    } catch (error) {
-      setLoadError(mapLoadError(error));
-    } finally {
-      setIsLoading(false);
-      setLoadingMore(false);
-    }
-  }, []);
+      setLoadError(null);
+
+      try {
+        const picker = { limit: COMMERCIAL_PICKER_LIMIT };
+        const [promotionResult, bundleResult, plans, products, services] = await Promise.all([
+          commercialApi.getPromotions(params),
+          append
+            ? Promise.resolve(null)
+            : commercialApi.getBundles({ limit: COMMERCIAL_PICKER_LIMIT }),
+          append ? Promise.resolve(null) : commercialApi.getPlans(picker),
+          append ? Promise.resolve(null) : commercialApi.getAdditionalProducts(picker),
+          append ? Promise.resolve(null) : commercialApi.getAdditionalServices(picker),
+        ]);
+
+        setPromotions((prev) => {
+          const page = promotionResult.data ?? [];
+          return mode === 'append' ? [...prev, ...page] : page;
+        });
+        setMeta(
+          promotionResult.meta ?? {
+            ...EMPTY_LIST_META,
+            nextCursor: null,
+            total: promotionResult.data?.length ?? 0,
+          },
+        );
+        setListParams(params);
+
+        if (!append && bundleResult && plans && products && services) {
+          setBundles(bundleResult.data ?? []);
+          const allItems: PromotionTargetItem[] = [
+            ...(plans.data ?? []).map((item: PlanCatalogItem) => ({
+              id: item.id,
+              name: item.name,
+              type: CatalogItemType.PLAN,
+            })),
+            ...(products.data ?? []).map((item: AdditionalProduct) => ({
+              id: item.id,
+              name: item.name,
+              type: CatalogItemType.PRODUCT,
+            })),
+            ...(services.data ?? []).map((item: AdditionalService) => ({
+              id: item.id,
+              name: item.name,
+              type: CatalogItemType.SERVICE,
+            })),
+          ];
+          setTargetItems(allItems);
+        }
+      } catch (error) {
+        setLoadError(mapLoadError(error));
+      } finally {
+        setIsLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [],
+  );
 
   const handleLoadMore = () => {
     if (meta?.nextCursor) {
-      void loadContext({ ...listParams, cursor: meta.nextCursor }, true);
+      void loadContext({ ...listParams, cursor: meta.nextCursor }, 'append');
     }
   };
 
   useEffect(() => {
     void loadContext(buildPromotionListParams());
-  }, [loadContext, offerStatusFilter]);
+  }, [loadContext, offerState, atRisk]);
+
+  // «Quitar filtros» devuelve el foco al chip «Todas» (el pulsado del grupo de estado).
+  useEffect(() => {
+    if (!focusFirstChip || isLoading || offerState !== 'all' || atRisk) return;
+    setFocusFirstChip(false);
+    toolbarRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  }, [focusFirstChip, isLoading, offerState, atRisk]);
+
+  const activation = useOfferActivation({
+    feminine: true,
+    noun: 'promoción',
+    setActive: (id, isActive) => commercialApi.setPromotionActive(id, isActive),
+    refresh: () => loadContext(buildPromotionListParams(), 'refresh'),
+    onSuccess: setSuccessMessage,
+    fallbackFocusRef: panelTitleRef,
+  });
 
   function openCreatePeek() {
     setEditingPromotion(null);
     setFormError(null);
-    setActionError(null);
     setSuccessMessage(null);
     setIsPeekOpen(true);
   }
@@ -263,7 +252,6 @@ function PromotionsManagerContent({
   function openEditPeek(promotion: CommercialPromotion) {
     setEditingPromotion(promotion);
     setFormError(null);
-    setActionError(null);
     setSuccessMessage(null);
     setIsPeekOpen(true);
   }
@@ -299,45 +287,23 @@ function PromotionsManagerContent({
       if (editingPromotion) {
         await commercialApi.updatePromotion(editingPromotion.id, dto as UpdatePromotionDto);
         handlePeekClose();
-        setSuccessMessage('Promoción actualizada.');
+        setSuccessMessage(`Cambios guardados en «${editingPromotion.name}».`);
         void loadContext(buildPromotionListParams());
         return;
       }
 
       await commercialApi.createPromotion(dto as CreatePromotionDto);
       handlePeekClose();
-      setSuccessMessage('Promoción creada.');
+      setSuccessMessage(`Promoción creada: ${(dto as CreatePromotionDto).name}.`);
       void loadContext(buildPromotionListParams());
-    } catch (error) {
-      if (error instanceof ApiError) {
-        setFormError(error.message);
-      } else {
-        setFormError(
-          isEditMode
-            ? 'No fue posible guardar la promoción. Intenta de nuevo.'
-            : 'No fue posible crear la promoción. Intenta de nuevo.',
-        );
-      }
+    } catch {
+      setFormError(
+        isEditMode
+          ? 'No pudimos guardar la promoción. Revisa los datos e inténtalo de nuevo.'
+          : 'No pudimos crear la promoción. Revisa los datos e inténtalo de nuevo.',
+      );
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  const handleDeactivatePromotion = async () => {
-    if (!deactivateTarget) return;
-
-    setDeletingPromotionId(deactivateTarget.id);
-    setActionError(null);
-
-    try {
-      await commercialApi.deactivatePromotion(deactivateTarget.id);
-      setDeactivateTarget(null);
-      setSuccessMessage('Promoción desactivada.');
-      void loadContext(buildPromotionListParams());
-    } catch (error) {
-      setActionError(mapActionError(error));
-    } finally {
-      setDeletingPromotionId(null);
     }
   };
 
@@ -346,33 +312,50 @@ function PromotionsManagerContent({
 
   const showLoadErrorOnly = Boolean(loadError) && promotions.length === 0 && !isLoading;
 
-  // El control del filtro vive fuera de la lista: un error no debe esconderlo.
-  const expiringFilterBanner =
-    offerStatusFilter === 'expiring' ? (
-      <Alert
-        variant="info"
-        action={
-          <Button type="button" variant="ghost" size="sm" onClick={clearExpiringFilter}>
-            Quitar filtro
-          </Button>
-        }
-      >
-        <AlertTitle>Filtro activo</AlertTitle>
-        <AlertDescription>
-          Mostrando promociones que vencen pronto o están cerca del límite de usos.
-        </AlertDescription>
-      </Alert>
-    ) : null;
-
   const successAlert = successMessage ? (
     <Alert variant="success" icon={<CheckCircle2 />} onClose={() => setSuccessMessage(null)}>
-      <AlertTitle>Operación completada</AlertTitle>
       <AlertDescription>{successMessage}</AlertDescription>
     </Alert>
   ) : null;
 
-  const usesLabel = (promotion: CommercialPromotion) =>
-    `${promotion.currentUses} / ${promotion.maxUses ?? 'Sin límite'}`;
+  function renderUses(promotion: CommercialPromotion) {
+    const { maxUses, currentUses } = promotion;
+    if (maxUses == null) return <span>{`${currentUses} usos, sin límite`}</span>;
+
+    const { state } = deriveValidity({
+      isActive: promotion.isActive,
+      validFrom: promotion.validFrom,
+      validTo: promotion.validTo,
+      timeZone,
+    });
+    const near = isNearUseLimit(promotion, state);
+    const text = `${currentUses} de ${maxUses} usos`;
+    return (
+      // En tarjeta (bajo md) la barra cabe en su columna; en tabla pide 160 px para leerse.
+      <div className="flex w-full min-w-0 flex-col items-start gap-1 md:min-w-40">
+        <span className="tabular-nums">{text}</span>
+        <ProgressMeter
+          compact
+          // El umbral cambia el relleno a `--chart-2`; el texto y la insignia lo dicen, el color solo no.
+          className={cn('w-full', near && '[--chart-1:var(--chart-2)]')}
+          value={maxUses > 0 ? Math.round((currentUses / maxUses) * 100) : 0}
+          ariaLabel={`Uso de la promoción ${promotion.name}`}
+          valueText={near ? `${text}, cerca del límite` : text}
+        />
+        {near ? <Badge variant="warning">Cerca del límite</Badge> : null}
+      </div>
+    );
+  }
+
+  const renderValidity = (promotion: CommercialPromotion) => (
+    <ValidityBadge
+      feminine
+      isActive={promotion.isActive}
+      validFrom={promotion.validFrom}
+      validTo={promotion.validTo}
+      timeZone={timeZone}
+    />
+  );
 
   function renderRowActions(promotion: CommercialPromotion) {
     return (
@@ -387,23 +370,65 @@ function PromotionsManagerContent({
           <Pencil aria-hidden="true" />
           Editar
         </Button>
-        <Button
-          type="button"
-          variant="softDestructive"
-          size="sm"
-          disabled={deletingPromotionId === promotion.id || !promotion.isActive}
-          loading={deletingPromotionId === promotion.id}
-          onClick={() => {
-            setActionError(null);
-            setDeactivateTarget({ id: promotion.id, name: promotion.name });
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-          Desactivar
-        </Button>
+        <OfferStateButton
+          id={promotion.id}
+          noun="promoción"
+          name={promotion.name}
+          isActive={promotion.isActive}
+          loading={activation.busyId === promotion.id}
+          onDeactivate={() => activation.requestDeactivate(promotion.id, promotion.name)}
+          onActivate={() => activation.activate(promotion.id, promotion.name)}
+        />
       </div>
     );
   }
+
+  const filtersOn = offerState !== 'all' || atRisk;
+  const quitFilters = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      onClick={() => {
+        setFocusFirstChip(true);
+        clearFilters();
+      }}
+    >
+      Quitar filtros
+    </Button>
+  );
+  const emptyList =
+    atRisk && offerState === 'all' ? (
+      <EmptyState
+        variant="embedded"
+        message="Ninguna promoción está por vencer ni cerca de su límite de usos."
+        action={quitFilters}
+      />
+    ) : filtersOn ? (
+      <EmptyState
+        variant="embedded"
+        title="Sin resultados"
+        message="Ningún elemento coincide con la búsqueda o el filtro. Prueba con otro nombre."
+        action={quitFilters}
+      />
+    ) : (
+      <EmptyState
+        variant="block"
+        title="Sin promociones creadas"
+        message='Usa "Crear promoción" para iniciar una campaña.'
+        icon={<CheckCircle2 />}
+        {...(canEdit
+          ? {
+              action: (
+                <Button variant="primary" onClick={openCreatePeek}>
+                  <Plus aria-hidden="true" />
+                  Crear promoción
+                </Button>
+              ),
+            }
+          : {})}
+      />
+    );
 
   return (
     <Panel
@@ -412,19 +437,25 @@ function PromotionsManagerContent({
       title="Promociones"
       description="Administra promociones temporales con códigos y límites de uso."
       actions={
-        <>
-          <Badge variant={portalActiveCountBadgeVariant}>
-            {activePromotions.length} activa{activePromotions.length === 1 ? '' : 's'}
-          </Badge>
-          {canEdit && (
-            <Button variant="primary" onClick={openCreatePeek}>
-              <Plus aria-hidden="true" />
-              Crear promoción
-            </Button>
-          )}
-        </>
+        canEdit ? (
+          <Button variant="primary" onClick={openCreatePeek}>
+            <Plus aria-hidden="true" />
+            Crear promoción
+          </Button>
+        ) : undefined
       }
     >
+      <div ref={toolbarRef}>
+        <OfferFilterBar
+          feminine
+          offerState={offerState}
+          atRisk={atRisk}
+          onStateChange={setOfferState}
+          onAtRiskChange={setAtRisk}
+          busy={isLoading}
+        />
+      </div>
+
       {isLoading ? (
         <div className="space-y-2 p-4 md:p-5" aria-busy="true">
           <SkeletonBlock className="h-10 rounded-xl" />
@@ -434,7 +465,6 @@ function PromotionsManagerContent({
         </div>
       ) : showLoadErrorOnly ? (
         <div className="space-y-4 p-4 md:p-5">
-          {expiringFilterBanner}
           <Alert
             variant="error"
             icon={<CircleAlert />}
@@ -445,59 +475,30 @@ function PromotionsManagerContent({
                 size="sm"
                 onClick={() => void loadContext(buildPromotionListParams())}
               >
-                Reintentar
+                Volver a cargar
               </Button>
             }
           >
-            <AlertTitle>No fue posible cargar promociones</AlertTitle>
+            <AlertTitle>No pudimos cargar los datos</AlertTitle>
             <AlertDescription>{loadError}</AlertDescription>
           </Alert>
         </div>
-      ) : offerStatusFilter === 'expiring' && promotions.length === 0 ? (
-        <div className="space-y-4 p-4 md:p-5">
-          {successAlert}
-          <EmptyState
-            variant="embedded"
-            title="Sin promociones en riesgo"
-            message="No hay promociones que venzan en los próximos 7 días ni cerca del límite de usos."
-            action={
-              <Button type="button" variant="secondary" size="sm" onClick={clearExpiringFilter}>
-                Quitar filtro
-              </Button>
-            }
-          />
-        </div>
       ) : promotions.length === 0 ? (
-        <EmptyState
-          variant="block"
-          title="Sin promociones creadas"
-          message='Usa "Crear promoción" para iniciar una campaña.'
-          icon={<CheckCircle2 />}
-          {...(canEdit
-            ? {
-                action: (
-                  <Button variant="primary" onClick={openCreatePeek}>
-                    <Plus aria-hidden="true" />
-                    Crear promoción
-                  </Button>
-                ),
-              }
-            : {})}
-        />
+        <>
+          {successAlert ? <div className="px-4 pt-2 md:px-5">{successAlert}</div> : null}
+          {emptyList}
+        </>
       ) : (
         <>
-          {successAlert || (actionError && !deactivateTarget) || expiringFilterBanner ? (
-            <div className="space-y-3 px-4 pt-4 md:px-5">
+          {successAlert || (activation.error && !activation.target) ? (
+            <div className="space-y-3 px-4 pt-2 md:px-5">
               {successAlert}
 
-              {actionError && !deactivateTarget && (
-                <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
-                  <AlertTitle>No fue posible completar la acción</AlertTitle>
-                  <AlertDescription>{actionError}</AlertDescription>
+              {activation.error && !activation.target && (
+                <Alert variant="error" icon={<CircleAlert />} onClose={activation.clearError}>
+                  <AlertDescription>{activation.error}</AlertDescription>
                 </Alert>
               )}
-
-              {expiringFilterBanner}
             </div>
           ) : null}
 
@@ -509,16 +510,13 @@ function PromotionsManagerContent({
             }}
           />
 
-          <Table caption="Promociones del catálogo" fixedColumn="wide" className="max-md:hidden">
+          <Table caption="Promociones del catálogo" className="max-md:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead fixed>Promoción</TableHead>
-                <TableHead>Código</TableHead>
-                <TableHead align="right">Descuento</TableHead>
-                <TableHead>Alcance</TableHead>
-                <TableHead align="right">Usos</TableHead>
+                <TableHead>Beneficio</TableHead>
+                <TableHead>Uso</TableHead>
                 <TableHead>Vigencia</TableHead>
-                <TableHead>Estado</TableHead>
                 {canEdit && <TableHead>Acciones</TableHead>}
               </TableRow>
             </TableHeader>
@@ -528,11 +526,13 @@ function PromotionsManagerContent({
                   key={promotion.id}
                   data-commercial-focus={promotion.id}
                   data-focused={focusId === promotion.id ? 'true' : undefined}
-                  inactive={!promotion.isActive}
                   selected={focusId === promotion.id}
                 >
                   <TableCell fixed>
                     <p className="font-medium">{promotion.name}</p>
+                    <Badge variant="neutral" mono className="mt-1">
+                      {promotion.code}
+                    </Badge>
                     {promotion.description && (
                       <p className="mt-1 max-w-md text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                         {promotion.description}
@@ -540,21 +540,15 @@ function PromotionsManagerContent({
                     )}
                   </TableCell>
                   <TableCell>
-                    <Badge variant="neutral" mono>
-                      {promotion.code}
-                    </Badge>
+                    <p className="font-medium tabular-nums">
+                      {renderDiscount(promotion.discountType, promotion.discountValue)}
+                    </p>
+                    <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                      {formatScope(promotion.appliesTo)}
+                    </p>
                   </TableCell>
-                  <TableCell numeric>
-                    {renderDiscount(promotion.discountType, promotion.discountValue)}
-                  </TableCell>
-                  <TableCell>{formatScope(promotion.appliesTo)}</TableCell>
-                  <TableCell numeric>{usesLabel(promotion)}</TableCell>
-                  <TableCell>
-                    {formatValidityRange(promotion.validFrom, promotion.validTo, timeZone)}
-                  </TableCell>
-                  <TableCell>
-                    <CatalogStatusBadge isActive={promotion.isActive} feminine />
-                  </TableCell>
+                  <TableCell>{renderUses(promotion)}</TableCell>
+                  <TableCell>{renderValidity(promotion)}</TableCell>
                   {canEdit && <TableCell>{renderRowActions(promotion)}</TableCell>}
                 </TableRow>
               ))}
@@ -568,13 +562,15 @@ function PromotionsManagerContent({
                 title={promotion.name}
                 subtitle={promotion.description ?? undefined}
                 selected={focusId === promotion.id}
-                actions={canEdit ? renderRowActions(promotion) : null}
+                // Las acciones van bajo el nombre y el código, no a su lado: el nombre se lee completo.
                 meta={
                   <>
-                    <CatalogStatusBadge isActive={promotion.isActive} feminine />
                     <Badge variant="neutral" mono>
                       {promotion.code}
                     </Badge>
+                    {canEdit ? (
+                      <div className="basis-full">{renderRowActions(promotion)}</div>
+                    ) : null}
                   </>
                 }
                 fields={[
@@ -583,11 +579,8 @@ function PromotionsManagerContent({
                     value: renderDiscount(promotion.discountType, promotion.discountValue),
                   },
                   { label: 'Alcance', value: formatScope(promotion.appliesTo) },
-                  { label: 'Usos', value: usesLabel(promotion) },
-                  {
-                    label: 'Vigencia',
-                    value: formatValidityRange(promotion.validFrom, promotion.validTo, timeZone),
-                  },
+                  { label: 'Uso', value: renderUses(promotion) },
+                  { label: 'Vigencia', value: renderValidity(promotion) },
                 ]}
               />
             ))}
@@ -648,33 +641,16 @@ function PromotionsManagerContent({
         />
       </OperationalSidePeek>
 
-      <ConfirmDialog
-        open={!!deactivateTarget}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeactivateTarget(null);
-            setActionError(null);
-          }
-        }}
-        title="Desactivar promoción"
-        description={
-          <>
-            ¿Desactivar <strong>{deactivateTarget?.name}</strong>? La promoción dejará de aplicarse
-            en nuevas ventas.
-          </>
-        }
-        confirmLabel="Desactivar"
-        tone="destructive"
-        loading={!!deletingPromotionId}
-        onConfirm={() => void handleDeactivatePromotion()}
-      >
-        {actionError ? (
-          <Alert variant="error" icon={<CircleAlert />}>
-            <AlertTitle>No fue posible desactivar</AlertTitle>
-            <AlertDescription>{actionError}</AlertDescription>
-          </Alert>
-        ) : null}
-      </ConfirmDialog>
+      <OfferDeactivateDialog
+        target={activation.target}
+        noun="promoción"
+        feminine
+        loading={activation.busyId !== null}
+        error={activation.error}
+        onCancel={activation.cancelDeactivate}
+        onConfirm={activation.confirmDeactivate}
+        fallbackFocusRef={panelTitleRef}
+      />
     </Panel>
   );
 }

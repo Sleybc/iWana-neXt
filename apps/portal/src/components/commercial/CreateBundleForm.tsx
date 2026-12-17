@@ -235,6 +235,8 @@ export function CreateBundleForm({
         timeZone,
       );
       const validTo = validityBoundaryIso(values.validTo, initialBundle?.validTo, 'end', timeZone);
+      // Vaciar «Vigencia hasta» de un combo que la tenía lo deja sin vencimiento: `null`, no omitirla.
+      const clearsValidTo = !values.validTo && initialBundle?.validTo != null;
       const payload: UpdateBundleDto = {
         name: values.name.trim(),
         discountType: values.discountType,
@@ -242,6 +244,7 @@ export function CreateBundleForm({
         ...(validFrom && { validFrom }),
         ...(values.description?.trim() && { description: values.description.trim() }),
         ...(validTo && { validTo }),
+        ...(clearsValidTo && { validTo: null }),
       };
 
       await onSubmit(payload);

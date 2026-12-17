@@ -292,6 +292,11 @@ async function setupTaxMocks(page: Page) {
           activeCompatibilityRulesCount: 1,
           taxRulesCount: 1,
           activeTaxRulesCount: 1,
+          missingPricePlansCount: 0,
+          missingPriceProductsCount: 0,
+          missingPriceServicesCount: 0,
+          bundlesExpiringSoonCount: 0,
+          promotionsExpiringSoonCount: 0,
         }),
       });
       return;

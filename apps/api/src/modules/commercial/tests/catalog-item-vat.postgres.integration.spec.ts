@@ -53,7 +53,9 @@ describeWithDb('Catálogo — IVA por ítem con PostgreSQL real (MOD14 R1/R2)', 
     } finally {
       await tenantDataSource.destroy();
     }
-    service = new CatalogService(dataSource, new EventEmitter2());
+    service = new CatalogService(dataSource, new EventEmitter2(), {
+      countActiveByPlanIds: async () => new Map(),
+    });
     reader = new CommercialCatalogReadAdapter(dataSource);
   });
 

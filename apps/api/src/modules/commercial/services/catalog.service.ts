@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, IsNull, SelectQueryBuilder } from 'typeorm';
-import { TenantContext, runInTenantSchema } from '@iwana/db';
+import { TenantContext, runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
 import {
   CatalogItemType,
   CustomerSegment,
@@ -28,6 +28,7 @@ import {
   isPlanCatalogSortField,
 } from '../dto/catalog-query.dto';
 import { COMMERCIAL_EVENTS } from '../events/commercial.events';
+import { PlanActiveContractsCountReadPort } from '../ports/plan-active-contracts-count-read.port';
 import {
   assertExclusivePageCursor,
   buildActiveNameIdNextCursor,
@@ -63,6 +64,11 @@ export interface CatalogItemWithDetail extends CatalogItem {
   /** Solo planes: IVA del cargo de instalación (spec MOD14 2026-11-12 R2); null en los demás. */
   installationVatTreatment?: VatTreatment | null | undefined;
   installationVatLegalBasis?: string | null | undefined;
+  /**
+   * Solo planes en `findAll` y `findOne`: contratos ACTIVE sin borrar de la empresa. `null` si la
+   * lectura falló (el listado responde igual); ausente en productos, servicios y otras respuestas.
+   */
+  activeContractsCount?: number | null | undefined;
 }
 
 interface ItemVatValue {
@@ -110,6 +116,7 @@ export class CatalogService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly eventEmitter: EventEmitter2,
+    private readonly activeContractsCountPort: PlanActiveContractsCountReadPort,
   ) {}
 
   /**
@@ -141,7 +148,7 @@ export class CatalogService {
     const page = usePage ? clampPage(query.page!, limit).page : 1;
     const categoryRankSql = this._categoryRankSql('pd.category');
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const qb = qr.manager
         .createQueryBuilder(CatalogItem, 'ci')
         .where('ci.tenant_id = :tenantId', { tenantId })
@@ -249,6 +256,8 @@ export class CatalogService {
         }),
       };
     });
+    await this._attachActiveContractsCount(result.data);
+    return result;
   }
 
   async findOne(id: string): Promise<CatalogItemWithDetail> {
@@ -262,6 +271,7 @@ export class CatalogService {
       return hydrated ?? { ...item };
     });
     if (!entity) throw new NotFoundException(`CatalogItem ${id} no encontrado`);
+    await this._attachActiveContractsCount([entity]);
     return entity;
   }
 
@@ -427,6 +437,28 @@ export class CatalogService {
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
+
+  /**
+   * Agrega `activeContractsCount` a las filas de plan con una sola consulta agrupada, fuera de la
+   * transacción del listado: un error SQL del puerto abortaría esa transacción, y el puerto abre
+   * la suya. Si falla, las filas llevan `null` y el listado responde igual. El log no lleva datos
+   * personales ni ids.
+   */
+  private async _attachActiveContractsCount(rows: CatalogItemWithDetail[]): Promise<void> {
+    const plans = rows.filter((row) => row.type === CatalogItemType.PLAN);
+    if (plans.length === 0) return;
+    try {
+      const counts = await this.activeContractsCountPort.countActiveByPlanIds(
+        plans.map((plan) => plan.id),
+      );
+      for (const plan of plans) plan.activeContractsCount = counts.get(plan.id.toLowerCase()) ?? 0;
+    } catch (error) {
+      this.logger.warn(
+        `commercial.catalog.active_contracts_count_failed ${summarizeErrorForLog(error)}`,
+      );
+      for (const plan of plans) plan.activeContractsCount = null;
+    }
+  }
 
   /** CASE WHEN alineado a chips FE / ProductCategory. */
   private _categoryRankSql(columnExpr: string): string {

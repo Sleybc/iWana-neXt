@@ -776,7 +776,7 @@ function BlockEmpty({
   description,
   action,
 }: {
-  icon: ReactNode;
+  icon?: ReactNode;
   title?: string;
   description: string;
   action: ReactNode;
@@ -784,7 +784,7 @@ function BlockEmpty({
   return (
     <EmptyState
       variant="block"
-      icon={icon}
+      {...(icon ? { icon } : {})}
       title={title ?? 'Sin pendientes'}
       message={description}
       action={action}
@@ -978,6 +978,17 @@ function CommercialAttentionBlock({
             action={
               <Button asChild variant="link" size="lg">
                 <Link href="/dashboard/commercial?tab=plans">Crear el primer plan</Link>
+              </Button>
+            }
+          />
+        ) : (state.data?.offersAtRiskCount ?? 0) > 0 ? (
+          // Sin `commercial.offers.read` el resumen no nombra ofertas: no se puede decir «completo».
+          <BlockEmpty
+            title="Hay ofertas que requieren atención"
+            description="Pide a quien administra las ofertas que las revise."
+            action={
+              <Button asChild variant="link" size="lg">
+                <Link href="/dashboard/commercial">Ver el catálogo</Link>
               </Button>
             }
           />

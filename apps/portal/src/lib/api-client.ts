@@ -1862,6 +1862,11 @@ export interface PlanCatalogItem extends PlanCatalogTaxFields {
   description?: string | null;
   retentionApplicable?: boolean;
   taxClassificationId?: string | null;
+  /**
+   * Contratos activos que tienen el plan (ola 3). `null` si la lectura falló en el servidor;
+   * ausente si la respuesta no lo trae. Nunca se pinta como 0.
+   */
+  activeContractsCount?: number | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -1907,8 +1912,6 @@ export interface UpdatePlanCatalogItemDto extends UpdatePlanCatalogTaxFields {
   installationRule?: PlanInstallationRule;
   downloadSpeedMbps?: number;
   uploadSpeedMbps?: number;
-  basePrice?: number;
-  installationFee?: number;
   /** IVA del cargo de instalación (spec MOD14 2026-11-12 R1). */
   installationVatTreatment?: VatTreatment;
   installationVatLegalBasis?: string | null;
@@ -1929,6 +1932,8 @@ export interface AdditionalProduct extends CatalogItemTaxFields {
   currentPrice: string | null;
   /** Precio vigente en COP; `null` si no hay precio current. */
   basePrice: number | null;
+  /** Cargo de instalación guardado: no se edita en pantalla, pero viaja al fijar el precio. */
+  installationFee: number;
   vatTreatment?: VatTreatment | null;
   vatLegalBasis?: string | null;
   createdAt: string;
@@ -2013,7 +2018,8 @@ export interface UpdateBundleDto {
   discountType?: Extract<DiscountType, DiscountType.PERCENTAGE | DiscountType.FIXED_AMOUNT>;
   discountValue?: string;
   validFrom?: string;
-  validTo?: string;
+  /** `null` deja el combo sin vencimiento; omitido conserva la fecha. */
+  validTo?: string | null;
   isActive?: boolean;
 }
 
@@ -2059,6 +2065,19 @@ export interface UpdatePromotionDto {
   description?: string;
   isActive?: boolean;
   validTo?: string;
+}
+
+/** Fila del historial de precios de un ítem (GET /commercial/catalog/:id/prices). */
+export interface CommercialPriceHistoryEntry {
+  id: string;
+  itemId: string;
+  customerSegment: CustomerSegment;
+  /** Importes en COP como los entrega la API (`numeric` serializado). */
+  basePrice: string;
+  installationFee: string;
+  validFrom: string;
+  validTo: string | null;
+  isCurrent: boolean;
 }
 
 // ?? Compatibilidad ????????????????????????????????????????????????????????????
@@ -2233,7 +2252,6 @@ export interface UpdateAdditionalProductDto extends UpdateCatalogItemTaxFields {
   isLoan?: boolean;
   requiresInventory?: boolean;
   isActive?: boolean;
-  basePrice?: number;
 }
 
 export interface CreateAdditionalServiceDto extends CreateCatalogItemTaxFields {
@@ -2255,8 +2273,6 @@ export interface UpdateAdditionalServiceDto extends UpdateCatalogItemTaxFields {
   name?: string;
   description?: string | undefined;
   chargeType?: ChargeType;
-  basePrice?: number;
-  installationFee?: number;
   isActive?: boolean;
 }
 
@@ -2298,6 +2314,9 @@ export type CommercialCatalogProductModel = 'SALE' | 'LOAN';
 /** Filtro de ofertas en riesgo (bundles / promociones). */
 export type CommercialOfferStatusParam = 'expiring';
 
+/** Estado de las ofertas listadas (`status` en la API): sin él, solo las activas. */
+export type CommercialOfferStateParam = 'active' | 'inactive' | 'all';
+
 /** Orden servidor catálogo — alineado a `ProductSortMode` / `CatalogQueryDto.sort`. */
 export type CommercialCatalogSort = 'CATEGORY_NAME' | 'ACTIVE_NAME' | 'RECENTLY_UPDATED';
 
@@ -2326,6 +2345,8 @@ export interface CommercialListParams {
   charge?: ChargeType;
   /** Bundles/promos: vigencia en ventana (y usos en promos). */
   offerStatus?: CommercialOfferStatusParam;
+  /** Bundles/promos: activas, inactivas o todas (`status`). */
+  offerState?: CommercialOfferStateParam;
   /**
    * Orden servidor + cursor keyset (productos).
    * Sin valor: name ASC (planes/servicios). Productos FE siempre envían sort.
@@ -2465,6 +2486,9 @@ function buildCommercialListQuery(
   if (params?.offerStatus) {
     searchParams.set('offerStatus', params.offerStatus);
   }
+  if (params?.offerState) {
+    searchParams.set('status', params.offerState);
+  }
   if (params?.sort) {
     searchParams.set('sort', params.sort);
   }
@@ -2511,6 +2535,7 @@ interface CommercialCatalogItemPayload {
   vatLegalBasis?: string | null;
   installationVatTreatment?: VatTreatment | null;
   installationVatLegalBasis?: string | null;
+  activeContractsCount?: number | null;
 }
 
 function mapCurrentPriceAmount(currentPrice: string | null | undefined): number | null {
@@ -2537,6 +2562,9 @@ function mapCommercialPlan(item: CommercialCatalogItemPayload): PlanCatalogItem 
     description: item.description,
     retentionApplicable: item.retentionApplicable,
     taxClassificationId: item.taxClassificationId,
+    ...(item.activeContractsCount !== undefined && {
+      activeContractsCount: item.activeContractsCount,
+    }),
     isActive: item.isActive,
     createdAt: item.createdAt ?? new Date(0).toISOString(),
     updatedAt: item.updatedAt ?? new Date(0).toISOString(),
@@ -2556,6 +2584,7 @@ function mapCommercialProduct(item: CommercialCatalogItemPayload): AdditionalPro
     description: item.description,
     currentPrice: item.currentPrice ?? null,
     basePrice: mapCurrentPriceAmount(item.currentPrice),
+    installationFee: Number(item.installationFee ?? 0),
     vatTreatment: item.vatTreatment ?? null,
     vatLegalBasis: item.vatLegalBasis ?? null,
     createdAt: item.createdAt ?? new Date(0).toISOString(),
@@ -2584,7 +2613,7 @@ function mapCommercialService(item: CommercialCatalogItemPayload): AdditionalSer
 
 async function setCommercialCatalogPrice(
   itemId: string,
-  dto: { basePrice: number; installationFee?: number },
+  dto: { basePrice: number; installationFee: number },
   tenantSlug?: string,
 ): Promise<void> {
   await request(
@@ -2594,9 +2623,22 @@ async function setCommercialCatalogPrice(
       body: JSON.stringify({
         customerSegment: CustomerSegment.RESIDENTIAL,
         basePrice: dto.basePrice.toFixed(2),
-        installationFee: (dto.installationFee ?? 0).toFixed(2),
+        installationFee: dto.installationFee.toFixed(2),
       }),
     },
+    tenantSlug,
+  );
+}
+
+/** Activa o desactiva un ítem de catálogo (plan, producto o servicio) sin borrarlo. */
+async function setCommercialCatalogActive(
+  itemId: string,
+  isActive: boolean,
+  tenantSlug?: string,
+): Promise<void> {
+  await request(
+    `/commercial/catalog/${itemId}`,
+    { method: 'PATCH', body: JSON.stringify({ isActive }) },
     tenantSlug,
   );
 }
@@ -2962,39 +3004,29 @@ export const commercialApi = {
         tenantSlug,
       );
     }
-
-    if (dto.basePrice !== undefined || dto.installationFee !== undefined) {
-      try {
-        await request(
-          `/commercial/catalog/${planId}/prices`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              customerSegment: CustomerSegment.RESIDENTIAL,
-              basePrice: (dto.basePrice ?? 0).toFixed(2),
-              installationFee: (dto.installationFee ?? 0).toFixed(2),
-            }),
-          },
-          tenantSlug,
-        );
-      } catch (error) {
-        // Idempotencia operativa: si el precio vigente ya es idéntico, no bloqueamos la edición.
-        if (
-          error instanceof ApiError &&
-          error.status === 409 &&
-          /precio vigente id.?ntico/i.test(error.message)
-        ) {
-          return;
-        }
-
-        throw error;
-      }
-    }
   },
 
-  /** Elimina un plan del catálogo del tenant autenticado. */
-  deletePlan: (planId: string, tenantSlug?: string) =>
-    request<void>(`/commercial/catalog/${planId}`, { method: 'DELETE' }, tenantSlug),
+  /** Activa o desactiva un plan (reversible; los contratos activos siguen facturando igual). */
+  setPlanActive: (planId: string, isActive: boolean, tenantSlug?: string) =>
+    setCommercialCatalogActive(planId, isActive, tenantSlug),
+
+  /**
+   * Fija el precio vigente del plan (segmento residencial) sin tocar el resto del plan. Un precio
+   * idéntico al vigente responde 409 y el error sube: el diálogo lo dice en el campo.
+   */
+  setPlanPrice: (
+    planId: string,
+    dto: { basePrice: number; installationFee: number },
+    tenantSlug?: string,
+  ) => setCommercialCatalogPrice(planId, dto, tenantSlug),
+
+  /** Historial de precios de un ítem; exige `commercial.prices.read` (sin la clave no se pide). */
+  getPriceHistory: (itemId: string, tenantSlug?: string) =>
+    request<CommercialPriceHistoryEntry[]>(
+      `/commercial/catalog/${itemId}/prices`,
+      undefined,
+      tenantSlug,
+    ),
 
   /** Lista productos adicionales (cursor + total). */
   getAdditionalProducts: async (
@@ -3038,7 +3070,12 @@ export const commercialApi = {
     );
 
     if (dto.basePrice !== undefined) {
-      await setCommercialCatalogPrice(item.id, { basePrice: dto.basePrice }, tenantSlug);
+      // Producto nuevo: no hay cargo guardado que conservar.
+      await setCommercialCatalogPrice(
+        item.id,
+        { basePrice: dto.basePrice, installationFee: 0 },
+        tenantSlug,
+      );
     }
   },
 
@@ -3072,26 +3109,18 @@ export const commercialApi = {
         tenantSlug,
       );
     }
-
-    if (dto.basePrice !== undefined) {
-      try {
-        await setCommercialCatalogPrice(productId, { basePrice: dto.basePrice }, tenantSlug);
-      } catch (error) {
-        if (
-          error instanceof ApiError &&
-          error.status === 409 &&
-          /precio vigente id.?ntico/i.test(error.message)
-        ) {
-          return;
-        }
-        throw error;
-      }
-    }
   },
 
-  /** Elimina un producto adicional del catálogo del tenant autenticado. */
-  deleteAdditionalProduct: (productId: string, tenantSlug?: string) =>
-    request<void>(`/commercial/catalog/${productId}`, { method: 'DELETE' }, tenantSlug),
+  /** Activa o desactiva un producto adicional (reversible). */
+  setAdditionalProductActive: (productId: string, isActive: boolean, tenantSlug?: string) =>
+    setCommercialCatalogActive(productId, isActive, tenantSlug),
+
+  /** Fija el precio vigente de un producto adicional; un precio idéntico responde 409. */
+  setAdditionalProductPrice: (
+    productId: string,
+    dto: { basePrice: number; installationFee: number },
+    tenantSlug?: string,
+  ) => setCommercialCatalogPrice(productId, dto, tenantSlug),
 
   /** Lista servicios adicionales (cursor + total). */
   getAdditionalServices: async (
@@ -3137,7 +3166,7 @@ export const commercialApi = {
         item.id,
         {
           basePrice: dto.basePrice,
-          ...(dto.installationFee !== undefined && { installationFee: dto.installationFee }),
+          installationFee: dto.installationFee ?? 0,
         },
         tenantSlug,
       );
@@ -3170,35 +3199,18 @@ export const commercialApi = {
         tenantSlug,
       );
     }
-
-    if (dto.basePrice !== undefined) {
-      try {
-        await setCommercialCatalogPrice(
-          serviceId,
-          {
-            basePrice: dto.basePrice,
-            ...(dto.installationFee !== undefined && {
-              installationFee: dto.installationFee,
-            }),
-          },
-          tenantSlug,
-        );
-      } catch (error) {
-        if (
-          error instanceof ApiError &&
-          error.status === 409 &&
-          /precio vigente id.?ntico/i.test(error.message)
-        ) {
-          return;
-        }
-        throw error;
-      }
-    }
   },
 
-  /** Elimina un servicio adicional del catálogo del tenant autenticado. */
-  deleteAdditionalService: (serviceId: string, tenantSlug?: string) =>
-    request<void>(`/commercial/catalog/${serviceId}`, { method: 'DELETE' }, tenantSlug),
+  /** Activa o desactiva un servicio adicional (reversible). */
+  setAdditionalServiceActive: (serviceId: string, isActive: boolean, tenantSlug?: string) =>
+    setCommercialCatalogActive(serviceId, isActive, tenantSlug),
+
+  /** Fija el precio vigente de un servicio adicional; un precio idéntico responde 409. */
+  setAdditionalServicePrice: (
+    serviceId: string,
+    dto: { basePrice: number; installationFee: number },
+    tenantSlug?: string,
+  ) => setCommercialCatalogPrice(serviceId, dto, tenantSlug),
 
   /** Tarifa vigente del plan para el segmento comercial revisado. */
   getPlanPrice: (planId: string, segment: CustomerSegment, tenantSlug?: string) =>
@@ -3282,6 +3294,10 @@ export const commercialApi = {
     return mapCommercialPlan(unwrapCommercialCatalogItem(raw));
   },
 
+  /** Relee el plan con su `activeContractsCount` vigente, antes de un aviso o de «Desactivar». */
+  getPlan: (planId: string, tenantSlug?: string): Promise<PlanCatalogItem> =>
+    commercialApi.getPlanById(planId, tenantSlug),
+
   /** Lista bundles del tenant (cursor + total). */
   getBundles: async (
     params?: CommercialListParams,
@@ -3319,9 +3335,13 @@ export const commercialApi = {
       tenantSlug,
     ),
 
-  /** Desactiva un bundle. */
-  deactivateBundle: (bundleId: string, tenantSlug?: string) =>
-    request<void>(`/commercial/bundles/${bundleId}`, { method: 'DELETE' }, tenantSlug),
+  /** Desactiva (`false`) o activa (`true`) un combo; no le escribe fecha de fin. */
+  setBundleActive: (bundleId: string, isActive: boolean, tenantSlug?: string) =>
+    request<CommercialBundle>(
+      `/commercial/bundles/${bundleId}`,
+      { method: 'PATCH', body: JSON.stringify({ isActive }) },
+      tenantSlug,
+    ),
 
   /** Calcula precio dinámico de un bundle por segmento para previsualización de oferta. */
   getBundlePrice: (
@@ -3386,9 +3406,13 @@ export const commercialApi = {
       tenantSlug,
     ),
 
-  /** Desactiva una promoción. */
-  deactivatePromotion: (promotionId: string, tenantSlug?: string) =>
-    request<void>(`/commercial/promotions/${promotionId}`, { method: 'DELETE' }, tenantSlug),
+  /** Desactiva (`false`) o activa (`true`) una promoción. */
+  setPromotionActive: (promotionId: string, isActive: boolean, tenantSlug?: string) =>
+    request<CommercialPromotion>(
+      `/commercial/promotions/${promotionId}`,
+      { method: 'PATCH', body: JSON.stringify({ isActive }) },
+      tenantSlug,
+    ),
 
   // —— Compatibilidad ————————————————————————————————————————————————
 

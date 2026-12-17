@@ -49,6 +49,16 @@ export abstract class PlanCatalogReadPort {
     planId: string,
   ): Promise<PlanCatalogItem | null>;
 
+  /**
+   * Plan de un contrato que ya existe, activo, inactivo o borrado (ver `CommercialCatalogReadPort`).
+   * No sirve para elegir un plan nuevo: para eso, `getPlanById`.
+   */
+  abstract getPlanForExistingContract(
+    tenantId: string,
+    schemaName: string,
+    planId: string,
+  ): Promise<PlanCatalogItem | null>;
+
   abstract createSnapshot(
     tenantId: string,
     schemaName: string,

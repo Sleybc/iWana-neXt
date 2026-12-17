@@ -1,8 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { CommercialDashboardSummary } from '@/lib/api-client';
 import { CommercialClient } from './CommercialClient';
-import { commercialApi } from '@/lib/api-client';
 
 let mockSearchParams = new URLSearchParams();
 const replaceMock = jest.fn();
@@ -46,105 +44,38 @@ jest.mock('@/components/commercial/CommercialTabLayout', () => ({
   ),
 }));
 
-jest.mock('@/lib/api-client', () => {
-  class MockApiError extends Error {
-    status: number;
-    code: string;
-
-    constructor(status: number, code: string, message: string) {
-      super(message);
-      this.name = 'ApiError';
-      this.status = status;
-      this.code = code;
-    }
-  }
-
-  return {
-    ApiError: MockApiError,
-    commercialApi: {
-      getDashboardSummary: jest.fn(),
-    },
-  };
-});
-
-const getDashboardSummary = commercialApi.getDashboardSummary as jest.Mock;
-
-function buildSummary(
-  overrides: Partial<CommercialDashboardSummary> = {},
-): CommercialDashboardSummary {
-  return {
-    plansCount: 4,
-    activePlansCount: 3,
-    productsCount: 6,
-    activeProductsCount: 5,
-    servicesCount: 2,
-    activeServicesCount: 2,
-    bundlesCount: 1,
-    activeBundlesCount: 1,
-    promotionsCount: 3,
-    activePromotionsCount: 2,
-    compatibilityRulesCount: 4,
-    activeCompatibilityRulesCount: 3,
-    taxRulesCount: 5,
-    activeTaxRulesCount: 4,
-    offersExpiringSoonCount: 0,
-    offersNearUseLimitCount: 0,
-    offersAtRiskCount: 0,
-    catalogActiveCount: 10,
-    catalogSellableActiveCount: 10,
-    catalogIncompleteActiveCount: 0,
-    missingCurrentPriceCount: 0,
-    activeBundlesWithInactiveItemsCount: 0,
-    taxRulesCoverageGapCount: 0,
-    rulesGapCount: 0,
-    activeOffersCount: 3,
-    attentionItems: [],
-    recentChanges: [],
-    ...overrides,
-  };
-}
-
 describe('CommercialClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSearchParams = new URLSearchParams();
   });
 
-  it('ofrece reintentar cuando falla la carga del resumen', async () => {
-    const user = userEvent.setup();
-    getDashboardSummary.mockRejectedValue(new Error('network'));
-
+  it('sin tab abre el tablero y no repite el encabezado de la página', async () => {
     render(<CommercialClient />);
 
-    const retry = await screen.findByRole('button', { name: 'Reintentar' });
-    expect(screen.getByText('Resumen no disponible')).toBeInTheDocument();
-
-    getDashboardSummary.mockClear();
-    getDashboardSummary.mockResolvedValue(buildSummary());
-    await user.click(retry);
-
-    await waitFor(() => {
-      expect(getDashboardSummary).toHaveBeenCalledTimes(1);
-    });
+    expect(await screen.findByTestId('tab-layout')).toHaveAttribute('data-active-tab', 'dashboard');
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(replaceMock).not.toHaveBeenCalled();
   });
 
-  it('muestra alertas operativas aunque el tab activo no sea Resumen', async () => {
-    mockSearchParams = new URLSearchParams('tab=plans');
-    getDashboardSummary.mockResolvedValue(buildSummary({ offersAtRiskCount: 3 }));
+  it('un marcador antiguo sin tab pero con filtros de listado abre planes', async () => {
+    mockSearchParams = new URLSearchParams('missingPrice=1');
 
     render(<CommercialClient />);
 
     await waitFor(() => {
       expect(screen.getByTestId('tab-layout')).toHaveAttribute('data-active-tab', 'plans');
-      expect(screen.getByRole('region', { name: 'Alertas operativas' })).toBeInTheDocument();
     });
-
-    expect(screen.getByText('Ofertas en riesgo')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Catálogo comercial' }),
+    ).toBeInTheDocument();
+    expect(replaceMock).toHaveBeenCalledWith('/dashboard/commercial?missingPrice=1&tab=plans', {
+      scroll: false,
+    });
   });
 
-  it('reescribe ?tab=summary a la URL canónica sin tab', async () => {
-    mockSearchParams = new URLSearchParams('tab=summary');
-    getDashboardSummary.mockResolvedValue(buildSummary());
+  it('?tab=dashboard se canoniza quitando el parámetro', async () => {
+    mockSearchParams = new URLSearchParams('tab=dashboard');
 
     render(<CommercialClient />);
 
@@ -153,79 +84,51 @@ describe('CommercialClient', () => {
     });
   });
 
-  it('usa push al cambiar de tab (navegación nueva en el historial)', async () => {
-    const user = userEvent.setup();
-    getDashboardSummary.mockResolvedValue(buildSummary());
+  it('reescribe ?tab=summary a planes', async () => {
+    mockSearchParams = new URLSearchParams('tab=summary');
 
     render(<CommercialClient />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('tab-layout')).toBeInTheDocument();
+      expect(replaceMock).toHaveBeenCalledWith('/dashboard/commercial?tab=plans', {
+        scroll: false,
+      });
     });
+  });
 
-    await user.click(screen.getByRole('button', { name: 'Ir a promociones' }));
+  it('usa push al cambiar de tab (navegación nueva en el historial)', async () => {
+    const user = userEvent.setup();
+
+    render(<CommercialClient />);
+
+    await user.click(await screen.findByRole('button', { name: 'Ir a promociones' }));
 
     expect(pushMock).toHaveBeenCalledWith('/dashboard/commercial?tab=promotions', {
       scroll: false,
     });
-    expect(replaceMock).not.toHaveBeenCalledWith('/dashboard/commercial?tab=promotions', {
-      scroll: false,
-    });
   });
 
-  it('usa replace (no push) al navegar desde una alerta al mismo tab con solo status/focus', async () => {
-    const user = userEvent.setup();
-    mockSearchParams = new URLSearchParams('tab=bundles');
-    getDashboardSummary.mockResolvedValue(buildSummary({ offersAtRiskCount: 1 }));
-
-    render(<CommercialClient />);
-
-    const verOfertas = await screen.findByRole('button', { name: 'Ver ofertas' });
-    await user.click(verOfertas);
-
-    expect(replaceMock).toHaveBeenCalledWith(
-      '/dashboard/commercial?tab=bundles&offerStatus=expiring',
-      { scroll: false },
-    );
-    expect(pushMock).not.toHaveBeenCalled();
-  });
-
-  it('canonicaliza ?tab=plans sin borrar page, size ni orden', async () => {
+  it('?tab=plans con page, size y orden ya es canónico y no se reescribe', async () => {
     mockSearchParams = new URLSearchParams('tab=plans&page=2&size=10&sortBy=name&sortDir=desc');
-    getDashboardSummary.mockResolvedValue(buildSummary());
 
     render(<CommercialClient />);
 
     await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith(
-        '/dashboard/commercial?page=2&size=10&sortBy=name&sortDir=desc',
-        {
-          scroll: false,
-        },
-      );
+      expect(screen.getByTestId('tab-layout')).toHaveAttribute('data-active-tab', 'plans');
     });
+    expect(replaceMock).not.toHaveBeenCalled();
   });
 
   it('al cambiar a Productos limpia page, size y orden de la URL', async () => {
     const user = userEvent.setup();
-    mockSearchParams = new URLSearchParams('page=2&size=10&sortBy=name&sortDir=asc');
-    getDashboardSummary.mockResolvedValue(buildSummary());
+    mockSearchParams = new URLSearchParams('tab=plans&page=2&size=10&sortBy=name&sortDir=asc');
 
     render(<CommercialClient />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('tab-layout')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Ir a productos' }));
+    await user.click(await screen.findByRole('button', { name: 'Ir a productos' }));
 
     expect(pushMock).toHaveBeenCalledWith('/dashboard/commercial?tab=products', {
       scroll: false,
     });
-    const pushed = String(pushMock.mock.calls.at(-1)?.[0]);
-    expect(pushed).not.toContain('page=');
-    expect(pushed).not.toContain('size=');
-    expect(pushed).not.toContain('sortBy=');
-    expect(pushed).not.toContain('sortDir=');
   });
 });

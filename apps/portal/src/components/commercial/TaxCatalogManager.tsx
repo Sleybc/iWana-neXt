@@ -552,7 +552,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
               <Input
                 label="Nombre"
                 requiredIndicator
-                helperText="Nombre legible del tributo, p. ej. «ICA Bogotá» o «IVA estándar 19%»."
+                helperText="Nombre legible del tributo, p. ej. «ICA Bogotá» o «IVA estándar»."
                 placeholder="Ej. ICA Bogotá"
                 value={form.name ?? ''}
                 error={formErrors.name}
@@ -669,7 +669,7 @@ export function TaxCatalogManager({ canEdit, canDelete }: TaxCatalogManagerProps
                       <p className="mb-1 font-semibold">¿Dónde aplica este tributo?</p>
                       <ul className="list-disc space-y-1 pl-4 text-xs">
                         <li>
-                          <strong>Nacional</strong> — Aplica en todo el territorio (ej: IVA 19%)
+                          <strong>Nacional</strong> — Aplica en todo el territorio (ej: IVA)
                         </li>
                         <li>
                           <strong>Departamental</strong> — Aplica en un departamento específico

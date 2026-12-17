@@ -2648,9 +2648,10 @@ export class ContractsService {
     manager?: EntityManager,
   ): Promise<Contract['vatSnapshot']> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
+    // El contrato ya existe: su plan puede estar inactivo o borrado sin dejar de aplicar.
     const plan =
       capturedPlan ??
-      (await this.commercialCatalogPort.getPlanById(
+      (await this.commercialCatalogPort.getPlanForExistingContract(
         tenantId,
         schemaName,
         contract.planId,

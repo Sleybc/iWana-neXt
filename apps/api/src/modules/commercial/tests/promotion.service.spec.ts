@@ -196,6 +196,51 @@ describe('PromotionService', () => {
     });
   });
 
+  describe('findAll · filtro de estado `status`', () => {
+    function listQb() {
+      const qb = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        clone: jest.fn(),
+        getCount: jest.fn().mockResolvedValue(0),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+      qb.clone.mockReturnValue(qb);
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({ manager: { createQueryBuilder: () => qb } }),
+      );
+      return qb;
+    }
+    const stateClauses = (qb: ReturnType<typeof listQb>) =>
+      qb.andWhere.mock.calls.map((call) => call[0]).filter((sql) => /is_active/u.test(String(sql)));
+
+    it('sin parámetro lista solo activas, como antes', async () => {
+      const qb = listQb();
+      await service.findAll({ limit: 20 });
+      expect(stateClauses(qb)).toEqual(['promo.is_active = true']);
+    });
+
+    it.each([
+      ['inactive', ['promo.is_active = false']],
+      ['all', []],
+    ] as const)('status=%s', async (status, expected) => {
+      const qb = listQb();
+      await service.findAll({ limit: 20, status });
+      expect(stateClauses(qb)).toEqual(expected);
+    });
+
+    it('es compatible con offerStatus=expiring: el predicado exige activa', async () => {
+      const qb = listQb();
+      await service.findAll({ limit: 20, status: 'all', offerStatus: 'expiring' });
+      const predicate = qb.andWhere.mock.calls.map((call) => String(call[0])).join(' ');
+      expect(predicate).toContain('promo.is_active = true');
+      expect(qb.getCount).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('findOne', () => {
     it('retorna promoción cuando existe', async () => {
       const promo = { id: 'promo-1', code: 'BIENVENIDA', isActive: true };
@@ -230,6 +275,61 @@ describe('PromotionService', () => {
       expect(result.name).toBe('Promo actualizada');
     });
 
+    describe('promoción agotada', () => {
+      const exhausted = (overrides: Record<string, unknown> = {}) => ({
+        id: 'promo-1',
+        name: 'Promo agotada',
+        isActive: false,
+        maxUses: 10,
+        currentUses: 10,
+        ...overrides,
+      });
+      const withPromo = (promo: Record<string, unknown>) => {
+        const save = jest.fn(async (_entity: unknown, data: unknown) => data);
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+          cb({ manager: { findOne: async () => promo, save } }),
+        );
+        return save;
+      };
+
+      it('activarla responde 409 PROMOTION_USES_EXHAUSTED y no guarda', async () => {
+        const save = withPromo(exhausted());
+
+        const error = await service.update('promo-1', { isActive: true } as any).catch((e) => e);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect(error.getResponse()).toEqual({
+          code: 'PROMOTION_USES_EXHAUSTED',
+          message: 'La promoción agotó sus usos y no se puede activar',
+        });
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['con usos libres', { currentUses: 9 }],
+        ['sin tope de usos', { maxUses: null, currentUses: 500 }],
+      ])('activarla %s la activa', async (_name, overrides) => {
+        const save = withPromo(exhausted(overrides));
+
+        const result = await service.update('promo-1', { isActive: true } as any);
+
+        expect(result.isActive).toBe(true);
+        expect(save).toHaveBeenCalled();
+      });
+
+      it('renombrarla o desactivarla sigue permitido', async () => {
+        const save = withPromo(exhausted({ isActive: true }));
+
+        await expect(service.update('promo-1', { isActive: false } as any)).resolves.toMatchObject({
+          isActive: false,
+        });
+        await expect(service.update('promo-1', { name: 'Otra' } as any)).resolves.toMatchObject({
+          name: 'Otra',
+        });
+        expect(save).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it('lanza NotFoundException si promoción no existe en update', async () => {
       mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
         cb({ manager: { findOne: async () => null } }),
@@ -254,6 +354,22 @@ describe('PromotionService', () => {
         expect.objectContaining({ isActive: false }),
       );
     });
+
+    it.each([null, new Date('2026-12-31T00:00:00.000Z')])(
+      'no escribe fecha de fin (validTo %p queda igual)',
+      async (validTo) => {
+        // La columna no admite null; el caso null fija que desactivar jamás fabrica una fecha.
+        const promo = { id: 'promo-1', isActive: true, validTo };
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+          cb({ manager: { findOne: async () => promo, save: jest.fn() } }),
+        );
+
+        await service.deactivate('promo-1');
+
+        expect(promo.isActive).toBe(false);
+        expect(promo.validTo).toBe(validTo);
+      },
+    );
 
     it('lanza NotFoundException si promoción no existe en deactivate', async () => {
       mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>

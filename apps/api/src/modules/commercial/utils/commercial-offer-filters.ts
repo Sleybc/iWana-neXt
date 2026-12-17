@@ -1,46 +1,82 @@
+import {
+  COMMERCIAL_EXPIRING_WINDOW_DAYS,
+  COMMERCIAL_NEAR_USE_RATIO,
+  COMMERCIAL_NEAR_USE_REMAINING,
+} from '@iwana/shared';
+
 /**
- * Criterios de «por vencer» / cerca de límite de usos.
- * Alineados a dashboard comercial y FE (`COMMERCIAL_EXPIRING_WINDOW_DAYS`, etc.).
+ * Criterios de «por vencer» / cerca de límite de usos. Los umbrales viven en `@iwana/shared`;
+ * aquí queda la única definición SQL, usada por las listas (`offerStatus=expiring`) y por el
+ * resumen del tablero, para que «Ofertas en riesgo» y la lista cuenten lo mismo.
+ * Solo cuentan ofertas activas y ya iniciadas: una oferta futura se muestra como «Programada».
  */
-export const COMMERCIAL_EXPIRING_WINDOW_DAYS = 7;
-export const COMMERCIAL_NEAR_USE_RATIO = 0.8;
-export const COMMERCIAL_NEAR_USE_REMAINING = 2;
+
+/** Marcadores de los cuatro parámetros: nombrados en TypeORM (`:x`) o posicionales (`$n`). */
+export interface OfferRiskPlaceholders {
+  now: string;
+  windowEnd: string;
+  nearUseRatio: string;
+  nearUseRemaining: string;
+}
+
+const NAMED_PLACEHOLDERS: OfferRiskPlaceholders = {
+  now: ':offerNow',
+  windowEnd: ':offerWindowEnd',
+  nearUseRatio: ':nearUseRatio',
+  nearUseRemaining: ':nearUseRemaining',
+};
 
 export function commercialExpiringWindowEnd(now: Date = new Date()): Date {
   return new Date(now.getTime() + COMMERCIAL_EXPIRING_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 }
 
-/** Predicado SQL TypeORM para bundles activos por vencer (valid_to en ventana). */
-export const BUNDLE_EXPIRING_SQL = `
-  bundle.valid_to IS NOT NULL
-  AND bundle.valid_to >= :offerNow
-  AND bundle.valid_to <= :offerWindowEnd
-`;
+/** Combo activo, ya iniciado, con fin de vigencia dentro de la ventana. */
+export function bundleExpiringSql(alias: string, p: OfferRiskPlaceholders): string {
+  return `(
+    ${alias}.is_active = true
+    AND ${alias}.valid_from <= ${p.now}
+    AND ${alias}.valid_to IS NOT NULL
+    AND ${alias}.valid_to >= ${p.now}
+    AND ${alias}.valid_to <= ${p.windowEnd}
+  )`;
+}
 
-/**
- * Predicado SQL TypeORM para promociones «por vencer»:
- * vigencia en ventana O cerca del límite de usos (misma semántica FE).
- */
-export const PROMOTION_EXPIRING_SQL = `
-  (
-    (
-      promo.valid_to >= :offerNow
-      AND promo.valid_to <= :offerWindowEnd
-      AND (promo.max_uses IS NULL OR promo.current_uses < promo.max_uses)
+/** Promoción activa, ya iniciada, con fin de vigencia dentro de la ventana y usos disponibles. */
+export function promotionExpiringSoonSql(alias: string, p: OfferRiskPlaceholders): string {
+  return `(
+    ${alias}.is_active = true
+    AND ${alias}.valid_from <= ${p.now}
+    AND ${alias}.valid_to >= ${p.now}
+    AND ${alias}.valid_to <= ${p.windowEnd}
+    AND (${alias}.max_uses IS NULL OR ${alias}.current_uses < ${alias}.max_uses)
+  )`;
+}
+
+/** Promoción activa y vigente cerca de agotar sus usos. */
+export function promotionNearUseSql(alias: string, p: OfferRiskPlaceholders): string {
+  return `(
+    ${alias}.is_active = true
+    AND ${alias}.valid_from <= ${p.now}
+    AND ${alias}.valid_to >= ${p.now}
+    AND ${alias}.max_uses IS NOT NULL
+    AND ${alias}.current_uses < ${alias}.max_uses
+    AND (
+      (${alias}.current_uses::numeric / ${alias}.max_uses::numeric) >= ${p.nearUseRatio}
+      OR (${alias}.max_uses - ${alias}.current_uses) <= ${p.nearUseRemaining}
     )
-    OR
-    (
-      promo.valid_from <= :offerNow
-      AND promo.valid_to >= :offerNow
-      AND promo.max_uses IS NOT NULL
-      AND promo.current_uses < promo.max_uses
-      AND (
-        (promo.current_uses::numeric / promo.max_uses::numeric) >= :nearUseRatio
-        OR (promo.max_uses - promo.current_uses) <= :nearUseRemaining
-      )
-    )
-  )
-`;
+  )`;
+}
+
+/** Promoción «por vencer»: vigencia en la ventana O cerca del límite de usos. */
+export function promotionExpiringSql(alias: string, p: OfferRiskPlaceholders): string {
+  return `(${promotionExpiringSoonSql(alias, p)} OR ${promotionNearUseSql(alias, p)})`;
+}
+
+/** Predicado SQL TypeORM para combos por vencer. */
+export const BUNDLE_EXPIRING_SQL = bundleExpiringSql('bundle', NAMED_PLACEHOLDERS);
+
+/** Predicado SQL TypeORM para promociones por vencer. */
+export const PROMOTION_EXPIRING_SQL = promotionExpiringSql('promo', NAMED_PLACEHOLDERS);
 
 export function commercialExpiringParams(now: Date = new Date()): {
   offerNow: Date;
@@ -54,4 +90,17 @@ export function commercialExpiringParams(now: Date = new Date()): {
     nearUseRatio: COMMERCIAL_NEAR_USE_RATIO,
     nearUseRemaining: COMMERCIAL_NEAR_USE_REMAINING,
   };
+}
+
+/** Estado de un listado de ofertas: sin parámetro rige `active` (la respuesta histórica). */
+export const COMMERCIAL_OFFER_ACTIVE_STATE_VALUES = ['active', 'inactive', 'all'] as const;
+export type CommercialOfferActiveState = (typeof COMMERCIAL_OFFER_ACTIVE_STATE_VALUES)[number];
+
+/** Condición SQL del estado pedido; `null` con `all` (sin filtro). */
+export function offerActiveStateSql(
+  alias: string,
+  state: CommercialOfferActiveState = 'active',
+): string | null {
+  if (state === 'all') return null;
+  return `${alias}.is_active = ${state === 'active' ? 'true' : 'false'}`;
 }

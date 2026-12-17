@@ -12,7 +12,7 @@ jest.mock('@/components/shared/company-zone', () =>
 const mockGetBundles = jest.fn();
 const mockCreateBundle = jest.fn();
 const mockUpdateBundle = jest.fn();
-const mockDeactivateBundle = jest.fn();
+const mockSetBundleActive = jest.fn();
 const mockGetPlans = jest.fn();
 const mockGetAdditionalProducts = jest.fn();
 const mockGetAdditionalServices = jest.fn();
@@ -43,7 +43,7 @@ jest.mock('@/lib/api-client', () => ({
     getBundles: (...args: unknown[]) => mockGetBundles(...args),
     createBundle: (...args: unknown[]) => mockCreateBundle(...args),
     updateBundle: (...args: unknown[]) => mockUpdateBundle(...args),
-    deactivateBundle: (...args: unknown[]) => mockDeactivateBundle(...args),
+    setBundleActive: (...args: unknown[]) => mockSetBundleActive(...args),
     getPlans: (...args: unknown[]) => mockGetPlans(...args),
     getAdditionalProducts: (...args: unknown[]) => mockGetAdditionalProducts(...args),
     getAdditionalServices: (...args: unknown[]) => mockGetAdditionalServices(...args),
@@ -88,13 +88,13 @@ describe('BundlesManager', () => {
     });
     mockCreateBundle.mockResolvedValue(sampleBundle);
     mockUpdateBundle.mockResolvedValue({ ...sampleBundle, name: 'Combo hogar actualizado' });
-    mockDeactivateBundle.mockResolvedValue(undefined);
+    mockSetBundleActive.mockResolvedValue(undefined);
   });
 
   afterEach(() => setTestCompanyTimeZone(null));
 
   it('el listado pinta la vigencia en los días de la empresa, no en los del navegador', async () => {
-    // Fin del 30 de abril en Bogotá; en Madrid ya es el 1 de mayo.
+    // Fin del 30 de abril en Bogotá; en Madrid ya es el 1 de mayo. Ya venció: la insignia lo dice.
     mockGetBundles.mockResolvedValue({
       data: [
         {
@@ -109,7 +109,9 @@ describe('BundlesManager', () => {
 
     render(<BundlesManager canEdit />);
 
-    expect(await (await bundleTable()).findByText('1/4/2026 - 1/5/2026')).toBeInTheDocument();
+    const table = await bundleTable();
+    expect(await table.findByText('Vencido')).toBeInTheDocument();
+    expect(table.getByText('Venció el 1 may 2026')).toBeInTheDocument();
   });
 
   it('abre side peek de edición desde la acción Editar', async () => {
@@ -156,51 +158,165 @@ describe('BundlesManager', () => {
       'bundle-1',
       expect.objectContaining({ name: 'Combo hogar plus' }),
     );
-    expect(await screen.findByText('Combo actualizado.')).toBeInTheDocument();
+    expect(await screen.findByText('Cambios guardados en «Combo hogar».')).toBeInTheDocument();
   });
 
-  it('muestra alerta de éxito tras desactivar un combo', async () => {
+  it('«Desactivar» pide confirmar con foco en Cancelar y luego avisa del éxito', async () => {
     const user = userEvent.setup();
 
     render(<BundlesManager canEdit />);
 
     expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
 
-    await user.click((await bundleTable()).getByRole('button', { name: /Desactivar/i }));
-    const confirmDialog = await screen.findByRole('alertdialog', { name: 'Desactivar combo' });
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Desactivar' }));
+    await user.click((await bundleTable()).getByRole('button', { name: /Desactivar combo/i }));
+    const confirmDialog = await screen.findByRole('alertdialog', {
+      name: '¿Desactivar el combo «Combo hogar»?',
+    });
+    expect(confirmDialog).toHaveTextContent(
+      'Dejará de aplicarse mientras esté inactivo. Puedes volver a activarlo cuando quieras.',
+    );
+    await waitFor(() =>
+      expect(within(confirmDialog).getByRole('button', { name: 'Cancelar' })).toHaveFocus(),
+    );
+    expect(mockSetBundleActive).not.toHaveBeenCalled();
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Desactivar combo' }));
 
-    expect(await screen.findByText('Operación completada')).toBeInTheDocument();
-    expect(screen.getByText('Combo desactivado.')).toBeInTheDocument();
+    expect(mockSetBundleActive).toHaveBeenCalledWith('bundle-1', false);
+    expect(
+      await screen.findByText('Combo desactivado: Combo hogar. Se puede volver a activar.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/irreversible|eliminar/i)).not.toBeInTheDocument();
   });
 
-  it('filtra combos con offerStatus=expiring en el fetch', async () => {
-    mockSearchParams = new URLSearchParams('tab=bundles&offerStatus=expiring');
+  it('«Activar» es inmediato, sin confirmación, y el foco queda en el botón de estado', async () => {
+    const user = userEvent.setup();
     mockGetBundles.mockResolvedValue({
-      data: [
-        {
-          ...sampleBundle,
-          id: 'bundle-soon',
-          name: 'Combo por vencer',
-          validTo: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
-        },
-      ],
+      data: [{ ...sampleBundle, isActive: false }],
       meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
     });
 
     render(<BundlesManager canEdit />);
 
-    await waitFor(() => {
-      expect(mockGetBundles.mock.calls.some((call) => call[0]?.offerStatus === 'expiring')).toBe(
-        true,
-      );
+    expect(await (await bundleTable()).findByText('Inactivo')).toBeInTheDocument();
+    mockGetBundles.mockResolvedValue({
+      data: [sampleBundle],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
     });
-    expect(await (await bundleTable()).findByText('Combo por vencer')).toBeInTheDocument();
-    expect(screen.getByText('Filtro activo')).toBeInTheDocument();
+    await user.click((await bundleTable()).getByRole('button', { name: /Activar combo/i }));
+
+    expect(mockSetBundleActive).toHaveBeenCalledWith('bundle-1', true);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Combo activado: Combo hogar.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute('data-offer-toggle', 'bundle-1'),
+    );
+    expect(document.activeElement).toHaveTextContent('Desactivar');
   });
 
-  it('muestra empty de filtro cuando no hay combos por vencer', async () => {
+  it('un combo sin vencimiento se desactiva y se activa sin enviar ninguna fecha', async () => {
+    mockGetBundles.mockResolvedValue({
+      data: [{ ...sampleBundle, validTo: null }],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+    });
+
+    render(<BundlesManager canEdit />);
+
+    expect(await (await bundleTable()).findByText('Sin vencimiento')).toBeInTheDocument();
+    await userEvent.click((await bundleTable()).getByRole('button', { name: /Desactivar combo/i }));
+    mockGetBundles.mockResolvedValue({
+      data: [{ ...sampleBundle, validTo: null, isActive: false }],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+    });
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Desactivar combo',
+      }),
+    );
+    // Solo se cambia el estado: no se manda ninguna fecha.
+    expect(mockSetBundleActive).toHaveBeenCalledWith('bundle-1', false);
+    expect(mockUpdateBundle).not.toHaveBeenCalled();
+
+    // Al volver a activarlo sigue sin vencimiento y tampoco se manda fecha.
+    await userEvent.click(
+      await (await bundleTable()).findByRole('button', { name: /Activar combo/i }),
+    );
+    expect(mockSetBundleActive).toHaveBeenLastCalledWith('bundle-1', true);
+    expect(mockUpdateBundle).not.toHaveBeenCalled();
+  });
+
+  it('pide todos los estados por defecto y sin «En riesgo»', async () => {
+    render(<BundlesManager canEdit />);
+
+    await (await bundleTable()).findByText('Combo hogar');
+    expect(mockGetBundles.mock.calls[0]?.[0]).toMatchObject({ offerState: 'all' });
+    expect(mockGetBundles.mock.calls[0]?.[0]).not.toHaveProperty('offerStatus');
+    const group = screen.getByRole('group', { name: 'Filtrar por estado' });
+    expect(within(group).getByRole('button', { name: 'Todos', pressed: true })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Filtrar por riesgo' })).getByRole('button', {
+        name: 'En riesgo',
+        pressed: false,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('state en la URL elige el chip y se pide al servidor', async () => {
+    mockSearchParams = new URLSearchParams('tab=bundles&state=inactive');
+
+    render(<BundlesManager canEdit />);
+
+    await (await bundleTable()).findByText('Combo hogar');
+    expect(mockGetBundles.mock.calls[0]?.[0]).toMatchObject({ offerState: 'inactive' });
+    expect(screen.getByRole('button', { name: 'Inactivos', pressed: true })).toBeInTheDocument();
+  });
+
+  it('pulsar un estado o «En riesgo» reescribe state y status en la URL, y soltarlo los quita', async () => {
+    const user = userEvent.setup();
+    render(<BundlesManager canEdit />);
+    await (await bundleTable()).findByText('Combo hogar');
+
+    await user.click(screen.getByRole('button', { name: 'Activos' }));
+    expect(mockReplace).toHaveBeenLastCalledWith('/dashboard/commercial?tab=bundles&state=active', {
+      scroll: false,
+    });
+
+    await user.click(screen.getByRole('button', { name: 'En riesgo' }));
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/dashboard/commercial?tab=bundles&status=expiring',
+      { scroll: false },
+    );
+  });
+
+  it('status=expiring llega con «En riesgo» pulsado, el estado en «Todos» y sin aviso aparte', async () => {
+    mockSearchParams = new URLSearchParams('tab=bundles&status=expiring');
+    mockGetBundles.mockResolvedValue({
+      data: [{ ...sampleBundle, id: 'bundle-soon', name: 'Combo por vencer' }],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 1 },
+    });
+
+    render(<BundlesManager canEdit />);
+
+    expect(await (await bundleTable()).findByText('Combo por vencer')).toBeInTheDocument();
+    expect(mockGetBundles.mock.calls[0]?.[0]).toMatchObject({
+      offerStatus: 'expiring',
+      offerState: 'all',
+    });
+    expect(screen.getByRole('button', { name: 'En riesgo', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Todos', pressed: true })).toBeInTheDocument();
+    expect(screen.queryByText('Filtro activo')).not.toBeInTheDocument();
+  });
+
+  it('el marcador anterior offerStatus=expiring también pulsa «En riesgo»', async () => {
     mockSearchParams = new URLSearchParams('tab=bundles&offerStatus=expiring');
+
+    render(<BundlesManager canEdit />);
+
+    await (await bundleTable()).findByText('Combo hogar');
+    expect(screen.getByRole('button', { name: 'En riesgo', pressed: true })).toBeInTheDocument();
+  });
+
+  it('solo «En riesgo» y sin resultados: «Ningún combo está por vencer.»', async () => {
+    mockSearchParams = new URLSearchParams('tab=bundles&status=expiring');
     mockGetBundles.mockResolvedValue({
       data: [],
       meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
@@ -208,8 +324,37 @@ describe('BundlesManager', () => {
 
     render(<BundlesManager canEdit />);
 
-    expect(await screen.findByText('Sin combos que vencen pronto')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Quitar filtro' })).toBeInTheDocument();
+    expect(await screen.findByText('Ningún combo está por vencer.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Quitar filtros' })).toBeInTheDocument();
+  });
+
+  it('«Inactivos» con «En riesgo» da «Sin resultados» y no cambia el estado a escondidas', async () => {
+    mockSearchParams = new URLSearchParams('tab=bundles&state=inactive&status=expiring');
+    mockGetBundles.mockResolvedValue({
+      data: [],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
+    });
+
+    render(<BundlesManager canEdit />);
+
+    expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Inactivos', pressed: true })).toBeInTheDocument();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('«Quitar filtros» limpia state y status', async () => {
+    mockSearchParams = new URLSearchParams('tab=bundles&state=inactive');
+    mockGetBundles.mockResolvedValue({
+      data: [],
+      meta: { ...EMPTY_LIST_META, nextCursor: null, total: 0 },
+    });
+
+    render(<BundlesManager canEdit />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Quitar filtros' }));
+
+    expect(mockReplace).toHaveBeenLastCalledWith('/dashboard/commercial?tab=bundles', {
+      scroll: false,
+    });
   });
 
   it('muestra CTA default y abre side peek al crear', async () => {
@@ -225,25 +370,25 @@ describe('BundlesManager', () => {
     expect(screen.getByText('Información básica')).toBeInTheDocument();
   });
 
-  it('mantiene el listado visible si falla la desactivación', async () => {
+  it('si falla la desactivación, el diálogo lo dice sin mostrar el mensaje del servidor', async () => {
     const user = userEvent.setup();
-    mockDeactivateBundle.mockRejectedValueOnce(new Error('fail'));
+    mockSetBundleActive.mockRejectedValueOnce(new Error('SQL secreto'));
 
     render(<BundlesManager canEdit />);
 
     expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
+    await user.click((await bundleTable()).getByRole('button', { name: /Desactivar combo/i }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Desactivar combo' }));
 
-    await user.click((await bundleTable()).getByRole('button', { name: /Desactivar/i }));
-
-    const confirmDialog = await screen.findByRole('alertdialog', { name: 'Desactivar combo' });
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Desactivar' }));
-
-    expect(await screen.findByText('No fue posible desactivar')).toBeInTheDocument();
+    expect(
+      await within(confirmDialog).findByText('No pudimos desactivar el combo. Inténtalo de nuevo.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/SQL secreto/)).not.toBeInTheDocument();
     expect((await bundleTable()).getAllByText('Combo hogar').length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText('No fue posible cargar combos')).not.toBeInTheDocument();
   });
 
-  it('ofrece reintentar cuando falla la carga inicial', async () => {
+  it('ofrece «Volver a cargar» cuando falla la carga inicial, sin el mensaje del servidor', async () => {
     const user = userEvent.setup();
     mockGetBundles.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({
       data: [sampleBundle],
@@ -252,9 +397,10 @@ describe('BundlesManager', () => {
 
     render(<BundlesManager canEdit />);
 
-    expect(await screen.findByText('No fue posible cargar combos')).toBeInTheDocument();
+    expect(await screen.findByText('No pudimos cargar los datos')).toBeInTheDocument();
+    expect(screen.queryByText('network')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await user.click(screen.getByRole('button', { name: 'Volver a cargar' }));
 
     expect(await (await bundleTable()).findByText('Combo hogar')).toBeInTheDocument();
   });
@@ -297,17 +443,16 @@ describe('BundlesManager', () => {
     );
   });
 
-  it('si la carga falla con el filtro «vencen pronto», conserva el filtro y reintenta con él', async () => {
-    mockSearchParams = new URLSearchParams('tab=bundles&offerStatus=expiring');
+  it('si la carga falla con «En riesgo», conserva el filtro y reintenta con él', async () => {
+    mockSearchParams = new URLSearchParams('tab=bundles&status=expiring');
     mockGetBundles.mockRejectedValueOnce(new Error('boom'));
 
     render(<BundlesManager canEdit />);
 
-    expect(await screen.findByText('No fue posible cargar combos')).toBeInTheDocument();
-    expect(screen.getByText('Filtro activo')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Quitar filtro' })).toBeInTheDocument();
+    expect(await screen.findByText('No pudimos cargar los datos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'En riesgo', pressed: true })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Volver a cargar' }));
 
     await waitFor(() => expect(mockGetBundles).toHaveBeenCalledTimes(2));
     expect(mockGetBundles.mock.calls.at(-1)?.[0]).toMatchObject({ offerStatus: 'expiring' });

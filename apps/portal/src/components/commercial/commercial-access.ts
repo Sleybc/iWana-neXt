@@ -17,6 +17,8 @@ export interface CommercialAccess {
   canEditPrice: boolean;
   /** Combos y promociones (`commercial.offers.read`). */
   canReadOffers: boolean;
+  /** Historial de precios (`commercial.prices.read`); sin ella no se pide ni se pinta. */
+  canReadPrices: boolean;
 }
 
 export interface RulesAccess {
@@ -37,6 +39,7 @@ export function useCommercialAccess(): CommercialAccess {
     canEditStructure: hasPermission(AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE),
     canEditPrice: hasPermission(AccessPermissionKey.COMMERCIAL_PRICING_MANAGE),
     canReadOffers: hasPermission(AccessPermissionKey.COMMERCIAL_OFFERS_READ),
+    canReadPrices: hasPermission(AccessPermissionKey.COMMERCIAL_PRICES_READ),
   };
 }
 

@@ -15,6 +15,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { CatalogController } from './controllers/catalog.controller';
 import { CatalogService } from './services/catalog.service';
+import { PlanActiveContractsCountReadPort } from './ports/plan-active-contracts-count-read.port';
 import { PriceHistoryService } from './services/price-history.service';
 import { PlanPermanenceService } from './services/plan-permanence.service';
 
@@ -270,6 +271,10 @@ describe('CatalogController tenant isolation', () => {
       controllers: [CatalogController],
       providers: [
         CatalogService,
+        {
+          provide: PlanActiveContractsCountReadPort,
+          useValue: { countActiveByPlanIds: jest.fn().mockResolvedValue(new Map()) },
+        },
         { provide: DataSource, useValue: {} },
         { provide: EventEmitter2, useValue: { emit: jest.fn() } },
         { provide: PriceHistoryService, useValue: priceHistoryServiceMock },

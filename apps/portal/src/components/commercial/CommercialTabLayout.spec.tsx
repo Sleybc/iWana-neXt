@@ -78,6 +78,10 @@ jest.mock('@/components/commercial/PromotionsManager', () => ({
   ),
 }));
 
+jest.mock('@/components/commercial/CommercialDashboard', () => ({
+  CommercialDashboard: () => <div data-testid="dashboard-panel">Tablero panel</div>,
+}));
+
 jest.mock('@/components/commercial/CompatibilityRulesManager', () => ({
   CompatibilityRulesManager: () => <div data-testid="compatibility-panel">Reemplazos panel</div>,
 }));
@@ -101,6 +105,7 @@ const fullAccess = {
   canEditStructure: true,
   canEditPrice: true,
   canReadOffers: true,
+  canReadPrices: true,
 };
 
 const defaultProps = {
@@ -141,6 +146,14 @@ describe('CommercialTabLayout', () => {
     expect(screen.queryByText('Operación')).not.toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('plans-panel')).toBeInTheDocument());
+  });
+
+  it('el tablero pinta su panel y marca «Tablero» en el rail', async () => {
+    render(<CommercialTabLayout {...defaultProps} activeTab="dashboard" />);
+
+    expect(screen.getByRole('button', { name: 'Tablero' })).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByTestId('dashboard-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('plans-panel')).not.toBeInTheDocument();
   });
 
   it('aterriza en Planes con catálogo y ofertas', async () => {

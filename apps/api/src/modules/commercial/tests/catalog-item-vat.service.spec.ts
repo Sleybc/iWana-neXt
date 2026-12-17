@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CatalogItemType, VatConcept, VatTreatment } from '@iwana/shared';
 import { CatalogService, resolveItemVatInput } from '../services/catalog.service';
+import { PlanActiveContractsCountReadPort } from '../ports/plan-active-contracts-count-read.port';
 import { CatalogItem } from '../entities/catalog-item.entity';
 import { PlanDetail } from '../entities/plan-detail.entity';
 
@@ -76,6 +77,10 @@ describe('CatalogService — IVA por ítem', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CatalogService,
+        {
+          provide: PlanActiveContractsCountReadPort,
+          useValue: { countActiveByPlanIds: jest.fn().mockResolvedValue(new Map()) },
+        },
         { provide: DataSource, useValue: {} },
         { provide: EventEmitter2, useValue: { emit: jest.fn() } },
       ],

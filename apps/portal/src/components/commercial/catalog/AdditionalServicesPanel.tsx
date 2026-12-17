@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CheckCircle2, CircleAlert, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Pause, Play, Plus } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -13,11 +13,11 @@ import {
   Badge,
   Button,
   CheckboxCard,
-  ConfirmDialog,
   DataList,
   DataListItem,
+  DescriptionItem,
+  DescriptionList,
   EmptyState,
-  FilterChip,
   Input,
   ListToolbar,
   Money,
@@ -33,7 +33,8 @@ import {
   TableResultsStrip,
   TableRow,
   Textarea,
-  Tooltip,
+  formatMoney,
+  useLeaveGuard,
 } from '@iwana/ui';
 import {
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -46,9 +47,20 @@ import {
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { ChargeType, VatConcept } from '@iwana/shared';
-import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
+import {
+  CatalogPeekHeaderMeta,
+  CatalogReadOnlyPeek,
+  CatalogRowLink,
+} from '@/components/commercial/catalog/CatalogPanelParts';
+import {
+  CatalogPriceBlock,
+  CatalogPriceHistory,
+} from '@/components/commercial/catalog/CatalogPriceSection';
+import { catalogMessages } from '@/components/commercial/catalog/catalog-copy';
+import { useCatalogItemActions } from '@/components/commercial/catalog/useCatalogItemActions';
 import {
   hasMissingCurrentPrice,
   MissingCurrentPriceBadge,
@@ -93,6 +105,8 @@ interface AdditionalServicesPanelProps {
   canEdit: boolean;
   /** Precio (`commercial.pricing.manage`); por defecto sigue a `canEdit`. */
   canEditPrice?: boolean | undefined;
+  /** Historial de precios (`commercial.prices.read`); con ella sola el panel es de solo lectura. */
+  canReadPrices?: boolean | undefined;
   focusId?: string | null | undefined;
   onFocusConsumed?: (() => void) | undefined;
 }
@@ -150,11 +164,15 @@ const SERVICE_RESOURCE = { singular: 'servicio', plural: 'servicios' } as const;
 export function AdditionalServicesPanel({
   canEdit,
   canEditPrice = canEdit,
+  canReadPrices = false,
   focusId = null,
   onFocusConsumed,
 }: AdditionalServicesPanelProps) {
   // Crear registra estructura y precio: pide los dos permisos.
   const canCreate = canEdit && canEditPrice;
+  const canOpen = canEdit || canEditPrice || canReadPrices;
+  const readOnly = !canEdit && !canEditPrice;
+  const timeZone = useOptionalCompanyTimeZone();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -177,8 +195,7 @@ export function AdditionalServicesPanel({
   const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [currentSince, setCurrentSince] = useState<string | null>(null);
   const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [searchValue, setSearchValue] = useState(filtersFromUrl.q);
   const [statusFilter, setStatusFilter] = useState<CatalogStatusFilter>(filtersFromUrl.status);
@@ -308,6 +325,39 @@ export function AdditionalServicesPanel({
     );
   }, [chargeTypeFilter, debouncedSearch, loadServices, statusFilter, missingVatConceptFilter]);
 
+  function reloadServices() {
+    void loadServices(
+      buildServiceListParams({
+        q: debouncedSearch,
+        status: statusFilter,
+        charge: chargeTypeFilter,
+        ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
+      }),
+    );
+  }
+
+  const editingService = useMemo(
+    () => services.find((service) => service.id === editingServiceId) ?? null,
+    [services, editingServiceId],
+  );
+  const catalogActions = useCatalogItemActions<AdditionalService>({
+    kind: 'service',
+    getItem: (id) => services.find((service) => service.id === id),
+    setActive: (service, isActive) =>
+      commercialApi.setAdditionalServiceActive(service.id, isActive),
+    // Fijar el precio envía siempre el cobro y la instalación juntos: aquí cambia el cobro.
+    setPrice: (service, price) =>
+      commercialApi.setAdditionalServicePrice(service.id, {
+        basePrice: price,
+        installationFee: service.installationFee,
+      }),
+    timeZone,
+    reload: reloadServices,
+    onSuccess: setSuccessMessage,
+    onError: setActionError,
+  });
+  const { guarded, dialog: leaveDialog } = useLeaveGuard(isFormOpen && isDirty);
+
   function openCreateForm() {
     setEditingServiceId(null);
     setFormError(null);
@@ -370,18 +420,26 @@ export function AdditionalServicesPanel({
           name: values.name.trim(),
           description: normalizedDescription,
           chargeType: values.chargeType,
-          basePrice: values.basePrice,
-          installationFee: values.installationFee,
-          isActive: values.isActive,
           ...(values.vatConcept ? { vatConcept: values.vatConcept } : {}),
           vatTreatment: vat.treatment,
           vatLegalBasis: vat.legalBasis,
         };
+        // Estado y precio se cambian aparte; la instalación va con el cobro vigente, nunca con cero.
         await commercialApi.updateAdditionalService(
           editingServiceId,
-          restrictCatalogUpdate(dto, { structure: canEdit, price: canEditPrice }),
+          restrictCatalogUpdate(dto, { structure: canEdit, price: false }),
         );
-        setSuccessMessage('Servicio actualizado.');
+        if (
+          canEditPrice &&
+          editingService?.basePrice != null &&
+          values.installationFee !== editingService.installationFee
+        ) {
+          await commercialApi.setAdditionalServicePrice(editingServiceId, {
+            basePrice: editingService.basePrice,
+            installationFee: values.installationFee,
+          });
+        }
+        setSuccessMessage(catalogMessages.saved(values.name.trim()));
       } else {
         const dto: CreateAdditionalServiceDto = {
           name: values.name.trim(),
@@ -398,14 +456,7 @@ export function AdditionalServicesPanel({
         setSuccessMessage('Servicio creado.');
       }
 
-      void loadServices(
-        buildServiceListParams({
-          q: debouncedSearch,
-          status: statusFilter,
-          charge: chargeTypeFilter,
-          ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-        }),
-      );
+      reloadServices();
       handleFormOpenChange(false);
     } catch {
       setFormError('No se pudo guardar el servicio.');
@@ -414,35 +465,8 @@ export function AdditionalServicesPanel({
     }
   }
 
-  async function handleDelete() {
-    if (!deleteTarget) return;
-
-    setDeleting(deleteTarget.id);
-    setActionError(null);
-
-    try {
-      await commercialApi.deleteAdditionalService(deleteTarget.id);
-      setDeleteTarget(null);
-      setSuccessMessage('Servicio eliminado.');
-      void loadServices(
-        buildServiceListParams({
-          q: debouncedSearch,
-          status: statusFilter,
-          charge: chargeTypeFilter,
-          ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-        }),
-      );
-    } catch {
-      setActionError('No se pudo eliminar el servicio.');
-    } finally {
-      setDeleting(null);
-    }
-  }
-
   const hasMore = meta?.nextCursor != null;
   const totalServices = meta?.total ?? services.length;
-  const activeServicesCount = services.filter((service) => service.isActive).length;
-  const inactiveServicesCount = totalServices - activeServicesCount;
 
   const filteredServices = services;
 
@@ -471,41 +495,15 @@ export function AdditionalServicesPanel({
     </div>
   );
 
-  const canAct = canEdit || canEditPrice;
-
-  function renderRowActions(service: AdditionalService) {
+  function renderServiceLink(service: AdditionalService) {
     return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Tooltip label="Editar" side="top">
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            aria-label={`Editar servicio ${service.name}`}
-            onClick={() => openEditForm(service)}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-        </Tooltip>
-        {canEdit ? (
-          <Tooltip label="Eliminar" side="top">
-            <Button
-              type="button"
-              variant="softDestructive"
-              size="icon"
-              aria-label={`Eliminar servicio ${service.name}`}
-              onClick={() => {
-                setActionError(null);
-                setDeleteTarget({ id: service.id, name: service.name });
-              }}
-              disabled={deleting === service.id}
-              loading={deleting === service.id}
-            >
-              <Trash2 aria-hidden="true" />
-            </Button>
-          </Tooltip>
-        ) : null}
-      </div>
+      <CatalogRowLink
+        kind="service"
+        name={service.name}
+        openable={canOpen}
+        readOnly={readOnly}
+        onOpen={() => openEditForm(service)}
+      />
     );
   }
 
@@ -546,15 +544,7 @@ export function AdditionalServicesPanel({
           size="sm"
           onClick={() => {
             if (services.length > 0) handleLoadMore();
-            else
-              void loadServices(
-                buildServiceListParams({
-                  q: debouncedSearch,
-                  status: statusFilter,
-                  charge: chargeTypeFilter,
-                  ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-                }),
-              );
+            else reloadServices();
           }}
         >
           Reintentar
@@ -574,12 +564,6 @@ export function AdditionalServicesPanel({
       description="Administra servicios complementarios, tipos de cobro y tarifas."
       actions={
         <>
-          <Badge variant={portalActiveCountBadgeVariant}>
-            {activeServicesCount} activo{activeServicesCount === 1 ? '' : 's'}
-          </Badge>
-          <Badge variant="neutral">
-            {inactiveServicesCount} inactivo{inactiveServicesCount === 1 ? '' : 's'}
-          </Badge>
           {canCreate && (
             <Button variant="primary" onClick={openCreateForm}>
               <Plus aria-hidden="true" />
@@ -610,7 +594,7 @@ export function AdditionalServicesPanel({
         />
       ) : (
         <>
-          {successMessage || (actionError && !deleteTarget) ? (
+          {successMessage || actionError ? (
             <div className="space-y-3 px-4 pt-4 md:px-5">
               {successMessage ? (
                 <Alert
@@ -623,7 +607,7 @@ export function AdditionalServicesPanel({
                 </Alert>
               ) : null}
 
-              {actionError && !deleteTarget ? (
+              {actionError ? (
                 <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
                   <AlertTitle>No fue posible completar la acción</AlertTitle>
                   <AlertDescription>{actionError}</AlertDescription>
@@ -646,6 +630,13 @@ export function AdditionalServicesPanel({
               value: statusFilter,
               onValueChange: (value) => updateFilters({ status: value as CatalogStatusFilter }),
             }}
+            toggleFilters={{
+              label: 'Filtrar por datos pendientes',
+              options: [{ value: 'missingVatConcept', label: 'Sin concepto fiscal' }],
+              value: missingVatConceptFilter ? ['missingVatConcept'] : [],
+              onValueChange: (next) =>
+                updateFilters({ missingVatConcept: next.includes('missingVatConcept') }),
+            }}
           />
 
           <div className="flex flex-wrap items-end gap-3 px-4 pb-4 md:px-5">
@@ -663,13 +654,6 @@ export function AdditionalServicesPanel({
                 </option>
               ))}
             </Select>
-
-            <FilterChip
-              pressed={missingVatConceptFilter}
-              onClick={() => updateFilters({ missingVatConcept: !missingVatConceptFilter })}
-            >
-              Sin concepto fiscal
-            </FilterChip>
 
             {hasActiveFilters ? (
               <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
@@ -716,14 +700,13 @@ export function AdditionalServicesPanel({
                     <TableHead align="right">Precio vigente</TableHead>
                     <TableHead>Estado</TableHead>
                     <TableHead>Actualización</TableHead>
-                    {canAct ? <TableHead align="right">Acciones</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filteredServices.map((service) => (
                     <TableRow key={service.id} inactive={!service.isActive}>
                       <TableCell fixed>
-                        <p className="font-semibold">{service.name}</p>
+                        <p>{renderServiceLink(service)}</p>
                         <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           {service.description?.trim() || 'Sin descripción operativa.'}
                         </p>
@@ -737,7 +720,6 @@ export function AdditionalServicesPanel({
                         <CatalogStatusBadge isActive={service.isActive} />
                       </TableCell>
                       <TableCell>{updatedAt(service)}</TableCell>
-                      {canAct ? <TableCell>{renderRowActions(service)}</TableCell> : null}
                     </TableRow>
                   ))}
                 </TableBody>
@@ -747,9 +729,8 @@ export function AdditionalServicesPanel({
                 {filteredServices.map((service) => (
                   <DataListItem
                     key={service.id}
-                    title={service.name}
+                    title={renderServiceLink(service)}
                     subtitle={service.description?.trim() || 'Sin descripción operativa.'}
-                    actions={canAct ? renderRowActions(service) : null}
                     meta={<CatalogStatusBadge isActive={service.isActive} />}
                     fields={[
                       { label: 'Tipo de cobro', value: chargeTypeLabel(service.chargeType) },
@@ -781,236 +762,323 @@ export function AdditionalServicesPanel({
         </>
       )}
 
-      <OperationalSidePeek
-        open={isFormOpen}
-        onOpenChange={(next) => {
-          if (!next) handleFormOpenChange(false);
-        }}
-        busy={saving}
-        returnFocusFallbackRef={panelTitleRef}
-        eyebrow="Catálogo comercial"
-        title={editingServiceId ? 'Editar servicio' : 'Crear servicio'}
-        description={
-          editingServiceId
-            ? 'Actualiza la información básica y la configuración comercial del servicio.'
-            : 'Agrega un servicio comercial al catálogo maestro de la empresa.'
-        }
-        footer={
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={saving}
-              onClick={() => handleFormOpenChange(false)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              form="additional-service-form"
-              disabled={!isDirty && !!editingServiceId}
-              loading={saving}
-            >
-              Guardar
-            </Button>
-          </div>
-        }
-      >
-        <form
-          id="additional-service-form"
-          onSubmit={handleSubmit(onSubmit)}
-          className="space-y-5"
-          noValidate
+      {isFormOpen && editingService && readOnly ? (
+        <CatalogReadOnlyPeek
+          open
+          onClose={() => handleFormOpenChange(false)}
+          returnFocusFallbackRef={panelTitleRef}
+          title={editingService.name}
+          headerMeta={<CatalogPeekHeaderMeta kind="service" item={editingService} readOnly />}
         >
-          <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
-            <div>
-              <p className="portal-eyebrow">Información básica</p>
-              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                Define el servicio y su alcance comercial sin mezclar facturación ni inventario.
-              </p>
-            </div>
-
-            <div className="space-y-4">
-              <Input
-                label="Nombre"
-                {...register('name')}
-                placeholder="Ej. Instalación adicional, IP pública fija"
-                aria-invalid={errors.name ? 'true' : 'false'}
-                error={errors.name?.message}
-              />
-
-              <Controller
-                name="chargeType"
-                control={control}
-                render={({ field }) => (
-                  <Select
-                    label="Tipo de cobro"
-                    name={field.name}
-                    value={field.value}
-                    onChange={(event) => field.onChange(event.target.value)}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
+          <DescriptionList>
+            <DescriptionItem label="Nombre">{editingService.name}</DescriptionItem>
+            <DescriptionItem
+              label="Descripción"
+              empty={!editingService.description?.trim()}
+              emptyLabel="Sin descripción"
+            >
+              {editingService.description}
+            </DescriptionItem>
+            <DescriptionItem label="Tipo de cobro">
+              {chargeTypeLabel(editingService.chargeType)}
+            </DescriptionItem>
+            <DescriptionItem
+              label="Precio vigente"
+              numeric
+              empty={editingService.basePrice == null}
+              emptyLabel="Sin precio vigente"
+            >
+              {editingService.basePrice == null ? null : formatMoney(editingService.basePrice)}
+            </DescriptionItem>
+            <DescriptionItem label="Instalación" numeric>
+              {editingService.installationFee > 0
+                ? formatMoney(editingService.installationFee)
+                : 'Sin cargo'}
+            </DescriptionItem>
+            <DescriptionItem label="IVA">
+              {catalogVatTreatmentLabel(editingService.vatTreatment)}
+            </DescriptionItem>
+          </DescriptionList>
+          {canReadPrices ? (
+            <CatalogPriceHistory
+              itemId={editingService.id}
+              name={editingService.name}
+              kind="service"
+              timeZone={timeZone}
+              refreshKey={catalogActions.priceRefreshKey}
+            />
+          ) : null}
+        </CatalogReadOnlyPeek>
+      ) : (
+        <OperationalSidePeek
+          open={isFormOpen}
+          onOpenChange={(next) => {
+            if (!next) handleFormOpenChange(false);
+          }}
+          onBeforeClose={() => {
+            if (!isDirty) return true;
+            guarded(() => handleFormOpenChange(false));
+            return false;
+          }}
+          busy={saving}
+          returnFocusFallbackRef={panelTitleRef}
+          eyebrow="Catálogo comercial"
+          title={editingService ? editingService.name : 'Crear servicio'}
+          description={
+            editingService ? (
+              <CatalogPeekHeaderMeta kind="service" item={editingService} />
+            ) : (
+              'Agrega un servicio comercial al catálogo maestro de la empresa.'
+            )
+          }
+          footer={
+            <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:flex-1 sm:justify-between">
+              <div className="contents sm:block">
+                {editingService && canEdit ? (
+                  <Button
+                    ref={catalogActions.statusButtonRef}
+                    type="button"
+                    variant={editingService.isActive ? 'softDestructive' : 'secondary'}
+                    disabled={saving}
+                    loading={catalogActions.statusBusy}
+                    onClick={() => void catalogActions.toggleActive(editingService)}
                   >
-                    {SERVICE_CHARGE_TYPES.map((chargeType) => (
-                      <option key={chargeType} value={chargeType}>
-                        {chargeTypeLabel(chargeType)}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              />
+                    {editingService.isActive ? (
+                      <Pause aria-hidden="true" className="max-sm:hidden" />
+                    ) : (
+                      <Play aria-hidden="true" className="max-sm:hidden" />
+                    )}
+                    {editingService.isActive ? 'Desactivar' : 'Activar'}
+                  </Button>
+                ) : null}
+              </div>
+              <div className="contents sm:flex sm:flex-wrap sm:justify-end sm:gap-2">
+                <Button
+                  type="button"
+                  variant={editingService ? 'secondary' : 'ghost'}
+                  disabled={saving}
+                  onClick={() => guarded(() => handleFormOpenChange(false))}
+                >
+                  {editingService ? 'Cerrar' : 'Cancelar'}
+                </Button>
+                <Button
+                  type="submit"
+                  form="additional-service-form"
+                  disabled={!isDirty && !!editingServiceId}
+                  loading={saving}
+                >
+                  {editingService ? 'Guardar cambios' : 'Crear servicio'}
+                </Button>
+              </div>
+            </div>
+          }
+        >
+          <form
+            id="additional-service-form"
+            onSubmit={handleSubmit(onSubmit)}
+            className="space-y-5"
+            noValidate
+          >
+            <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
+              <div>
+                <p className="portal-eyebrow">Información básica</p>
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Define el servicio y su alcance comercial sin mezclar facturación ni inventario.
+                </p>
+              </div>
 
-              <Controller
-                name="vatConcept"
-                control={control}
-                render={({ field }) => (
-                  <div className="space-y-2">
+              <div className="space-y-4">
+                <Input
+                  label="Nombre"
+                  {...register('name')}
+                  placeholder="Ej. Instalación adicional, IP pública fija"
+                  aria-invalid={errors.name ? 'true' : 'false'}
+                  error={errors.name?.message}
+                />
+
+                <Controller
+                  name="chargeType"
+                  control={control}
+                  render={({ field }) => (
                     <Select
-                      label="Concepto de cobro"
-                      helperText="Selecciona qué estás cobrando; esta opción define cómo se calcula el IVA."
-                      required={!editingServiceId}
+                      label="Tipo de cobro"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
                       onBlur={field.onBlur}
                       ref={field.ref}
-                      {...(errors.vatConcept?.message ? { error: errors.vatConcept.message } : {})}
                     >
-                      <option value="">Selecciona un concepto</option>
-                      {VAT_CONCEPT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
+                      {SERVICE_CHARGE_TYPES.map((chargeType) => (
+                        <option key={chargeType} value={chargeType}>
+                          {chargeTypeLabel(chargeType)}
                         </option>
                       ))}
                     </Select>
-                    {vatConceptNotice(field.value) ? (
-                      <Alert variant="warning" live="off">
-                        <AlertTitle>{vatConceptNotice(field.value)}</AlertTitle>
-                      </Alert>
-                    ) : null}
-                    {editingServiceId && !field.value ? (
-                      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                        Este servicio no tiene un concepto de cobro registrado. Puedes asignarlo
-                        aquí; los demás cambios se guardan sin inventar uno.
-                      </p>
-                    ) : null}
-                  </div>
-                )}
-              />
+                  )}
+                />
 
-              <Textarea
-                label="Descripción corta"
-                {...register('description')}
-                rows={4}
-                placeholder="Describe el servicio y cuándo debe aplicarse en la operación comercial."
-                error={errors.description?.message}
-              />
-            </div>
-          </fieldset>
+                <Controller
+                  name="vatConcept"
+                  control={control}
+                  render={({ field }) => (
+                    <div className="space-y-2">
+                      <Select
+                        label="Concepto de cobro"
+                        helperText="Selecciona qué estás cobrando; esta opción define cómo se calcula el IVA."
+                        required={!editingServiceId}
+                        name={field.name}
+                        value={field.value}
+                        onChange={(event) => field.onChange(event.target.value)}
+                        onBlur={field.onBlur}
+                        ref={field.ref}
+                        {...(errors.vatConcept?.message
+                          ? { error: errors.vatConcept.message }
+                          : {})}
+                      >
+                        <option value="">Selecciona un concepto</option>
+                        {VAT_CONCEPT_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </Select>
+                      {vatConceptNotice(field.value) ? (
+                        <Alert variant="warning" live="off">
+                          <AlertTitle>{vatConceptNotice(field.value)}</AlertTitle>
+                        </Alert>
+                      ) : null}
+                      {editingServiceId && !field.value ? (
+                        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          Este servicio no tiene un concepto de cobro registrado. Puedes asignarlo
+                          aquí; los demás cambios se guardan sin inventar uno.
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                />
 
-          <section className="space-y-4">
-            <div>
-              <p className="portal-eyebrow">Configuración comercial</p>
-              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                Define precio vigente para cotización y disponibilidad en nuevas operaciones de la
-                empresa.
-              </p>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <Input
-                label="Precio base (COP)"
-                disabled={!canEditPrice || saving}
-                type="number"
-                min={0}
-                step="100"
-                {...register('basePrice', { valueAsNumber: true })}
-                placeholder="0"
-                aria-invalid={errors.basePrice ? 'true' : 'false'}
-                error={errors.basePrice?.message}
-              />
-
-              <Input
-                label="Cargo de instalación (COP)"
-                disabled={!canEditPrice || saving}
-                type="number"
-                min={0}
-                step="100"
-                {...register('installationFee', { valueAsNumber: true })}
-                placeholder="0"
-                aria-invalid={errors.installationFee ? 'true' : 'false'}
-                error={errors.installationFee?.message}
-              />
-            </div>
-
-            <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
-              <Controller
-                name="vat"
-                control={control}
-                render={({ field }) => (
-                  <CatalogVatTreatmentField
-                    label="IVA del servicio"
-                    helperText="Se aplica al facturar este servicio; por defecto, IVA general del 19 %."
-                    value={field.value}
-                    error={errors.vat?.legalBasis?.message}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-
-              <Controller
-                name="isActive"
-                control={control}
-                render={({ field }) => (
-                  <CheckboxCard
-                    label="Activo"
-                    description="Disponible para nuevas operaciones comerciales."
-                    checked={field.value}
-                    onChange={(event) => field.onChange(event.target.checked)}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
-                    name={field.name}
-                  />
-                )}
-              />
+                <Textarea
+                  label="Descripción corta"
+                  {...register('description')}
+                  rows={4}
+                  placeholder="Describe el servicio y cuándo debe aplicarse en la operación comercial."
+                  error={errors.description?.message}
+                />
+              </div>
             </fieldset>
-          </section>
 
-          {formError && (
-            <Alert variant="error" icon={<CircleAlert />}>
-              <AlertTitle>No fue posible guardar el servicio</AlertTitle>
-              <AlertDescription>{formError}</AlertDescription>
-            </Alert>
-          )}
-        </form>
-      </OperationalSidePeek>
+            <section className="space-y-4">
+              <div>
+                <p className="portal-eyebrow">Configuración comercial</p>
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Define precio vigente para cotización y disponibilidad en nuevas operaciones de la
+                  empresa.
+                </p>
+              </div>
 
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTarget(null);
-            setActionError(null);
-          }
-        }}
-        title="Eliminar servicio"
-        description={
-          <>
-            ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible.
-          </>
-        }
-        confirmLabel="Eliminar"
-        tone="destructive"
-        loading={!!deleting}
-        onConfirm={() => void handleDelete()}
-      >
-        {actionError ? (
-          <Alert variant="error" icon={<CircleAlert />}>
-            <AlertTitle>No fue posible eliminar</AlertTitle>
-            <AlertDescription>{actionError}</AlertDescription>
-          </Alert>
-        ) : null}
-      </ConfirmDialog>
+              <div className="grid gap-4 md:grid-cols-2">
+                {editingService ? (
+                  <CatalogPriceBlock
+                    kind="service"
+                    amount={editingService.basePrice}
+                    since={currentSince}
+                    timeZone={timeZone}
+                    canChange={canEditPrice}
+                    onChange={() => catalogActions.openPrice(editingService)}
+                  />
+                ) : (
+                  <Input
+                    label="Precio base (COP)"
+                    disabled={!canEditPrice || saving}
+                    type="number"
+                    min={0}
+                    step="100"
+                    {...register('basePrice', { valueAsNumber: true })}
+                    placeholder="0"
+                    aria-invalid={errors.basePrice ? 'true' : 'false'}
+                    error={errors.basePrice?.message}
+                  />
+                )}
+
+                <Input
+                  label="Cargo de instalación (COP)"
+                  disabled={
+                    !canEditPrice ||
+                    saving ||
+                    (!!editingService && editingService.basePrice == null)
+                  }
+                  {...(editingService && editingService.basePrice == null
+                    ? { helperText: 'Define el precio antes de cambiar la instalación.' }
+                    : {})}
+                  type="number"
+                  min={0}
+                  step="100"
+                  {...register('installationFee', { valueAsNumber: true })}
+                  placeholder="0"
+                  aria-invalid={errors.installationFee ? 'true' : 'false'}
+                  error={errors.installationFee?.message}
+                />
+              </div>
+
+              <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
+                <Controller
+                  name="vat"
+                  control={control}
+                  render={({ field }) => (
+                    <CatalogVatTreatmentField
+                      label="IVA del servicio"
+                      helperText="Se aplica al facturar este servicio; por defecto, IVA general."
+                      value={field.value}
+                      error={errors.vat?.legalBasis?.message}
+                      onChange={field.onChange}
+                    />
+                  )}
+                />
+
+                {editingService ? null : (
+                  <Controller
+                    name="isActive"
+                    control={control}
+                    render={({ field }) => (
+                      <CheckboxCard
+                        label="Activo"
+                        description="Disponible para nuevas operaciones comerciales."
+                        checked={field.value}
+                        onChange={(event) => field.onChange(event.target.checked)}
+                        onBlur={field.onBlur}
+                        ref={field.ref}
+                        name={field.name}
+                      />
+                    )}
+                  />
+                )}
+              </fieldset>
+            </section>
+
+            {formError && (
+              <Alert variant="error" icon={<CircleAlert />}>
+                <AlertTitle>No fue posible guardar el servicio</AlertTitle>
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            )}
+          </form>
+          {editingService && canReadPrices ? (
+            <div className="mt-6">
+              <CatalogPriceHistory
+                itemId={editingService.id}
+                name={editingService.name}
+                kind="service"
+                timeZone={timeZone}
+                refreshKey={catalogActions.priceRefreshKey}
+                onCurrentSince={setCurrentSince}
+              />
+            </div>
+          ) : null}
+        </OperationalSidePeek>
+      )}
+
+      {catalogActions.dialogs}
+      {leaveDialog}
     </Panel>
   );
 }

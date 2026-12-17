@@ -383,7 +383,9 @@ describe('CatalogService persistence tenant isolation', () => {
     schemaState = stateful.schemaState;
 
     const eventEmitter = { emit: jest.fn() } as unknown as EventEmitter2;
-    catalogService = new CatalogService(stateful.dataSource, eventEmitter);
+    catalogService = new CatalogService(stateful.dataSource, eventEmitter, {
+      countActiveByPlanIds: jest.fn().mockResolvedValue(new Map()),
+    });
     priceHistoryService = new PriceHistoryService(stateful.dataSource, eventEmitter);
   });
 

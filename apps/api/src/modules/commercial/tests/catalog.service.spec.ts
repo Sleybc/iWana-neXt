@@ -1,8 +1,9 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CatalogService } from '../services/catalog.service';
+import { PlanActiveContractsCountReadPort } from '../ports/plan-active-contracts-count-read.port';
 import { CatalogItemType, NetworkType, VatConcept } from '@iwana/shared';
 import { CreateCatalogItemDto } from '../dto/create-catalog-item.dto';
 import { PLAN_CATALOG_SORTABLE_FIELDS } from '../dto/catalog-query.dto';
@@ -72,13 +73,16 @@ function hydrateQueryBuilder(details: {
 describe('CatalogService', () => {
   let service: CatalogService;
   const mockEventEmitter = { emit: jest.fn() };
+  const activeContractsCountPort = { countActiveByPlanIds: jest.fn() };
   const tenantCtx = { tenantId: 'ten-1', schemaName: 'tenant_test' };
 
   beforeEach(async () => {
+    activeContractsCountPort.countActiveByPlanIds.mockReset().mockResolvedValue(new Map());
     mockTenantContextGetOrThrow.mockReturnValue(tenantCtx);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CatalogService,
+        { provide: PlanActiveContractsCountReadPort, useValue: activeContractsCountPort },
         { provide: DataSource, useValue: {} },
         { provide: EventEmitter2, useValue: mockEventEmitter },
       ],
@@ -752,6 +756,121 @@ describe('CatalogService', () => {
       );
 
       await expect(service.findOne('non-existent')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('activeContractsCount (conteo de contratos activos por plan)', () => {
+    const PLAN_A = '0aaaaaaa-0000-4000-8000-00000000000a';
+    const PLAN_B = '0bbbbbbb-0000-4000-8000-00000000000b';
+    const PRODUCT = '0ccccccc-0000-4000-8000-00000000000c';
+
+    function mockPage(items: unknown[]) {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            createQueryBuilder: hydrateQueryBuilder({
+              list: buildQueryBuilderMock(items, items.length),
+            }),
+          },
+        }),
+      );
+    }
+
+    it('una sola consulta agrupada por página, solo con los planes, y 0 para el plan sin contratos', async () => {
+      mockPage([
+        { id: PLAN_A, type: CatalogItemType.PLAN, name: 'Plan A' },
+        { id: PRODUCT, type: CatalogItemType.PRODUCT, name: 'Router' },
+        { id: PLAN_B, type: CatalogItemType.PLAN, name: 'Plan B' },
+      ]);
+      activeContractsCountPort.countActiveByPlanIds.mockResolvedValue(new Map([[PLAN_A, 3]]));
+
+      const result = await service.findAll({ limit: 10 } as any);
+
+      expect(activeContractsCountPort.countActiveByPlanIds).toHaveBeenCalledTimes(1);
+      expect(activeContractsCountPort.countActiveByPlanIds).toHaveBeenCalledWith([PLAN_A, PLAN_B]);
+      const byId = new Map(result.data.map((row) => [row.id, row]));
+      expect(byId.get(PLAN_A)?.activeContractsCount).toBe(3);
+      expect(byId.get(PLAN_B)?.activeContractsCount).toBe(0);
+      expect(byId.get(PRODUCT)).not.toHaveProperty('activeContractsCount');
+    });
+
+    it('una página sin planes no paga la consulta', async () => {
+      mockPage([{ id: PRODUCT, type: CatalogItemType.PRODUCT, name: 'Router' }]);
+
+      await service.findAll({ limit: 10 } as any);
+
+      expect(activeContractsCountPort.countActiveByPlanIds).not.toHaveBeenCalled();
+    });
+
+    it('si el puerto falla, los planes llevan null, el listado responde y el log no lleva ids', async () => {
+      mockPage([{ id: PLAN_A, type: CatalogItemType.PLAN, name: 'Plan A' }]);
+      activeContractsCountPort.countActiveByPlanIds.mockRejectedValue(
+        Object.assign(new Error(`falló ${PLAN_A}`), { driverError: { code: '42P01' } }),
+      );
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+      const result = await service.findAll({ limit: 10 } as any);
+
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0]?.activeContractsCount).toBeNull();
+      const logged = warn.mock.calls.map((call) => String(call[0])).join('\n');
+      expect(logged).toContain('active_contracts_count_failed');
+      expect(logged).toContain('sqlstate=42P01');
+      expect(logged).not.toContain(PLAN_A);
+      expect(logged).not.toContain('falló');
+      warn.mockRestore();
+    });
+
+    it('lee el conteo después de cerrar la transacción del listado', async () => {
+      const order: string[] = [];
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) => {
+        const out = await cb({
+          manager: {
+            createQueryBuilder: hydrateQueryBuilder({
+              list: buildQueryBuilderMock(
+                [{ id: PLAN_A, type: CatalogItemType.PLAN, name: 'A' }],
+                1,
+              ),
+            }),
+          },
+        });
+        order.push('transacción cerrada');
+        return out;
+      });
+      activeContractsCountPort.countActiveByPlanIds.mockImplementation(async () => {
+        order.push('puerto');
+        return new Map();
+      });
+
+      await service.findAll({ limit: 10 } as any);
+
+      expect(order).toEqual(['transacción cerrada', 'puerto']);
+    });
+
+    it('GET por id: el plan trae el conteo y un producto no', async () => {
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({ id: PLAN_A, type: CatalogItemType.PLAN, name: 'Plan A' }),
+            createQueryBuilder: hydrateQueryBuilder({}),
+          },
+        }),
+      );
+      activeContractsCountPort.countActiveByPlanIds.mockResolvedValue(new Map([[PLAN_A, 5]]));
+      expect((await service.findOne(PLAN_A)).activeContractsCount).toBe(5);
+
+      activeContractsCountPort.countActiveByPlanIds.mockClear();
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, cb) =>
+        cb({
+          manager: {
+            findOne: async () => ({ id: PRODUCT, type: CatalogItemType.PRODUCT, name: 'Router' }),
+            createQueryBuilder: hydrateQueryBuilder({}),
+          },
+        }),
+      );
+      const product = await service.findOne(PRODUCT);
+      expect(product).not.toHaveProperty('activeContractsCount');
+      expect(activeContractsCountPort.countActiveByPlanIds).not.toHaveBeenCalled();
     });
   });
 

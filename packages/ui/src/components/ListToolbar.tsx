@@ -71,6 +71,18 @@ export type ListToolbarStatusFilter =
   | ListToolbarStatusFilterSingle
   | ListToolbarStatusFilterMultiple;
 
+/**
+ * Marcas independientes (v2.46, ola 3) junto al estado de valor único: 0..n pulsadas, sin conteo.
+ * `onValueChange` recibe los valores pulsados en el orden de `options`.
+ */
+export interface ListToolbarToggleFilters {
+  /** Nombre del grupo: «Filtrar por riesgo». */
+  label: string;
+  options: readonly { value: string; label: string }[];
+  value: readonly string[];
+  onValueChange: (value: string[]) => void;
+}
+
 export interface ListToolbarMoreFilters {
   /** Filtros **secundarios** activos; el badge se oculta en 0. */
   activeCount: number;
@@ -94,6 +106,7 @@ export interface ListToolbarSort {
 export interface ListToolbarProps {
   search?: ListToolbarSearch;
   statusFilter?: ListToolbarStatusFilter;
+  toggleFilters?: ListToolbarToggleFilters;
   moreFilters?: ListToolbarMoreFilters;
   sort?: ListToolbarSort;
   /** Densidad de filas (solo desde `md`: bajo `md` no hay tabla). La persistencia es de la pantalla. */
@@ -252,6 +265,7 @@ function SortMenu({ sort, busy }: { sort: ListToolbarSort; busy: boolean }) {
 function ListToolbar({
   search,
   statusFilter,
+  toggleFilters,
   moreFilters,
   sort,
   density,
@@ -259,92 +273,133 @@ function ListToolbar({
   size = 'md',
   className,
 }: ListToolbarProps) {
+  const statusGroup = statusFilter ? (
+    <div role="group" aria-label={statusFilter.label} className="flex flex-wrap gap-2">
+      {statusFilter.options.map((option) => {
+        const pressed = statusFilter.multiple
+          ? statusFilter.value.includes(option.value)
+          : option.value === statusFilter.value;
+        return (
+          <FilterChip
+            key={option.value}
+            size={size}
+            pressed={pressed}
+            {...(option.count !== undefined ? { count: option.count } : {})}
+            {...(option.ariaLabel ? { 'aria-label': option.ariaLabel } : {})}
+            onClick={() => {
+              if (statusFilter.multiple) {
+                statusFilter.onValueChange(
+                  pressed
+                    ? statusFilter.value.filter((value) => value !== option.value)
+                    : [...statusFilter.value, option.value],
+                );
+                return;
+              }
+              // Pulsar el activo no lo apaga: siempre hay exactamente uno.
+              if (!pressed) statusFilter.onValueChange(option.value);
+            }}
+          >
+            {option.label}
+          </FilterChip>
+        );
+      })}
+    </div>
+  ) : null;
+  const toggleGroup = toggleFilters ? (
+    <div
+      role="group"
+      aria-label={toggleFilters.label}
+      className={cn('flex flex-wrap gap-2', statusFilter && 'md:border-l md:border-line md:pl-4')}
+    >
+      {toggleFilters.options.map((option) => {
+        const pressed = toggleFilters.value.includes(option.value);
+        return (
+          <FilterChip
+            key={option.value}
+            size={size}
+            pressed={pressed}
+            onClick={() => {
+              const next = new Set(toggleFilters.value);
+              if (pressed) next.delete(option.value);
+              else next.add(option.value);
+              toggleFilters.onValueChange(
+                toggleFilters.options.map((o) => o.value).filter((value) => next.has(value)),
+              );
+            }}
+          >
+            {option.label}
+          </FilterChip>
+        );
+      })}
+    </div>
+  ) : null;
   return (
     <div className={cn('flex flex-col gap-3 px-4 py-4 md:px-5', className)}>
-      <div className="flex flex-wrap items-center gap-2">
-        {search ? <SearchField search={search} size={size} /> : null}
-        {moreFilters ? (
-          <Button
-            ref={moreFilters.buttonRef}
-            type="button"
-            variant="secondary"
-            size="md"
-            aria-haspopup="dialog"
-            disabled={busy}
-            onClick={moreFilters.onOpen}
-          >
-            <SlidersHorizontal aria-hidden="true" />
-            Más filtros
-            {moreFilters.activeCount > 0 ? (
-              <>
-                <Badge variant="primary" aria-hidden="true">
-                  {moreFilters.activeCount}
-                </Badge>
-                <span className="sr-only">
-                  , {moreFilters.activeCount} {moreFilters.activeCount === 1 ? 'activo' : 'activos'}
-                </span>
-              </>
-            ) : null}
-          </Button>
-        ) : null}
-        {sort ? (
-          <>
-            <SortMenu sort={sort} busy={busy} />
-            <div className="min-w-40 flex-1 md:hidden">
-              <Select
-                aria-label="Ordenar por"
-                disabled={busy}
-                value={sort.value}
-                options={sort.options.map((option) => ({ ...option }))}
-                onChange={(event) => sort.onValueChange(event.target.value)}
-              />
-            </div>
-          </>
-        ) : null}
-        {density ? (
-          <SegmentedControl
-            aria-label="Densidad de filas"
-            size="sm"
-            shape="pill"
-            className="max-md:hidden"
-            disabled={busy}
-            options={DENSITY_OPTIONS}
-            value={density.value}
-            onValueChange={(next) => density.onValueChange(next as TableDensity)}
-          />
-        ) : null}
-      </div>
-      {statusFilter ? (
-        <div role="group" aria-label={statusFilter.label} className="flex flex-wrap gap-2">
-          {statusFilter.options.map((option) => {
-            const pressed = statusFilter.multiple
-              ? statusFilter.value.includes(option.value)
-              : option.value === statusFilter.value;
-            return (
-              <FilterChip
-                key={option.value}
-                size={size}
-                pressed={pressed}
-                {...(option.count !== undefined ? { count: option.count } : {})}
-                {...(option.ariaLabel ? { 'aria-label': option.ariaLabel } : {})}
-                onClick={() => {
-                  if (statusFilter.multiple) {
-                    statusFilter.onValueChange(
-                      pressed
-                        ? statusFilter.value.filter((value) => value !== option.value)
-                        : [...statusFilter.value, option.value],
-                    );
-                    return;
-                  }
-                  // Pulsar el activo no lo apaga: siempre hay exactamente uno.
-                  if (!pressed) statusFilter.onValueChange(option.value);
-                }}
-              >
-                {option.label}
-              </FilterChip>
-            );
-          })}
+      {search || moreFilters || sort || density ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {search ? <SearchField search={search} size={size} /> : null}
+          {moreFilters ? (
+            <Button
+              ref={moreFilters.buttonRef}
+              type="button"
+              variant="secondary"
+              size="md"
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={moreFilters.onOpen}
+            >
+              <SlidersHorizontal aria-hidden="true" />
+              Más filtros
+              {moreFilters.activeCount > 0 ? (
+                <>
+                  <Badge variant="primary" aria-hidden="true">
+                    {moreFilters.activeCount}
+                  </Badge>
+                  <span className="sr-only">
+                    , {moreFilters.activeCount}{' '}
+                    {moreFilters.activeCount === 1 ? 'activo' : 'activos'}
+                  </span>
+                </>
+              ) : null}
+            </Button>
+          ) : null}
+          {sort ? (
+            <>
+              <SortMenu sort={sort} busy={busy} />
+              <div className="min-w-40 flex-1 md:hidden">
+                <Select
+                  aria-label="Ordenar por"
+                  disabled={busy}
+                  value={sort.value}
+                  options={sort.options.map((option) => ({ ...option }))}
+                  onChange={(event) => sort.onValueChange(event.target.value)}
+                />
+              </div>
+            </>
+          ) : null}
+          {density ? (
+            <SegmentedControl
+              aria-label="Densidad de filas"
+              size="sm"
+              shape="pill"
+              className="max-md:hidden"
+              disabled={busy}
+              options={DENSITY_OPTIONS}
+              value={density.value}
+              onValueChange={(next) => density.onValueChange(next as TableDensity)}
+            />
+          ) : null}
         </div>
+      ) : null}
+      {statusGroup || toggleGroup ? (
+        toggleGroup ? (
+          <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-x-4">
+            {statusGroup}
+            {toggleGroup}
+          </div>
+        ) : (
+          statusGroup
+        )
       ) : null}
     </div>
   );

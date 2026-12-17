@@ -47,11 +47,14 @@ const planTable = () => screen.getByRole('table', { name: 'Planes del catálogo'
 
 function renderTable(overrides: Partial<ComponentProps<typeof PlanCatalogTable>> = {}) {
   const props: ComponentProps<typeof PlanCatalogTable> = {
-    canEdit: true,
+    canOpen: true,
+    readOnly: false,
+    canCreate: true,
     isLoading: false,
     totalPlans: 1,
     filteredPlans: [buildPlan()],
     searchValue: '',
+    statusFilter: 'ALL',
     missingPriceFilter: false,
     missingVatConceptFilter: false,
     hasActiveFilters: false,
@@ -153,38 +156,86 @@ describe('PlanCatalogTable', () => {
     expect(screen.queryByRole('button', { name: /cargar más/i })).not.toBeInTheDocument();
   });
 
-  it('coloca búsqueda y chips en la barra del listado y Columnas debajo', () => {
-    renderTable({
+  it('coloca búsqueda, chips de estado y marcas en la barra del listado y Columnas debajo', () => {
+    const { props } = renderTable({
       filteredPlans: [buildPlan()],
       totalPlans: 1,
     });
 
-    const search = screen.getByLabelText('Buscar plan');
-    const chip = screen.getByRole('button', { name: 'Sin precio vigente' });
+    const search = screen.getByLabelText('Buscar plan por nombre');
+    const mark = screen.getByRole('button', { name: 'Sin precio vigente' });
     const columns = screen.getByRole('button', { name: 'Columnas de la tabla' });
 
-    expect(screen.queryByLabelText('Estado')).not.toBeInTheDocument();
+    // Los chips de estado no llevan conteos y «Todos» está marcado.
+    expect(screen.getByRole('button', { name: 'Todos' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Activos' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Inactivos' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    // Las marcas de datos pendientes son interruptores aparte, con su propio grupo.
+    expect(mark).toHaveAttribute('aria-pressed', 'false');
+    expect(mark.parentElement).toHaveAttribute('role', 'group');
+    expect(mark.parentElement).toHaveAccessibleName('Filtrar por datos pendientes');
     expect(columns.closest('table')).toBeNull();
-    expect(columns.closest('th')).toBeNull();
-    // El chip es un interruptor del DS: `aria-pressed`, sin clases propias del módulo.
-    expect(chip).toHaveAttribute('aria-pressed', 'false');
-    expect(search.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(chip.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(chip.parentElement).toHaveAttribute('role', 'group');
-    expect(chip.parentElement).toHaveAccessibleName('Filtros del catálogo');
-    // Búsqueda y chips comparten la barra `ListToolbar` (`statusFilter.multiple`, v2.38 d.4);
-    // Columnas va en su propia fila debajo.
-    const toolbar = chip.parentElement?.parentElement;
-    expect(toolbar).toContainElement(search);
-    expect(toolbar).not.toContainElement(columns);
-    expect(
-      within(planTable())
-        .getByText('Hogar 300')
-        .closest('tr')
-        ?.querySelectorAll('td[aria-hidden="true"]'),
-    ).toHaveLength(0);
+    expect(search.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mark.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Plan' })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Descripción' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inactivos' }));
+    expect(props.onUpdateFilters).toHaveBeenCalledWith({ status: 'INACTIVE' });
+    fireEvent.click(mark);
+    expect(props.onUpdateFilters).toHaveBeenCalledWith({
+      missingPrice: true,
+      missingVatConcept: false,
+    });
+  });
+
+  it('el nombre abre el panel, sin columna de acciones ni lápiz', () => {
+    const { props } = renderTable();
+
+    expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Editar plan/ })).not.toBeInTheDocument();
+    fireEvent.click(within(planTable()).getByRole('button', { name: /Hogar 300/ }));
+    expect(props.onOpenEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'plan-1' }));
+  });
+
+  it('el enlace del nombre es un enlace suelto: 44 px con puntero grueso, no «inline»', () => {
+    renderTable();
+    const link = within(planTable()).getByRole('button', { name: /Hogar 300/ });
+    expect(link.className).toContain('pointer-coarse:min-h-11');
+    expect(link.className).not.toContain('pointer-coarse:h-auto');
+  });
+
+  it('con canOpen=false el nombre es texto y no hay enlace', () => {
+    renderTable({ canOpen: false });
+    expect(within(planTable()).getByText('Hogar 300')).toBeInTheDocument();
+    expect(
+      within(planTable()).queryByRole('button', { name: /Hogar 300/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('sin edición el enlace dice «Ver» y sin ninguna clave el nombre es texto', () => {
+    renderTable({ readOnly: true });
+    expect(within(planTable()).getByRole('button', { name: /Ver el plan/ })).toBeInTheDocument();
+  });
+
+  it('«Contratos activos» muestra el número y «Sin dato» si no hay conteo; nunca 0', () => {
+    renderTable({
+      filteredPlans: [
+        buildPlan({ activeContractsCount: 1200 }),
+        buildPlan({ id: 'plan-2', name: 'Hogar 600', activeContractsCount: null }),
+      ],
+      totalPlans: 2,
+    });
+
+    expect(screen.getByRole('columnheader', { name: 'Contratos activos' })).toBeInTheDocument();
+    expect(within(planTable()).getByText('1.200')).toBeInTheDocument();
+    expect(within(planTable()).getByText('Sin dato')).toBeInTheDocument();
   });
 
   it('no muestra Descripción por defecto si no hay dato y la suma al marcarla', async () => {
@@ -282,7 +333,7 @@ describe('PlanCatalogTable', () => {
     expect(onSortChange).toHaveBeenLastCalledWith({ by: 'name', dir: 'desc' });
   });
 
-  it('alinea a la derecha solo la cifra de precio y deja el resto a la izquierda', () => {
+  it('alinea a la derecha solo las cifras (precio y contratos) y deja el resto a la izquierda', () => {
     renderTable({
       filteredPlans: [buildPlan()],
       totalPlans: 1,
@@ -292,15 +343,12 @@ describe('PlanCatalogTable', () => {
     });
 
     const speedHead = screen.getByRole('columnheader', { name: /Velocidad/i });
-    const priceHead = screen.getByRole('columnheader', { name: /Precio base/i });
+    const priceHead = screen.getByRole('columnheader', { name: /Precio mensual/i });
     const techHead = screen.getByRole('columnheader', { name: /Tecnología/i });
-    const actionsHead = screen.getByRole('columnheader', { name: 'Acciones' });
 
     expect(speedHead.className).not.toContain('text-right');
     expect(techHead.className).not.toContain('text-right');
     expect(priceHead.className).toContain('text-right');
-    expect(actionsHead).toHaveTextContent('Acciones');
-    expect(actionsHead).not.toHaveTextContent('ACCIONES');
   });
 
   it('CA-ORD-08: los botones de orden miden 44 px (lg) con cualquier puntero', () => {

@@ -6,7 +6,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import Link from 'next/link';
-import { CheckCircle2, CircleAlert, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, CircleAlert, ExternalLink, Pause, Play, Plus } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -14,9 +14,10 @@ import {
   Badge,
   Button,
   CheckboxCard,
-  ConfirmDialog,
   DataList,
   DataListItem,
+  DescriptionItem,
+  DescriptionList,
   EmptyState,
   FilterChip,
   Input,
@@ -35,6 +36,8 @@ import {
   TableRow,
   Textarea,
   Tooltip,
+  formatMoney,
+  useLeaveGuard,
 } from '@iwana/ui';
 import {
   COMMERCIAL_LIST_PAGE_SIZE,
@@ -47,9 +50,20 @@ import {
 } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { ProductCategory, PRODUCT_CATEGORY_LABELS, VatConcept } from '@iwana/shared';
-import { portalActiveCountBadgeVariant } from '@/lib/portal-status-badge-rules';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
+import { useOptionalCompanyTimeZone } from '@/components/shared/company-zone';
+import {
+  CatalogPeekHeaderMeta,
+  CatalogReadOnlyPeek,
+  CatalogRowLink,
+} from '@/components/commercial/catalog/CatalogPanelParts';
+import {
+  CatalogPriceBlock,
+  CatalogPriceHistory,
+} from '@/components/commercial/catalog/CatalogPriceSection';
+import { catalogMessages } from '@/components/commercial/catalog/catalog-copy';
+import { useCatalogItemActions } from '@/components/commercial/catalog/useCatalogItemActions';
 import { restrictCatalogUpdate } from '@/components/commercial/catalog/catalog-access';
 import {
   hasMissingCurrentPrice,
@@ -110,6 +124,8 @@ interface AdditionalProductsPanelProps {
   canEdit: boolean;
   /** Precio (`commercial.pricing.manage`); por defecto sigue a `canEdit`. */
   canEditPrice?: boolean | undefined;
+  /** Historial de precios (`commercial.prices.read`); con ella sola el panel es de solo lectura. */
+  canReadPrices?: boolean | undefined;
   focusId?: string | null | undefined;
   onFocusConsumed?: (() => void) | undefined;
 }
@@ -157,11 +173,15 @@ const PRODUCT_RESOURCE = { singular: 'producto', plural: 'productos' } as const;
 export function AdditionalProductsPanel({
   canEdit,
   canEditPrice = canEdit,
+  canReadPrices = false,
   focusId = null,
   onFocusConsumed,
 }: AdditionalProductsPanelProps) {
   // Crear registra estructura y precio: pide los dos permisos.
   const canCreate = canEdit && canEditPrice;
+  const canOpen = canEdit || canEditPrice || canReadPrices;
+  const readOnly = !canEdit && !canEditPrice;
+  const timeZone = useOptionalCompanyTimeZone();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -184,8 +204,7 @@ export function AdditionalProductsPanel({
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [currentSince, setCurrentSince] = useState<string | null>(null);
   const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [searchValue, setSearchValue] = useState(filtersFromUrl.q);
   const [categoryFilter, setCategoryFilter] = useState(filtersFromUrl.category);
@@ -341,6 +360,42 @@ export function AdditionalProductsPanel({
     missingVatConceptFilter,
   ]);
 
+  function reloadProducts() {
+    void loadProducts(
+      buildProductListParams({
+        q: debouncedSearch,
+        status: statusFilter,
+        category: categoryFilter,
+        model: commercialModelFilter,
+        sort: sortMode,
+        ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
+      }),
+    );
+  }
+
+  const editingProduct = useMemo(
+    () => products.find((product) => product.id === editingProductId) ?? null,
+    [products, editingProductId],
+  );
+  const catalogActions = useCatalogItemActions<AdditionalProduct>({
+    kind: 'product',
+    getItem: (id) => products.find((product) => product.id === id),
+    setActive: (product, isActive) =>
+      commercialApi.setAdditionalProductActive(product.id, isActive),
+    // El cargo guardado viaja siempre: el POST de precios lo pondría en cero si se omitiera.
+    setPrice: (product, price) =>
+      commercialApi.setAdditionalProductPrice(product.id, {
+        basePrice: price,
+        installationFee: product.installationFee,
+      }),
+    allowZeroPrice: (product) => product.isLoan,
+    timeZone,
+    reload: reloadProducts,
+    onSuccess: setSuccessMessage,
+    onError: setActionError,
+  });
+  const { guarded, dialog: leaveDialog } = useLeaveGuard(isDialogOpen && isDirty);
+
   function openCreateDialog() {
     setEditingProductId(null);
     setFormError(null);
@@ -405,17 +460,16 @@ export function AdditionalProductsPanel({
           category: values.category,
           isLoan: values.isLoan,
           requiresInventory: values.requiresInventory,
-          isActive: values.isActive,
           ...(values.vatConcept ? { vatConcept: values.vatConcept } : {}),
           vatTreatment: vat.treatment,
           vatLegalBasis: vat.legalBasis,
-          basePrice: values.basePrice,
         };
+        // El estado y el precio se cambian aparte («Desactivar» y «Cambiar precio»).
         await commercialApi.updateAdditionalProduct(
           editingProductId,
-          restrictCatalogUpdate(dto, { structure: canEdit, price: canEditPrice }),
+          restrictCatalogUpdate(dto, { structure: canEdit, price: false }),
         );
-        setSuccessMessage('Producto actualizado.');
+        setSuccessMessage(catalogMessages.saved(values.name.trim()));
       } else {
         const dto: CreateAdditionalProductDto = {
           name: values.name.trim(),
@@ -433,16 +487,7 @@ export function AdditionalProductsPanel({
         setSuccessMessage('Producto creado.');
       }
 
-      void loadProducts(
-        buildProductListParams({
-          q: debouncedSearch,
-          status: statusFilter,
-          category: categoryFilter,
-          model: commercialModelFilter,
-          sort: sortMode,
-          ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-        }),
-      );
+      reloadProducts();
 
       handleDialogOpenChange(false);
     } catch {
@@ -452,37 +497,8 @@ export function AdditionalProductsPanel({
     }
   }
 
-  async function handleDelete() {
-    if (!deleteTarget) return;
-
-    setDeleting(deleteTarget.id);
-    setActionError(null);
-
-    try {
-      await commercialApi.deleteAdditionalProduct(deleteTarget.id);
-      setDeleteTarget(null);
-      setSuccessMessage('Producto eliminado.');
-      void loadProducts(
-        buildProductListParams({
-          q: debouncedSearch,
-          status: statusFilter,
-          category: categoryFilter,
-          model: commercialModelFilter,
-          sort: sortMode,
-          ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-        }),
-      );
-    } catch {
-      setActionError('No se pudo eliminar el producto.');
-    } finally {
-      setDeleting(null);
-    }
-  }
-
   const hasMore = meta?.nextCursor != null;
   const totalProducts = meta?.total ?? products.length;
-  const activeProductsCount = products.filter((product) => product.isActive).length;
-  const inactiveProductsCount = products.filter((product) => !product.isActive).length;
   const categoryTotals = useMemo(() => {
     return CATEGORY_ORDER.map((category) => ({
       category,
@@ -496,7 +512,6 @@ export function AdditionalProductsPanel({
     statusFilter !== 'ALL' ||
     commercialModelFilter !== 'ALL' ||
     missingVatConceptFilter;
-  const hasCatalogTaxFilter = missingVatConceptFilter;
 
   function clearFilters() {
     updateFilters({
@@ -522,8 +537,6 @@ export function AdditionalProductsPanel({
       <SkeletonBlock className="h-12 rounded-xl" />
     </div>
   );
-
-  const canAct = canEdit || canEditPrice;
 
   function renderInventoryLink(product: AdditionalProduct) {
     return product.requiresInventory ? (
@@ -554,39 +567,15 @@ export function AdditionalProductsPanel({
     );
   }
 
-  function renderRowActions(product: AdditionalProduct) {
+  function renderProductLink(product: AdditionalProduct) {
     return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Tooltip label="Editar" side="top">
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            aria-label={`Editar producto ${product.name}`}
-            onClick={() => openEditDialog(product)}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-        </Tooltip>
-        {canEdit ? (
-          <Tooltip label="Eliminar" side="top">
-            <Button
-              type="button"
-              variant="softDestructive"
-              size="icon"
-              aria-label={`Eliminar producto ${product.name}`}
-              onClick={() => {
-                setActionError(null);
-                setDeleteTarget({ id: product.id, name: product.name });
-              }}
-              disabled={deleting === product.id}
-              loading={deleting === product.id}
-            >
-              <Trash2 aria-hidden="true" />
-            </Button>
-          </Tooltip>
-        ) : null}
-      </div>
+      <CatalogRowLink
+        kind="product"
+        name={product.name}
+        openable={canOpen}
+        readOnly={readOnly}
+        onOpen={() => openEditDialog(product)}
+      />
     );
   }
 
@@ -609,17 +598,7 @@ export function AdditionalProductsPanel({
           size="sm"
           onClick={() => {
             if (products.length > 0) handleLoadMore();
-            else
-              void loadProducts(
-                buildProductListParams({
-                  q: debouncedSearch,
-                  status: statusFilter,
-                  category: categoryFilter,
-                  model: commercialModelFilter,
-                  sort: sortMode,
-                  ...(missingVatConceptFilter ? { missingVatConcept: true } : {}),
-                }),
-              );
+            else reloadProducts();
           }}
         >
           Reintentar
@@ -639,12 +618,6 @@ export function AdditionalProductsPanel({
       description="Consulta, filtra y administra productos complementarios al plan principal."
       actions={
         <>
-          <Badge variant={portalActiveCountBadgeVariant}>
-            {activeProductsCount} activo{activeProductsCount === 1 ? '' : 's'}
-          </Badge>
-          <Badge variant="neutral">
-            {inactiveProductsCount} inactivo{inactiveProductsCount === 1 ? '' : 's'}
-          </Badge>
           {canCreate && (
             <Button variant="primary" onClick={openCreateDialog}>
               <Plus aria-hidden="true" />
@@ -675,7 +648,7 @@ export function AdditionalProductsPanel({
         />
       ) : (
         <>
-          {successMessage || (actionError && !deleteTarget) ? (
+          {successMessage || actionError ? (
             <div className="space-y-3 px-4 pt-4 md:px-5">
               {successMessage ? (
                 <Alert
@@ -688,7 +661,7 @@ export function AdditionalProductsPanel({
                 </Alert>
               ) : null}
 
-              {actionError && !deleteTarget ? (
+              {actionError ? (
                 <Alert variant="error" icon={<CircleAlert />} onClose={() => setActionError(null)}>
                   <AlertTitle>No fue posible completar la acción</AlertTitle>
                   <AlertDescription>{actionError}</AlertDescription>
@@ -710,6 +683,13 @@ export function AdditionalProductsPanel({
               options: STATUS_FILTER_OPTIONS,
               value: statusFilter,
               onValueChange: (value) => updateFilters({ status: value as CatalogStatusFilter }),
+            }}
+            toggleFilters={{
+              label: 'Filtrar por datos pendientes',
+              options: [{ value: 'missingVatConcept', label: 'Sin concepto fiscal' }],
+              value: missingVatConceptFilter ? ['missingVatConcept'] : [],
+              onValueChange: (next) =>
+                updateFilters({ missingVatConcept: next.includes('missingVatConcept') }),
             }}
           />
 
@@ -742,13 +722,6 @@ export function AdditionalProductsPanel({
               <option value="RECENTLY_UPDATED">Recientes primero</option>
             </Select>
 
-            <FilterChip
-              pressed={hasCatalogTaxFilter}
-              onClick={() => updateFilters({ missingVatConcept: !missingVatConceptFilter })}
-            >
-              Sin concepto fiscal
-            </FilterChip>
-
             {hasActiveFilters ? (
               <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
                 Limpiar filtros
@@ -765,7 +738,6 @@ export function AdditionalProductsPanel({
               <FilterChip
                 pressed={categoryFilter === 'ALL'}
                 onClick={() => updateFilters({ category: 'ALL' })}
-                count={totalProducts}
               >
                 Todas
               </FilterChip>
@@ -775,7 +747,6 @@ export function AdditionalProductsPanel({
                   key={item.category}
                   pressed={categoryFilter === item.category}
                   onClick={() => updateFilters({ category: item.category })}
-                  count={item.count}
                 >
                   {PRODUCT_CATEGORY_LABELS[item.category]}
                 </FilterChip>
@@ -822,14 +793,13 @@ export function AdditionalProductsPanel({
                     <TableHead align="right">Precio vigente</TableHead>
                     <TableHead>Estado</TableHead>
                     <TableHead>Señales</TableHead>
-                    {canAct ? <TableHead align="right">Acciones</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {products.map((product) => (
                     <TableRow key={product.id} inactive={!product.isActive}>
                       <TableCell fixed>
-                        <p className="font-semibold">{product.name}</p>
+                        <p>{renderProductLink(product)}</p>
                         <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                           {product.description?.trim() || 'Sin descripción operativa.'}
                         </p>
@@ -850,7 +820,6 @@ export function AdditionalProductsPanel({
                       <TableCell>
                         <div className="flex flex-wrap gap-2">{renderInventoryLink(product)}</div>
                       </TableCell>
-                      {canAct ? <TableCell>{renderRowActions(product)}</TableCell> : null}
                     </TableRow>
                   ))}
                 </TableBody>
@@ -860,9 +829,8 @@ export function AdditionalProductsPanel({
                 {products.map((product) => (
                   <DataListItem
                     key={product.id}
-                    title={product.name}
+                    title={renderProductLink(product)}
                     subtitle={product.description?.trim() || 'Sin descripción operativa.'}
-                    actions={canAct ? renderRowActions(product) : null}
                     meta={
                       <>
                         <CatalogStatusBadge isActive={product.isActive} />
@@ -901,256 +869,331 @@ export function AdditionalProductsPanel({
         </>
       )}
 
-      <OperationalSidePeek
-        open={isDialogOpen}
-        onOpenChange={(next) => {
-          if (!next) handleDialogOpenChange(false);
-        }}
-        busy={saving}
-        returnFocusFallbackRef={panelTitleRef}
-        eyebrow="Catálogo comercial"
-        title={editingProductId ? 'Editar producto adicional' : 'Crear producto adicional'}
-        description={
-          editingProductId
-            ? 'Actualiza la información básica y la configuración comercial del producto adicional.'
-            : 'Agrega un producto adicional a la oferta comercial con los datos mínimos de operación.'
-        }
-        footer={
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={saving}
-              onClick={() => handleDialogOpenChange(false)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              form="additional-product-form"
-              disabled={!isDirty && !!editingProductId}
-              loading={saving}
-            >
-              Guardar
-            </Button>
-          </div>
-        }
-      >
-        <form
-          id="additional-product-form"
-          onSubmit={handleSubmit(onSubmit)}
-          className="space-y-5"
-          noValidate
+      {isDialogOpen && editingProduct && readOnly ? (
+        <CatalogReadOnlyPeek
+          open
+          onClose={() => handleDialogOpenChange(false)}
+          returnFocusFallbackRef={panelTitleRef}
+          title={editingProduct.name}
+          headerMeta={<CatalogPeekHeaderMeta kind="product" item={editingProduct} readOnly />}
         >
-          <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
-            <div>
-              <p className="portal-eyebrow">Información básica</p>
-              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                Identifica el producto dentro del catálogo sin mezclar información propia de
-                inventario físico.
-              </p>
-            </div>
-
-            <div className="space-y-4">
-              <Input
-                label="Nombre"
-                {...register('name')}
-                placeholder="Ej. TvBox, Cámara IP interior"
-                aria-invalid={errors.name ? 'true' : 'false'}
-                error={errors.name?.message}
-              />
-
-              <Controller
-                name="category"
-                control={control}
-                render={({ field }) => (
-                  <Select
-                    label="Categoría"
-                    name={field.name}
-                    value={field.value}
-                    onChange={(event) => field.onChange(event.target.value)}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
+          <DescriptionList>
+            <DescriptionItem label="Nombre">{editingProduct.name}</DescriptionItem>
+            <DescriptionItem
+              label="Descripción"
+              empty={!editingProduct.description?.trim()}
+              emptyLabel="Sin descripción"
+            >
+              {editingProduct.description}
+            </DescriptionItem>
+            <DescriptionItem label="Categoría">
+              {PRODUCT_CATEGORY_LABELS[editingProduct.category]}
+            </DescriptionItem>
+            <DescriptionItem
+              label="Precio vigente"
+              numeric
+              empty={editingProduct.basePrice == null}
+              emptyLabel="Sin precio vigente"
+            >
+              {editingProduct.basePrice == null ? null : formatMoney(editingProduct.basePrice)}
+            </DescriptionItem>
+            <DescriptionItem label="IVA">
+              {catalogVatTreatmentLabel(editingProduct.vatTreatment)}
+            </DescriptionItem>
+          </DescriptionList>
+          {canReadPrices ? (
+            <CatalogPriceHistory
+              itemId={editingProduct.id}
+              name={editingProduct.name}
+              kind="product"
+              timeZone={timeZone}
+              refreshKey={catalogActions.priceRefreshKey}
+            />
+          ) : null}
+        </CatalogReadOnlyPeek>
+      ) : (
+        <OperationalSidePeek
+          open={isDialogOpen}
+          onOpenChange={(next) => {
+            if (!next) handleDialogOpenChange(false);
+          }}
+          onBeforeClose={() => {
+            if (!isDirty) return true;
+            guarded(() => handleDialogOpenChange(false));
+            return false;
+          }}
+          busy={saving}
+          returnFocusFallbackRef={panelTitleRef}
+          eyebrow="Catálogo comercial"
+          title={editingProduct ? editingProduct.name : 'Crear producto adicional'}
+          description={
+            editingProduct ? (
+              <CatalogPeekHeaderMeta kind="product" item={editingProduct} />
+            ) : (
+              'Agrega un producto adicional a la oferta comercial con los datos mínimos de operación.'
+            )
+          }
+          footer={
+            <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:flex-1 sm:justify-between">
+              <div className="contents sm:block">
+                {editingProduct && canEdit ? (
+                  <Button
+                    ref={catalogActions.statusButtonRef}
+                    type="button"
+                    variant={editingProduct.isActive ? 'softDestructive' : 'secondary'}
+                    disabled={saving}
+                    loading={catalogActions.statusBusy}
+                    onClick={() => void catalogActions.toggleActive(editingProduct)}
                   >
-                    {CATEGORY_ORDER.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {PRODUCT_CATEGORY_LABELS[cat]}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              />
+                    {editingProduct.isActive ? (
+                      <Pause aria-hidden="true" className="max-sm:hidden" />
+                    ) : (
+                      <Play aria-hidden="true" className="max-sm:hidden" />
+                    )}
+                    {editingProduct.isActive ? 'Desactivar' : 'Activar'}
+                  </Button>
+                ) : null}
+              </div>
+              <div className="contents sm:flex sm:flex-wrap sm:justify-end sm:gap-2">
+                <Button
+                  type="button"
+                  variant={editingProduct ? 'secondary' : 'ghost'}
+                  disabled={saving}
+                  onClick={() => guarded(() => handleDialogOpenChange(false))}
+                >
+                  {editingProduct ? 'Cerrar' : 'Cancelar'}
+                </Button>
+                <Button
+                  type="submit"
+                  form="additional-product-form"
+                  disabled={!isDirty && !!editingProductId}
+                  loading={saving}
+                >
+                  {editingProduct ? 'Guardar cambios' : 'Crear producto'}
+                </Button>
+              </div>
+            </div>
+          }
+        >
+          <form
+            id="additional-product-form"
+            onSubmit={handleSubmit(onSubmit)}
+            className="space-y-5"
+            noValidate
+          >
+            <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
+              <div>
+                <p className="portal-eyebrow">Información básica</p>
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Identifica el producto dentro del catálogo sin mezclar información propia de
+                  inventario físico.
+                </p>
+              </div>
 
-              <Controller
-                name="vatConcept"
-                control={control}
-                render={({ field }) => (
-                  <div className="space-y-2">
+              <div className="space-y-4">
+                <Input
+                  label="Nombre"
+                  {...register('name')}
+                  placeholder="Ej. TvBox, Cámara IP interior"
+                  aria-invalid={errors.name ? 'true' : 'false'}
+                  error={errors.name?.message}
+                />
+
+                <Controller
+                  name="category"
+                  control={control}
+                  render={({ field }) => (
                     <Select
-                      label="Concepto de cobro"
-                      helperText="Selecciona qué estás cobrando; esta opción define cómo se calcula el IVA."
-                      required={!editingProductId}
+                      label="Categoría"
                       name={field.name}
                       value={field.value}
                       onChange={(event) => field.onChange(event.target.value)}
                       onBlur={field.onBlur}
                       ref={field.ref}
-                      {...(errors.vatConcept?.message ? { error: errors.vatConcept.message } : {})}
                     >
-                      <option value="">Selecciona un concepto</option>
-                      {VAT_CONCEPT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
+                      {CATEGORY_ORDER.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {PRODUCT_CATEGORY_LABELS[cat]}
                         </option>
                       ))}
                     </Select>
-                    {vatConceptNotice(field.value) ? (
-                      <Alert variant="warning" live="off">
-                        <AlertTitle>{vatConceptNotice(field.value)}</AlertTitle>
-                      </Alert>
-                    ) : null}
-                    {editingProductId && !field.value ? (
-                      <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                        Este producto no tiene un concepto de cobro registrado. Puedes asignarlo
-                        aquí; los demás cambios se guardan sin inventar uno.
-                      </p>
-                    ) : null}
-                  </div>
-                )}
-              />
-
-              <Textarea
-                label="Descripción corta"
-                {...register('description')}
-                rows={4}
-                placeholder="Describe brevemente el uso comercial del producto o cómo se diferencia dentro del catálogo."
-                error={errors.description?.message}
-              />
-            </div>
-          </fieldset>
-
-          <section className="space-y-4">
-            <div>
-              <p className="portal-eyebrow">Configuración comercial</p>
-              <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                Define cómo se comercializa el producto y si se mantiene disponible para nuevas
-                operaciones.
-              </p>
-            </div>
-
-            <Input
-              label="Precio base (COP)"
-              disabled={!canEditPrice || saving}
-              type="number"
-              min={0}
-              step={1000}
-              {...register('basePrice', { valueAsNumber: true })}
-              aria-invalid={errors.basePrice ? 'true' : 'false'}
-              error={errors.basePrice?.message}
-              helperText="En comodato puedes registrar 0 si no hay cargo recurrente."
-            />
-
-            <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
-              <div className="grid gap-3 md:grid-cols-2">
-                <Controller
-                  name="isLoan"
-                  control={control}
-                  render={({ field }) => (
-                    <CheckboxCard
-                      label="Comodato"
-                      checked={field.value}
-                      onChange={(event) => field.onChange(event.target.checked)}
-                      onBlur={field.onBlur}
-                      ref={field.ref}
-                      name={field.name}
-                    />
                   )}
                 />
 
                 <Controller
-                  name="requiresInventory"
+                  name="vatConcept"
                   control={control}
                   render={({ field }) => (
-                    <CheckboxCard
-                      label="Requiere control de inventario"
-                      description="Al vender o entregar, debe registrarse salida en Inventario."
-                      checked={field.value}
-                      onChange={(event) => field.onChange(event.target.checked)}
-                      onBlur={field.onBlur}
-                      ref={field.ref}
-                      name={field.name}
-                    />
+                    <div className="space-y-2">
+                      <Select
+                        label="Concepto de cobro"
+                        helperText="Selecciona qué estás cobrando; esta opción define cómo se calcula el IVA."
+                        required={!editingProductId}
+                        name={field.name}
+                        value={field.value}
+                        onChange={(event) => field.onChange(event.target.value)}
+                        onBlur={field.onBlur}
+                        ref={field.ref}
+                        {...(errors.vatConcept?.message
+                          ? { error: errors.vatConcept.message }
+                          : {})}
+                      >
+                        <option value="">Selecciona un concepto</option>
+                        {VAT_CONCEPT_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </Select>
+                      {vatConceptNotice(field.value) ? (
+                        <Alert variant="warning" live="off">
+                          <AlertTitle>{vatConceptNotice(field.value)}</AlertTitle>
+                        </Alert>
+                      ) : null}
+                      {editingProductId && !field.value ? (
+                        <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                          Este producto no tiene un concepto de cobro registrado. Puedes asignarlo
+                          aquí; los demás cambios se guardan sin inventar uno.
+                        </p>
+                      ) : null}
+                    </div>
                   )}
+                />
+
+                <Textarea
+                  label="Descripción corta"
+                  {...register('description')}
+                  rows={4}
+                  placeholder="Describe brevemente el uso comercial del producto o cómo se diferencia dentro del catálogo."
+                  error={errors.description?.message}
                 />
               </div>
-
-              <Controller
-                name="vat"
-                control={control}
-                render={({ field }) => (
-                  <CatalogVatTreatmentField
-                    label="IVA del producto"
-                    helperText="Se aplica al facturar este producto; por defecto, IVA general del 19 %."
-                    value={field.value}
-                    error={errors.vat?.legalBasis?.message}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-
-              <Controller
-                name="isActive"
-                control={control}
-                render={({ field }) => (
-                  <CheckboxCard
-                    label="Activo"
-                    description="Disponible para nuevas operaciones comerciales."
-                    checked={field.value}
-                    onChange={(event) => field.onChange(event.target.checked)}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
-                    name={field.name}
-                  />
-                )}
-              />
             </fieldset>
-          </section>
 
-          {formError && (
-            <Alert variant="error" icon={<CircleAlert />}>
-              <AlertTitle>No fue posible guardar el producto</AlertTitle>
-              <AlertDescription>{formError}</AlertDescription>
-            </Alert>
-          )}
-        </form>
-      </OperationalSidePeek>
+            <section className="space-y-4">
+              <div>
+                <p className="portal-eyebrow">Configuración comercial</p>
+                <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  Define cómo se comercializa el producto y si se mantiene disponible para nuevas
+                  operaciones.
+                </p>
+              </div>
 
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTarget(null);
-            setActionError(null);
-          }
-        }}
-        title="Eliminar producto"
-        description={
-          <>
-            ¿Eliminar <strong>{deleteTarget?.name}</strong>? Esta acción es irreversible.
-          </>
-        }
-        confirmLabel="Eliminar"
-        tone="destructive"
-        loading={!!deleting}
-        onConfirm={() => void handleDelete()}
-      >
-        {actionError ? (
-          <Alert variant="error" icon={<CircleAlert />}>
-            <AlertTitle>No fue posible eliminar</AlertTitle>
-            <AlertDescription>{actionError}</AlertDescription>
-          </Alert>
-        ) : null}
-      </ConfirmDialog>
+              {editingProduct ? (
+                <CatalogPriceBlock
+                  kind="product"
+                  amount={editingProduct.basePrice}
+                  since={currentSince}
+                  timeZone={timeZone}
+                  canChange={canEditPrice}
+                  onChange={() => catalogActions.openPrice(editingProduct)}
+                />
+              ) : (
+                <Input
+                  label="Precio base (COP)"
+                  disabled={!canEditPrice || saving}
+                  type="number"
+                  min={0}
+                  step={1000}
+                  {...register('basePrice', { valueAsNumber: true })}
+                  aria-invalid={errors.basePrice ? 'true' : 'false'}
+                  error={errors.basePrice?.message}
+                  helperText="En comodato puedes registrar 0 si no hay cargo recurrente."
+                />
+              )}
+
+              <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <Controller
+                    name="isLoan"
+                    control={control}
+                    render={({ field }) => (
+                      <CheckboxCard
+                        label="Comodato"
+                        checked={field.value}
+                        onChange={(event) => field.onChange(event.target.checked)}
+                        onBlur={field.onBlur}
+                        ref={field.ref}
+                        name={field.name}
+                      />
+                    )}
+                  />
+
+                  <Controller
+                    name="requiresInventory"
+                    control={control}
+                    render={({ field }) => (
+                      <CheckboxCard
+                        label="Requiere control de inventario"
+                        description="Al vender o entregar, debe registrarse salida en Inventario."
+                        checked={field.value}
+                        onChange={(event) => field.onChange(event.target.checked)}
+                        onBlur={field.onBlur}
+                        ref={field.ref}
+                        name={field.name}
+                      />
+                    )}
+                  />
+                </div>
+
+                <Controller
+                  name="vat"
+                  control={control}
+                  render={({ field }) => (
+                    <CatalogVatTreatmentField
+                      label="IVA del producto"
+                      helperText="Se aplica al facturar este producto; por defecto, IVA general."
+                      value={field.value}
+                      error={errors.vat?.legalBasis?.message}
+                      onChange={field.onChange}
+                    />
+                  )}
+                />
+
+                {editingProduct ? null : (
+                  <Controller
+                    name="isActive"
+                    control={control}
+                    render={({ field }) => (
+                      <CheckboxCard
+                        label="Activo"
+                        description="Disponible para nuevas operaciones comerciales."
+                        checked={field.value}
+                        onChange={(event) => field.onChange(event.target.checked)}
+                        onBlur={field.onBlur}
+                        ref={field.ref}
+                        name={field.name}
+                      />
+                    )}
+                  />
+                )}
+              </fieldset>
+            </section>
+
+            {formError && (
+              <Alert variant="error" icon={<CircleAlert />}>
+                <AlertTitle>No fue posible guardar el producto</AlertTitle>
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            )}
+          </form>
+          {editingProduct && canReadPrices ? (
+            <div className="mt-6">
+              <CatalogPriceHistory
+                itemId={editingProduct.id}
+                name={editingProduct.name}
+                kind="product"
+                timeZone={timeZone}
+                refreshKey={catalogActions.priceRefreshKey}
+                onCurrentSince={setCurrentSince}
+              />
+            </div>
+          ) : null}
+        </OperationalSidePeek>
+      )}
+
+      {catalogActions.dialogs}
+      {leaveDialog}
     </Panel>
   );
 }

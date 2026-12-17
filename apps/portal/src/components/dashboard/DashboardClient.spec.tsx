@@ -305,6 +305,11 @@ function mockAdminApis() {
     catalogSellableActiveCount: 1,
     catalogIncompleteActiveCount: 0,
     missingCurrentPriceCount: 2,
+    missingPricePlansCount: 2,
+    missingPriceProductsCount: 0,
+    missingPriceServicesCount: 0,
+    bundlesExpiringSoonCount: 0,
+    promotionsExpiringSoonCount: 0,
     activeBundlesWithInactiveItemsCount: 0,
     taxRulesCoverageGapCount: 0,
     rulesGapCount: 0,
@@ -1166,6 +1171,28 @@ describe('DashboardClient', () => {
 
     expect(await screen.findByText('Todo al día')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^Ver: / })).not.toBeInTheDocument();
+  });
+
+  it('sin filas que nombrar pero con ofertas en riesgo no dice «Tu catálogo está completo»', async () => {
+    commercialGetSummary.mockResolvedValue({
+      offersAtRiskCount: 3,
+      missingCurrentPriceCount: 0,
+      catalogActiveCount: 1,
+      catalogSellableActiveCount: 1,
+      attentionItems: [],
+    });
+    setRole(UserRole.SALES);
+    render(<DashboardClient />);
+
+    expect(await screen.findByText('Hay ofertas que requieren atención')).toBeInTheDocument();
+    expect(
+      screen.getByText('Pide a quien administra las ofertas que las revise.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Tu catálogo está completo')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver el catálogo' })).toHaveAttribute(
+      'href',
+      '/dashboard/commercial',
+    );
   });
 
   it('contiene fallos parciales: un contrato caído no borra el resto ni finge «todo al día»', async () => {

@@ -180,6 +180,11 @@ describeWithDb('Contrato firmado en Documentos y copia por correo: PostgreSQL re
           vatConcept: VatConcept.INTERNET_ACCESS,
           networkType: NetworkType.FIXED,
         })),
+        getPlanForExistingContract: jest.fn(async () => ({
+          id: 'plan-1',
+          vatConcept: VatConcept.INTERNET_ACCESS,
+          networkType: NetworkType.FIXED,
+        })),
       } as never,
       {
         resolve: jest.fn(() => ({

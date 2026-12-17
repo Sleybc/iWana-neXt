@@ -97,6 +97,29 @@ export class CommercialCatalogReadAdapter extends CommercialCatalogReadPort {
     );
   }
 
+  async getPlanForExistingContract(
+    tenantId: string,
+    schemaName: string,
+    planId: string,
+    ctx?: { manager: EntityManager },
+  ): Promise<CommercialCatalogItem | null> {
+    const scope = this.scopedTenant(tenantId, schemaName);
+    // Un identificador heredado no es UUID: no está en el catálogo y consultarlo abortaría la
+    // transacción del llamante con 22P02.
+    if (!UUID_PATTERN.test(planId)) return null;
+    const load = async (manager: EntityManager) => {
+      const item = await manager.findOne(CatalogItem, {
+        where: { id: planId, tenantId: scope.tenantId, type: CatalogItemType.PLAN },
+        withDeleted: true,
+      });
+      if (!item) return null;
+      const [mapped] = await this.mapPlans(manager, [item]);
+      return mapped ?? null;
+    };
+    if (ctx) return load(ctx.manager);
+    return runInTenantSchema(this.dataSource, scope.schemaName, (qr) => load(qr.manager));
+  }
+
   /** Lectura del plan sobre el manager recibido (propio o de la transacción). */
   private async loadPlanById(
     planId: string,

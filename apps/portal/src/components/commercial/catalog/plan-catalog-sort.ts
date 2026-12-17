@@ -9,6 +9,8 @@ export const PLAN_CATALOG_SORT_FIELD_BY_COLUMN: Record<PlanCatalogColumnId, stri
   plan: 'name',
   speed: 'downloadSpeedMbps',
   price: 'basePrice',
+  // El servidor no ordena por este conteo: no figura entre los campos ordenables.
+  contracts: 'activeContractsCount',
   installation: 'installationFee',
   status: 'isActive',
   technology: 'technology',
@@ -20,6 +22,7 @@ export const PLAN_CATALOG_SORT_FIELD_BY_COLUMN: Record<PlanCatalogColumnId, stri
 const NUMERIC_SORT_COLUMNS = new Set<PlanCatalogColumnId>([
   'speed',
   'price',
+  'contracts',
   'installation',
   'created',
   'updated',

@@ -271,6 +271,11 @@ describe('W0 F2 creación manual y activación manual — servicio', () => {
               vatConcept: VatConcept.INTERNET_ACCESS,
               networkType: NetworkType.FIXED,
             }),
+            getPlanForExistingContract: jest.fn().mockResolvedValue({
+              id: '00000000-0000-4000-8000-00000000f002',
+              vatConcept: VatConcept.INTERNET_ACCESS,
+              networkType: NetworkType.FIXED,
+            }),
           },
         },
         {

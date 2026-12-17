@@ -247,6 +247,11 @@ describeWithServices('Firma del contrato: PostgreSQL + Redis reales', () => {
           vatConcept: VatConcept.INTERNET_ACCESS,
           networkType: NetworkType.FIXED,
         })),
+        getPlanForExistingContract: jest.fn(async () => ({
+          id: 'plan-1',
+          vatConcept: VatConcept.INTERNET_ACCESS,
+          networkType: NetworkType.FIXED,
+        })),
       } as never,
       {
         resolve: jest.fn(() => ({
