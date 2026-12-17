@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { ApiError } from '@/lib/api-client';
 
 interface OfferActivationOptions {
@@ -38,6 +38,16 @@ export function useOfferActivation({
   const [target, setTarget] = useState<{ id: string; name: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [focusAfterRefreshId, setFocusAfterRefreshId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusAfterRefreshId || busyId === focusAfterRefreshId) return;
+    const frame = window.requestAnimationFrame(() => {
+      focusToggle(focusAfterRefreshId, fallbackFocusRef);
+      setFocusAfterRefreshId(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [busyId, fallbackFocusRef, focusAfterRefreshId]);
 
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   const failure = (verb: string, cause: unknown) => {
@@ -65,7 +75,7 @@ export function useOfferActivation({
           : `${Noun} ${feminine ? 'desactivada' : 'desactivado'}: ${name}. Se puede volver a activar.`,
       );
       await refresh();
-      window.requestAnimationFrame(() => focusToggle(id, fallbackFocusRef));
+      setFocusAfterRefreshId(id);
     } catch (cause) {
       setError(failure(isActive ? 'activar' : 'desactivar', cause));
     } finally {
