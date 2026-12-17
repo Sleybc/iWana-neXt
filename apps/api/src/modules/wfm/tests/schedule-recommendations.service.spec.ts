@@ -453,6 +453,315 @@ describe('ScheduleRecommendationsService', () => {
     });
   });
 
+  describe('coste por peticion', () => {
+    const person = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    const fourDays = {
+      ...baseInput,
+      organizationSiteId: '99999999-9999-4999-8999-999999999999',
+      windowStartAt: '2026-06-01T05:00:00.000Z',
+      windowEndAt: '2026-06-05T05:00:00.000Z',
+      maxResults: 20,
+    };
+    const at = (value: string) => new Date(`2026-06-${value}:00.000Z`);
+    const busy = (index: number, id: string, start: string, end: string, extra = {}) => ({
+      id,
+      assignedUserId: person(index),
+      scheduledStartAt: at(start),
+      scheduledEndAt: at(end),
+      municipality: null,
+      sector: null,
+      latitude: null,
+      longitude: null,
+      ...extra,
+    });
+    const agenda = (
+      index: number,
+      type: TechnicianAvailabilityType,
+      start: string,
+      end: string,
+    ) => ({ userId: person(index), type, startsAt: at(start), endsAt: at(end) });
+
+    /** Una linea por resultado: persona, inicio, puntaje, distancia, evento, carga y etiquetas. */
+    const recommend = async (candidates: number[], maxResults?: number) =>
+      (
+        await service.recommend({
+          ...fourDays,
+          candidateUserIds: candidates.map(person),
+          maxResults,
+        })
+      ).map((item) =>
+        [
+          Number(item.technicianId.slice(-2)),
+          item.scheduledStartAt.slice(8, 16),
+          item.score,
+          item.distanceKm,
+          item.nearestEventId,
+          item.totalScheduledMinutes,
+          item.labels.join('|'),
+        ]
+          .map(String)
+          .join(' '),
+      );
+
+    /** Transaccion simulada: `open` es cierto solo mientras corre la funcion recibida. */
+    function mockTransaction(events: unknown[] = [], availability: unknown[] = []) {
+      const transaction = { open: false };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => {
+        transaction.open = true;
+        try {
+          return await fn({
+            manager: {
+              createQueryBuilder: jest
+                .fn()
+                .mockReturnValueOnce(buildQueryBuilder(events))
+                .mockReturnValueOnce(buildQueryBuilder(availability)),
+            },
+          } as any);
+        } finally {
+          transaction.open = false;
+        }
+      });
+      return transaction;
+    }
+
+    it.each([1, 100])(
+      'resuelve el horario una vez por fecha y sede, en serie, con %i personas',
+      async (people) => {
+        const transaction = mockTransaction();
+        const calls: string[] = [];
+        let inFlight = 0;
+        let overlapped = 0;
+        let outsideTransaction = 0;
+        operatingWindowResolver.resolveWithManager.mockImplementation(
+          async (
+            _manager: unknown,
+            request: { tenantId: string; organizationSiteId: string; dateLocal: string },
+          ) => {
+            calls.push(`${request.tenantId} ${request.organizationSiteId} ${request.dateLocal}`);
+            if (inFlight > 0) overlapped += 1;
+            if (!transaction.open) outsideTransaction += 1;
+            inFlight += 1;
+            await Promise.resolve();
+            inFlight -= 1;
+            return { status: 'OPEN', source: 'SITE_HOURS', startTime: '07:00', endTime: '18:00' };
+          },
+        );
+
+        await service.recommend({
+          ...fourDays,
+          candidateUserIds: Array.from({ length: people }, (_, i) => person(i)),
+        });
+
+        expect(calls.length).toBe(4);
+        expect(calls).toEqual(
+          ['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04'].map(
+            (dateLocal) => `tenant-001 ${fourDays.organizationSiteId} ${dateLocal}`,
+          ),
+        );
+        expect({ overlapped, outsideTransaction }).toEqual({
+          overlapped: 0,
+          outsideTransaction: 0,
+        });
+      },
+    );
+
+    it.each([WfmWorkType.INSTALLATION, WfmWorkType.MAINTENANCE])(
+      'recorre y puntua con la transaccion ya cerrada (%s)',
+      async (workType) => {
+        // El recorrido lee estos campos de eventos y bloqueos: cada lectura anota el estado.
+        const reads = { open: 0, closed: 0 };
+        const spied = <T extends object>(row: T, keys: (keyof T)[]): T =>
+          new Proxy(row, {
+            get(target, key) {
+              if (keys.includes(key as keyof T)) reads[transaction.open ? 'open' : 'closed'] += 1;
+              return Reflect.get(target, key);
+            },
+          });
+        const transaction = mockTransaction(
+          [
+            spied(busy(1, 'evt-1', '01T13:00', '01T14:00'), [
+              'scheduledStartAt',
+              'scheduledEndAt',
+              'municipality',
+            ]),
+          ],
+          [
+            spied(agenda(1, TechnicianAvailabilityType.BLOCKED, '02T13:00', '02T14:00'), [
+              'startsAt',
+              'endsAt',
+            ]),
+          ],
+        );
+
+        await service.recommend({ ...fourDays, workType, candidateUserIds: [person(1)] });
+
+        expect(reads.open).toBe(0);
+        expect(reads.closed).toBeGreaterThan(0);
+      },
+    );
+
+    it('calcula la distancia una vez por evento, no por franja', async () => {
+      const coordinates = { latitude: '4.5829000', longitude: '-74.2161000' };
+      mockTransaction([
+        busy(1, 'evt-1', '01T13:00', '01T14:00', coordinates),
+        busy(1, 'evt-2', '02T13:00', '02T14:00', coordinates),
+      ]);
+      const haversine = jest.spyOn(Math, 'atan2');
+
+      const result = await service.recommend({ ...fourDays, candidateUserIds: [person(1)] });
+      const calls = haversine.mock.calls.length;
+      haversine.mockRestore();
+
+      expect(result).toHaveLength(20);
+      expect(calls).toBe(2);
+    });
+
+    it('conserva las recomendaciones con agenda, bloqueos, disponibilidad y un cierre', async () => {
+      mockTransaction(
+        [
+          // Persona 1: cerca, en el mismo municipio; ocupa casi todo el dia 1.
+          busy(1, 'evt-cerca', '01T12:00', '01T21:00', {
+            municipality: 'SOACHÁ',
+            sector: 'vereda primavera',
+            latitude: '4.5829000',
+            longitude: '-74.2161000',
+          }),
+          // Persona 2: lejos y sin coincidencia territorial.
+          busy(2, 'evt-lejos', '03T15:00', '03T17:00', {
+            municipality: 'Otro',
+            latitude: '5.0000000',
+            longitude: '-74.0000000',
+          }),
+        ],
+        [
+          agenda(1, TechnicianAvailabilityType.BLOCKED, '03T11:00', '03T21:30'),
+          // Persona 3: solo disponible en dos tramos; el del dia 2 cae en el cierre.
+          agenda(3, TechnicianAvailabilityType.AVAILABLE, '02T12:00', '02T23:00'),
+          agenda(3, TechnicianAvailabilityType.AVAILABLE, '03T13:00', '03T15:00'),
+        ],
+      );
+      operatingWindowResolver.resolveWithManager.mockImplementation(
+        async (_manager: unknown, { dateLocal }: { dateLocal: string }) =>
+          dateLocal === '2026-06-02'
+            ? { status: 'CLOSED', source: 'HOLIDAY_BLACKOUT', startTime: null, endTime: null }
+            : dateLocal === '2026-06-04'
+              ? {
+                  status: 'CLOSED',
+                  source: 'MISSING_CONFIGURATION',
+                  startTime: null,
+                  endTime: null,
+                }
+              : { status: 'OPEN', source: 'COMPANY_HOURS', startTime: '07:00', endTime: '18:00' },
+      );
+      // Valores obtenidos con el calculo anterior, dentro de la transaccion y por persona.
+      const near = '0.02 evt-cerca 540';
+      const nearLabels = 'Franja libre|Mismo sector/vereda|Mismo municipio|Ruta compacta';
+      const far = '52.18 evt-lejos 120 Franja libre|Carga baja';
+      expect(await recommend([3, 2, 1], 20)).toEqual([
+        `1 01T21:00 94 ${near} Recomendado|${nearLabels}`,
+        ...['21:15', '21:30', '21:45', '22:00'].map((h) => `1 01T${h} 94 ${near} ${nearLabels}`),
+        ...['21:30', '21:45', '22:00'].map((h) => `1 03T${h} 83 ${near} ${nearLabels}`),
+        ...['12:00', '12:15', '12:30', '12:45', '13:00', '13:15'].map((h) => `2 01T${h} 14 ${far}`),
+        ...['13:30', '13:45', '14:00', '14:15', '14:30'].map((h) => `2 01T${h} 14 ${far}`),
+        `2 01T14:45 13 ${far}`,
+      ]);
+      expect(await recommend([3], 20)).toEqual(
+        ['13:00', '13:15', '13:30', '13:45', '14:00'].map(
+          (h, index) =>
+            `3 03T${h} 7 null null 0 ${index === 0 ? 'Recomendado|' : ''}Franja libre|Disponibilidad confirmada|Carga baja`,
+        ),
+      );
+      // Empate total de puntaje y hora: gana el orden de la peticion.
+      expect(await recommend([5, 4], 4)).toEqual([
+        '5 01T12:00 10 null null 0 Recomendado|Franja libre|Carga baja',
+        '4 01T12:00 10 null null 0 Franja libre|Carga baja',
+        '5 01T12:15 10 null null 0 Franja libre|Carga baja',
+        '4 01T12:15 10 null null 0 Franja libre|Carga baja',
+      ]);
+    });
+
+    it('lo acumulado no crece con el numero de personas', async () => {
+      mockTransaction();
+      // Mayor tamano que alcanza una lista al agregarle un resultado puntuado.
+      const largestAccumulation = async (people: number) => {
+        const push = Array.prototype.push;
+        let largest = 0;
+        Array.prototype.push = function (this: unknown[], ...items: unknown[]) {
+          const length = Reflect.apply(push, this, items) as number;
+          if ((items[0] as { scoreBreakdown?: unknown } | undefined)?.scoreBreakdown) {
+            largest = Math.max(largest, length);
+          }
+          return length;
+        };
+        try {
+          await service.recommend({
+            ...fourDays,
+            workType: WfmWorkType.MAINTENANCE,
+            candidateUserIds: Array.from({ length: people }, (_, i) => person(i)),
+          });
+        } finally {
+          Array.prototype.push = push;
+        }
+        return largest;
+      };
+
+      // 4 dias en pasos de 15 minutos para un trabajo de 60.
+      const slotsPerPerson = 4 * 96 - 3;
+      expect(await largestAccumulation(1)).toBe(slotsPerPerson);
+      expect(await largestAccumulation(30)).toBe(slotsPerPerson + fourDays.maxResults);
+    });
+
+    it('resuelve empates entre personas cuando hay mas resultados que el maximo', async () => {
+      mockTransaction(
+        [
+          busy(1, 'evt-1', '01T13:00', '01T14:00', { municipality: 'Soacha' }),
+          busy(2, 'evt-2', '01T13:00', '01T14:00', { municipality: 'Soacha' }),
+        ],
+        // Las personas 1 y 2 solo tienen dos franjas cada una, con mejor puntaje que el resto.
+        [1, 2].map((index) =>
+          agenda(index, TechnicianAvailabilityType.AVAILABLE, '01T14:00', '01T15:15'),
+        ),
+      );
+
+      const top = [
+        '2 01T14:00 45 null evt-2 60 Recomendado|Franja libre|Mismo municipio|Disponibilidad confirmada|Carga baja',
+        '1 01T14:00 45 null evt-1 60 Franja libre|Mismo municipio|Disponibilidad confirmada|Carga baja',
+        '2 01T14:15 45 null evt-2 60 Franja libre|Mismo municipio|Disponibilidad confirmada|Carga baja',
+        '1 01T14:15 45 null evt-1 60 Franja libre|Mismo municipio|Disponibilidad confirmada|Carga baja',
+        '6 01T05:00 10 null null 0 Franja libre|Carga baja',
+        '5 01T05:00 10 null null 0 Franja libre|Carga baja',
+        '4 01T05:00 10 null null 0 Franja libre|Carga baja',
+        '6 01T05:15 10 null null 0 Franja libre|Carga baja',
+        '5 01T05:15 10 null null 0 Franja libre|Carga baja',
+        '4 01T05:15 10 null null 0 Franja libre|Carga baja',
+      ];
+      expect(await recommend([6, 2, 5, 1, 4], 10)).toEqual(top);
+      expect(await recommend([6, 2, 5, 1, 4])).toEqual(top.slice(0, 8));
+      expect(await recommend([6, 2, 5, 1, 4], 1)).toEqual(top.slice(0, 1));
+    });
+
+    it('con zona invalida falla en instalacion y no afecta a los demas trabajos', async () => {
+      mockTransaction();
+      tenantSettingsReadPort.getTimezone.mockResolvedValue('No/Existe');
+
+      await expect(service.recommend(baseInput)).rejects.toThrow(RangeError);
+      await expect(
+        service.recommend({ ...baseInput, workType: WfmWorkType.MAINTENANCE }),
+      ).resolves.toHaveLength(4);
+    });
+
+    it('devuelve vacio si la ventana no da para una franja, aunque falte el horario', async () => {
+      mockTransaction();
+      operatingWindowResolver.resolveWithManager.mockResolvedValue({
+        status: 'CLOSED',
+        source: 'MISSING_CONFIGURATION',
+      });
+
+      await expect(service.recommend({ ...baseInput, durationMinutes: 240 })).resolves.toEqual([]);
+      expect(operatingWindowResolver.resolveWithManager).not.toHaveBeenCalled();
+    });
+  });
+
   describe('candidateUserIds en la frontera Zod', () => {
     const a = '11111111-1111-4111-8111-111111111111';
     const b = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';

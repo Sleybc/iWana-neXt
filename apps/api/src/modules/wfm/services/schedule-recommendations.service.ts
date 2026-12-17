@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { Inject } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { ScheduleEvent, TechnicianAvailability, TenantContext, runInTenantSchema } from '@iwana/db';
 import { ScheduleEventStatus, TechnicianAvailabilityType, WfmWorkType } from '@iwana/shared';
 import {
@@ -15,7 +15,10 @@ import {
   getLocalDateString,
   isScheduleRangeWithinOperatingWindow,
 } from './installation-schedule-window';
-import { OperatingWindowResolverService } from './operating-window-resolver.service';
+import {
+  OperatingWindowResolverService,
+  type OperatingWindowResult,
+} from './operating-window-resolver.service';
 
 const ACTIVE_STATUSES: ScheduleEventStatus[] = [
   ScheduleEventStatus.DRAFT,
@@ -63,6 +66,16 @@ type EventLike = Pick<
 
 type AvailabilityLike = Pick<TechnicianAvailability, 'userId' | 'type' | 'startsAt' | 'endsAt'>;
 
+interface CandidateSlot {
+  startAt: Date;
+  endAt: Date;
+}
+
+interface LocatedEvent {
+  event: EventLike;
+  distanceKm: number | null;
+}
+
 interface TerritorialContext {
   municipality: string | null;
   sector: string | null;
@@ -74,11 +87,10 @@ interface CandidateSlotContext {
   technicianId: string;
   startAt: Date;
   endAt: Date;
-  events: EventLike[];
+  events: LocatedEvent[];
   explicitAvailability: AvailabilityLike[];
   windowStartAt: Date;
   windowEndAt: Date;
-  target: TerritorialContext;
   sameMunicipality: boolean;
   sameSector: boolean;
   totalScheduledMinutes: number;
@@ -108,71 +120,100 @@ export class ScheduleRecommendationsService {
       );
     }
 
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const events = await qr.manager
-        .createQueryBuilder(ScheduleEvent, 'se')
-        .where('se.tenant_id = :tenantId', { tenantId })
-        .andWhere('se.assigned_user_id IN (:...candidateUserIds)', {
-          candidateUserIds: validated.candidateUserIds,
-        })
-        .andWhere('se.status IN (:...statuses)', { statuses: ACTIVE_STATUSES })
-        .andWhere('se.deleted_at IS NULL')
-        .andWhere('se.scheduled_start_at < :windowEndAt', { windowEndAt })
-        .andWhere('se.scheduled_end_at > :windowStartAt', { windowStartAt })
-        .orderBy('se.scheduled_start_at', 'ASC')
-        .getMany();
+    const isInstallation = validated.workType === WfmWorkType.INSTALLATION;
+    const slots = buildSlots(windowStartAt, windowEndAt, validated.durationMinutes);
+    // Solo instalacion depende del horario operativo.
+    const localDates = new Set(
+      isInstallation ? slots.map((slot) => getLocalDateString(slot.startAt, timezone)) : [],
+    );
+    const operatingWindows = new Map<string, OperatingWindowResult>();
 
-      const availability = await qr.manager
-        .createQueryBuilder(TechnicianAvailability, 'ta')
-        .where('ta.tenant_id = :tenantId', { tenantId })
-        .andWhere('ta.user_id IN (:...candidateUserIds)', {
-          candidateUserIds: validated.candidateUserIds,
-        })
-        .andWhere('ta.starts_at < :windowEndAt', { windowEndAt })
-        .andWhere('ta.ends_at > :windowStartAt', { windowStartAt })
-        .orderBy('ta.starts_at', 'ASC')
-        .getMany();
+    // Solo lecturas: el recorrido va despues, con la conexion ya devuelta al pool.
+    const { events, availability } = await runInTenantSchema(
+      this.dataSource,
+      schemaName,
+      async (qr) => {
+        const events = await qr.manager
+          .createQueryBuilder(ScheduleEvent, 'se')
+          .where('se.tenant_id = :tenantId', { tenantId })
+          .andWhere('se.assigned_user_id IN (:...candidateUserIds)', {
+            candidateUserIds: validated.candidateUserIds,
+          })
+          .andWhere('se.status IN (:...statuses)', { statuses: ACTIVE_STATUSES })
+          .andWhere('se.deleted_at IS NULL')
+          .andWhere('se.scheduled_start_at < :windowEndAt', { windowEndAt })
+          .andWhere('se.scheduled_end_at > :windowStartAt', { windowStartAt })
+          .orderBy('se.scheduled_start_at', 'ASC')
+          .getMany();
 
-      return this.buildRecommendations(
-        qr.manager,
-        validated,
-        events,
-        availability,
-        windowStartAt,
-        windowEndAt,
-        timezone,
-        tenantId,
-        effectiveOperatingSiteId,
+        const availability = await qr.manager
+          .createQueryBuilder(TechnicianAvailability, 'ta')
+          .where('ta.tenant_id = :tenantId', { tenantId })
+          .andWhere('ta.user_id IN (:...candidateUserIds)', {
+            candidateUserIds: validated.candidateUserIds,
+          })
+          .andWhere('ta.starts_at < :windowEndAt', { windowEndAt })
+          .andWhere('ta.ends_at > :windowStartAt', { windowStartAt })
+          .orderBy('ta.starts_at', 'ASC')
+          .getMany();
+
+        // En serie: la transaccion usa un unico cliente pg.
+        for (const dateLocal of localDates) {
+          if (!dateLocal) continue;
+          operatingWindows.set(
+            dateLocal,
+            await this.operatingWindowResolver.resolveWithManager(qr.manager, {
+              tenantId,
+              organizationSiteId: effectiveOperatingSiteId,
+              dateLocal,
+              timezone,
+            }),
+          );
+        }
+
+        return { events, availability };
+      },
+    );
+
+    if (
+      operatingWindows.size > 0 &&
+      [...operatingWindows.values()].every((window) => window.source === 'MISSING_CONFIGURATION')
+    ) {
+      throw new BadRequestException(
+        'No existe una configuracion de horario operativo para las fechas evaluadas.',
       );
-    });
+    }
+
+    return this.buildRecommendations(
+      validated,
+      isInstallation
+        ? slots.filter((slot) => isWithinOperatingHours(slot, operatingWindows, timezone))
+        : slots,
+      events,
+      availability,
+      windowStartAt,
+      windowEndAt,
+    );
   }
 
   private async buildRecommendations(
-    manager: EntityManager,
     input: ScheduleRecommendationRequestInput,
+    slots: CandidateSlot[],
     events: EventLike[],
     availability: AvailabilityLike[],
     windowStartAt: Date,
     windowEndAt: Date,
-    timezone: string,
-    tenantId: string,
-    effectiveOperatingSiteId: string | null,
   ): Promise<ScheduleRecommendationResult[]> {
     const eventsByTechnician = groupBy(events, (event) => event.assignedUserId);
     const availabilityByTechnician = groupBy(availability, (item) => item.userId);
-    const operatingWindowCache = new Map<
-      string,
-      Promise<Awaited<ReturnType<OperatingWindowResolverService['resolveWithManager']>>>
-    >();
     const target: TerritorialContext = {
       municipality: normalizeText(input.municipality),
       sector: normalizeText(input.sector),
       latitude: input.latitude ?? null,
       longitude: input.longitude ?? null,
     };
+    const maxResults = input.maxResults ?? 8;
     const recommendations: ScheduleRecommendationResult[] = [];
-    let evaluatedOperatingWindow = false;
-    let allOperatingWindowsMissingConfiguration = true;
 
     for (const technicianId of input.candidateUserIds) {
       // Sin await real el bucle bloquea el proceso; una microtarea no cede, setImmediate si.
@@ -187,6 +228,10 @@ export class ScheduleRecommendationsService {
       const sameSector = target.sector
         ? technicianEvents.some((event) => normalizeText(event.sector) === target.sector)
         : false;
+      const locatedEvents = technicianEvents.map((event) => ({
+        event,
+        distanceKm: distanceToTarget(event, target),
+      }));
       const totalScheduledMinutes = technicianEvents.reduce(
         (total, event) =>
           total +
@@ -206,47 +251,7 @@ export class ScheduleRecommendationsService {
         (item) => item.type !== TechnicianAvailabilityType.AVAILABLE,
       );
 
-      for (const startAt of buildSlotStarts(windowStartAt, windowEndAt, input.durationMinutes)) {
-        const endAt = new Date(startAt.getTime() + input.durationMinutes * MINUTE_MS);
-
-        if (input.workType === WfmWorkType.INSTALLATION) {
-          const dateLocal = getLocalDateString(startAt, timezone);
-
-          if (!dateLocal) {
-            continue;
-          }
-
-          const cacheKey = `${technicianId}:${effectiveOperatingSiteId ?? 'global'}:${dateLocal}`;
-          const effectiveWindowPromise =
-            operatingWindowCache.get(cacheKey) ??
-            this.operatingWindowResolver.resolveWithManager(manager, {
-              tenantId,
-              organizationSiteId: effectiveOperatingSiteId,
-              technicianId,
-              dateLocal,
-              timezone,
-            });
-
-          operatingWindowCache.set(cacheKey, effectiveWindowPromise);
-          const effectiveWindow = await effectiveWindowPromise;
-          evaluatedOperatingWindow = true;
-          if (effectiveWindow.source !== 'MISSING_CONFIGURATION') {
-            allOperatingWindowsMissingConfiguration = false;
-          }
-
-          if (
-            effectiveWindow.status !== 'OPEN' ||
-            !effectiveWindow.startTime ||
-            !effectiveWindow.endTime ||
-            !isScheduleRangeWithinOperatingWindow(startAt, endAt, timezone, {
-              startTime: effectiveWindow.startTime,
-              endTime: effectiveWindow.endTime,
-            })
-          ) {
-            continue;
-          }
-        }
-
+      for (const { startAt, endAt } of slots) {
         if (
           technicianEvents.some((event) =>
             overlaps(startAt, endAt, event.scheduledStartAt, event.scheduledEndAt),
@@ -275,44 +280,34 @@ export class ScheduleRecommendationsService {
             technicianId,
             startAt,
             endAt,
-            events: technicianEvents,
+            events: locatedEvents,
             explicitAvailability,
             windowStartAt,
             windowEndAt,
-            target,
             sameMunicipality,
             sameSector,
             totalScheduledMinutes,
           }),
         );
       }
+
+      // Recorte por persona: la memoria no crece con los candidatos. Orden estable: en empate, el primero.
+      recommendations
+        .sort(
+          (left, right) =>
+            right.score - left.score || left.scheduledStartAt.localeCompare(right.scheduledStartAt),
+        )
+        .splice(maxResults);
     }
 
-    if (
-      recommendations.length === 0 &&
-      input.workType === WfmWorkType.INSTALLATION &&
-      evaluatedOperatingWindow &&
-      allOperatingWindowsMissingConfiguration
-    ) {
-      throw new BadRequestException(
-        'No existe una configuracion de horario operativo para las fechas evaluadas.',
-      );
-    }
-
-    return recommendations
-      .sort(
-        (left, right) =>
-          right.score - left.score || left.scheduledStartAt.localeCompare(right.scheduledStartAt),
-      )
-      .slice(0, input.maxResults ?? 8)
-      .map((recommendation, index) => ({
-        ...recommendation,
-        labels: index === 0 ? ['Recomendado', ...recommendation.labels] : recommendation.labels,
-      }));
+    return recommendations.map((recommendation, index) => ({
+      ...recommendation,
+      labels: index === 0 ? ['Recomendado', ...recommendation.labels] : recommendation.labels,
+    }));
   }
 
   private scoreSlot(context: CandidateSlotContext): ScheduleRecommendationResult {
-    const nearest = findNearestTerritorialEvent(context.events, context.target, context.startAt);
+    const nearest = findNearestTerritorialEvent(context.events, context.startAt);
     const { sameMunicipality, sameSector, totalScheduledMinutes } = context;
     const distance = nearest?.distanceKm ?? null;
     const distanceScore = scoreDistance(distance);
@@ -372,8 +367,12 @@ function groupBy<T>(items: T[], getKey: (item: T) => string): Map<string, T[]> {
   return grouped;
 }
 
-function buildSlotStarts(windowStartAt: Date, windowEndAt: Date, durationMinutes: number): Date[] {
-  const starts: Date[] = [];
+function buildSlots(
+  windowStartAt: Date,
+  windowEndAt: Date,
+  durationMinutes: number,
+): CandidateSlot[] {
+  const slots: CandidateSlot[] = [];
   const first = roundUpToStep(windowStartAt, SLOT_STEP_MINUTES);
   const lastStartMs = windowEndAt.getTime() - durationMinutes * MINUTE_MS;
 
@@ -382,10 +381,31 @@ function buildSlotStarts(windowStartAt: Date, windowEndAt: Date, durationMinutes
     cursorMs <= lastStartMs;
     cursorMs += SLOT_STEP_MINUTES * MINUTE_MS
   ) {
-    starts.push(new Date(cursorMs));
+    slots.push({
+      startAt: new Date(cursorMs),
+      endAt: new Date(cursorMs + durationMinutes * MINUTE_MS),
+    });
   }
 
-  return starts;
+  return slots;
+}
+
+function isWithinOperatingHours(
+  { startAt, endAt }: CandidateSlot,
+  operatingWindows: Map<string, OperatingWindowResult>,
+  timezone: string,
+): boolean {
+  const window = operatingWindows.get(getLocalDateString(startAt, timezone) ?? '');
+
+  return (
+    window?.status === 'OPEN' &&
+    !!window.startTime &&
+    !!window.endTime &&
+    isScheduleRangeWithinOperatingWindow(startAt, endAt, timezone, {
+      startTime: window.startTime,
+      endTime: window.endTime,
+    })
+  );
 }
 
 function roundUpToStep(date: Date, stepMinutes: number): Date {
@@ -436,23 +456,24 @@ function toRadians(value: number): number {
   return (value * Math.PI) / 180;
 }
 
-function findNearestTerritorialEvent(
-  events: EventLike[],
-  target: TerritorialContext,
-  slotStartAt: Date,
-): { event: EventLike; distanceKm: number | null; minutesGap: number } | null {
-  let nearest: { event: EventLike; distanceKm: number | null; minutesGap: number } | null = null;
+function distanceToTarget(event: EventLike, target: TerritorialContext): number | null {
+  const eventLat = toNumber(event.latitude);
+  const eventLon = toNumber(event.longitude);
+  return target.latitude !== null &&
+    target.longitude !== null &&
+    eventLat !== null &&
+    eventLon !== null
+    ? haversineKm(target.latitude, target.longitude, eventLat, eventLon)
+    : null;
+}
 
-  for (const event of events) {
-    const eventLat = toNumber(event.latitude);
-    const eventLon = toNumber(event.longitude);
-    const distanceKm =
-      target.latitude !== null &&
-      target.longitude !== null &&
-      eventLat !== null &&
-      eventLon !== null
-        ? haversineKm(target.latitude, target.longitude, eventLat, eventLon)
-        : null;
+function findNearestTerritorialEvent(
+  events: LocatedEvent[],
+  slotStartAt: Date,
+): (LocatedEvent & { minutesGap: number }) | null {
+  let nearest: (LocatedEvent & { minutesGap: number }) | null = null;
+
+  for (const { event, distanceKm } of events) {
     const gapBefore = Math.abs(slotStartAt.getTime() - event.scheduledEndAt.getTime());
     const gapAfter = Math.abs(event.scheduledStartAt.getTime() - slotStartAt.getTime());
     const minutesGap = Math.round(Math.min(gapBefore, gapAfter) / MINUTE_MS);
