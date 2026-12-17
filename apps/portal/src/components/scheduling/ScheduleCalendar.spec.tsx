@@ -1249,4 +1249,319 @@ describe('ScheduleCalendar', () => {
       expect(live()).toContain('Choca con otra visita de Luisa Campos');
     });
   });
+
+  // Arrastre de «Reagendar visita» (spec 2026-12-17, C2): CA-RG-31 a 36.
+  describe('arrastre de una visita guardada', () => {
+    // jsdom no calcula cajas: cada celda mide 80 px de ancho por columna y 60 de alto por fila.
+    const stubBoxes = () =>
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const col = Number(this.dataset['col'] ?? -1);
+        const row = Number(this.dataset['row'] ?? -1);
+        const left = col * 80;
+        const top = row * 60;
+        return {
+          left,
+          right: left + 80,
+          top,
+          bottom: top + 60,
+          width: 80,
+          height: 60,
+          x: left,
+          y: top,
+          toJSON: () => ({}),
+        };
+      });
+    afterEach(() => jest.restoreAllMocks());
+
+    // jsdom no trae `PointerEvent`: se dispara un `MouseEvent` con ese nombre y se le pone el tipo de puntero.
+    const press = (
+      node: Element,
+      point: { clientX: number; clientY: number },
+      pointerType = 'mouse',
+    ) => {
+      const down = new MouseEvent('pointerdown', { bubbles: true, button: 0, ...point });
+      Object.defineProperty(down, 'pointerType', { value: pointerType });
+      fireEvent(node, down);
+    };
+    const live = () =>
+      Array.from(document.querySelectorAll('p[role="status"]'))
+        .map((node) => node.textContent)
+        .join('');
+    const at = (col: number, row = 0) => ({ clientX: col * 80 + 5, clientY: row * 60 + 5 });
+    const moveTo = (col: number, row = 0) =>
+      fireEvent(document, new MouseEvent('pointermove', at(col, row)));
+    const release = (col: number, row = 0) =>
+      fireEvent(document, new MouseEvent('pointerup', at(col, row)));
+
+    const renderDrag = (props: Record<string, unknown> = {}, events = [buildEvent()]) => {
+      stubBoxes();
+      const onRescheduleEvent = jest.fn();
+      const onSelectEvent = jest.fn();
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          days={[calendarDay(events) as any]}
+          technicians={[technician as any, technician2 as any]}
+          view="day"
+          canReschedule
+          onRescheduleEvent={onRescheduleEvent}
+          onSelectEvent={onSelectEvent}
+          {...props}
+        />,
+      );
+      const block = (id = 'evt-1') =>
+        document.querySelector<HTMLElement>(`[data-event-id="${id}"]`) as HTMLElement;
+      return {
+        onRescheduleEvent,
+        onSelectEvent,
+        block,
+        ghost: () => document.querySelector<HTMLElement>('[data-est="ghost"]'),
+        grab: (col: number, row = 0, pointerType = 'mouse') =>
+          press(block(), at(col, row), pointerType),
+      };
+    };
+
+    it('CA-RG-32: un clic sin pasar los 5 px abre el detalle y no el diálogo', () => {
+      const { grab, ghost, block, onRescheduleEvent, onSelectEvent } = renderDrag();
+      grab(2);
+      fireEvent(document, new MouseEvent('pointermove', { clientX: 2 * 80 + 9, clientY: 5 }));
+      expect(ghost()).toBeNull();
+      release(2);
+      fireEvent.click(block());
+      expect(onSelectEvent).toHaveBeenCalledTimes(1);
+      expect(onRescheduleEvent).not.toHaveBeenCalled();
+    });
+
+    it('CA-RG-31: pasado el umbral aparece el fantasma y al soltar abre el diálogo con esos valores', () => {
+      const { grab, ghost, onRescheduleEvent } = renderDrag();
+      grab(2);
+      moveTo(4);
+      expect(ghost()).not.toBeNull();
+      // Nada se guarda ni se abre antes de soltar.
+      expect(onRescheduleEvent).not.toHaveBeenCalled();
+      release(4);
+      // Dos franjas de 30 min a la derecha: 08:00 pasa a 09:00 (14:00 UTC) y la duración se conserva.
+      expect(onRescheduleEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 'evt-1' }), {
+        assignedUserId: 'tech-1',
+        scheduledStartAt: '2026-06-05T14:00:00.000Z',
+        scheduledEndAt: '2026-06-05T16:00:00.000Z',
+      });
+    });
+
+    it('CA-RG-31: en Día soltar en otra fila cambia el responsable', () => {
+      const { grab, onRescheduleEvent } = renderDrag();
+      grab(2);
+      moveTo(2, 1);
+      release(2, 1);
+      expect(onRescheduleEvent).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          assignedUserId: 'tech-2',
+          scheduledStartAt: '2026-06-05T13:00:00.000Z',
+        }),
+      );
+    });
+
+    it('un clic tras arrastrar no abre el detalle', () => {
+      const { grab, block, onSelectEvent } = renderDrag();
+      grab(2);
+      moveTo(4);
+      release(4);
+      fireEvent.click(block());
+      expect(onSelectEvent).not.toHaveBeenCalled();
+    });
+
+    it('CA-RG-31: Escape durante el arrastre lo cancela, lo dice y no abre el diálogo', () => {
+      const { grab, ghost, onRescheduleEvent } = renderDrag();
+      grab(2);
+      moveTo(4);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(ghost()).toBeNull();
+      expect(live()).toContain('Cambio cancelado. Instalación agenda sigue en su lugar.');
+      // Aunque se suelte después, el gesto ya terminó.
+      release(4);
+      expect(onRescheduleEvent).not.toHaveBeenCalled();
+    });
+
+    it('soltar fuera de la rejilla cancela', () => {
+      const { grab, ghost, onRescheduleEvent } = renderDrag();
+      grab(2);
+      moveTo(4);
+      fireEvent(document, new MouseEvent('pointerup', { clientX: -500, clientY: -500 }));
+      expect(ghost()).toBeNull();
+      expect(onRescheduleEvent).not.toHaveBeenCalled();
+      expect(live()).toContain('Cambio cancelado.');
+    });
+
+    it('soltar donde empezó cancela sin abrir el diálogo', () => {
+      const { grab, ghost, onRescheduleEvent } = renderDrag();
+      grab(2);
+      moveTo(4);
+      moveTo(2);
+      release(2);
+      expect(ghost()).toBeNull();
+      expect(onRescheduleEvent).not.toHaveBeenCalled();
+    });
+
+    // Una sola regla para arrastre y asa: la media query de puntero fino.
+    const withPointer = (fine: boolean, run: () => void) => {
+      const original = window.matchMedia;
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('min-width') || (query.includes('pointer: fine') ? fine : false),
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })) as never;
+      try {
+        run();
+      } finally {
+        window.matchMedia = original;
+      }
+    };
+
+    it.each(['touch', 'mouse', 'pen'])(
+      'CA-RG-34: sin puntero fino no se arrastra, sea cual sea el dispositivo (%s)',
+      (pointerType) => {
+        withPointer(false, () => {
+          const { grab, ghost, onRescheduleEvent } = renderDrag();
+          grab(2, 0, pointerType);
+          moveTo(4);
+          release(4);
+          expect(ghost()).toBeNull();
+          expect(onRescheduleEvent).not.toHaveBeenCalled();
+        });
+      },
+    );
+
+    it('con puntero fino se arrastra aunque el dispositivo sea táctil', () => {
+      withPointer(true, () => {
+        const { grab, ghost } = renderDrag();
+        grab(2, 0, 'pen');
+        moveTo(4);
+        expect(ghost()).not.toBeNull();
+      });
+    });
+
+    it('el cursor lo fija la rejilla durante el arrastre y se limpia al soltar (mover, Día y Semana)', () => {
+      const { grab } = renderDrag();
+      const grid = document.querySelector('[role="grid"]') as HTMLElement;
+      grab(2);
+      expect(grid.dataset['rescheduleDrag']).toBeUndefined();
+      moveTo(4);
+      expect(grid.dataset['rescheduleDrag']).toBe('move');
+      expect(grid.className).toContain('cursor-grabbing');
+      release(4);
+      expect(grid.dataset['rescheduleDrag']).toBeUndefined();
+      expect(grid.className).not.toContain('cursor-grabbing');
+    });
+
+    it('estirar muestra el cursor horizontal en Día', () => {
+      renderDrag();
+      const grid = document.querySelector('[role="grid"]') as HTMLElement;
+      const handle = document.querySelector<HTMLElement>(
+        '[data-event-resize="evt-1"]',
+      ) as HTMLElement;
+      press(handle, at(5));
+      moveTo(7);
+      expect(grid.dataset['rescheduleDrag']).toBe('ew');
+      release(7);
+    });
+
+    it('el texto de ayuda no dice «fantasma» y depende del puntero fino', () => {
+      withPointer(true, () => {
+        renderDrag();
+        expect(document.body.textContent).toContain(
+          'Arrastra una visita para reagendarla o, con ella enfocada, muévela con Alt y flechas; Enter abre el diálogo y Escape cancela.',
+        );
+        expect(document.body.textContent).not.toMatch(/fantasma/i);
+      });
+      document.body.innerHTML = '';
+      withPointer(false, () => {
+        renderDrag();
+        expect(document.body.textContent).toContain(
+          'Con una visita enfocada, muévela con Alt y flechas para reagendarla; Enter abre el diálogo y Escape cancela.',
+        );
+        expect(document.body.textContent).not.toMatch(/fantasma/i);
+      });
+    });
+
+    it('CA-RG-33: el asa de 8 px solo estira la duración, no se enfoca y no se anuncia', () => {
+      const { ghost, onRescheduleEvent } = renderDrag();
+      const handle = document.querySelector<HTMLElement>(
+        '[data-event-resize="evt-1"]',
+      ) as HTMLElement;
+      expect(handle).toHaveAttribute('aria-hidden', 'true');
+      expect(handle).toHaveAttribute('tabindex', '-1');
+      press(handle, at(5));
+      moveTo(7);
+      expect(ghost()).not.toBeNull();
+      release(7);
+      // La franja 7 va de 10:30 a 11:00 (el rango empieza a las 07:00): el inicio no cambia y termina a las 11:00.
+      expect(onRescheduleEvent).toHaveBeenCalledWith(expect.anything(), {
+        assignedUserId: 'tech-1',
+        scheduledStartAt: '2026-06-05T13:00:00.000Z',
+        scheduledEndAt: '2026-06-05T16:00:00.000Z',
+      });
+    });
+
+    it('CA-RG-35: una visita que no se puede reagendar no se arrastra ni muestra asa', () => {
+      const { grab, ghost, onRescheduleEvent } = renderDrag({}, [
+        buildEvent({ status: ScheduleEventStatus.IN_PROGRESS }),
+      ]);
+      expect(document.querySelector('[data-event-resize]')).toBeNull();
+      grab(2);
+      moveTo(4);
+      release(4);
+      expect(ghost()).toBeNull();
+      expect(onRescheduleEvent).not.toHaveBeenCalled();
+    });
+
+    it('sin permiso de despacho no hay asa ni arrastre (R9)', () => {
+      const { grab, ghost } = renderDrag({ canReschedule: false });
+      expect(document.querySelector('[data-event-resize]')).toBeNull();
+      grab(2);
+      moveTo(4);
+      expect(ghost()).toBeNull();
+    });
+
+    it('CA-RG-36: soltar sobre otra visita del mismo responsable marca el choque y abre el diálogo', () => {
+      const other = buildEvent({
+        id: 'evt-2',
+        title: 'Otra visita',
+        scheduledStartAt: '2026-06-05T15:00:00.000Z',
+        scheduledEndAt: '2026-06-05T16:00:00.000Z',
+      });
+      const { grab, ghost, onRescheduleEvent } = renderDrag({}, [buildEvent(), other]);
+      grab(2);
+      moveTo(6);
+      expect(ghost()).toHaveAttribute('data-conflict', 'true');
+      expect(live()).toContain('Choca con otra visita de Luisa Campos');
+      release(6);
+      expect(onRescheduleEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('Semana: arrastrar cambia el día y la hora, y el responsable no cambia', () => {
+      stubBoxes();
+      const onRescheduleEvent = jest.fn();
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          days={[calendarDay([buildEvent()], '2026-06-05'), calendarDay([], '2026-06-06')]}
+          view="week"
+          canReschedule
+          onRescheduleEvent={onRescheduleEvent}
+        />,
+      );
+      const block = document.querySelector<HTMLElement>('[data-event-id="evt-1"]') as HTMLElement;
+      press(block, { clientX: 5, clientY: 5 });
+      // Una columna a la derecha y dos franjas (1 h) hacia abajo.
+      fireEvent(document, new MouseEvent('pointermove', { clientX: 85, clientY: 2 * 60 + 5 }));
+      fireEvent(document, new MouseEvent('pointerup', { clientX: 85, clientY: 2 * 60 + 5 }));
+      expect(onRescheduleEvent).toHaveBeenCalledTimes(1);
+      const proposal = onRescheduleEvent.mock.calls[0]![1];
+      expect(proposal.assignedUserId).toBe('tech-1');
+      expect(proposal.scheduledStartAt).toBe('2026-06-06T14:00:00.000Z');
+    });
+  });
 });

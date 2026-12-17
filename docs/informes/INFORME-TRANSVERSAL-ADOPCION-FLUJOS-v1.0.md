@@ -336,3 +336,36 @@ Criterios CA-RG-01 a CA-RG-30. Base: el commit del servidor.
 - `useOperatingWindow`, `UnrealizedVisitsView` y `PendingVisitRequestsView` tienen menos de 80 % de líneas; aquí solo cambiaron textos y una condición.
 - Los menús desplegables no enfocan la primera opción al abrirlos con Enter.
 - Agendar una solicitud sobre otra visita responde 400 sin código; reagendar, 409 con código.
+
+### Arrastre
+
+Criterios CA-RG-31 a CA-RG-36. Base: `a05d019c`. Solo portal, `TimeGrid` y pruebas; sin API ni migración.
+
+**Entregado**
+
+- En Día y Semana, con puntero fino, se arrastra una visita a otra hora, día o responsable, y se cambia su duración estirando el borde. Al soltar se abre el mismo diálogo; nada se guarda sin confirmar.
+- Escape, soltar fuera o volver al origen cancelan. El tacto no arrastra, y las visitas que no se pueden reagendar tampoco.
+- La ayuda de la agenda explica el arrastre y deja de decir «fantasma».
+- Reparto R4.1: `portal-network-pages` y `portal-busqueda-global` pasan a la parte 2; desvío estimado, 6,9 %.
+
+**Revisión:** `ds-owner` GO (contrato DS v2.50).
+
+**Evidencia previa al commit**, sobre una copia de `a05d019c` con solo este paquete
+
+| Gate                                 | Resultado                                                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Typecheck y lint de ui, portal y web | Sin errores                                                                                                  |
+| Portal, ui y web completos           | 6973 pasan y 1 omitida; 1434; 502                                                                            |
+| Agenda en Los Ángeles y Madrid       | 638 por zona                                                                                                 |
+| Cobertura de `scheduling`            | Líneas 81,3 %, sentencias 80,3 %, funciones 78,3 %, ramas 72,5 %                                             |
+| E2E con ratón real y red simulada    | 199 de 199 en reagendar y agenda; los otros cuatro specs pasaron antes de los últimos ajustes (292 en total) |
+| Diálogo contra el servidor real      | 6 de 6                                                                                                       |
+
+**No verificado:** el gesto de arrastre contra el servidor real (abre el mismo diálogo, que sí se probó), Firefox, Safari, lector de pantalla y G6.5.
+
+**Pendiente**
+
+- Al arrastrar hasta el borde, la agenda no se desplaza sola; se usa la rueda o el diálogo.
+- Atajo: el estilo del bloque agarrado se pone directamente en el elemento (`RescheduleGhost.tsx`). Subir a estado de React si su clase llega a cambiar durante el gesto.
+
+**Estado de la ola 6:** servidor `f2cb9e68` y diálogo `73458757` en main local; arrastre con gates en verde. Push y G6.5 pendientes.

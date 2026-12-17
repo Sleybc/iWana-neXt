@@ -4,6 +4,8 @@
 // un fantasma de 30 min sobre `DraftEventBlock variant="ghost"`, Alt + Mayús + flechas cambian su
 // duración, Enter abre el diálogo con esos valores y Escape lo quita. Nada se guarda aquí: el bloque
 // real no cambia hasta que el diálogo guarda. Día cambia hora y responsable; Semana, hora y día.
+// El arrastre con puntero fino (CA-RG-31 a 36) mueve el mismo fantasma: umbral de 5 px, pasos de
+// 30 min, asa de duración, Escape o soltar fuera cancelan y soltar abre el mismo diálogo.
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { DraftEventBlock, formatClock, type CalendarEvent, type TimeGridDraft } from '@iwana/ui';
 import type { WfmScheduleEvent } from '@/lib/api-client';
@@ -64,6 +66,64 @@ export function resizeGhost(ghost: Ghost, delta: number, range: Range): Result {
   if (ghost.startMin + duration > range.endMin)
     return { limit: keyLimit.extendAfter(range.endMin) };
   return { ghost: { ...ghost, durationMin: duration } };
+}
+
+const DRAG_THRESHOLD_PX = 5;
+
+export interface DragCell {
+  row: number;
+  col: number;
+}
+
+/** Celda de la rejilla bajo el puntero (sus cajas son las reales, aunque el fantasma las cubra). */
+export function cellAtPoint(grid: Element, clientX: number, clientY: number): DragCell | null {
+  for (const cell of grid.querySelectorAll<HTMLElement>('[role="gridcell"]')) {
+    const box = cell.getBoundingClientRect();
+    if (clientX < box.left || clientX >= box.right || clientY < box.top || clientY >= box.bottom) {
+      continue;
+    }
+    return { row: Number(cell.dataset['row']), col: Number(cell.dataset['col']) };
+  }
+  return null;
+}
+
+/**
+ * Fantasma del arrastre: `base` es la visita tal como está; `grab` la celda donde se agarró y
+ * `cell` la actual. Mover conserva el punto de agarre (Día cambia hora y responsable; Semana, hora
+ * y día); estirar fija el fin al de la franja bajo el puntero, con 30 min como mínimo. `null`: la
+ * celda no vale (responsable no disponible o fuera de la lista) y el fantasma se queda donde está.
+ */
+export function dragGhost(
+  base: Ghost,
+  mode: 'move' | 'resize',
+  cell: DragCell,
+  grab: DragCell,
+  ctx: {
+    view: 'day' | 'week';
+    range: Range;
+    rows: readonly GhostRow[];
+    dayDates: readonly string[];
+  },
+): Ghost | null {
+  const minutesOf = (at: DragCell) =>
+    ctx.range.startMin + (ctx.view === 'day' ? at.col : at.row) * GHOST_STEP_MINUTES;
+  if (mode === 'resize') {
+    const end = Math.min(minutesOf(cell) + GHOST_STEP_MINUTES, ctx.range.endMin);
+    return {
+      ...base,
+      durationMin: Math.max(GHOST_STEP_MINUTES, end - base.startMin),
+    };
+  }
+  const start = Math.min(
+    Math.max(base.startMin + minutesOf(cell) - minutesOf(grab), ctx.range.startMin),
+    ctx.range.endMin - base.durationMin,
+  );
+  if (ctx.view === 'day') {
+    const row = ctx.rows[cell.row];
+    return row?.dispatchable ? { ...base, startMin: start, assignedUserId: row.id } : null;
+  }
+  const dayKey = ctx.dayDates[cell.col];
+  return dayKey ? { ...base, startMin: start, dayKey } : null;
 }
 
 /** Día cambia de responsable (fila); Semana, de día. */
@@ -281,23 +341,9 @@ export function useRescheduleGhost({
     [announce, ctxFor, describe, enabled, eventsById, setGhost, timeZone],
   );
 
-  const shortcutsFor = useCallback(
-    (calendarEvent: CalendarEvent) => {
-      const source = eventsById.get(calendarEvent.id);
-      return enabled && source && !getRescheduleBlock(source) ? GHOST_SHORTCUTS : undefined;
-    },
-    [enabled, eventsById],
-  );
-
-  const draft = ((): TimeGridDraft | undefined => {
-    if (!ghost || view === 'month') return undefined;
-    const source = eventsById.get(ghost.eventId);
-    if (!source) return undefined;
-    const { clash, text } = describe(ghost, source.title);
-    const end = ghost.startMin + ghost.durationMin;
-    const owner = nameOf(ghost.assignedUserId);
-
-    const submit = () => {
+  // Enter y soltar tras arrastrar abren el mismo diálogo con los valores del fantasma.
+  const submitGhost = useCallback(
+    (source: WfmScheduleEvent) => {
       const current = ghostRef.current;
       if (!current || !onReschedule) return;
       const window = buildScheduleWindow(
@@ -316,12 +362,206 @@ export function useRescheduleGhost({
         scheduledStartAt: window.startAt.toISOString(),
         scheduledEndAt: window.endAt.toISOString(),
       });
-    };
-    const cancel = () => {
+    },
+    [announce, onReschedule, setGhost, timeZone],
+  );
+  const cancelGhost = useCallback(
+    (source: WfmScheduleEvent) => {
       setGhost(null);
       announce(`Cambio cancelado. ${source.title} sigue en su lugar.`);
       focusEventBlock(source.id);
-    };
+    },
+    [announce, focusEventBlock, setGhost],
+  );
+
+  // ── Arrastre con puntero fino (CA-RG-31 a 36) ─────────────────────────────────────────────────
+  const [dragging, setDragging] = useState(false);
+  const dragCleanup = useRef<(() => void) | null>(null);
+  // Lo último que ve el gesto en curso, aunque la pantalla se vuelva a pintar.
+  const latest = useRef({ ctxFor, describe, submitGhost, cancelGhost, announce });
+  latest.current = { ctxFor, describe, submitGhost, cancelGhost, announce };
+  useEffect(() => () => dragCleanup.current?.(), []);
+  // Cambiar de vista o de rango, o perder el permiso, cancela un arrastre a medias.
+  useEffect(() => {
+    if (!enabled || view === 'month' || openEventId) dragCleanup.current?.();
+  }, [enabled, view, rangeSignature, openEventId]);
+
+  const beginDrag = useCallback(
+    (
+      calendarEvent: CalendarEvent,
+      pointer: React.PointerEvent<HTMLElement>,
+      mode: 'move' | 'resize',
+    ) => {
+      // Una sola regla para arrastre y asa: la media query de puntero fino (el asa se pinta con
+      // `pointer-fine:block`). Con tacto o puntero grueso no se arrastra y el desplazamiento sigue.
+      if (!enabled || pointer.button !== 0) return;
+      if (
+        typeof window.matchMedia === 'function' &&
+        !window.matchMedia('(pointer: fine)').matches
+      ) {
+        return;
+      }
+      const source = eventsById.get(calendarEvent.id);
+      const grid = pointer.currentTarget.closest('[role="grid"]');
+      if (!source || !grid || getRescheduleBlock(source) || ghostRef.current?.submitted) return;
+      dragCleanup.current?.();
+      if (mode === 'resize') {
+        // El asa no es el bloque: no abre el detalle ni enfoca nada.
+        pointer.preventDefault();
+        pointer.stopPropagation();
+      }
+
+      const start = new Date(source.scheduledStartAt);
+      const base: Ghost = {
+        eventId: source.id,
+        dayKey: dayKeyOf(start, timeZone),
+        assignedUserId: source.assignedUserId,
+        startMin: minutesOfDay(start, timeZone),
+        durationMin: deriveDurationMinutes(source.scheduledStartAt, source.scheduledEndAt),
+        submitted: false,
+      };
+      const origin = { x: pointer.clientX, y: pointer.clientY };
+      const grab = cellAtPoint(grid, origin.x, origin.y);
+      const blockNode = pointer.currentTarget.closest<HTMLElement>('[data-event-id]');
+      const dragClasses = ['shadow-iwana-active', 'opacity-[.92]'];
+      // El cursor lo fija la rejilla (atributo + clase con más especificidad que `cursor-pointer` de
+      // las celdas y `cursor-grab` de los bloques), sin `!important` ni estilos en `body`.
+      const cursorClasses = [
+        '[&[data-reschedule-drag=move]_*]:cursor-grabbing',
+        '[&[data-reschedule-drag=ew]_*]:cursor-ew-resize',
+        '[&[data-reschedule-drag=ns]_*]:cursor-ns-resize',
+      ];
+      let started = false;
+      let lastCell: DragCell | null = grab;
+
+      const finish = () => {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onCancel);
+        document.removeEventListener('keydown', onKey, true);
+        blockNode?.classList.remove(...dragClasses);
+        grid.classList.remove(...cursorClasses);
+        delete (grid as HTMLElement).dataset['rescheduleDrag'];
+        document.body.style.removeProperty('user-select');
+        dragCleanup.current = null;
+        setDragging(false);
+      };
+      const abort = () => {
+        const wasStarted = started;
+        finish();
+        if (wasStarted) latest.current.cancelGhost(source);
+      };
+      const onMove = (moveEvent: globalThis.PointerEvent) => {
+        if (!started) {
+          if (
+            Math.hypot(moveEvent.clientX - origin.x, moveEvent.clientY - origin.y) <
+            DRAG_THRESHOLD_PX
+          ) {
+            return;
+          }
+          started = true;
+          blockNode?.classList.add(...dragClasses);
+          grid.classList.add(...cursorClasses);
+          (grid as HTMLElement).dataset['rescheduleDrag'] =
+            mode === 'move' ? 'move' : gridView === 'day' ? 'ew' : 'ns';
+          document.body.style.userSelect = 'none';
+          setDragging(true);
+          setGhost(base);
+        }
+        lastCell = cellAtPoint(grid, moveEvent.clientX, moveEvent.clientY);
+        const current = ghostRef.current;
+        if (!lastCell || !grab || !current) return;
+        const ctx = latest.current.ctxFor();
+        const next = dragGhost(base, mode, lastCell, grab, ctx);
+        if (
+          !next ||
+          (next.startMin === current.startMin &&
+            next.dayKey === current.dayKey &&
+            next.assignedUserId === current.assignedUserId &&
+            next.durationMin === current.durationMin)
+        ) {
+          return;
+        }
+        setGhost(next);
+        const { clash, text } = latest.current.describe(next, source.title);
+        // Solo el choque se dice durante el arrastre; el resto se anuncia al soltar o cancelar.
+        if (clash) latest.current.announce(text);
+      };
+      const onUp = (upEvent: globalThis.PointerEvent) => {
+        const wasStarted = started;
+        const over = cellAtPoint(grid, upEvent.clientX, upEvent.clientY);
+        finish();
+        if (!wasStarted) return;
+        // El clic que sigue a un arrastre no abre el detalle.
+        const swallow = (clickEvent: MouseEvent) => {
+          clickEvent.stopPropagation();
+          clickEvent.preventDefault();
+        };
+        document.addEventListener('click', swallow, { capture: true, once: true });
+        window.setTimeout(() => document.removeEventListener('click', swallow, true), 0);
+        const current = ghostRef.current;
+        const unchanged =
+          !current ||
+          (current.startMin === base.startMin &&
+            current.dayKey === base.dayKey &&
+            current.assignedUserId === base.assignedUserId &&
+            current.durationMin === base.durationMin);
+        // Soltar fuera de la rejilla o sin cambio cancela; nada se guarda sin confirmar.
+        if (!over || unchanged) latest.current.cancelGhost(source);
+        else latest.current.submitGhost(source);
+      };
+      const onCancel = () => abort();
+      const onKey = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key !== 'Escape') return;
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
+        abort();
+      };
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onCancel);
+      document.addEventListener('keydown', onKey, true);
+      dragCleanup.current = finish;
+    },
+    [enabled, eventsById, gridView, setGhost, timeZone],
+  );
+
+  const onEventPointerDown = useCallback(
+    (calendarEvent: CalendarEvent, pointer: React.PointerEvent<HTMLButtonElement>) =>
+      beginDrag(calendarEvent, pointer, 'move'),
+    [beginDrag],
+  );
+  const onEventResizePointerDown = useCallback(
+    (calendarEvent: CalendarEvent, pointer: React.PointerEvent<HTMLDivElement>) =>
+      beginDrag(calendarEvent, pointer, 'resize'),
+    [beginDrag],
+  );
+  const eventDraggable = useCallback(
+    (calendarEvent: CalendarEvent) => {
+      const source = eventsById.get(calendarEvent.id);
+      return enabled && Boolean(source) && !getRescheduleBlock(source as WfmScheduleEvent);
+    },
+    [enabled, eventsById],
+  );
+
+  const shortcutsFor = useCallback(
+    (calendarEvent: CalendarEvent) => {
+      const source = eventsById.get(calendarEvent.id);
+      return enabled && source && !getRescheduleBlock(source) ? GHOST_SHORTCUTS : undefined;
+    },
+    [enabled, eventsById],
+  );
+
+  const draft = ((): TimeGridDraft | undefined => {
+    if (!ghost || view === 'month') return undefined;
+    const source = eventsById.get(ghost.eventId);
+    if (!source) return undefined;
+    const { clash, text } = describe(ghost, source.title);
+    const end = ghost.startMin + ghost.durationMin;
+    const owner = nameOf(ghost.assignedUserId);
+
+    const submit = () => submitGhost(source);
+    const cancel = () => cancelGhost(source);
 
     return {
       title: source.title,
@@ -353,6 +593,7 @@ export function useRescheduleGhost({
             handles={false}
             layout={view === 'week' ? 'week' : 'day'}
             conflict={Boolean(clash)}
+            dragging={dragging}
             className="h-full"
             title={source.title}
             time={{
@@ -371,5 +612,12 @@ export function useRescheduleGhost({
     };
   })();
 
-  return { shortcutsFor, onEventKeyDown, draft };
+  return {
+    shortcutsFor,
+    onEventKeyDown,
+    onEventPointerDown,
+    onEventResizePointerDown,
+    eventDraggable,
+    draft,
+  };
 }

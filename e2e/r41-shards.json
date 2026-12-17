@@ -2,10 +2,10 @@
   "version": 1,
   "shards": 2,
   "balance": {
-    "method": "Duración real por parte de la corrida 46537880506 (main, be439517, agregador): parte 1 = 357,4 s y parte 2 = 436,3 s de pruebas (desvío 18,1 %). A la parte 1, la más corta, se asignó portal-busqueda-global (≈45 s estimados: 17,5 s medidos del bloque simulado en «E2E portal» 46621257169 más ≈28 s del bloque con API real, a ≈3,1 s por prueba como los specs vivos comparables de esa corrida; rango 28-60 s). Estimado resultante: parte 1 ≈ 403 s, parte 2 = 436 s (desvío ≈ 7,7 %); en la parte 2 daría ≈ 25,8 %. También a la parte 1 se asignó portal-importacion-uisp-zona-carga (red simulada, 6 pruebas, ≈3,5 s medidos en la corrida local de la ola 6b1): parte 1 ≈ 407 s, desvío ≈ 6,7 %. A la parte 1 también se asignó portal-company-time-zone (red simulada, 2 pruebas, ≈4 s medidos en la corrida local de la ola 1 de adopción de flujos): parte 1 ≈ 411 s. A la parte 1 también se asignó portal-network-pages (red simulada, 31 pruebas, ≈38 s medidos en la corrida local de la ola 4 de adopción de flujos): parte 1 ≈ 449 s, parte 2 = 436 s (desvío ≈ 3 %). A la parte 2, la más corta, se asignó portal-tarea-visita-paginas (red simulada, 30 pruebas, ≈50 s medidos en la corrida local de la ola 5 de adopción de flujos): parte 1 ≈ 449 s, parte 2 ≈ 486 s (desvío ≈ 8 %). Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %. A la parte 1, la más corta, se asignó portal-reagendar-visita (red simulada, 83 pruebas, ≈187 s medidos en la corrida local del paquete 6D1 de la ola 6 de adopción de flujos, con el equipo compartido y bajo el cerrojo de gates): parte 1 ≈ 636 s, parte 2 ≈ 486 s (desvío ≈ 23,6 %, por encima del 20 %; el spec ya está en la parte más corta y no se movió ningún otro). A la parte 2, la más corta, se asignó portal-reagendar-visita-live (API real, 6 pruebas, ≈22 s medidos en la corrida local del paquete C1 con el aprovisionador R4.1; crea y da de baja sus técnicos sintéticos y no sube evidencias, así que no entra en el reparto de MOD13): parte 1 ≈ 636 s, parte 2 ≈ 508 s (desvío ≈ 20,1 %).",
+    "method": "Referencia: duración real por parte de la corrida 46537880506 (main, be439517, agregador): parte 1 = 357,4 s y parte 2 = 436,3 s (desvío 18,1 %). Tiempos estimados de los specs sumados desde entonces: busqueda-global ≈45 s (17,5 s simulados en «E2E portal» 46621257169 más ≈28 s con API real a ≈3,1 s por prueba; rango 28-60 s), importacion-uisp-zona-carga ≈3,5 s (ola 6b1), company-time-zone ≈4 s (ola 1 de adopción de flujos), network-pages ≈38 s (ola 4), tarea-visita-paginas ≈50 s (ola 5), reagendar-visita ≈269 s con 128 pruebas (83 pruebas ≈187 s en el paquete 6D1, más ≈127 s del arrastre del 6D2; equipo compartido y bajo el cerrojo) y reagendar-visita-live ≈22 s (6 pruebas, API real, sin evidencias: no entra en el reparto de MOD13). Antes del reequilibrio: parte 1 ≈ 718 s y parte 2 ≈ 508 s (desvío ≈ 29,2 %). Se movieron a la parte 2 network-pages y busqueda-global (≈83 s; la parte de API real de busqueda-global usa el tenant operativo pero no sube evidencias y queda con más de 9 specs de MOD13): parte 1 ≈ 635 s, parte 2 ≈ 591 s (desvío ≈ 6,9 %). Se reequilibra con la duración por archivo del consolidado cuando el desvío supere el 20 %.",
     "estimatedSeconds": {
-      "1": 636,
-      "2": 486
+      "1": 635,
+      "2": 591
     }
   },
   "baseline": {
@@ -93,7 +93,7 @@
     },
     {
       "file": "portal-busqueda-global.spec.ts",
-      "shard": 1
+      "shard": 2
     },
     {
       "file": "portal-commercial-alerts-gate.spec.ts",
@@ -237,7 +237,7 @@
     },
     {
       "file": "portal-network-pages.spec.ts",
-      "shard": 1
+      "shard": 2
     },
     {
       "file": "portal-network-provisioning-live.spec.ts",

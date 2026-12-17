@@ -604,6 +604,8 @@ export function ScheduleCalendar({
   const helpId = useId();
   // Bajo `md` solo se monta la lista por día; desde `md`, solo la rejilla.
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
+  // El mismo criterio que habilita el arrastre y pinta el asa: puntero fino.
+  const hasFinePointer = useMediaQuery('(pointer: fine)', false);
   const [activeCell, setActiveCell] = useState<CalendarGridPosition>({ row: 0, col: 0 });
   const [announcement, setAnnouncement] = useState('');
   const [gesture, setGesture] = useState<DraftGesture | null>(null);
@@ -904,7 +906,9 @@ export function ScheduleCalendar({
         ? ' Con el borrador enfocado, Alt y flechas lo mueven; con Mayús, cambian su duración.'
         : ''}
       {canReschedule && onRescheduleEvent && view !== 'month'
-        ? ' Con una visita enfocada, Alt y flechas mueven un fantasma para reagendarla; Enter abre el diálogo y Escape lo quita.'
+        ? hasFinePointer
+          ? ' Arrastra una visita para reagendarla o, con ella enfocada, muévela con Alt y flechas; Enter abre el diálogo y Escape cancela.'
+          : ' Con una visita enfocada, muévela con Alt y flechas para reagendarla; Enter abre el diálogo y Escape cancela.'
         : ''}
     </p>
   );
@@ -971,6 +975,9 @@ export function ScheduleCalendar({
         onEventOpen={openEvent}
         onEventKeyDown={reschedule.onEventKeyDown}
         eventKeyShortcuts={reschedule.shortcutsFor}
+        eventDraggable={reschedule.eventDraggable}
+        onEventPointerDown={reschedule.onEventPointerDown}
+        onEventResizePointerDown={reschedule.onEventResizePointerDown}
         draft={draftForGrid}
         onDayOpen={openDay}
         onSlotActivate={onCreateEventSlot ? handleSlotActivate : undefined}
@@ -1000,6 +1007,9 @@ export function ScheduleCalendar({
         onEventOpen={openEvent}
         onEventKeyDown={reschedule.onEventKeyDown}
         eventKeyShortcuts={reschedule.shortcutsFor}
+        eventDraggable={reschedule.eventDraggable}
+        onEventPointerDown={reschedule.onEventPointerDown}
+        onEventResizePointerDown={reschedule.onEventResizePointerDown}
         onSlotActivate={onCreateEventSlot ? handleSlotActivate : undefined}
         onSlotDrop={onPendingVisitDrop ? handleSlotDrop : undefined}
         isSlotDisabled={isSlotDisabled}

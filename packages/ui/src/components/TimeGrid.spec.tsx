@@ -1061,3 +1061,64 @@ describe('TimeGrid: teclado de una visita guardada (v2.49, Reagendar visitas)', 
     );
   });
 });
+
+describe('TimeGrid: arrastre de una visita guardada (v2.49, C2)', () => {
+  const renderGrid = (view: 'day' | 'week', props: Record<string, unknown>) =>
+    act(() =>
+      root.render(
+        <TimeGrid
+          view={view}
+          timeZone={NY}
+          now={NOW}
+          dates={view === 'day' ? ['2027-03-14'] : WEEK}
+          events={[EVENTS[0] as CalendarEvent, EVENTS[1] as CalendarEvent]}
+          resources={view === 'day' ? [{ id: 't1', name: 'Luisa Campos' }] : []}
+          activeCell={{ row: 0, col: 0 }}
+          onActiveCellChange={() => undefined}
+          {...props}
+        />,
+      ),
+    );
+
+  it.each(['week', 'day'] as const)(
+    'Semana y Día: solo el bloque arrastrable lleva asa decorativa y avisa de su gesto (%s)',
+    (view) => {
+      const onEventPointerDown = jest.fn();
+      const onEventResizePointerDown = jest.fn();
+      renderGrid(view, {
+        eventDraggable: (event: CalendarEvent) => event.id === 'A',
+        onEventPointerDown,
+        onEventResizePointerDown,
+      });
+      const handles = container.querySelectorAll<HTMLElement>('[data-event-resize]');
+      expect(Array.from(handles).map((handle) => handle.dataset['eventResize'])).toEqual(['A']);
+      const handle = handles[0]!;
+      expect(handle.getAttribute('aria-hidden')).toBe('true');
+      expect(handle.getAttribute('tabindex')).toBe('-1');
+      expect(handle.className).toContain('pointer-fine:block');
+      expect(handle.className).toContain(view === 'day' ? 'cursor-ew-resize' : 'cursor-ns-resize');
+      expect(container.querySelector('[data-event-id="A"]')?.className).toContain(
+        'pointer-fine:cursor-grab',
+      );
+      act(() => {
+        handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+        container
+          .querySelector('[data-event-id="A"]')
+          ?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+        container
+          .querySelector('[data-event-id="B"]')
+          ?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      });
+      expect(onEventResizePointerDown).toHaveBeenCalledTimes(1);
+      // El bloque que no se arrastra no entrega el gesto.
+      expect(onEventPointerDown).toHaveBeenCalledTimes(1);
+      expect(onEventPointerDown.mock.calls[0]?.[0]).toMatchObject({ id: 'A' });
+    },
+  );
+
+  it('sin `eventDraggable` no hay asa ni cursor de agarre', () => {
+    renderGrid('week', {});
+    expect(container.querySelector('[data-event-resize]')).toBeNull();
+    expect(container.querySelector('[data-event-id="A"]')?.className).not.toContain('cursor-grab');
+  });
+});

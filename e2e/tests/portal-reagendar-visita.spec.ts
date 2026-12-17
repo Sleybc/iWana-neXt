@@ -2397,3 +2397,1250 @@ test.describe('Teclado', () => {
     await expect(page.locator('[aria-keyshortcuts*="Alt+Arrow"]')).toHaveCount(0);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Arrastre con puntero fino (paquete C2, CA-RG-31 a 36)
+// ---------------------------------------------------------------------------------------------
+
+/** Caja que no cambia en tres lecturas seguidas: la rejilla se desplaza con animación y una sola lectura engaña. */
+async function steadyBox(locator: Locator) {
+  let previous = '';
+  let equal = 0;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const current = JSON.stringify(await locator.boundingBox());
+    equal = current === previous ? equal + 1 : 0;
+    if (equal >= 3)
+      return JSON.parse(current) as { x: number; y: number; width: number; height: number };
+    previous = current;
+    await locator.page().waitForTimeout(120);
+  }
+  throw new Error('la caja no se estabiliza');
+}
+
+/** Caja ya quieta y a la vista: la rejilla desplaza sola su recuadro y un bloque puede quedar recortado. */
+async function visibleBox(locator: Locator) {
+  await locator.scrollIntoViewIfNeeded();
+  return steadyBox(locator);
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** Recuadro con barras que contiene la rejilla de la Agenda. */
+const gridScroller = (page: Page) =>
+  page.getByRole('grid').locator('xpath=ancestor::div[contains(@class,"overflow-auto")][1]');
+
+/**
+ * Cajas del bloque y de la celda de destino con ambos bien a la vista: la rejilla se desplaza para que
+ * el tramo entre los dos quede en el centro del recuadro (la columna fija de nombres tapa lo que está
+ * cerca del borde izquierdo y `scrollIntoViewIfNeeded` lo da por visible).
+ */
+async function boxesTogether(block: Locator, target: Locator) {
+  const page = block.page();
+  await block.scrollIntoViewIfNeeded();
+  await target.scrollIntoViewIfNeeded();
+  const [first, second, area] = await Promise.all([
+    steadyBox(block),
+    steadyBox(target),
+    steadyBox(gridScroller(page)),
+  ]);
+  const middleX =
+    (Math.min(first.x, second.x) + Math.max(first.x + first.width, second.x + second.width)) / 2;
+  const middleY =
+    (Math.min(first.y, second.y) + Math.max(first.y + first.height, second.y + second.height)) / 2;
+  await gridScroller(page).evaluate((node, delta) => node.scrollBy(delta.x, delta.y), {
+    // Se centra en la zona libre: la columna de nombres (136 px) y la fila de horas o días (unos 70) quedan fijas.
+    x: Math.round(middleX - (area.x + 136 + (area.width - 136) / 2)),
+    y: Math.round(middleY - (area.y + 70 + (area.height - 70) / 2)),
+  });
+  return { from: await steadyBox(block), to: await steadyBox(target) };
+}
+
+/** Celda de Día por responsable y hora (`Luisa Campos, 14:00…`) o de Semana por día y hora (`jueves 17 de diciembre, 16:00…`). */
+const cellNamed = (page: Page, owner: string, time: string) =>
+  page.getByRole('gridcell', { name: new RegExp(`^${escape(owner)}, ${time}`) });
+const weekCell = (page: Page, day: string, time: string) =>
+  page.getByRole('gridcell', { name: new RegExp(`^${day}, ${time}`) });
+
+/** Punto dentro de una caja, a una fracción de su ancho y alto; la trae a la vista antes. */
+async function pointIn(locator: Locator, fx = 0.5, fy = 0.5): Promise<Point> {
+  const box = await visibleBox(locator);
+  return { x: box.x + box.width * fx, y: box.y + box.height * fy };
+}
+
+/** Pone el puntero y lo oprime. */
+async function grabAt(page: Page, at: Point): Promise<void> {
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+}
+
+/** Varios `mouse.move` hasta el punto, no un salto: el gesto pasa por celdas intermedias. */
+async function glideTo(page: Page, to: Point, steps = 8): Promise<void> {
+  await page.mouse.move(to.x, to.y, { steps });
+}
+
+/** Arrastra desde `from` hasta `to` pasando por `via` y suelta si `release`. */
+async function dragBetween(
+  page: Page,
+  from: Point,
+  to: Point,
+  { via = [], release = true }: { via?: Point[]; release?: boolean } = {},
+): Promise<void> {
+  await grabAt(page, from);
+  for (const point of via) await glideTo(page, point, 5);
+  await glideTo(page, to);
+  if (release) await page.mouse.up();
+}
+
+/** Lo que el diálogo de «Reagendar visita» muestra de fecha, hora, responsable y fin. */
+async function dialogValues(dialog: Locator) {
+  return {
+    date: ((await dateButton(dialog).textContent()) ?? '').trim(),
+    time: ((await timeField(dialog).textContent()) ?? '').trim(),
+    assignee: ((await assigneeField(dialog).textContent()) ?? '').trim(),
+    ends: await dialog.getByRole('textbox', { name: 'Termina' }).inputValue(),
+  };
+}
+
+/** Hora que un nombre de celda dice, p. ej. `Mateo Ríos, 16:30, …` → `16:30`. */
+const timeOfCell = (name: string | null) => /,\s(\d\d:\d\d)/.exec(name ?? '')?.[1] ?? '';
+const clockPlus = (time: string, minutes: number) => {
+  const [hour, minute] = time.split(':').map(Number) as [number, number];
+  const total = hour * 60 + minute + minutes;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
+
+const MORE_TECHNICIANS = Array.from({ length: 10 }, (_, index) => ({
+  id: `33333333-3333-4333-8333-${String(index).padStart(12, '0')}`,
+  firstName: `Persona${String.fromCharCode(65 + index)}`,
+  lastName: 'Prueba',
+}));
+const WEDNESDAY_WORD = 'miércoles 16 de diciembre';
+const THURSDAY_WORD = 'jueves 17 de diciembre';
+const FRIDAY_WORD = 'viernes 18 de diciembre';
+
+async function openWeek(page: Page, options: MockOptions = {}, extra: MockScheduleEvent[] = []) {
+  const mocks = await openAgenda(page, options, { extra });
+  await page.getByRole('radio', { name: 'Semana', exact: true }).click();
+  await expect(page.getByRole('grid')).toBeVisible();
+  await expect(blockOf(page, MOCK_EVENT_TITLE, '14:00')).toBeVisible();
+  return mocks;
+}
+
+/** No hubo petición, ni diálogo, ni fantasma, ni detalle: el gesto se canceló limpio. */
+async function expectCancelled(page: Page, mocks: Mocks, title = MOCK_EVENT_TITLE) {
+  await expect(ghostOf(page)).toHaveCount(0);
+  await expect(rescheduleDialog(page)).toHaveCount(0);
+  await expect(drawerOf(page, title)).toHaveCount(0);
+  expect(mocks.rescheduleRequests).toHaveLength(0);
+  // El cursor y la selección de texto del gesto se devuelven.
+  expect(
+    await page.evaluate(() => [document.body.style.cursor, document.body.style.userSelect]),
+  ).toEqual(['', '']);
+}
+
+test.describe('Arrastre con puntero fino (CA-RG-31 a 36)', () => {
+  test.describe('Día', () => {
+    test('arrastrar el bloque cambia la hora y el responsable; el diálogo abre con los valores de la celda (CA-RG-31)', async ({
+      page,
+    }) => {
+      const mocks = await openAgenda(page);
+      const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+      // El cursor de reposo invita a agarrar (solo puntero fino).
+      expect(await block.evaluate((node) => getComputedStyle(node).cursor)).toBe('grab');
+      const target = cellNamed(page, MATEO, '16:00');
+      const { from: box, to: targetRect } = await boxesTogether(block, target);
+      const to = {
+        x: targetRect.x + targetRect.width * 0.25,
+        y: targetRect.y + targetRect.height / 2,
+      };
+      await dragBetween(page, { x: box.x + 20, y: box.y + box.height / 2 }, to, {
+        release: false,
+      });
+
+      // Mientras se arrastra: fantasma sobre la celda de destino, bloque real quieto, cursor de agarre.
+      const ghost = ghostOf(page);
+      await expect(ghost).toHaveCount(1);
+      await expect(ghost).toHaveAttribute(
+        'aria-label',
+        `${MOCK_EVENT_TITLE}, 16:00 a 17:00, ${MATEO}`,
+      );
+      const targetBox = await visibleBox(target);
+      const ghostBox = await visibleBox(ghost);
+      expect(Math.abs(ghostBox.x - targetBox.x)).toBeLessThanOrEqual(2);
+      expect(ghostBox.y).toBeGreaterThanOrEqual(targetBox.y - 2);
+      expect(ghostBox.y + ghostBox.height).toBeLessThanOrEqual(targetBox.y + targetBox.height + 2);
+      await expect(blockOf(page, MOCK_EVENT_TITLE, '14:00')).toBeVisible();
+      expect(await gridDragMode(page)).toBe('move');
+      expect(await cursorUnder(page, centerOfBox(ghostBox))).toBe('grabbing');
+      await capture(page, 'arrastre-dia-claro');
+
+      await page.mouse.up();
+      const dialog = rescheduleDialog(page);
+      await expect(dialog).toBeVisible();
+      // Un arrastre no abre el detalle (el clic que sigue se descarta).
+      await expect(drawerOf(page, MOCK_EVENT_TITLE)).toHaveCount(0);
+      expect(await dialogValues(dialog)).toEqual({
+        date: expect.stringContaining('16/12/2026'),
+        time: '16:00',
+        assignee: expect.stringContaining(MATEO),
+        ends: '16/12/2026 17:00',
+      });
+      expect(mocks.rescheduleRequests).toHaveLength(0);
+      await expect(reasonField(dialog)).toBeFocused();
+
+      await pickReason(page, dialog);
+      await submitButton(dialog).click();
+      await expect(dialog).toHaveCount(0);
+      expect(lastBody(mocks)).toEqual({
+        scheduledStartAt: at(TODAY, '16:00'),
+        scheduledEndAt: at(TODAY, '17:00'),
+        assignedUserId: MATEO_ID,
+        reason: 'El cliente pidió el cambio',
+        expectedUpdatedAt: READ_AT,
+      });
+      await expect(page.getByText('Visita reagendada', { exact: true })).toHaveCount(1);
+    });
+
+    test('se conserva el punto de agarre: agarrar la segunda mitad y soltar dos franjas después mueve 60 min (CA-RG-31)', async ({
+      page,
+    }) => {
+      await openAgenda(page);
+      const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+      const { from: box, to: cellBox } = await boxesTogether(
+        block,
+        cellNamed(page, LUISA, '16:30'),
+      );
+      // Segunda franja del bloque (14:30): 100 px desde su borde con franjas de 80 px.
+      const from = { x: box.x + 100, y: box.y + box.height / 2 };
+      const to = { x: cellBox.x + cellBox.width / 2, y: cellBox.y + cellBox.height / 2 };
+      await dragBetween(page, from, to);
+      const dialog = rescheduleDialog(page);
+      await expect(dialog).toBeVisible();
+      const values = await dialogValues(dialog);
+      expect(values.time).toBe('16:00');
+      expect(values.assignee).toContain(LUISA);
+      expect(values.ends).toBe('16/12/2026 17:00');
+    });
+
+    test('pasos de 30 min: soltar en mitad de una celda cae en su franja y nunca entre franjas (CA-RG-31)', async ({
+      page,
+    }) => {
+      await openAgenda(page);
+      const { from: box, to: cellBox } = await boxesTogether(
+        blockOf(page, MOCK_EVENT_TITLE, '14:00'),
+        cellNamed(page, LUISA, '15:30'),
+      );
+      const from = { x: box.x + 10, y: box.y + box.height / 2 };
+      // Casi el final de la celda de las 15:30 (por el lado derecho).
+      const to = { x: cellBox.x + cellBox.width * 0.93, y: cellBox.y + cellBox.height / 2 };
+      await dragBetween(page, from, to);
+      const dialog = rescheduleDialog(page);
+      await expect(dialog).toBeVisible();
+      expect((await dialogValues(dialog)).time).toBe('15:30');
+    });
+
+    test('con la rejilla desplazada en vertical y en horizontal, y con un rango distinto del de siempre, la celda y el diálogo coinciden (CA-RG-31)', async ({
+      page,
+    }) => {
+      // Una visita de madrugada y otra de noche ensanchan el rango (05:00 a 22:00): hay barra horizontal; con
+      // doce personas hay también barra vertical.
+      const mocks = await openAgenda(
+        page,
+        {
+          extraTechnicians: [
+            ...MORE_TECHNICIANS,
+            { id: MATEO_ID, firstName: 'Mateo', lastName: 'Ríos' },
+          ],
+        },
+        {
+          extra: [
+            visit('evt-madrugada', 'Revisión de madrugada', TODAY, '05:00', '06:00', {
+              assignedUserId: MATEO_ID,
+            }),
+            visit('evt-noche', 'Revisión de noche', TODAY, '21:00', '22:00', {
+              assignedUserId: MATEO_ID,
+            }),
+          ],
+        },
+      );
+      const scroller = gridScroller(page);
+      expect(
+        await scroller.evaluate((node) => [
+          node.scrollWidth > node.clientWidth + 100,
+          node.scrollHeight > node.clientHeight + 50,
+        ]),
+        'la rejilla de la prueba tiene barras en los dos sentidos',
+      ).toEqual([true, true]);
+
+      const targets = [
+        { owner: 'PersonaC Prueba', time: '08:30' },
+        { owner: 'PersonaH Prueba', time: '20:00' },
+        { owner: MATEO, time: '06:30' },
+        { owner: 'PersonaJ Prueba', time: '12:30' },
+      ];
+      for (const [index, target] of targets.entries()) {
+        const dialog = rescheduleDialog(page);
+        await scroller.evaluate((node) => node.scrollTo(0, 0));
+        // Horizontal: se centra la rejilla entre el bloque y la celda de destino.
+        const cell = cellNamed(page, target.owner, target.time);
+        const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+        const spanX = await Promise.all([visibleBox(block), visibleBox(cell)]).then(
+          ([a, b]) => [Math.min(a.x, b.x), Math.max(a.x + a.width, b.x + b.width)] as const,
+        );
+        const sBox = await visibleBox(scroller);
+        await scroller.evaluate(
+          (node, left) => node.scrollBy(left, 0),
+          Math.round((spanX[0] + spanX[1]) / 2 - (sBox.x + sBox.width / 2) + (index % 2) * 40),
+        );
+        const blockBox = await visibleBox(block);
+        await grabAt(page, { x: blockBox.x + 20, y: blockBox.y + blockBox.height / 2 });
+        await glideTo(page, { x: blockBox.x + 60, y: blockBox.y + blockBox.height / 2 }, 3);
+        // Vertical: con el botón oprimido se gira la rueda hasta ver la fila de destino.
+        const header = await visibleBox(page.getByRole('columnheader').first());
+        for (let turn = 0; turn < 30; turn += 1) {
+          const box = await visibleBox(cell);
+          if (
+            box.y >= header.y + header.height + 2 &&
+            box.y + box.height <= sBox.y + sBox.height - 2
+          )
+            break;
+          await page.mouse.wheel(0, 120);
+        }
+        const cellBox = await visibleBox(cell);
+        expect(cellBox.y, `fila de ${target.owner} a la vista`).toBeGreaterThanOrEqual(
+          header.y + header.height,
+        );
+        await glideTo(page, { x: cellBox.x + 10, y: cellBox.y + cellBox.height / 2 });
+        await page.mouse.up();
+        await expect(dialog).toBeVisible();
+        const values = await dialogValues(dialog);
+        expect(values.time, `hora para ${target.owner} ${target.time}`).toBe(target.time);
+        expect(values.assignee).toContain(target.owner.replace(' Prueba', ''));
+        expect(values.ends).toBe(`16/12/2026 ${clockPlus(target.time, 60)}`);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(ghostOf(page)).toHaveCount(0);
+      }
+      expect(mocks.rescheduleRequests).toHaveLength(0);
+    });
+  });
+});
+
+/** Bloque de la visita de siempre, su celda de destino y las cajas de ambos a la vista. */
+async function setUpDrag(page: Page, target: Locator, title = MOCK_EVENT_TITLE, from = '14:00') {
+  const block = blockOf(page, title, from);
+  const boxes = await boxesTogether(block, target);
+  return { block, ...boxes };
+}
+
+/** Punto del bloque: `dx` y `dy` en píxeles desde su esquina superior izquierda. */
+const onBlock = (box: { x: number; y: number }, dx: number, dy: number): Point => ({
+  x: box.x + dx,
+  y: box.y + dy,
+});
+const centerOfBox = (box: { x: number; y: number; width: number; height: number }): Point => ({
+  x: box.x + box.width / 2,
+  y: box.y + box.height / 2,
+});
+
+test.describe('Arrastre en Semana (CA-RG-31)', () => {
+  test('arrastrar el bloque cambia el día y la hora, no el responsable; el diálogo coincide con la celda', async ({
+    page,
+  }) => {
+    const mocks = await openWeek(page);
+    const target = weekCell(page, THURSDAY_WORD, '16:00');
+    const { from: box, to: cell } = await setUpDrag(page, target);
+    const ghost = ghostOf(page);
+    await dragBetween(page, onBlock(box, 30, 8), onBlock(cell, 20, 6), { release: false });
+    await expect(ghost).toHaveCount(1);
+    await expect(ghost).toHaveAttribute(
+      'aria-label',
+      `${MOCK_EVENT_TITLE}, 16:00 a 17:00, ${LUISA}`,
+    );
+    const ghostBox = await steadyBox(ghost);
+    expect(Math.abs(ghostBox.x - cell.x)).toBeLessThanOrEqual(4);
+    expect(Math.abs(ghostBox.y - cell.y)).toBeLessThanOrEqual(2);
+    await capture(page, 'arrastre-semana');
+    await page.mouse.up();
+
+    const dialog = rescheduleDialog(page);
+    await expect(dialog).toBeVisible();
+    expect(await dialogValues(dialog)).toEqual({
+      date: expect.stringContaining('17/12/2026'),
+      time: '16:00',
+      assignee: expect.stringContaining(LUISA),
+      ends: '17/12/2026 17:00',
+    });
+    await pickReason(page, dialog);
+    await submitButton(dialog).click();
+    await expect(dialog).toHaveCount(0);
+    expect(lastBody(mocks)).toMatchObject({
+      scheduledStartAt: at(THURSDAY, '16:00'),
+      scheduledEndAt: at(THURSDAY, '17:00'),
+    });
+    expect(lastBody(mocks)).not.toHaveProperty('assignedUserId');
+  });
+
+  test('con la rejilla desplazada y un rango más ancho, cada celda de destino coincide con el diálogo', async ({
+    page,
+  }) => {
+    // Una visita a las 05:00 y otra a las 21:00 ensanchan el rango (05:00 a 22:00): la rejilla de Semana desplaza en vertical.
+    const mocks = await openWeek(page, {}, [
+      visit('evt-madrugada', 'Revisión de madrugada', FRIDAY, '05:00', '06:00'),
+      visit('evt-noche', 'Revisión de noche', THURSDAY, '21:00', '22:00'),
+    ]);
+    const scroller = gridScroller(page);
+    expect(await scroller.evaluate((node) => node.scrollHeight > node.clientHeight + 100)).toBe(
+      true,
+    );
+    const targets = [
+      { day: FRIDAY_WORD, time: '05:30', date: '18/12/2026' },
+      { day: THURSDAY_WORD, time: '20:30', date: '17/12/2026' },
+      { day: WEDNESDAY_WORD, time: '18:00', date: '16/12/2026' },
+      { day: FRIDAY_WORD, time: '09:00', date: '18/12/2026' },
+    ];
+    for (const target of targets) {
+      await scroller.evaluate((node) => node.scrollTo(0, 0));
+      const cell = weekCell(page, target.day, target.time);
+      const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+      const first = await visibleBox(block);
+      await grabAt(page, onBlock(first, 30, 8));
+      await glideTo(page, onBlock(first, 34, 40), 3);
+      // Con el botón oprimido se gira la rueda hasta tener la celda a la vista, bajo la fila de días.
+      const header = await steadyBox(page.getByRole('columnheader').first());
+      const area = await steadyBox(scroller);
+      for (let turn = 0; turn < 30; turn += 1) {
+        const box = (await cell.boundingBox())!;
+        if (box.y >= header.y + header.height + 2 && box.y + box.height <= area.y + area.height - 2)
+          break;
+        await page.mouse.wheel(0, box.y < header.y + header.height ? -120 : 120);
+      }
+      const box = await steadyBox(cell);
+      await glideTo(page, { x: box.x + 12, y: box.y + box.height / 2 });
+      await page.mouse.up();
+      const dialog = rescheduleDialog(page);
+      await expect(dialog).toBeVisible();
+      const values = await dialogValues(dialog);
+      expect(values.time, `${target.day} ${target.time}`).toBe(target.time);
+      expect(values.date).toContain(target.date);
+      expect(values.ends).toBe(`${target.date} ${clockPlus(target.time, 60)}`);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    }
+    expect(mocks.rescheduleRequests).toHaveLength(0);
+  });
+});
+
+test.describe('Umbral de 5 px y clic (CA-RG-31, 32)', () => {
+  test('un movimiento de menos de 5 px es un clic: abre el detalle, sin fantasma ni diálogo (CA-RG-32)', async ({
+    page,
+  }) => {
+    const mocks = await openAgenda(page);
+    const box = await visibleBox(blockOf(page, MOCK_EVENT_TITLE, '14:00'));
+    await grabAt(page, onBlock(box, 30, 20));
+    await glideTo(page, onBlock(box, 33, 23), 2);
+    await expect(ghostOf(page)).toHaveCount(0);
+    await page.mouse.up();
+    await expect(drawerOf(page, MOCK_EVENT_TITLE)).toBeVisible();
+    await expect(ghostOf(page)).toHaveCount(0);
+    await expect(rescheduleDialog(page)).toHaveCount(0);
+    expect(mocks.rescheduleRequests).toHaveLength(0);
+  });
+
+  test('un clic sin movimiento abre el detalle y no el diálogo (CA-RG-32)', async ({ page }) => {
+    await openAgenda(page);
+    await blockOf(page, MOCK_EVENT_TITLE, '14:00').click();
+    await expect(drawerOf(page, MOCK_EVENT_TITLE)).toBeVisible();
+    await expect(rescheduleDialog(page)).toHaveCount(0);
+  });
+
+  test('desde 5 px ya es un arrastre: aparece el fantasma, y al soltar en la misma celda no se abre el detalle ni nada se guarda (CA-RG-31, 32)', async ({
+    page,
+  }) => {
+    const mocks = await openAgenda(page);
+    const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+    const box = await visibleBox(block);
+    await grabAt(page, onBlock(box, 20, 20));
+    await glideTo(page, onBlock(box, 28, 20), 4);
+    await expect(ghostOf(page)).toHaveCount(1);
+    await page.mouse.up();
+    await expectCancelled(page, mocks);
+    await expect(liveRegion(page, /Cambio cancelado/)).toHaveText(
+      new RegExp(`^Cambio cancelado\\. ${escape(MOCK_EVENT_TITLE)} sigue en su lugar\\.\u2060?$`),
+    );
+    // El clic que sigue a un arrastre se descarta una sola vez: el siguiente abre el detalle.
+    await block.click();
+    await expect(drawerOf(page, MOCK_EVENT_TITLE)).toBeVisible();
+  });
+
+  test('después de un arrastre que reagenda, el detalle tampoco se abre al soltar (CA-RG-32)', async ({
+    page,
+  }) => {
+    await openAgenda(page);
+    const target = cellNamed(page, LUISA, '17:00');
+    const { from: box, to: cell } = await setUpDrag(page, target);
+    await dragBetween(page, onBlock(box, 20, 20), centerOfBox(cell));
+    await expect(rescheduleDialog(page)).toBeVisible();
+    await expect(drawerOf(page, MOCK_EVENT_TITLE)).toHaveCount(0);
+  });
+});
+
+test.describe('Cancelar el arrastre (CA-RG-31)', () => {
+  const prepare = async (page: Page) => {
+    const mocks = await openAgenda(page);
+    const target = cellNamed(page, MATEO, '16:00');
+    const { block, from: box, to: cell } = await setUpDrag(page, target);
+    await grabAt(page, onBlock(box, 20, 20));
+    await glideTo(page, centerOfBox(cell));
+    await expect(ghostOf(page)).toHaveCount(1);
+    return { mocks, block, box, cell };
+  };
+
+  test('Escape durante el arrastre quita el fantasma, lo anuncia y devuelve el foco a la visita; soltar después no hace nada', async ({
+    page,
+  }) => {
+    const { mocks, block, cell } = await prepare(page);
+    await page.keyboard.press('Escape');
+    await expect(ghostOf(page)).toHaveCount(0);
+    await expect(liveRegion(page, /Cambio cancelado/)).toHaveText(
+      new RegExp(`^Cambio cancelado\\. ${escape(MOCK_EVENT_TITLE)} sigue en su lugar\\.\u2060?$`),
+    );
+    await expect(block).toBeFocused();
+    // Seguir moviendo y soltar ya no es un gesto.
+    await glideTo(page, onBlock(cell, 30, 10));
+    await page.mouse.up();
+    await expectCancelled(page, mocks);
+  });
+
+  test('soltar fuera de la rejilla cancela sin petición ni diálogo', async ({ page }) => {
+    const { mocks } = await prepare(page);
+    await glideTo(page, { x: 600, y: 110 });
+    await page.mouse.up();
+    await expectCancelled(page, mocks);
+  });
+
+  test('volver al punto de partida y soltar cancela: es el mismo sitio', async ({ page }) => {
+    const { mocks, box } = await prepare(page);
+    await glideTo(page, onBlock(box, 20, 20));
+    await page.mouse.up();
+    await expectCancelled(page, mocks);
+  });
+
+  test('perder el gesto del navegador (pointercancel) cancela y restituye el cursor', async ({
+    page,
+  }) => {
+    const { mocks } = await prepare(page);
+    await page.evaluate(() =>
+      document.dispatchEvent(new PointerEvent('pointercancel', { pointerType: 'mouse' })),
+    );
+    await expect(ghostOf(page)).toHaveCount(0);
+    await page.mouse.up();
+    await expectCancelled(page, mocks);
+  });
+});
+
+/** Cursor que el navegador aplica de verdad bajo el puntero. */
+const cursorUnder = (page: Page, at: Point) =>
+  page.evaluate(
+    ([x, y]) => getComputedStyle(document.elementFromPoint(x as number, y as number)!).cursor,
+    [at.x, at.y],
+  );
+
+const HELP_FINE =
+  'Arrastra una visita para reagendarla o, con ella enfocada, muévela con Alt y flechas; Enter abre el diálogo y Escape cancela.';
+const HELP_COARSE =
+  'Con una visita enfocada, muévela con Alt y flechas para reagendarla; Enter abre el diálogo y Escape cancela.';
+
+const gridDragMode = (page: Page) =>
+  page.getByRole('grid').evaluate((grid) => grid.getAttribute('data-reschedule-drag'));
+
+// Tras soltar o cancelar no queda ni el atributo ni las clases del cursor, ni estilo en body.
+const expectCursorClean = async (page: Page, block: Locator, at: Point) => {
+  expect(await gridDragMode(page)).toBeNull();
+  expect(await page.getByRole('grid').evaluate((grid) => grid.className)).not.toContain(
+    'data-reschedule-drag',
+  );
+  expect(await page.evaluate(() => document.body.style.cursor)).toBe('');
+  expect(await block.evaluate((node) => getComputedStyle(node).cursor)).toBe('grab');
+  expect(['grabbing', 'ew-resize', 'ns-resize']).not.toContain(await cursorUnder(page, at));
+};
+
+const resizeHandle = (page: Page, id = 'evt-001') => page.locator(`[data-event-resize="${id}"]`);
+
+test.describe('Asa de duración (CA-RG-33)', () => {
+  const DAY_CASES = [
+    { name: 'estirar dos franjas', cell: '16:00', ends: '16:30' },
+    { name: 'acortar a la franja anterior', cell: '14:00', ends: '14:30' },
+    {
+      name: 'acortar con el mínimo de 30 min al soltar antes del inicio',
+      cell: '13:00',
+      ends: '14:30',
+    },
+    { name: 'estirar una franja', cell: '15:00', ends: '15:30' },
+  ];
+  for (const item of DAY_CASES) {
+    test(`Día: ${item.name} (la hora de llegada no cambia; termina ${item.ends})`, async ({
+      page,
+    }) => {
+      const mocks = await openAgenda(page);
+      const target = cellNamed(page, LUISA, item.cell);
+      const { to: cell } = await setUpDrag(page, target);
+      const handle = await steadyBox(resizeHandle(page));
+      await dragBetween(page, centerOfBox(handle), centerOfBox(cell), { release: false });
+      await expect(ghostOf(page)).toHaveAttribute(
+        'aria-label',
+        `${MOCK_EVENT_TITLE}, 14:00 a ${item.ends}, ${LUISA}`,
+      );
+      await page.mouse.up();
+      const dialog = rescheduleDialog(page);
+      await expect(dialog).toBeVisible();
+      const values = await dialogValues(dialog);
+      expect(values.time).toBe('14:00');
+      expect(values.ends).toBe(`16/12/2026 ${item.ends}`);
+      expect(values.assignee).toContain(LUISA);
+      // El asa no cambia el responsable.
+      await pickReason(page, dialog);
+      await submitButton(dialog).click();
+      await expect(dialog).toHaveCount(0);
+      expect(lastBody(mocks)).toMatchObject({
+        scheduledStartAt: at(TODAY, '14:00'),
+        scheduledEndAt: at(TODAY, item.ends),
+      });
+      expect(lastBody(mocks)).not.toHaveProperty('assignedUserId');
+    });
+  }
+
+  const WEEK_CASES = [
+    { name: 'estirar', cell: '16:00', ends: '16:30' },
+    { name: 'acortar', cell: '14:00', ends: '14:30' },
+    {
+      name: 'acortar con el mínimo de 30 min al soltar antes del inicio',
+      cell: '12:00',
+      ends: '14:30',
+    },
+  ];
+  for (const item of WEEK_CASES) {
+    test(`Semana: ${item.name} con el borde inferior (termina ${item.ends})`, async ({ page }) => {
+      const mocks = await openWeek(page);
+      const target = weekCell(page, WEDNESDAY_WORD, item.cell);
+      const { to: cell } = await setUpDrag(page, target);
+      const handle = await steadyBox(resizeHandle(page));
+      expect(handle.height).toBeCloseTo(8, 0);
+      await dragBetween(page, centerOfBox(handle), centerOfBox(cell));
+      const dialog = rescheduleDialog(page);
+      await expect(dialog).toBeVisible();
+      const values = await dialogValues(dialog);
+      expect(values.time).toBe('14:00');
+      expect(values.date).toContain('16/12/2026');
+      expect(values.ends).toBe(`16/12/2026 ${item.ends}`);
+      await page.keyboard.press('Escape');
+      expect(mocks.rescheduleRequests).toHaveLength(0);
+    });
+  }
+
+  test('el asa mide 8 px, está en el borde derecho de Día y no se anuncia ni recibe foco', async ({
+    page,
+  }) => {
+    await openAgenda(page);
+    const handle = resizeHandle(page);
+    await expect(handle).toHaveAttribute('aria-hidden', 'true');
+    await expect(handle).toHaveAttribute('tabindex', '-1');
+    const box = await steadyBox(handle);
+    const block = await steadyBox(blockOf(page, MOCK_EVENT_TITLE, '14:00'));
+    expect(box.width).toBeCloseTo(8, 0);
+    expect(Math.abs(box.x + box.width - (block.x + block.width))).toBeLessThanOrEqual(1);
+    expect(await handle.evaluate((node) => getComputedStyle(node).cursor)).toBe('ew-resize');
+
+    // El Tab recorre la rejilla sin detenerse nunca en el asa.
+    await blockOf(page, MOCK_EVENT_TITLE, '14:00').focus();
+    for (let turn = 0; turn < 25; turn += 1) {
+      await page.keyboard.press('Tab');
+      expect(
+        await page.evaluate(() => document.activeElement?.hasAttribute('data-event-resize')),
+      ).toBe(false);
+    }
+    // Ni el árbol de accesibilidad ni el nombre del bloque la mencionan.
+    await expect(page.getByRole('button', { name: /asa|duración/i })).toHaveCount(0);
+  });
+
+  test('oprimir y soltar sobre el asa sin mover no abre el detalle ni enfoca nada', async ({
+    page,
+  }) => {
+    const mocks = await openAgenda(page);
+    await page.getByRole('button', { name: 'Hoy' }).focus();
+    const before = await focused(page);
+    const handle = await visibleBox(resizeHandle(page));
+    await page.mouse.move(handle.x + 4, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(drawerOf(page, MOCK_EVENT_TITLE)).toHaveCount(0);
+    await expectCancelled(page, mocks);
+    expect(await focused(page)).toBe(before);
+  });
+
+  test('el asa no tapa el clic del bloque: el centro y el borde sin asa abren el detalle', async ({
+    page,
+  }) => {
+    await openAgenda(page);
+    const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+    const box = await visibleBox(block);
+    // Lo que hay bajo el puntero en el centro, y 12 px antes del borde derecho, es el bloque (no el asa).
+    for (const dx of [box.width / 2, box.width - 12]) {
+      const hit = await page.evaluate(
+        ([x, y]) => {
+          const node = document.elementFromPoint(x as number, y as number);
+          return {
+            insideBlock: Boolean(node?.closest('[data-event-id]')),
+            isHandle: Boolean(node?.closest('[data-event-resize]')),
+          };
+        },
+        [box.x + dx, box.y + box.height / 2],
+      );
+      expect(hit).toEqual({ insideBlock: true, isHandle: false });
+    }
+    await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2);
+    await expect(drawerOf(page, MOCK_EVENT_TITLE)).toBeVisible();
+  });
+});
+
+test.describe('Choque al soltar (CA-RG-36)', () => {
+  const CLASH = `Choca con otra visita de ${MATEO}, de 15:30 a 16:30. Elige otra hora u otro responsable.`;
+  const withClash = () => [
+    visit('evt-mateo', 'Revisión de acometida', TODAY, '15:30', '16:30', {
+      assignedUserId: MATEO_ID,
+    }),
+  ];
+
+  test('el fantasma avisa con borde, icono y texto, y el diálogo abre con el error; nada se guarda', async ({
+    page,
+  }) => {
+    const mocks = await openAgenda(page, {}, { extra: withClash() });
+    const target = cellNamed(page, MATEO, '15:30');
+    const { from: box, to: cell } = await setUpDrag(page, target);
+    await dragBetween(page, onBlock(box, 20, 20), centerOfBox(cell), { release: false });
+    const ghost = ghostOf(page);
+    await expect(ghost).toHaveAttribute('data-conflict', 'true');
+    await expect(ghost).not.toContainText('Choca');
+    await expect(ghost.locator('svg').first()).toHaveAttribute('class', /triangle-alert|alert/);
+    await expect(liveRegion(page, /Moviendo/)).toContainText(CLASH);
+    await capture(page, 'arrastre-choque-claro');
+    await setTheme(page, 'dark');
+    await capture(page, 'arrastre-choque-oscuro');
+    await setTheme(page, 'light');
+
+    await page.mouse.up();
+    const dialog = rescheduleDialog(page);
+    await expect(dialog.getByRole('alert')).toHaveText(CLASH);
+    expect((await dialogValues(dialog)).time).toBe('15:30');
+    await pickReason(page, dialog);
+    await submitButton(dialog).click();
+    await expect(timeField(dialog)).toBeFocused();
+    expect(mocks.rescheduleRequests).toHaveLength(0);
+    // Corregir la hora quita el aviso y guarda.
+    await pickTime(page, dialog, '17:00');
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await submitButton(dialog).click();
+    await expect(dialog).toHaveCount(0);
+    expect(lastBody(mocks)).toMatchObject({
+      assignedUserId: MATEO_ID,
+      scheduledStartAt: at(TODAY, '17:00'),
+    });
+  });
+
+  test('sin choque conocido el fantasma no avisa', async ({ page }) => {
+    await openAgenda(page, {}, { extra: withClash() });
+    const target = cellNamed(page, MATEO, '17:00');
+    const { from: box, to: cell } = await setUpDrag(page, target);
+    await dragBetween(page, onBlock(box, 20, 20), centerOfBox(cell), { release: false });
+    await expect(ghostOf(page)).toHaveCount(1);
+    await expect(ghostOf(page)).not.toHaveAttribute('data-conflict', 'true');
+    await page.mouse.up();
+    await expect(rescheduleDialog(page).getByRole('alert')).toHaveCount(0);
+  });
+});
+
+test.describe('Lo que no se arrastra (CA-RG-34, 35)', () => {
+  /** Arrastre largo con el ratón sobre un bloque: no debe nacer fantasma, diálogo ni petición. */
+  const tryDrag = async (page: Page, mocks: Mocks, title: string, from: string) => {
+    const box = await visibleBox(blockOf(page, title, from));
+    await grabAt(page, onBlock(box, 20, 20));
+    await glideTo(page, onBlock(box, 140, 80));
+    await expect(ghostOf(page)).toHaveCount(0);
+    await page.mouse.up();
+    await expect(ghostOf(page)).toHaveCount(0);
+    await expect(rescheduleDialog(page)).toHaveCount(0);
+    expect(mocks.rescheduleRequests).toHaveLength(0);
+  };
+
+  for (const status of ['EN_ROUTE', 'IN_PROGRESS'] as const) {
+    test(`una visita ${status === 'EN_ROUTE' ? 'en ruta' : 'en curso'} no muestra asa, no tiene cursor de agarre y no se arrastra`, async ({
+      page,
+    }) => {
+      const mocks = await openAgenda(
+        page,
+        {},
+        { extra: [visit('evt-x', 'Visita sin arrastre', TODAY, '11:00', '12:00', { status })] },
+      );
+      const block = blockOf(page, 'Visita sin arrastre', '11:00');
+      await expect(resizeHandle(page, 'evt-x')).toHaveCount(0);
+      expect(await block.evaluate((node) => getComputedStyle(node).cursor)).not.toBe('grab');
+      // La visita de siempre, que sí se puede, conserva su asa.
+      await expect(resizeHandle(page)).toHaveCount(1);
+      await tryDrag(page, mocks, 'Visita sin arrastre', '11:00');
+    });
+  }
+
+  test('sin `wfm.dispatch.manage` ningún bloque tiene asa ni se arrastra', async ({ page }) => {
+    const mocks = await openAgenda(page, {
+      effectivePermissions: WFM_ADMIN_PERMISSIONS.filter((key) => key !== 'wfm.dispatch.manage'),
+    });
+    await expect(page.locator('[data-event-resize]')).toHaveCount(0);
+    expect(
+      await blockOf(page, MOCK_EVENT_TITLE, '14:00').evaluate(
+        (node) => getComputedStyle(node).cursor,
+      ),
+    ).not.toBe('grab');
+    await tryDrag(page, mocks, MOCK_EVENT_TITLE, '14:00');
+  });
+
+  test('Mes no se arrastra ni pinta asa', async ({ page }) => {
+    const mocks = await openAgenda(page);
+    await page.getByRole('radio', { name: 'Mes', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Mapa mensual' })).toBeAttached();
+    await expect(page.locator('[data-event-resize]')).toHaveCount(0);
+    await expect(page.locator('[aria-keyshortcuts*="Alt+Arrow"]')).toHaveCount(0);
+    // Arrastre largo sobre las celdas del mes: ningún fantasma.
+    const grid = await visibleBox(page.getByRole('grid'));
+    await grabAt(page, { x: grid.x + 100, y: grid.y + 120 });
+    await glideTo(page, { x: grid.x + 400, y: grid.y + 200 });
+    await expect(ghostOf(page)).toHaveCount(0);
+    await page.mouse.up();
+    await expect(rescheduleDialog(page)).toHaveCount(0);
+    expect(mocks.rescheduleRequests).toHaveLength(0);
+  });
+
+  test('Lista no se arrastra: sin asa, sin filas arrastrables y sin fantasma', async ({ page }) => {
+    const mocks = await openAgenda(page);
+    await openListView(page);
+    await expect(page.locator('[data-event-resize]')).toHaveCount(0);
+    await expect(page.locator('table [draggable="true"]')).toHaveCount(0);
+    const row = await visibleBox(page.getByRole('row', { name: new RegExp(MOCK_EVENT_TITLE) }));
+    await grabAt(page, { x: row.x + 60, y: row.y + row.height / 2 });
+    await glideTo(page, { x: row.x + 300, y: row.y + row.height + 40 });
+    await expect(ghostOf(page)).toHaveCount(0);
+    await page.mouse.up();
+    await expect(rescheduleDialog(page)).toHaveCount(0);
+    expect(mocks.rescheduleRequests).toHaveLength(0);
+  });
+});
+
+test.describe('Puntero grueso emulado (CA-RG-34)', () => {
+  for (const width of [1440, 390]) {
+    test.describe(`${width} px con táctil`, () => {
+      test.use({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+        hasTouch: true,
+        isMobile: true,
+      });
+
+      test('sin asa, sin arrastre con el dedo y el desplazamiento funciona', async ({ page }) => {
+        const filler = Array.from({ length: 14 }, (_, index) =>
+          visit(
+            `evt-relleno-${index}`,
+            `Visita de relleno ${index}`,
+            TODAY,
+            `${String(8 + (index % 9)).padStart(2, '0')}:00`,
+            `${String(9 + (index % 9)).padStart(2, '0')}:00`,
+          ),
+        );
+        const mocks = await openAgenda(
+          page,
+          {},
+          { width, height: width === 390 ? 844 : 900, waitForGrid: width === 1440, extra: filler },
+        );
+        expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+        // A 390 px la agenda es una lista sin rejilla ni ayuda de arrastre; a 1440 px la ayuda no ofrece arrastrar.
+        if (width === 1440) {
+          await expect(page.getByText(HELP_COARSE)).toHaveCount(1);
+          await expect(page.getByText('Arrastra una visita')).toHaveCount(0);
+        }
+        const block = blockOf(page, MOCK_EVENT_TITLE, width === 1440 ? '14:00' : undefined);
+        await expect(block).toBeVisible();
+        // El asa no se pinta: o no existe o está oculta.
+        for (const handle of await page.locator('[data-event-resize]').all()) {
+          await expect(handle).toBeHidden();
+        }
+        expect(await block.evaluate((node) => getComputedStyle(node).cursor)).not.toBe('grab');
+
+        // Un dedo que se arrastra sobre el bloque no crea fantasma ni abre el diálogo.
+        const session = await page.context().newCDPSession(page);
+        const box = await visibleBox(block);
+        const start = { x: box.x + Math.min(30, box.width / 2), y: box.y + box.height / 2 };
+        await session.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [start],
+        });
+        for (let step = 1; step <= 6; step += 1) {
+          await session.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [{ x: start.x + step * 25, y: start.y + step * 4 }],
+          });
+        }
+        await expect(ghostOf(page)).toHaveCount(0);
+        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await expect(ghostOf(page)).toHaveCount(0);
+        await expect(rescheduleDialog(page)).toHaveCount(0);
+        expect(mocks.rescheduleRequests).toHaveLength(0);
+        await page.keyboard.press('Escape');
+
+        // El desplazamiento con el dedo, empezando sobre un bloque, mueve la pantalla o la rejilla.
+        const scroller = width === 1440 ? gridScroller(page) : null;
+        // A 390 px la pantalla desplaza el documento o el contenedor principal: se suman todos los ancestros.
+        const scrolled = () =>
+          block.evaluate((node) => {
+            let total = window.scrollY;
+            for (let el: HTMLElement | null = node; el; el = el.parentElement)
+              total += el.scrollTop;
+            return total;
+          });
+        const before = await (scroller ? scroller.evaluate((node) => node.scrollLeft) : scrolled());
+        // Dos barridos opuestos con el dedo, empezando sobre el bloque: uno de los dos tiene a dónde ir.
+        const position = () =>
+          scroller ? scroller.evaluate((node) => node.scrollLeft) : scrolled();
+        const seen: number[] = [];
+        for (const sign of [-1, 1]) {
+          const from = await visibleBox(block);
+          const x = from.x + Math.min(30, from.width / 2);
+          const y = from.y + from.height / 2;
+          await session.send('Input.dispatchTouchEvent', {
+            type: 'touchStart',
+            touchPoints: [{ x, y }],
+          });
+          for (let step = 1; step <= 12; step += 1) {
+            const delta = (180 * step * sign) / 12;
+            await session.send('Input.dispatchTouchEvent', {
+              type: 'touchMove',
+              touchPoints: [scroller ? { x: x + delta, y } : { x, y: y + delta }],
+            });
+            await page.waitForTimeout(16);
+          }
+          await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          await page.waitForTimeout(500);
+          seen.push(await position());
+        }
+        expect(
+          seen.some((value) => value !== before),
+          `el barrido con el dedo desplaza la pantalla (antes ${before}, después ${seen.join(' y ')})`,
+        ).toBe(true);
+        await expect(ghostOf(page)).toHaveCount(0);
+        await expect(rescheduleDialog(page)).toHaveCount(0);
+      });
+    });
+  }
+
+  test.describe('1440 px con táctil', () => {
+    test.use({ viewport: { width: 1440, height: 900 }, hasTouch: true, isMobile: true });
+    test('con un ratón conectado tampoco se arrastra: sin fantasma, sin diálogo, sin petición', async ({
+      page,
+    }) => {
+      const mocks = await openAgenda(page);
+      expect(await page.evaluate(() => matchMedia('(pointer: fine)').matches)).toBe(false);
+      const target = cellNamed(page, MATEO, '16:00');
+      const { block, from: box, to: cell } = await setUpDrag(page, target);
+      await dragBetween(page, onBlock(box, 20, 20), centerOfBox(cell), { release: false });
+      await expect(ghostOf(page)).toHaveCount(0);
+      expect(await gridDragMode(page)).toBeNull();
+      await page.mouse.up();
+      await expect(ghostOf(page)).toHaveCount(0);
+      await expect(rescheduleDialog(page)).toHaveCount(0);
+      expect(mocks.rescheduleRequests).toHaveLength(0);
+      expect(await block.evaluate((node) => getComputedStyle(node).opacity)).toBe('1');
+    });
+
+    test('Semana: tampoco hay asa ni bloque agarrable', async ({ page }) => {
+      await openWeek(page);
+      for (const handle of await page.locator('[data-event-resize]').all()) {
+        await expect(handle).toBeHidden();
+      }
+      expect(
+        await blockOf(page, MOCK_EVENT_TITLE, '14:00').evaluate(
+          (node) => getComputedStyle(node).cursor,
+        ),
+      ).not.toBe('grab');
+    });
+  });
+});
+
+test.describe('Varios carriles solapados (CA-RG-31)', () => {
+  const lanes = () => [visit('evt-carril', 'Visita del segundo carril', TODAY, '14:30', '15:30')];
+
+  for (const lane of [
+    { title: 'Visita del segundo carril', from: '14:30', id: 'evt-carril', ends: '17:30' },
+    { title: MOCK_EVENT_TITLE, from: '14:00', id: 'evt-001', ends: '17:00' },
+  ]) {
+    test(`se mueve la visita agarrada: «${lane.title}»`, async ({ page }) => {
+      const mocks = await openAgenda(page, {}, { extra: lanes() });
+      const first = await visibleBox(blockOf(page, MOCK_EVENT_TITLE, '14:00'));
+      const second = await visibleBox(blockOf(page, 'Visita del segundo carril', '14:30'));
+      expect(second.y, 'los dos bloques están en carriles distintos').toBeGreaterThan(first.y + 20);
+
+      const target = cellNamed(page, MATEO, '16:00');
+      const { block, from: box, to: cell } = await setUpDrag(page, target, lane.title, lane.from);
+      await dragBetween(page, onBlock(box, 24, 12), centerOfBox(cell), { release: false });
+      const ghost = ghostOf(page);
+      await expect(ghost).toHaveCount(1);
+      await expect(ghost).toHaveAttribute('aria-label', new RegExp(`^${escape(lane.title)},`));
+      await page.mouse.up();
+      const dialog = rescheduleDialog(page);
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(lane.title);
+      const values = await dialogValues(dialog);
+      expect(values.assignee).toContain(MATEO);
+      await pickReason(page, dialog);
+      await submitButton(dialog).click();
+      await expect(dialog).toHaveCount(0);
+      expect(mocks.rescheduleRequests.at(-1)?.eventId).toBe(lane.id);
+      // La otra visita no se movió.
+      const other = mocks.events.find((event) =>
+        event.id !== lane.id && event.id !== 'evt-001' ? true : event.id !== lane.id,
+      );
+      expect(other?.assignedUserId).not.toBe(MATEO_ID);
+      void block;
+    });
+  }
+});
+
+test.describe('Sin regresión (CA-RG-31)', () => {
+  test('seleccionar una franja libre con el ratón abre «Nueva visita» y no empieza un arrastre', async ({
+    page,
+  }) => {
+    const mocks = await openAgenda(page);
+    const free = await visibleBox(cellNamed(page, MATEO, '17:00'));
+    await grabAt(page, { x: free.x + 20, y: free.y + 20 });
+    await glideTo(page, { x: free.x + 22, y: free.y + 21 }, 2);
+    await expect(ghostOf(page)).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/dashboard\/scheduling\/agenda\/new\?/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Nueva visita' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Hora de llegada' })).toContainText('17:00');
+    expect(mocks.rescheduleRequests).toHaveLength(0);
+  });
+
+  test('arrastrar una solicitud pendiente a la agenda sigue creando el borrador', async ({
+    page,
+  }) => {
+    const mocks = await openAgenda(page);
+    const card = page
+      .locator('[draggable="true"]')
+      .filter({ hasText: 'Cliente GPON Norte' })
+      .first();
+    await card.dragTo(cellNamed(page, LUISA, '17:00'));
+    await expect(page.getByRole('button', { name: 'Confirmar agenda', exact: true })).toBeVisible();
+    await expect(ghostOf(page)).toHaveCount(0);
+    await expect(rescheduleDialog(page)).toHaveCount(0);
+    expect(mocks.rescheduleRequests).toHaveLength(0);
+  });
+
+  test('Alt + flechas sigue creando el fantasma, también después de cancelar un arrastre', async ({
+    page,
+  }) => {
+    const mocks = await openAgenda(page);
+    const target = cellNamed(page, MATEO, '16:00');
+    const { from: box, to: cell } = await setUpDrag(page, target);
+    await dragBetween(page, onBlock(box, 20, 20), centerOfBox(cell), { release: false });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+    await expect(block).toBeFocused();
+    await expect(ghostOf(page)).toHaveCount(0);
+    // Cancelar devuelve el foco a la visita en el siguiente cuadro; sin esperarlo, ese foco tardío le
+    // quitaría el foco a un fantasma de teclado creado en el mismo instante (una persona no teclea tan rápido).
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect(ghostOf(page)).toBeFocused();
+    await expect(liveRegion(page, /Moviendo/)).toContainText('14:30 a 15:30');
+    await page.keyboard.press('Enter');
+    const dialog = rescheduleDialog(page);
+    await expect(reasonField(dialog)).toBeFocused();
+    await pickReason(page, dialog);
+    await submitButton(dialog).click();
+    await expect(dialog).toHaveCount(0);
+    expect(lastBody(mocks)).toMatchObject({ scheduledStartAt: at(TODAY, '14:30') });
+  });
+});
+
+test.describe('Cursor, bloque agarrado y fantasma (CA-RG-24, 31)', () => {
+  test('Día: el bloque agarrado baja a 92 % con sombra y el cursor es de agarre; al soltar todo vuelve', async ({
+    page,
+  }) => {
+    await openAgenda(page);
+    const target = cellNamed(page, MATEO, '16:00');
+    const { block, from: box, to: cell } = await setUpDrag(page, target);
+    const style = () =>
+      block.evaluate((node) => {
+        const css = getComputedStyle(node);
+        return { opacity: css.opacity, shadow: css.boxShadow, cursor: css.cursor };
+      });
+    expect(await style()).toMatchObject({ opacity: '1', cursor: 'grab' });
+    await dragBetween(page, onBlock(box, 20, 20), centerOfBox(cell), { release: false });
+    const dragged = await style();
+    expect(dragged.opacity).toBe('0.92');
+    expect(dragged.shadow).not.toBe('none');
+    expect(await gridDragMode(page)).toBe('move');
+    expect(await style()).toMatchObject({ cursor: 'grabbing' });
+    await capture(page, 'arrastre-dia-claro');
+    await setTheme(page, 'dark');
+    await capture(page, 'arrastre-dia-oscuro');
+    await setTheme(page, 'light');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await style()).toMatchObject({ opacity: '1', cursor: 'grab' });
+    expect(await gridDragMode(page)).toBeNull();
+    expect(
+      await page.evaluate(() => [document.body.style.cursor, document.body.style.userSelect]),
+    ).toEqual(['', '']);
+  });
+
+  for (const end of ['soltar', 'cancelar con Escape'] as const) {
+    test(`mover: bajo el puntero se ve el cursor de agarre y se limpia al ${end}`, async ({
+      page,
+    }) => {
+      await openAgenda(page);
+      const target = cellNamed(page, MATEO, '16:00');
+      const { block, from: box, to: cell } = await setUpDrag(page, target);
+      await dragBetween(page, onBlock(box, 20, 20), centerOfBox(cell), { release: false });
+      expect(await gridDragMode(page)).toBe('move');
+      expect(await cursorUnder(page, centerOfBox(cell))).toBe('grabbing');
+      expect(await cursorUnder(page, onBlock(box, 20, 20))).toBe('grabbing');
+      if (end === 'soltar') await page.mouse.up();
+      else {
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+      }
+      await expectCursorClean(page, block, centerOfBox(cell));
+    });
+  }
+
+  test('Semana: fantasma y bloque agarrado en claro y oscuro', async ({ page }) => {
+    await openWeek(page);
+    const target = weekCell(page, THURSDAY_WORD, '16:00');
+    const { from: box, to: cell } = await setUpDrag(page, target);
+    await dragBetween(page, onBlock(box, 30, 8), onBlock(cell, 20, 6), { release: false });
+    await expect(ghostOf(page)).toHaveCount(1);
+    await capture(page, 'arrastre-semana-claro');
+    await setTheme(page, 'dark');
+    await capture(page, 'arrastre-semana-oscuro');
+    await setTheme(page, 'light');
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+  });
+
+  for (const view of ['day', 'week'] as const) {
+    for (const end of ['soltar', 'cancelar con Escape'] as const) {
+      test(`estirar en ${view === 'day' ? 'Día (ew-resize)' : 'Semana (ns-resize)'}: el cursor se ve bajo el puntero y se limpia al ${end}`, async ({
+        page,
+      }) => {
+        await openAgenda(page);
+        if (view === 'week') {
+          await page.getByRole('radio', { name: 'Semana', exact: true }).click();
+          await expect(page.getByRole('grid')).toBeVisible();
+        }
+        const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+        const handle = await visibleBox(resizeHandle(page));
+        const expected = view === 'day' ? 'ew-resize' : 'ns-resize';
+        expect(await resizeHandle(page).evaluate((node) => getComputedStyle(node).cursor)).toBe(
+          expected,
+        );
+        await grabAt(page, centerOfBox(handle));
+        const to =
+          view === 'day'
+            ? { x: handle.x + 100, y: handle.y + 10 }
+            : { x: handle.x + 3, y: handle.y + 100 };
+        await glideTo(page, to);
+        expect(await gridDragMode(page)).toBe(view === 'day' ? 'ew' : 'ns');
+        expect(await cursorUnder(page, to)).toBe(expected);
+        expect(await page.evaluate(() => document.body.style.cursor)).toBe('');
+        if (end === 'soltar') await page.mouse.up();
+        else {
+          await page.keyboard.press('Escape');
+          await page.mouse.up();
+        }
+        await expectCursorClean(page, block, to);
+      });
+    }
+  }
+});
+
+test.describe('Texto de ayuda con puntero fino', () => {
+  for (const view of ['day', 'week'] as const) {
+    test(`${view === 'day' ? 'Día' : 'Semana'}: ofrece arrastrar y no habla de «fantasma»`, async ({
+      page,
+    }) => {
+      await openAgenda(page);
+      if (view === 'week') {
+        await page.getByRole('radio', { name: 'Semana', exact: true }).click();
+        await expect(page.getByRole('grid')).toBeVisible();
+      }
+      await expect(page.getByText(HELP_FINE)).toHaveCount(1);
+      await expect(page.getByText(HELP_COARSE)).toHaveCount(0);
+      expect(await page.locator('body').innerText()).not.toMatch(/fantasma/i);
+    });
+  }
+});
+
+test.describe('Horas fuera de la vista (CA-RG-31)', () => {
+  test('sin desplazamiento automático: se llega a una hora oculta girando la rueda con el botón oprimido', async ({
+    page,
+  }, testInfo) => {
+    await openAgenda(
+      page,
+      {},
+      {
+        extra: [
+          visit('evt-madrugada', 'Revisión de madrugada', TODAY, '05:00', '06:00', {
+            assignedUserId: MATEO_ID,
+          }),
+          visit('evt-noche', 'Revisión de noche', TODAY, '21:00', '22:00', {
+            assignedUserId: MATEO_ID,
+          }),
+        ],
+      },
+    );
+    const scroller = gridScroller(page);
+    const block = blockOf(page, MOCK_EVENT_TITLE, '14:00');
+    const box = await visibleBox(block);
+    const area = await steadyBox(scroller);
+    await grabAt(page, onBlock(box, 20, 20));
+    await glideTo(page, { x: area.x + area.width - 6, y: box.y + 20 });
+    const left0 = await scroller.evaluate((node) => node.scrollLeft);
+    // Un segundo sobre el borde: ¿la rejilla sigue sola?
+    await page.waitForTimeout(1200);
+    const left1 = await scroller.evaluate((node) => node.scrollLeft);
+    testInfo.annotations.push({
+      type: 'auto-desplazamiento',
+      description: `scrollLeft ${left0} -> ${left1} tras 1,2 s con el puntero en el borde derecho`,
+    });
+    // Con la rueda se llega: el siguiente movimiento recalcula la celda bajo el puntero.
+    const target = cellNamed(page, MATEO, '20:00');
+    for (let turn = 0; turn < 30; turn += 1) {
+      const cell = await target.boundingBox();
+      if (cell && cell.x + cell.width <= area.x + area.width - 4 && cell.x >= area.x + 140) break;
+      await page.mouse.wheel(150, 0);
+    }
+    const cell = await steadyBox(target);
+    await glideTo(page, { x: cell.x + 10, y: cell.y + cell.height / 2 });
+    await page.mouse.up();
+    const dialog = rescheduleDialog(page);
+    await expect(dialog).toBeVisible();
+    expect((await dialogValues(dialog)).time).toBe('20:00');
+    expect((await dialogValues(dialog)).assignee).toContain(MATEO);
+  });
+});

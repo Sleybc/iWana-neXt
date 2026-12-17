@@ -2,6 +2,7 @@
 import {
   GHOST_STEP_MINUTES,
   applyGhostKey,
+  dragGhost,
   keyLimit,
   moveGhost,
   resizeGhost,
@@ -76,5 +77,41 @@ describe('fantasma de Reagendar', () => {
     expect(applyGhostKey(ghost, 'ArrowRight', false, week)?.ghost?.dayKey).toBe('2026-12-18');
     expect(applyGhostKey(ghost, 'ArrowRight', true, day)?.ghost?.durationMin).toBe(90);
     expect(applyGhostKey(ghost, 'Enter', false, day)).toBeNull();
+  });
+});
+
+describe('dragGhost (arrastre, CA-RG-31)', () => {
+  const ctx = (view: 'day' | 'week') => ({ view, range, rows, dayDates: days });
+  // En Día la columna es la franja y la fila el responsable; en Semana, al revés: fila franja y columna día.
+  it('Día: conserva el punto de agarre y cambia hora y responsable', () => {
+    const next = dragGhost(ghost, 'move', { row: 0, col: 5 }, { row: 1, col: 2 }, ctx('day'));
+    expect(next).toMatchObject({ startMin: 9 * 60 + 90, assignedUserId: 'a' });
+  });
+  it('Día: una fila sin disponibilidad no mueve el fantasma', () => {
+    expect(dragGhost(ghost, 'move', { row: 2, col: 2 }, { row: 1, col: 2 }, ctx('day'))).toBeNull();
+  });
+  it('Semana: cambia día y hora y no toca al responsable', () => {
+    const next = dragGhost(ghost, 'move', { row: 4, col: 2 }, { row: 2, col: 1 }, ctx('week'));
+    expect(next).toMatchObject({
+      startMin: 9 * 60 + 60,
+      dayKey: '2026-12-18',
+      assignedUserId: 'b',
+    });
+  });
+  it('no sale del horario visible por ninguno de los dos lados', () => {
+    expect(
+      dragGhost(ghost, 'move', { row: 1, col: 0 }, { row: 1, col: 18 }, ctx('day'))?.startMin,
+    ).toBe(8 * 60);
+    expect(
+      dragGhost(ghost, 'move', { row: 1, col: 40 }, { row: 1, col: 0 }, ctx('day'))?.startMin,
+    ).toBe(17 * 60);
+  });
+  it('estirar fija el fin al de la franja bajo el puntero, con 30 min de mínimo', () => {
+    expect(
+      dragGhost(ghost, 'resize', { row: 0, col: 6 }, { row: 0, col: 3 }, ctx('day'))?.durationMin,
+    ).toBe(150); // el fin pasa de 10:00 a 11:30
+    expect(
+      dragGhost(ghost, 'resize', { row: 0, col: 0 }, { row: 0, col: 3 }, ctx('day'))?.durationMin,
+    ).toBe(30);
   });
 });

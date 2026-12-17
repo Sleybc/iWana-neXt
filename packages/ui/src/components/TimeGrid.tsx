@@ -32,6 +32,7 @@ import {
   type CalendarGridRow,
   type CalendarGridStatus,
 } from './CalendarGrid';
+import { DragHandle } from './DragHandle';
 import { EventBlock } from './EventBlock';
 import { ProgressMeter } from './ProgressMeter';
 
@@ -106,6 +107,17 @@ export interface TimeGridProps {
     | undefined;
   /** `aria-keyshortcuts` de cada bloque (vacío o `undefined`: no lo anuncia). */
   eventKeyShortcuts?: ((event: CalendarEvent) => string | undefined) | undefined;
+  /**
+   * Arrastre de una visita guardada con puntero fino (v2.49, C2): `true` pinta el cursor de agarre
+   * y el asa de duración del borde (derecho en Día, inferior en Semana). El gesto lo lleva la pantalla.
+   */
+  eventDraggable?: ((event: CalendarEvent) => boolean) | undefined;
+  onEventPointerDown?:
+    | ((event: CalendarEvent, pointerEvent: React.PointerEvent<HTMLButtonElement>) => void)
+    | undefined;
+  onEventResizePointerDown?:
+    | ((event: CalendarEvent, pointerEvent: React.PointerEvent<HTMLDivElement>) => void)
+    | undefined;
   /** «+N» y el número del día abren el día en vista Día. */
   onDayOpen?: ((date: string) => void) | undefined;
   /** Enter o clic en una celda libre: abre «Nueva visita» con técnico, día y hora. */
@@ -179,6 +191,9 @@ export function TimeGrid({
   onEventOpen,
   onEventKeyDown,
   eventKeyShortcuts,
+  eventDraggable,
+  onEventPointerDown,
+  onEventResizePointerDown,
   onDayOpen,
   onSlotActivate,
   onSlotDrop,
@@ -582,14 +597,29 @@ export function TimeGrid({
               typeIcon={slice.event.typeIcon}
               durationMinutes={slice.endMin - slice.startMin}
               selected={selected(slice.event)}
-              className="h-full"
+              className={cn('h-full', eventDraggable?.(slice.event) && 'pointer-fine:cursor-grab')}
               data-event-id={slice.event.id}
               aria-keyshortcuts={eventKeyShortcuts?.(slice.event)}
               onKeyDown={
                 onEventKeyDown ? (keyEvent) => onEventKeyDown(slice.event, keyEvent) : undefined
               }
+              onPointerDown={
+                eventDraggable?.(slice.event) && onEventPointerDown
+                  ? (pointerEvent) => onEventPointerDown(slice.event, pointerEvent)
+                  : undefined
+              }
               onClick={() => onEventOpen?.(slice.event)}
             />
+            {eventDraggable?.(slice.event) ? (
+              <DragHandle
+                edge="end"
+                orientation="horizontal"
+                data-event-resize={slice.event.id}
+                onPointerDown={(pointerEvent) =>
+                  onEventResizePointerDown?.(slice.event, pointerEvent)
+                }
+              />
+            ) : null}
           </div>,
         );
       }
@@ -635,14 +665,29 @@ export function TimeGrid({
               durationMinutes={slice.endMin - slice.startMin}
               selected={selected(slice.event)}
               touchZone={zone(slice.startMin, slice.endMin)}
-              className="h-full"
+              className={cn('h-full', eventDraggable?.(slice.event) && 'pointer-fine:cursor-grab')}
               data-event-id={slice.event.id}
               aria-keyshortcuts={eventKeyShortcuts?.(slice.event)}
               onKeyDown={
                 onEventKeyDown ? (keyEvent) => onEventKeyDown(slice.event, keyEvent) : undefined
               }
+              onPointerDown={
+                eventDraggable?.(slice.event) && onEventPointerDown
+                  ? (pointerEvent) => onEventPointerDown(slice.event, pointerEvent)
+                  : undefined
+              }
               onClick={() => onEventOpen?.(slice.event)}
             />
+            {eventDraggable?.(slice.event) ? (
+              <DragHandle
+                edge="end"
+                orientation="vertical"
+                data-event-resize={slice.event.id}
+                onPointerDown={(pointerEvent) =>
+                  onEventResizePointerDown?.(slice.event, pointerEvent)
+                }
+              />
+            ) : null}
           </div>,
         );
         if (hasHidden) {
