@@ -265,4 +265,24 @@ describe('DatePicker', () => {
       'h-10 pointer-coarse:h-11',
     );
   });
+
+  it('con puntero grueso o ancho pequeño, mes y año miden 44 px y el calendario cabe en 320 px', async () => {
+    await act(async () => {
+      root.render(<DatePicker id="fecha-tactil" label="Fecha" />);
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('#fecha-tactil')?.click();
+    });
+    const monthYear = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]'),
+    );
+    expect(monthYear).toHaveLength(2);
+    for (const trigger of monthYear) {
+      expect(trigger.className).toContain('pointer-coarse:min-h-11');
+    }
+    // Ancho pequeño: las celdas se reparten el ancho de la ventana (7 columnas) en vez de 44 px fijos.
+    const day = document.body.querySelector('[role="gridcell"]');
+    expect(day?.className).toContain('max-[24rem]:w-[calc((100vw-2.5rem)/7)]!');
+    expect(day?.className).toContain('pointer-coarse:size-11');
+  });
 });

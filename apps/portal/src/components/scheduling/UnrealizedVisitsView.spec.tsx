@@ -256,9 +256,7 @@ describe('UnrealizedVisitsView', () => {
     expect(screen.getByText('Visita vencida sin reporte')).toBeInTheDocument();
     expect(screen.getByText('Sin reporte')).toBeInTheDocument();
     expect(screen.getByText('Intento 2 de 3')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /Reprogramar Soporte en sitio/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reagendar Soporte en sitio/i })).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /Cerrar el caso de Soporte en sitio/i }),
     ).toBeInTheDocument();
@@ -268,7 +266,7 @@ describe('UnrealizedVisitsView', () => {
     );
   });
 
-  it('sin claves de gestión solo lista: no ofrece reprogramar, cerrar ni reclasificar', async () => {
+  it('sin claves de gestión solo lista: no ofrece reagendar, cerrar ni reclasificar', async () => {
     mockPermissions.current = new Set([
       AccessPermissionKey.WFM_SCHEDULE_READ,
       AccessPermissionKey.WFM_DISPATCH_READ,
@@ -277,7 +275,7 @@ describe('UnrealizedVisitsView', () => {
     render(<UnrealizedVisitsView />);
 
     expect(await screen.findByText('Soporte en sitio')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Reprogramar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reagendar/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Cerrar el caso/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reclasificar/i })).not.toBeInTheDocument();
   });

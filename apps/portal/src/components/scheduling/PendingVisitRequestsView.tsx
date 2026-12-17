@@ -501,7 +501,7 @@ function PendingVisitRequestsContent() {
       resetRecommendationState();
       setIsDispatchDrawerOpen(true);
       setFeedback(
-        'Decisión registrada: puedes reprogramar de todas formas. Confirma técnico y franja.',
+        'Decisión registrada: puedes reagendar de todas formas. Confirma técnico y franja.',
       );
     } catch (decisionError) {
       setExhaustedDecisionError(mapPendingVisitError(decisionError));

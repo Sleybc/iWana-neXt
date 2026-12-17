@@ -331,6 +331,8 @@ import type {
   BillingPolicyPreview,
   BillingPolicyPreviewRequest,
   BillingPolicyUpdate,
+  RescheduleVisitHistoryResponse,
+  RescheduleVisitRequest,
 } from '@iwana/shared';
 import { persistTenantSlug, resolveTenantSlug } from './tenant-resolution';
 import { PICKER_SOFT_CAP } from './picker-soft-cap';
@@ -4193,12 +4195,8 @@ export interface TransitionWfmScheduleEventDto {
   status: ScheduleEventStatus;
 }
 
-export interface RescheduleWfmEventDto {
-  scheduledStartAt: string;
-  scheduledEndAt: string;
-  reason: string;
-  notes?: string | null | undefined;
-}
+/** Cuerpo de «Reagendar visita»: el contrato congelado de `@iwana/shared`. */
+export type RescheduleWfmEventDto = RescheduleVisitRequest;
 
 export interface MoveWfmEventToPendingDto {
   reason?: string | null | undefined;
@@ -5052,10 +5050,20 @@ export const wfmApi = {
         tenantSlug,
       ),
 
+    // Sin `returnFullResponse`: `request` entrega el cuerpo con o sin sobre `{ data }`, y un rechazo
+    // llega como `ApiError` con el `code` y los `details` del cuerpo (los textos salen del `code`).
     reschedule: (id: string, dto: RescheduleWfmEventDto, tenantSlug?: string) =>
       request<WfmScheduleEvent>(
         `/wfm/events/${id}/reschedule`,
-        { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
+        { method: 'POST', body: JSON.stringify(dto) },
+        tenantSlug,
+      ),
+
+    /** Historial de reagendamientos de la visita, del más reciente al más antiguo. */
+    reschedules: (id: string, tenantSlug?: string) =>
+      request<RescheduleVisitHistoryResponse>(
+        `/wfm/events/${id}/reschedules`,
+        undefined,
         tenantSlug,
       ),
 

@@ -201,7 +201,10 @@ describe('ScheduleEventDrawer — coordinación', () => {
   it('muestra aviso de evento terminal cuando está cerrado', () => {
     const event = { ...baseEvent, status: ScheduleEventStatus.COMPLETED };
     render(<ScheduleEventDrawer {...baseProps} event={event} />);
-    expect(screen.getByText(/El evento está cerrado/)).toBeInTheDocument();
+    // Spec 2026-12-17 §6: el panel dice «La visita está cerrada…» (el verbo «evento» sale del texto visible).
+    expect(
+      screen.getByText('La visita está cerrada y solo puede consultarse.'),
+    ).toBeInTheDocument();
   });
 
   // ════════════════════════════════════════════
@@ -283,5 +286,101 @@ describe('ScheduleEventDrawer — coordinación', () => {
   it('muestra sección de historial de cambios', () => {
     render(<ScheduleEventDrawer {...baseProps} />);
     expect(screen.getByText('Historial de cambios')).toBeInTheDocument();
+  });
+});
+
+// Reagendar visita (spec 2026-12-17): CA-RG-01, 02, 12, 13 y 25 en el detalle.
+describe('ScheduleEventDrawer — Reagendar visita', () => {
+  const withReschedule = {
+    ...baseProps,
+    onOpenReschedule: jest.fn(),
+    onOpenMoveToPending: jest.fn(),
+  };
+
+  it('CA-RG-01: «Reagendar» acompaña a «Mover a pendientes» y abre el diálogo', () => {
+    const onOpenReschedule = jest.fn();
+    render(<ScheduleEventDrawer {...withReschedule} onOpenReschedule={onOpenReschedule} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reagendar' }));
+    expect(onOpenReschedule).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Mover a pendientes' })).toBeInTheDocument();
+  });
+
+  it('R9: sin permiso de despacho no hay ninguna acción', () => {
+    render(<ScheduleEventDrawer {...withReschedule} canReschedule={false} />);
+    expect(screen.queryByRole('button', { name: 'Reagendar' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [ScheduleEventStatus.EN_ROUTE, 'No se puede reagendar mientras la visita está en ruta.'],
+    [ScheduleEventStatus.IN_PROGRESS, 'No se puede reagendar mientras la visita está en curso.'],
+  ])('CA-RG-02: %s no ofrece «Reagendar» y dice por qué', (status, text) => {
+    render(<ScheduleEventDrawer {...withReschedule} event={{ ...baseEvent, status }} />);
+    expect(screen.queryByRole('button', { name: 'Reagendar' })).not.toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('una visita vencida lleva a «Visitas sin realizar»', () => {
+    render(
+      <ScheduleEventDrawer
+        {...withReschedule}
+        event={{ ...baseEvent, status: ScheduleEventStatus.EXPIRED }}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Visitas sin realizar' })).toHaveAttribute(
+      'href',
+      '/dashboard/scheduling/unrealized-visits',
+    );
+  });
+
+  it('una orden vinculada en curso bloquea «Reagendar»', () => {
+    render(
+      <ScheduleEventDrawer
+        {...withReschedule}
+        executionOrder={{ status: ExecutionOrderStatus.IN_PROGRESS } as never}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Reagendar' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('No se puede reagendar: la orden vinculada ya está en curso.'),
+    ).toBeInTheDocument();
+  });
+
+  it('CA-RG-13: el historial muestra la hora y solo nombra responsables cuando existen y cambian', () => {
+    const entry = (id: string, from: string | null, to: string | null) => ({
+      id,
+      changedAt: '2026-12-16T15:00:00.000Z',
+      fromStartAt: '2026-12-17T14:00:00.000Z',
+      toStartAt: '2026-12-18T14:00:00.000Z',
+      fromAssignedUserId: from,
+      toAssignedUserId: to,
+      reason: 'El cliente pidió el cambio',
+    });
+    render(
+      <ScheduleEventDrawer
+        {...withReschedule}
+        rescheduleHistory={{
+          status: 'ready',
+          items: [entry('h1', 'tech-1', 'tech-2'), entry('h2', null, null)] as never,
+        }}
+        techniciansById={new Map()}
+      />,
+    );
+    const items = screen.getAllByText(/Reagendada de/);
+    expect(items).toHaveLength(2);
+    expect(screen.getAllByText(/^Responsable: .+ a .+\.$/)).toHaveLength(1);
+  });
+
+  it('si el historial falla, el resto sigue y se puede volver a cargar', () => {
+    const retry = jest.fn();
+    render(
+      <ScheduleEventDrawer
+        {...withReschedule}
+        rescheduleHistory={{ status: 'error' }}
+        onRetryRescheduleHistory={retry}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Reagendar' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a cargar' }));
+    expect(retry).toHaveBeenCalled();
   });
 });

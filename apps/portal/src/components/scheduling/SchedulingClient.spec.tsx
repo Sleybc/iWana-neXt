@@ -1,3 +1,4 @@
+import { ToastRegion } from '@iwana/ui';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithTooltips as render } from '@/test-utils/render-with-tooltips';
 import {
@@ -32,6 +33,42 @@ const useClosuresMock = jest.fn((..._args: unknown[]) => ({ closures: {}, failed
 let searchParamsMock = new URLSearchParams();
 let pathnameMock = '/dashboard/scheduling/agenda';
 const TECHNICIAN_ID = '11111111-1111-4111-8111-111111111111';
+
+// El diálogo se prueba en `RescheduleVisitDialog.spec`; aquí solo importa el cableado de la pantalla.
+jest.mock('./RescheduleVisitDialog', () => ({
+  RescheduleVisitDialog: ({
+    open,
+    event,
+    onSubmit,
+    onOpenChange,
+  }: {
+    open: boolean;
+    event: { id: string } | null;
+    onSubmit: (request: unknown) => Promise<void>;
+    onOpenChange: (open: boolean) => void;
+  }) =>
+    open ? (
+      <div role="dialog" aria-label="Reagendar visita">
+        <p>Reagendando {event?.id}</p>
+        <button
+          type="button"
+          onClick={() =>
+            void onSubmit({
+              scheduledStartAt: '2099-01-05T15:00:00.000Z',
+              scheduledEndAt: '2099-01-05T16:00:00.000Z',
+              reason: 'El cliente pidió el cambio',
+              expectedUpdatedAt: '2026-12-16T10:00:00.000Z',
+            }).catch(() => undefined)
+          }
+        >
+          Enviar reagendamiento
+        </button>
+        <button type="button" onClick={() => onOpenChange(false)}>
+          Cancelar reagendamiento
+        </button>
+      </div>
+    ) : null,
+}));
 
 jest.mock('./useOperatingWindow', () => ({
   useOperatingWindow: (...args: unknown[]) => useOperatingWindowMock(...args),
@@ -156,6 +193,7 @@ jest.mock('@/lib/api-client', () => {
         update: jest.fn(),
         transitionStatus: jest.fn(),
         reschedule: jest.fn(),
+        reschedules: jest.fn(),
         moveToPending: jest.fn(),
         remove: jest.fn(),
       },
@@ -212,6 +250,7 @@ const wfmApiMock = wfmApi as unknown as {
     update: jest.Mock;
     transitionStatus: jest.Mock;
     reschedule: jest.Mock;
+    reschedules: jest.Mock;
     moveToPending: jest.Mock;
     remove: jest.Mock;
   };
@@ -454,6 +493,7 @@ describe('SchedulingClient', () => {
       },
     });
     wfmApiMock.events.get.mockResolvedValue(buildEvent());
+    wfmApiMock.events.reschedules.mockResolvedValue([]);
     wfmApiMock.visitRequests.list.mockResolvedValue({
       items: [],
       meta: { total: 0, page: 1, limit: 5, totalPages: 1 },
@@ -895,6 +935,97 @@ describe('SchedulingClient', () => {
         'El evento volvió a pendientes para reprocesar su nueva ventana de atención.',
       ),
     ).toBeInTheDocument();
+  });
+
+  describe('reagendar una visita (spec 2026-12-17)', () => {
+    const openDetail = async (
+      event: ReturnType<typeof buildEventForVisibleDay>,
+      history: () => Promise<unknown> = async () => [],
+    ) => {
+      wfmApiMock.events.list.mockResolvedValue({
+        data: [event],
+        meta: {
+          nextCursor: null,
+          total: 1,
+          totalIsEstimate: false,
+          page: 1,
+          limit: 100,
+          totalPages: 1,
+          hasMore: false,
+          mode: 'page',
+          capabilities: { randomAccess: true, sortableFields: [] },
+          sort: null,
+        },
+      });
+      wfmApiMock.events.get.mockResolvedValue(event);
+      wfmApiMock.events.reschedules.mockImplementation(history);
+      render(
+        <>
+          <SchedulingClient surface="agenda" />
+          <ToastRegion />
+        </>,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: new RegExp(`, ${event.title},`) }));
+      return screen.findByRole('button', { name: 'Reagendar' });
+    };
+
+    it('CA-RG-11: guarda, avisa «Visita reagendada» sin «Deshacer» y recarga la agenda', async () => {
+      const event = buildEventForVisibleDay(1);
+      wfmApiMock.events.reschedule.mockResolvedValue({
+        ...event,
+        scheduledStartAt: '2099-01-05T15:00:00.000Z',
+        scheduledEndAt: '2099-01-05T16:00:00.000Z',
+      });
+      fireEvent.click(await openDetail(event));
+      fireEvent.click(await screen.findByRole('button', { name: 'Enviar reagendamiento' }));
+
+      await waitFor(() =>
+        expect(wfmApiMock.events.reschedule).toHaveBeenCalledWith(
+          event.id,
+          expect.objectContaining({ reason: 'El cliente pidió el cambio' }),
+        ),
+      );
+      expect(await screen.findByText('Visita reagendada')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Deshacer' })).not.toBeInTheDocument();
+      // D2: el detalle no se reabre tras guardar.
+      expect(screen.queryByRole('button', { name: 'Reagendar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Mover a pendientes' })).not.toBeInTheDocument();
+      // El día nuevo cae fuera del rango: la agenda se mueve a él y se vuelve a pedir.
+      await waitFor(() =>
+        expect(wfmApiMock.events.list.mock.calls.length).toBeGreaterThanOrEqual(2),
+      );
+      // D2: el detalle ya no se reabre, así que el historial no se vuelve a pedir.
+      expect(wfmApiMock.events.reschedules).toHaveBeenCalledTimes(1);
+    });
+
+    it('CA-RG-26: con «Reagendar» abierto el detalle se oculta y al cancelar vuelve', async () => {
+      const event = buildEventForVisibleDay(1);
+      fireEvent.click(await openDetail(event));
+      expect(await screen.findByRole('dialog', { name: 'Reagendar visita' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Mover a pendientes' })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar reagendamiento' }));
+      const back = await screen.findByRole('button', { name: 'Reagendar' });
+      expect(screen.queryByRole('dialog', { name: 'Reagendar visita' })).not.toBeInTheDocument();
+      // D3: el foco vuelve al botón «Reagendar» del detalle.
+      await waitFor(() => expect(back).toHaveFocus());
+    });
+
+    it('un historial que no cumple el contrato se trata como no disponible', async () => {
+      const event = buildEventForVisibleDay(1);
+      await openDetail(event, async () => [{ id: 'h1', reason: 5 }]);
+      expect(
+        await screen.findByText('No pudimos cargar el historial de reagendamientos.'),
+      ).toBeInTheDocument();
+    });
+
+    it('si el historial falla, el detalle sigue y ofrece volver a cargarlo', async () => {
+      const event = buildEventForVisibleDay(1);
+      await openDetail(event, () => Promise.reject(new Error('boom')));
+      expect(
+        await screen.findByText('No pudimos cargar el historial de reagendamientos.'),
+      ).toBeInTheDocument();
+    });
   });
 
   it('carga la OT vinculada desde executionOrderId al abrir el detalle de Agenda', async () => {

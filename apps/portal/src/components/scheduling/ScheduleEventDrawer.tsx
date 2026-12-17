@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import {
   AlertTriangle,
   CalendarClock,
@@ -21,7 +22,7 @@ import {
   Panel,
   SkeletonBlock,
 } from '@iwana/ui';
-import { ScheduleEventStatus } from '@iwana/shared';
+import type { RescheduleVisitHistoryItem } from '@iwana/shared';
 import type {
   EligibleAssignee,
   WfmScheduleEvent,
@@ -49,8 +50,15 @@ import {
   VISIT_REQUEST_RESTRICTED_LABEL,
 } from './visit-request-field-access';
 import { useAgendaTimeZone } from './agenda-zone';
+import { describeRescheduleEntry, getRescheduleBlock } from './reschedule-visit-ui';
 
 export type { ExecutionOrderSyncState } from '@/components/operations/ExecutionOrderSummary';
+
+/** Historial de reagendamientos del detalle: se pide al abrir y no bloquea el resto si falla. */
+export type RescheduleHistoryState =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'ready'; items: readonly RescheduleVisitHistoryItem[] };
 
 export interface ScheduleEventDrawerProps {
   open: boolean;
@@ -60,6 +68,11 @@ export interface ScheduleEventDrawerProps {
   syncState?: ExecutionOrderSyncState;
   onOpenChange: (open: boolean) => void;
   onOpenMoveToPending?: () => void;
+  onOpenReschedule?: () => void;
+  rescheduleHistory?: RescheduleHistoryState | undefined;
+  onRetryRescheduleHistory?: () => void;
+  /** Para nombrar al responsable anterior y al nuevo en el historial. */
+  techniciansById?: ReadonlyMap<string, EligibleAssignee>;
   onOpenExecutionOrder?: () => void;
   onRefreshDetail?: () => Promise<void>;
   canReschedule: boolean;
@@ -93,6 +106,10 @@ export function ScheduleEventDrawer({
   syncState = 'synced',
   onOpenChange,
   onOpenMoveToPending,
+  onOpenReschedule,
+  rescheduleHistory,
+  onRetryRescheduleHistory,
+  techniciansById,
   onOpenExecutionOrder,
   onRefreshDetail,
   canReschedule,
@@ -107,6 +124,11 @@ export function ScheduleEventDrawer({
   const terminalEvent = event ? isScheduleEventTerminalStatus(event.status) : true;
   const coordinatesLabel = event ? formatScheduleEventCoordinates(event) : null;
   const hasExecutionOrder = Boolean(event?.executionOrderId);
+  const rescheduleBlock = event ? getRescheduleBlock(event, executionOrder) : null;
+  const nameOfUser = (userId: string) => {
+    const user = techniciansById?.get(userId);
+    return user ? getTechnicianDisplayName(user) : 'Responsable no disponible';
+  };
 
   return (
     <OperationalSidePeek
@@ -231,17 +253,38 @@ export function ScheduleEventDrawer({
             title="Siguiente acción"
             headingLevel={3}
             actions={
-              canReschedule && !terminalEvent && onOpenMoveToPending ? (
-                <Button type="button" variant="secondary" onClick={onOpenMoveToPending}>
-                  Mover a pendientes
-                </Button>
+              canReschedule && !terminalEvent ? (
+                <>
+                  {onOpenReschedule && !rescheduleBlock ? (
+                    <Button type="button" data-reschedule-trigger onClick={onOpenReschedule}>
+                      Reagendar
+                    </Button>
+                  ) : null}
+                  {onOpenMoveToPending ? (
+                    <Button type="button" variant="secondary" onClick={onOpenMoveToPending}>
+                      Mover a pendientes
+                    </Button>
+                  ) : null}
+                </>
               ) : undefined
             }
           >
             <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
-              {terminalEvent
-                ? 'El evento está cerrado y solo puede consultarse.'
-                : 'Elige una acción de coordinación para mantener la visita al día.'}
+              {canReschedule && rescheduleBlock?.kind === 'overdue' ? (
+                <>
+                  Esta visita venció sin cierre. Decide qué hacer en{' '}
+                  <Button asChild variant="link" inline>
+                    <Link href="/dashboard/scheduling/unrealized-visits">Visitas sin realizar</Link>
+                  </Button>
+                  .
+                </>
+              ) : canReschedule && rescheduleBlock ? (
+                rescheduleBlock.message
+              ) : terminalEvent ? (
+                'La visita está cerrada y solo puede consultarse.'
+              ) : (
+                'Elige una acción de coordinación para mantener la visita al día.'
+              )}
             </p>
           </Panel>
 
@@ -306,6 +349,43 @@ export function ScheduleEventDrawer({
                 </p>
               ) : null}
             </div>
+            {rescheduleHistory?.status === 'ready' && rescheduleHistory.items.length > 0 ? (
+              <ul
+                aria-label="Reagendamientos"
+                className="mt-3 space-y-2 border-t border-line-subtle pt-3 text-xs leading-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
+                {rescheduleHistory.items.map((entry) => (
+                  <li key={entry.id}>
+                    {describeRescheduleEntry(entry, timeZone, nameOfUser).map((line) => (
+                      <p key={line}>{line}</p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {rescheduleHistory?.status === 'loading' ? (
+              <p
+                aria-busy="true"
+                className="mt-3 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+              >
+                Cargando reagendamientos…
+              </p>
+            ) : null}
+            {rescheduleHistory?.status === 'error' ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                <span>No pudimos cargar el historial de reagendamientos.</span>
+                {onRetryRescheduleHistory ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={onRetryRescheduleHistory}
+                  >
+                    Volver a cargar
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </Panel>
         </div>
       )}

@@ -75,6 +75,7 @@ export function AgendaDayList({
                       technician={slice.event.technician}
                       typeLabel={slice.event.typeLabel}
                       className="min-w-0 flex-1 pointer-coarse:min-h-11"
+                      data-event-id={slice.event.id}
                       onClick={() => onEventOpen?.(slice.event)}
                     />
                   </li>

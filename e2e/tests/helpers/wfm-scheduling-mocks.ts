@@ -1,12 +1,21 @@
 /**
  * Mocks y datos sintéticos de Programación (WFM) para las pruebas E2E del portal con HTTP simulado:
- * la agenda, las visitas pendientes, la verificación de CRM y el alta de tarea y evento. Los comparten
- * `portal-wfm-scheduling.spec.ts` y `portal-tarea-visita-paginas.spec.ts`. Sin PII.
+ * la agenda, las visitas pendientes, la verificación de CRM, el alta de tarea y evento y «Reagendar visita»
+ * (contrato `reschedule-visit.ts`). Los comparten `portal-wfm-scheduling.spec.ts`,
+ * `portal-tarea-visita-paginas.spec.ts` y `portal-reagendar-visita.spec.ts`. Sin PII.
  */
+import { createRequire } from 'node:module';
 import { expect } from '@playwright/test';
 import { WFM_ADMIN_PERMISSIONS, WFM_TECHNICIAN_PERMISSIONS } from './effective-permissions';
 import { seedPortalSession as seedPortalSessionByCookie } from './portal-session';
 import { companyDay, companyInstantAt } from './company-time';
+
+// Esquema Zod congelado del contrato, leído de su fuente: `@iwana/shared` no se resuelve en runtime
+// desde e2e/ (mismo recurso que portal-dashboard-empresa.spec.ts).
+const requireContract = createRequire(import.meta.url);
+const { RescheduleVisitRequestSchema } = requireContract(
+  '../../../packages/shared/src/contracts/operations/reschedule-visit',
+) as typeof import('../../../packages/shared/src/contracts/operations/reschedule-visit');
 
 export const MOCK_TENANT_SLUG = 'tenant-wfm-demo';
 
@@ -134,6 +143,8 @@ export type MockScheduleEvent = {
   id: string;
   tenantId: string;
   workOrderId: string | null;
+  /** Orden de ejecución vinculada (MOD11); su estado sale de la opción `executionOrders`. */
+  executionOrderId?: string | null;
   type: 'INSTALLATION' | 'TECHNICAL_VISIT';
   status:
     | 'DRAFT'
@@ -143,6 +154,7 @@ export type MockScheduleEvent = {
     | 'COMPLETED'
     | 'CANCELLED'
     | 'RESCHEDULED'
+    | 'EXPIRED'
     | 'NO_SHOW';
   title: string;
   description: string | null;
@@ -389,6 +401,44 @@ export async function seedPortalSession(
   });
 }
 
+/** Entrada del historial de reagendamientos (`GET /wfm/events/:id/reschedules`). */
+export interface MockRescheduleLog {
+  id: string;
+  changedAt: string;
+  changedBy: string;
+  fromStartAt: string;
+  fromEndAt: string;
+  toStartAt: string;
+  toEndAt: string;
+  reason: string;
+  fromAssignedUserId: string | null;
+  toAssignedUserId: string | null;
+}
+
+/** Lo que el servidor simulado recibió en `POST /wfm/events/:id/reschedule`. */
+export interface MockRescheduleRequest {
+  eventId: string;
+  body: Record<string, unknown>;
+}
+
+/** Respuesta forzada de `POST /wfm/events/:id/reschedule`; sin ella se guarda y responde la visita. */
+export type MockRescheduleOutcome =
+  | {
+      reject: {
+        status: number;
+        code: string;
+        message?: string;
+        details?: Record<string, unknown>;
+      };
+    }
+  /** Aplica el cambio y corta la conexión sin responder: el cliente no sabe si se guardó. */
+  | { dropConnection: true };
+
+export interface MockExecutionOrder {
+  status: string;
+  annulled?: boolean;
+}
+
 export async function setupSchedulingMocks(
   page: import('@playwright/test').Page,
   role: 'ADMIN' | 'TECHNICIAN',
@@ -427,8 +477,34 @@ export async function setupSchedulingMocks(
     extraEvents?: readonly MockScheduleEvent[];
     /** Técnicos adicionales además de Luisa Campos (B6b: Agenda con varios carriles). */
     extraTechnicians?: ReadonlyArray<{ id: string; firstName: string; lastName: string }>;
+    /** Reagendar: respuesta forzada por intento (1 es el primero de esa visita); `undefined` guarda. */
+    rescheduleOutcome?: (call: {
+      eventId: string;
+      attempt: number;
+      body: Record<string, unknown>;
+    }) => MockRescheduleOutcome | undefined;
+    /** Reagendar: historial inicial por visita, de la entrada más reciente a la más antigua. */
+    rescheduleHistory?: Readonly<Record<string, readonly MockRescheduleLog[]>>;
+    /** Cuántas lecturas del historial responden 500 antes de responder bien. */
+    rescheduleHistoryFailures?: number;
+    /** Órdenes de ejecución que sirve `GET /tasks/execution-orders/:id`, por id. */
+    executionOrders?: Readonly<Record<string, MockExecutionOrder>>;
+    /** Retraso (ms) de la lectura de la ventana operativa: deja ver «Revisando el horario…». */
+    operatingWindowDelayMs?: number;
+    /** Estado HTTP forzado de la lectura de la ventana operativa, para simular su fallo. */
+    operatingWindowStatus?: number;
+    /** «Ahora» de la empresa (ISO) para las marcas que escribe el servidor simulado. */
+    serverNow?: string;
   },
 ) {
+  const rescheduleRequests: MockRescheduleRequest[] = [];
+  /** `METHOD /ruta` de cada petición que no es una lectura: prueba que no salió nada más (p. ej. avisos). */
+  const writes: string[] = [];
+  const rescheduleLogs: Record<string, MockRescheduleLog[]> = Object.fromEntries(
+    Object.entries(options?.rescheduleHistory ?? {}).map(([id, items]) => [id, [...items]]),
+  );
+  let remainingHistoryFailures = options?.rescheduleHistoryFailures ?? 0;
+  let versionCounter = 0;
   const technician = buildTechnicianUser();
   const technicians = [
     technician,
@@ -511,6 +587,10 @@ export async function setupSchedulingMocks(
     const url = new URL(request.url());
     const pathname = url.pathname;
     const method = request.method();
+    // La ventana operativa se lee con POST, pero no escribe nada.
+    if (method !== 'GET' && !pathname.endsWith('/wfm/operating-window/resolve')) {
+      writes.push(`${method} ${pathname.replace(/^\/api\/v1/, '')}`);
+    }
 
     // BZ2 (riesgo 39): la Agenda y los datos de visitas leen la zona de la empresa.
     if (pathname.endsWith('/wfm/agenda-settings') && method === 'GET') {
@@ -738,7 +818,19 @@ export async function setupSchedulingMocks(
       const allowed =
         role === 'ADMIN' &&
         (options?.effectivePermissions ?? WFM_ADMIN_PERMISSIONS).includes('wfm.planning.read');
-      options?.onOperatingWindowRequest?.(dateLocal, allowed ? 200 : 403);
+      const forced = options?.operatingWindowStatus;
+      options?.onOperatingWindowRequest?.(dateLocal, forced ?? (allowed ? 200 : 403));
+      if (options?.operatingWindowDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, options.operatingWindowDelayMs));
+      }
+      if (forced) {
+        await route.fulfill({
+          status: forced,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'E2E_WINDOW', message: 'Lectura no disponible' }),
+        });
+        return;
+      }
       await route.fulfill({
         status: allowed ? 200 : 403,
         contentType: 'application/json',
@@ -1178,14 +1270,25 @@ export async function setupSchedulingMocks(
       return;
     }
 
+    // «Reagendar visita» (contrato `reschedule-visit.ts`): conserva el estado (la heredada pasa a
+    // Programada), cambia el responsable solo si viene y anota el historial; repetir lo ya guardado
+    // responde igual sin otro registro (N8).
     if (/\/api\/v1\/wfm\/events\/[^/]+\/reschedule$/.test(pathname) && method === 'POST') {
-      const eventId = pathname.split('/').at(-2);
-      const payload = request.postDataJSON() as {
-        scheduledStartAt: string;
-        scheduledEndAt: string;
-        reason: string;
-      };
+      const eventId = pathname.split('/').at(-2) as string;
+      const body = request.postDataJSON() as Record<string, unknown>;
+      rescheduleRequests.push({ eventId, body });
+      const attempt = rescheduleRequests.filter((item) => item.eventId === eventId).length;
       const event = events.find((item) => item.id === eventId);
+
+      // Como el servidor: un cuerpo fuera del contrato no llega a ninguna regla (400).
+      if (!RescheduleVisitRequestSchema.safeParse(body).success) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'VALIDATION_ERROR', message: 'Cuerpo inválido' }),
+        });
+        return;
+      }
 
       if (!event) {
         await route.fulfill({
@@ -1196,16 +1299,152 @@ export async function setupSchedulingMocks(
         return;
       }
 
-      event.scheduledStartAt = payload.scheduledStartAt;
-      event.scheduledEndAt = payload.scheduledEndAt;
-      event.status = 'RESCHEDULED';
-      event.updatedBy = 'admin-001';
-      event.updatedAt = '2026-05-07T15:00:00.000Z';
+      const outcome = options?.rescheduleOutcome?.({ eventId, attempt, body });
+      if (outcome && 'reject' in outcome) {
+        await route.fulfill({
+          status: outcome.reject.status,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            code: outcome.reject.code,
+            message: outcome.reject.message ?? 'Mensaje interno del servidor',
+            ...(outcome.reject.details ? { details: outcome.reject.details } : {}),
+          }),
+        });
+        return;
+      }
 
+      const startAt = String(body['scheduledStartAt']);
+      const endAt = String(body['scheduledEndAt']);
+      const nextAssignee = (body['assignedUserId'] as string | undefined) ?? event.assignedUserId;
+      const logs = (rescheduleLogs[eventId] ??= []);
+      const sameTime = (left: string, right: string) => Date.parse(left) === Date.parse(right);
+      const repeated =
+        logs[0] !== undefined &&
+        sameTime(event.scheduledStartAt, startAt) &&
+        sameTime(event.scheduledEndAt, endAt) &&
+        nextAssignee === event.assignedUserId &&
+        logs[0].reason === body['reason'];
+
+      // La repetición se atiende antes que la versión, igual que el servidor (N8).
+      if (
+        !repeated &&
+        Date.parse(String(body['expectedUpdatedAt'])) !== Date.parse(event.updatedAt)
+      ) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            code: 'SCHEDULE_EVENT_CHANGED',
+            message: 'Mensaje interno del servidor',
+            details: {
+              scheduledStartAt: event.scheduledStartAt,
+              scheduledEndAt: event.scheduledEndAt,
+              assignedUserId: event.assignedUserId,
+              status: event.status,
+              updatedAt: event.updatedAt,
+            },
+          }),
+        });
+        return;
+      }
+
+      if (!repeated) {
+        logs.unshift({
+          id: `log-${eventId}-${logs.length + 1}`,
+          changedAt: options?.serverNow ?? new Date().toISOString(),
+          changedBy: 'admin-001',
+          fromStartAt: event.scheduledStartAt,
+          fromEndAt: event.scheduledEndAt,
+          toStartAt: startAt,
+          toEndAt: endAt,
+          reason: String(body['reason']),
+          fromAssignedUserId: event.assignedUserId,
+          toAssignedUserId: nextAssignee,
+        });
+        event.scheduledStartAt = startAt;
+        event.scheduledEndAt = endAt;
+        event.assignedUserId = nextAssignee;
+        if (event.status === 'RESCHEDULED') event.status = 'SCHEDULED';
+        event.updatedBy = 'admin-001';
+        versionCounter += 1;
+        event.updatedAt = new Date(
+          Date.parse(options?.serverNow ?? new Date().toISOString()) + versionCounter * 1000,
+        ).toISOString();
+        const linked = workOrders.find((item) => item.scheduledEventId === eventId);
+        if (linked) linked.assignedUserId = nextAssignee;
+      }
+
+      if (outcome && 'dropConnection' in outcome) {
+        await route.abort('connectionreset');
+        return;
+      }
       await route.fulfill({
-        status: 200,
+        status: 201,
         contentType: 'application/json',
         body: JSON.stringify(event),
+      });
+      return;
+    }
+
+    if (/\/api\/v1\/wfm\/events\/[^/]+\/reschedules$/.test(pathname) && method === 'GET') {
+      const eventId = pathname.split('/').at(-2) as string;
+      if (remainingHistoryFailures > 0) {
+        remainingHistoryFailures -= 1;
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'INTERNAL', message: 'Error interno' }),
+        });
+        return;
+      }
+      const exists = events.some((item) => item.id === eventId);
+      await route.fulfill({
+        status: exists ? 200 : 404,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          exists
+            ? (rescheduleLogs[eventId] ?? [])
+            : { code: 'NOT_FOUND', message: 'Evento no encontrado' },
+        ),
+      });
+      return;
+    }
+
+    // Detalle de la orden de ejecución vinculada: solo estado y anulación importan a la Agenda.
+    if (/\/api\/v1\/tasks\/execution-orders\/[^/]+$/.test(pathname) && method === 'GET') {
+      const orderId = pathname.split('/').at(-1) as string;
+      const order = options?.executionOrders?.[orderId];
+      const linkedEvent = events.find((item) => item.executionOrderId === orderId);
+      await route.fulfill({
+        status: order ? 200 : 404,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          order
+            ? {
+                id: orderId,
+                number: 'OT-E2E-001',
+                version: 1,
+                status: order.status,
+                annulled: order.annulled ?? false,
+                workType: 'INSTALLATION',
+                template: null,
+                schedule: {
+                  eventId: linkedEvent?.id ?? null,
+                  window: linkedEvent
+                    ? { startAt: linkedEvent.scheduledStartAt, endAt: linkedEvent.scheduledEndAt }
+                    : null,
+                },
+                assignee: null,
+                site: { id: 'site-001', label: 'Sitio de prueba' },
+                completion: { progress: 0 },
+                syncState: 'IN_SYNC',
+                inventoryReconciliation: 'NOT_REQUIRED',
+                allowedActions: [],
+                createdAt: buildIsoAt(0, 12),
+                updatedAt: buildIsoAt(0, 12),
+              }
+            : { code: 'NOT_FOUND', message: 'Orden no encontrada' },
+        ),
       });
       return;
     }
@@ -1462,4 +1701,6 @@ export async function setupSchedulingMocks(
       body: JSON.stringify({ code: 'E2E_UNMOCKED', message: route.request().url() }),
     });
   });
+
+  return { events, workOrders, rescheduleRequests, rescheduleLogs, writes };
 }

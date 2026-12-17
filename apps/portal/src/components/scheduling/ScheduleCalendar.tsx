@@ -64,6 +64,8 @@ import {
   type PendingVisitDragPayload,
 } from './daily-schedule-draft';
 import { buildScheduleWindow, isScheduleDaySlotInPast } from './schedule-event-time';
+import { keyLimit, useRescheduleGhost } from './RescheduleGhost';
+import type { RescheduleProposal } from './RescheduleVisitDialog';
 
 interface ScheduleCalendarProps {
   days: SchedulingCalendarDay[];
@@ -96,6 +98,12 @@ interface ScheduleCalendarProps {
   onOpenDay?: ((dayKey: string) => void) | undefined;
   /** Acción del estado vacío del rango («Nueva visita»); sin ella el vacío no lleva acción. */
   onCreateRequest?: (() => void) | undefined;
+  /** `wfm.dispatch.manage`: sin él los bloques no anuncian atajos ni se mueven con el teclado (R9). */
+  canReschedule?: boolean | undefined;
+  /** Enter sobre el fantasma de una visita guardada: abre «Reagendar visita» con sus valores. */
+  onRescheduleEvent?: ((event: WfmScheduleEvent, proposal: RescheduleProposal) => void) | undefined;
+  /** Visita con «Reagendar visita» abierto; al cerrarse, el fantasma se quita. */
+  rescheduleOpenEventId?: string | null | undefined;
 }
 
 export interface PendingVisitDropPayload extends PendingVisitDragPayload {
@@ -414,10 +422,8 @@ function DailyDraft({
 
   const move = (deltaMinutes: number) => {
     const nextStart = startMin + deltaMinutes;
-    if (nextStart < range.startMin)
-      return `No se puede mover antes de las ${formatClock(range.startMin)}`;
-    if (endMin + deltaMinutes > range.endMin)
-      return `No se puede mover después de las ${formatClock(range.endMin)}`;
+    if (nextStart < range.startMin) return keyLimit.before(range.startMin);
+    if (endMin + deltaMinutes > range.endMin) return keyLimit.after(range.endMin);
     onChange?.(
       moveDailyDraftToTime(
         draft,
@@ -434,11 +440,9 @@ function DailyDraft({
     const index = rows.findIndex((row) => row.id === draft.assignedUserId);
     const next = rows[index + delta];
     if (!next) {
-      return delta < 0
-        ? 'Ya es el primer técnico de la lista'
-        : 'Ya es el último técnico de la lista';
+      return delta < 0 ? keyLimit.firstResponsible : keyLimit.lastResponsible;
     }
-    if (!next.dispatchable) return 'Ese responsable no está disponible para agendar';
+    if (!next.dispatchable) return keyLimit.unavailableResponsible;
     onChange?.(moveDailyDraftToTime(draft, draft.dayKey, next.id, formatClock(startMin), timeZone));
     return undefined;
   };
@@ -446,10 +450,9 @@ function DailyDraft({
   const resize = (deltaMinutes: number) => {
     const nextEnd = endMin + deltaMinutes;
     if (nextEnd - startMin < DAILY_DRAFT_MIN_DURATION_MINUTES) {
-      return `La duración mínima es de ${DAILY_DRAFT_MIN_DURATION_MINUTES} minutos`;
+      return keyLimit.minDuration(DAILY_DRAFT_MIN_DURATION_MINUTES);
     }
-    if (nextEnd > range.endMin)
-      return `No se puede extender después de las ${formatClock(range.endMin)}`;
+    if (nextEnd > range.endMin) return keyLimit.extendAfter(range.endMin);
     onChange?.(resizeDailyDraftEnd(draft, formatClock(nextEnd), timeZone));
     return undefined;
   };
@@ -593,6 +596,9 @@ export function ScheduleCalendar({
   onDailyDraftDiscard,
   onOpenDay,
   onCreateRequest,
+  canReschedule = false,
+  onRescheduleEvent,
+  rescheduleOpenEventId,
 }: ScheduleCalendarProps) {
   const timeZone = useAgendaTimeZone();
   const helpId = useId();
@@ -730,6 +736,32 @@ export function ScheduleCalendar({
     [rows],
   );
 
+  const weekRange = useMemo(
+    () => visibleRange(days.flatMap((day) => slicesOfDay(events, day.key, timeZone))),
+    [days, events, timeZone],
+  );
+  // Fantasma de una visita guardada (Reagendar): solo Día y Semana, con rejilla y sin borrador nuevo.
+  const ghostView = view === 'month' || !isDesktop ? 'month' : view;
+  const ghostRows = useMemo(
+    () => rows.map((row) => ({ id: row.id, name: row.name, dispatchable: row.dispatchable })),
+    [rows],
+  );
+  const reschedule = useRescheduleGhost({
+    view: ghostView,
+    enabled: Boolean(canReschedule && onRescheduleEvent) && ghostView !== 'month' && !dailyDraft,
+    eventsById,
+    events: rawEvents,
+    rows: ghostRows,
+    dayDates: days.map((day) => day.key),
+    range: view === 'week' ? weekRange : dayRange,
+    timeZone,
+    rangeSignature,
+    announce,
+    openEventId: rescheduleOpenEventId,
+    onReschedule: onRescheduleEvent,
+    sectionRef,
+  });
+
   const canDispatch = Boolean(onCreateEventSlot || onPendingVisitDrop);
   const emptyRange = rawEvents.length === 0;
   // Cuando solo se pinta el vacío (sin rejilla) el cierre no se vería: se nombra en el mensaje. Solo
@@ -817,7 +849,7 @@ export function ScheduleCalendar({
     if (selection) onPendingVisitDrop?.({ ...payload, ...selection, assignedUserId });
   };
 
-  const draftForGrid =
+  const newVisitDraftForGrid =
     view === 'day' && dailyDraft && dailyDraft.dayKey === dayKey
       ? {
           title: dailyDraft.title,
@@ -841,6 +873,7 @@ export function ScheduleCalendar({
           ),
         }
       : undefined;
+  const draftForGrid = newVisitDraftForGrid ?? reschedule.draft;
 
   const dayDates = useMemo(() => days.map((day) => day.key), [days]);
   // Celular: la semana omite sábado y domingo sin eventos (§3.19).
@@ -869,6 +902,9 @@ export function ScheduleCalendar({
       {KEYBOARD_HELP}
       {view === 'day'
         ? ' Con el borrador enfocado, Alt y flechas lo mueven; con Mayús, cambian su duración.'
+        : ''}
+      {canReschedule && onRescheduleEvent && view !== 'month'
+        ? ' Con una visita enfocada, Alt y flechas mueven un fantasma para reagendarla; Enter abre el diálogo y Escape lo quita.'
         : ''}
     </p>
   );
@@ -933,6 +969,9 @@ export function ScheduleCalendar({
         activeCell={activeCell}
         onActiveCellChange={setActiveCell}
         onEventOpen={openEvent}
+        onEventKeyDown={reschedule.onEventKeyDown}
+        eventKeyShortcuts={reschedule.shortcutsFor}
+        draft={draftForGrid}
         onDayOpen={openDay}
         onSlotActivate={onCreateEventSlot ? handleSlotActivate : undefined}
         isSlotDisabled={isSlotDisabled}
@@ -959,6 +998,8 @@ export function ScheduleCalendar({
         activeCell={activeCell}
         onActiveCellChange={setActiveCell}
         onEventOpen={openEvent}
+        onEventKeyDown={reschedule.onEventKeyDown}
+        eventKeyShortcuts={reschedule.shortcutsFor}
         onSlotActivate={onCreateEventSlot ? handleSlotActivate : undefined}
         onSlotDrop={onPendingVisitDrop ? handleSlotDrop : undefined}
         isSlotDisabled={isSlotDisabled}

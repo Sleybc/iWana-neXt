@@ -641,13 +641,14 @@ describe('ScheduleCalendar', () => {
       );
     });
 
+    // Verbo y sujeto únicos de la spec 2026-12-17 §6: «responsable» y punto final, igual que el fantasma de Reagendar.
     it('desde el último técnico Alt + ↓ lo dice y no cambia el borrador', () => {
       const { group, onDailyDraftChange, live } = renderDraft({
         dailyDraft: { ...buildDraft(), assignedUserId: 'tech-2' },
       });
       fireEvent.keyDown(group, { key: 'ArrowDown', altKey: true });
       expect(onDailyDraftChange).not.toHaveBeenCalled();
-      expect(live()).toContain('Ya es el último técnico de la lista');
+      expect(live()).toContain('Ya es el último responsable de la lista.');
     });
 
     it('Alt + Mayús + ← quita 30 min hasta el mínimo de 30 y ahí lo dice sin cambiar el borrador', () => {
@@ -699,11 +700,11 @@ describe('ScheduleCalendar', () => {
       );
     });
 
-    it('desde el primer técnico Alt + ↑ dice «Ya es el primer técnico de la lista»', () => {
+    it('desde el primer técnico Alt + ↑ dice «Ya es el primer responsable de la lista»', () => {
       const { group, onDailyDraftChange, live } = renderDraft();
       fireEvent.keyDown(group, { key: 'ArrowUp', altKey: true });
       expect(onDailyDraftChange).not.toHaveBeenCalled();
-      expect(live()).toContain('Ya es el primer técnico de la lista');
+      expect(live()).toContain('Ya es el primer responsable de la lista.');
       expect(live()).not.toContain('último');
     });
 
@@ -1144,6 +1145,108 @@ describe('ScheduleCalendar', () => {
       const { rerender } = render(<ScheduleCalendar {...dayProps} view="month" />);
       rerender(<ScheduleCalendar {...dayProps} view="day" />);
       expect(live()).toBe('Vista Día. Mostrando hoy, viernes 5 de junio de 2026.');
+    });
+  });
+
+  // Reagendar visita por teclado (spec 2026-12-17 §5): CA-RG-19, 21 y 23.
+  describe('fantasma de «Reagendar visita»', () => {
+    const live = () =>
+      Array.from(document.querySelectorAll('p[role="status"]'))
+        .map((node) => node.textContent)
+        .join('');
+    const renderGhost = (props: Record<string, unknown> = {}, event = buildEvent()) => {
+      const onRescheduleEvent = jest.fn();
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          days={[calendarDay([event]) as any]}
+          view="day"
+          canReschedule
+          onRescheduleEvent={onRescheduleEvent}
+          {...props}
+        />,
+      );
+      return {
+        onRescheduleEvent,
+        block: () =>
+          document.querySelector<HTMLElement>(`[data-event-id="${event.id}"]`) as HTMLElement,
+        ghost: () => document.querySelector<HTMLElement>('[data-est="ghost"]'),
+      };
+    };
+
+    it('la visita movible anuncia los atajos y la de solo lectura no', () => {
+      const withPermission = renderGhost();
+      expect(withPermission.block()).toHaveAttribute(
+        'aria-keyshortcuts',
+        expect.stringContaining('Alt+ArrowRight'),
+      );
+    });
+
+    it('sin permiso de despacho no hay atajos ni fantasma (R9)', () => {
+      const { block, ghost } = renderGhost({ canReschedule: false });
+      expect(block()).not.toHaveAttribute('aria-keyshortcuts');
+      fireEvent.keyDown(block(), { key: 'ArrowRight', altKey: true });
+      expect(ghost()).toBeNull();
+    });
+
+    it('Alt + → crea el fantasma 30 min después, lo anuncia y Enter pide reagendar con esos valores', () => {
+      const { block, ghost, onRescheduleEvent } = renderGhost();
+      fireEvent.keyDown(block(), { key: 'ArrowRight', altKey: true });
+      expect(ghost()).not.toBeNull();
+      expect(live()).toContain(
+        'Moviendo Instalación agenda: 08:30 a 10:30 con Luisa Campos. Enter para reagendar, Escape para cancelar.',
+      );
+      fireEvent.keyDown(ghost() as HTMLElement, { key: 'Enter' });
+      expect(onRescheduleEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 'evt-1' }), {
+        assignedUserId: 'tech-1',
+        scheduledStartAt: '2026-06-05T13:30:00.000Z',
+        scheduledEndAt: '2026-06-05T15:30:00.000Z',
+      });
+    });
+
+    it('Alt + Mayús + → cambia la duración y Escape cancela y lo dice (la visita no cambia)', () => {
+      const { block, ghost, onRescheduleEvent } = renderGhost();
+      fireEvent.keyDown(block(), { key: 'ArrowRight', altKey: true, shiftKey: true });
+      expect(live()).toContain('08:00 a 10:30');
+      fireEvent.keyDown(ghost() as HTMLElement, { key: 'Escape' });
+      expect(ghost()).toBeNull();
+      expect(live()).toContain('Cambio cancelado. Instalación agenda sigue en su lugar.');
+      expect(onRescheduleEvent).not.toHaveBeenCalled();
+    });
+
+    it('una visita en curso no se mueve y el teclado dice por qué', () => {
+      const { block, ghost } = renderGhost(
+        {},
+        buildEvent({ status: ScheduleEventStatus.IN_PROGRESS }),
+      );
+      fireEvent.keyDown(block(), { key: 'ArrowRight', altKey: true });
+      expect(ghost()).toBeNull();
+      expect(live()).toContain('No se puede mover: la visita está en curso.');
+    });
+
+    it('un choque conocido se anuncia en el fantasma', () => {
+      const other = buildEvent({
+        id: 'evt-2',
+        title: 'Otra visita',
+        scheduledStartAt: '2026-06-05T15:00:00.000Z',
+        scheduledEndAt: '2026-06-05T16:00:00.000Z',
+      });
+      const first = buildEvent();
+      const onRescheduleEvent = jest.fn();
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          days={[calendarDay([first, other]) as any]}
+          view="day"
+          canReschedule
+          onRescheduleEvent={onRescheduleEvent}
+        />,
+      );
+      const block = document.querySelector<HTMLElement>('[data-event-id="evt-1"]') as HTMLElement;
+      // 08:30 a 10:30 se cruza con «Otra visita» (10:00 a 11:00).
+      fireEvent.keyDown(block, { key: 'ArrowRight', altKey: true });
+      expect(document.querySelector('[data-conflict="true"]')).not.toBeNull();
+      expect(live()).toContain('Choca con otra visita de Luisa Campos');
     });
   });
 });

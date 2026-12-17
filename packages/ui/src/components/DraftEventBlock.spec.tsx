@@ -228,3 +228,49 @@ describe('DraftEventBlock: asas de arrastre (§3.41.14 CA 5)', () => {
     expect(handles()[1]?.className).toContain('cursor-ns-resize');
   });
 });
+
+describe('DraftEventBlock: fantasma de una visita guardada (v2.49, Reagendar visitas)', () => {
+  it('se distingue del borrador de visita nueva: borde discontinuo de foco, sin asas ni lápiz de borrador', () => {
+    renderDraft({ variant: 'ghost', handles: false });
+    expect(group().dataset['est']).toBe('ghost');
+    expect(group().className).toContain('border-2');
+    expect(group().className).toContain('border-dashed');
+    expect(group().className).toContain('border-focus');
+    expect(group().querySelectorAll('[data-edge]')).toHaveLength(0);
+    // ds-owner: sin choque lleva el icono de «Reagendada» (repetir), no el lápiz del borrador.
+    expect(group().querySelector('svg.lucide-repeat-2, svg.lucide-repeat2')).not.toBeNull();
+    expect(group().querySelector('svg.lucide-pencil')).toBeNull();
+  });
+
+  it('con choque conocido usa el borde de error y un icono de alerta, no solo color', () => {
+    renderDraft({ variant: 'ghost', conflict: true, handles: false });
+    expect(group().dataset['conflict']).toBe('true');
+    expect(group().className).toContain('border-error-600');
+    expect(group().className).toContain('dark:border-error-400');
+    expect(
+      group().querySelector('svg.lucide-triangle-alert, svg.lucide-alert-triangle'),
+    ).not.toBeNull();
+  });
+
+  it('el borrador de visita nueva no cambia: sigue con asas y sin borde de foco', () => {
+    renderDraft();
+    expect(group().dataset['est']).toBe('draft');
+    expect(group().className).not.toContain('border-focus');
+    expect(group().querySelectorAll('[data-edge]')).toHaveLength(2);
+  });
+
+  it('en `layout="week"` Alt + ↑ ↓ mueven la hora y Alt + ← → cambian de día; con Mayús, ↑ ↓ cambian la duración', () => {
+    const spies = renderDraft({ layout: 'week' });
+    press('ArrowDown', { altKey: true });
+    expect(spies.onMove).toHaveBeenLastCalledWith(DRAFT_STEP_MINUTES);
+    press('ArrowUp', { altKey: true });
+    expect(spies.onMove).toHaveBeenLastCalledWith(-DRAFT_STEP_MINUTES);
+    press('ArrowRight', { altKey: true });
+    expect(spies.onChangeResource).toHaveBeenLastCalledWith(1);
+    press('ArrowLeft', { altKey: true });
+    expect(spies.onChangeResource).toHaveBeenLastCalledWith(-1);
+    press('ArrowDown', { altKey: true, shiftKey: true });
+    expect(spies.onResize).toHaveBeenLastCalledWith(DRAFT_STEP_MINUTES);
+    expect(spies.onMove).toHaveBeenCalledTimes(2);
+  });
+});

@@ -11,6 +11,11 @@ interface UseOperatingWindowInput {
   organizationSiteId?: string | null | undefined;
   technicianId?: string | null | undefined;
   enabled?: boolean | undefined;
+  /**
+   * Resuelve la ventana para cualquier tipo de visita (aviso «Revisa el horario» de reagendar).
+   * `POST /wfm/operating-window/resolve` no recibe el tipo: responde igual para todos.
+   */
+  anyWorkType?: boolean | undefined;
 }
 
 function mapError(error: unknown): string {
@@ -52,13 +57,14 @@ export function useOperatingWindow({
   organizationSiteId,
   technicianId,
   enabled = true,
+  anyWorkType = false,
 }: UseOperatingWindowInput) {
   const [operatingWindow, setOperatingWindow] = useState<WfmOperatingWindowResult | null>(null);
   const [isLoadingOperatingWindow, setIsLoadingOperatingWindow] = useState(false);
   const [operatingWindowError, setOperatingWindowError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!enabled || workType !== WfmWorkType.INSTALLATION || !dateLocal) {
+    if (!enabled || (!anyWorkType && workType !== WfmWorkType.INSTALLATION) || !dateLocal) {
       setOperatingWindow(null);
       setOperatingWindowError(null);
       setIsLoadingOperatingWindow(false);
@@ -95,7 +101,7 @@ export function useOperatingWindow({
     return () => {
       cancelled = true;
     };
-  }, [dateLocal, enabled, organizationSiteId, technicianId, workType]);
+  }, [anyWorkType, dateLocal, enabled, organizationSiteId, technicianId, workType]);
 
   return {
     operatingWindow,

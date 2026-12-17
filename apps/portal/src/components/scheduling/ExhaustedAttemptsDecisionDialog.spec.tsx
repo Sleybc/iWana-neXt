@@ -79,7 +79,7 @@ describe('ExhaustedAttemptsDecisionDialog', () => {
     );
 
     expect(screen.getByText('Se agotaron los tres intentos')).toBeInTheDocument();
-    expect(screen.getByText('Reprogramar de todas formas')).toBeInTheDocument();
+    expect(screen.getByText('Reagendar de todas formas')).toBeInTheDocument();
     expect(screen.getByText('Cerrar el caso')).toBeInTheDocument();
 
     const confirmButton = screen.getByRole('button', { name: 'Confirmar decisión' });
@@ -100,7 +100,7 @@ describe('ExhaustedAttemptsDecisionDialog', () => {
     });
   });
 
-  it('permite forzar reprogramación sin motivo', async () => {
+  it('permite forzar el reagendamiento sin motivo', async () => {
     const onConfirm = jest.fn();
 
     render(
@@ -112,7 +112,7 @@ describe('ExhaustedAttemptsDecisionDialog', () => {
       />,
     );
 
-    fireEvent.click(screen.getByLabelText(/Reprogramar de todas formas/i));
+    fireEvent.click(screen.getByLabelText(/Reagendar de todas formas/i));
     const confirmButton = screen.getByRole('button', { name: 'Confirmar decisión' });
     expect(confirmButton).not.toBeDisabled();
     fireEvent.click(confirmButton);

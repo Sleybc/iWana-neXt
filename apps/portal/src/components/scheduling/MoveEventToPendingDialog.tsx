@@ -52,7 +52,7 @@ export function MoveEventToPendingDialog({
         <DialogHeader closeLabel="Cerrar movimiento a pendientes">
           <DialogTitle>Mover a pendientes</DialogTitle>
           <DialogDescription>
-            Saca el evento de la agenda visible para que el equipo lo reprograme desde pendientes.
+            Saca el evento de la agenda visible para que el equipo lo reagende desde pendientes.
           </DialogDescription>
         </DialogHeader>
 

@@ -99,11 +99,13 @@ describe('ScheduleList', () => {
     expect(screen.getByText('Tareas visibles')).toBeInTheDocument();
     expect(screen.getByText('Por atender')).toBeInTheDocument();
     expect(screen.getByText('Sin acción pendiente')).toBeInTheDocument();
+    // Spec 2026-12-17 §3.19 E4: «Ver detalle» pasa al menú «⋯» de la fila, que también lleva «Reagendar».
     expect(
-      screen.getByRole('button', { name: 'Ver detalle de Instalación GPON' }),
+      screen.getByRole('button', { name: 'Más acciones de Instalación GPON' }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de Instalación GPON' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones de Instalación GPON' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver detalle' }));
     expect(onSelectEvent).toHaveBeenCalledTimes(1);
     expect(onSelectEvent).toHaveBeenCalledWith(scheduledEvent);
   });
@@ -123,5 +125,52 @@ describe('ScheduleList', () => {
     expect(
       screen.getByText('Prueba otro rango o vuelve a Día para revisar una jornada específica.'),
     ).toBeInTheDocument();
+  });
+
+  // CA-RG-25: el menú «⋯» de la fila es la única superficie de la Agenda con acciones.
+  describe('menú «⋯»', () => {
+    const open = (events = [buildEvent('evt-1', 'Instalación GPON')], canManage = true) => {
+      const onReschedule = jest.fn();
+      const onMoveToPending = jest.fn();
+      render(
+        <ScheduleList
+          events={events}
+          techniciansById={new Map([['tech-1', buildTechnician()]])}
+          rangeLabel="9 dic - 15 dic"
+          onSelectEvent={jest.fn()}
+          canManage={canManage}
+          onReschedule={onReschedule}
+          onMoveToPending={onMoveToPending}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Más acciones de Instalación GPON' }));
+      return { onReschedule, onMoveToPending };
+    };
+
+    it('con permiso ofrece Ver detalle, Reagendar y Mover a pendientes', () => {
+      const { onReschedule } = open();
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+        'Ver detalle',
+        'Reagendar',
+        'Mover a pendientes',
+      ]);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Reagendar' }));
+      expect(onReschedule).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'evt-1' }),
+        expect.anything(),
+      );
+    });
+
+    it('sin permiso solo deja Ver detalle', () => {
+      open([buildEvent('evt-1', 'Instalación GPON')], false);
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+        'Ver detalle',
+      ]);
+    });
+
+    it('una visita en curso no ofrece Reagendar', () => {
+      open([buildEvent('evt-1', 'Instalación GPON', ScheduleEventStatus.IN_PROGRESS)]);
+      expect(screen.queryByRole('menuitem', { name: 'Reagendar' })).not.toBeInTheDocument();
+    });
   });
 });

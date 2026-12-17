@@ -67,7 +67,7 @@ export function ExhaustedAttemptsDecisionDialog({
           <DialogTitle>Se agotaron los tres intentos</DialogTitle>
           <DialogDescription>
             No se pudo hacer la visita de {customerLabel} en tres oportunidades. Decide si se
-            reprograma una vez más o si el caso se cierra.
+            reagenda una vez más o si el caso se cierra.
           </DialogDescription>
         </DialogHeader>
 
@@ -91,7 +91,7 @@ export function ExhaustedAttemptsDecisionDialog({
                 options={[
                   {
                     value: 'FORCE_RESCHEDULE',
-                    title: 'Reprogramar de todas formas',
+                    title: 'Reagendar de todas formas',
                     description: 'Abre el despacho para elegir técnico y franja otra vez.',
                   },
                   {

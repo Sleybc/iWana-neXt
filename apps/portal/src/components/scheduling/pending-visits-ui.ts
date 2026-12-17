@@ -42,7 +42,7 @@ export function getVisitRequestRetryChip(visitRequest: WfmVisitRequest): RetryCh
 
   // Causa de operación: no consume intento
   return {
-    label: 'Reprogramar',
+    label: 'Por reagendar',
     variant: 'neutral',
     accessibleText: 'La visita no se hizo por una novedad de la operación.',
   };
@@ -143,7 +143,7 @@ const visitRequestStatusMeta: Record<
   [VisitRequestStatus.REQUIRES_RESCHEDULE]: {
     label: 'Requiere reagendar',
     variant: 'warning',
-    description: 'La visita necesita ser reprogramada por novedad operativa.',
+    description: 'La visita necesita ser reagendada por novedad operativa.',
   },
   [VisitRequestStatus.CANCELLED]: {
     label: 'Cancelada',

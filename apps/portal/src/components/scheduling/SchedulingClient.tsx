@@ -4,8 +4,14 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Info, Plus } from 'lucide-react';
-import { formatCivilDayLong } from '@/lib/agenda-time';
-import { WfmWorkType, WorkOrderSourceContext, TaskOriginContext } from '@iwana/shared';
+import { dayKeyOf, formatCivilDayLong, timeOfDay } from '@/lib/agenda-time';
+import {
+  WfmWorkType,
+  WorkOrderSourceContext,
+  TaskOriginContext,
+  RescheduleVisitHistoryResponseSchema,
+  type RescheduleVisitRequest,
+} from '@iwana/shared';
 import {
   Alert,
   AlertDescription,
@@ -15,6 +21,7 @@ import {
   SkeletonBlock,
   PageHeader,
   useMediaQuery,
+  useToast,
 } from '@iwana/ui';
 import type {
   EligibleAssignee,
@@ -45,6 +52,10 @@ import { ScheduleCalendar } from './ScheduleCalendar';
 import type { PendingVisitDropPayload, ScheduleCalendarSlotSelection } from './ScheduleCalendar';
 import { SchedulingDashboard } from './SchedulingDashboard';
 import { ScheduleEventDrawer } from './ScheduleEventDrawer';
+import type { RescheduleHistoryState } from './ScheduleEventDrawer';
+import { RescheduleVisitDialog } from './RescheduleVisitDialog';
+import type { RescheduleProposal } from './RescheduleVisitDialog';
+import { formatRescheduleDay } from './reschedule-visit-ui';
 import { ScheduleList } from './ScheduleList';
 import { SchedulingToolbar } from './SchedulingToolbar';
 import { MoveEventToPendingDialog } from './MoveEventToPendingDialog';
@@ -185,6 +196,7 @@ const CLOSURES_FAILED_MESSAGE =
 
 function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const timeZone = useAgendaTimeZone();
+  const { toast } = useToast();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -245,6 +257,19 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const [isMoveToPendingSubmitting, setIsMoveToPendingSubmitting] = useState(false);
   const [shouldRestoreDrawerAfterPendingMove, setShouldRestoreDrawerAfterPendingMove] =
     useState(false);
+
+  // Reagendar visita (spec 2026-12-17): un solo diálogo a la vez, nunca junto a «Mover a pendientes».
+  const [rescheduleTarget, setRescheduleTarget] = useState<{
+    event: WfmScheduleEvent;
+    executionOrder: ExecutionOrderDetailResponse | null;
+    proposal: RescheduleProposal | null;
+    restoreDrawer: boolean;
+  } | null>(null);
+  const [rescheduleHistory, setRescheduleHistory] = useState<RescheduleHistoryState | undefined>();
+  // Tras cancelar desde el detalle, el foco vuelve a su botón «Reagendar» cuando el detalle se pinta.
+  const focusRescheduleButtonRef = useRef(false);
+  // Visita a enfocar cuando la agenda termine de recargar tras reagendar.
+  const focusEventAfterLoadRef = useRef<string | null>(null);
 
   const loadSequenceRef = useRef(0);
   // Conteos del encabezado (§3 H): se recargan con Actualizar y tras agendar, confirmar
@@ -460,9 +485,25 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const showPendingPanelBesideCalendar =
     Boolean(selectedPendingVisitRequest) && filters.view !== 'day';
 
+  // El historial no bloquea el detalle: si falla, el resto sigue y se ofrece «Volver a cargar».
+  const loadRescheduleHistory = useCallback(async (eventId: string) => {
+    setRescheduleHistory({ status: 'loading' });
+    try {
+      const response = await wfmApi.events.reschedules(eventId);
+      // Se valida contra el contrato: si no cumple, el historial se trata como no disponible.
+      const parsed = RescheduleVisitHistoryResponseSchema.safeParse(response);
+      setRescheduleHistory(
+        parsed.success ? { status: 'ready', items: parsed.data } : { status: 'error' },
+      );
+    } catch {
+      setRescheduleHistory({ status: 'error' });
+    }
+  }, []);
+
   const loadEventDetails = useCallback(
     async (eventId: string, options?: { fromLink?: boolean }) => {
       setSelectedEventId(eventId);
+      void loadRescheduleHistory(eventId);
       setIsDrawerOpen(true);
       setIsDrawerLoading(true);
       setDrawerError(null);
@@ -521,7 +562,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
         setIsDrawerLoading(false);
       }
     },
-    [],
+    [loadRescheduleHistory],
   );
 
   const loadData = useCallback(
@@ -892,6 +933,149 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, canView, linkedEventId, user]);
 
+  const openReschedule = useCallback(
+    (
+      event: WfmScheduleEvent,
+      options: {
+        proposal?: RescheduleProposal | null;
+        executionOrder?: ExecutionOrderDetailResponse | null;
+        fromDrawer?: boolean;
+      } = {},
+    ) => {
+      if (isMoveToPendingOpen || rescheduleTarget) {
+        return;
+      }
+      const fromDrawer = Boolean(options.fromDrawer);
+      setRescheduleTarget({
+        event,
+        executionOrder: options.executionOrder ?? null,
+        proposal: options.proposal ?? null,
+        restoreDrawer: fromDrawer && isDrawerOpen,
+      });
+      if (fromDrawer) {
+        setIsDrawerOpen(false);
+      }
+    },
+    [isDrawerOpen, isMoveToPendingOpen, rescheduleTarget],
+  );
+
+  const closeReschedule = useCallback(
+    (reload = false) => {
+      const target = rescheduleTarget;
+      setRescheduleTarget(null);
+      if (target?.restoreDrawer && selectedEventId) {
+        setIsDrawerOpen(true);
+        focusRescheduleButtonRef.current = true;
+      } else if (target) {
+        // Devuelve el foco al bloque o al «⋯» desde el que se abrió.
+        window.requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLElement>(`[data-event-id="${target.event.id}"]`)
+            ?.focus({ preventScroll: true }),
+        );
+      }
+      if (reload) {
+        void loadData({ keepPendingCounts: true });
+      }
+    },
+    [loadData, rescheduleTarget, selectedEventId],
+  );
+
+  const submitReschedule = useCallback(
+    async (request: RescheduleVisitRequest) => {
+      const target = rescheduleTarget;
+      if (!target) {
+        return;
+      }
+      const updated = await wfmApi.events.reschedule(target.event.id, request);
+      const owner = techniciansById.get(updated.assignedUserId);
+      toast({
+        title: 'Visita reagendada',
+        description: `${updated.title} · ${formatRescheduleDay(updated.scheduledStartAt, timeZone)} ${timeOfDay(updated.scheduledStartAt, timeZone)} a ${timeOfDay(updated.scheduledEndAt, timeZone)} · ${owner ? getTechnicianDisplayName(owner) : 'Responsable no disponible'}`,
+      });
+      focusEventAfterLoadRef.current = updated.id;
+      const newDay = dayKeyOf(new Date(updated.scheduledStartAt), timeZone);
+      setRescheduleTarget(null);
+      if (newDay && (newDay < filters.fromDate || newDay > filters.toDate)) {
+        // El día nuevo queda fuera del rango: la agenda se mueve a él y la recarga el cambio de filtros.
+        applyAgendaFilters({
+          ...filters,
+          ...buildSchedulingRangeForView(filters.view, newDay),
+        });
+      } else {
+        await loadData({ keepPendingCounts: true });
+      }
+      // Guardado desde el detalle: no se reabre; el foco ya va a la visita movida.
+      if (target.restoreDrawer) {
+        setSelectedEventId(null);
+        setSelectedEvent(null);
+        setSelectedExecutionOrder(null);
+        clearEventLinkParam();
+      }
+      window.requestAnimationFrame(() => {
+        const node = document.querySelector<HTMLElement>(`[data-event-id="${updated.id}"]`);
+        if (node) {
+          focusEventAfterLoadRef.current = null;
+          node.focus({ preventScroll: true });
+        }
+      });
+    },
+    [
+      applyAgendaFilters,
+      clearEventLinkParam,
+      filters,
+      loadData,
+      rescheduleTarget,
+      techniciansById,
+      timeZone,
+      toast,
+    ],
+  );
+
+  const refreshRescheduleEvent = useCallback(async () => {
+    const target = rescheduleTarget;
+    if (!target) {
+      return null;
+    }
+    try {
+      const fresh = await wfmApi.events.get(target.event.id);
+      setRescheduleTarget({ ...target, event: fresh });
+      return fresh;
+    } catch (refreshError) {
+      if (refreshError instanceof ApiError && refreshError.status === 404) {
+        return null;
+      }
+      throw refreshError;
+    }
+  }, [rescheduleTarget]);
+
+  useEffect(() => {
+    if (!focusRescheduleButtonRef.current || !isDrawerOpen) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const button = document.querySelector<HTMLElement>('[data-reschedule-trigger]');
+      if (button) {
+        focusRescheduleButtonRef.current = false;
+        button.focus();
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isDrawerOpen, selectedEvent, rescheduleTarget]);
+
+  // Tras reagendar, el foco va a la visita en su lugar nuevo cuando la agenda ya la pintó.
+  useEffect(() => {
+    const eventId = focusEventAfterLoadRef.current;
+    if (!eventId || isLoading) {
+      return;
+    }
+    const node = document.querySelector<HTMLElement>(`[data-event-id="${eventId}"]`);
+    if (node) {
+      focusEventAfterLoadRef.current = null;
+      node.focus({ preventScroll: true });
+    }
+  }, [events, isLoading]);
+
   const renderPendingDispatchPanel = (compactRail = false) => {
     if (!selectedPendingVisitRequest) {
       return null;
@@ -1189,6 +1373,19 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       techniciansById={techniciansById}
                       rangeLabel={formatSchedulingRangeLabel(filters, timeZone)}
                       onSelectEvent={(event) => void loadEventDetails(event.id)}
+                      canManage={canManage}
+                      onReschedule={(event) => openReschedule(event)}
+                      onMoveToPending={(event) => {
+                        void loadEventDetails(event.id).then((detail) => {
+                          if (!detail) {
+                            return;
+                          }
+                          setMoveToPendingError(null);
+                          setShouldRestoreDrawerAfterPendingMove(false);
+                          setIsDrawerOpen(false);
+                          setIsMoveToPendingOpen(true);
+                        });
+                      }}
                     />
                   ) : (
                     <ScheduleCalendar
@@ -1231,6 +1428,9 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       }
                       onDailyDraftDiscard={canManageRequests ? handleDailyDraftDiscard : undefined}
                       onOpenDay={openAgendaDay}
+                      canReschedule={canManage && !isMoveToPendingOpen}
+                      onRescheduleEvent={(event, proposal) => openReschedule(event, { proposal })}
+                      rescheduleOpenEventId={rescheduleTarget?.event.id ?? null}
                       onCreateRequest={
                         canCreateRequest ? () => router.push(newVisitHref) : undefined
                       }
@@ -1344,6 +1544,18 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
           setIsMoveToPendingOpen(true);
         }}
         canReschedule={canManage}
+        onOpenReschedule={() =>
+          selectedEvent &&
+          openReschedule(selectedEvent, {
+            executionOrder: selectedExecutionOrder,
+            fromDrawer: true,
+          })
+        }
+        rescheduleHistory={rescheduleHistory}
+        techniciansById={techniciansById}
+        {...(selectedEventId
+          ? { onRetryRescheduleHistory: () => void loadRescheduleHistory(selectedEventId) }
+          : {})}
         isLoading={isDrawerLoading}
         error={drawerError}
         {...(selectedEventId
@@ -1368,6 +1580,25 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                 ),
             }
           : {})}
+      />
+
+      <RescheduleVisitDialog
+        open={rescheduleTarget !== null}
+        event={rescheduleTarget?.event ?? null}
+        executionOrder={rescheduleTarget?.executionOrder ?? null}
+        technicians={technicians}
+        techniciansById={techniciansById}
+        knownEvents={events}
+        proposal={rescheduleTarget?.proposal ?? null}
+        canReadPlanning={canReadPlanning}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeReschedule();
+          }
+        }}
+        onSubmit={submitReschedule}
+        onRefreshEvent={refreshRescheduleEvent}
+        onDismissed={() => closeReschedule(true)}
       />
 
       <MoveEventToPendingDialog

@@ -140,7 +140,7 @@ function toUnrealizedEventItem(event: WfmScheduleEvent): UnrealizedItem {
 }
 
 function reviewActionTitle(action: ReviewAction): string {
-  if (action === 'RESCHEDULE') return 'Reprogramar visita';
+  if (action === 'RESCHEDULE') return 'Reagendar visita';
   if (action === 'CLOSE_CASE') return 'Cerrar el caso';
   return 'Reclasificar causa';
 }
@@ -369,7 +369,7 @@ function UnrealizedVisitsContent() {
 
       const successMessage =
         action === 'RESCHEDULE'
-          ? `La visita ${item.title} quedó lista para reprogramar.`
+          ? `La visita ${item.title} quedó lista para reagendar.`
           : action === 'CLOSE_CASE'
             ? `El caso de ${item.title} quedó cerrado.`
             : `Se reclasificó la causa de ${item.title}.`;
@@ -388,7 +388,7 @@ function UnrealizedVisitsContent() {
     <div className="space-y-6">
       <PageHeader
         title="Visitas sin realizar"
-        description="Trabajo agendado que no se ejecutó. Revisa la causa y decide si se reprograma o se cierra."
+        description="Trabajo agendado que no se ejecutó. Revisa la causa y decide si se reagenda o se cierra."
       />
 
       {feedback ? (
@@ -559,10 +559,10 @@ function UnrealizedVisitsContent() {
                                   type="button"
                                   variant="secondary"
                                   size="sm"
-                                  aria-label={`Reprogramar ${item.title}`}
+                                  aria-label={`Reagendar ${item.title}`}
                                   onClick={() => openReview(item, 'RESCHEDULE')}
                                 >
-                                  Reprogramar
+                                  Reagendar
                                 </Button>
                               ) : null}
                               {(!item.scheduleEventId || canReviewCause) &&
@@ -753,7 +753,7 @@ function UnrealizedVisitsContent() {
             setSelectedCauseId(item.causeId ?? '');
             setReviewNotes('');
             setReviewError(null);
-            setFeedback('Decisión registrada: confirma la causa para reprogramar de todas formas.');
+            setFeedback('Decisión registrada: confirma la causa para reagendar de todas formas.');
           } catch (decisionError) {
             setExhaustedDecisionError(mapLoadError(decisionError));
           } finally {

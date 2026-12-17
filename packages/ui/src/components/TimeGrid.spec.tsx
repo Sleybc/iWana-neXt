@@ -985,3 +985,79 @@ describe('TimeGrid y bloques: ninguna superficie fija ni bloque es translúcido 
     expect(translucentBg(draft)).toEqual([]);
   });
 });
+
+describe('TimeGrid: teclado de una visita guardada (v2.49, Reagendar visitas)', () => {
+  it('entrega Alt + flecha de un bloque a la pantalla, con su `aria-keyshortcuts` y su id', () => {
+    const onEventKeyDown = jest.fn();
+    act(() =>
+      root.render(
+        <TimeGrid
+          view="week"
+          timeZone={NY}
+          now={NOW}
+          dates={WEEK}
+          events={[
+            EVENTS[0] as CalendarEvent,
+            ev('D', '2027-03-13T14:00:00Z', '2027-03-13T15:00:00Z'),
+          ]}
+          activeCell={{ row: 0, col: 0 }}
+          onActiveCellChange={() => undefined}
+          onEventKeyDown={onEventKeyDown}
+          eventKeyShortcuts={(event) => (event.id === 'A' ? 'Alt+ArrowDown' : undefined)}
+        />,
+      ),
+    );
+    const a = container.querySelector<HTMLElement>('[data-event-id="A"]')!;
+    expect(a.getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowDown');
+    expect(container.querySelector('[data-event-id="D"]')?.hasAttribute('aria-keyshortcuts')).toBe(
+      false,
+    );
+    act(() => {
+      a.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
+      );
+    });
+    expect(onEventKeyDown).toHaveBeenCalledTimes(1);
+    expect(onEventKeyDown.mock.calls[0]?.[0]).toMatchObject({ id: 'A' });
+  });
+
+  it('el fantasma anuncia su propio texto en la región viva', () => {
+    const Ghost = ({ start }: { start: number }) => (
+      <TimeGrid
+        view="week"
+        timeZone={NY}
+        now={NOW}
+        dates={WEEK}
+        events={[]}
+        activeCell={{ row: 0, col: 0 }}
+        onActiveCellChange={() => undefined}
+        draft={{
+          title: 'Cliente A',
+          date: '2027-03-14',
+          startMin: start,
+          endMin: start + 60,
+          announcement: `Moviendo Cliente A: ${start} min. Enter para reagendar, Escape para cancelar.`,
+          node: (
+            <DraftEventBlock
+              variant="ghost"
+              layout="week"
+              handles={false}
+              className="h-full"
+              title="Cliente A"
+              time={{ start: '09:00', end: '10:00' }}
+              onMove={() => undefined}
+              onChangeResource={() => undefined}
+              onResize={() => undefined}
+            />
+          ),
+        }}
+      />
+    );
+    act(() => root.render(<Ghost start={540} />));
+    act(() => container.querySelector<HTMLElement>('[role="group"]')!.focus());
+    act(() => root.render(<Ghost start={570} />));
+    expect(container.querySelector('p[role="status"]')?.textContent).toBe(
+      'Moviendo Cliente A: 570 min. Enter para reagendar, Escape para cancelar.',
+    );
+  });
+});

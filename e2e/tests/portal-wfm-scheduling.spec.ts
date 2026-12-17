@@ -376,7 +376,9 @@ test('technician solo visualiza trabajos asignados en su agenda', async ({ page 
 
   await page.getByRole('radio', { name: 'Lista', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'Luisa Campos' }).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /Ver detalle de/i })).toBeVisible();
+  // «Ver detalle» vive en el menú «Más acciones de …»; sin `wfm.dispatch.manage` es lo único que lleva (R9).
+  await page.getByRole('button', { name: /Más acciones de/i }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Ver detalle']);
 });
 
 test('admin conserva una agenda operativa usable en viewport movil', async ({ page }) => {
@@ -443,7 +445,7 @@ test('admin consulta agenda por rango diario, semanal y mensual', async ({ page 
 
   await shiftAgendaToMockEventDay(page);
   await page.getByRole('radio', { name: 'Lista', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Ver detalle de/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Más acciones de/i })).toBeVisible();
 
   await getAnalyticalViewButton(page, 'Mes').click();
   await expect(page.getByRole('heading', { name: 'Mapa mensual' })).toBeAttached();
@@ -458,9 +460,14 @@ test('admin puede abrir detalle desde teclado en vista lista', async ({ page }) 
   await page.getByRole('radio', { name: 'Lista', exact: true }).click();
 
   const actionButton = page.getByRole('button', {
-    name: 'Ver detalle de Instalacion inicial de fibra',
+    name: `Más acciones de ${MOCK_EVENT_TITLE}`,
   });
   await actionButton.focus();
+  await page.keyboard.press('Enter');
+  // El menú abre sin enfocar ningún elemento: ↓ llega a «Ver detalle» y Enter lo elige.
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Ver detalle' })).toBeFocused();
   await page.keyboard.press('Enter');
 
   await expect(
@@ -479,9 +486,10 @@ test('admin cierra drawer con Escape y regresa foco a la lista', async ({ page }
   await page.getByRole('radio', { name: 'Lista', exact: true }).click();
 
   const actionButton = page.getByRole('button', {
-    name: 'Ver detalle de Instalacion inicial de fibra',
+    name: `Más acciones de ${MOCK_EVENT_TITLE}`,
   });
   await actionButton.click();
+  await page.getByRole('menuitem', { name: 'Ver detalle' }).click();
 
   await expect(
     page
@@ -512,9 +520,13 @@ test('ola 4 · capa del evento: inerta el menú y el contenido y devuelve el foc
   await expectShellInert(page, false);
 
   const trigger = page.getByRole('button', {
-    name: 'Ver detalle de Instalacion inicial de fibra',
+    name: `Más acciones de ${MOCK_EVENT_TITLE}`,
   });
   await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Ver detalle' })).toBeFocused();
   await page.keyboard.press('Enter');
   const drawer = page
     .getByRole('dialog')
@@ -650,6 +662,12 @@ async function expectAgendaIsDayListBelowMd(page: import('@playwright/test').Pag
   await expect(page.getByRole('radiogroup', { ...switcher, includeHidden: true })).toBeHidden();
   await expect(page.getByRole('radiogroup', switcher)).toHaveCount(0);
   await expect(page.getByRole('grid')).toHaveCount(0);
+}
+
+/** «Ver detalle» de una fila de Lista: vive en el menú «Más acciones de …». */
+async function openDetailFromList(page: import('@playwright/test').Page, title: string) {
+  await page.getByRole('button', { name: `Más acciones de ${title}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Ver detalle' }).click();
 }
 
 function pendingVisitDispatchButton(page: import('@playwright/test').Page) {
@@ -830,10 +848,7 @@ for (const theme of ['light', 'dark'] as const) {
         await page.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME }).first().click();
       } else {
         await getOperationalViewButton(page, 'Lista').click();
-        await page
-          .getByRole('button', { name: `Ver detalle de ${MOCK_EVENT_TITLE}` })
-          .first()
-          .click();
+        await openDetailFromList(page, MOCK_EVENT_TITLE);
       }
 
       const drawer = page
@@ -888,7 +903,7 @@ test('admin usa Lista para revisar una jornada de alto volumen sin recortes', as
   await expect(page.getByText('23 tareas')).toBeVisible();
   await expect(page.getByText('Instalación GPON ruta 22')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Ver detalle de Instalación GPON ruta 22' }).click();
+  await openDetailFromList(page, 'Instalación GPON ruta 22');
 
   await expect(
     page

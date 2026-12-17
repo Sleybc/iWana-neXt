@@ -300,3 +300,39 @@ Encargo: [`PROMPT-TRANSVERSAL-ADOPCION-FLUJOS-OLA6-v1.0.md`](../prompts/PROMPT-T
 - Un cambio que retenga mucho tiempo a un técnico o una visita hace esperar a los demás: no hay límite propio de espera (`lock_timeout`).
 - Anteriores a la ola: pasar una visita de vencida a programada no comprueba choques, se puede editar una visita vencida, y la supresión de datos personales bloquea las filas en otro orden.
 - El historial se corta en los 200 cambios más recientes.
+
+### Diálogo y teclado
+
+Criterios CA-RG-01 a CA-RG-30. Base: el commit del servidor.
+
+**Entregado**
+
+- «Reagendar» abre un diálogo único desde el detalle y desde «⋯» en la Lista: día, hora, duración, responsable y motivo, con aviso de choque, de horario y de materiales.
+- En Día y Semana, Alt + flechas mueve una vista previa de la visita; nada se guarda hasta confirmar en el diálogo.
+- El detalle muestra el historial con fecha, responsable anterior y nuevo, y motivo.
+- «Reprogramar» pasa a decir «Reagendar» en toda la agenda. «Reprogramado» de CRM no cambia.
+- El calendario de fechas ya no se recorta a 320 px, y «Elegir el mes» y «Elegir el año» miden 44 px con el dedo.
+
+**Defectos hallados en navegador y corregidos:** el foco al guardar, al cancelar y tras un rechazo. Jest no los reproduce.
+
+**Revisiones:** `ds-owner` GO con tres ajustes, aplicados (contrato DS v2.49). `test-change-reviewer`, sin regresiones; su hallazgo (la simulación aceptaba cuerpos que el servidor rechaza) quedó corregido. `contract-drift-reviewer`, sin bloqueantes.
+
+**Evidencia previa al commit**, sobre una copia con el servidor y este paquete
+
+| Gate                                                 | Resultado                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Typecheck, lint y build de ui, portal y web          | Sin errores                                                                                             |
+| Portal completo                                      | 545 suites, 6948 pasan, 1 omitida; Los Ángeles y Madrid, 1982 por zona                                  |
+| ui y web completos                                   | 1431 y 502 pasan                                                                                        |
+| E2E contra el servidor real                          | Reagendar, 6 de 6; los cinco specs reales existentes de ventas, facturación, privacidad y red, 11 de 11 |
+| E2E con red simulada                                 | 247 de 247 en seis specs; tras ajustar la simulación, reagendar y agenda, 148 de 148                    |
+| Cobertura de `scheduling`                            | Líneas 80,8 %, sentencias 79,9 %, funciones 78,1 %, ramas 72,2 %                                        |
+| Herramientas, reparto R4.1 y auditorías documentales | 411 pasan, 2 omitidas; sin bloqueantes                                                                  |
+
+**No verificado:** lector de pantalla, navegadores distintos de Chromium, y G6.5. El reparto R4.1 queda con un desvío estimado de 20,1 %; se ajusta con los tiempos reales de CI.
+
+**Pendiente, fuera de la ola**
+
+- `useOperatingWindow`, `UnrealizedVisitsView` y `PendingVisitRequestsView` tienen menos de 80 % de líneas; aquí solo cambiaron textos y una condición.
+- Los menús desplegables no enfocan la primera opción al abrirlos con Enter.
+- Agendar una solicitud sobre otra visita responde 400 sin código; reagendar, 409 con código.

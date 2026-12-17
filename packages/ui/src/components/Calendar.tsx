@@ -115,7 +115,7 @@ function CalendarDropdown({ value, onChange, options, ...rest }: DropdownProps) 
         onClick={() => (open ? closeDropdown() : setOpen(true))}
         onKeyDown={handleTriggerKeyDown}
         className={cn(
-          'flex items-center gap-1 rounded-lg px-1.5 py-1 text-sm font-semibold text-iwana-primary hover:bg-iwana-neutral-100 dark:text-white dark:hover:bg-dark-surface-4',
+          'flex items-center gap-1 rounded-lg px-1.5 py-1 text-sm font-semibold pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center text-iwana-primary hover:bg-iwana-neutral-100 dark:text-white dark:hover:bg-dark-surface-4',
           interactiveFocusClassName,
         )}
         aria-haspopup="listbox"
@@ -192,7 +192,7 @@ function Calendar({
       startMonth={startMonth}
       endMonth={endMonth}
       showOutsideDays={showOutsideDays}
-      className={cn('p-3', className)}
+      className={cn('p-3 max-[24rem]:p-2', className)}
       classNames={{
         root: 'w-full',
         months: 'flex flex-col sm:flex-row sm:space-x-4',
@@ -231,14 +231,14 @@ function Calendar({
         month_grid: 'col-span-3 w-full border-collapse',
         weekdays: 'flex',
         weekday:
-          'w-9 text-center text-xs font-normal text-iwana-neutral-700 dark:text-iwana-neutral-400 pointer-coarse:w-11',
+          'w-9 text-center text-xs font-normal text-iwana-neutral-700 dark:text-iwana-neutral-400 pointer-coarse:w-11 max-[24rem]:w-[calc((100vw-2.5rem)/7)]!',
         weeks: 'w-full',
         week: 'flex w-full mt-1',
 
         // Celda y botón de día
-        day: 'size-9 p-0 text-center text-sm pointer-coarse:size-11',
+        day: 'size-9 p-0 text-center text-sm pointer-coarse:size-11 max-[24rem]:w-[calc((100vw-2.5rem)/7)]!',
         day_button: cn(
-          'inline-flex size-9 items-center justify-center rounded-lg text-sm font-normal pointer-coarse:size-11',
+          'inline-flex size-9 items-center justify-center rounded-lg text-sm font-normal pointer-coarse:size-11 max-[24rem]:w-[calc((100vw-2.5rem)/7)]!',
           'text-iwana-primary dark:text-white/90',
           'hover:bg-iwana-neutral-100 dark:hover:bg-dark-surface-4',
           interactiveFocusClassName,

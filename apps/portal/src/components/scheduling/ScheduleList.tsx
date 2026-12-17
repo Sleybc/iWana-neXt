@@ -1,6 +1,7 @@
 'use client';
 
-import { CircleDashed, Info } from 'lucide-react';
+import { useRef } from 'react';
+import { CircleDashed, Info, MoreHorizontal } from 'lucide-react';
 import { ScheduleEventStatus } from '@iwana/shared';
 import {
   Alert,
@@ -8,6 +9,10 @@ import {
   AlertTitle,
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
   MetricCard,
   Panel,
@@ -32,6 +37,7 @@ import {
   useVisitRequestFieldAccess,
 } from './visit-request-field-access';
 import { useAgendaTimeZone } from './agenda-zone';
+import { getRescheduleBlock } from './reschedule-visit-ui';
 
 interface ScheduleListProps {
   events: WfmScheduleEvent[];
@@ -39,6 +45,12 @@ interface ScheduleListProps {
   /** Rango visible («9 dic - 15 dic»): nombra la tabla «Visitas de <rango>» (§3.19). */
   rangeLabel: string;
   onSelectEvent: (event: WfmScheduleEvent) => void;
+  /** `wfm.dispatch.manage`: sin él el menú solo lleva «Ver detalle» (R9). */
+  canManage?: boolean;
+  /** «Reagendar» del menú; recibe el botón «⋯» para devolverle el foco al cerrar. */
+  onReschedule?: (event: WfmScheduleEvent, trigger: HTMLElement | null) => void;
+  /** «Mover a pendientes» del menú. */
+  onMoveToPending?: (event: WfmScheduleEvent, trigger: HTMLElement | null) => void;
 }
 
 const actionRequiredStatuses = new Set<ScheduleEventStatus>([
@@ -54,6 +66,9 @@ export function ScheduleList({
   techniciansById,
   rangeLabel,
   onSelectEvent,
+  canManage = false,
+  onReschedule,
+  onMoveToPending,
 }: ScheduleListProps) {
   const timeZone = useAgendaTimeZone();
   const { address: addressAllowed } = useVisitRequestFieldAccess();
@@ -163,15 +178,13 @@ export function ScheduleList({
                       {formatScheduleEventLocation(event, addressAllowed) || 'No disponible'}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        aria-label={`Ver detalle de ${event.title}`}
-                        onClick={() => onSelectEvent(event)}
-                      >
-                        Ver detalle
-                      </Button>
+                      <EventActionsMenu
+                        event={event}
+                        canManage={canManage}
+                        onSelectEvent={onSelectEvent}
+                        onReschedule={onReschedule}
+                        onMoveToPending={onMoveToPending}
+                      />
                     </TableCell>
                   </TableRow>
                 );
@@ -181,5 +194,67 @@ export function ScheduleList({
         </Table>
       </div>
     </Panel>
+  );
+}
+
+const TERMINAL_STATUSES = new Set<ScheduleEventStatus>([
+  ScheduleEventStatus.COMPLETED,
+  ScheduleEventStatus.CANCELLED,
+  ScheduleEventStatus.NO_SHOW,
+  ScheduleEventStatus.EXPIRED,
+]);
+
+/** «⋯» de la fila (§3.19, E4): la única superficie de la Agenda con menú de acciones. */
+function EventActionsMenu({
+  event,
+  canManage,
+  onSelectEvent,
+  onReschedule,
+  onMoveToPending,
+}: {
+  event: WfmScheduleEvent;
+  canManage: boolean;
+  onSelectEvent: (event: WfmScheduleEvent) => void;
+  onReschedule: ScheduleListProps['onReschedule'];
+  onMoveToPending: ScheduleListProps['onMoveToPending'];
+}) {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // Sin el orden vinculada (solo el detalle la trae) decide el servidor; aquí manda el estado.
+  const canReschedule = canManage && onReschedule && !getRescheduleBlock(event);
+  const canMove = canManage && onMoveToPending && !TERMINAL_STATUSES.has(event.status);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          data-event-id={event.id}
+          aria-label={`Más acciones de ${event.title}`}
+        >
+          <MoreHorizontal className="h-4 w-4" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        sideOffset={8}
+        size="lg"
+        // El menú sale por portal pero sus clics suben por el árbol de React hasta la fila: no deben abrirla.
+        onClick={(click) => click.stopPropagation()}
+      >
+        <DropdownMenuItem onClick={() => onSelectEvent(event)}>Ver detalle</DropdownMenuItem>
+        {canReschedule ? (
+          <DropdownMenuItem onClick={() => onReschedule(event, triggerRef.current)}>
+            Reagendar
+          </DropdownMenuItem>
+        ) : null}
+        {canMove ? (
+          <DropdownMenuItem onClick={() => onMoveToPending(event, triggerRef.current)}>
+            Mover a pendientes
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

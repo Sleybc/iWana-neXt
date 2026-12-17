@@ -70,6 +70,8 @@ export interface TimeGridDraft {
   endMin: number;
   /** Un `DraftEventBlock` con `className="h-full"`. */
   node: React.ReactNode;
+  /** Texto de la región viva al moverlo; sin él, «{título}, {inicio} a {fin}, {responsable}». */
+  announcement?: string | undefined;
 }
 
 export interface TimeGridProps {
@@ -95,6 +97,15 @@ export interface TimeGridProps {
   activeCell: CalendarGridPosition;
   onActiveCellChange: (position: CalendarGridPosition) => void;
   onEventOpen?: ((event: CalendarEvent) => void) | undefined;
+  /**
+   * Teclado de una visita guardada (Alt + flechas para el fantasma de «Reagendar»): la rejilla no
+   * lo interpreta, lo entrega a la pantalla.
+   */
+  onEventKeyDown?:
+    | ((event: CalendarEvent, keyboardEvent: React.KeyboardEvent<HTMLButtonElement>) => void)
+    | undefined;
+  /** `aria-keyshortcuts` de cada bloque (vacío o `undefined`: no lo anuncia). */
+  eventKeyShortcuts?: ((event: CalendarEvent) => string | undefined) | undefined;
   /** «+N» y el número del día abren el día en vista Día. */
   onDayOpen?: ((date: string) => void) | undefined;
   /** Enter o clic en una celda libre: abre «Nueva visita» con técnico, día y hora. */
@@ -166,6 +177,8 @@ export function TimeGrid({
   activeCell,
   onActiveCellChange,
   onEventOpen,
+  onEventKeyDown,
+  eventKeyShortcuts,
   onDayOpen,
   onSlotActivate,
   onSlotDrop,
@@ -268,7 +281,8 @@ export function TimeGrid({
     if (!draft || !draftHadFocus.current) return;
     const owner = resources.find((resource) => resource.id === draft.resourceId)?.name;
     setLive(
-      `${draft.title}, ${formatClock(draft.startMin)} a ${formatClock(draft.endMin)}${owner ? `, ${owner}` : ''}`,
+      draft.announcement ??
+        `${draft.title}, ${formatClock(draft.startMin)} a ${formatClock(draft.endMin)}${owner ? `, ${owner}` : ''}`,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando cambia el borrador
   }, [draft?.date, draft?.resourceId, draft?.startMin, draft?.endMin]);
@@ -569,6 +583,11 @@ export function TimeGrid({
               durationMinutes={slice.endMin - slice.startMin}
               selected={selected(slice.event)}
               className="h-full"
+              data-event-id={slice.event.id}
+              aria-keyshortcuts={eventKeyShortcuts?.(slice.event)}
+              onKeyDown={
+                onEventKeyDown ? (keyEvent) => onEventKeyDown(slice.event, keyEvent) : undefined
+              }
               onClick={() => onEventOpen?.(slice.event)}
             />
           </div>,
@@ -617,6 +636,11 @@ export function TimeGrid({
               selected={selected(slice.event)}
               touchZone={zone(slice.startMin, slice.endMin)}
               className="h-full"
+              data-event-id={slice.event.id}
+              aria-keyshortcuts={eventKeyShortcuts?.(slice.event)}
+              onKeyDown={
+                onEventKeyDown ? (keyEvent) => onEventKeyDown(slice.event, keyEvent) : undefined
+              }
               onClick={() => onEventOpen?.(slice.event)}
             />
           </div>,
