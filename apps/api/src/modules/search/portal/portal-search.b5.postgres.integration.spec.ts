@@ -27,6 +27,7 @@ import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { BillingDocumentsPortalSearchProvider } from '../../billing/billing-documents-portal-search.provider';
 import { resolveTicketParties } from '../../crm/subscribers/ticket-party-resolution';
 import { SerializedAssetsPortalSearchProvider } from '../../inventory/portal-search/serialized-assets-portal-search.provider';
+import { WfmScheduleEventTitularReadAdapter } from '../../wfm/ports/wfm-schedule-event-titular-read.adapter';
 import { WfmVisitRequestTitularReadAdapter } from '../../wfm/ports/wfm-visit-request-titular-read.adapter';
 import { ExecutionOrdersPortalSearchProvider } from '../../tasks/execution-orders-portal-search.provider';
 import type { PortalSearchProvider } from '../ports/portal-search-provider.port';
@@ -369,7 +370,8 @@ async function insertOrder(row: {
       row.id,
       tenantId,
       row.number,
-      randomUUID(),
+      // Sin evento de agenda: el buscador comprueba los enlaces del evento cuando la orden tiene uno.
+      null,
       row.status ?? 'ASSIGNED',
       row.annulled ?? false,
       row.subscriberId ?? null,
@@ -899,6 +901,7 @@ describeWithDb('Búsqueda global del portal — proveedores de B5 (ADR-119)', ()
         crm as never,
         new AssuranceTicketTitularReadAdapter(),
         new WfmVisitRequestTitularReadAdapter(),
+        new WfmScheduleEventTitularReadAdapter(),
       ),
       new BillingDocumentsPortalSearchProvider(
         dataSource,

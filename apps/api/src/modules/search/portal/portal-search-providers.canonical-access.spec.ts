@@ -68,7 +68,13 @@ const permissionOnlyCases: Array<[string, PortalSearchProvider, object, string]>
   ],
   [
     'execution_order ← GET /tasks/execution-orders',
-    new ExecutionOrdersPortalSearchProvider({} as never, {} as never, {} as never, {} as never),
+    new ExecutionOrdersPortalSearchProvider(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
     ExecutionOrdersController.prototype,
     'list',
   ],

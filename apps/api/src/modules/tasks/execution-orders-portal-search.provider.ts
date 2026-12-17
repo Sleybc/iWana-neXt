@@ -22,6 +22,7 @@ import {
   type PortalSearchProvider,
   type PortalSearchProviderResult,
 } from '../search/ports/portal-search-provider.port';
+import { WfmScheduleEventTitularReadPort } from '../wfm/ports/wfm-schedule-event-titular-read.port';
 import { WfmVisitRequestTitularReadPort } from '../wfm/ports/wfm-visit-request-titular-read.port';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -47,6 +48,7 @@ interface ExecutionOrderRow {
   subscriber_id: string | null;
   ticket_id: string | null;
   visit_request_id: string | null;
+  schedule_event_id: string | null;
   origin_context: string;
   origin_ref_id: string | null;
 }
@@ -73,6 +75,7 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
     private readonly crm: CrmSubscriberReadPort,
     private readonly tickets: AssuranceTicketTitularReadPort,
     private readonly visits: WfmVisitRequestTitularReadPort,
+    private readonly events: WfmScheduleEventTitularReadPort,
   ) {}
 
   async search({
@@ -94,6 +97,7 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
         `SELECT o.id, o.execution_order_number, o.work_type::text AS order_type,
                 o.status::text AS status, o.planned_window_start_at AS scheduled_at,
                 o.municipality, o.subscriber_id, o.ticket_id, o.visit_request_id::text AS visit_request_id,
+                o.schedule_event_id::text AS schedule_event_id,
                 o.origin_context, o.origin_ref_id
            FROM execution_orders o
           WHERE o.tenant_id = $1
@@ -130,10 +134,12 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
 
   /**
    * Titulares de cada orden por todos sus enlaces, resueltos por puertos públicos: el suscriptor
-   * propio, el ticket (campo y origen Mesa de ayuda), la solicitud de visita (y su ticket) y el
-   * expediente de origen CRM. Falla cerrado: un enlace que no se puede resolver (ticket o visita
-   * inexistente, referencia sin forma de UUID, origen de aprovisionamiento o migración) marca la
-   * orden como `unresolved` y no se sirve. Un origen manual o de tarea interna no aporta titular.
+   * propio, el ticket (campo y origen Mesa de ayuda), la solicitud de visita (y su ticket), el
+   * evento de agenda (suscriptor, contrato, expediente y ticket, aunque esté borrado: la orden de
+   * un evento directo no los guarda) y el expediente de origen CRM. Falla cerrado: un enlace que
+   * no se puede resolver (ticket, visita o evento inexistente, referencia sin forma de UUID,
+   * origen de aprovisionamiento o migración) marca la orden como `unresolved` y no se sirve. Un
+   * origen manual o de tarea interna no aporta titular.
    */
   private async titularLinks(
     rows: readonly ExecutionOrderRow[],
@@ -143,6 +149,12 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
       rows.flatMap((row) => (row.visit_request_id ? [row.visit_request_id] : [])),
       queryRunner,
     );
+    const events = await this.events.findLinks(
+      rows.flatMap((row) => (row.schedule_event_id ? [row.schedule_event_id] : [])),
+      queryRunner,
+    );
+    const eventOf = (row: ExecutionOrderRow) =>
+      row.schedule_event_id ? events.get(row.schedule_event_id.toLowerCase()) : undefined;
     // Misma clave que la del puerto (uuid::text en minúsculas) en ambas lecturas: una discrepancia
     // perdería el ticket de la visita y la visita sí resolvería (fallo abierto).
     const visitOf = (row: ExecutionOrderRow) =>
@@ -156,10 +168,12 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
     };
     const ticketIdsOf = (row: ExecutionOrderRow): string[] => {
       const visitTicket = visitOf(row)?.ticketId;
+      const eventTicket = eventOf(row)?.ticketId;
       return [
         ...(row.ticket_id ? [row.ticket_id] : []),
         ...(row.origin_context === 'ASSURANCE' && row.origin_ref_id ? [row.origin_ref_id] : []),
         ...(visitTicket ? [visitTicket] : []),
+        ...(eventTicket ? [eventTicket] : []),
         ...visitOrigin(row, 'ASSURANCE'),
       ];
     };
@@ -177,6 +191,11 @@ export class ExecutionOrdersPortalSearchProvider implements PortalSearchProvider
         for (const ticketId of ticketIdsOf(row)) {
           const own = tickets.get(ticketId.toLowerCase());
           if (own) references.push(...own);
+          else unresolved = true;
+        }
+        if (row.schedule_event_id) {
+          const event = eventOf(row);
+          if (event) references.push(...event.references);
           else unresolved = true;
         }
         if (row.visit_request_id) {

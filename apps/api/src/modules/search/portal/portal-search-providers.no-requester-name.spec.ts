@@ -103,6 +103,7 @@ describe('búsqueda global: tickets y órdenes no devuelven el nombre del solici
       crm as never,
       { findTitularReferences: jest.fn().mockResolvedValue(new Map()) } as never,
       { findLinks: jest.fn().mockResolvedValue(new Map()) } as never,
+      { findLinks: jest.fn().mockResolvedValue(new Map()) } as never,
     );
     const result = await provider.search(execution('order_number', 'OTE-20261203-001'));
 

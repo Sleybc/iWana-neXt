@@ -60,7 +60,7 @@ import { NetworkProvisioningReadModule } from '../network/network-provisioning-r
     AssuranceModule,
     // Solo por CrmSubscriberReadPort: cliente y enlace de la consola de la OT (v1.8).
     SubscribersModule,
-    // Solo por WfmVisitRequestTitularReadPort: titular de la visita en la búsqueda del portal.
+    // Aporta los puertos de titulares de visitas y de eventos de agenda para la búsqueda del portal.
     WfmVisitRequestTitularReadModule,
     // Asignar una OT mueve su visita vinculada por el puerto de agenda (módulo fino, sin ciclo).
     WfmEventAssignmentModule,

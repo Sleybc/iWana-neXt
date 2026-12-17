@@ -4,6 +4,7 @@ import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import type { AssuranceTicketTitularReadPort } from '../../assurance/ports/assurance-ticket-titular-read.port';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import type { PortalSearchExecution } from '../../search/ports/portal-search-provider.port';
+import type { WfmScheduleEventTitularReadPort } from '../../wfm/ports/wfm-schedule-event-titular-read.port';
 import type {
   VisitRequestTitularLinks,
   WfmVisitRequestTitularReadPort,
@@ -31,6 +32,7 @@ const row = (visitRequestId: string) => ({
   subscriber_id: null,
   ticket_id: null,
   visit_request_id: visitRequestId,
+  schedule_event_id: null as string | null,
   origin_context: 'TICKET',
   origin_ref_id: null,
 });
@@ -47,12 +49,14 @@ describe('ExecutionOrdersPortalSearchProvider — enlaces de la visita (ADR-119 
   const query = jest.fn();
   const findTitularReferences = jest.fn();
   const findLinks = jest.fn();
+  const findEventLinks = jest.fn();
   const resolveTicketParties = jest.fn();
   const provider = new ExecutionOrdersPortalSearchProvider(
     {} as DataSource,
     { resolveTicketParties } as unknown as CrmSubscriberReadPort,
     { findTitularReferences } as unknown as AssuranceTicketTitularReadPort,
     { findLinks } as unknown as WfmVisitRequestTitularReadPort,
+    { findLinks: findEventLinks } as unknown as WfmScheduleEventTitularReadPort,
   );
   const execution = {
     query: { identifiers: new Map([['order_number', 'OTE-20261130-001']]) },
@@ -67,6 +71,7 @@ describe('ExecutionOrdersPortalSearchProvider — enlaces de la visita (ADR-119 
 
   beforeEach(() => {
     jest.clearAllMocks();
+    findEventLinks.mockResolvedValue(new Map());
     (TenantContext.getOrThrow as jest.Mock).mockReturnValue({
       tenantId: 'tenant-a',
       schemaName: 'tenant_a',
@@ -122,5 +127,44 @@ describe('ExecutionOrdersPortalSearchProvider — enlaces de la visita (ADR-119 
     expect(resolveTicketParties.mock.calls[0]![0]).toEqual(
       expect.arrayContaining([{ type: 'EXPEDIENTE', id: EXPEDIENTE }]),
     );
+  });
+
+  describe('enlaces del evento de agenda', () => {
+    const EVENT = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const EVENT_TICKET = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const serveEvent = async (events: Map<string, unknown>) => {
+      query
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce([{ ...row(null as never), schedule_event_id: EVENT.toUpperCase() }]);
+      findEventLinks.mockResolvedValue(events);
+      findTitularReferences.mockResolvedValue(new Map([[EVENT_TICKET, []]]));
+      return (await provider.search(execution)).total;
+    };
+
+    it('consulta el evento por su id y suma sus referencias a las de la orden', async () => {
+      const total = await serveEvent(
+        new Map([
+          [EVENT, { references: [{ type: 'CONTRACT', id: 'contrato-1' }], ticketId: null }],
+        ]),
+      );
+      expect(findEventLinks.mock.calls[0]![0]).toEqual([EVENT.toUpperCase()]);
+      expect(resolveTicketParties.mock.calls[0]![0]).toEqual([
+        { type: 'CONTRACT', id: 'contrato-1' },
+      ]);
+      expect(total).toBe(1);
+    });
+
+    it('el ticket del evento se consulta como ticket de la orden', async () => {
+      await serveEvent(new Map([[EVENT, { references: [], ticketId: EVENT_TICKET }]]));
+      expect(findTitularReferences.mock.calls[0]![0]).toEqual([EVENT_TICKET]);
+    });
+
+    it('una orden con evento que no aparece (inexistente) no se sirve', async () => {
+      expect(await serveEvent(new Map())).toBe(0);
+    });
+
+    it('un evento sin enlaces deja servida la orden', async () => {
+      expect(await serveEvent(new Map([[EVENT, { references: [], ticketId: null }]]))).toBe(1);
+    });
   });
 });
