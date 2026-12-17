@@ -92,13 +92,34 @@ function buildEntityQueryBuilder(items: unknown[], total: number) {
   };
 }
 
+/** Cuenta cuántas conexiones hay abiertas a la vez entre todo lo que envuelve `withConnection`. */
+function trackConnections() {
+  let open = 0;
+  const tracker = {
+    max: 0,
+    withConnection: async <T>(work: () => Promise<T>): Promise<T> => {
+      open += 1;
+      tracker.max = Math.max(tracker.max, open);
+      try {
+        return await work();
+      } finally {
+        open -= 1;
+      }
+    },
+  };
+  return tracker;
+}
+
 describe('VisitRequestsService', () => {
   let service: VisitRequestsService;
   let workOrdersService: { createWithinManager: jest.Mock };
-  let expedienteService: { findDisplayNameById: jest.Mock; findDisplayNameByShortCode: jest.Mock };
+  let expedienteService: {
+    findDisplayNamesByIds: jest.Mock;
+    findDisplayNameByShortCode: jest.Mock;
+  };
   let tenantService: { getTimezone: jest.Mock };
   let operatingWindowResolver: { resolveWithManager: jest.Mock };
-  let usersService: { findAll: jest.Mock };
+  let usersService: { findAll: jest.Mock; findAccountStateWithManager: jest.Mock };
   let executionOrdersService: { createFromSchedulingWithManager: jest.Mock };
   let crmSubscriberReadPort: { findExpedienteId: jest.Mock };
   let auditService: { logWithin: jest.Mock };
@@ -118,7 +139,7 @@ describe('VisitRequestsService', () => {
     };
 
     expedienteService = {
-      findDisplayNameById: jest.fn().mockResolvedValue(null),
+      findDisplayNamesByIds: jest.fn().mockResolvedValue(new Map()),
       findDisplayNameByShortCode: jest.fn().mockResolvedValue(null),
     };
 
@@ -147,6 +168,9 @@ describe('VisitRequestsService', () => {
           total: 2,
         },
       }),
+      findAccountStateWithManager: jest
+        .fn()
+        .mockResolvedValue({ status: 'ACTIVE', role: UserRole.TECHNICIAN, deletedAt: null }),
     };
 
     executionOrdersService = {
@@ -417,7 +441,9 @@ describe('VisitRequestsService', () => {
       findOne: jest.fn().mockResolvedValue(visitRequest),
     });
 
-    expedienteService.findDisplayNameById.mockResolvedValue('Cliente Operativo');
+    expedienteService.findDisplayNamesByIds.mockResolvedValue(
+      new Map([['550e8400-e29b-41d4-a716-446655440000', 'Cliente Operativo']]),
+    );
 
     mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
       callback({ manager }),
@@ -431,9 +457,9 @@ describe('VisitRequestsService', () => {
       } as never),
     );
 
-    expect(expedienteService.findDisplayNameById).toHaveBeenCalledWith(
+    expect(expedienteService.findDisplayNamesByIds).toHaveBeenCalledWith(manager, [
       '550e8400-e29b-41d4-a716-446655440000',
-    );
+    ]);
     expect(result.customerDisplayName).toBe('Cliente Operativo');
   });
 
@@ -470,7 +496,7 @@ describe('VisitRequestsService', () => {
       } as never),
     );
 
-    expect(expedienteService.findDisplayNameByShortCode).toHaveBeenCalledWith('30CE4263');
+    expect(expedienteService.findDisplayNameByShortCode).toHaveBeenCalledWith(manager, '30CE4263');
     expect(result.customerDisplayName).toBe('Alcaldía San Antonio del Tequendama');
   });
 
@@ -1113,10 +1139,7 @@ describe('VisitRequestsService', () => {
       findOne: jest.fn().mockResolvedValue(visitRequest),
     });
 
-    usersService.findAll.mockResolvedValue({
-      data: [buildUserResponse({ id: '550e8400-e29b-41d4-a716-446655440111' })],
-      meta: { nextCursor: null, total: 1 },
-    });
+    usersService.findAccountStateWithManager.mockResolvedValue(null);
 
     mockRunInTenantSchema.mockImplementation(async (_ds, _schemaName, callback) =>
       callback({ manager }),
@@ -1240,11 +1263,6 @@ describe('VisitRequestsService', () => {
     });
 
     // Agendabilidad: REQUIRES_RESCHEDULE es agendable sin degradar el status emitido (ADR-077 D3)
-    usersService.findAll.mockResolvedValue({
-      data: [buildUserResponse({ id: '550e8400-e29b-41d4-a716-446655440000' })],
-      meta: { nextCursor: null, total: 1 },
-    });
-
     operatingWindowResolver.resolveWithManager.mockResolvedValue({
       status: 'OPEN',
       source: 'COMPANY_HOURS',
@@ -1505,11 +1523,6 @@ describe('VisitRequestsService', () => {
         status: 'SCHEDULED',
         ...data,
       })),
-    });
-
-    usersService.findAll.mockResolvedValue({
-      data: [buildUserResponse({ id: '550e8400-e29b-41d4-a716-446655440000' })],
-      meta: { nextCursor: null, total: 1 },
     });
 
     operatingWindowResolver.resolveWithManager.mockResolvedValue({
@@ -2076,24 +2089,14 @@ describe('VisitRequestsService', () => {
       );
 
     it('lee los usuarios con la conexión de la solicitud ya liberada', async () => {
-      let open = 0;
-      let maxOpen = 0;
-      const withConnection = async <T>(work: () => Promise<T>): Promise<T> => {
-        open += 1;
-        maxOpen = Math.max(maxOpen, open);
-        try {
-          return await work();
-        } finally {
-          open -= 1;
-        }
-      };
+      const connections = trackConnections();
       const manager = buildManager({ findOne: jest.fn().mockResolvedValue(readyRequest) });
       mockRunInTenantSchema.mockImplementation((_ds, _schemaName, callback) =>
-        withConnection(() => callback({ manager })),
+        connections.withConnection(() => callback({ manager })),
       );
       // `findAll` abre su propia conexión.
       usersService.findAll.mockImplementation(() =>
-        withConnection(async () => ({
+        connections.withConnection(async () => ({
           data: [buildUserResponse({ id: eligibleId })],
           meta: { nextCursor: null, total: 1 },
         })),
@@ -2102,7 +2105,7 @@ describe('VisitRequestsService', () => {
       await prepare([eligibleId], permsOf({ role: UserRole.ADMIN }));
 
       expect(usersService.findAll).toHaveBeenCalledTimes(1);
-      expect(maxOpen).toBe(1);
+      expect(connections.max).toBe(1);
     });
 
     it.each([
@@ -2126,6 +2129,184 @@ describe('VisitRequestsService', () => {
         await expect(prepare([ineligibleId], permissions)).rejects.toThrow(message);
       },
     );
+  });
+
+  describe('agendar y detalle CRM: una sola conexión a la vez', () => {
+    const assigneeId = '550e8400-e29b-41d4-a716-446655440000';
+    const expedienteId = '550e8400-e29b-41d4-a716-446655440077';
+    const admin = { sub: 'admin-001', role: UserRole.ADMIN } as never;
+    const crmRequest = {
+      id: 'vr-crm',
+      tenantId: TENANT_CONTEXT.tenantId,
+      status: VisitRequestStatus.READY_TO_SCHEDULE,
+      originContext: WorkOrderSourceContext.CRM,
+      originRef: null,
+      originLabel: 'Oportunidad 30CE4263',
+      workType: WfmWorkType.INSTALLATION,
+      priority: WorkOrderPriority.NORMAL,
+      title: 'Instalación',
+      address: 'Cra 1 # 2-3',
+      municipality: 'Bogotá',
+      expedienteId,
+      retryCount: 0,
+      slaPausedAt: null,
+    };
+    const schedule = () =>
+      service.scheduleVisitRequest(
+        'vr-crm',
+        {
+          assignedUserId: assigneeId,
+          scheduledStartAt: '2026-06-01T14:00:00Z',
+          scheduledEndAt: '2026-06-01T15:00:00Z',
+          createWorkOrder: false,
+        },
+        admin,
+        permsOf(admin),
+      );
+
+    function setup(visitRequest: Record<string, unknown> | null) {
+      const connections = trackConnections();
+      const manager = buildManager({ findOne: jest.fn().mockResolvedValue(visitRequest) });
+      mockRunInTenantSchema.mockImplementation((_ds, _schemaName, callback) =>
+        connections.withConnection(() => callback({ manager })),
+      );
+      // Con la caché vencida, la zona horaria se lee de la base.
+      tenantService.getTimezone.mockImplementation(() =>
+        connections.withConnection(async () => 'America/Bogota'),
+      );
+      usersService.findAll.mockImplementation(() =>
+        connections.withConnection(async () => ({
+          data: [buildUserResponse({ id: assigneeId })],
+          meta: { nextCursor: null, total: 1 },
+        })),
+      );
+      // Sin el `manager` abierto, el puerto de CRM abriría otra conexión.
+      expedienteService.findDisplayNameByShortCode.mockImplementation((received: unknown) =>
+        received === manager
+          ? Promise.resolve('Cliente por código')
+          : connections.withConnection(async () => 'Cliente por código'),
+      );
+      // Como la base: las claves van en minúsculas aunque el id se pida en mayúsculas.
+      expedienteService.findDisplayNamesByIds.mockImplementation((received: unknown) => {
+        const names = new Map([[expedienteId, 'Cliente por expediente']]);
+        return received === manager
+          ? Promise.resolve(names)
+          : connections.withConnection(async () => names);
+      });
+      return { connections, manager };
+    }
+
+    it('agenda con el FOR UPDATE tomado y una sola conexión', async () => {
+      const { connections, manager } = setup(crmRequest);
+
+      const result = await schedule();
+
+      expect(result).toMatchObject({
+        status: VisitRequestStatus.SCHEDULED,
+        customerDisplayName: 'Cliente por expediente',
+      });
+      expect(manager.findOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+      );
+      expect(usersService.findAccountStateWithManager).toHaveBeenCalledWith(manager, assigneeId);
+      expect(connections.max).toBe(1);
+    });
+
+    it('lee el detalle por expediente con el manager de la transacción y una sola conexión', async () => {
+      const { connections, manager } = setup(crmRequest);
+
+      const result = await service.getVisitRequestById('vr-crm', permsOf(admin));
+
+      expect(result.customerDisplayName).toBe('Cliente por expediente');
+      expect(expedienteService.findDisplayNamesByIds.mock.calls).toEqual([
+        [manager, [expedienteId]],
+      ]);
+      expect(expedienteService.findDisplayNamesByIds.mock.calls[0]?.[0]).toBe(manager);
+      expect(connections.max).toBe(1);
+    });
+
+    it('lee el detalle por código corto con una sola conexión', async () => {
+      const { connections } = setup({ ...crmRequest, expedienteId: null });
+
+      const result = await service.getVisitRequestById('vr-crm', permsOf(admin));
+
+      expect(result.customerDisplayName).toBe('Cliente por código');
+      expect(connections.max).toBe(1);
+    });
+
+    describe.each([
+      ['originRef', { expedienteId: null, originRef: expedienteId.toUpperCase() }],
+      ['expedienteId', { expedienteId: expedienteId.toUpperCase() }],
+    ])('con %s en mayúsculas', (_field, reference) => {
+      const visitRequest = { ...crmRequest, ...reference };
+
+      it('el detalle conserva el nombre del cliente', async () => {
+        setup(visitRequest);
+
+        await expect(service.getVisitRequestById('vr-crm', permsOf(admin))).resolves.toMatchObject({
+          customerDisplayName: 'Cliente por expediente',
+        });
+      });
+
+      it('agendar guarda el nombre del cliente en la OT, no la etiqueta de origen', async () => {
+        const { manager } = setup(visitRequest);
+
+        await schedule();
+
+        expect(executionOrdersService.createFromSchedulingWithManager).toHaveBeenCalledWith(
+          manager,
+          TENANT_CONTEXT.tenantId,
+          expect.objectContaining({ customerDisplayLabel: 'Cliente por expediente' }),
+          admin,
+        );
+      });
+
+      it('el listado conserva el nombre del cliente', async () => {
+        const { manager } = setup(visitRequest);
+        manager.createQueryBuilder.mockReturnValue(buildEntityQueryBuilder([visitRequest], 1));
+
+        const result = await service.listVisitRequests({ page: 1, limit: 20 }, permsOf(admin));
+
+        expect(result.items[0]?.customerDisplayName).toBe('Cliente por expediente');
+      });
+    });
+
+    it.each([
+      ['activa', { status: 'ACTIVE', role: UserRole.TECHNICIAN, deletedAt: null }, true],
+      [
+        'activa sin rol operativo',
+        { status: 'ACTIVE', role: UserRole.SUPPORT, deletedAt: null },
+        true,
+      ],
+      ['inexistente', null, false],
+      ['inactiva', { status: 'INACTIVE', role: UserRole.TECHNICIAN, deletedAt: null }, false],
+      [
+        'eliminada',
+        { status: 'ACTIVE', role: UserRole.TECHNICIAN, deletedAt: new Date('2026-05-01') },
+        false,
+      ],
+      [
+        'con rol de plataforma',
+        { status: 'ACTIVE', role: PlatformRole.IWANA_SUPPORT, deletedAt: null },
+        false,
+      ],
+    ])('persona asignada %s: aceptada o rechazada como antes', async (_case, account, accepted) => {
+      const { manager } = setup(crmRequest);
+      usersService.findAccountStateWithManager.mockResolvedValue(account);
+
+      if (accepted) {
+        await expect(schedule()).resolves.toMatchObject({ status: VisitRequestStatus.SCHEDULED });
+        return;
+      }
+      await expect(schedule()).rejects.toThrow(
+        new BadRequestException(
+          'La persona asignada debe ser una persona activa y agendable del tenant.',
+        ),
+      );
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(manager.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('ADR-120 ola 8: origen por permiso, no por rol (D-1, SR8-08)', () => {

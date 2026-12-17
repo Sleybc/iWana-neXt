@@ -4451,71 +4451,62 @@ describe('ExpedienteService', () => {
       getOne,
     };
     const manager = { createQueryBuilder: jest.fn().mockReturnValue(queryBuilder) };
-    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
-      callback({ manager }),
-    );
 
-    await expect(service.findDisplayNameByShortCode('bad')).resolves.toBeNull();
+    await expect(service.findDisplayNameByShortCode(manager as never, 'bad')).resolves.toBeNull();
     expect(manager.createQueryBuilder).not.toHaveBeenCalled();
 
-    await expect(service.findDisplayNameByShortCode('abcd1234-extra')).resolves.toBe(
-      'Empresa sintética',
-    );
+    await expect(
+      service.findDisplayNameByShortCode(manager as never, 'abcd1234-extra'),
+    ).resolves.toBe('Empresa sintética');
     expect(queryBuilder.where).toHaveBeenCalledWith(
       'UPPER(SUBSTRING(expediente.id::text, 1, 8)) = :code',
       { code: 'ABCD1234' },
     );
-    await expect(service.findDisplayNameByShortCode('ABCD1234')).resolves.toBeNull();
+    await expect(
+      service.findDisplayNameByShortCode(manager as never, 'ABCD1234'),
+    ).resolves.toBeNull();
+    // No abre otra conexión: usa la del llamante.
+    expect(mockRunInTenantSchema).not.toHaveBeenCalled();
   });
 
-  it('resuelve nombre personal antes de devolver null cuando falta el expediente', async () => {
-    mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
-      callback({
-        manager: {
-          findOne: jest.fn().mockResolvedValue({
-            fullName: '  ',
-            firstName: ' Luis ',
-            lastName: ' Gómez ',
-            companyName: 'Empresa sintética',
-          }),
+  it('prefiere el nombre completo y el personal al comercial, y devuelve null sin ninguno', async () => {
+    const manager = {
+      find: jest.fn().mockResolvedValue([
+        {
+          id: 'exp-person-name',
+          fullName: '  ',
+          firstName: ' Luis ',
+          lastName: ' Gómez ',
+          companyName: 'Empresa sintética',
         },
-      }),
-    );
-
-    await expect(service.findDisplayNameById('exp-person-name')).resolves.toBe('Luis Gómez');
-
-    mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
-      callback({
-        manager: {
-          findOne: jest.fn().mockResolvedValue({
-            fullName: ' Nombre completo ',
-            firstName: 'Otro',
-            lastName: 'Nombre',
-            companyName: 'Empresa sintética',
-          }),
+        {
+          id: 'exp-full-name',
+          fullName: ' Nombre completo ',
+          firstName: 'Otro',
+          lastName: 'Nombre',
+          companyName: 'Empresa sintética',
         },
-      }),
-    );
-    await expect(service.findDisplayNameById('exp-full-name')).resolves.toBe('Nombre completo');
-
-    mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
-      callback({
-        manager: {
-          findOne: jest.fn().mockResolvedValue({
-            fullName: ' ',
-            firstName: null,
-            lastName: null,
-            companyName: null,
-          }),
+        {
+          id: 'exp-no-name',
+          fullName: ' ',
+          firstName: null,
+          lastName: null,
+          companyName: null,
         },
-      }),
-    );
-    await expect(service.findDisplayNameById('exp-no-name')).resolves.toBeNull();
+      ]),
+    };
 
-    mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
-      callback({ manager: { findOne: jest.fn().mockResolvedValue(null) } }),
-    );
-    await expect(service.findDisplayNameById('exp-missing')).resolves.toBeNull();
+    const names = await service.findDisplayNamesByIds(manager as never, [
+      'exp-person-name',
+      'exp-full-name',
+      'exp-no-name',
+    ]);
+
+    expect([...names]).toEqual([
+      ['exp-person-name', 'Luis Gómez'],
+      ['exp-full-name', 'Nombre completo'],
+      ['exp-no-name', null],
+    ]);
   });
 
   it('no audita ni persiste secciones cuando el payload parcial no trae campos', async () => {

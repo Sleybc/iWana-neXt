@@ -567,7 +567,7 @@ export class ScheduleEventsService {
           qr.manager,
         );
 
-        const conflict = await this.conflictService.hasConflict({
+        const conflict = await this.conflictService.hasConflictWithManager(qr.manager, {
           tenantId,
           assignedUserId: assignedUid,
           scheduledStartAt: startAt,

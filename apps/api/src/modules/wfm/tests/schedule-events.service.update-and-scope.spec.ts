@@ -7,7 +7,7 @@ import type { AuditService } from '../../audit/audit.service';
 import type { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import type { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import type { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
-import type { ScheduleConflictService } from '../services/schedule-conflict.service';
+import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import type { WorkOrdersService } from '../services/work-orders.service';
 
@@ -55,7 +55,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
   const runMock = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
   let service: ScheduleEventsService;
   let manager: Manager;
-  let conflicts: { hasConflict: jest.Mock; hasConflictWithManager: jest.Mock };
+  let conflicts: { hasConflictWithManager: jest.Mock };
   let windowResolver: { resolve: jest.Mock; resolveWithManager: jest.Mock };
   let crmPort: { findExpedienteId: jest.Mock };
   let audit: { logWithin: jest.Mock };
@@ -69,7 +69,6 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       fn({ manager } as unknown as QueryRunner),
     );
     conflicts = {
-      hasConflict: jest.fn().mockResolvedValue(false),
       hasConflictWithManager: jest.fn().mockResolvedValue(false),
     };
     windowResolver = {
@@ -137,7 +136,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
           actorOf(OWNER_ID),
         ),
       ).rejects.toThrow('La duracion minima del evento es de 15 minutos');
-      expect(conflicts.hasConflict).not.toHaveBeenCalled();
+      expect(conflicts.hasConflictWithManager).not.toHaveBeenCalled();
       expect(manager.update).not.toHaveBeenCalled();
     });
 
@@ -159,7 +158,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
 
     it('rechaza con 400 cuando la persona asignada ya tiene otro evento, excluyendo el actual del cruce', async () => {
       manager.findOne.mockResolvedValue(buildEvent());
-      conflicts.hasConflict.mockResolvedValue(true);
+      conflicts.hasConflictWithManager.mockResolvedValue(true);
 
       await expect(
         service.update(
@@ -173,7 +172,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
         ),
       ).rejects.toThrow(BadRequestException);
 
-      expect(conflicts.hasConflict).toHaveBeenCalledWith({
+      expect(conflicts.hasConflictWithManager).toHaveBeenCalledWith(manager, {
         tenantId: 'tenant-001',
         assignedUserId: OTHER_ID,
         scheduledStartAt: '2026-06-01T14:00:00Z',
@@ -183,12 +182,53 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
       expect(manager.update).not.toHaveBeenCalled();
     });
 
+    it('cambia el horario de un soporte con una sola conexión: el cruce se lee con la transacción abierta', async () => {
+      let open = 0;
+      let maxOpen = 0;
+      runMock.mockImplementation(async (_ds, _schema, fn) => {
+        open += 1;
+        maxOpen = Math.max(maxOpen, open);
+        try {
+          return await fn({ manager } as unknown as QueryRunner);
+        } finally {
+          open -= 1;
+        }
+      });
+      manager.findOne.mockResolvedValue(buildEvent());
+      const getRawOne = jest.fn().mockResolvedValue(undefined);
+      const queryBuilder: Record<string, jest.Mock> = { getRawOne };
+      for (const step of ['select', 'from', 'where', 'andWhere']) {
+        queryBuilder[step] = jest.fn().mockReturnValue(queryBuilder);
+      }
+      const realConflicts = new ScheduleConflictService({} as DataSource);
+      const serviceWithRealConflicts = new ScheduleEventsService(
+        {} as DataSource,
+        { getTimezone: jest.fn() } as unknown as WfmTenantSettingsReadPort,
+        windowResolver as unknown as OperatingWindowResolverService,
+        realConflicts,
+        {} as WorkOrdersService,
+        crmPort as unknown as CrmSubscriberReadPort,
+        audit as unknown as AuditService,
+      );
+      Object.assign(manager, { createQueryBuilder: jest.fn().mockReturnValue(queryBuilder) });
+
+      await serviceWithRealConflicts.update(
+        EVENT_ID,
+        { scheduledStartAt: '2026-06-01T14:00:00Z', scheduledEndAt: '2026-06-01T16:00:00Z' },
+        actorOf(OWNER_ID),
+      );
+
+      expect(getRawOne).toHaveBeenCalledTimes(1);
+      expect(maxOpen).toBe(1);
+    });
+
     it('mantiene la persona asignada del evento cuando solo cambia una de las dos horas', async () => {
       manager.findOne.mockResolvedValue(buildEvent());
 
       await service.update(EVENT_ID, { scheduledEndAt: '2026-06-01T17:00:00Z' }, actorOf(OWNER_ID));
 
-      expect(conflicts.hasConflict).toHaveBeenCalledWith(
+      expect(conflicts.hasConflictWithManager).toHaveBeenCalledWith(
+        manager,
         expect.objectContaining({
           assignedUserId: OWNER_ID,
           scheduledStartAt: '2026-06-01T14:00:00.000Z',
@@ -222,7 +262,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
         expect.objectContaining({ organizationSiteId: SITE_ID, technicianId: OWNER_ID }),
       );
       expect(windowResolver.resolve).not.toHaveBeenCalled();
-      expect(conflicts.hasConflict).not.toHaveBeenCalled();
+      expect(conflicts.hasConflictWithManager).not.toHaveBeenCalled();
     });
 
     it('una instalación dentro del horario operativo se actualiza', async () => {
@@ -247,7 +287,7 @@ describe('ScheduleEventsService: update, alcance y lecturas', () => {
         actorOf(OWNER_ID),
       );
 
-      expect(conflicts.hasConflict).not.toHaveBeenCalled();
+      expect(conflicts.hasConflictWithManager).not.toHaveBeenCalled();
       expect(manager.update).toHaveBeenCalledWith(
         expect.anything(),
         { id: EVENT_ID, tenantId: 'tenant-001' },

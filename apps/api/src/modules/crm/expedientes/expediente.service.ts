@@ -1059,19 +1059,6 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     return this.privacyMarksReadPort.partyIdsWithActiveMark('DATOS_BLOQUEADOS');
   }
 
-  async findDisplayNameById(id: string): Promise<string | null> {
-    const { schemaName } = TenantContext.getOrThrow();
-
-    const entity = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
-      qr.manager.findOne(ExpedienteRecord, {
-        where: { id },
-        select: ['id', 'fullName', 'firstName', 'lastName', 'companyName'],
-      }),
-    );
-
-    return entity ? this.resolveDisplayName(entity) : null;
-  }
-
   /**
    * Resolución batch de display names para evitar N+1 conexiones a la pool.
    * Usa un EntityManager ya existente (no abre nuevas conexiones) y resuelve
@@ -1099,27 +1086,24 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     return map;
   }
 
-  async findDisplayNameByShortCode(code: string): Promise<string | null> {
-    const { schemaName } = TenantContext.getOrThrow();
+  async findDisplayNameByShortCode(manager: EntityManager, code: string): Promise<string | null> {
     const normalizedCode = code.trim().slice(0, 8).toUpperCase();
 
     if (!/^[A-Z0-9]{8}$/.test(normalizedCode)) {
       return null;
     }
 
-    const entity = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
-      qr.manager
-        .createQueryBuilder(ExpedienteRecord, 'expediente')
-        .select([
-          'expediente.id',
-          'expediente.fullName',
-          'expediente.firstName',
-          'expediente.lastName',
-          'expediente.companyName',
-        ])
-        .where('UPPER(SUBSTRING(expediente.id::text, 1, 8)) = :code', { code: normalizedCode })
-        .getOne(),
-    );
+    const entity = await manager
+      .createQueryBuilder(ExpedienteRecord, 'expediente')
+      .select([
+        'expediente.id',
+        'expediente.fullName',
+        'expediente.firstName',
+        'expediente.lastName',
+        'expediente.companyName',
+      ])
+      .where('UPPER(SUBSTRING(expediente.id::text, 1, 8)) = :code', { code: normalizedCode })
+      .getOne();
 
     const displayName = entity ? this.resolveDisplayName(entity) : null;
 

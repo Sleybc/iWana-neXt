@@ -814,6 +814,9 @@ export class VisitRequestsService {
 
     assertScheduleStartNotInPast(startAt);
 
+    // Puede abrir su propia conexión: se resuelve antes de retener la de la transacción.
+    const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
+
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       // F3.2: SELECT ... FOR UPDATE — bloqueo pesimista sobre la VisitRequest.
       // Previene que dos schedulers concurrentes agenden la misma solicitud.
@@ -900,7 +903,7 @@ export class VisitRequestsService {
         // FORCE_RESCHEDULE → continúa el agendamiento
       }
 
-      await this.assertEligibleOperationalAssignee(validated.assignedUserId);
+      await this.assertEligibleOperationalAssignee(qr.manager, validated.assignedUserId);
 
       const organizationSiteId =
         validated.organizationSiteId ?? visitRequest.organizationSiteId ?? null;
@@ -913,6 +916,7 @@ export class VisitRequestsService {
         validated.assignedUserId,
         startAt,
         endAt,
+        timezone,
       );
 
       const hasConflict = await this.conflictService.hasConflictWithManager(qr.manager, {
@@ -991,7 +995,7 @@ export class VisitRequestsService {
 
       if (this.executionOrdersService) {
         const customerDisplayLabel =
-          (await this.resolveCustomerDisplayName(visitRequest)) ??
+          (await this.resolveCustomerDisplayName(visitRequest, qr.manager)) ??
           visitRequest.originLabel ??
           visitRequest.title;
 
@@ -1063,12 +1067,12 @@ export class VisitRequestsService {
     technicianId: string,
     startAt: Date,
     endAt: Date,
+    timezone: string,
   ): Promise<void> {
     if (workType !== WfmWorkType.INSTALLATION) {
       return;
     }
 
-    const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
     const dateLocal = getLocalDateString(startAt, timezone);
 
     if (!dateLocal) {
@@ -1282,10 +1286,13 @@ export class VisitRequestsService {
 
   private async enrichVisitRequest<T extends VisitRequest>(
     visitRequest: T,
-    _manager: EntityManager,
+    manager: EntityManager,
   ): Promise<T & { customerDisplayName: string | null }> {
     const normalizedVisitRequest = this.normalizeVisitRequestStatus(visitRequest);
-    const customerDisplayName = await this.resolveCustomerDisplayName(normalizedVisitRequest);
+    const customerDisplayName = await this.resolveCustomerDisplayName(
+      normalizedVisitRequest,
+      manager,
+    );
     return { ...normalizedVisitRequest, customerDisplayName };
   }
 
@@ -1294,7 +1301,7 @@ export class VisitRequestsService {
    *
    * Resuelve todos los expedienteId en una sola consulta usando el EntityManager
    * pasado por parámetro (sin abrir nuevas conexiones a la pool). Evita el deadlock
-   * N+1 que ocurría cuando cada fila llamaba a findDisplayNameById() por separado.
+   * N+1 que ocurría cuando cada fila resolvía su nombre por separado.
    */
   private async enrichVisitRequests<T extends VisitRequest>(
     visitRequests: T[],
@@ -1328,14 +1335,18 @@ export class VisitRequestsService {
     });
   }
 
-  private async resolveCustomerDisplayName(visitRequest: VisitRequest): Promise<string | null> {
+  private async resolveCustomerDisplayName(
+    visitRequest: VisitRequest,
+    manager: EntityManager,
+  ): Promise<string | null> {
     if (visitRequest.originContext !== WorkOrderSourceContext.CRM) {
       return null;
     }
 
     const expedienteId = this.resolveCrmExpedienteId(visitRequest);
     if (expedienteId) {
-      return this.expedienteNames.findDisplayNameById(expedienteId);
+      const names = await this.expedienteNames.findDisplayNamesByIds(manager, [expedienteId]);
+      return names.get(expedienteId) ?? null;
     }
 
     const opportunityCode = this.resolveCrmOpportunityCode(visitRequest.originLabel);
@@ -1343,7 +1354,7 @@ export class VisitRequestsService {
       return null;
     }
 
-    return this.expedienteNames.findDisplayNameByShortCode(opportunityCode);
+    return this.expedienteNames.findDisplayNameByShortCode(manager, opportunityCode);
   }
 
   private async assertEligibleOperationalCandidates(candidateUserIds: string[]): Promise<void> {
@@ -1360,11 +1371,13 @@ export class VisitRequestsService {
     }
   }
 
-  private async assertEligibleOperationalAssignee(assignedUserId: string): Promise<void> {
-    const eligibleAssignees = await this.loadSchedulableAssignees();
-    const eligibleUserIds = new Set(eligibleAssignees.map((user) => user.id));
+  private async assertEligibleOperationalAssignee(
+    manager: EntityManager,
+    assignedUserId: string,
+  ): Promise<void> {
+    const user = await this.usersService.findAccountStateWithManager(manager, assignedUserId);
 
-    if (!eligibleUserIds.has(assignedUserId)) {
+    if (!user || !this.isSchedulableAssignee(user)) {
       throw new BadRequestException(
         'La persona asignada debe ser una persona activa y agendable del tenant.',
       );
@@ -1393,7 +1406,9 @@ export class VisitRequestsService {
     return schedulableUsers;
   }
 
-  private isSchedulableAssignee(user: TenantUserSummary): boolean {
+  private isSchedulableAssignee(
+    user: Pick<TenantUserSummary, 'status' | 'role' | 'deletedAt'>,
+  ): boolean {
     return (
       user.status === UserStatus.ACTIVE &&
       user.deletedAt === null &&
@@ -1403,11 +1418,12 @@ export class VisitRequestsService {
     );
   }
 
+  /** En minúsculas, como PostgreSQL devuelve un `uuid`: `originRef` es texto libre. */
   private resolveCrmExpedienteId(visitRequest: VisitRequest): string | null {
     const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
     if (visitRequest.expedienteId && idPattern.test(visitRequest.expedienteId)) {
-      return visitRequest.expedienteId;
+      return visitRequest.expedienteId.toLowerCase();
     }
 
     // Solo en CRM el originRef es el expediente; en Mesa de ayuda es el ticket.
@@ -1416,7 +1432,7 @@ export class VisitRequestsService {
       visitRequest.originRef &&
       idPattern.test(visitRequest.originRef)
     ) {
-      return visitRequest.originRef;
+      return visitRequest.originRef.toLowerCase();
     }
 
     return null;

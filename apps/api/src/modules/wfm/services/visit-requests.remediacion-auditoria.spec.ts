@@ -109,7 +109,7 @@ function buildRequiresRescheduleVisit(overrides: Record<string, unknown> = {}) {
 
 describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () => {
   let service: VisitRequestsService;
-  let usersService: { findAll: jest.Mock };
+  let usersService: { findAccountStateWithManager: jest.Mock };
   let operatingWindowResolver: { resolveWithManager: jest.Mock };
   let conflictService: { hasConflictWithManager: jest.Mock };
 
@@ -127,34 +127,9 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
     mockTenantContextGetOrThrow.mockReturnValue(TENANT_CONTEXT);
 
     usersService = {
-      findAll: jest.fn().mockResolvedValue({
-        data: [
-          {
-            id: '550e8400-e29b-41d4-a716-446655440000',
-            email: 'tecnico@test.com',
-            firstName: 'Tania',
-            lastName: 'Técnica',
-            role: UserRole.TECHNICIAN,
-            status: 'ACTIVE',
-            tenantId: TENANT_CONTEXT.tenantId,
-            mfaEnabled: false,
-            mfaRequired: false,
-            isOperationalResource: true,
-            emailVerified: true,
-            passwordResetRequired: false,
-            lastLoginAt: null,
-            createdAt: new Date('2026-06-01T00:00:00.000Z'),
-            updatedAt: new Date('2026-06-01T00:00:00.000Z'),
-            deletedAt: null,
-            jobTitle: 'Técnica de campo',
-            phone: null,
-            documentType: null,
-            avatarUrl: null,
-            documentNumber: null,
-          },
-        ],
-        meta: { nextCursor: null, total: 1 },
-      }),
+      findAccountStateWithManager: jest
+        .fn()
+        .mockResolvedValue({ status: 'ACTIVE', role: UserRole.TECHNICIAN, deletedAt: null }),
     };
 
     operatingWindowResolver = {
@@ -185,7 +160,6 @@ describe('VisitRequestsService — remediación auditoría MOD09 (B1/B4)', () =>
         {
           provide: CrmExpedienteDisplayNameReadPort,
           useValue: {
-            findDisplayNameById: jest.fn().mockResolvedValue(null),
             findDisplayNameByShortCode: jest.fn().mockResolvedValue(null),
             findDisplayNamesByIds: jest.fn().mockResolvedValue(new Map()),
           },

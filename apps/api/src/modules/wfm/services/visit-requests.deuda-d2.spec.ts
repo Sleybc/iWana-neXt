@@ -40,7 +40,7 @@ describe('Deuda ADR-120 D2: solicitudes de visita (B-06, B-08, B-11, B-14)', () 
   let audit: { logWithin: jest.Mock };
   let siteScope: { evaluateSite: jest.Mock };
   let sites: { findReferenceById: jest.Mock };
-  let names: { findDisplayNameById: jest.Mock; findDisplayNamesByIds: jest.Mock };
+  let names: { findDisplayNamesByIds: jest.Mock };
   let users: { findAll: jest.Mock };
 
   const stored = (overrides: Record<string, unknown> = {}) => ({
@@ -91,7 +91,6 @@ describe('Deuda ADR-120 D2: solicitudes de visita (B-06, B-08, B-11, B-14)', () 
     siteScope = { evaluateSite: jest.fn().mockResolvedValue('OUT_OF_SCOPE') };
     sites = { findReferenceById: jest.fn().mockResolvedValue({ id: SITE_B, isActive: true }) };
     names = {
-      findDisplayNameById: jest.fn().mockResolvedValue(null),
       findDisplayNamesByIds: jest.fn().mockResolvedValue(new Map()),
     };
     users = { findAll: jest.fn() };
@@ -337,13 +336,15 @@ describe('Deuda ADR-120 D2: solicitudes de visita (B-06, B-08, B-11, B-14)', () 
 
   describe('B-11: nombre del cliente por el puerto de CRM', () => {
     it('resuelve el nombre del expediente con el puerto, no con ExpedienteService', async () => {
-      names.findDisplayNameById.mockResolvedValue('Cliente de prueba');
+      names.findDisplayNamesByIds.mockResolvedValue(
+        new Map([['44444444-4444-4444-8444-444444444444', 'Cliente de prueba']]),
+      );
       withStored(stored({ expedienteId: '44444444-4444-4444-8444-444444444444' }));
       const result = await service.getVisitRequestById('vr-1', COMPANY);
       expect(result.customerDisplayName).toBe('Cliente de prueba');
-      expect(names.findDisplayNameById).toHaveBeenCalledWith(
+      expect(names.findDisplayNamesByIds).toHaveBeenCalledWith(expect.anything(), [
         '44444444-4444-4444-8444-444444444444',
-      );
+      ]);
     });
   });
 

@@ -2735,4 +2735,23 @@ describe('UsersService', () => {
       );
     });
   });
+
+  it('findAccountStateWithManager lee una cuenta con el manager recibido y sin otra conexión', async () => {
+    const account = { status: UserStatus.ACTIVE, role: UserRole.TECHNICIAN, deletedAt: null };
+    const findOne = jest.fn().mockResolvedValueOnce(account).mockResolvedValueOnce(null);
+    mockRunInTenantSchema.mockClear();
+
+    await expect(service.findAccountStateWithManager({ findOne } as never, 'user-1')).resolves.toBe(
+      account,
+    );
+    await expect(
+      service.findAccountStateWithManager({ findOne } as never, 'user-2'),
+    ).resolves.toBeNull();
+
+    expect(findOne).toHaveBeenCalledWith(User, {
+      where: { id: 'user-1' },
+      select: ['id', 'status', 'role', 'deletedAt'],
+    });
+    expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+  });
 });

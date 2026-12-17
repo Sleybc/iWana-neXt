@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { runInTenantSchema } from '@iwana/db';
 import {
   AccessPermissionKey,
@@ -2318,6 +2318,72 @@ describe('ExecutionOrdersService', () => {
 
       expect(result.id).toBe('eo-retried');
       expect(mockRunInTenantSchema).toHaveBeenCalledTimes(2);
+    });
+
+    describe('plantilla activa', () => {
+      const setup = (getActiveVersionForWorkType: jest.Mock) => {
+        const manager = {
+          findOne: jest.fn().mockResolvedValue(null),
+          query: jest.fn().mockResolvedValue([]),
+          createQueryBuilder: jest.fn().mockReturnValue({
+            where: jest.fn().mockReturnThis(),
+            andWhere: jest.fn().mockReturnThis(),
+            orderBy: jest.fn().mockReturnThis(),
+            getOne: jest.fn().mockResolvedValue(null),
+          }),
+          create: jest.fn((_entity, payload) => payload),
+          save: jest.fn(async (_entity, payload) => ({ id: 'eo-001', ...payload })),
+        };
+        mockRunInTenantSchema.mockReset();
+        mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
+          fn({ manager } as never),
+        );
+        const withTemplates = new ExecutionOrdersService(
+          {} as DataSource,
+          inventoryService,
+          undefined,
+          undefined,
+          undefined,
+          { getActiveVersionForWorkType } as never,
+        );
+        return { manager, withTemplates };
+      };
+
+      it('un error técnico se registra sin datos, se propaga sin reintento y no guarda la OT', async () => {
+        // 23505 ajeno al consecutivo: ni siquiera así se confunde con una colisión de número.
+        const failure = Object.assign(new Error('detalle sensible'), {
+          driverError: { code: '23505', constraint: 'otra_restriccion' },
+        });
+        const { manager, withTemplates } = setup(jest.fn().mockRejectedValue(failure));
+        const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+
+        try {
+          await expect(
+            withTemplates.createFromScheduling(buildSchedulingInput(), actor),
+          ).rejects.toBe(failure);
+          expect(logError).toHaveBeenCalledTimes(1);
+          const line = String(logError.mock.calls[0]?.[0]);
+          expect(line).toContain('sqlstate=23505');
+          expect(line).not.toContain('detalle sensible');
+          expect(line).not.toContain('Cliente Torre Norte');
+        } finally {
+          logError.mockRestore();
+        }
+        expect(manager.save).not.toHaveBeenCalled();
+        expect(mockRunInTenantSchema).toHaveBeenCalledTimes(1);
+      });
+
+      it('sin plantilla activa crea la OT sin plantilla y la lee con la transacción abierta', async () => {
+        const getActiveVersionForWorkType = jest.fn().mockResolvedValue(null);
+        const { manager, withTemplates } = setup(getActiveVersionForWorkType);
+
+        const order = await withTemplates.createFromScheduling(buildSchedulingInput(), actor);
+
+        expect(order.templateVersionId).toBeNull();
+        expect(order.templateRequirementsSnapshot).toBeNull();
+        expect(manager.save).toHaveBeenCalledTimes(1);
+        expect(getActiveVersionForWorkType).toHaveBeenCalledWith(manager, WfmWorkType.INSTALLATION);
+      });
     });
   });
 });

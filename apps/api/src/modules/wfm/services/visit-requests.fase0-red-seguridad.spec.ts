@@ -117,10 +117,13 @@ function buildSchedulableVisitRequest(overrides: Record<string, unknown> = {}) {
 describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)', () => {
   let service: VisitRequestsService;
   let workOrdersService: { createWithinManager: jest.Mock };
-  let expedienteService: { findDisplayNameById: jest.Mock; findDisplayNameByShortCode: jest.Mock };
+  let expedienteService: {
+    findDisplayNamesByIds: jest.Mock;
+    findDisplayNameByShortCode: jest.Mock;
+  };
   let tenantService: { getTimezone: jest.Mock };
   let operatingWindowResolver: { resolveWithManager: jest.Mock };
-  let usersService: { findAll: jest.Mock };
+  let usersService: { findAccountStateWithManager: jest.Mock };
   let executionOrdersService: { createFromSchedulingWithManager: jest.Mock };
 
   beforeEach(async () => {
@@ -136,7 +139,7 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
     };
 
     expedienteService = {
-      findDisplayNameById: jest.fn().mockResolvedValue(null),
+      findDisplayNamesByIds: jest.fn().mockResolvedValue(new Map()),
       findDisplayNameByShortCode: jest.fn().mockResolvedValue(null),
     };
 
@@ -155,37 +158,9 @@ describe('VisitRequestsService — Fase 0 red de seguridad (unicidad por origen)
     };
 
     usersService = {
-      findAll: jest.fn().mockResolvedValue({
-        data: [
-          {
-            id: ASSIGNEE_ID,
-            email: 'operativo@test.com',
-            firstName: 'Olga',
-            lastName: 'Operativa',
-            role: UserRole.TECHNICIAN,
-            status: 'ACTIVE',
-            tenantId: TENANT_CONTEXT.tenantId,
-            mfaEnabled: false,
-            mfaRequired: false,
-            isOperationalResource: true,
-            emailVerified: true,
-            passwordResetRequired: false,
-            lastLoginAt: null,
-            createdAt: new Date('2026-06-01T00:00:00.000Z'),
-            updatedAt: new Date('2026-06-01T00:00:00.000Z'),
-            deletedAt: null,
-            jobTitle: 'Técnica de campo',
-            phone: null,
-            documentType: null,
-            avatarUrl: null,
-            documentNumber: null,
-          },
-        ],
-        meta: {
-          nextCursor: null,
-          total: 1,
-        },
-      }),
+      findAccountStateWithManager: jest
+        .fn()
+        .mockResolvedValue({ status: 'ACTIVE', role: UserRole.TECHNICIAN, deletedAt: null }),
     };
 
     executionOrdersService = {

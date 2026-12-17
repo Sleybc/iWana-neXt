@@ -1528,6 +1528,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     if (this.templatesService) {
       try {
         const activeVersion = await this.templatesService.getActiveVersionForWorkType(
+          manager,
           input.workType,
         );
         templateVersion = activeVersion
@@ -1540,8 +1541,13 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
               requirements: this.mapTemplateRequirements(activeVersion.requirements),
             }
           : null;
-      } catch {
-        // La ausencia de plantilla se conserva para que el cierre falle cerrado.
+      } catch (error) {
+        // Sin plantilla activa se llega con `null` y el cierre falla cerrado; un error de lectura
+        // no es eso: se relanza para que se revierta toda la transacción.
+        this.logger.error(
+          `No se pudo leer la plantilla activa al crear la OT: ${summarizeErrorForLog(error)}`,
+        );
+        throw error;
       }
     }
 

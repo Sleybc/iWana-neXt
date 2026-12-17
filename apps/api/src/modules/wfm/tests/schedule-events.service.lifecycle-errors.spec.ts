@@ -103,7 +103,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
   const runMock = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
   let service: ScheduleEventsService;
   let manager: Manager;
-  let conflicts: { hasConflict: jest.Mock; hasConflictWithManager: jest.Mock };
+  let conflicts: { hasConflictWithManager: jest.Mock };
   let workOrders: { createWithinManager: jest.Mock };
   let eoPort: {
     createFromSchedulingWithManager: jest.Mock;
@@ -148,7 +148,6 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
       fn({ manager } as unknown as QueryRunner),
     );
     conflicts = {
-      hasConflict: jest.fn().mockResolvedValue(false),
       hasConflictWithManager: jest.fn().mockResolvedValue(false),
     };
     workOrders = { createWithinManager: jest.fn().mockResolvedValue({ id: 'wo-new' }) };

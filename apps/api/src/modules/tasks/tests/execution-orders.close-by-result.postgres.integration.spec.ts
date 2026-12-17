@@ -248,8 +248,8 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
     createdTaskIds.push(taskId);
 
     const order = await TenantContext.run(tenantContext(), async () => {
-      const activeVersion = await templatesService.getActiveVersionForWorkType(
-        WfmWorkType.INSTALLATION,
+      const activeVersion = await runInTenantSchema(dataSource, schemaName, (qr) =>
+        templatesService.getActiveVersionForWorkType(qr.manager, WfmWorkType.INSTALLATION),
       );
       if (
         !activeVersion ||

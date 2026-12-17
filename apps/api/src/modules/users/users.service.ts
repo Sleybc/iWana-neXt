@@ -15,7 +15,15 @@ import { Queue } from 'bullmq';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import Redis from 'ioredis';
-import { DataSource, FindOptionsWhere, In, IsNull, MoreThan, type QueryRunner } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  FindOptionsWhere,
+  In,
+  IsNull,
+  MoreThan,
+  type QueryRunner,
+} from 'typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   RefreshToken,
@@ -874,6 +882,20 @@ export class UsersService {
         labels.set(user.id, fullName || user.email);
       }
       return labels;
+    });
+  }
+
+  /**
+   * Estado, rol y baja de una cuenta, leídos con el `manager` del llamante: no abre otra conexión.
+   * Para módulos que validan a una persona dentro de su propia transacción (agenda de WFM).
+   */
+  async findAccountStateWithManager(
+    manager: EntityManager,
+    id: string,
+  ): Promise<Pick<User, 'status' | 'role' | 'deletedAt'> | null> {
+    return manager.findOne(User, {
+      where: { id },
+      select: ['id', 'status', 'role', 'deletedAt'],
     });
   }
 

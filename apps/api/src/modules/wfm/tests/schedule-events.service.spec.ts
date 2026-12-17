@@ -120,7 +120,6 @@ describe('ScheduleEventsService', () => {
     mockRunInTenantSchema = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
 
     mockConflictService = {
-      hasConflict: jest.fn().mockResolvedValue(false),
       hasConflictWithManager: jest.fn().mockResolvedValue(false),
     } as any;
 
@@ -1047,7 +1046,7 @@ describe('ScheduleEventsService', () => {
           adminActor as any,
         ),
       ).rejects.toThrow('La instalacion debe quedar dentro del horario operativo configurado.');
-      expect(mockConflictService.hasConflict).not.toHaveBeenCalled();
+      expect(mockConflictService.hasConflictWithManager).not.toHaveBeenCalled();
     });
   });
 

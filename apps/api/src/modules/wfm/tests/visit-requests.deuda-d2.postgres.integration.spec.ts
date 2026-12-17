@@ -167,7 +167,6 @@ describeWithDb('WFM deuda D2 — alcance de sede, sede nula y auditoría (Postgr
       {} as never,
       {} as never,
       {
-        findDisplayNameById: async () => null,
         findDisplayNameByShortCode: async () => null,
         findDisplayNamesByIds: async () => new Map(),
       } as never,

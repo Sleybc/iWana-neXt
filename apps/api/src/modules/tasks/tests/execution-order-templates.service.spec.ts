@@ -462,11 +462,10 @@ describe('ExecutionOrderTemplatesService', () => {
       const createQueryBuilder = jest.fn().mockReturnValue(qb);
       const findOne = jest.fn().mockResolvedValueOnce(version);
 
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { createQueryBuilder, findOne } }),
+      const result = await service.getActiveVersionForWorkType(
+        { createQueryBuilder, findOne } as never,
+        WfmWorkType.INSTALLATION,
       );
-
-      const result = await service.getActiveVersionForWorkType(WfmWorkType.INSTALLATION);
 
       expect(result).toEqual(version);
       // La selección de plantilla debe ser determinista: se une contra las
@@ -501,11 +500,10 @@ describe('ExecutionOrderTemplatesService', () => {
       const createQueryBuilder = jest.fn().mockReturnValue(qb);
       const findOne = jest.fn();
 
-      mockRunInTenantSchema.mockImplementation(async (_ds: any, _schema: string, fn: any) =>
-        fn({ manager: { createQueryBuilder, findOne } }),
+      const result = await service.getActiveVersionForWorkType(
+        { createQueryBuilder, findOne } as never,
+        WfmWorkType.MAINTENANCE,
       );
-
-      const result = await service.getActiveVersionForWorkType(WfmWorkType.MAINTENANCE);
 
       expect(result).toBeNull();
       expect(findOne).not.toHaveBeenCalled();

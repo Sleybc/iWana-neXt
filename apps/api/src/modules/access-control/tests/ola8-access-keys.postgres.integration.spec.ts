@@ -430,7 +430,6 @@ describeWithDb('ADR-120 ola 8 — D7.4, SR8-04 y D-7 (PostgreSQL real)', () => {
       {} as never,
       {} as never,
       {
-        findDisplayNameById: async () => null,
         findDisplayNameByShortCode: async () => null,
         findDisplayNamesByIds: async () => new Map(),
       } as never,

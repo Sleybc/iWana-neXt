@@ -140,7 +140,6 @@ function buildListedVisitRequest(overrides: Record<string, unknown> = {}) {
 describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
   let service: VisitRequestsService;
   let expedienteService: {
-    findDisplayNameById: jest.Mock;
     findDisplayNameByShortCode: jest.Mock;
     findDisplayNamesByIds: jest.Mock;
   };
@@ -153,7 +152,6 @@ describe('VisitRequestsService — listVisitRequests scope=actionable', () => {
     mockTenantContextGetOrThrow.mockReturnValue(TENANT_CONTEXT);
 
     expedienteService = {
-      findDisplayNameById: jest.fn().mockResolvedValue(null),
       findDisplayNameByShortCode: jest.fn().mockResolvedValue(null),
       findDisplayNamesByIds: jest.fn().mockResolvedValue(new Map()),
     };

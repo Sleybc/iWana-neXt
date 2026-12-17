@@ -1,0 +1,446 @@
+import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import {
+  AuditLog,
+  ExecutionOrder,
+  ExecutionOrderTemplate,
+  ExecutionOrderTemplateRequirement,
+  ExecutionOrderTemplateVersion,
+  OrganizationBusinessHoursException,
+  OrganizationCompanyBusinessHours,
+  resolveMigrationDbCredentials,
+  ScheduleEvent,
+  TenantContext,
+  User,
+  VisitRequest,
+  WfmSiteBusinessHours,
+  WorkOrder,
+  WorkOrderTask,
+} from '@iwana/db';
+import {
+  AccessPermissionKey,
+  UserRole,
+  UserStatus,
+  VisitRequestStatus,
+  WfmWorkType,
+  WorkOrderPriority,
+  WorkOrderSourceContext,
+} from '@iwana/shared';
+import { AuditService } from '../../audit/audit.service';
+import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { SalesAttribution } from '../../crm/attributions/entities/sales-attribution.entity';
+import { ConsentRecord } from '../../crm/expedientes/entities/consent-record-v2.entity';
+import { ContactAttempt } from '../../crm/expedientes/entities/contact-attempt.entity';
+import { CoverageCheck } from '../../crm/expedientes/entities/coverage-check.entity';
+import { ExpedienteRecord } from '../../crm/expedientes/entities/expediente-record.entity';
+import { StatusChange } from '../../crm/expedientes/entities/status-change.entity';
+import { ExpedienteService } from '../../crm/expedientes/expediente.service';
+import { ExecutionOrderTemplatesService } from '../../tasks/services/execution-order-templates.service';
+import { ExecutionOrdersService } from '../../tasks/services/execution-orders.service';
+import { UsersService } from '../../users/users.service';
+import {
+  applyTenantMigrationsInOrder,
+  createTenantDataSource,
+} from '../../../../../../packages/database/src/migrations/tenant/runner';
+import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
+import { ScheduleConflictService } from '../services/schedule-conflict.service';
+import { ScheduleEventsService } from '../services/schedule-events.service';
+import { VisitRequestsService } from '../services/visit-requests.service';
+import { WorkOrdersService } from '../services/work-orders.service';
+
+const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
+const describeWithDb = dbAvailable ? describe : describe.skip;
+const allowedDatabaseName = /^(test|iwana_it_[a-z0-9_]+)$/u;
+const schemaName = ephemeralSchemaName('tenant_wfm_pool_');
+const tenantId = randomUUID();
+const POOL_SIZE = 10;
+const SIMULTANEOUS = 12;
+
+const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
+
+/**
+ * Agendar, ver el detalle CRM y cambiar el horario de un soporte usan una sola conexión a la vez. Con dos, tantas
+ * peticiones simultáneas como conexiones tiene el pool se esperan entre sí hasta agotar la espera.
+ */
+describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL real)', () => {
+  let dataSource: DataSource;
+  let visitRequests: VisitRequestsService;
+  let scheduleEvents: ScheduleEventsService;
+  const people = Array.from({ length: SIMULTANEOUS }, () => randomUUID());
+  const inactivePerson = randomUUID();
+  const deletedPerson = randomUUID();
+  const expedienteId = randomUUID();
+  const actor = {
+    sub: randomUUID(),
+    role: UserRole.ADMIN,
+    type: 'tenant',
+    tenantId,
+    schemaName,
+    jti: randomUUID(),
+  } as JwtPayload;
+  const permissions = [AccessPermissionKey.WFM_DISPATCH_READ];
+  const q = (table: string) => `${quote(schemaName)}.${quote(table)}`;
+  const inTenant = <T>(operation: () => Promise<T>) =>
+    TenantContext.run({ tenantId, schemaName, tenantSlug: 'wfm-pool-it' }, operation);
+
+  const insertVisitRequest = async (linkedExpedienteId: string | null = expedienteId) => {
+    const id = randomUUID();
+    await dataSource.query(
+      `INSERT INTO ${q('visit_requests')}
+        (id, tenant_id, status, origin_context, origin_label, work_type, priority, title, address,
+         municipality, expediente_id, requested_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'Instalación sintética', 'Dirección sintética',
+               'Soacha', $8, $9)`,
+      [
+        id,
+        tenantId,
+        VisitRequestStatus.READY_TO_SCHEDULE,
+        WorkOrderSourceContext.CRM,
+        `Oportunidad ${expedienteId.slice(0, 8).toUpperCase()}`,
+        WfmWorkType.INSTALLATION,
+        WorkOrderPriority.NORMAL,
+        linkedExpedienteId,
+        actor.sub,
+      ],
+    );
+    return id;
+  };
+
+  const schedule = (id: string, assignedUserId: string, day: number) =>
+    inTenant(() =>
+      visitRequests.scheduleVisitRequest(
+        id,
+        {
+          assignedUserId,
+          scheduledStartAt: `2099-10-${day}T15:00:00Z`,
+          scheduledEndAt: `2099-10-${day}T16:00:00Z`,
+        },
+        actor,
+        permissions,
+      ),
+    );
+
+  const ordersOf = async (ids: string[]) =>
+    (await dataSource.query(
+      `SELECT execution_order_number AS number, template_version_id AS template
+         FROM ${q('execution_orders')} WHERE visit_request_id = ANY($1::uuid[])`,
+      [ids],
+    )) as Array<{ number: string; template: string | null }>;
+
+  const countRows = async (table: string) =>
+    (
+      (await dataSource.query(`SELECT COUNT(*)::int AS total FROM ${q(table)}`)) as Array<{
+        total: number;
+      }>
+    )[0]!.total;
+
+  /** Máximo de conexiones tomadas a la vez mientras corre una única operación. */
+  const maxConnections = async (operation: () => Promise<unknown>) => {
+    const pool = (
+      dataSource.driver as unknown as {
+        master: NodeJS.EventEmitter & { totalCount: number; idleCount: number };
+      }
+    ).master;
+    let max = 0;
+    const onAcquire = () => {
+      max = Math.max(max, pool.totalCount - pool.idleCount);
+    };
+    pool.on('acquire', onAcquire);
+    try {
+      await operation();
+    } finally {
+      pool.off('acquire', onAcquire);
+    }
+    return max;
+  };
+
+  beforeAll(async () => {
+    const databaseName = process.env['DB_NAME'] ?? 'iwana';
+    if (!allowedDatabaseName.test(databaseName)) {
+      throw new Error('Integración WFM pool: DB_NAME debe ser test o iwana_it_*.');
+    }
+    const credentials = resolveMigrationDbCredentials();
+    dataSource = new DataSource({
+      type: 'postgres',
+      host: process.env['DB_HOST'] ?? '127.0.0.1',
+      port: Number.parseInt(process.env['DB_PORT'] ?? '5433', 10),
+      username: credentials.username,
+      password: credentials.password,
+      database: databaseName,
+      entities: [
+        AuditLog,
+        ConsentRecord,
+        ContactAttempt,
+        CoverageCheck,
+        ExecutionOrder,
+        ExecutionOrderTemplate,
+        ExecutionOrderTemplateRequirement,
+        ExecutionOrderTemplateVersion,
+        ExpedienteRecord,
+        OrganizationBusinessHoursException,
+        OrganizationCompanyBusinessHours,
+        SalesAttribution,
+        ScheduleEvent,
+        StatusChange,
+        User,
+        VisitRequest,
+        WfmSiteBusinessHours,
+        WorkOrder,
+        WorkOrderTask,
+      ],
+      migrations: [],
+      synchronize: false,
+      logging: false,
+      extra: { max: POOL_SIZE, min: 1, connectionTimeoutMillis: 5_000 },
+    });
+    await dataSource.initialize();
+    await dataSource.query(
+      `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
+       VALUES ($1, 'WFM pool sintético', $2, $3, 'ACTIVE', 'wfm-pool@example.invalid')`,
+      [tenantId, `wfm-pool-${tenantId.slice(0, 8)}`, schemaName],
+    );
+    await dataSource.query(`CREATE SCHEMA ${quote(schemaName)}`);
+    const tenantDataSource = createTenantDataSource(dataSource, schemaName, `it-${schemaName}`);
+    await tenantDataSource.initialize();
+    try {
+      await applyTenantMigrationsInOrder(tenantDataSource);
+    } finally {
+      await tenantDataSource.destroy();
+    }
+
+    for (const [index, id] of [...people, inactivePerson, deletedPerson].entries()) {
+      await dataSource.query(
+        `INSERT INTO ${q('users')}
+          (id, email, email_hmac, password_hash, role, status, tenant_id, deleted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          id,
+          `persona-${index}@example.invalid`,
+          String(index).padStart(64, '0'),
+          'x'.repeat(60),
+          UserRole.TECHNICIAN,
+          id === inactivePerson ? UserStatus.INACTIVE : UserStatus.ACTIVE,
+          tenantId,
+          id === deletedPerson ? new Date() : null,
+        ],
+      );
+    }
+    await dataSource.query(
+      `INSERT INTO ${q('expediente_records')} (id, tenant_id, full_name, created_by)
+       VALUES ($1, $2, 'Cliente sintético', $3)`,
+      [expedienteId, tenantId, actor.sub],
+    );
+    await dataSource.query(`DELETE FROM ${q('organization_company_business_hours')}`);
+    await dataSource.query(
+      `INSERT INTO ${q('organization_company_business_hours')}
+        (tenant_id, weekday, opens_at, closes_at, is_open)
+       SELECT $1, day, '00:00', '23:59', true
+         FROM unnest(enum_range(NULL::${q('business_hours_weekday_enum')})) AS day`,
+      [tenantId],
+    );
+
+    // Como con la caché de la empresa vencida: la zona horaria se lee de la base.
+    const tenantSettings = {
+      getTimezone: async () => {
+        await dataSource.query('SELECT settings FROM public.tenants WHERE id = $1', [tenantId]);
+        return 'America/Bogota';
+      },
+    } as never;
+    const none = undefined as never;
+    const users = new UsersService(
+      dataSource,
+      none,
+      none,
+      { getPrincipalAdminUserId: async () => null } as never,
+      none,
+      none,
+      none,
+      none,
+      none,
+      none,
+      none,
+    );
+    // Solo se usan las lecturas de nombre, que no tocan las claves que exige el constructor.
+    const expedientes = Object.assign(
+      Object.create(ExpedienteService.prototype) as ExpedienteService,
+      { dataSource },
+    );
+    const audit = new AuditService(dataSource, {} as never);
+    const windows = new OperatingWindowResolverService(dataSource);
+    const conflicts = new ScheduleConflictService(dataSource);
+    const workOrders = new WorkOrdersService(dataSource);
+    const executionOrders = new ExecutionOrdersService(
+      dataSource,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new ExecutionOrderTemplatesService(dataSource),
+    );
+    visitRequests = new VisitRequestsService(
+      dataSource,
+      tenantSettings,
+      windows,
+      conflicts,
+      workOrders,
+      expedientes,
+      users,
+      none,
+      audit,
+      none,
+      none,
+      executionOrders,
+    );
+    scheduleEvents = new ScheduleEventsService(
+      dataSource,
+      tenantSettings,
+      windows,
+      conflicts,
+      workOrders,
+      none,
+      audit,
+      executionOrders,
+    );
+  }, 180_000);
+
+  afterAll(async () => {
+    if (!dataSource?.isInitialized) return;
+    try {
+      await dataSource.query(`DROP SCHEMA IF EXISTS ${quote(schemaName)} CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [tenantId]);
+    } finally {
+      await dataSource.destroy();
+    }
+  });
+
+  it(`agenda ${SIMULTANEOUS} solicitudes distintas a la vez con un pool de ${POOL_SIZE} y todas con plantilla`, async () => {
+    const ids: string[] = [];
+    for (let index = 0; index < SIMULTANEOUS; index += 1) ids.push(await insertVisitRequest());
+
+    const results = await Promise.allSettled(
+      ids.map((id, index) => schedule(id, people[index]!, 10)),
+    );
+
+    expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
+    const orders = await ordersOf(ids);
+    expect(orders).toHaveLength(SIMULTANEOUS);
+    expect(new Set(orders.map((order) => order.number)).size).toBe(SIMULTANEOUS);
+    expect(orders.filter((order) => order.template === null)).toEqual([]);
+  });
+
+  it('agendar, ver el detalle CRM y cambiar el horario de un soporte toman una sola conexión a la vez', async () => {
+    const byId = await insertVisitRequest();
+    const byCode = await insertVisitRequest(null);
+    const detail = (id: string) =>
+      inTenant(() => visitRequests.getVisitRequestById(id, permissions));
+
+    expect(await maxConnections(() => schedule(byId, people[0]!, 11))).toBe(1);
+    for (const id of [byId, byCode]) {
+      expect(
+        await maxConnections(async () =>
+          expect((await detail(id)).customerDisplayName).toBe('Cliente sintético'),
+        ),
+      ).toBe(1);
+    }
+
+    const eventId = randomUUID();
+    await dataSource.query(
+      `INSERT INTO ${q('schedule_events')}
+        (id, tenant_id, type, status, title, scheduled_start_at, scheduled_end_at,
+         assigned_user_id, created_by)
+       VALUES ($1, $2, $3, 'SCHEDULED', 'Evento sintético', '2099-10-12T15:00:00Z',
+               '2099-10-12T16:00:00Z', $4, $4)`,
+      [eventId, tenantId, WfmWorkType.SUPPORT, people[0]],
+    );
+    expect(
+      await maxConnections(() =>
+        inTenant(() =>
+          scheduleEvents.update(
+            eventId,
+            { scheduledStartAt: '2099-10-12T15:30:00Z', scheduledEndAt: '2099-10-12T16:30:00Z' },
+            actor,
+          ),
+        ),
+      ),
+    ).toBe(1);
+  });
+
+  it('con el expediente en mayúsculas en originRef conserva el nombre en detalle, listado y OT', async () => {
+    const id = await insertVisitRequest(null);
+    // Sin código corto que resuelva por otra vía: el nombre solo puede salir de `originRef`.
+    await dataSource.query(
+      `UPDATE ${q('visit_requests')} SET origin_ref = $2, origin_label = 'Etiqueta de origen'
+        WHERE id = $1`,
+      [id, expedienteId.toUpperCase()],
+    );
+
+    const detail = await inTenant(() => visitRequests.getVisitRequestById(id, permissions));
+    const list = await inTenant(() =>
+      visitRequests.listVisitRequests({ page: 1, limit: 100 }, permissions),
+    );
+    await schedule(id, people[0]!, 15);
+
+    const [order] = (await dataSource.query(
+      `SELECT customer_display_label AS label FROM ${q('execution_orders')}
+        WHERE visit_request_id = $1`,
+      [id],
+    )) as Array<{ label: string }>;
+    expect({
+      detalle: detail.customerDisplayName,
+      listado: list.items.find((item) => item.id === id)?.customerDisplayName,
+      ot: order?.label,
+    }).toEqual({
+      detalle: 'Cliente sintético',
+      listado: 'Cliente sintético',
+      ot: 'Cliente sintético',
+    });
+  });
+
+  it('rechaza a una persona inactiva, eliminada o inexistente sin escribir nada', async () => {
+    const id = await insertVisitRequest();
+    const before = await countRows('schedule_events');
+
+    for (const person of [inactivePerson, deletedPerson, randomUUID()]) {
+      await expect(schedule(id, person, 13)).rejects.toThrow(/activa y agendable del tenant/u);
+    }
+
+    expect(await countRows('schedule_events')).toBe(before);
+    expect(await ordersOf([id])).toEqual([]);
+  });
+
+  it('un fallo técnico al leer la plantilla no deja evento, OT ni solicitud agendada', async () => {
+    const id = await insertVisitRequest();
+    const tables = ['schedule_events', 'work_orders', 'execution_orders'];
+    const before = await Promise.all(tables.map(countRows));
+    const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const templates = q('execution_order_templates');
+
+    await dataSource.query(`ALTER TABLE ${templates} RENAME TO execution_order_templates_off`);
+    try {
+      await expect(schedule(id, people[0]!, 14)).rejects.toThrow(/execution_order_templates/u);
+      expect(String(logError.mock.calls[0]?.[0])).toContain('sqlstate=42P01');
+    } finally {
+      logError.mockRestore();
+      await dataSource.query(
+        `ALTER TABLE ${q('execution_order_templates_off')} RENAME TO execution_order_templates`,
+      );
+    }
+
+    expect(await Promise.all(tables.map(countRows))).toEqual(before);
+    const [row] = (await dataSource.query(
+      `SELECT status, schedule_event_id, execution_order_id FROM ${q('visit_requests')} WHERE id = $1`,
+      [id],
+    )) as Array<Record<string, unknown>>;
+    expect(row).toEqual({
+      status: VisitRequestStatus.READY_TO_SCHEDULE,
+      schedule_event_id: null,
+      execution_order_id: null,
+    });
+    // La solicitud queda agendable: el bloqueo y la transacción se liberaron.
+    await expect(schedule(id, people[0]!, 14)).resolves.toMatchObject({
+      status: VisitRequestStatus.SCHEDULED,
+    });
+  });
+});
