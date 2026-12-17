@@ -61,6 +61,7 @@ import { TechnicianAvailabilityService } from '../../modules/wfm/services/techni
 import { WfmDashboardService } from '../../modules/wfm/services/wfm-dashboard.service';
 import { OperationalEventualitiesService } from '../../modules/wfm/services/operational-eventualities.service';
 import { OperatingWindowResolverService } from '../../modules/wfm/services/operating-window-resolver.service';
+import { BusinessHoursClosuresReadPort } from '../../modules/organization/ports/business-hours-closures-read.port';
 import { WfmOrganizationSitesReadPort } from '../../modules/wfm/ports/wfm-organization-sites-read.port';
 import { WfmTenantSettingsReadPort } from '../../modules/wfm/ports/wfm-tenant-settings-read.port';
 
@@ -348,6 +349,7 @@ describe('clampPage en endpoints de listado paginado (HTTP)', () => {
         { provide: WfmDashboardService, useValue: stubProvider() },
         { provide: OperationalEventualitiesService, useValue: stubProvider() },
         { provide: OperatingWindowResolverService, useValue: stubProvider() },
+        { provide: BusinessHoursClosuresReadPort, useValue: {} },
         { provide: WfmOrganizationSitesReadPort, useValue: stubProvider() },
         { provide: WfmTenantSettingsReadPort, useValue: stubProvider() },
 

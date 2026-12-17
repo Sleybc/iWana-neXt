@@ -35,6 +35,7 @@ import { TechnicianAvailabilityService } from '../services/technician-availabili
 import { WfmDashboardService } from '../services/wfm-dashboard.service';
 import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
+import { BusinessHoursClosuresReadPort } from '../../organization/ports/business-hours-closures-read.port';
 import { OperationalEventualitiesService } from '../services/operational-eventualities.service';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 
@@ -261,6 +262,7 @@ describe('WfmController HTTP', () => {
         { provide: WfmOrganizationSitesReadPort, useValue: { listDispatchSites: jest.fn() } },
         { provide: WfmTenantSettingsReadPort, useValue: { getTimezone: jest.fn() } },
         { provide: OperatingWindowResolverService, useValue: { resolve: jest.fn() } },
+        { provide: BusinessHoursClosuresReadPort, useValue: {} },
         { provide: EffectivePermissionsService, useValue: effectivePermissionsServiceMock },
         Reflector,
         PermissionsGuard,
@@ -1051,8 +1053,8 @@ describe('WfmController HTTP', () => {
         return [`${verb.toUpperCase()} /wfm/${path}`, verb, `/api/v1/wfm/${path}`] as const;
       });
 
-    it('cubre las 34 rutas del controlador', () => {
-      expect(routes).toHaveLength(34);
+    it('cubre las 35 rutas del controlador', () => {
+      expect(routes).toHaveLength(35);
     });
 
     it.each(routes)(

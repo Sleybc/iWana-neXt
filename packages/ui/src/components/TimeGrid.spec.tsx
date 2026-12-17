@@ -195,6 +195,60 @@ describe('TimeGrid Día', () => {
   });
 });
 
+describe('TimeGrid: festivo visible (§3.19)', () => {
+  const dayWith = (holidays?: Record<string, string>) =>
+    act(() =>
+      root.render(
+        <TimeGrid
+          view="day"
+          timeZone={NY}
+          now={NOW}
+          dates={['2027-03-14']}
+          events={[]}
+          resources={[{ id: 't1', name: 'Luis Gómez' }]}
+          holidays={holidays}
+          activeCell={{ row: 0, col: 0 }}
+          onActiveCellChange={() => undefined}
+        />,
+      ),
+    );
+  const corner = () => container.querySelector('[role="columnheader"]:not([aria-label])')!;
+
+  it('Día nombra el festivo en la esquina, sin repetirlo al lector, y conserva «Técnico»', () => {
+    dayWith({ '2027-03-14': 'Festivo de prueba' });
+    expect(corner().querySelector('.sr-only')?.textContent).toBe('Técnico');
+    const chip = corner().querySelector('span[aria-hidden="true"]')!;
+    expect(chip.textContent).toBe('Festivo de prueba');
+    expect(chip.getAttribute('title')).toBe('Festivo de prueba');
+  });
+
+  it('Día sin festivo no pinta nada en la esquina', () => {
+    dayWith({ '2027-03-20': 'Otro día' });
+    expect(corner().querySelector('span[aria-hidden="true"]')).toBeNull();
+  });
+
+  it('Semana pone el nombre completo del festivo en `title`', () => {
+    act(() =>
+      root.render(
+        <TimeGrid
+          view="week"
+          timeZone={NY}
+          now={NOW}
+          dates={WEEK}
+          events={[]}
+          holidays={{ '2027-03-10': 'Festivo de prueba' }}
+          activeCell={{ row: 0, col: 0 }}
+          onActiveCellChange={() => undefined}
+        />,
+      ),
+    );
+    expect(
+      container.querySelector('span[aria-hidden="true"][title="Festivo de prueba"]'),
+    ).not.toBeNull();
+    expect(corner().querySelector('span[aria-hidden="true"]')).toBeNull();
+  });
+});
+
 describe('MonthGrid y lista por día', () => {
   it('muestra 3 chips y «+2 más» con 5 eventos; abre el día', () => {
     const five = ['08', '09', '10', '11', '12'].map((h, i) =>

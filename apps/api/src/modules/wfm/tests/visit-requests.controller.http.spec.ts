@@ -29,6 +29,7 @@ import { WorkOrdersService } from '../services/work-orders.service';
 import { TechnicianAvailabilityService } from '../services/technician-availability.service';
 import { WfmDashboardService } from '../services/wfm-dashboard.service';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
+import { BusinessHoursClosuresReadPort } from '../../organization/ports/business-hours-closures-read.port';
 import { NonRealizationCausesService } from '../services/non-realization-causes.service';
 import { NonRealizationSlaService } from '../services/non-realization-sla.service';
 import { OperationalEventualitiesService } from '../services/operational-eventualities.service';
@@ -152,6 +153,7 @@ describe('VisitRequestsController (HTTP Contract)', () => {
         { provide: WfmOrganizationSitesReadPort, useValue: { listDispatchSites: jest.fn() } },
         { provide: WfmTenantSettingsReadPort, useValue: { getTimezone: jest.fn() } },
         { provide: OperatingWindowResolverService, useValue: { resolve: jest.fn() } },
+        { provide: BusinessHoursClosuresReadPort, useValue: {} },
       ],
     })
       .overrideGuard(JwtAuthGuard)

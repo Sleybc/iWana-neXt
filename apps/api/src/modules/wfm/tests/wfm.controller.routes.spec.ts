@@ -8,6 +8,7 @@ import {
 } from '../../access-control/decorators/site-scoped-permissions.decorator';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import type { ResolveOperatingWindowDto } from '../dto';
+import type { BusinessHoursClosuresReadPort } from '../../organization/ports/business-hours-closures-read.port';
 import type { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-read.port';
 import type { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import type { NonRealizationCausesService } from '../services/non-realization-causes.service';
@@ -43,6 +44,7 @@ const ROUTE_PERMISSIONS: ReadonlyArray<
 > = [
   ['listDispatchSites', AccessPermissionKey.WFM_DISPATCH_READ],
   ['getAgendaSettings', AGENDA_ZONE_KEYS_FROZEN],
+  ['listCalendarClosures', AccessPermissionKey.WFM_SCHEDULE_READ],
   ['resolveOperatingWindow', AccessPermissionKey.WFM_PLANNING_READ],
   // H-11: «todos los orígenes» con dispatch.read; la clave reducida limita al origen CRM.
   [
@@ -94,6 +96,7 @@ describe('WfmController: permiso por ruta y paso de parámetros', () => {
   let sites: { listDispatchSites: jest.Mock };
   let settings: { getTimezone: jest.Mock };
   let resolver: { resolve: jest.Mock };
+  let closures: { listClosures: jest.Mock };
   let controller: WfmController;
 
   beforeEach(() => {
@@ -122,6 +125,7 @@ describe('WfmController: permiso por ruta y paso de parámetros', () => {
     sites = { listDispatchSites: jest.fn().mockResolvedValue([]) };
     settings = { getTimezone: jest.fn().mockResolvedValue('America/Bogota') };
     resolver = { resolve: jest.fn().mockResolvedValue({ status: 'OPEN' }) };
+    closures = { listClosures: jest.fn().mockResolvedValue([]) };
 
     controller = new WfmController(
       causes as unknown as NonRealizationCausesService,
@@ -136,6 +140,7 @@ describe('WfmController: permiso por ruta y paso de parámetros', () => {
       sites as unknown as WfmOrganizationSitesReadPort,
       settings as unknown as WfmTenantSettingsReadPort,
       resolver as unknown as OperatingWindowResolverService,
+      closures as unknown as BusinessHoursClosuresReadPort,
     );
   });
 
@@ -191,6 +196,61 @@ describe('WfmController: permiso por ruta y paso de parámetros', () => {
         all: AccessPermissionKey.WFM_DISPATCH_READ,
         assigned: AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
       });
+    });
+  });
+
+  describe('cierres del calendario', () => {
+    const range = { from: '2026-12-01', to: '2027-01-11' };
+
+    it('sin tenant o esquema en el token responde 400 y no lee cierres', async () => {
+      await expect(
+        controller.listCalendarClosures(range, { ...actor, tenantId: null }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        controller.listCalendarClosures(range, { ...actor, schemaName: null }),
+      ).rejects.toThrow(BadRequestException);
+      expect(closures.listClosures).not.toHaveBeenCalled();
+    });
+
+    it('lee con el tenant y el esquema del token, sin sede si no se filtra', async () => {
+      closures.listClosures.mockResolvedValue([{ date: '2026-12-25', name: 'Navidad' }]);
+
+      await expect(controller.listCalendarClosures(range, actor)).resolves.toEqual({
+        data: [{ date: '2026-12-25', name: 'Navidad' }],
+      });
+      expect(closures.listClosures).toHaveBeenCalledWith({
+        tenantId: 'tenant-001',
+        schemaName: 'tenant_001',
+        ...range,
+        organizationSiteId: null,
+      });
+    });
+
+    it('pasa la sede filtrada', async () => {
+      await controller.listCalendarClosures({ ...range, organizationSiteId: SITE_ID }, actor);
+
+      expect(closures.listClosures).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationSiteId: SITE_ID }),
+      );
+    });
+
+    it.each([
+      ['fecha inexistente', { from: '2026-02-30', to: '2026-03-05' }],
+      ['rango invertido', { from: '2026-03-05', to: '2026-03-01' }],
+      ['63 días', { from: '2026-01-01', to: '2026-03-04' }],
+      ['año fuera de 2000 a 2100', { from: '9999-12-31', to: '9999-12-31' }],
+      ['año anterior a 2000', { from: '1999-12-31', to: '2000-01-02' }],
+    ])('400 por %s, sin tocar la lectura', async (_label, query) => {
+      await expect(controller.listCalendarClosures(query, actor)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(closures.listClosures).not.toHaveBeenCalled();
+    });
+
+    it('acepta 62 días exactos, ambos extremos incluidos', async () => {
+      await controller.listCalendarClosures({ from: '2026-01-01', to: '2026-03-03' }, actor);
+
+      expect(closures.listClosures).toHaveBeenCalledTimes(1);
     });
   });
 

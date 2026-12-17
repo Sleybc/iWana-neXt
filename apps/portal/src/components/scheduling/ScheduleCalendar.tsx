@@ -38,7 +38,13 @@ import type {
   WfmVisitRequest,
   WfmWorkOrder,
 } from '@/lib/api-client';
-import { civilWeekday, minutesOfDay, timeOfDay, todayKey } from '@/lib/agenda-time';
+import {
+  civilWeekday,
+  formatCivilDayLong,
+  minutesOfDay,
+  timeOfDay,
+  todayKey,
+} from '@/lib/agenda-time';
 import { useAgendaTimeZone } from './agenda-zone';
 import { filterActionablePendingVisitRequests } from './pending-visits-ui';
 import type { SchedulingCalendarDay, SchedulingView } from './scheduling-ui';
@@ -70,8 +76,12 @@ interface ScheduleCalendarProps {
   pendingAsideContent?: ReactNode;
   showPendingVisitsRail?: boolean | undefined;
   displayWindow?: DailyDisplayWindow | undefined;
-  /** Ventana operativa por fecha (Día y Semana): trama de «fuera de horario» y festivos de la empresa. */
+  /** Ventana operativa por fecha (Día y Semana): solo el horario («fuera de horario»); los festivos vienen de `closures`. */
   operatingWindows?: Readonly<Record<string, WfmOperatingWindowResult>> | undefined;
+  /** Cierres y festivos de la empresa por fecha (fecha → nombre): única fuente de Día, Semana, Mes y la lista del celular. */
+  closures?: Readonly<Record<string, string>> | undefined;
+  /** Persona de la sesión: su nombre se muestra aunque el directorio de responsables no se cargue. */
+  currentUser?: { id: string; name: string } | null | undefined;
   /** Responsable del filtro (`null` = todos): su cambio se anuncia en la región viva. */
   selectedTechnicianName?: string | null | undefined;
   dailyDraft?: DailyDraftEvent | null | undefined;
@@ -136,6 +146,7 @@ function describeRange(keys: readonly string[], today: string): string {
   return `${start} al ${end}`;
 }
 
+const NO_CLOSURES: Readonly<Record<string, string>> = {};
 const DEFAULT_SLOT_DURATION_MINUTES = 60;
 const MINUTES_PER_DAY = 24 * 60;
 
@@ -151,16 +162,65 @@ const EVENT_STATE: Record<ScheduleEventStatus, CalendarEventState> = {
   [ScheduleEventStatus.EXPIRED]: 'overdue',
 };
 
+const UNAVAILABLE_ASSIGNEE = 'Responsable no disponible';
+
+const nameInitials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase();
+
+/**
+ * Responsables de los eventos que el directorio cargado no trae (sin `wfm.planning.read` no se carga):
+ * la persona de la sesión sale con su nombre; otra, «Responsable no disponible», numerada si hay varias.
+ * Día, Semana y Mes usan esta misma resolución.
+ */
+function describeUnlistedAssignees(
+  events: readonly WfmScheduleEvent[],
+  techniciansById: Map<string, EligibleAssignee>,
+  currentUser: { id: string; name: string } | null | undefined,
+): Map<string, { name: string; initials: string }> {
+  const result = new Map<string, { name: string; initials: string }>();
+  const others: string[] = [];
+  for (const { assignedUserId: id } of events) {
+    if (!id || techniciansById.has(id) || result.has(id) || others.includes(id)) continue;
+    if (currentUser && id === currentUser.id && currentUser.name) {
+      result.set(id, { name: currentUser.name, initials: nameInitials(currentUser.name) });
+    } else {
+      others.push(id);
+    }
+  }
+  others.forEach((id, index) =>
+    result.set(id, {
+      name: others.length > 1 ? `Responsable ${index + 1} no disponible` : UNAVAILABLE_ASSIGNEE,
+      initials: '?',
+    }),
+  );
+  return result;
+}
+
+/** Fila de la mesa diaria; las de responsables fuera de la lista visible no admiten crear ni soltar visitas. */
+interface AgendaRow {
+  id: string;
+  name: string;
+  dispatchable: boolean;
+}
+
 function toCalendarEvent(
   event: WfmScheduleEvent,
   techniciansById: Map<string, EligibleAssignee>,
+  unlisted: ReadonlyMap<string, { name: string; initials: string }>,
 ): CalendarEvent {
   const technician = techniciansById.get(event.assignedUserId);
-  const name = technician ? getTechnicianDisplayName(technician) : undefined;
+  const fallback = unlisted.get(event.assignedUserId);
+  const name = technician ? getTechnicianDisplayName(technician) : fallback?.name;
   const initials = technician
     ? `${technician.firstName?.[0] ?? ''}${technician.lastName?.[0] ?? ''}`.toUpperCase() ||
       (name?.[0] ?? '').toUpperCase()
-    : '';
+    : (fallback?.initials ?? '');
   return {
     id: event.id,
     title: event.title,
@@ -281,7 +341,7 @@ interface DraftGestureHandle {
   cleanup: (() => void) | null;
   latest: {
     draft: DailyDraftEvent;
-    technicians: readonly EligibleAssignee[];
+    rows: readonly AgendaRow[];
     range: { startMin: number; endMin: number };
     onChange: ((nextDraft: DailyDraftEvent) => void) | undefined;
     timeZone: string;
@@ -296,15 +356,15 @@ function slotAtPoint(
   clientX: number,
   clientY: number,
   rangeStartMin: number,
-  technicians: readonly EligibleAssignee[],
+  rows: readonly AgendaRow[],
 ): { technicianId: string; timeValue: string } | null {
   for (const cell of grid.querySelectorAll<HTMLElement>('[role="gridcell"]')) {
     const box = cell.getBoundingClientRect();
     if (clientX < box.left || clientX >= box.right || clientY < box.top || clientY >= box.bottom) {
       continue;
     }
-    const technician = technicians[Number(cell.dataset['row'])];
-    if (!technician) return null;
+    const technician = rows[Number(cell.dataset['row'])];
+    if (!technician?.dispatchable) return null;
     return {
       technicianId: technician.id,
       timeValue: formatClock(
@@ -321,7 +381,7 @@ function slotAtPoint(
  */
 function DailyDraft({
   draft,
-  technicians,
+  rows,
   range,
   onChange,
   onConfirm,
@@ -336,7 +396,7 @@ function DailyDraft({
   gesture: DraftGesture | null;
   setGesture: (gesture: DraftGesture | null) => void;
   draft: DailyDraftEvent;
-  technicians: readonly EligibleAssignee[];
+  rows: readonly AgendaRow[];
   range: { startMin: number; endMin: number };
   onChange?: ((nextDraft: DailyDraftEvent) => void) | undefined;
   onConfirm?: (() => void) | undefined;
@@ -346,7 +406,7 @@ function DailyDraft({
   const timeZone = useAgendaTimeZone();
   const messageId = useId();
   // Lo último que ve el gesto en curso, aunque este componente se haya remontado.
-  gestureRef.current.latest = { draft, technicians, range, onChange, timeZone };
+  gestureRef.current.latest = { draft, rows, range, onChange, timeZone };
 
   const startMin = minutesOfDay(draft.scheduledStartAt, timeZone);
   const endMin = minutesOfDay(draft.scheduledEndAt, timeZone);
@@ -371,13 +431,14 @@ function DailyDraft({
   };
 
   const changeResource = (delta: -1 | 1) => {
-    const index = technicians.findIndex((technician) => technician.id === draft.assignedUserId);
-    const next = technicians[index + delta];
+    const index = rows.findIndex((row) => row.id === draft.assignedUserId);
+    const next = rows[index + delta];
     if (!next) {
       return delta < 0
         ? 'Ya es el primer técnico de la lista'
         : 'Ya es el último técnico de la lista';
     }
+    if (!next.dispatchable) return 'Ese responsable no está disponible para agendar';
     onChange?.(moveDailyDraftToTime(draft, draft.dayKey, next.id, formatClock(startMin), timeZone));
     return undefined;
   };
@@ -404,14 +465,8 @@ function DailyDraft({
     if (!grid) return;
 
     const onMove = (moveEvent: globalThis.PointerEvent) => {
-      const { draft: current, technicians, range, onChange, timeZone } = gestureRef.current.latest;
-      const slot = slotAtPoint(
-        grid,
-        moveEvent.clientX,
-        moveEvent.clientY,
-        range.startMin,
-        technicians,
-      );
+      const { draft: current, rows, range, onChange, timeZone } = gestureRef.current.latest;
+      const slot = slotAtPoint(grid, moveEvent.clientX, moveEvent.clientY, range.startMin, rows);
       if (!slot) return;
       onChange?.(
         mode === 'move'
@@ -524,6 +579,8 @@ export function ScheduleCalendar({
   showPendingVisitsRail = true,
   displayWindow,
   operatingWindows,
+  closures,
+  currentUser,
   selectedTechnicianName,
   dailyDraft,
   onSelectEvent,
@@ -571,9 +628,13 @@ export function ScheduleCalendar({
     () => new Map(rawEvents.map((event) => [event.id, event])),
     [rawEvents],
   );
+  const unlistedAssignees = useMemo(
+    () => describeUnlistedAssignees(rawEvents, techniciansById, currentUser),
+    [rawEvents, techniciansById, currentUser],
+  );
   const events = useMemo(
-    () => rawEvents.map((event) => toCalendarEvent(event, techniciansById)),
-    [rawEvents, techniciansById],
+    () => rawEvents.map((event) => toCalendarEvent(event, techniciansById, unlistedAssignees)),
+    [rawEvents, techniciansById, unlistedAssignees],
   );
   const openEvent = useCallback(
     (event: CalendarEvent) => {
@@ -617,17 +678,7 @@ export function ScheduleCalendar({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando cambia el contexto, no `days`
   }, [view, rangeSignature, selectedTechnicianName, timeZone, announce]);
 
-  const holidays = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(operatingWindows ?? {})
-          .filter(
-            ([, window]) => window.status === 'CLOSED' && window.source === 'HOLIDAY_BLACKOUT',
-          )
-          .map(([date, window]) => [date, window.reason ?? 'Festivo']),
-      ),
-    [operatingWindows],
-  );
+  const holidays = closures ?? NO_CLOSURES;
   const workHoursByDate = useMemo(() => {
     if (view !== 'week' || !operatingWindows) return undefined;
     return Object.fromEntries(
@@ -650,25 +701,56 @@ export function ScheduleCalendar({
     () => visibleRange(slicesOfDay(events, dayKey, timeZone)),
     [events, dayKey, timeZone],
   );
-  const resources = useMemo(
-    () =>
-      technicians.map((technician) => ({
-        id: technician.id,
-        name: getTechnicianDisplayName(technician),
-      })),
-    [technicians],
+  // Filas: los responsables visibles más los asignados de los eventos, aunque el directorio no los traiga.
+  const rows = useMemo<AgendaRow[]>(() => {
+    const listed = technicians.map((technician) => ({
+      id: technician.id,
+      name: getTechnicianDisplayName(technician),
+      dispatchable: true,
+    }));
+    const shown = new Set(listed.map((row) => row.id));
+    const extra: AgendaRow[] = [];
+    for (const { assignedUserId: id } of rawEvents) {
+      if (!id || shown.has(id)) continue;
+      shown.add(id);
+      const inDirectory = techniciansById.get(id);
+      extra.push({
+        id,
+        name: inDirectory
+          ? getTechnicianDisplayName(inDirectory)
+          : (unlistedAssignees.get(id)?.name ?? UNAVAILABLE_ASSIGNEE),
+        dispatchable: false,
+      });
+    }
+    return [...listed, ...extra];
+  }, [technicians, rawEvents, techniciansById, unlistedAssignees]);
+  const resources = useMemo(() => rows.map(({ id, name }) => ({ id, name })), [rows]);
+  const undispatchableRows = useMemo(
+    () => new Set(rows.filter((row) => !row.dispatchable).map((row) => row.id)),
+    [rows],
   );
 
   const canDispatch = Boolean(onCreateEventSlot || onPendingVisitDrop);
   const emptyRange = rawEvents.length === 0;
-  const empty = emptyRange ? (
+  // Cuando solo se pinta el vacío (sin rejilla) el cierre no se vería: se nombra en el mensaje. Solo
+  // las fechas visibles: Mes pide 42 celdas, pero el celular muestra los días del mes.
+  const visibleClosures = days.filter((day) => holidays[day.key]);
+  const closuresNote =
+    visibleClosures.length === 0
+      ? ''
+      : days.length === 1
+        ? `Festivo o cierre: ${holidays[days[0]?.key ?? '']}. `
+        : `${visibleClosures.length === 1 ? 'Festivo o cierre' : 'Festivos o cierres'}: ${visibleClosures
+            .map((day) => `${formatCivilDayLong(day.key)}, ${holidays[day.key]}`)
+            .join('; ')}. `;
+  const buildEmpty = (note = '') => (
     <div className="rounded-2xl border border-line bg-white dark:bg-dark-surface-2">
       <EmptyState
         variant="block"
         size="compact"
         icon={<CalendarX2 />}
         title="Sin eventos en el rango"
-        message="Cambia la fecha base o los filtros para ver otros eventos."
+        message={`${note}Cambia la fecha base o los filtros para ver otros eventos.`}
         action={
           onCreateRequest ? (
             <Button type="button" variant="secondary" onClick={onCreateRequest}>
@@ -678,17 +760,21 @@ export function ScheduleCalendar({
         }
       />
     </div>
-  ) : undefined;
+  );
+  const empty = emptyRange ? buildEmpty() : undefined;
 
   const isSlotDisabled = useCallback(
     (target: TimeGridSlotTarget) => {
       if (isScheduleDaySlotInPast(target.date, formatClock(target.minutes), timeZone)) {
         return 'ya pasó';
       }
+      if (target.resourceId && undispatchableRows.has(target.resourceId)) {
+        return 'responsable no disponible';
+      }
       // Sin permiso de creación ni de despacho la franja no hace nada: se dice en vez de callarlo.
       return !canDispatch;
     },
-    [canDispatch, timeZone],
+    [canDispatch, timeZone, undispatchableRows],
   );
 
   const workHours = useMemo(() => {
@@ -718,7 +804,7 @@ export function ScheduleCalendar({
 
   const handleSlotDrop = (target: TimeGridSlotTarget, dataTransfer: DataTransfer) => {
     const assignedUserId = target.resourceId;
-    if (!assignedUserId) return;
+    if (!assignedUserId || undispatchableRows.has(assignedUserId)) return;
     const payload = parsePendingVisitDragPayload(dataTransfer.getData(PENDING_VISIT_DRAG_MIME));
     if (!payload) return;
     const selection = buildSlotSelection(
@@ -745,7 +831,7 @@ export function ScheduleCalendar({
               gesture={gesture}
               setGesture={setGesture}
               draft={dailyDraft}
-              technicians={technicians}
+              rows={rows}
               range={dayRange}
               onChange={onDailyDraftChange}
               onConfirm={onDailyDraftConfirm}
@@ -804,7 +890,7 @@ export function ScheduleCalendar({
           {announcement}
         </p>
         {emptyRange ? (
-          empty
+          buildEmpty(closuresNote)
         ) : (
           <AgendaDayList
             dates={listDates}
@@ -857,14 +943,8 @@ export function ScheduleCalendar({
       />
     );
   } else if (resources.length === 0) {
-    body = (
-      <EmptyState
-        variant="block"
-        icon={<CalendarX2 />}
-        title="No hay responsables visibles"
-        message="Esta mesa diaria prioriza recursos operativos. Ajusta el filtro de responsable para revisar otra agenda."
-      />
-    );
+    // Sin filas no hay eventos (todo evento aporta la suya): solo queda el vacío, y ahí el festivo se nombra.
+    body = buildEmpty(closuresNote);
   } else {
     body = (
       <TimeGrid

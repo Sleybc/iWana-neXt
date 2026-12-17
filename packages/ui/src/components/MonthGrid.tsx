@@ -156,6 +156,7 @@ export function MonthGrid({
             {holiday ? (
               <span
                 aria-hidden
+                title={holiday}
                 className="min-w-0 truncate rounded bg-warning-50 px-1 text-xs text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
               >
                 {holiday}

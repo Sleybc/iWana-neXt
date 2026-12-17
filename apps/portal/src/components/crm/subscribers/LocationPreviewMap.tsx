@@ -36,7 +36,7 @@ export default function LocationPreviewMap({ latitude, longitude }: LocationPrev
     const container = containerRef.current;
     if (!container) return;
 
-    // Igual que CoverageMap: HMR o React concurrente pueden dejar el nodo marcado por Leaflet.
+    // HMR o React concurrente pueden dejar el nodo marcado por Leaflet.
     if (container.__iwanaLeafletMap) {
       container.__iwanaLeafletMap.remove();
       delete container.__iwanaLeafletMap;

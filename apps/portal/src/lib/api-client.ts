@@ -1868,7 +1868,11 @@ export interface PlanCatalogItem extends PlanCatalogTaxFields {
 }
 
 /** Reexport del contrato canónico H8 (`@iwana/shared`); legacy + campos aditivos. */
-import type { CommercialDashboardSummary, WfmAgendaSettings } from '@iwana/shared';
+import type {
+  CommercialDashboardSummary,
+  WfmAgendaSettings,
+  WfmCalendarClosuresResponse,
+} from '@iwana/shared';
 export type {
   CommercialAttentionDestinoTab,
   CommercialAttentionEntityType,
@@ -4738,6 +4742,24 @@ export const wfmApi = {
         { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
         tenantSlug,
       ),
+  },
+
+  /** Cierres y festivos de la empresa en el rango visible (máx. 62 días): una lectura por rango, no por día. */
+  calendarClosures: {
+    list: (
+      params: { from: string; to: string; organizationSiteId?: string | null | undefined },
+      tenantSlug?: string,
+    ) => {
+      const searchParams = new URLSearchParams({ from: params.from, to: params.to });
+      if (params.organizationSiteId) {
+        searchParams.set('organizationSiteId', params.organizationSiteId);
+      }
+      return request<WfmCalendarClosuresResponse>(
+        `/wfm/calendar-closures?${searchParams.toString()}`,
+        { returnFullResponse: true },
+        tenantSlug,
+      );
+    },
   },
 
   dispatchSites: {

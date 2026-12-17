@@ -30,6 +30,8 @@ jest.mock('./useOperatingWindow', () => {
   return {
     useOperatingWindow: () => state,
     useOperatingWindowsByDate: () => ({}),
+    calendarClosuresRange: jest.requireActual('./useOperatingWindow').calendarClosuresRange,
+    useCalendarClosures: () => ({ closures: {}, failed: false }),
     useDailyDisplayOperatingWindow: () => state,
     getOperatingWindowMessage: () => null,
   };

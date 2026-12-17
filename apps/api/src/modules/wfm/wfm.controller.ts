@@ -61,13 +61,19 @@ import { WorkOrdersService } from './services/work-orders.service';
 import { TechnicianAvailabilityService } from './services/technician-availability.service';
 import { WfmDashboardService } from './services/wfm-dashboard.service';
 import { OperationalEventualitiesService } from './services/operational-eventualities.service';
-import { WfmAgendaSettingsDto, WfmEligibleAssigneeDto, WfmOrganizationSiteDto } from './dto';
+import {
+  WfmAgendaSettingsDto,
+  WfmCalendarClosuresResponseDto,
+  WfmEligibleAssigneeDto,
+  WfmOrganizationSiteDto,
+} from './dto';
 import {
   CreateOperationalEventualityDto,
   UpdateOperationalEventualityStatusDto,
 } from './dto/operational-eventuality.dto';
 import { WfmOrganizationSitesReadPort } from './ports/wfm-organization-sites-read.port';
 import { WfmTenantSettingsReadPort } from './ports/wfm-tenant-settings-read.port';
+import { BusinessHoursClosuresReadPort } from '../organization/ports/business-hours-closures-read.port';
 import { OperatingWindowResolverService } from './services/operating-window-resolver.service';
 import {
   CancelVisitRequestDto,
@@ -80,6 +86,8 @@ import {
   ScheduleVisitRequestDto,
   toCreateVisitRequestInput,
   toCreateScheduleEventInput,
+  ListCalendarClosuresQueryDto,
+  assertCalendarClosuresRange,
   ListScheduleEventsQueryDto,
   ListTechnicianAvailabilityQueryDto,
   MoveScheduleEventToPendingDto,
@@ -123,6 +131,8 @@ export class WfmController {
     @Inject(WfmTenantSettingsReadPort)
     private readonly tenantSettingsReadPort: WfmTenantSettingsReadPort,
     private readonly operatingWindowResolver: OperatingWindowResolverService,
+    @Inject(BusinessHoursClosuresReadPort)
+    private readonly closuresReadPort: BusinessHoursClosuresReadPort,
   ) {}
 
   // ─── Operating Hours Admin ───────────────────────────────────────────────
@@ -160,6 +170,37 @@ export class WfmController {
     }
 
     return { timezone };
+  }
+
+  /**
+   * Cierres y festivos que la empresa cargó, por rango, para marcar Día, Semana y Mes. Basta ver la
+   * agenda (`wfm.schedule.read`): solo sale fecha y nombre. Tenant y esquema salen del JWT.
+   */
+  @Get('calendar-closures')
+  @Permissions(AccessPermissionKey.WFM_SCHEDULE_READ)
+  @ApiOperation({ summary: 'Listar los cierres y festivos de la empresa en un rango de fechas' })
+  @ApiResponse({ status: 200, type: WfmCalendarClosuresResponseDto })
+  @ApiResponse({
+    status: 400,
+    description: 'Fechas inválidas, rango invertido o de más de 62 días.',
+  })
+  async listCalendarClosures(
+    @Query() query: ListCalendarClosuresQueryDto,
+    @CurrentUser() actor: JwtPayload,
+  ): Promise<WfmCalendarClosuresResponseDto> {
+    if (!actor.tenantId || !actor.schemaName) {
+      throw new BadRequestException('No fue posible resolver el tenant autenticado.');
+    }
+    assertCalendarClosuresRange(query.from, query.to);
+
+    const data = await this.closuresReadPort.listClosures({
+      tenantId: actor.tenantId,
+      schemaName: actor.schemaName,
+      from: query.from,
+      to: query.to,
+      organizationSiteId: query.organizationSiteId ?? null,
+    });
+    return { data };
   }
 
   @Post('operating-window/resolve')

@@ -516,6 +516,15 @@ async function setupSchedulingMocks(
     effectivePermissions?: readonly string[];
     /** Avisa de cada lectura de la ventana operativa (fecha local y estado HTTP respondido). */
     onOperatingWindowRequest?: (dateLocal: string, status: number) => void;
+    /** Cierres y festivos de la empresa (fecha → nombre) que sirve `GET /wfm/calendar-closures`, recortados al rango pedido. */
+    calendarClosures?: Readonly<Record<string, string>>;
+    /** Estado HTTP con el que responde la lectura de cierres, para simular su fallo; sin él, 200 (403 sin `wfm.schedule.read`). */
+    calendarClosuresStatus?: number;
+    /** Avisa de cada lectura de cierres: rango, sede pedida y estado HTTP respondido. */
+    onCalendarClosuresRequest?: (
+      query: { from: string; to: string; organizationSiteId: string | null },
+      status: number,
+    ) => void;
     /** Eventos extra ya construidos (B6b: estados, duraciones y horas a elegir). */
     extraEvents?: readonly MockScheduleEvent[];
     /** Técnicos adicionales además de Luisa Campos (B6b: Agenda con varios carriles). */
@@ -846,6 +855,34 @@ async function setupSchedulingMocks(
               },
             )
           : JSON.stringify({ code: 'FORBIDDEN', message: 'No autorizado' }),
+      });
+      return;
+    }
+
+    // Festivos y cierres del rango visible: una lectura por rango, con `wfm.schedule.read`.
+    if (pathname.endsWith('/wfm/calendar-closures') && method === 'GET') {
+      const from = url.searchParams.get('from') ?? '';
+      const to = url.searchParams.get('to') ?? '';
+      const allowed =
+        role === 'ADMIN' &&
+        (options?.effectivePermissions ?? WFM_ADMIN_PERMISSIONS).includes('wfm.schedule.read');
+      const status = options?.calendarClosuresStatus ?? (allowed ? 200 : 403);
+      options?.onCalendarClosuresRequest?.(
+        { from, to, organizationSiteId: url.searchParams.get('organizationSiteId') },
+        status,
+      );
+      await route.fulfill({
+        status,
+        contentType: 'application/json',
+        body:
+          status === 200
+            ? JSON.stringify({
+                data: Object.entries(options?.calendarClosures ?? {})
+                  .filter(([date]) => date >= from && date <= to)
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([date, name]) => ({ date, name })),
+              })
+            : JSON.stringify({ code: 'E2E_CLOSURES', message: 'Lectura no disponible' }),
       });
       return;
     }
@@ -2524,7 +2561,10 @@ async function openAgendaAtFixedClock(
   page: import('@playwright/test').Page,
   options: Parameters<typeof setupSchedulingMocks>[2] = {},
   now: string = AGENDA_NOW,
-  { waitForGrid = true }: { waitForGrid?: boolean } = {},
+  {
+    waitForGrid = true,
+    path = '/dashboard/scheduling/agenda',
+  }: { waitForGrid?: boolean; path?: string } = {},
 ) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(new Date(now));
@@ -2536,7 +2576,7 @@ async function openAgendaAtFixedClock(
     },
     ...options,
   });
-  await page.goto('/dashboard/scheduling/agenda');
+  await page.goto(path);
   if (waitForGrid) await expect(page.getByRole('grid')).toBeVisible();
   else await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
 }
@@ -2620,10 +2660,12 @@ for (const timezoneId of AGENDA_ZONES) {
       );
     });
 
-    test('Semana marca fuera de horario y festivo con la ventana de la empresa', async ({
+    test('Semana marca fuera de horario con la ventana de la empresa y festivo con los cierres cargados', async ({
       page,
     }) => {
       await openAgendaAtFixedClock(page, {
+        // El festivo ya no sale de la ventana operativa (solo el horario): lo trae la lectura de cierres.
+        calendarClosures: { '2026-12-17': 'Festivo de prueba' },
         operatingWindowByDate: (dateLocal) =>
           dateLocal === '2026-12-17'
             ? {
@@ -3024,4 +3066,202 @@ test('B6b · Día: la columna de técnicos sigue fija al desplazar a las horas d
   });
   const scrollerBox = await box(scroller);
   expect(Math.abs((await box(header)).x - scrollerBox.x)).toBeLessThanOrEqual(2);
+});
+
+// ── Adopción de flujos, ola 2 · festivos y cierres en la Agenda ──────────────────────────────────
+
+type ClosureRead = {
+  from: string;
+  to: string;
+  organizationSiteId: string | null;
+  status: number;
+};
+
+const LONG_CLOSURE_NAME = 'Cierre anual por mantenimiento mayor de la red troncal de fibra';
+
+// Mes de diciembre de 2026: la rejilla de 42 celdas va del lunes 30 de noviembre al domingo 10 de enero.
+const MONTH_CLOSURES = {
+  '2026-12-08': 'Inmaculada Concepción',
+  '2026-12-25': LONG_CLOSURE_NAME,
+  '2027-01-01': 'Año Nuevo',
+} as const;
+
+test.describe('ola 2 · festivos y cierres en la Agenda', () => {
+  test('Mes marca los cierres de sus 42 celdas, también el de otro mes, con una sola lectura del rango', async ({
+    page,
+  }) => {
+    const reads: ClosureRead[] = [];
+    await openAgendaAtFixedClock(
+      page,
+      {
+        calendarClosures: MONTH_CLOSURES,
+        onCalendarClosuresRequest: (query, status) => reads.push({ ...query, status }),
+      },
+      AGENDA_NOW,
+      { path: '/dashboard/scheduling/agenda?view=month' },
+    );
+
+    const cell = (name: string) => page.getByRole('gridcell', { name, exact: true });
+    const short = cell('martes 8 de diciembre, sin eventos, festivo Inmaculada Concepción');
+    const long = cell(`viernes 25 de diciembre, sin eventos, festivo ${LONG_CLOSURE_NAME}`);
+    const otherMonth = cell('viernes 1 de enero, sin eventos, festivo Año Nuevo, fuera del mes');
+
+    // Nombre accesible de la celda y texto visible junto al número del día.
+    await expect(short).toBeVisible();
+    await expect(short.getByText('Inmaculada Concepción')).toBeVisible();
+    await expect(long).toBeVisible();
+    await expect(long.getByText(LONG_CLOSURE_NAME)).toBeVisible();
+    await expect(otherMonth).toBeVisible();
+    await expect(otherMonth.getByText('Año Nuevo')).toBeVisible();
+
+    // Las 42 celdas, y solo marcan festivo las tres fechas cargadas.
+    await expect(page.getByRole('gridcell')).toHaveCount(42);
+    await expect(page.getByRole('gridcell', { name: /festivo/ })).toHaveCount(3);
+
+    // Una sola lectura para todo el rango visible (incluye los días de otros meses), no una por día.
+    await page.waitForLoadState('networkidle');
+    expect(reads).toEqual([
+      { from: '2026-11-30', to: '2027-01-10', organizationSiteId: null, status: 200 },
+    ]);
+  });
+
+  test('con solo wfm.schedule.read, Día muestra la visita de la propia persona con su nombre y el festivo, sin leer la ventana operativa ni los asignables', async ({
+    page,
+  }) => {
+    const forbidden: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (/\/wfm\/(operating-window|eligible-assignees)/.test(pathname)) {
+        forbidden.push(`${request.method()} ${pathname}`);
+      }
+    });
+    await openAgendaAtFixedClock(page, {
+      effectivePermissions: ['wfm.schedule.read'],
+      calendarClosures: { [AGENDA_TODAY]: 'Festivo de prueba' },
+      extraEvents: [
+        {
+          ...agendaEvent(
+            'evt-own',
+            'Visita de la propia persona',
+            `${AGENDA_TODAY}T15:00:00.000Z`,
+            `${AGENDA_TODAY}T16:00:00.000Z`,
+          ),
+          assignedUserId: 'admin-001',
+        },
+      ],
+    });
+
+    const grid = page.getByRole('grid');
+    // La visita se pinta aunque su responsable no esté en un directorio (sin planning.read no se carga).
+    await expect(
+      grid.getByRole('button', { name: /^10:00 a 11:00, Visita de la propia persona,/ }),
+    ).toBeVisible();
+    // La persona de la sesión sale con su nombre; la visita de otra persona, sin nombre propio.
+    await expect(grid.getByRole('rowheader', { name: /^Andrea Operaciones/ })).toBeVisible();
+    await expect(grid.getByRole('rowheader', { name: /^Responsable no disponible/ })).toBeVisible();
+    await expect(grid.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME })).toBeVisible();
+    // El festivo viaja en el nombre de las celdas del día.
+    await expect(
+      grid.getByRole('gridcell', { name: /^Andrea Operaciones, 10:00.*festivo Festivo de prueba/ }),
+    ).toBeVisible();
+
+    // Y el nombre del festivo se VE en Día (chip de la esquina), no solo se anuncia en las celdas.
+    await expect(grid.getByRole('columnheader', { name: 'Técnico' })).toContainText(
+      'Festivo de prueba',
+    );
+    await expect(grid.getByText('Festivo de prueba')).toBeVisible();
+
+    await page.waitForLoadState('networkidle');
+    expect(forbidden, 'lecturas que este perfil no puede ni debe hacer').toEqual([]);
+  });
+
+  test('con dos responsables fuera del directorio, Día los numera «Responsable 1 no disponible» y «Responsable 2 no disponible»', async ({
+    page,
+  }) => {
+    await openAgendaAtFixedClock(page, {
+      effectivePermissions: ['wfm.schedule.read'],
+      extraEvents: [
+        {
+          ...agendaEvent(
+            'evt-ajeno',
+            'Visita de otra persona',
+            `${AGENDA_TODAY}T15:00:00.000Z`,
+            `${AGENDA_TODAY}T16:00:00.000Z`,
+          ),
+          assignedUserId: '22222222-2222-4222-8222-222222222222',
+        },
+      ],
+    });
+
+    const grid = page.getByRole('grid');
+    // El evento inicial es de otra persona y el extra de una tercera: dos ajenas, numeradas.
+    await expect(
+      grid.getByRole('rowheader', { name: /^Responsable 1 no disponible/ }),
+    ).toBeVisible();
+    await expect(
+      grid.getByRole('rowheader', { name: /^Responsable 2 no disponible/ }),
+    ).toBeVisible();
+    await expect(grid.getByRole('rowheader', { name: /^Responsable no disponible/ })).toHaveCount(
+      0,
+    );
+    await expect(grid.getByRole('rowheader')).toHaveCount(2);
+    await expect(grid.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME })).toBeVisible();
+    await expect(
+      grid.getByRole('button', { name: /^10:00 a 11:00, Visita de otra persona,/ }),
+    ).toBeVisible();
+  });
+
+  test('si la lectura de cierres falla, la Agenda sigue usable y avisa «Cobertura parcial»', async ({
+    page,
+  }) => {
+    const reads: ClosureRead[] = [];
+    await openAgendaAtFixedClock(page, {
+      calendarClosures: { [AGENDA_TODAY]: 'Festivo de prueba' },
+      calendarClosuresStatus: 500,
+      onCalendarClosuresRequest: (query, status) => reads.push({ ...query, status }),
+    });
+
+    await expect(page.getByText('Cobertura parcial')).toBeVisible();
+    await expect(
+      page.getByText(/No pudimos cargar los festivos y cierres de la empresa/),
+    ).toBeVisible();
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((read) => read.status === 500)).toBe(true);
+
+    // Nunca aparenta que no hay festivos ni los inventa; y la Agenda se sigue usando.
+    await expect(page.getByRole('gridcell', { name: /festivo/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: MOCK_EVENT_BLOCK_NAME })).toBeVisible();
+    await getAnalyticalViewButton(page, 'Semana').click();
+    await expect(page.getByRole('grid')).toBeVisible();
+    await expect(
+      page.getByRole('columnheader', { name: /^miércoles 16 de diciembre, hoy/ }),
+    ).toBeVisible();
+    await expect(page.getByText('Cobertura parcial')).toBeVisible();
+  });
+
+  test('en el celular (375 px), un festivo sin visitas se nombra en el estado vacío', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.clock.setFixedTime(new Date(AGENDA_NOW));
+    await seedPortalSession(page, 'ADMIN', 'admin-001', FAR_FUTURE_EXPIRY_SECONDS);
+    await setupSchedulingMocks(page, 'ADMIN', {
+      // La única visita cae meses después: el rango visible queda sin eventos.
+      initialEventWindow: {
+        startAt: '2027-03-10T14:00:00.000Z',
+        endAt: '2027-03-10T16:00:00.000Z',
+      },
+      calendarClosures: { [AGENDA_TODAY]: 'Festivo de prueba' },
+    });
+    await page.goto('/dashboard/scheduling/agenda');
+
+    await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
+    await expectAgendaIsDayListBelowMd(page);
+    await expect(page.getByText('Sin eventos en el rango')).toBeVisible();
+    await expect(page.getByText('Festivo o cierre: Festivo de prueba.')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      'la página no se desplaza en horizontal',
+    ).toBe(true);
+  });
 });

@@ -27,6 +27,8 @@ import { SettingsPriorityOrganizationReadAdapter } from './ports/settings-priori
 import { SettingsPriorityOrganizationReadPort } from './ports/settings-priority-organization-read.port';
 import { PqrBusinessDaysReadAdapter } from './ports/pqr-business-days-read.adapter';
 import { PqrBusinessDaysReadPort } from './ports/pqr-business-days-read.port';
+import { BusinessHoursClosuresReadAdapter } from './ports/business-hours-closures-read.adapter';
+import { BusinessHoursClosuresReadPort } from './ports/business-hours-closures-read.port';
 
 @Module({
   imports: [
@@ -63,6 +65,7 @@ import { PqrBusinessDaysReadPort } from './ports/pqr-business-days-read.port';
       useExisting: SettingsPriorityOrganizationReadAdapter,
     },
     { provide: PqrBusinessDaysReadPort, useClass: PqrBusinessDaysReadAdapter },
+    { provide: BusinessHoursClosuresReadPort, useClass: BusinessHoursClosuresReadAdapter },
   ],
   exports: [
     OrganizationService,
@@ -71,6 +74,7 @@ import { PqrBusinessDaysReadPort } from './ports/pqr-business-days-read.port';
     OrganizationOperationalAccessPort,
     SettingsPriorityOrganizationReadPort,
     PqrBusinessDaysReadPort,
+    BusinessHoursClosuresReadPort,
   ],
 })
 export class OrganizationModule {}

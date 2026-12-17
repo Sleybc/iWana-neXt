@@ -14,6 +14,7 @@ import { WfmController } from '../wfm.controller';
 import { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-read.port';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
+import { BusinessHoursClosuresReadPort } from '../../organization/ports/business-hours-closures-read.port';
 import { OperationalEventualitiesService } from '../services/operational-eventualities.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
@@ -271,6 +272,7 @@ describe('Calendar -> WFM operating window HTTP contract', () => {
           useValue: { getTimezone: jest.fn().mockResolvedValue('America/Bogota') },
         },
         OperatingWindowResolverService,
+        { provide: BusinessHoursClosuresReadPort, useValue: {} },
         { provide: DataSource, useValue: {} },
         JwtAuthGuard,
         { provide: PermissionsGuard, useValue: { canActivate: () => true } },

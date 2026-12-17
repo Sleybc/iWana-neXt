@@ -81,7 +81,12 @@ import {
   validateDailyDraft,
   type DailyDraftEvent,
 } from './daily-schedule-draft';
-import { useDailyDisplayOperatingWindow, useOperatingWindowsByDate } from './useOperatingWindow';
+import {
+  calendarClosuresRange,
+  useCalendarClosures,
+  useDailyDisplayOperatingWindow,
+  useOperatingWindowsByDate,
+} from './useOperatingWindow';
 import { AGENDA_EVENT_PARAM, isAgendaEventId, removeAgendaEventParam } from './agenda-event-link';
 import { getPendingShortcutLabel, useSchedulingPendingCounts } from './scheduling-pending-counts';
 import {
@@ -248,6 +253,9 @@ export function SchedulingClient({ surface = 'agenda' }: SchedulingClientProps) 
     </AgendaZoneGate>
   );
 }
+
+const CLOSURES_FAILED_MESSAGE =
+  'No pudimos cargar los festivos y cierres de la empresa: puede haber días cerrados sin marcar.';
 
 function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   const timeZone = useAgendaTimeZone();
@@ -427,6 +435,30 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   );
   // Bajo md no hay conmutador de vistas: no se nombran «Día», «Semana» ni «Lista» (§3.19).
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
+  // Festivos y cierres: una sola lectura por rango para Día, Semana, Mes y la lista del celular
+  // (la lista de escritorio no los pinta). Solo pide `wfm.schedule.read`, que ya abre la Agenda.
+  const [closuresRefreshKey, setClosuresRefreshKey] = useState(0);
+  const showsClosures = filters.view !== 'list' || !isDesktop;
+  const closuresRange = useMemo(
+    () =>
+      showsClosures
+        ? calendarClosuresRange(
+            filters.view === 'month' ? 'month' : filters.view === 'week' ? 'week' : 'day',
+            calendarDays.map((day) => day.key),
+          )
+        : null,
+    [calendarDays, filters.view, showsClosures],
+  );
+  const { closures: calendarClosures, failed: closuresFailed } = useCalendarClosures({
+    range: closuresRange,
+    organizationSiteId: dailyDisplaySiteId,
+    enabled: isAgendaSurface && canView && closuresRange !== null,
+    refreshKey: closuresRefreshKey,
+  });
+  const currentUser = useMemo(
+    () => (user ? { id: user.id, name: user.displayName } : null),
+    [user],
+  );
 
   const workOrdersById = useMemo(
     () => new Map(workOrders.map((workOrder) => [workOrder.id, workOrder])),
@@ -1475,11 +1507,13 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
           <AlertDescription>{eventLinkNotice}</AlertDescription>
         </Alert>
       ) : null}
-      {(linkMessage || infoMessage) && (
+      {(linkMessage || infoMessage || closuresFailed) && (
         <Alert variant="neutral" icon={<Info />} live="polite">
           <AlertTitle>Cobertura parcial</AlertTitle>
           <AlertDescription>
-            {[linkMessage, infoMessage].filter(Boolean).join(' ')}
+            {[linkMessage, infoMessage, closuresFailed ? CLOSURES_FAILED_MESSAGE : null]
+              .filter(Boolean)
+              .join(' ')}
           </AlertDescription>
         </Alert>
       )}
@@ -1506,6 +1540,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
             onFiltersChange={applyAgendaFilters}
             onRefresh={() => {
               setFeedback(null);
+              setClosuresRefreshKey((key) => key + 1);
               void loadData();
             }}
             isRefreshing={isLoading}
@@ -1558,6 +1593,8 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                       }
                       displayWindow={dailyDisplayWindow}
                       operatingWindows={agendaOperatingWindows}
+                      closures={calendarClosures}
+                      currentUser={currentUser}
                       selectedTechnicianName={
                         selectedTechnician ? getTechnicianDisplayName(selectedTechnician) : null
                       }

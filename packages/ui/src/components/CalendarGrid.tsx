@@ -90,6 +90,8 @@ export interface CalendarGridProps {
   /** Texto de la celda de esquina para el lector (p. ej. «Hora»). */
   cornerLabel?: string | undefined;
   cornerClassName?: string | undefined;
+  /** Contenido visible de la celda de esquina (p. ej. el festivo del día); `cornerLabel` sigue para el lector. */
+  cornerContent?: React.ReactNode;
   activeCell: CalendarGridPosition;
   onActiveCellChange: (position: CalendarGridPosition) => void;
   onCellActivate?: ((position: CalendarGridPosition) => void) | undefined;
@@ -145,6 +147,7 @@ function CalendarGrid({
   rowHeaders = false,
   cornerLabel = 'Hora',
   cornerClassName,
+  cornerContent,
   activeCell,
   onActiveCellChange,
   onCellActivate,
@@ -406,6 +409,7 @@ function CalendarGrid({
             {rowHeaders ? (
               <div role="columnheader" className={cn(headerCell, 'left-0 z-20', cornerClassName)}>
                 <span className="sr-only">{cornerLabel}</span>
+                {cornerContent}
               </div>
             ) : null}
             {columns.map((column) => (

@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { WfmWorkType } from '@iwana/shared';
+import { addCivilDays, WfmWorkType } from '@iwana/shared';
 import { ApiError, wfmApi, type WfmOperatingWindowResult } from '@/lib/api-client';
+import { civilWeekday, startOfCivilMonth } from '@/lib/agenda-time';
 
 interface UseOperatingWindowInput {
   workType?: WfmWorkType | null | undefined;
@@ -217,4 +218,87 @@ export function useOperatingWindowsByDate({
   }, [datesKey, enabled, organizationSiteId]);
 
   return windows;
+}
+
+/** Fecha → nombre del cierre o festivo de la empresa. */
+export type CalendarClosures = Readonly<Record<string, string>>;
+
+const NO_CLOSURES: CalendarClosures = {};
+const MONTH_GRID_CELLS = 42;
+
+/**
+ * Rango de cierres que necesita lo que se pinta: en Mes, las 42 celdas de la rejilla (lunes primero,
+ * con días de otros meses); en Día, Semana y la lista del celular, los días visibles.
+ */
+export function calendarClosuresRange(
+  view: 'day' | 'week' | 'month',
+  dayKeys: readonly string[],
+): { from: string; to: string } | null {
+  const first = dayKeys[0];
+  const last = dayKeys[dayKeys.length - 1];
+  if (!first || !last) return null;
+  if (view === 'month') {
+    const start = startOfCivilMonth(first);
+    const from = addCivilDays(start, -((civilWeekday(start) + 6) % 7));
+    return { from, to: addCivilDays(from, MONTH_GRID_CELLS - 1) };
+  }
+  // Sin recorte: el rango solo sale de `buildSchedulingRangeForView` (1, 7 o un mes ≤ 31 días; la URL
+  // no admite `toDate`), siempre dentro del tope del servidor.
+  return { from: first, to: last };
+}
+
+/**
+ * Cierres y festivos de la empresa en el rango visible: una lectura por rango (no por día), con
+ * `wfm.schedule.read`. Una respuesta de otro rango o sede, o ya superada, nunca se pinta. Si falla,
+ * `failed` lo avisa: la agenda no aparenta que no hay festivos.
+ */
+export function useCalendarClosures({
+  range,
+  organizationSiteId,
+  enabled = true,
+  refreshKey = 0,
+}: {
+  range: { from: string; to: string } | null;
+  organizationSiteId?: string | null;
+  enabled?: boolean;
+  /** Cambia con «Actualizar»: vuelve a leer los cierres. */
+  refreshKey?: number;
+}): { closures: CalendarClosures; failed: boolean } {
+  const [result, setResult] = useState<{
+    scope: string;
+    closures: CalendarClosures;
+    failed: boolean;
+  } | null>(null);
+  const from = range?.from;
+  const to = range?.to;
+  const scope = `${from}|${to}|${organizationSiteId ?? ''}`;
+
+  useEffect(() => {
+    if (!enabled || !from || !to) {
+      setResult(null);
+      return;
+    }
+    let cancelled = false;
+    void wfmApi.calendarClosures
+      .list({ from, to, organizationSiteId: organizationSiteId ?? undefined })
+      .then((response) => {
+        if (cancelled) return;
+        setResult({
+          scope,
+          closures: Object.fromEntries(
+            response.data.map((closure) => [closure.date, closure.name]),
+          ),
+          failed: false,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ scope, closures: NO_CLOSURES, failed: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, from, to, organizationSiteId, refreshKey, scope]);
+
+  const current = result?.scope === scope ? result : null;
+  return { closures: current?.closures ?? NO_CLOSURES, failed: current?.failed ?? false };
 }

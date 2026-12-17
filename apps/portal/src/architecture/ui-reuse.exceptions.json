@@ -7,13 +7,6 @@
     "expires": "2027-06-30"
   },
   {
-    "path": "components/settings/CoverageMap.tsx",
-    "rule": "U4:hex",
-    "reason": "Trazo del mapa sobre teselas siempre claras en ambos temas: un token por tema rompería el contraste del trazo. El contraste del trazo contra la tesela no se calculó (varía); sr-qa lo mide en navegador.",
-    "verdict": "DS-OWNER: aprobada (contrato DS v2.41 §3.41.15, dueño 2026-12-15)",
-    "expires": "2027-06-30"
-  },
-  {
     "path": "components/settings/SubscriberTagsSettingsClient.tsx",
     "rule": "U1:input",
     "reason": "`<input type=\"color\">` sin primitive y con un solo consumidor; no se crea `ColorField` por un consumidor.",

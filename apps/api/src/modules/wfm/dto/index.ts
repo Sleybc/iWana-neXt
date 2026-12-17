@@ -21,3 +21,4 @@ export * from './wfm-eligible-assignee.dto';
 export * from './operational-eventuality.dto';
 export * from './review-non-realization.dto';
 export * from './wfm-agenda-settings.dto';
+export * from './list-calendar-closures-query.dto';

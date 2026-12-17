@@ -15,6 +15,7 @@ import {
 import {
   AccessPermissionKey,
   addCivilDays,
+  COMPANY_ZONE_READ_PERMISSIONS,
   ExpedienteStatus,
   isValidTimeZone,
   type SubscriberQueueCounts,
@@ -1317,16 +1318,15 @@ export function DashboardClient() {
         () => tenantTimeZoneRef.current,
       );
       // Zona de la empresa según lo que la persona puede leer, nunca la del navegador: resumen de
-      // empresa; si no, `tenant.read` (ajustes de la empresa); si no, la zona de la agenda
-      // (`wfm.schedule.read` o `wfm.visit_requests.read`). Sin ninguna clave no se pide nada.
+      // empresa; si no, `tenant.read` (ajustes de la empresa); si no, la zona de la agenda con
+      // cualquiera de `COMPANY_ZONE_READ_PERMISSIONS`. Sin ninguna clave no se pide nada.
       let companyZone: Promise<string | undefined> | undefined;
       const resolveCompanyTimeZone = async (): Promise<string | undefined> => {
         const fromSummary = await (tenantTimeZone ?? tenantTimeZoneRef.current);
         if (fromSummary) return fromSummary;
         const read = hasPermissionRef.current(AccessPermissionKey.TENANT_READ)
           ? async () => (await tenantSelfApi.getSettings(slug)).timezone
-          : hasPermissionRef.current(AccessPermissionKey.WFM_SCHEDULE_READ) ||
-              hasPermissionRef.current(AccessPermissionKey.WFM_VISIT_REQUESTS_READ)
+          : COMPANY_ZONE_READ_PERMISSIONS.some((key) => hasPermissionRef.current(key))
             ? async () => (await wfmApi.agendaSettings(slug)).timezone
             : null;
         if (!read) return undefined;

@@ -40,6 +40,7 @@ export * from './schemas/privacy';
 export * from './interfaces/api-response.interface';
 export * from './interfaces/assurance-field-service-request.interface';
 export * from './interfaces/wfm-agenda-settings.interface';
+export * from './interfaces/wfm-calendar-closures.interface';
 
 // DTOs
 export * from './dto/pagination.dto';

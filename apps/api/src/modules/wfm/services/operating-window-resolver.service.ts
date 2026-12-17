@@ -9,6 +9,7 @@ import {
   WfmSiteBusinessHours,
 } from '@iwana/db';
 import { BusinessHoursWeekday } from '@iwana/shared';
+import { findClosureForDate } from '../../organization/ports/business-hours-closure';
 
 export interface ResolveOperatingWindowInput {
   tenantId: string;
@@ -105,23 +106,7 @@ export class OperatingWindowResolverService {
       where: { tenantId: input.tenantId },
     });
 
-    const applicable = exceptions
-      .filter((item) => item.isOpen === false)
-      .filter((item) => this.matchesSite(item.organizationSiteId, input.organizationSiteId ?? null))
-      .filter((item) =>
-        item.isRecurring
-          ? item.exceptionDate.slice(5) === input.dateLocal.slice(5)
-          : item.exceptionDate === input.dateLocal,
-      )
-      .sort((left, right) =>
-        this.sortBySiteSpecificity(
-          left.organizationSiteId,
-          right.organizationSiteId,
-          input.organizationSiteId ?? null,
-        ),
-      );
-
-    return applicable[0] ?? null;
+    return findClosureForDate(exceptions, input.dateLocal, input.organizationSiteId ?? null);
   }
 
   private toBusinessHoursResult(
@@ -138,20 +123,6 @@ export class OperatingWindowResolverService {
       endTime: isEnabled ? endTime : null,
       reason: isEnabled ? null : closedReason,
     };
-  }
-
-  private matchesSite(candidateSiteId: string | null, inputSiteId: string | null): boolean {
-    return candidateSiteId === null || candidateSiteId === inputSiteId;
-  }
-
-  private sortBySiteSpecificity(
-    leftSiteId: string | null,
-    rightSiteId: string | null,
-    inputSiteId: string | null,
-  ): number {
-    const leftScore = leftSiteId && leftSiteId === inputSiteId ? 1 : 0;
-    const rightScore = rightSiteId && rightSiteId === inputSiteId ? 1 : 0;
-    return rightScore - leftScore;
   }
 }
 

@@ -1333,6 +1333,23 @@ describe('DashboardClient', () => {
       expect(getSettings).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['inventario', K.INVENTORY_STOCK_READ],
+      ['tareas', K.OPERATIONS_TASKS_READ_OWN],
+    ])(
+      'con una clave de la lista compartida que antes no servía (%s) lee la zona de la agenda',
+      async (_label, key) => {
+        setRole(UserRole.ACCOUNTANT);
+        mockPermissions('ready', [K.CRM_BILLING_CYCLES_READ, key]);
+
+        render(<DashboardClient />);
+
+        expect(await cutoffLink()).toBeInTheDocument();
+        expect(agendaSettings).toHaveBeenCalledTimes(1);
+        expect(getSettings).not.toHaveBeenCalled();
+      },
+    );
+
     it('sin ninguna clave de lectura de la zona no pide nada y la tarjeta queda en error', async () => {
       setRole(UserRole.ACCOUNTANT);
       mockPermissions('ready', [K.CRM_BILLING_CYCLES_READ]);

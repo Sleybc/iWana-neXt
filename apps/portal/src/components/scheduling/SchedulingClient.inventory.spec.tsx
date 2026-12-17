@@ -39,6 +39,8 @@ const TECHNICIAN_ID = '11111111-1111-4111-8111-111111111111';
 jest.mock('./useOperatingWindow', () => ({
   useOperatingWindow: (...args: unknown[]) => useOperatingWindowMock(...args),
   useOperatingWindowsByDate: () => ({}),
+  calendarClosuresRange: jest.requireActual('./useOperatingWindow').calendarClosuresRange,
+  useCalendarClosures: () => ({ closures: {}, failed: false }),
   useDailyDisplayOperatingWindow: () => ({
     operatingWindow: {
       status: 'OPEN',

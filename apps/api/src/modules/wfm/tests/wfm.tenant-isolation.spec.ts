@@ -19,6 +19,7 @@ import { WorkOrdersService } from '../services/work-orders.service';
 import { TechnicianAvailabilityService } from '../services/technician-availability.service';
 import { WfmDashboardService } from '../services/wfm-dashboard.service';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
+import { BusinessHoursClosuresReadPort } from '../../organization/ports/business-hours-closures-read.port';
 import { OperationalEventualitiesService } from '../services/operational-eventualities.service';
 import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
 import { VisitRequestsService } from '../services/visit-requests.service';
@@ -209,6 +210,7 @@ describe('WfmController tenant isolation', () => {
         { provide: WfmOrganizationSitesReadPort, useValue: { listDispatchSites: jest.fn() } },
         { provide: WfmTenantSettingsReadPort, useValue: { getTimezone: jest.fn() } },
         { provide: OperatingWindowResolverService, useValue: { resolve: jest.fn() } },
+        { provide: BusinessHoursClosuresReadPort, useValue: {} },
         JwtAuthGuard,
         { provide: PermissionsGuard, useValue: new RequestTemplatePermissionsGuard() },
       ],

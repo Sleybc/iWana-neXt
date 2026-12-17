@@ -108,12 +108,15 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // `crm.contracts.manage`, solo `added`.
     // BZ1 (riesgo 39): `GET /wfm/agenda-settings`, la zona de la empresa, bajo una de las 12 claves
     // de pantallas con horas (`@AnyOfPermissions`, `agenda-zone-keys.ts`), solo `added`.
+    // Adopción de flujos, ola 2: `GET /wfm/calendar-closures`, cierres y festivos por rango bajo
+    // `wfm.schedule.read` (fecha y nombre, sin campos de cierre), solo `added`.
     const admittedDebtDifferences = new Set([
       'route GET /crm/contracts/:id/plan-price :: added',
       'route GET /crm/subscribers/:subscriberId/contracts/plan-price :: added',
       'route GET /organization/business-hours/sites :: added',
       'route GET /organization/business-hours/sites/:id :: added',
       'route GET /wfm/agenda-settings :: added',
+      'route GET /wfm/calendar-closures :: added',
       'route GET /wfm/visit-requests :: allowed[SALES] gained',
       'route GET /wfm/visit-requests :: scope',
     ]);
@@ -302,9 +305,13 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   });
 
   it('la ola 8 solo admite `@Permissions` (B1) y el retiro de `@Roles` y `RolesGuard` (B3) de las 35 rutas, y `allowed` solo en la H-11', () => {
-    // `GET /wfm/agenda-settings` es una ruta nueva (BZ1, `:: added`): no es una de las 35 de la ola 8.
+    // `GET /wfm/agenda-settings` (BZ1) y `GET /wfm/calendar-closures` (adopción de flujos, ola 2) son
+    // rutas nuevas (`:: added`): no son de las 35 de la ola 8.
     const ids = Object.keys(current.routes).filter(
-      (id) => OLA8_ROUTE.test(id) && id !== 'GET /wfm/agenda-settings',
+      (id) =>
+        OLA8_ROUTE.test(id) &&
+        id !== 'GET /wfm/agenda-settings' &&
+        id !== 'GET /wfm/calendar-closures',
     );
     expect(ids).toHaveLength(35);
     // 31 sin `@Permissions` hasta hoy más las dos que pasan de `schedule.read` a `dispatch.read` (SR8-06).

@@ -28,6 +28,7 @@ const pushMock = jest.fn();
 const useOperatingWindowMock = jest.fn();
 const useWeekWindowsMock = jest.fn((..._args: unknown[]) => ({}));
 const useDailyWindowMock = jest.fn((..._args: unknown[]) => undefined);
+const useClosuresMock = jest.fn((..._args: unknown[]) => ({ closures: {}, failed: false }));
 let searchParamsMock = new URLSearchParams();
 let pathnameMock = '/dashboard/scheduling/agenda';
 const TECHNICIAN_ID = '11111111-1111-4111-8111-111111111111';
@@ -35,6 +36,9 @@ const TECHNICIAN_ID = '11111111-1111-4111-8111-111111111111';
 jest.mock('./useOperatingWindow', () => ({
   useOperatingWindow: (...args: unknown[]) => useOperatingWindowMock(...args),
   useOperatingWindowsByDate: (...args: unknown[]) => useWeekWindowsMock(...args),
+  // El rango es la función real; la lectura se prueba en `useOperatingWindow.closures.spec.tsx`.
+  calendarClosuresRange: jest.requireActual('./useOperatingWindow').calendarClosuresRange,
+  useCalendarClosures: (...args: unknown[]) => useClosuresMock(...args),
   useDailyDisplayOperatingWindow: (...args: unknown[]) => {
     useDailyWindowMock(...args);
     return {
@@ -173,6 +177,7 @@ jest.mock('@/lib/api-client', () => {
         listAvailability: jest.fn(),
         createAvailability: jest.fn(),
       },
+      calendarClosures: { list: jest.fn() },
     },
   };
 });
@@ -228,6 +233,7 @@ const wfmApiMock = wfmApi as unknown as {
     listAvailability: jest.Mock;
     createAvailability: jest.Mock;
   };
+  calendarClosures: { list: jest.Mock };
 };
 
 function buildAuthUser(role = UserRole.ADMIN) {
@@ -363,6 +369,7 @@ describe('SchedulingClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     wfmPermissionsTestState.override = null;
+    useClosuresMock.mockImplementation(() => ({ closures: {}, failed: false }));
     replaceMock.mockReset();
     pushMock.mockReset();
     usePendingCountsMock.mockReturnValue({ toSchedule: null, unrealized: null });
@@ -1440,6 +1447,178 @@ describe('SchedulingClient', () => {
       expect(screen.getByRole('radio', { name: 'Semana' })).toHaveAttribute('aria-checked', 'true');
     });
     expect(enabledOf(useWeekWindowsMock)).toContain(true);
+  });
+
+  describe('festivos y cierres (una sola fuente)', () => {
+    const scheduleReadOnly = () => {
+      useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+      wfmPermissionsTestState.override = new Set([AccessPermissionKey.WFM_SCHEDULE_READ]);
+    };
+    const lastClosuresInput = () =>
+      useClosuresMock.mock.calls[useClosuresMock.mock.calls.length - 1]?.[0] as {
+        range: { from: string; to: string } | null;
+        enabled: boolean;
+        refreshKey: number;
+      };
+
+    it.each([
+      ['day', 1],
+      ['week', 7],
+      ['month', 42],
+    ])(
+      'con solo `schedule.read`, %s lee los cierres del rango (%i días) sin pedir la ventana operativa',
+      async (view, days) => {
+        scheduleReadOnly();
+        searchParamsMock = new URLSearchParams({ view });
+        useDailyWindowMock.mockClear();
+        useWeekWindowsMock.mockClear();
+        render(<SchedulingClient surface="agenda" />);
+        await waitFor(() => expect(lastClosuresInput().enabled).toBe(true));
+        const { from, to } = lastClosuresInput().range!;
+        expect((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5 + 1).toBe(
+          days,
+        );
+        const enabledOf = (mock: jest.Mock) =>
+          mock.mock.calls.map((call) => (call[0] as { enabled?: boolean }).enabled);
+        expect(enabledOf(useDailyWindowMock)).not.toContain(true);
+        expect(enabledOf(useWeekWindowsMock)).not.toContain(true);
+      },
+    );
+
+    it('Mes marca el cierre de una celda de otro mes con su nombre', async () => {
+      scheduleReadOnly();
+      searchParamsMock = new URLSearchParams({ view: 'month' });
+      // La última celda de la rejilla siempre cae fuera del mes mostrado.
+      useClosuresMock.mockImplementation((input) => ({
+        closures: { [(input as { range: { to: string } }).range.to]: 'Cierre de prueba' },
+        failed: false,
+      }));
+      render(<SchedulingClient surface="agenda" />);
+      expect(await screen.findByLabelText(/festivo Cierre de prueba/i)).toBeInTheDocument();
+    });
+
+    it('si la lectura de cierres falla, la agenda sigue y lo dice', async () => {
+      scheduleReadOnly();
+      useClosuresMock.mockImplementation(() => ({ closures: {}, failed: true }));
+      render(<SchedulingClient surface="agenda" />);
+      expect(
+        await screen.findByText(/No pudimos cargar los festivos y cierres/),
+      ).toBeInTheDocument();
+      expect(await screen.findByText('Despacho diario')).toBeInTheDocument();
+    });
+
+    it('Actualizar vuelve a leer los cierres', async () => {
+      scheduleReadOnly();
+      render(<SchedulingClient surface="agenda" />);
+      await screen.findByText('Despacho diario');
+      const before = lastClosuresInput().refreshKey;
+      fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+      await waitFor(() => expect(lastClosuresInput().refreshKey).toBeGreaterThan(before));
+    });
+
+    it('la sede de la solicitud fijada llega a la lectura de cierres', async () => {
+      searchParamsMock = new URLSearchParams({
+        source: 'pending-visits',
+        visitRequestId: 'vr-handoff',
+      });
+      useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+      wfmPermissionsTestState.override = new Set([
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.WFM_VISIT_REQUESTS_READ,
+      ]);
+      render(<SchedulingClient surface="agenda" />);
+      await waitFor(() =>
+        expect(
+          (useClosuresMock.mock.calls.at(-1)?.[0] as { organizationSiteId: string | null })
+            .organizationSiteId,
+        ).toBe('77777777-7777-4777-8777-777777777777'),
+      );
+    });
+
+    it('fuera de la agenda (resumen) no lee cierres', async () => {
+      pathnameMock = '/dashboard/scheduling';
+      render(<SchedulingClient surface="dashboard" />);
+      await waitFor(() => expect(useClosuresMock).toHaveBeenCalled());
+      expect(
+        useClosuresMock.mock.calls.map((call) => (call[0] as { enabled: boolean }).enabled),
+      ).not.toContain(true);
+    });
+
+    it('la lista de escritorio no pide rango de cierres', async () => {
+      scheduleReadOnly();
+      searchParamsMock = new URLSearchParams({ view: 'list' });
+      render(<SchedulingClient surface="agenda" />);
+      await waitFor(() => expect(wfmApiMock.events.list).toHaveBeenCalled());
+      expect(lastClosuresInput().range).toBeNull();
+      expect(lastClosuresInput().enabled).toBe(false);
+    });
+
+    it('con el directorio caído Día sigue mostrando las visitas y avisa cobertura parcial', async () => {
+      useAuthMock.mockReturnValue({ user: buildAuthUser(UserRole.ADMIN), isLoading: false });
+      wfmPermissionsTestState.override = new Set([
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.WFM_PLANNING_READ,
+      ]);
+      wfmApiMock.eligibleAssignees.list.mockRejectedValue(new Error('caído'));
+      wfmApiMock.events.list.mockResolvedValue({
+        data: [buildEventForVisibleDay(1)],
+        meta: { total: 1, page: 1, limit: 100, totalPages: 1, hasMore: false },
+      });
+      render(<SchedulingClient surface="agenda" />);
+      expect(
+        (await screen.findAllByRole('gridcell', { name: /^Responsable no disponible, / })).length,
+      ).toBeGreaterThan(0);
+      expect(screen.getByText('Cobertura parcial')).toBeInTheDocument();
+      expect(screen.getByText(/directorio de responsables/)).toBeInTheDocument();
+      expect(screen.queryByText('Sin eventos en el rango')).not.toBeInTheDocument();
+    });
+
+    it('con un filtro a un responsable fuera del directorio, mientras llega la respuesta siguen los eventos anteriores', async () => {
+      scheduleReadOnly();
+      searchParamsMock = new URLSearchParams({ technicianId: 'otro-responsable' });
+      wfmApiMock.events.list.mockResolvedValue({
+        data: [{ ...buildEventForVisibleDay(1), assignedUserId: 'user-1' }],
+        meta: { total: 1, page: 1, limit: 100, totalPages: 1, hasMore: false },
+      });
+      render(<SchedulingClient surface="agenda" />);
+      expect(await screen.findAllByRole('gridcell', { name: /^Operaciones, / })).not.toHaveLength(
+        0,
+      );
+      expect(screen.queryByText('Sin eventos en el rango')).not.toBeInTheDocument();
+    });
+
+    it('con la lectura real, Mes marca un festivo de otro mes y pide desde el lunes', async () => {
+      scheduleReadOnly();
+      searchParamsMock = new URLSearchParams({ view: 'month', fromDate: '2026-12-16' });
+      useClosuresMock.mockImplementation(
+        jest.requireActual('./useOperatingWindow').useCalendarClosures,
+      );
+      wfmApiMock.calendarClosures.list.mockResolvedValue({
+        data: [{ date: '2027-01-02', name: 'Cierre de prueba' }],
+      });
+      render(<SchedulingClient surface="agenda" />);
+      expect(await screen.findByLabelText(/festivo Cierre de prueba/i)).toBeInTheDocument();
+      expect(wfmApiMock.calendarClosures.list).toHaveBeenCalledTimes(1);
+      expect(wfmApiMock.calendarClosures.list).toHaveBeenCalledWith({
+        from: '2026-11-30',
+        to: '2027-01-10',
+        organizationSiteId: undefined,
+      });
+    });
+
+    it('Día con solo `schedule.read` muestra la visita propia con el nombre de la sesión', async () => {
+      scheduleReadOnly();
+      wfmApiMock.events.list.mockResolvedValue({
+        data: [{ ...buildEventForVisibleDay(1), assignedUserId: 'user-1' }],
+        meta: { total: 1, page: 1, limit: 100, totalPages: 1, hasMore: false },
+      });
+      render(<SchedulingClient surface="agenda" />);
+      expect(await screen.findAllByRole('gridcell', { name: /^Operaciones, / })).not.toHaveLength(
+        0,
+      );
+      expect(screen.queryByText('No hay responsables visibles')).not.toBeInTheDocument();
+      expect(wfmApiMock.eligibleAssignees.list).not.toHaveBeenCalled();
+    });
   });
 
   it('B4: el resumen de un usuario sin `dispatch.read` redirige a la agenda', async () => {

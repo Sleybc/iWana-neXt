@@ -363,6 +363,7 @@ export function TimeGrid({
               {holiday ? (
                 <span
                   aria-hidden
+                  title={holiday}
                   className="max-w-full truncate rounded bg-warning-50 px-1 text-xs text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
                 >
                   {holiday}
@@ -736,6 +737,8 @@ export function TimeGrid({
     };
   };
 
+  const dayHoliday = isDay ? holidays?.[dates[0] ?? ''] : undefined;
+
   return (
     <CalendarGrid
       view={view}
@@ -747,7 +750,21 @@ export function TimeGrid({
       rows={rows}
       rowHeaders
       cornerLabel={isDay ? 'Técnico' : 'Hora'}
-      cornerClassName={isDay ? 'h-12 border-b border-line' : 'min-h-16 border-b border-line-subtle'}
+      cornerClassName={cn(
+        isDay ? 'h-12 border-b border-line' : 'min-h-16 border-b border-line-subtle',
+        dayHoliday && 'flex items-center px-2',
+      )}
+      cornerContent={
+        dayHoliday ? (
+          <span
+            aria-hidden
+            title={dayHoliday}
+            className="min-w-0 truncate rounded bg-warning-50 px-1 text-xs text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
+          >
+            {dayHoliday}
+          </span>
+        ) : undefined
+      }
       template={
         isDay
           ? `${rem(RESOURCE_COLUMN_PX)} repeat(${slotCount}, ${DAY_SLOT_PX}px)`

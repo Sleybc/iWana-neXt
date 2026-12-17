@@ -12,6 +12,7 @@ import { WfmController } from '../wfm.controller';
 import { WfmOrganizationSitesReadPort } from '../ports/wfm-organization-sites-read.port';
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
+import { BusinessHoursClosuresReadPort } from '../../organization/ports/business-hours-closures-read.port';
 import { OperationalEventualitiesService } from '../services/operational-eventualities.service';
 import { ScheduleEventsService } from '../services/schedule-events.service';
 import { ScheduleRecommendationsService } from '../services/schedule-recommendations.service';
@@ -75,6 +76,7 @@ describe('GET /wfm/agenda-settings', () => {
         { provide: OperationalEventualitiesService, useValue: {} },
         { provide: WfmTenantSettingsReadPort, useValue: { getTimezone } },
         { provide: OperatingWindowResolverService, useValue: {} },
+        { provide: BusinessHoursClosuresReadPort, useValue: {} },
         { provide: WfmOrganizationSitesReadPort, useValue: {} },
         { provide: PermissionsGuard, useValue: { canActivate: () => true } },
         JwtAuthGuard,

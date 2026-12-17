@@ -12,6 +12,7 @@ import { ScheduleCalendar } from './ScheduleCalendar';
 import { setTestAgendaTimeZone } from './agenda-zone.test-double';
 import { buildDailyDraftFromDrop, serializePendingVisitDragPayload } from './daily-schedule-draft';
 import type { InternalUser, WfmScheduleEvent, WfmVisitRequest } from '@/lib/api-client';
+import type { SchedulingCalendarDay } from './scheduling-ui';
 
 jest.mock('./agenda-zone', () => require('./agenda-zone.test-double').agendaZoneDouble());
 
@@ -60,6 +61,13 @@ const day = {
   shortLabel: 'JUE 05',
   events: [buildEvent()],
 };
+
+/** Día del calendario con los eventos de la prueba; el fixture omite campos que la pantalla no lee. */
+const calendarDay = (events: ScheduleEventFixture[], key = day.key): SchedulingCalendarDay => ({
+  ...day,
+  key,
+  events: events as unknown as WfmScheduleEvent[],
+});
 
 function buildPendingVisitRequest(): WfmVisitRequest {
   return {
@@ -256,10 +264,225 @@ describe('ScheduleCalendar', () => {
       );
     });
 
-    it('sin técnicos visibles lo dice en lugar de pintar la rejilla', () => {
-      render(<ScheduleCalendar {...dayProps} technicians={[]} view="day" />);
-      expect(screen.getByText('No hay responsables visibles')).toBeInTheDocument();
+    it('sin técnicos visibles ni eventos dice «Sin eventos en el rango» en lugar de pintar la rejilla', () => {
+      render(
+        <ScheduleCalendar {...dayProps} days={[calendarDay([])]} technicians={[]} view="day" />,
+      );
+      expect(screen.getByText('Sin eventos en el rango')).toBeInTheDocument();
+      expect(screen.queryByText('No hay responsables visibles')).not.toBeInTheDocument();
       expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Día: responsables fuera del directorio cargado (sin `planning.read` no se carga)', () => {
+    const noDirectory = {
+      ...dayProps,
+      technicians: [],
+      techniciansById: new Map<string, any>(),
+      view: 'day' as const,
+    };
+    const withEvents = (...events: ScheduleEventFixture[]) => [calendarDay(events)];
+
+    it('muestra la visita de la propia persona con su nombre de sesión', () => {
+      render(
+        <ScheduleCalendar
+          {...noDirectory}
+          days={withEvents(buildEvent({ assignedUserId: 'me' }))}
+          currentUser={{ id: 'me', name: 'Ana Pérez' }}
+        />,
+      );
+      expect(screen.getByRole('grid')).toBeInTheDocument();
+      expect(cell(/^Ana Pérez, 08:00/)).toBeInTheDocument();
+      expect(screen.queryByText('No hay responsables visibles')).not.toBeInTheDocument();
+    });
+
+    it('con varios ajenos los numera; con uno solo no lleva número', () => {
+      const { unmount } = render(
+        <ScheduleCalendar
+          {...noDirectory}
+          days={withEvents(
+            buildEvent({ id: 'a', assignedUserId: 'x' }),
+            buildEvent({ id: 'b', assignedUserId: 'y' }),
+          )}
+        />,
+      );
+      expect(cell(/^Responsable 1 no disponible, 08:00/)).toBeInTheDocument();
+      expect(cell(/^Responsable 2 no disponible, 08:00/)).toBeInTheDocument();
+      unmount();
+
+      render(
+        <ScheduleCalendar
+          {...noDirectory}
+          days={withEvents(buildEvent({ assignedUserId: 'x' }))}
+        />,
+      );
+      expect(cell(/^Responsable no disponible, 08:00/)).toBeInTheDocument();
+    });
+
+    it('toda fila sale de los eventos: con otros eventos en pantalla (carga de un filtro nuevo) no se vacía', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="day"
+          technicians={[]}
+          days={withEvents(buildEvent({ id: 'a', assignedUserId: 'tech-1' }))}
+        />,
+      );
+      expect(cell(/^Luisa Campos, 08:00/)).toBeInTheDocument();
+      expect(screen.queryByText('Sin eventos en el rango')).not.toBeInTheDocument();
+    });
+
+    it('la fila de un responsable no disponible no permite crear ni soltar visitas', () => {
+      const onCreateEventSlot = jest.fn();
+      const onPendingVisitDrop = jest.fn();
+      const dragPayload = serializePendingVisitDragPayload({
+        visitRequestId: 'visit-1',
+        organizationSiteId: 'site-1',
+        workType: WfmWorkType.INSTALLATION,
+        durationMinutes: 120,
+        customerDisplayName: 'Cliente Norte',
+        title: 'Instalación fibra',
+      });
+      render(
+        <ScheduleCalendar
+          {...noDirectory}
+          days={withEvents(buildEvent({ assignedUserId: 'x' }))}
+          onCreateEventSlot={onCreateEventSlot}
+          onPendingVisitDrop={onPendingVisitDrop}
+        />,
+      );
+      const free = cell(/^Responsable no disponible, 14:00, responsable no disponible$/);
+      expect(free).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(free);
+      const dataTransfer = { getData: jest.fn(() => dragPayload), dropEffect: 'copy' };
+      fireEvent.drop(free, { dataTransfer });
+      expect(onCreateEventSlot).not.toHaveBeenCalled();
+      expect(onPendingVisitDrop).not.toHaveBeenCalled();
+    });
+
+    it('Semana y Mes nombran al responsable igual que Día', () => {
+      for (const view of ['week', 'month'] as const) {
+        const { unmount } = render(
+          <ScheduleCalendar
+            {...noDirectory}
+            view={view}
+            days={withEvents(
+              buildEvent({ id: 'a', assignedUserId: 'me' }),
+              buildEvent({
+                id: 'b',
+                assignedUserId: 'x',
+                title: 'Otra visita',
+                scheduledStartAt: '2026-06-05T17:00:00.000Z',
+                scheduledEndAt: '2026-06-05T18:00:00.000Z',
+              }),
+            )}
+            currentUser={{ id: 'me', name: 'Ana Pérez' }}
+          />,
+        );
+        expect(screen.getByRole('button', { name: /Instalación agenda.*Ana Pérez/ })).toBeVisible();
+        expect(
+          screen.getByRole('button', { name: /Otra visita.*Responsable no disponible/ }),
+        ).toBeVisible();
+        unmount();
+      }
+    });
+  });
+
+  describe('festivos desde `closures` (única fuente)', () => {
+    it('Mes marca un cierre en un día de otro mes con su nombre', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="month"
+          closures={{ '2026-07-01': 'Día de prueba' }}
+        />,
+      );
+      expect(cell(/^miércoles 1 de julio/)).toHaveAccessibleName(/festivo Día de prueba/);
+    });
+
+    describe('festivo sin eventos: el vacío lo nombra', () => {
+      const empty = { ...dayProps, technicians: [], days: [calendarDay([])] };
+      const asMobile = () =>
+        Object.defineProperty(window, 'matchMedia', {
+          configurable: true,
+          writable: true,
+          value: (query: string) => ({
+            matches: false,
+            media: query,
+            addEventListener: jest.fn(),
+            removeEventListener: jest.fn(),
+          }),
+        });
+      afterEach(() => {
+        Reflect.deleteProperty(window, 'matchMedia');
+      });
+
+      it('Día de escritorio sin responsables ni eventos: «Festivo o cierre: {nombre}.»', () => {
+        render(
+          <ScheduleCalendar {...empty} view="day" closures={{ '2026-06-05': 'Día de prueba' }} />,
+        );
+        expect(
+          screen.getByText(
+            'Festivo o cierre: Día de prueba. Cambia la fecha base o los filtros para ver otros eventos.',
+          ),
+        ).toBeInTheDocument();
+      });
+
+      it('celular con el rango vacío lo nombra en Día, Semana y Mes, con la fecha si hay varios días', () => {
+        asMobile();
+        const closures = { '2026-06-05': 'Día de prueba', '2026-06-06': 'Otro cierre' };
+        const { rerender } = render(<ScheduleCalendar {...empty} view="day" closures={closures} />);
+        expect(screen.getByText(/Festivo o cierre: Día de prueba\./)).toBeInTheDocument();
+
+        const days = ['2026-06-05', '2026-06-06', '2026-06-07'].map((key) => calendarDay([], key));
+        for (const view of ['week', 'month'] as const) {
+          rerender(<ScheduleCalendar {...empty} days={days} view={view} closures={closures} />);
+          expect(
+            screen.getByText(
+              /Festivos o cierres: viernes, 5 de junio, Día de prueba; sábado, 6 de junio, Otro cierre\./,
+            ),
+          ).toBeInTheDocument();
+        }
+      });
+
+      it('no nombra cierres de fuera del rango visible ni cambia el texto donde la rejilla ya lo muestra', () => {
+        asMobile();
+        const { unmount } = render(
+          <ScheduleCalendar {...empty} view="month" closures={{ '2026-07-01': 'Fuera' }} />,
+        );
+        expect(screen.queryByText(/Fuera/)).not.toBeInTheDocument();
+        unmount();
+        Reflect.deleteProperty(window, 'matchMedia');
+        render(
+          <ScheduleCalendar
+            {...dayProps}
+            days={[calendarDay([])]}
+            view="week"
+            closures={{ '2026-06-05': 'Día de prueba' }}
+          />,
+        );
+        expect(screen.queryByText(/Festivo o cierre:/)).not.toBeInTheDocument();
+      });
+    });
+
+    it('un cierre de `operatingWindows` ya no marca festivos: la fuente es `closures`', () => {
+      render(
+        <ScheduleCalendar
+          {...dayProps}
+          view="month"
+          operatingWindows={{
+            '2026-06-10': {
+              status: 'CLOSED',
+              source: 'HOLIDAY_BLACKOUT',
+              startTime: null,
+              endTime: null,
+              reason: 'Solo en la ventana',
+            },
+          }}
+        />,
+      );
+      expect(screen.queryByText(/Solo en la ventana/)).not.toBeInTheDocument();
+      expect(screen.queryAllByLabelText(/festivo/i)).toHaveLength(0);
     });
   });
 
@@ -781,6 +1004,14 @@ describe('ScheduleCalendar', () => {
       expect(screen.getByText('Instalación agenda')).toBeInTheDocument();
     });
 
+    it('la lista marca el festivo de `closures`', () => {
+      mobile();
+      render(
+        <ScheduleCalendar {...dayProps} view="week" closures={{ '2026-06-05': 'Día de prueba' }} />,
+      );
+      expect(screen.getByText(/Día de prueba/)).toBeInTheDocument();
+    });
+
     it('en escritorio monta la rejilla y no la lista', () => {
       render(<ScheduleCalendar {...dayProps} view="week" />);
       expect(screen.getAllByRole('grid')).toHaveLength(1);
@@ -821,6 +1052,7 @@ describe('ScheduleCalendar', () => {
           {...dayProps}
           days={week as any}
           view="week"
+          closures={{ '2026-06-06': 'Día de prueba' }}
           operatingWindows={{
             '2026-06-05': {
               status: 'OPEN',
