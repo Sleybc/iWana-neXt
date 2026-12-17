@@ -8,6 +8,8 @@ import { EMPTY_LIST_META } from '@/lib/list-meta';
 const listApplicationsMock = jest.fn();
 const getTaxRulesMock = jest.fn();
 const listTaxDefinitionsMock = jest.fn();
+const createTaxRuleMock = jest.fn();
+const createTaxRuleApplicationMock = jest.fn();
 
 jest.mock('@/lib/api-client', () => {
   const actual = jest.requireActual('@/lib/api-client');
@@ -18,6 +20,8 @@ jest.mock('@/lib/api-client', () => {
       listTaxRuleApplications: (...args: unknown[]) => listApplicationsMock(...args),
       getTaxRules: (...args: unknown[]) => getTaxRulesMock(...args),
       listTaxDefinitions: (...args: unknown[]) => listTaxDefinitionsMock(...args),
+      createTaxRule: (...args: unknown[]) => createTaxRuleMock(...args),
+      createTaxRuleApplication: (...args: unknown[]) => createTaxRuleApplicationMock(...args),
     },
   };
 });
@@ -164,6 +168,108 @@ describe('TaxApplicationRulesManager', () => {
       await user.type(screen.getByLabelText('Prioridad'), '2');
       pressVeil();
       expect(screen.getByRole('dialog', { name: 'Vincular regla' })).toBeInTheDocument();
+    });
+  });
+
+  describe('tasa de la regla nueva', () => {
+    // `Select` es un combobox propio: se abre y se elige la opción por su nombre.
+    async function choose(
+      user: ReturnType<typeof userEvent.setup>,
+      combobox: HTMLElement,
+      option: string | RegExp,
+    ) {
+      await user.click(combobox);
+      await user.click(await screen.findByRole('option', { name: option }));
+    }
+
+    async function openGuided() {
+      const user = userEvent.setup();
+      render(<TaxApplicationRulesManager canEdit />);
+      await user.click(await screen.findByRole('button', { name: 'Nueva vinculación' }));
+      await user.click(await screen.findByRole('button', { name: 'Crear regla nueva y vincular' }));
+      await choose(user, await screen.findByLabelText(/Definición/), /IVA general/);
+      return user;
+    }
+    // En modo guiado hay dos «Tasa (%)»: la primera es la de la regla nueva.
+    const rateField = () => screen.getAllByLabelText(/Tasa \(%\)/)[0] as HTMLInputElement;
+    const typeSelect = () => screen.getByLabelText(/Tipo de tributo/);
+    const submit = () => screen.getByRole('button', { name: 'Crear y vincular' });
+
+    beforeEach(() => {
+      createTaxRuleMock.mockResolvedValue({ id: 'rule-new' });
+      createTaxRuleApplicationMock.mockResolvedValue({});
+    });
+
+    it('IVA propone 19.00 sin placeholder y lo envía', async () => {
+      const user = await openGuided();
+      expect(rateField()).toHaveValue('19.00');
+      expect(rateField()).not.toHaveAttribute('placeholder');
+      await user.click(submit());
+      await waitFor(() =>
+        expect(createTaxRuleMock).toHaveBeenCalledWith(
+          expect.objectContaining({ taxType: 'IVA', ratePercentage: '19.00' }),
+        ),
+      );
+    });
+
+    it('Retención e ICA empiezan con la tasa vacía y IVA → ICA no arrastra 19.00', async () => {
+      const user = await openGuided();
+      await choose(user, typeSelect(), 'Retención');
+      expect(rateField()).toHaveValue('');
+      await choose(user, typeSelect(), 'ICA');
+      expect(rateField()).toHaveValue('');
+      await choose(user, typeSelect(), 'IVA');
+      expect(rateField()).toHaveValue('19.00');
+    });
+
+    it('un valor escrito se conserva al cambiar de tipo, incluso 19.00', async () => {
+      const user = await openGuided();
+      await choose(user, typeSelect(), 'ICA');
+      await user.type(rateField(), '19.00');
+      await choose(user, typeSelect(), 'Retención');
+      expect(rateField()).toHaveValue('19.00');
+      await user.clear(rateField());
+      await choose(user, typeSelect(), 'IVA');
+      expect(rateField()).toHaveValue('');
+    });
+
+    it('cambiar el tipo quita el error de la tasa vacía', async () => {
+      const user = await openGuided();
+      await choose(user, typeSelect(), 'ICA');
+      await user.click(submit());
+      expect(await screen.findByText('Escribe la tasa de la regla.')).toBeInTheDocument();
+
+      await choose(user, typeSelect(), 'IVA');
+      expect(rateField()).toHaveValue('19.00');
+      expect(screen.queryByText('Escribe la tasa de la regla.')).not.toBeInTheDocument();
+      expect(rateField()).toBeValid();
+    });
+
+    it('con la tasa vacía explica en el campo, enfoca y no envía; al corregir envía', async () => {
+      const user = await openGuided();
+      await choose(user, typeSelect(), 'ICA');
+      expect(submit()).toBeEnabled();
+      await user.type(rateField(), '   ');
+      await user.click(submit());
+
+      expect(await screen.findByText('Escribe la tasa de la regla.')).toBeInTheDocument();
+      expect(rateField()).toHaveFocus();
+      expect(rateField()).toBeInvalid();
+      expect(createTaxRuleMock).not.toHaveBeenCalled();
+      expect(createTaxRuleApplicationMock).not.toHaveBeenCalled();
+
+      await user.clear(rateField());
+      await user.type(rateField(), '0.96');
+      expect(screen.queryByText('Escribe la tasa de la regla.')).not.toBeInTheDocument();
+      await user.click(submit());
+      await waitFor(() =>
+        expect(createTaxRuleMock).toHaveBeenCalledWith(
+          expect.objectContaining({ taxType: 'ICA', ratePercentage: '0.96' }),
+        ),
+      );
+      expect(createTaxRuleApplicationMock).toHaveBeenCalledWith(
+        expect.objectContaining({ taxRuleId: 'rule-new', taxDefinitionId: 'definition-iva' }),
+      );
     });
   });
 });

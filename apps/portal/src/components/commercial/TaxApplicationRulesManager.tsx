@@ -29,6 +29,7 @@ import {
   TableRow,
   Tooltip,
 } from '@iwana/ui';
+import { DEFAULT_CATALOG_ITEM_VAT_TREATMENT, vatRateForTreatment } from '@iwana/shared';
 import { OperationsLoadMore } from '@/components/operations/OperationsLoadMore';
 import { CatalogStatusBadge } from '@/components/commercial/catalog/CatalogStatusBadge';
 import {
@@ -69,6 +70,7 @@ interface AppFormState {
   isActive?: boolean;
   /** Campos de alta guiada (regla nueva + vínculo) */
   taxType?: 'IVA' | 'RETENTION' | 'ICA';
+  /** `undefined` = la persona no la tocó: se muestra la propuesta del tipo. */
   ratePercentage?: string;
 }
 
@@ -79,8 +81,11 @@ const INITIAL_FORM: AppFormState = {
   priority: 0,
   isActive: true,
   taxType: 'IVA',
-  ratePercentage: '19.00',
 };
+
+/** Tasa que se propone por tipo; Retención e ICA no sugieren cifra. */
+const proposedRate = (taxType: AppFormState['taxType']) =>
+  taxType === 'IVA' ? vatRateForTreatment(DEFAULT_CATALOG_ITEM_VAT_TREATMENT).toFixed(2) : '';
 
 /** Ícono de ayuda con popover click-to-open */
 export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManagerProps) {
@@ -105,6 +110,9 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
   const [deleting, setDeleting] = useState(false);
   const panelTitleRef = useRef<HTMLHeadingElement | null>(null);
   const [form, setForm] = useState<AppFormState>(INITIAL_FORM);
+  const [rateError, setRateError] = useState(false);
+  const rateInputRef = useRef<HTMLInputElement | null>(null);
+  const guidedRate = form.ratePercentage ?? proposedRate(form.taxType ?? 'IVA');
 
   const load = useCallback(async (params: CommercialListParams, append = false) => {
     // En append solo se marca loadingMore: la tabla permanece visible durante la paginación.
@@ -189,6 +197,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
     setEditTarget(null);
     setFormMode('link');
     setFormError(null);
+    setRateError(false);
     setActionError(null);
     setSuccessMessage(null);
     setForm(INITIAL_FORM);
@@ -199,6 +208,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
     setEditTarget(null);
     setFormMode('guided');
     setFormError(null);
+    setRateError(false);
     setActionError(null);
     setSuccessMessage(null);
     setForm(INITIAL_FORM);
@@ -209,6 +219,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
     setEditTarget(app);
     setFormMode('edit');
     setFormError(null);
+    setRateError(false);
     setActionError(null);
     setSuccessMessage(null);
     setForm({
@@ -226,6 +237,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
       setEditTarget(null);
       setFormMode('link');
       setFormError(null);
+      setRateError(false);
       setForm(INITIAL_FORM);
     }
   }
@@ -256,13 +268,19 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
   };
 
   const handleGuidedCreate = async () => {
-    if (!form.taxDefinitionId || !form.taxType || !form.ratePercentage?.trim()) return;
+    if (!form.taxDefinitionId || !form.taxType) return;
+    const ratePercentage = guidedRate.trim();
+    if (!ratePercentage) {
+      setRateError(true);
+      rateInputRef.current?.focus();
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
       const rule = await commercialApi.createTaxRule({
         taxType: form.taxType,
-        ratePercentage: form.ratePercentage.trim(),
+        ratePercentage,
         ...(form.priority !== undefined ? { priority: form.priority } : {}),
       });
       try {
@@ -563,7 +581,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
               disabled={
                 saving ||
                 (isGuided
-                  ? !form.taxDefinitionId || !form.taxType || !form.ratePercentage?.trim()
+                  ? !form.taxDefinitionId || !form.taxType
                   : !isEditing && (!form.taxRuleId || !form.taxDefinitionId))
               }
               loading={saving}
@@ -590,6 +608,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                     value={form.taxType ?? 'IVA'}
                     onChange={(e) => {
                       const v = e.target.value as 'IVA' | 'RETENTION' | 'ICA';
+                      setRateError(false);
                       setForm((f) => ({ ...f, taxType: v }));
                     }}
                   >
@@ -601,10 +620,16 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
 
                 <div>
                   <Input
+                    ref={rateInputRef}
                     label="Tasa (%)"
-                    value={form.ratePercentage ?? ''}
-                    onChange={(e) => setForm((f) => ({ ...f, ratePercentage: e.target.value }))}
-                    placeholder="19.00"
+                    requiredIndicator
+                    value={guidedRate}
+                    error={rateError ? 'Escribe la tasa de la regla.' : undefined}
+                    errorOrigin="submit"
+                    onChange={(e) => {
+                      setRateError(false);
+                      setForm((f) => ({ ...f, ratePercentage: e.target.value }));
+                    }}
                   />
                 </div>
                 {rules.length > 0 ? (
@@ -615,6 +640,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                       setFormMode('link');
                       setForm(INITIAL_FORM);
                       setFormError(null);
+                      setRateError(false);
                     }}
                   >
                     Usar una regla existente
@@ -661,6 +687,7 @@ export function TaxApplicationRulesManager({ canEdit }: TaxApplicationRulesManag
                     setFormMode('guided');
                     setForm(INITIAL_FORM);
                     setFormError(null);
+                    setRateError(false);
                   }}
                 >
                   Crear regla nueva y vincular
