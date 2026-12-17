@@ -93,9 +93,9 @@ function subscriberFixture(overrides: Partial<SubscriberRecord> = {}): Subscribe
   };
 }
 
-const COMMERCIAL = 'Comercial (0 en el recibo)';
+const COMMERCIAL = '0';
 const MISSING = 'Selecciona un estrato de 1 a 6 para un cliente residencial.';
-const CONFLICT = 'Comercial no aplica a un cliente residencial. Cambia primero el Segmento.';
+const CONFLICT = 'La opción 0 no aplica a un cliente residencial. Cambia primero el Segmento.';
 
 async function choose(
   user: ReturnType<typeof userEvent.setup>,
@@ -107,7 +107,7 @@ async function choose(
 }
 
 describe('SubscriberForm - estrato comercial', () => {
-  it('edición no residencial sin estrato: Comercial queda seleccionada y guardar envía stratum null', async () => {
+  it('edición no residencial sin estrato: la opción 0 queda seleccionada y guardar envía stratum null', async () => {
     const user = userEvent.setup();
     const onSave = jest.fn().mockResolvedValue(undefined);
     render(
@@ -124,7 +124,7 @@ describe('SubscriberForm - estrato comercial', () => {
     expect(onSave.mock.calls[0]![0]).toHaveProperty('stratum', null);
   });
 
-  it('no residencial sin estrato guardado muestra Comercial seleccionada y envía null', async () => {
+  it('no residencial sin estrato guardado muestra 0 seleccionada y envía null', async () => {
     const user = userEvent.setup();
     const onSave = jest.fn().mockResolvedValue(undefined);
     render(
@@ -134,7 +134,7 @@ describe('SubscriberForm - estrato comercial', () => {
       />,
     );
 
-    expect(screen.getByRole('combobox', { name: /estrato/i })).toHaveTextContent('Comercial');
+    expect(screen.getByRole('combobox', { name: /estrato/i })).toHaveTextContent(COMMERCIAL);
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -153,7 +153,7 @@ describe('SubscriberForm - estrato comercial', () => {
     expect(onSave.mock.calls[0]![0]).toHaveProperty('stratum', 5);
   });
 
-  it('residencial que elige Comercial ve el error en el campo y no guarda', async () => {
+  it('residencial que elige 0 ve el error en el campo y no guarda', async () => {
     const user = userEvent.setup();
     const onSave = jest.fn();
     render(<SubscriberForm initialData={subscriberFixture()} onSave={onSave} />);

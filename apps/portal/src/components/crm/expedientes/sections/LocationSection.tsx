@@ -38,7 +38,7 @@ export function LocationSection({
   const stratum = draftValues.stratum ?? EMPTY_VALUE;
   const commercialChosen = stratum === STRATUM_COMMERCIAL_VALUE;
   const commercialConflict = commercialChosen && stratumRequired;
-  // Con uso no residencial, sin estrato guardado el campo ya es Comercial.
+  // Con uso no residencial, sin estrato guardado el campo ya es la opción 0.
   const showCommercial = !stratumRequired && (stratum === EMPTY_VALUE || commercialChosen);
   const municipios = getMunicipiosByDepartamento(draftValues.department ?? DEPARTAMENTO_DEFAULT);
 
@@ -114,7 +114,7 @@ export function LocationSection({
               ? {
                   helperText: stratumRequired
                     ? 'El estrato 0 guardado no es válido. Elige de 1 a 6.'
-                    : 'El estrato 0 guardado no es válido. Elige de 1 a 6 o Comercial.',
+                    : 'Confirma el estrato: elige de 0 a 6 y guarda.',
                 }
               : {})}
         >

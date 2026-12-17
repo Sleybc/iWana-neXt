@@ -140,7 +140,7 @@ const FIELD_MESSAGES: Partial<Record<keyof SubscriberFormValues, string>> = {
 const STRATUM_RULE_ERROR_TYPE = 'stratum-rule';
 const STRATUM_MISSING_MESSAGE = 'Selecciona un estrato de 1 a 6 para un cliente residencial.';
 const STRATUM_COMMERCIAL_CONFLICT_MESSAGE =
-  'Comercial no aplica a un cliente residencial. Cambia primero el Segmento.';
+  'La opción 0 no aplica a un cliente residencial. Cambia primero el Segmento.';
 
 /** Regla del estrato por segmento (misma que la API); `null` si el valor es coherente. */
 function getStratumRuleMessage(values: SubscriberFormValues): string | null {
@@ -247,7 +247,7 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
   const stratumRequired = isStratumRequired(personType, segmentValue);
   const previousSegment = useRef(segmentValue);
 
-  // El conflicto Comercial/residencial se avisa al instante; la falta de estrato, al volver a
+  // El conflicto 0/residencial se avisa al instante; la falta de estrato, al volver a
   // Residencial (en un alta vacía no se marca antes de que la persona intente guardar).
   useEffect(() => {
     const segmentChanged = previousSegment.current !== segmentValue;
@@ -395,7 +395,7 @@ export function SubscriberForm({ initialData, onSave, onCancel }: SubscriberForm
               lastName: values.lastName.trim(),
               birthDate: values.birthDate.trim() || undefined,
             }),
-            // Comercial se envía como null: en edición quita el estrato guardado (el 0 no existe).
+            // La opción 0 se envía como null: en edición quita el estrato guardado (el 0 no existe).
             stratum: /^[1-6]$/.test(values.stratum) ? Number(values.stratum) : null,
           };
 

@@ -33,12 +33,12 @@ export {
   getMunicipiosByDepartamento,
 };
 
-/** Valor de la opción «Comercial (0 en el recibo)»: el vacío no es seleccionable en la lista. */
+/** Valor de la opción «0»: el vacío no es seleccionable en la lista. */
 export const STRATUM_COMMERCIAL_VALUE = 'none';
 
-/** Error del campo cuando se elige Comercial con un cliente residencial (nada se guarda). */
+/** Error del campo cuando se elige 0 con un cliente residencial (nada se guarda). */
 export const STRATUM_COMMERCIAL_CONFLICT_MESSAGE =
-  'Comercial no aplica a un cliente residencial. Cambia primero el Tipo de cliente en Interés del cliente.';
+  'La opción 0 no aplica a un cliente residencial. Cambia primero el Tipo de cliente en Interés del cliente.';
 
 /**
  * El estrato 1–6 es obligatorio solo con uso residencial (regla compartida con la API, ADR-093).
@@ -631,7 +631,7 @@ export function getSectionCompletionFields(
 }
 
 /**
- * Valor del estrato para el PATCH: 1–6, `null` para Comercial (borra el valor; solo con uso no
+ * Valor del estrato para el PATCH: 1–6, `null` para la opción 0 (borra el valor; solo con uso no
  * residencial) o `undefined` para no enviarlo. El 0 y «Comercial» no se envían como número.
  */
 export function getStratumPayloadValue(
@@ -708,7 +708,7 @@ export function calculateSectionCompletion(fields: readonly string[], values: Dr
     return 0;
   }
 
-  // Un estrato 0 histórico y «Comercial» no son un estrato 1–6: no cuentan como dato completo.
+  // Un estrato 0 histórico y la opción «0» no son un estrato 1–6: no cuentan como dato completo.
   const completedFields = fields.filter(
     (field) =>
       values[field]?.trim() &&

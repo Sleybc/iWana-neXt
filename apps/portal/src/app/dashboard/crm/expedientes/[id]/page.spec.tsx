@@ -1208,7 +1208,7 @@ describe('ExpedienteDetailPage', () => {
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
   });
 
-  it('jurídica con estrato 0 guardado: elegir Comercial y guardar envía stratum null', async () => {
+  it('jurídica con estrato 0 guardado: elegir 0 y guardar envía stratum null', async () => {
     crmApiMock.getExpediente.mockResolvedValue(
       buildExpedienteResponse({
         data: buildExpediente({
@@ -1288,7 +1288,7 @@ describe('ExpedienteDetailPage', () => {
     expect(payload).toHaveProperty('stratum', '4');
   });
 
-  it('natural residencial que elige Comercial: no se guarda y avisa que cambie el tipo de cliente', async () => {
+  it('natural residencial que elige 0: no se guarda y avisa que cambie el tipo de cliente', async () => {
     const { payload } = await saveLocation(
       { personType: 'PERSONA_NATURAL', customerSegment: 'RESIDENTIAL', stratum: 3 },
       'Elegir Comercial residencial',
@@ -1297,11 +1297,11 @@ describe('ExpedienteDetailPage', () => {
     expect(payload).toBeUndefined();
     expect(crmApiMock.updateExpedienteSection).not.toHaveBeenCalled();
     expect(
-      await screen.findByText(/Comercial no aplica a un cliente residencial/),
+      await screen.findByText(/La opción 0 no aplica a un cliente residencial/),
     ).toBeInTheDocument();
   });
 
-  it('con tipo de cliente residencial guardado, cambiarlo en el borrador no habilita Comercial', async () => {
+  it('con tipo de cliente residencial guardado, cambiarlo en el borrador no habilita 0', async () => {
     crmApiMock.getExpediente.mockResolvedValue(
       buildExpedienteResponse({
         data: buildExpediente({ personType: 'PERSONA_NATURAL', customerSegment: 'RESIDENTIAL' }),
@@ -1314,7 +1314,7 @@ describe('ExpedienteDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Elegir Comercial residencial' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
 
-    expect(await screen.findByText(/Comercial no aplica/)).toBeInTheDocument();
+    expect(await screen.findByText(/La opción 0 no aplica/)).toBeInTheDocument();
     expect(crmApiMock.updateExpedienteSection).not.toHaveBeenCalled();
   });
 

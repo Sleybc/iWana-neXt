@@ -74,7 +74,7 @@ describe('ExpedienteConversionBanner', () => {
     [
       'SUBSCRIBER_STRATUM_INVALID',
       'crm.expediente.ready-for-installation',
-      'No se creó el suscriptor: revisa el estrato en Dirección. Indica un estrato de 1 a 6 o, si el cliente no es residencial, elige Comercial.',
+      'No se creó el suscriptor: revisa el estrato en Dirección. Indica un estrato de 1 a 6 o, si el cliente no es residencial, elige 0.',
     ],
     [
       'CONVERSION_FAILED',

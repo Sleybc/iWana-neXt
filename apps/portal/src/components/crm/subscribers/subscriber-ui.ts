@@ -191,7 +191,7 @@ export const STRATUM_OPTIONS = [1, 2, 3, 4, 5, 6].map((value) => ({
   label: `Estrato ${value}`,
 }));
 
-/** Valor del formulario para «Comercial»: `stratum = null` en la API; el 0 del recibo no se guarda. */
+/** Valor del formulario para la opción «0»: `stratum = null` en la API; el 0 del recibo no se guarda. */
 export const STRATUM_COMMERCIAL_VALUE = 'comercial';
 
 export const ALLOWED_TRANSITIONS: Record<SubscriberStatus, SubscriberStatus[]> = {

@@ -19,7 +19,7 @@ interface NaturalPersonFieldsProps {
   register: UseFormRegister<SubscriberFormValues>;
   errors: FieldErrors<SubscriberFormValues>;
   documentField?: NaturalDocumentFieldState;
-  /** Con uso residencial el estrato 1–6 es obligatorio; si no, el campo vacío equivale a Comercial. */
+  /** Con uso residencial el estrato 1–6 es obligatorio; si no, el campo vacío equivale a la opción 0. */
   stratumRequired?: boolean;
 }
 
