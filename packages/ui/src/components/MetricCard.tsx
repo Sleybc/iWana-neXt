@@ -16,7 +16,7 @@ import type { Tone } from './Tone';
  * para que la cifra no salte entre tarjetas de una misma rejilla.
  */
 const metricCardBaseVariants = cva(
-  'flex h-full w-full flex-col rounded-2xl border border-line bg-white p-4 text-left shadow-iwana-rest dark:bg-dark-surface-2',
+  'flex h-full w-full flex-col rounded-2xl border border-line bg-white p-4 text-left shadow-iwana-soft dark:bg-dark-surface-2',
   {
     variants: {
       size: {

@@ -83,7 +83,7 @@ describe('ShellHeader · estructura', () => {
 });
 
 describe('ShellHeader · botón de contraer (desde lg)', () => {
-  it('es un botón secundario cuadrado, oculto bajo lg, que controla el menú', () => {
+  it('es un botón de icono sin borde (§3.7, v2.53), oculto bajo lg, que controla el menú', () => {
     view.render(<ShellHeader menuOpen={false} onMenuOpenChange={() => undefined} />);
     const button = collapseButton();
     expect(button.getAttribute('aria-label')).toBe('Contraer menú lateral');
@@ -91,6 +91,10 @@ describe('ShellHeader · botón de contraer (desde lg)', () => {
     expect(button.getAttribute('aria-controls')).toBe('sidebar');
     expect(button.className).toContain('max-lg:hidden');
     expect(button.className).toContain('size-10');
+    // `ghost` (§3.7, v2.53): fondo de hover de `ghost`, ni `border` ni `secondary`.
+    expect(button.className).toContain('hover:bg-iwana-neutral-100');
+    expect(button.className).not.toContain('border-iwana-primary');
+    expect(button.className).not.toMatch(/\bborder\b/);
     expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 
@@ -129,6 +133,9 @@ describe('ShellHeader · botón de menú (bajo lg)', () => {
     view.render(<ShellHeader menuOpen={false} onMenuOpenChange={(open) => calls.push(open)} />);
     const button = menuButton();
     expect(button.className).toContain('lg:hidden');
+    expect(button.className).toContain('hover:bg-iwana-neutral-100');
+    expect(button.className).not.toContain('border-iwana-primary');
+    expect(button.className).not.toMatch(/\bborder\b/);
     expect(button.getAttribute('aria-controls')).toBe('sidebar');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     act(() => button.click());

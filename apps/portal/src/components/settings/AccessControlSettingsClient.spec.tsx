@@ -766,7 +766,7 @@ describe('AccessControlSettingsClient', () => {
     const catalogShell = adminRow.parentElement?.parentElement;
     expect(catalogShell?.className).toMatch(/rounded-2xl/);
     expect(catalogShell?.className).toContain('border-line');
-    expect(catalogShell?.className).toContain('shadow-iwana-rest');
+    expect(catalogShell?.className).toContain('shadow-iwana-soft');
     const previewActionClassName = within(adminRow).getByText('Ver lo que permite').className;
     expect(previewActionClassName.split(/\s+/)).toEqual(
       expect.arrayContaining(['text-iwana-neutral-700', 'dark:text-iwana-neutral-400']),

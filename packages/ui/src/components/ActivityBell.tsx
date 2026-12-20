@@ -17,7 +17,7 @@ import { cn } from '../lib/utils';
 
 /**
  * Campana «Actividad reciente» (contrato DS 2026-12-08 §3.26 «Campana» y §3.38, v2.34): `Button
- * secondary icon` con UN nombre que lleva el estado, y popover `role="dialog"` portalado con los
+ * ghost icon` con UN nombre que lleva el estado, y popover `role="dialog"` portalado con los
  * últimos eventos. Presentacional: la app decide el permiso (sin `audit.logs.read`, o con 403, NO la
  * monta), pide los datos, arma las filas con su mapa acción → icono y tono, y pone los textos propios.
  * No hay punto de color, número flotante ni «sin leer»: no existe leído / no leído.
@@ -284,7 +284,7 @@ function ActivityBell({
       <Button
         ref={triggerRef}
         type="button"
-        variant="secondary"
+        variant="ghost"
         size="icon"
         aria-label={`${NAME}, ${stateText}`}
         aria-haspopup="dialog"

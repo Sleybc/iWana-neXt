@@ -85,6 +85,13 @@ describe('ActivityBell · nombre del disparador', () => {
     expect(trigger().textContent).toBe('');
   });
 
+  it('el disparador es un botón de icono `ghost`, sin borde (§3.7, v2.53)', () => {
+    view.render(bell());
+    expect(trigger().className).toContain('hover:bg-iwana-neutral-100');
+    expect(trigger().className).not.toMatch(/\bborder\b/);
+    expect(trigger().className).toContain('size-10');
+  });
+
   it('declara dialog, expanded y controls', () => {
     view.render(bell());
     expect(trigger().getAttribute('aria-haspopup')).toBe('dialog');

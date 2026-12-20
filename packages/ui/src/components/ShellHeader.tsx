@@ -53,7 +53,7 @@ function ShellHeader({
         <Tooltip label={collapseLabel} side="bottom" shortcut={getSidebarShortcutKeys().join(' ')}>
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="icon"
             aria-label={collapseLabel}
             aria-expanded={!collapsed}
@@ -66,7 +66,7 @@ function ShellHeader({
         </Tooltip>
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="icon"
           aria-label="Abrir menú de navegación"
           aria-expanded={menuOpen}

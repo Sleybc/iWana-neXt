@@ -101,6 +101,20 @@ describe('Table (§3.12)', () => {
     expect(q('tbody th').getAttribute('scope')).toBe('row');
   });
 
+  it('la cabecera va en versalitas con espaciado por CSS, sin mayúsculas en el texto (v2.53)', () => {
+    act(() => root.render(<Listado />));
+    const th = q<HTMLElement>('thead th');
+
+    expect(th.className).toMatch(/\btext-xs\b/);
+    // Peso 500 y `tracking-wide`: con 600 y `tracking-widest` la tabla de routers se ensanchaba 109 px y desbordaba a 1280 px.
+    expect(th.className).toContain('font-medium');
+    expect(th.className).not.toContain('font-semibold');
+    expect(th.className).toContain('uppercase');
+    expect(th.className).toContain('tracking-wide');
+    expect(th.className).not.toContain('tracking-widest');
+    expect(th.textContent).not.toBe(th.textContent?.toUpperCase());
+  });
+
   it('la densidad cómoda es la predeterminada y la compacta viaja por data-density', () => {
     act(() => root.render(<Listado />));
     expect(q('table').getAttribute('data-density')).toBe('comfy');

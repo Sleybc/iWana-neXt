@@ -7,7 +7,7 @@ import { Button } from './Button';
 
 /**
  * Botón de alternancia de tema claro/oscuro.
- * §3.7: `Button secondary icon`. Componente compartido — usa el ThemeProvider de @iwana/ui.
+ * §3.7 (v2.53): `Button ghost icon`. Componente compartido — usa el ThemeProvider de @iwana/ui.
  * Se importa como `import { ThemeToggle } from '@iwana/ui'` en las apps.
  */
 export const ThemeToggle = ({ withTooltip = false }: { withTooltip?: boolean }) => {
@@ -16,7 +16,7 @@ export const ThemeToggle = ({ withTooltip = false }: { withTooltip?: boolean }) 
   const label = theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
 
   const button = (
-    <Button type="button" variant="secondary" size="icon" onClick={toggleTheme} aria-label={label}>
+    <Button type="button" variant="ghost" size="icon" onClick={toggleTheme} aria-label={label}>
       {theme === 'dark' ? <Sun className="size-5" /> : <Moon className="size-5" />}
     </Button>
   );

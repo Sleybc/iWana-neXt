@@ -1245,7 +1245,8 @@ export function AccessControlSettingsClient() {
         </Alert>
       ) : null}
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+      {/* 1,1/0,9: la tabla de perfiles necesita la media columna un poco más ancha a 1280 px; el editor sigue en una fila. */}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div className="space-y-4">
           <Panel
             density={customRoles.length === 0 && !creationDraft ? 'compact' : 'default'}
@@ -1361,7 +1362,11 @@ export function AccessControlSettingsClient() {
                     })}
                   </DataList>
 
-                  <Table caption={ACCESS_SETTINGS_COPY.profilesTitle} className="max-md:hidden">
+                  {/* atajo: solo `xl`, tabla en media columna y sin holgura a 1280 px (con nombres largos vuelve a desplazarse); subir a una prop de densidad de `Table` al segundo consumidor. */}
+                  <Table
+                    caption={ACCESS_SETTINGS_COPY.profilesTitle}
+                    className="max-md:hidden xl:[&_td]:px-2 xl:[&_th]:px-2"
+                  >
                     <TableHeader>
                       <TableRow>
                         <TableHead>Perfil</TableHead>
@@ -1593,7 +1598,8 @@ export function AccessControlSettingsClient() {
                             </p>
                           </div>
 
-                          <div className="w-full md:max-w-xs">
+                          {/* min-w-60: con la columna del editor más estrecha el texto de ayuda del campo quedaba cortado. */}
+                          <div className="w-full md:min-w-60 md:max-w-xs">
                             <Input
                               size="lg"
                               id="permission-search"

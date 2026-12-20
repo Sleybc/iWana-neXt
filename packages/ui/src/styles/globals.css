@@ -141,12 +141,14 @@
   --color-dark-border: #2e2e2e; /* border principal (reemplaza gray-800) */
   --color-dark-border-2: #383838; /* border secundario (reemplaza gray-700) */
 
-  /* Sombras iWana — contrato 2026-12-08 §2.3. Las cuatro vigentes (`rest`, `active`, `overlay`,
-     `stuck`) apuntan a una variable de respaldo definida en `:root` y redefinida en `.dark` (más
+  /* Sombras iWana — contrato 2026-12-08 §2.3. Las cinco vigentes (`rest`, `soft`, `active`,
+     `overlay`, `stuck`) apuntan a una variable de respaldo definida en `:root` y redefinida en `.dark` (más
      abajo). Tailwind 4.2 inlinea el valor literal de un `--shadow-*` al generar `shadow-*`, de modo
      que redefinir el token directo en `.dark` no cambiaría nada; con `var()` la utilidad
-     conserva la referencia y una sola clase sirve a los dos temas (hallazgo G3, informe B1). */
+     conserva la referencia y una sola clase sirve a los dos temas (hallazgo G3, informe B1).
+     `soft` (v2.53) es la sombra de la superficie en reposo; antes era un literal deprecado. */
   --shadow-iwana-rest: var(--iwana-shadow-rest);
+  --shadow-iwana-soft: var(--iwana-shadow-soft);
   --shadow-iwana-active: var(--iwana-shadow-active);
   --shadow-iwana-overlay: var(--iwana-shadow-overlay);
   --shadow-iwana-stuck: var(--iwana-shadow-stuck);
@@ -156,7 +158,6 @@
     0 1px 3px 0 rgba(23, 22, 58, 0.1), 0 1px 2px 0 rgba(23, 22, 58, 0.06); /* deprecado: contrato 2026-12-08 §5 */
   --shadow-iwana-lg:
     0 10px 15px -3px rgba(23, 22, 58, 0.1), 0 4px 6px -2px rgba(23, 22, 58, 0.05); /* deprecado: contrato 2026-12-08 §5 */
-  --shadow-iwana-soft: 0 10px 40px -10px rgba(23, 22, 58, 0.08); /* deprecado: contrato 2026-12-08 §5 */
   --shadow-iwana-card:
     0 1px 3px 0 rgba(23, 22, 58, 0.1), 0 1px 2px 0 rgba(23, 22, 58, 0.06); /* deprecado: contrato 2026-12-08 §5 */
 
@@ -165,6 +166,10 @@
   --color-line: var(--color-iwana-neutral-200);
   --color-line-subtle: var(--color-iwana-neutral-100);
   --color-line-control: var(--color-iwana-neutral-600);
+  /* v2.53 (§2.2): borde del campo (Input, Select, Textarea, DatePicker). Claro 1,47:1 y hover 2,60:1 (medido sobre rgb(209 213 220) y rgb(153 161 175)),
+     bajo 3:1: riesgo aceptado por el dueño (§7 riesgo 306). El `gray` vive solo dentro de estos dos. */
+  --color-line-field: var(--color-gray-300);
+  --color-line-field-hover: var(--color-gray-400);
   --color-focus: var(--color-iwana-primary);
   --sticky-shadow: color-mix(in srgb, var(--color-iwana-primary) 18%, transparent);
   --color-row-selected: var(--color-iwana-primary-50);
@@ -262,6 +267,8 @@ html {
    gane por estar sin capa, no por especificidad. */
 :root {
   --iwana-shadow-rest: 0 1px 1px 0 color-mix(in srgb, var(--color-iwana-primary) 4%, transparent);
+  --iwana-shadow-soft: 0 10px 40px -10px
+    color-mix(in srgb, var(--color-iwana-primary) 8%, transparent);
   --iwana-shadow-stuck: 0 -4px 12px -2px
     color-mix(in srgb, var(--color-iwana-primary) 14%, transparent);
   --iwana-shadow-active:
@@ -278,6 +285,8 @@ html {
   --color-line: var(--color-dark-border-2);
   --color-line-subtle: var(--color-dark-border);
   --color-focus: var(--color-iwana-primary-300);
+  --color-line-field: var(--color-iwana-neutral-600);
+  --color-line-field-hover: var(--color-iwana-neutral-400);
   --sticky-shadow: color-mix(in srgb, var(--color-iwana-primary-950) 80%, transparent);
   --color-row-selected: color-mix(
     in srgb,
@@ -286,6 +295,7 @@ html {
   );
   /* «Transparente» y no `none`: Tailwind compone `box-shadow` como lista. */
   --iwana-shadow-rest: 0 0 0 0 transparent;
+  --iwana-shadow-soft: 0 0 0 0 transparent;
   --iwana-shadow-stuck: 0 -4px 12px -2px
     color-mix(in srgb, var(--color-iwana-primary-950) 70%, transparent);
   --iwana-shadow-active:

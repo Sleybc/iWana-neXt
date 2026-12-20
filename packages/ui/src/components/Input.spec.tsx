@@ -53,3 +53,21 @@ describe('Input size="lg" (v2.39, A, §3.2)', () => {
     expect(input().className).toContain('h-10 pointer-coarse:h-11');
   });
 });
+
+describe('Input estilo «Suave» (v2.53, §2.2 y §3.2)', () => {
+  it('el borde es line-field y el hover line-field-hover; un solo par sirve a los dos temas', () => {
+    act(() => root.render(<Input label="Nombre" />));
+    expect(input().className).toContain('border-line-field');
+    expect(input().className).toContain('hover:border-line-field-hover');
+    expect(input().className).not.toContain('border-line-control');
+    expect(input().className).not.toMatch(/dark:(hover:)?border-iwana-neutral/);
+  });
+
+  it('con error el borde y el hover son de error; readonly no cambia el borde al pasar el cursor', () => {
+    act(() => root.render(<Input label="Nombre" error="Obligatorio" />));
+    expect(input().className).toContain('border-error-600');
+    expect(input().className).toContain('hover:border-error-600');
+    act(() => root.render(<Input label="Nombre" readOnly />));
+    expect(input().className).toContain('read-only:hover:border-line-field');
+  });
+});

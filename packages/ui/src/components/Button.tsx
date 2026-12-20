@@ -17,15 +17,20 @@ import { interactiveFocusClassName } from '../focus';
  * lg (v2.38): `h-11 px-4`, 44 px con cualquier puntero, para el botón de texto cuyo CA exige 44 px
  * (no es el `lg` de 48 px retirado en la ola 0); v2.39 (A): `link` suelto y `bare` admiten `lg`
  * (`min-h-11 min-w-11`) y no se combina con `inline`.
- * Sin sombra en ninguna variante. Foco único `--color-focus` con desfase (§2.4).
+ * Estilo «Suave» (v2.53): `rounded-full` y `font-semibold` en toda variante con rótulo o icono
+ * (`link` y `bare` conservan su forma y su peso); solo `primary` lleva sombra (`shadow-iwana-rest`,
+ * nula en oscuro). Los botones bajo `AuthPremiumShell` fijan su forma en `auth-form-styles.ts`. Foco único `--color-focus` con desfase (§2.4).
  * ADR-026: shadcn/ui + CVA.
  */
+// El borde de `secondary` es `iwana-primary` al 25 % (v0.1.1; decisión P1 del plan estilo suave, que
+// precede al `primary-300` que el contrato v2.53 dejó pendiente); el hover sube a `iwana-primary` pleno
+// (§3.1, errata de v2.53). El oscuro no cambia.
 const secondaryClassName =
-  'border border-iwana-primary-300 bg-white text-iwana-primary hover:border-iwana-primary-500 hover:bg-iwana-primary-50 active:bg-iwana-primary-100 dark:border-iwana-primary-300/40 dark:bg-dark-surface-2 dark:text-iwana-primary-300 dark:hover:border-iwana-primary-300 dark:hover:bg-dark-surface-3 dark:active:bg-dark-surface-4';
+  'border border-iwana-primary/25 bg-white text-iwana-primary hover:border-iwana-primary hover:bg-iwana-primary-50 active:bg-iwana-primary-100 dark:border-iwana-primary-300/40 dark:bg-dark-surface-2 dark:text-iwana-primary-300 dark:hover:border-iwana-primary-300 dark:hover:bg-dark-surface-3 dark:active:bg-dark-surface-4';
 
 const buttonVariants = cva(
   cn(
-    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-colors duration-150 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress [&_svg]:size-4 [&_svg]:shrink-0',
+    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold transition-colors duration-150 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress [&_svg]:size-4 [&_svg]:shrink-0',
     interactiveFocusClassName,
   ),
   {
@@ -35,7 +40,7 @@ const buttonVariants = cva(
         lime: 'bg-iwana-secondary-700 text-white hover:bg-iwana-secondary-800 active:bg-iwana-secondary-900 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:active:bg-iwana-secondary-300',
         // CTA de página y acciones de sección/modal. El oscuro sube a primary-500 para 6,97:1.
         primary:
-          'bg-iwana-primary text-white hover:bg-iwana-primary-600 active:bg-iwana-primary-800 dark:bg-iwana-primary-500 dark:hover:bg-iwana-primary-600 dark:active:bg-iwana-primary-800',
+          'bg-iwana-primary text-white shadow-iwana-rest hover:bg-iwana-primary-600 active:bg-iwana-primary-800 dark:bg-iwana-primary-500 dark:hover:bg-iwana-primary-600 dark:active:bg-iwana-primary-800',
         secondary: secondaryClassName,
         // Alias de `secondary` durante un ciclo (§3.1); se retira con la ola 6.
         outline: secondaryClassName,
@@ -47,10 +52,10 @@ const buttonVariants = cva(
           'border border-error-600/40 bg-white text-error-700 hover:bg-error-50 active:bg-error-50 dark:border-error-400/40 dark:bg-dark-surface-2 dark:text-error-400 dark:hover:bg-[color-mix(in_oklab,var(--color-error-500)_10%,var(--color-dark-surface-2))] dark:active:bg-[color-mix(in_oklab,var(--color-error-500)_20%,var(--color-dark-surface-2))]',
         // Dentro de una fila seleccionada (v2.38, d.1): secondary-800 en claro (6,29:1 sobre primary-50);
         // el par oscuro es obligatorio, o la clase clara pisaría el color oscuro.
-        link: 'rounded-sm text-iwana-secondary-700 underline-offset-4 hover:underline group-aria-selected/row:text-iwana-secondary-800 group-data-[selected=true]/row:text-iwana-secondary-800 dark:text-iwana-secondary-400 dark:group-aria-selected/row:text-iwana-secondary-400 dark:group-data-[selected=true]/row:text-iwana-secondary-400',
+        link: 'rounded-sm font-medium text-iwana-secondary-700 underline-offset-4 hover:underline group-aria-selected/row:text-iwana-secondary-800 group-data-[selected=true]/row:text-iwana-secondary-800 dark:text-iwana-secondary-400 dark:group-aria-selected/row:text-iwana-secondary-400 dark:group-data-[selected=true]/row:text-iwana-secondary-400',
         // v2.35 (E4a): sin fondo, borde, relleno, alto ni hover; el contenido pone la presentación.
         // Es la base de `ListRow`; `size` no se aplica salvo `lg` (v2.39, A: `min-h-11 min-w-11`).
-        bare: 'h-auto justify-start p-0 text-left font-normal whitespace-normal text-inherit pointer-coarse:min-h-11',
+        bare: 'h-auto justify-start rounded-xl p-0 text-left font-normal whitespace-normal text-inherit pointer-coarse:min-h-11',
       },
       size: {
         sm: 'h-8 px-3 pointer-coarse:h-11 pointer-coarse:min-w-11',

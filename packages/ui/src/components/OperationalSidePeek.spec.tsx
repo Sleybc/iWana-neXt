@@ -36,6 +36,9 @@ describe('OperationalSidePeek: contenedor accesible', () => {
     expect(dialog?.tagName).toBe('DIV');
     expect(dialog?.getAttribute('aria-modal')).toBe('true');
     expect(document.querySelector('aside')).toBeNull();
+    // §2.3: el side peek es capa superior y lleva `overlay`; `soft` es de la superficie en reposo y en oscuro es nula.
+    expect(dialog?.className).toContain('shadow-iwana-overlay');
+    expect(dialog?.className).not.toContain('shadow-iwana-soft');
   });
 
   it('la cabecera y el pie no son landmarks banner ni contentinfo', () => {

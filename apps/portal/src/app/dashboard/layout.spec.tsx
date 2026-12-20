@@ -88,6 +88,8 @@ describe('PortalDashboardLayout', () => {
     const sidebar = await screen.findByTestId('sidebar');
     expect(screen.getByTestId('nav-counters-provider')).toContainElement(sidebar);
     expect(screen.getByTestId('tooltip-provider')).toContainElement(sidebar);
+    // §2.6 (v2.53): marco centrado de 96 rem a todo el ancho disponible.
+    expect(screen.getByText('contenido')).toHaveClass('mx-auto', 'w-full', 'max-w-screen-2xl');
   });
 
   it('mientras se valida la sesión renderiza el fallback y NO monta chrome ni hijos', () => {

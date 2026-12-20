@@ -112,6 +112,12 @@ describe('ProtectedLayout', () => {
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     expect(screen.getByTestId('top-header')).toBeInTheDocument();
     expect(screen.getByText('Contenido protegido')).toBeInTheDocument();
+    // §2.6 (v2.53): marco centrado de 96 rem a todo el ancho disponible.
+    expect(screen.getByText('Contenido protegido').parentElement).toHaveClass(
+      'mx-auto',
+      'w-full',
+      'max-w-screen-2xl',
+    );
     expect(screen.queryByText('Validando sesión...')).toBeNull();
     // Con sesión el layout no redirige
     expect(replaceMock).not.toHaveBeenCalled();

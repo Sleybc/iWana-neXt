@@ -691,6 +691,9 @@ describe('GlobalSearch · panel y hoja', () => {
     act(() => field().blur());
     viewport.set(false);
     view.render(<Harness view={rows} />);
+    // `ghost icon` sin borde (§3.7, v2.53).
+    expect(buscar().className).toContain('hover:bg-iwana-neutral-100');
+    expect(buscar().className).not.toMatch(/\bborder\b/);
     expect(buscar().getAttribute('aria-haspopup')).toBe('dialog');
     expect(buscar().getAttribute('aria-expanded')).toBe('false');
     click(buscar());

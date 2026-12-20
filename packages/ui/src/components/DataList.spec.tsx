@@ -72,7 +72,8 @@ describe('DataList (§3.15 «DataList»)', () => {
     const card = q<HTMLElement>('article');
 
     expect(card.className).toContain('rounded-2xl');
-    expect(card.className).toContain('shadow-iwana-rest');
+    // v2.53 (§3.15): la tarjeta móvil lleva `soft`, como toda superficie en reposo.
+    expect(card.className).toContain('shadow-iwana-soft');
     expect(card.querySelector('input[type="checkbox"]')).not.toBeNull();
     expect(card.querySelector('a')?.getAttribute('href')).toBe('/ana');
     expect(card.querySelector('[aria-label="Más acciones de Ana Pérez"]')).not.toBeNull();

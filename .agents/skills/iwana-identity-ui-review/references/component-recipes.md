@@ -35,7 +35,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
   - Shell: `portalDataTableShellClassName` (`rounded-2xl` por el contrato DS 2026-12-08, escala Actual unificada, + borde + overflow contenido — evita scroll horizontal del layout). **Solo envuelve la grilla**, no los filtros.
   - Encabezados: `portalDataTableHeadRowClassName` + `PortalDataTableHead` / `portalDataTableHeadClassName` (eyebrow-muted) / `portalDataTableNestedHeadClassName`.
   - Cuerpo: `portalDataTableBodyClassName` (`divide-y`); celdas: `portalDataTableCellClassName`; hover: `portalTableRowHoverClassName`.
-  - **Destino (contrato DS v1.9, §3.12 y §3.15, decisión del dueño 2026-12-09):** `Table*` de `@iwana/ui` dentro de un `Card`, con `caption`, `th` en sentence case `text-xs font-medium`, fila cómoda 56 px y compacta 40 px, columna fija con sombra al desplazar, fila clicable (enlace real en la primera celda + clic de ratón), una acción visible + ⋯, y `ListToolbar`, `FilterChip`, `Checkbox`, `BulkActionBar` y tarjetas `DataList` bajo `md`. Hasta que existan, usa los class-tokens de arriba y no crees variantes locales; el `<main>` del shell lleva `isolate` (§2.12).
+  - **Destino (contrato DS v1.9, §3.12 y §3.15, decisión del dueño 2026-12-09):** `Table*` de `@iwana/ui` dentro de un `Card`, con `caption`, `th` en mayúsculas `text-xs font-medium tracking-wide` (v2.53, §3.12), fila cómoda 56 px y compacta 40 px, columna fija con sombra al desplazar, fila clicable (enlace real en la primera celda + clic de ratón), una acción visible + ⋯, y `ListToolbar`, `FilterChip`, `Checkbox`, `BulkActionBar` y tarjetas `DataList` bajo `md`. Hasta que existan, usa los class-tokens de arriba y no crees variantes locales; el `<main>` del shell lleva `isolate` (§2.12).
 - **Paginación (ADR-065 — supersede ADR-064 §§2/3/5/9):**
   - **El modo lo declara el servidor**, no la pantalla: `meta.capabilities.randomAccess`. Nunca lo infieras en el frontend ni lo codifiques por módulo.
   - **Default `randomAccess: true` → `PortalTablePager`**: `Anterior · 1 … N · Siguiente` + `PortalPageSizeSelect` (`[10, 20, 50]`, default 20) + conteo `Mostrando {desde}-{hasta} de {total} {recurso}` **en el pie**. Si `pageCount <= 1` → sin nav; si no hay resultados → sin pie.
@@ -68,8 +68,8 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 ## 3. Panel / card de contenido
 
 - **Usa (portal):** `PortalPanel` (`rounded-2xl` por el contrato DS 2026-12-08, escala Actual unificada; borde, p-5, header con eyebrow/título/descripción/acciones) — no dupliques su shell a mano.
-- **Usa (apps/web, settings y formularios de módulo):** el canvas `bg-iwana-surface-soft` es el fondo. Las **tabs van sobre el canvas** (como Historial/Empresas). Cada bloque operativo es un panel blanco `rounded-2xl border-line shadow-iwana-rest` (antes `border-gray-200 shadow-iwana-card`; `settingsSectionPanelClassName` en settings). **Nunca** un `Card` que envuelva tabs + todo el contenido de la página.
-- Card base **blanca** con `shadow-iwana-rest` y `border-line` (`-card` y `-soft` deprecados; ver [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 y §3.3); `iwana-surface-soft` solo para pozos internos.
+- **Usa (apps/web, settings y formularios de módulo):** el canvas `bg-iwana-surface-soft` es el fondo. Las **tabs van sobre el canvas** (como Historial/Empresas). Cada bloque operativo es un panel blanco `rounded-2xl border-line shadow-iwana-soft` (antes `border-gray-200 shadow-iwana-card`; `settingsSectionPanelClassName` en settings). **Nunca** un `Card` que envuelva tabs + todo el contenido de la página.
+- Card base **blanca** con `shadow-iwana-soft` y `border-line` (v2.53; `rest` queda para elementos pequeños y `-card` está deprecado; ver [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 y §3.3); `iwana-surface-soft` solo para pozos internos.
 - **Nunca:** cards dentro de cards con sombra; glass en superficies de contenido; `iwana-secondary-50` como fondo de panel.
 
 ## 4. Tabs de módulo
@@ -100,7 +100,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 ## 8. Formularios
 
 - **Usa** de `@iwana/ui`: `Input` (trae `label`, `helperText` y `error` propios), `FormField` para envolver un control que no es `Input`, `FormFieldset`/`FormPanel`/`FormSectionTitle` para agrupar (no existe `FormSection`), `Select`, `MultiSelect`, `DatePicker`, `CheckboxCard` y `OtpInput`; superficies de input con `.portal-input-surface`; textarea con `portalTextareaClassName`.
-- En `apps/web`, el formulario **no** va dentro de un Card de página: tabs en canvas + un `Card` por sección (receta §3; `shadow-iwana-card` está deprecado, [contrato DS 2026-12-08](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3).
+- En `apps/web`, el formulario **no** va dentro de un Card de página: tabs en canvas + un `Card` por sección (receta §3; `shadow-iwana-card` está deprecado; la sombra de la sección es `soft`, [contrato DS 2026-12-08](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3).
 - Labels: patrón `PortalSearchField` (label asociado o `sr-only`); agrupar por decisión de negocio.
 - Validación en blur tras tocar el campo (no si el foco va a un botón del pie) y al enviar; error junto al campo en español claro (el error global no reemplaza al de campo). Al enviar: 1 error → foco al campo; ≥ 2 → resumen de errores con anclas y foco en él (`role="group"`, no `alert`; reescritura solo si cambia, v1.8); el error nacido al enviar no lleva `role="alert"`. Formulario de página: columna `max-w-3xl`, una `Card` por sección, rejilla `gap-x-6 gap-y-5`, barra de acciones fijable (contrato DS §3.13, v1.7). Fichas: contrato DS §3.14.
 - Foco visible en todo interactivo custom: `interactiveFocusClassName`.
@@ -129,7 +129,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 - Split-screen: panel oscuro de marca (imagen + gradiente + logo en badge lima + patrón de puntos) + card blanca `rounded-2xl shadow-2xl max-w-[480px]` (valor previo al contrato; se actualiza con la ola 5 del plan `docs/plans/2026-12-08-lenguaje-visual-unico.md`).
 - **Usa:** `AuthPremiumShell`, `AuthBrandHeader`, `auth-form-styles` de `@iwana/ui`. Aquí sí se permiten glass y decoración orgánica (pantalla de marca).
-- **Excepción v2.52 (contrato DS, 2026-12-20):** botón principal y campos de estas pantallas usan las constantes de `auth-form-styles.ts` (botón `secondary` con texto `primary`, 56/52 px; campo con borde suave bajo 3:1, riesgo aceptado por el dueño); no es patrón para otras pantallas.
+- **Excepción v2.52 (contrato DS, 2026-12-20):** botón principal y campos de estas pantallas usan las constantes de `auth-form-styles.ts` (botón `secondary` con texto `primary`, 56/52 px; campo con borde suave bajo 3:1, riesgo aceptado por el dueño); no es patrón para otras pantallas. Desde v2.53 el borde de campo del resto del sistema también queda bajo 3:1 en claro (`line-field`, mismo riesgo aceptado, §7 riesgo 306); el acceso conserva su valor propio y su botón fija `rounded-xl`, sin sombra y `font-medium`.
 
 ## 13. Timeline de actividad
 
@@ -139,7 +139,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 - **Usa:** `PortalModuleHealthChip` en `portal-ui.tsx`. Contrato: `docs/specs/2026-09-04-portal-dashboard-centro-mando-ds-contrato.md`.
 - **Dónde:** banda B1b del inicio (`Salud de la operación`). Mapa de estado por módulo, no KPI.
-- **Anatomía:** rótulo de producto + badge (Al día lima AA / Atención warning / En riesgo error / Sin dato neutral) + cifra opcional de **señal** en `font-mono tabular-nums` + chevron. Cáscara blanca `rounded-2xl` `min-h-11` `shadow-iwana-rest` (antes `rounded-2xl` y `-soft`).
+- **Anatomía:** rótulo de producto + badge (Al día lima AA / Atención warning / En riesgo error / Sin dato neutral) + cifra opcional de **señal** en `font-mono tabular-nums` + chevron. Cáscara blanca `rounded-2xl` `min-h-11` `shadow-iwana-soft` (v2.53).
 - **Nunca:** `PortalDashboardMetric` para salud de módulo; lima en Atención o En riesgo; cifra `0` cuando la fuente falló; tinte de cáscara de urgencia; card-dentro-de-card.
 
 ## 15. Agenda y calendario
@@ -177,7 +177,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 ## 20. Oportunidades
 
-- **Receta:** [contrato DS §3.24](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.8) y lámina L `#oportunidades`; no se redefine aquí. Embudo por etapa, listado en **tabla o tablero** (`SegmentedControl`, tabla por defecto, mismos filtros), ficha con avance de etapa, conversión a contrato en `Dialog` e historia con `LifecycleTimeline`. Palabra visible: «oportunidad».
+- **Receta:** [contrato DS §3.24](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) (v2.8) y lámina L `#oportunidades`; no se redefine aquí. Embudo por etapa, listado en **tabla o tablero** (`SegmentedControl`, tabla por defecto, mismos filtros), ficha con avance de etapa, conversión a contrato en `Dialog` e historia con `LifecycleTimeline`. Palabra visible: «oportunidad». **v2.53:** alta en la cabecera, pestañas de grupo en la primera fila de la tarjeta del listado (regla de toda pestaña de grupo sobre un listado), cifras con `PulseStrip` que filtran y fila con un solo enlace; lámina `docs/prototipo/prototipo_oportunidades.html`, detalle en el contrato §3.24.
 - **Etapa:** 8 del enum `ExpedienteStatus` (ADR-026), `Badge` con icono y texto: Nuevo, Precalificado, Validando cobertura y En cotización `primary`; Listo para instalación e Instalación agendada `lime`; Activo `success`; Descartado `neutral`. El mapa vive en una sola fuente.
 - **Mover la etapa:** botón «Avanzar a …» y menú «Cambiar etapa» (radios, etapa actual marcada), **nunca arrastrando**; faltantes en `Dialog`; éxito en la región persistente, no toast. «Instalación agendada» ofrece «Convertir a contrato»; Activa o anonimizada, nada.
 - **Embudo:** conteo en texto y barra relativa a la etapa mayor sobre la pista `.slb`; **no son tasas**; sin relleno si el conteo es cero.

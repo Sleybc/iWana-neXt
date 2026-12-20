@@ -233,7 +233,7 @@ function headClassName(
   fixed: boolean,
 ) {
   return cn(
-    'h-10 whitespace-nowrap border-b border-line bg-iwana-surface-soft px-3 text-xs font-medium text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300',
+    'h-10 whitespace-nowrap border-b border-line bg-iwana-surface-soft px-3 text-xs font-medium uppercase tracking-wide text-iwana-neutral-800 dark:bg-dark-surface-3 dark:text-iwana-neutral-300',
     align === 'right' ? 'text-right' : 'text-left',
     fixedHead && 'sticky top-0 z-20',
     fixed && [

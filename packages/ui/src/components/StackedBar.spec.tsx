@@ -135,3 +135,57 @@ describe('StackedBar spacer (contrato §3.33, prop aditiva 2026-12-12)', () => {
     expect(html).not.toContain('data-spacer');
   });
 });
+
+describe('StackedBar ramp y showValue (§3.5bis, v2.53)', () => {
+  const etapas: StackedBarSegment[] = [
+    { key: '1', label: 'Nueva', value: 5, ramp: 1 },
+    { key: '2', label: 'Contactada', value: 3, ramp: 2 },
+    { key: '3', label: 'Cotizada', value: 2, ramp: 3 },
+    { key: '4', label: 'Contratada', value: 1, ramp: 4 },
+  ];
+
+  it('cada etapa usa su par de relleno y texto en claro y en oscuro', () => {
+    const html = renderToStaticMarkup(<StackedBar segments={etapas} ariaLabel="Etapas" />);
+
+    expect(html).toContain('bg-iwana-primary text-white dark:bg-iwana-primary-200');
+    expect(html).toContain('bg-iwana-primary-600 text-white dark:bg-iwana-primary-300');
+    expect(html).toContain('bg-iwana-primary-200 text-iwana-primary dark:bg-iwana-primary-600');
+    expect(html).toContain('bg-iwana-primary-300 text-iwana-primary dark:bg-iwana-primary-500');
+    expect(html).not.toMatch(/bg-(success|warning|error)-|--chart-/);
+    expect(html).toContain('gap-0.5');
+  });
+
+  it('sin showValue no hay cifra dentro de los tramos y la barra conserva su alto', () => {
+    const html = renderToStaticMarkup(
+      <StackedBar segments={etapas} ariaLabel="Etapas" size="sm" />,
+    );
+    expect(html).not.toContain('@container');
+    expect(html).toMatch(/\bh-2\b/);
+  });
+
+  it('con showValue cada tramo lleva su cifra solo si mide 18 px, y el nombre accesible no cambia', () => {
+    const plain = renderToStaticMarkup(<StackedBar segments={etapas} ariaLabel="Etapas" />);
+    const html = renderToStaticMarkup(
+      <StackedBar segments={etapas} ariaLabel="Etapas" showValue />,
+    );
+
+    expect(html).toContain('@container');
+    expect(html).toContain('hidden @[18px]:inline');
+    expect(html).toMatch(/\bh-4\b/);
+    for (const cifra of ['5', '3', '2', '1']) {
+      expect(html).toContain(`@[18px]:inline">${cifra}</span>`);
+    }
+    const label = (markup: string) => /aria-label="([^"]+)"/.exec(markup)?.[1];
+    expect(label(html)).toBe(label(plain));
+  });
+
+  it('ramp es excluyente con tone y series', () => {
+    const invalid: StackedBarSegment[] = [
+      // @ts-expect-error un tramo no admite ramp y tone a la vez
+      { key: 'x', label: 'X', value: 1, ramp: 1, tone: 'error' },
+      // @ts-expect-error un tramo no admite ramp y series a la vez
+      { key: 'y', label: 'Y', value: 1, ramp: 2, series: 'chart-1' },
+    ];
+    expect(invalid).toHaveLength(2);
+  });
+});

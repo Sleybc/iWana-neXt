@@ -169,7 +169,7 @@ export function OperationalSidePeek({
         // documento — es hermano posterior y está posicionado.
         className={cn(
           overlayEdgeClassName,
-          'relative flex h-full w-full flex-col border-l bg-white shadow-iwana-soft dark:bg-dark-surface-2 md:max-w-[32rem]',
+          'relative flex h-full w-full flex-col border-l bg-white shadow-iwana-overlay dark:bg-dark-surface-2 md:max-w-[32rem]',
           (size === 'wide' || size === 'lg' || size === 'xl') && 'md:max-w-[48rem]',
           size === 'xl' && 'lg:max-w-[56rem]',
           className,

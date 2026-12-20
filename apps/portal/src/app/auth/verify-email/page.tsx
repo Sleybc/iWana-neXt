@@ -11,6 +11,7 @@ import {
   AUTH_FORM_CONTROL_SURFACE_CLASS,
   AUTH_FORM_FIELD_CLASS,
   AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_SECONDARY_SHAPE_CLASS,
   AUTH_FORM_STACK_CLASS,
   Button,
   FormField,
@@ -217,7 +218,7 @@ function VerifyEmailContent() {
             <Button
               type="submit"
               variant="secondary"
-              className="w-full"
+              className={`${AUTH_FORM_SECONDARY_SHAPE_CLASS} w-full`}
               loading={resendForm.formState.isSubmitting}
             >
               {resendForm.formState.isSubmitting ? 'Enviando...' : 'Reenviar verificación'}

@@ -121,7 +121,8 @@ describe('MetricCard (contrato DS 2026-12-08 §3.5, v2.17)', () => {
     expect(article).not.toBeNull();
     expect(article?.className).toContain('rounded-2xl');
     expect(article?.className).toContain('border-line');
-    expect(article?.className).toContain('shadow-iwana-rest');
+    // v2.53 (§3.5): `soft`, la sombra de la superficie en reposo.
+    expect(article?.className).toContain('shadow-iwana-soft');
     expect(article?.className).not.toMatch(/bg-(success|warning|error)-50|min-h-37/);
     // §3.5: la tarjeta en reposo no reacciona al cursor (sombra solo en lo activo).
     expect(article?.className).not.toMatch(/hover:shadow/);

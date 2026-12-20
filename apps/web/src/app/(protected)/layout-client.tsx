@@ -36,7 +36,7 @@ export default function ProtectedLayout({ children }: { children: ReactNode }) {
           sidebar={<Sidebar mobileOpen={sidebarMobileOpen} setMobileOpen={setSidebarMobileOpen} />}
           header={<TopHeader mobileOpen={sidebarMobileOpen} setMobileOpen={setSidebarMobileOpen} />}
         >
-          <div className="mx-auto max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
+          <div className="mx-auto w-full max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
         </ShellLayout>
       </TooltipProvider>
     </AuthReadyGate>

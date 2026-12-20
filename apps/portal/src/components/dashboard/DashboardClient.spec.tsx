@@ -1036,8 +1036,8 @@ describe('DashboardClient', () => {
       'Visitas de hoy',
     ]);
     // Una sola superficie: la sombra vive en la franja, no en cada celda.
-    // Contrato DS §2.3: la sombra en reposo es `shadow-iwana-rest` (sustituye a `soft`).
-    expect(pulse.className).toMatch(/shadow-iwana-rest/);
+    // Contrato DS §2.3 (v2.53): la superficie en reposo lleva `shadow-iwana-soft`; `rest` queda para elementos pequeños.
+    expect(pulse.className).toMatch(/shadow-iwana-soft/);
     for (const cell of within(pulse).getAllByRole('link')) {
       expect(cell.className).not.toMatch(/shadow-iwana/);
     }

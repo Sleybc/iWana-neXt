@@ -229,7 +229,7 @@ export default function PortalDashboardLayout({ children }: { children: ReactNod
               <SessionRecoveryModal />
               {/* Región única de avisos (R6): «Router guardado», «Red IPv4 creada»… sobreviven a la navegación. */}
               <ToastRegion />
-              <div className="mx-auto max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
+              <div className="mx-auto w-full max-w-screen-2xl p-4 md:p-6 2xl:p-10">{children}</div>
             </ShellLayout>
           </TooltipProvider>
         </NavCountersProvider>

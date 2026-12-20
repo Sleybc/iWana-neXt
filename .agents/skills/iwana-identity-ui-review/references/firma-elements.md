@@ -20,9 +20,9 @@ Postura de la marca: **visualmente sobrio, interactivamente denso**. El color co
 
 El `dark:text-iwana-secondary` del icono es lo que hace hoy el código; ADR-056 §2 pide `-400` o más claro sobre oscuro. Conflicto abierto: `tokens.md` → «Divergencias conocidas».
 
-## 2. Profundidad por borde y sombra de tres niveles
+## 2. Profundidad por borde y sombra
 
-Borde `border-line` + sombra `rest` en reposo, `active` para foco/edición/elemento en curso (paso activo de wizard) y `overlay` para superficies flotantes; todas derivadas de `iwana-primary`. Es la **única técnica de profundidad** del sistema (glass es excepción acotada). Clases y valores en el [contrato DS 2026-12-08](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 (enmienda Firma 2026-12-08).
+Borde `border-line` + sombra `soft` en la superficie en reposo (v2.53: la sombra suave de 40 px vuelve a ser vigente); `rest` en elementos pequeños (casilla activa, `Button primary`), `active` para foco/edición/elemento en curso (paso activo de wizard) y `overlay` para superficies flotantes; todas derivadas de `iwana-primary`. Es la **única técnica de profundidad** del sistema (glass es excepción acotada). Clases y valores en el [contrato DS 2026-12-08](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 (enmienda Firma 2026-12-08 y 2026-12-20).
 
 ## 3. Degradado azul→lima solo para progreso
 
@@ -89,6 +89,6 @@ Blob lima al 5% (`bg-iwana-secondary/5 rounded-full blur-3xl`) o patrón de punt
 | Secundarias / terciarias | `ghost` / `outline` / `link` (link usa `iwana-secondary-700`) |
 | Marca / auth / avance explícito (no default operativo) | `<Button variant="lime">` — API conservada; no es el opener de header/empty del portal |
 
-Manda el CVA de `packages/ui/src/components/Button.tsx` — verifica las variantes ahí antes de citar; esta tabla no redefine el contrato.
+Todo botón con rótulo o de icono es **píldora** (`rounded-full`) y pesa 600 (v2.53, [contrato DS](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §3.1); bajo `AuthPremiumShell` fija `rounded-xl` y `font-medium`. Manda el CVA de `packages/ui/src/components/Button.tsx` — verifica las variantes ahí antes de citar; esta tabla no redefine el contrato.
 
 El Manual de identidad (`docs/identity/Manual_Implementacion_Identidad_Iwana.md` §4.1) todavía describe el botón primario como lima. Lo sustituye la enmienda del CTO del 2026-07-23, recogida en la spec Firma §3 → «Reglas semánticas del lima» (viñeta «Jerarquía de botones» y nota «Enmienda CTO 2026-07-23») y en el CVA de `Button`; el Manual sigue sin actualizarse. No cites el Manual para la jerarquía de botones.

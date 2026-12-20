@@ -18,8 +18,9 @@ export const AUTH_FORM_CONTROL_SURFACE_CLASS =
 /** Campo de 56 px (52 con ventana baja). */
 export const AUTH_FORM_FIELD_CLASS = `h-14 px-4 text-base pointer-coarse:h-14 pointer-coarse:text-base lg:[@media(max-height:900px)]:h-13 ${AUTH_FORM_CONTROL_SURFACE_CLASS}`;
 export const AUTH_FORM_FIELD_ICON_CLASS = `${AUTH_FORM_FIELD_CLASS} pl-12`;
-// El botón del ojo es de la primitive: se ensancha a 44 px por selector de hermano.
-const EYE_BUTTON = '[&~button]:size-11 [&~button_svg]:size-5';
+// El botón del ojo es de la primitive: se ensancha a 44 px por selector de hermano y conserva su
+// esquina de 16 px (el `ghost icon` de la primitive es un círculo desde v2.53, §3.1).
+const EYE_BUTTON = '[&~button]:size-11 [&~button]:rounded-xl [&~button_svg]:size-5';
 export const AUTH_FORM_FIELD_PASSWORD_CLASS = `${AUTH_FORM_FIELD_CLASS} pr-13 ${EYE_BUTTON}`;
 export const AUTH_FORM_FIELD_ICON_PASSWORD_CLASS = `${AUTH_FORM_FIELD_ICON_CLASS} pr-13 ${EYE_BUTTON}`;
 /** Para `startIconClassName`: icono de 20 px en el tono oscuro de la lámina. */
@@ -36,12 +37,23 @@ export const AUTH_FORM_FORGOT_ROW_CLASS =
 export const AUTH_FORM_FORGOT_LINK_CLASS =
   'justify-self-end font-semibold sm:col-start-2 sm:row-start-1 sm:pointer-coarse:-my-2.5 text-iwana-secondary-800 dark:text-iwana-secondary-400';
 
+/**
+ * Forma de los botones del acceso (contrato DS §3.1, v2.53): la primitive es una píldora con peso 600
+ * y sombra en `primary`; el acceso conserva `rounded-xl`, sin sombra y `font-medium` como antes de v2.53.
+ */
+const AUTH_FORM_BUTTON_SHAPE = 'rounded-xl font-medium shadow-none';
+
 /** Botón principal: lima con texto azul noche, igual en claro y oscuro. */
-export const AUTH_FORM_PRIMARY_BUTTON_CLASS = `mt-1 h-14 w-full gap-2.5 bg-iwana-secondary text-lg font-bold text-iwana-primary hover:bg-iwana-secondary-400 active:scale-[0.99] active:bg-iwana-secondary-600 pointer-coarse:h-14 lg:[@media(max-height:900px)]:h-13 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:active:bg-iwana-secondary-600 [&_svg]:size-5`;
+export const AUTH_FORM_PRIMARY_BUTTON_CLASS = `${AUTH_FORM_BUTTON_SHAPE} mt-1 h-14 w-full gap-2.5 bg-iwana-secondary text-lg font-bold text-iwana-primary hover:bg-iwana-secondary-400 active:scale-[0.99] active:bg-iwana-secondary-600 pointer-coarse:h-14 lg:[@media(max-height:900px)]:h-13 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:active:bg-iwana-secondary-600 [&_svg]:size-5`;
+
+/**
+ * `secondary` bajo el acceso: forma y borde de antes de v2.53 (la primitive pasó el borde a
+ * `iwana-primary` al 25 %). Sin alto: el que no comparte fila con el principal mide lo de la primitive.
+ */
+export const AUTH_FORM_SECONDARY_SHAPE_CLASS = `${AUTH_FORM_BUTTON_SHAPE} border-iwana-primary-300`;
 
 /** Botón secundario que comparte fila con el principal: mismo alto. */
-export const AUTH_FORM_SECONDARY_BUTTON_CLASS =
-  'h-14 pointer-coarse:h-14 lg:[@media(max-height:900px)]:h-13';
+export const AUTH_FORM_SECONDARY_BUTTON_CLASS = `${AUTH_FORM_SECONDARY_SHAPE_CLASS} h-14 pointer-coarse:h-14 lg:[@media(max-height:900px)]:h-13`;
 
 export const AUTH_FORM_SECURE_FOOTER_CLASS = `mt-5 flex flex-col items-center gap-2 border-t border-iwana-neutral-200 pt-4 text-center lg:[@media(max-height:900px)]:mt-4 lg:[@media(max-height:900px)]:pt-3 dark:border-dark-border`;
 

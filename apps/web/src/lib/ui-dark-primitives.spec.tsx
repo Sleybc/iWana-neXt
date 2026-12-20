@@ -10,11 +10,12 @@ describe('primitives dark (DS-DARK-FIELD / FOCUS / MUTED)', () => {
     expect(interactiveFocusClassName).not.toContain('ring-iwana-primary');
   });
 
-  it('Input usa borde line-control, placeholder neutral-400 en dark y foco de campo ring-focus', () => {
+  it('Input usa borde line-field, placeholder neutral-400 en dark y foco de campo ring-focus', () => {
     const { container } = render(<Input aria-label="Campo" placeholder="Escribe" />);
     const input = container.querySelector('input');
-    // contrato 2026-12-08 §3.2: borde `line-control` (neutral-600 en los dos temas), placeholder y foco de campo (§2.4)
-    expect(input?.className).toContain('border-line-control');
+    // contrato 2026-12-08 §3.2 (v2.53): borde `line-field` (neutral-600 en oscuro por el token), placeholder y foco de campo (§2.4)
+    expect(input?.className).toContain('border-line-field');
+    expect(input?.className).not.toContain('border-line-control');
     expect(input?.className).toContain('dark:placeholder:text-iwana-neutral-400');
     expect(input?.className).toContain('focus-visible:border-focus');
     expect(input?.className).toContain('focus-visible:ring-focus');

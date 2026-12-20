@@ -116,19 +116,24 @@ Los tres se declaran en el bloque `@theme inline` de `globals.css`.
 
 `--radius-sm 0.375rem` · `--radius-md 0.5rem` · `--radius-lg 0.75rem` · `--radius-xl 1rem` · `--radius-2xl 1.5rem` · `--radius-full 9999px`.
 
-**Regla de radios (Firma iWana §3.6, enmienda dueño/CTO 2026-12-08):** escala «Actual unificada»: `2xl` (24 px) = superficies (cards, paneles, KPI, tablas, menús, modales, avisos, toast) · `xl` (16 px) = controles (botones, campos, segmentado y su pista, ítems de menú y de sidebar, tooltip) · `lg` (12 px) = ítems internos de una pista · `sm` = checkbox, `kbd`, enlace en línea · `full` = filtros de periodo, badges, chips y avatares (los botones no son píldora). `md` (8 px) queda fuera de la escala por rol; el código existente migra por ola. Detalle y valores en el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.1.
+**Regla de radios (Firma iWana §3.6, enmienda dueño/CTO 2026-12-08; botón en píldora desde v2.53):** escala «Actual unificada»: `2xl` (24 px) = superficies (cards, paneles, KPI, tablas, menús, modales, avisos, toast) · `xl` (16 px) = controles (campos, segmentado y su pista, ítems de menú y de sidebar, tooltip; `Button` `bare`) · `lg` (12 px) = ítems internos de una pista · `sm` = checkbox, `kbd`, enlace en línea · `full` = **botones con rótulo o de icono**, filtros de periodo, badges, chips y avatares. `md` (8 px) queda fuera de la escala por rol; el código existente migra por ola. Detalle y valores en el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.1 y §3.1; bajo `AuthPremiumShell` el botón fija `rounded-xl` (excepción de acceso, §3.1).
+
+## Borde de campo
+
+`--color-line-field` (reposo) y `--color-line-field-hover` (hover) los usan solo `Input`, `Select`, `Textarea` y el trigger de `DatePicker`; casilla, interruptor y pistas siguen en `line-control`. En claro quedan bajo 3:1 (1.4.11): riesgo aceptado por el dueño, no se declara conforme; en oscuro cumplen. Valores, contrastes y gate U4 (`gray-N` solo dentro de estos tokens) en el [contrato DS](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.2 y §7 riesgo 306. Nunca escribas `gray-300` en una pantalla.
 
 ## Sombras (única técnica de profundidad)
 
 | Token | Rol |
 | --- | --- |
-| `--shadow-iwana-rest` | Reposo (cards, paneles), con borde `border-line` |
+| `--shadow-iwana-soft` (v2.53) | Superficie en reposo con borde `border-line`: `Card`, `MetricCard`, `PulseStrip`, `DataListItem`, tabla |
+| `--shadow-iwana-rest` | Reposo de elementos pequeños: casilla activa de segmentado y `Tabs pill`, `FormActionBar` en flujo, `Button primary` |
 | `--shadow-iwana-active` | Foco / edición / elemento en curso |
 | `--shadow-iwana-overlay` | Dropdown, popover, modal, side-peek, toast |
 | `--shadow-iwana-stuck` (contrato DS v1.7) | Solo la barra de acciones de formulario mientras está fijada abajo (sombra hacia arriba) |
-| `--shadow-iwana-soft` / `-card` / `-lg` / `--shadow-iwana` | **Deprecados** (siguen definidos hasta migrar su último consumidor); no usar en código nuevo |
+| `-card` / `-lg` / `--shadow-iwana` | **Deprecados** (siguen definidos hasta migrar su último consumidor); no usar en código nuevo. `soft` ya no lo está |
 
-Tres niveles desde la enmienda dueño/CTO 2026-12-08: valores y reglas de uso en el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3. Foco: token único `--color-focus` (`iwana-primary`, anillo de 2 px); el lima no es foco (§2.4).
+Roles y valores en el [contrato DS del lenguaje visual único](../../../../docs/specs/2026-12-08-lenguaje-visual-unico-ds-contrato.md) §2.3 (v2.53: `soft` vuelve a ser vigente). Foco: token único `--color-focus` (`iwana-primary`, anillo de 2 px); el lima no es foco (§2.4).
 
 Toda sombra deriva de `iwana-primary` (`color-mix`). Glass (`.iwana-glass`) es excepcional: overlays, drawers, controles flotantes — nunca tablas ni formularios.
 

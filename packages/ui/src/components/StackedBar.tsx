@@ -10,7 +10,13 @@ import { toneFillVariants, type FillEmphasis, type Tone } from './Tone';
  * prioridad), con una serie del contrato de gráficas (`series`, §3.33 «Regla de color de las franjas,
  * v2.35 E6»): son excluyentes por tipo. `chart-2` es del avance y no es una serie de esta barra;
  * `chart-1` y `chart-4` no deben quedar contiguos (1,45:1 en oscuro).
+ *
+ * Tercera forma (v2.53, §3.5bis «Barra por etapa en una celda»): `ramp` 1 a 4, una rampa de cuatro
+ * etapas ordenadas de `iwana-primary` con su texto de contraste fijo; con `showValue` el tramo muestra
+ * su cifra si mide al menos 18 px (consulta de contenedor del propio tramo, sin medir en JS). Es
+ * excluyente con `tone` y `series`.
  */
+export type StackedBarRamp = 1 | 2 | 3 | 4;
 export type StackedBarSeries = 'chart-1' | 'chart-3' | 'chart-4';
 
 interface StackedBarSegmentBase {
@@ -31,11 +37,19 @@ export type StackedBarSegment =
       /** Intensidad para escalas ordinales (contrato DS v1.1 §5.5). */
       emphasis?: FillEmphasis | undefined;
       series?: never;
+      ramp?: never;
     })
   | (StackedBarSegmentBase & {
       series: StackedBarSeries;
       tone?: never;
       emphasis?: never;
+      ramp?: never;
+    })
+  | (StackedBarSegmentBase & {
+      ramp: StackedBarRamp;
+      tone?: never;
+      emphasis?: never;
+      series?: never;
     });
 
 const seriesFillClassName: Record<StackedBarSeries, string> = {
@@ -44,10 +58,19 @@ const seriesFillClassName: Record<StackedBarSeries, string> = {
   'chart-4': 'bg-(--chart-4)',
 };
 
-const fillClassName = (segment: StackedBarSegment): string =>
-  segment.series !== undefined
-    ? seriesFillClassName[segment.series]
-    : toneFillVariants({ tone: segment.tone, emphasis: segment.emphasis });
+// Relleno y texto por etapa, claro / oscuro (§3.5bis): el par de cada una pasa 4,5:1 (6,97 a 17,32).
+const rampClassName: Record<StackedBarRamp, string> = {
+  1: 'bg-iwana-primary text-white dark:bg-iwana-primary-200 dark:text-iwana-primary',
+  2: 'bg-iwana-primary-600 text-white dark:bg-iwana-primary-300 dark:text-iwana-primary',
+  3: 'bg-iwana-primary-200 text-iwana-primary dark:bg-iwana-primary-600 dark:text-white',
+  4: 'bg-iwana-primary-300 text-iwana-primary dark:bg-iwana-primary-500 dark:text-white',
+};
+
+const fillClassName = (segment: StackedBarSegment): string => {
+  if (segment.series !== undefined) return seriesFillClassName[segment.series];
+  if (segment.ramp !== undefined) return rampClassName[segment.ramp];
+  return toneFillVariants({ tone: segment.tone, emphasis: segment.emphasis });
+};
 
 export interface StackedBarProps {
   segments: readonly StackedBarSegment[];
@@ -60,6 +83,8 @@ export interface StackedBarProps {
    * los tramos; la leyenda repite lo que ya dice (no lo sustituye).
    */
   legend?: boolean | undefined;
+  /** La cifra del tramo dentro de él, solo si mide al menos 18 px (v2.53). La barra crece a `h-4`. */
+  showValue?: boolean | undefined;
   className?: string | undefined;
 }
 
@@ -69,6 +94,7 @@ export function StackedBar({
   formatValue,
   size = 'md',
   legend = false,
+  showValue = false,
   className,
 }: StackedBarProps) {
   const visible = segments.filter((segment) => segment.value > 0);
@@ -85,7 +111,7 @@ export function StackedBar({
       aria-label={name}
       className={cn(
         'flex w-full gap-0.5 overflow-hidden rounded-full bg-iwana-neutral-100 dark:bg-dark-surface-3',
-        size === 'sm' ? 'h-2' : 'h-2.5',
+        showValue ? 'h-4' : size === 'sm' ? 'h-2' : 'h-2.5',
         legend ? undefined : className,
       )}
     >
@@ -95,9 +121,18 @@ export function StackedBar({
             key={segment.key}
             data-tone={segment.tone}
             data-series={segment.series}
-            className={cn('h-full', fillClassName(segment))}
+            className={cn(
+              'h-full',
+              fillClassName(segment),
+              showValue &&
+                '@container flex items-center justify-center overflow-hidden text-[10px] leading-none font-semibold tabular-nums',
+            )}
             style={{ width: `${(segment.value / total) * 100}%` }}
-          />
+          >
+            {showValue ? (
+              <span className="hidden @[18px]:inline">{format(segment.value)}</span>
+            ) : null}
+          </span>
         ) : (
           <span
             key={segment.key}

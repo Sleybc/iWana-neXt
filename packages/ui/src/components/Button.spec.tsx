@@ -157,3 +157,66 @@ describe('Button variant="softDestructive" en oscuro (v2.40, §3.1)', () => {
     expect(html).not.toContain('dark:active:bg-error-500/20');
   });
 });
+
+describe('Button estilo «Suave» (v2.53, §3.1)', () => {
+  const html = (variant: Parameters<typeof Button>[0]['variant']) =>
+    renderToStaticMarkup(<Button variant={variant}>Guardar</Button>);
+
+  it.each(['primary', 'secondary', 'ghost', 'destructive', 'softDestructive', 'lime'] as const)(
+    '%s es una píldora de peso 600',
+    (variant) => {
+      expect(html(variant)).toMatch(/\brounded-full\b/);
+      expect(html(variant)).toMatch(/\bfont-semibold\b/);
+      expect(html(variant)).not.toMatch(/\brounded-xl\b|\bfont-medium\b/);
+    },
+  );
+
+  it('link y bare conservan su forma y su peso', () => {
+    expect(html('link')).toMatch(/\brounded-sm\b/);
+    expect(html('link')).toMatch(/\bfont-medium\b/);
+    expect(html('link')).not.toMatch(/\brounded-full\b|\bfont-semibold\b/);
+    expect(html('bare')).toMatch(/\brounded-xl\b/);
+    expect(html('bare')).not.toMatch(/\brounded-full\b|\bfont-semibold\b/);
+  });
+
+  it('solo primary lleva sombra (la nula en oscuro la da el token)', () => {
+    expect(html('primary')).toContain('shadow-iwana-rest');
+    for (const variant of [
+      'secondary',
+      'ghost',
+      'destructive',
+      'softDestructive',
+      'lime',
+    ] as const) {
+      expect(html(variant)).not.toMatch(/\bshadow-/);
+    }
+  });
+
+  it('el borde de secondary es iwana-primary al 25 % en claro y no cambia en oscuro (P1)', () => {
+    expect(html('secondary')).toContain('border-iwana-primary/25');
+    expect(html('secondary')).not.toMatch(/\sborder-iwana-primary-300\s/);
+    expect(html('secondary')).toContain('dark:border-iwana-primary-300/40');
+  });
+
+  it('el hover de secondary lleva el borde iwana-primary pleno y el oscuro conserva primary-300 (§3.1)', () => {
+    expect(html('secondary')).toMatch(/\shover:border-iwana-primary\s/);
+    expect(html('secondary')).not.toContain('hover:border-iwana-primary-500');
+    expect(html('secondary')).toContain('dark:hover:border-iwana-primary-300');
+  });
+
+  it('los botones de icono son círculos: forma píldora y lado igual al alto', () => {
+    for (const size of ['icon', 'icon-sm', 'icon-lg'] as const) {
+      const markup = renderToStaticMarkup(<Button size={size} aria-label="Más" />);
+      expect(markup).toMatch(/\brounded-full\b/);
+      expect(markup).toMatch(/\bsize-(8|10|11)\b/);
+    }
+  });
+
+  it('un className del llamador pisa la forma (el acceso la fija en rounded-xl)', () => {
+    const markup = renderToStaticMarkup(
+      <Button className="rounded-xl font-medium shadow-none">Entrar</Button>,
+    );
+    expect(markup).toMatch(/\brounded-xl\b/);
+    expect(markup).not.toMatch(/\brounded-full\b|\bfont-semibold\b|shadow-iwana-rest/);
+  });
+});

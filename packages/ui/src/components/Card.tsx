@@ -5,8 +5,8 @@ import { cn } from '../lib/utils';
 
 /**
  * Card / Panel del sistema de diseño iWana neXt (contrato DS 2026-12-08 §3.3): una sola pieza.
- * Contenedor en reposo = borde 1 px `line` + sombra casi imperceptible (D1); la sombra marcada es
- * solo de `active`. Sin `'use client'`: la densidad y el relleno viajan por `data-*` y las partes
+ * Contenedor en reposo = borde 1 px `line` + sombra suave `soft` (v2.53, §2.3; nula en oscuro); la
+ * sombra marcada es solo de `active`. Sin `'use client'`: la densidad y el relleno viajan por `data-*` y las partes
  * (`CardHeader`, `CardContent`…) los leen con variantes `group-data-*`, así que sigue siendo
  * renderizable desde Server Components.
  */
@@ -53,7 +53,7 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
       data-padding={padding}
       aria-busy={busy || undefined}
       className={cn(
-        'group/card rounded-2xl border border-line bg-white shadow-iwana-rest dark:bg-dark-surface-2',
+        'group/card rounded-2xl border border-line bg-white shadow-iwana-soft dark:bg-dark-surface-2',
         cardVariantClassName[variant],
         className,
       )}

@@ -637,7 +637,7 @@ const GlobalSearch = React.forwardRef<GlobalSearchHandle, GlobalSearchProps>(
         <Button
           ref={triggerRef}
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="icon"
           aria-label="Buscar"
           aria-haspopup="dialog"

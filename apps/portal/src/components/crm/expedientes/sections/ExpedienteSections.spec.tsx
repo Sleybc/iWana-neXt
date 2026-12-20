@@ -240,11 +240,12 @@ describe('ExpedienteSections', () => {
 
     expect(sectionShell).not.toBeNull();
     expect(sectionShell).toHaveClass('border-line');
-    expect(sectionShell).toHaveClass('shadow-iwana-rest');
+    // v2.53 (§2.3, §3.3): la tarjeta en reposo lleva `soft`
+    expect(sectionShell).toHaveClass('shadow-iwana-soft');
     expect(saveButton).toHaveClass('bg-iwana-primary');
-    // contrato 2026-12-08 §3.1: el botón deja de ser píldora (`rounded-full` → `rounded-xl`)
-    expect(saveButton).toHaveClass('rounded-xl');
-    expect(saveButton).not.toHaveClass('rounded-full');
+    // v2.53 (§3.1, «Suave»): el botón vuelve a ser píldora (`rounded-xl` → `rounded-full`)
+    expect(saveButton).toHaveClass('rounded-full');
+    expect(saveButton).not.toHaveClass('rounded-xl');
   });
 
   it('habilita «Guardar cambios» solo en la sección con cambios y ofrece «Descartar»', () => {

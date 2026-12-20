@@ -172,8 +172,9 @@ describe('Card (§3.3)', () => {
     );
     const [base, soft] = Array.from(container.children);
     expect(base?.className).toContain('border-line');
-    expect(base?.className).toContain('shadow-iwana-rest');
-    expect(soft?.className).not.toContain('shadow-iwana-rest');
+    // v2.53 (§2.3, §3.3): la superficie en reposo lleva `soft`; `rest` queda para elementos pequeños.
+    expect(base?.className).toContain('shadow-iwana-soft');
+    expect(soft?.className).not.toContain('shadow-iwana-soft');
   });
 
   it('density, padding y busy viajan por data-* y aria-busy', () => {
