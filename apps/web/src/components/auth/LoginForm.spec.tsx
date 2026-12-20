@@ -69,7 +69,7 @@ describe('LoginForm', () => {
     expect(follows(password, eye)).toBe(true);
     expect(follows(eye, link)).toBe(true);
     expect(follows(link, submit)).toBe(true);
-    expect(link).toHaveClass('col-start-2', 'row-start-1');
+    expect(link).toHaveClass('sm:col-start-2', 'sm:row-start-1');
     expect(
       document.querySelectorAll('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])'),
     ).toHaveLength(0);

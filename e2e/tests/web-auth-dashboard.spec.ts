@@ -34,6 +34,25 @@ test.describe('Web auth + dashboard flows', () => {
     }),
   );
 
+  for (const width of [320, 360, 390]) {
+    test(`en ${width} px el campo de contraseña no se sale de la columna del formulario`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/auth/login');
+      const email = page.locator('input[type="email"]');
+      const password = page.locator('input[type="password"]');
+      await expect(password).toBeVisible();
+      const [e, p] = await Promise.all([email.boundingBox(), password.boundingBox()]);
+      expect(Math.abs(e!.x + e!.width - (p!.x + p!.width))).toBeLessThanOrEqual(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+    });
+  }
+
   test('login -> portada de señal -> buscador en /tenants -> logout', async ({ page }) => {
     await page.goto('/auth/login');
     await expect(page.getByRole('heading', { name: 'Bienvenido' })).toBeVisible();

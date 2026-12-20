@@ -27,13 +27,14 @@ export const AUTH_FORM_FIELD_ICON_SLOT_CLASS =
   'left-4 text-iwana-neutral-700 dark:text-iwana-neutral-400 [&_svg]:size-5';
 
 /**
- * Fila de contraseña: el enlace va después del campo en el DOM y la cuadrícula lo sube a la línea
- * de la etiqueta. Exige que el `FormField` (o el contenedor de `Input`) lleve `contents`.
+ * Fila de contraseña: el enlace va después del campo en el DOM. Bajo `sm` queda debajo del campo,
+ * alineado a la derecha, para que la fila nunca ensanche la columna; desde `sm` la cuadrícula lo sube
+ * a la línea de la etiqueta. Exige que el `FormField` (o el contenedor de `Input`) lleve `contents`.
  */
 export const AUTH_FORM_FORGOT_ROW_CLASS =
-  'grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 [&_label]:pb-0 [&_label~*]:col-span-2';
+  'grid grid-cols-[minmax(0,1fr)] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto] [&_label]:pb-0 sm:[&_label~*]:col-span-2';
 export const AUTH_FORM_FORGOT_LINK_CLASS =
-  'col-start-2 row-start-1 justify-self-end font-semibold pointer-coarse:-my-2.5 text-iwana-secondary-800 dark:text-iwana-secondary-400';
+  'justify-self-end font-semibold sm:col-start-2 sm:row-start-1 sm:pointer-coarse:-my-2.5 text-iwana-secondary-800 dark:text-iwana-secondary-400';
 
 /** Botón principal: lima con texto azul noche, igual en claro y oscuro. */
 export const AUTH_FORM_PRIMARY_BUTTON_CLASS = `mt-1 h-14 w-full gap-2.5 bg-iwana-secondary text-lg font-bold text-iwana-primary hover:bg-iwana-secondary-400 active:scale-[0.99] active:bg-iwana-secondary-600 pointer-coarse:h-14 lg:[@media(max-height:900px)]:h-13 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:active:bg-iwana-secondary-600 [&_svg]:size-5`;

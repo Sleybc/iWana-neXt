@@ -4046,4 +4046,6 @@ Rediseño aprobado por el dueño sobre la lámina `docs/prototipo/prototipo_ingr
 | E2E portal (acceso) / web (acceso y dashboard) | 21 de 21 / 14 de 14      |
 | Typecheck y lint de los tres paquetes          | Sin errores              |
 
+**Ajuste posterior:** bajo `sm` (640 px) el enlace «¿Olvidaste tu contraseña?» pasa bajo el campo, a la derecha; antes, entre 320 y 412 px la fila ensanchaba la columna y el campo de contraseña se salía del formulario. Cubierto por E2E a 320, 360 y 390 px en portal y web.
+
 **Límites:** verificar correo excede el alto de la ventana en 41 px a 1600 × 900; la marca de empresa se revisó con datos simulados; sin lector de pantalla real.
