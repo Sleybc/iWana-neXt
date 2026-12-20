@@ -4,7 +4,18 @@
 import { CircleAlert, ShieldCheck } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Alert, Button, Card, CardContent, CardDescription, CardTitle, CodeField } from '@iwana/ui';
+import {
+  Alert,
+  AUTH_FORM_FIELD_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_STACK_CLASS,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardTitle,
+  CodeField,
+} from '@iwana/ui';
 import { ApiError, getPendingPlatformMfaLogin } from '@/lib/api-client';
 import { useAuth } from './AuthProvider';
 
@@ -82,7 +93,7 @@ export function MfaVerifyForm() {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col items-center gap-6" noValidate>
+    <form onSubmit={handleSubmit} className={`${AUTH_FORM_STACK_CLASS} items-center`} noValidate>
       <CodeField
         label="Código de verificación"
         value={code}
@@ -90,6 +101,7 @@ export function MfaVerifyForm() {
         aria-invalid={hasError ? true : undefined}
         disabled={loading || contextMissing}
         containerClassName="w-full"
+        className={AUTH_FORM_FIELD_CLASS}
       />
 
       {error && (
@@ -102,7 +114,7 @@ export function MfaVerifyForm() {
         type="submit"
         loading={loading}
         disabled={code.length !== 6 || contextMissing}
-        className="w-full"
+        className={AUTH_FORM_PRIMARY_BUTTON_CLASS}
       >
         {loading ? 'Verificando...' : 'Verificar código'}
       </Button>

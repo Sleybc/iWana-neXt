@@ -156,7 +156,7 @@ export function LoginExperience() {
   }, [branding]);
 
   const tenantProductName = branding?.productName ?? branding?.displayName ?? 'iWana neXt';
-  const tenantSurfaceName = branding?.surfaceName ?? 'Portal corporativo';
+  const tenantSurfaceName = branding?.surfaceName ?? 'Portal empresarial';
   const tenantName = branding?.showTenantName ? tenantProductName : 'iWana neXt';
   const tenantLogo = branding?.logoDarkUrl ?? branding?.logoLightUrl ?? null;
   const backgroundUrl =
@@ -177,7 +177,7 @@ export function LoginExperience() {
           title={
             branding?.showTenantName ? `Bienvenido a ${tenantProductName}` : 'Bienvenido al portal'
           }
-          description="Ingresa tus credenciales para acceder a tus servicios y a la operación de la empresa."
+          description="Ingresa con tu cuenta de empresa."
         />
       }
     >

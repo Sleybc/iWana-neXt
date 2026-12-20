@@ -6,6 +6,9 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { CheckCircle2 } from 'lucide-react';
 import {
+  AUTH_FORM_FIELD_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_STACK_CLASS,
   Alert,
   AlertDescription,
   AlertTitle,
@@ -164,7 +167,7 @@ export function MfaSetupForm() {
         e.preventDefault();
         handleVerify(code);
       }}
-      className="flex flex-col gap-6"
+      className={AUTH_FORM_STACK_CLASS}
       noValidate
       aria-label="Formulario de configuración de verificación en dos pasos"
     >
@@ -212,6 +215,7 @@ export function MfaSetupForm() {
         value={code}
         onValueChange={handleCodeChange}
         disabled={loading}
+        className={AUTH_FORM_FIELD_CLASS}
         aria-invalid={errorMessage ? true : undefined}
       />
 
@@ -222,7 +226,7 @@ export function MfaSetupForm() {
         type="submit"
         loading={loading}
         disabled={code.length !== 6 || loading}
-        className="w-full"
+        className={AUTH_FORM_PRIMARY_BUTTON_CLASS}
       >
         {loading ? 'Activando verificación...' : 'Activar verificación en dos pasos'}
       </Button>

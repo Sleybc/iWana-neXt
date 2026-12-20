@@ -1,5 +1,14 @@
 import Link from 'next/link';
-import { Alert, Button, Card, CardContent, CardTitle } from '@iwana/ui';
+import {
+  Alert,
+  AUTH_FORM_INTRO_EYEBROW_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_SECONDARY_BUTTON_CLASS,
+  Button,
+  Card,
+  CardContent,
+  CardTitle,
+} from '@iwana/ui';
 import { PlatformAuthExperience } from '@/components/auth/PlatformAuthExperience';
 
 /**
@@ -16,8 +25,8 @@ export default function PlatformForgotPasswordPage() {
       panelClassName="max-w-[520px]"
       intro={
         <>
-          <p className="portal-eyebrow mb-3">Seguridad de acceso</p>
-          <h2 className="mb-2 text-3xl font-bold text-iwana-primary dark:text-white">
+          <p className={AUTH_FORM_INTRO_EYEBROW_CLASS}>Seguridad de acceso</p>
+          <h2 className="mb-2 text-2xl font-bold wrap-break-word text-iwana-primary sm:text-3xl dark:text-white">
             Coordina el restablecimiento con un administrador
           </h2>
           <p className="text-base text-iwana-neutral-800 dark:text-iwana-neutral-300">
@@ -53,10 +62,14 @@ export default function PlatformForgotPasswordPage() {
           </Alert>
 
           <div className="mt-8 flex gap-3">
-            <Button asChild variant="lime" size="lg">
+            <Button
+              asChild
+              variant="lime"
+              className={`${AUTH_FORM_PRIMARY_BUTTON_CLASS} w-auto mt-0`}
+            >
               <Link href="/auth/login">Volver al inicio de sesión</Link>
             </Button>
-            <Button asChild variant="secondary" size="lg">
+            <Button asChild variant="secondary" className={AUTH_FORM_SECONDARY_BUTTON_CLASS}>
               <Link href="/">Ir al inicio</Link>
             </Button>
           </div>

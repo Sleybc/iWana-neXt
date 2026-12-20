@@ -1,5 +1,7 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    "El ingreso al portal y a la consola tiene un diseño nuevo, más claro y con textos más cortos. Las pantallas para recuperar tu contraseña y verificar tu cuenta usan el mismo estilo."
+  ],
   "releases": [
     {
       "version": "0.1.3",

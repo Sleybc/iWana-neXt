@@ -50,10 +50,32 @@ describe('LoginForm', () => {
     expect(screen.getByPlaceholderText('••••••••')).toHaveAttribute('type', 'password');
     fireEvent.click(toggle);
     expect(screen.getByPlaceholderText('••••••••')).toHaveAttribute('type', 'text');
-    expect(screen.getByRole('link', { name: '¿Necesitas ayuda con tu acceso?' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '¿Olvidaste tu contraseña?' })).toHaveAttribute(
       'href',
       '/auth/forgot-password',
     );
+  });
+
+  it('pone el enlace de contraseña después del campo, sin tabindex positivo, y usa el botón principal compartido', async () => {
+    render(<LoginForm />);
+
+    const password = await screen.findByPlaceholderText('••••••••');
+    const eye = screen.getByRole('button', { name: 'Mostrar contraseña' });
+    const link = screen.getByRole('link', { name: '¿Olvidaste tu contraseña?' });
+    const submit = screen.getByRole('button', { name: 'Ingresar' });
+    const follows = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    expect(follows(password, eye)).toBe(true);
+    expect(follows(eye, link)).toBe(true);
+    expect(follows(link, submit)).toBe(true);
+    expect(link).toHaveClass('col-start-2', 'row-start-1');
+    expect(
+      document.querySelectorAll('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])'),
+    ).toHaveLength(0);
+    expect(submit).toHaveClass('h-14', 'bg-iwana-secondary', 'text-iwana-primary', 'font-bold');
+    expect(screen.queryByText('Acceso administrativo')).not.toBeInTheDocument();
+    expect(screen.getByText('Protegido con verificación en dos pasos')).toBeInTheDocument();
   });
 
   it('redirige según el resultado del ingreso sin cambiar el flujo', async () => {

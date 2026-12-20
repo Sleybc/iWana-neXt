@@ -2,7 +2,16 @@
 
 // apps/web/src/components/auth/PlatformAuthExperience.tsx
 import type { ReactNode } from 'react';
-import { AuthBrandHeader, AuthPremiumShell } from '@iwana/ui';
+import {
+  AUTH_FORM_ASIDE_ACCENT_CLASS,
+  AUTH_FORM_ASIDE_CLASS,
+  AUTH_FORM_ASIDE_COPY_CLASS,
+  AUTH_FORM_ASIDE_EYEBROW_CLASS,
+  AUTH_FORM_ASIDE_LEAD_CLASS,
+  AUTH_FORM_ASIDE_TITLE_CLASS,
+  AuthBrandHeader,
+  AuthPremiumShell,
+} from '@iwana/ui';
 import { usePlatformBrandingAssets } from '@/components/branding/PlatformBrandingProvider';
 import { PLATFORM_UI_COPY } from '@/lib/platform-ui-copy';
 
@@ -20,27 +29,10 @@ interface PlatformAuthExperienceProps {
   asideAccent: string;
   /** Descripción del aside. */
   asideDescription: string;
-  /** Pills informativas del aside. */
-  highlights?: readonly string[];
   panelClassName?: string;
   intro: ReactNode;
   form: ReactNode;
 }
-
-const variantStyles: Record<PlatformAuthVisualVariant, { aside: string; heading: string }> = {
-  premium: {
-    aside:
-      'hidden border-r border-white/10 p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-12',
-    heading: 'text-5xl',
-  },
-  sobria: {
-    aside:
-      'hidden border-r border-white/10 p-8 text-white lg:flex lg:flex-col lg:justify-between xl:p-10',
-    heading: 'text-4xl',
-  },
-};
-
-const defaultHighlights = ['Acceso seguro', 'Operación interna', 'Historial centralizado'] as const;
 
 /**
  * Shell canónico de autenticación de la consola de plataforma.
@@ -58,7 +50,6 @@ export function PlatformAuthExperience({
   asideTitle,
   asideAccent,
   asideDescription,
-  highlights = defaultHighlights,
   panelClassName = 'max-w-[560px] lg:max-w-[520px]',
   intro,
   form,
@@ -66,7 +57,6 @@ export function PlatformAuthExperience({
   const { branding, logoUrl, loginBackgroundLightUrl, loginBackgroundDarkUrl } =
     usePlatformBrandingAssets();
   const backgroundUrl = loginBackgroundDarkUrl || loginBackgroundLightUrl;
-  const currentVariant = variantStyles[variant];
 
   return (
     <AuthPremiumShell
@@ -76,41 +66,23 @@ export function PlatformAuthExperience({
       shellDataVariant={variant}
       panelClassName={panelClassName}
       aside={
-        <aside className={currentVariant.aside}>
+        <aside className={AUTH_FORM_ASIDE_CLASS}>
           <AuthBrandHeader
             name={branding.productName}
             logoUrl={logoUrl ?? null}
             textClassName="text-2xl text-white"
           />
 
-          <div className="my-auto">
-            <p className="portal-eyebrow mb-3 text-iwana-secondary-300">{asideEyebrow}</p>
-            <h1
-              className={`${currentVariant.heading} max-w-xl font-bold leading-tight tracking-tight text-white`}
-            >
+          <div>
+            <p className={AUTH_FORM_ASIDE_EYEBROW_CLASS}>{asideEyebrow}</p>
+            <h1 className={AUTH_FORM_ASIDE_TITLE_CLASS}>
               {asideTitle ?? branding.productName}
-              <br />
-              <span className="text-iwana-secondary-300">{asideAccent}</span>
+              <span className={AUTH_FORM_ASIDE_ACCENT_CLASS}>{asideAccent}</span>
             </h1>
-            <p className="mt-6 max-w-md text-base leading-relaxed text-iwana-neutral-300">
-              {asideDescription}
-            </p>
-
-            <div className="mt-8 flex flex-wrap gap-2">
-              {highlights.map((highlight) => (
-                <span
-                  key={highlight}
-                  className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-iwana-neutral-200"
-                >
-                  {highlight}
-                </span>
-              ))}
-            </div>
+            <p className={AUTH_FORM_ASIDE_LEAD_CLASS}>{asideDescription}</p>
           </div>
 
-          <p className="text-sm text-iwana-neutral-300">
-            © 2026 {branding.productName}. Todos los derechos reservados.
-          </p>
+          <p className={AUTH_FORM_ASIDE_COPY_CLASS}>© 2026 {branding.productName}</p>
         </aside>
       }
       mobileHeader={

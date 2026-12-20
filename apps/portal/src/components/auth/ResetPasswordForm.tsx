@@ -6,7 +6,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Button, FormField, FormStatus, Input } from '@iwana/ui';
+import {
+  AUTH_FORM_FIELD_CLASS,
+  AUTH_FORM_FIELD_PASSWORD_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_STACK_CLASS,
+  Button,
+  FormField,
+  FormStatus,
+  Input,
+} from '@iwana/ui';
 import { AuthIntro } from '@/components/auth/AuthIntro';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { LoginBrandPanel } from '@/components/auth/LoginBrandPanel';
@@ -142,7 +151,7 @@ export function ResetPasswordForm() {
       {outcome === 'invalid-link' && (
         <div className="space-y-5">
           <FormStatus status="error" message={INVALID_LINK_MESSAGE} />
-          <Button asChild className="w-full">
+          <Button asChild className={AUTH_FORM_PRIMARY_BUTTON_CLASS}>
             <Link href={FORGOT_PASSWORD_HREF}>Pedir un enlace nuevo</Link>
           </Button>
         </div>
@@ -151,14 +160,14 @@ export function ResetPasswordForm() {
       {outcome === 'success' && (
         <div className="space-y-5">
           <FormStatus status="success" message={copy.success} />
-          <Button asChild className="w-full">
+          <Button asChild className={AUTH_FORM_PRIMARY_BUTTON_CLASS}>
             <Link href={LOGIN_HREF}>Iniciar sesión</Link>
           </Button>
         </div>
       )}
 
       {outcome === 'form' && (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+        <form onSubmit={handleSubmit(onSubmit)} className={AUTH_FORM_STACK_CLASS} noValidate>
           <input type="hidden" {...register('token')} />
           {tenantFromLink ? (
             <input type="hidden" {...register('tenantSlug')} />
@@ -172,6 +181,7 @@ export function ResetPasswordForm() {
                 type="text"
                 placeholder="isp-demo"
                 autoComplete="organization"
+                className={AUTH_FORM_FIELD_CLASS}
                 {...register('tenantSlug')}
               />
             </FormField>
@@ -187,6 +197,7 @@ export function ResetPasswordForm() {
               type="email"
               placeholder="persona@example.com"
               autoComplete="email"
+              className={AUTH_FORM_FIELD_CLASS}
               {...register('email')}
             />
           </FormField>
@@ -201,6 +212,7 @@ export function ResetPasswordForm() {
                 type="password"
                 placeholder="Nueva contraseña"
                 autoComplete="new-password"
+                className={AUTH_FORM_FIELD_PASSWORD_CLASS}
                 {...register('newPassword')}
               />
             </FormField>
@@ -216,6 +228,7 @@ export function ResetPasswordForm() {
                 type="password"
                 placeholder="Confirma la contraseña"
                 autoComplete="new-password"
+                className={AUTH_FORM_FIELD_PASSWORD_CLASS}
                 {...register('confirmPassword')}
               />
             </FormField>
@@ -223,7 +236,7 @@ export function ResetPasswordForm() {
 
           <FormStatus status={serverError ? 'error' : 'idle'} message={serverError ?? undefined} />
 
-          <Button type="submit" className="w-full" loading={isSubmitting}>
+          <Button type="submit" className={AUTH_FORM_PRIMARY_BUTTON_CLASS} loading={isSubmitting}>
             {isSubmitting ? 'Guardando...' : copy.submit}
           </Button>
         </form>

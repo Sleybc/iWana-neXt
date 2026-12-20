@@ -11,6 +11,10 @@ import { authApi, ApiError, persistAccessToken } from '@/lib/api-client';
 import { PlatformAuthExperience } from '@/components/auth/PlatformAuthExperience';
 import {
   Alert,
+  AUTH_FORM_FIELD_ICON_PASSWORD_CLASS,
+  AUTH_FORM_FIELD_ICON_SLOT_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_STACK_CLASS,
   Badge,
   Button,
   Card,
@@ -111,7 +115,7 @@ export default function ChangePasswordPage() {
             <p className="font-medium">Acción requerida: cambia tu contraseña temporal</p>
           </Alert>
 
-          <h2 className="mb-2 text-3xl font-bold text-iwana-primary dark:text-white">
+          <h2 className="mb-2 text-2xl font-bold wrap-break-word text-iwana-primary sm:text-3xl dark:text-white">
             Nueva contraseña
           </h2>
           <p className="text-base text-iwana-neutral-800 dark:text-iwana-neutral-300">
@@ -122,7 +126,7 @@ export default function ChangePasswordPage() {
       form={
         <form
           onSubmit={handleSubmit(onSubmit)}
-          className="flex flex-col gap-6"
+          className={AUTH_FORM_STACK_CLASS}
           noValidate
           aria-label="Formulario de cambio de contraseña"
         >
@@ -131,7 +135,9 @@ export default function ChangePasswordPage() {
             type="password"
             placeholder="Contraseña temporal"
             autoComplete="current-password"
-            startIcon={<KeyRound className="size-4" />}
+            startIcon={<KeyRound />}
+            startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+            className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
             error={errors.currentPassword?.message}
             {...register('currentPassword')}
           />
@@ -142,7 +148,9 @@ export default function ChangePasswordPage() {
               type="password"
               placeholder="Nueva contraseña (mín. 10 caracteres)"
               autoComplete="new-password"
-              startIcon={<KeyRound className="size-4" />}
+              startIcon={<KeyRound />}
+              startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+              className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
               error={errors.newPassword?.message}
               {...register('newPassword')}
             />
@@ -164,7 +172,9 @@ export default function ChangePasswordPage() {
             type="password"
             placeholder="Repite la nueva contraseña"
             autoComplete="new-password"
-            startIcon={<KeyRound className="size-4" />}
+            startIcon={<KeyRound />}
+            startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+            className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
             error={errors.confirmPassword?.message}
             {...register('confirmPassword')}
           />
@@ -176,7 +186,7 @@ export default function ChangePasswordPage() {
             </Alert>
           )}
 
-          <Button type="submit" className="mt-2 w-full" loading={isSubmitting}>
+          <Button type="submit" className={AUTH_FORM_PRIMARY_BUTTON_CLASS} loading={isSubmitting}>
             {isSubmitting ? (
               'Guardando cambios'
             ) : (

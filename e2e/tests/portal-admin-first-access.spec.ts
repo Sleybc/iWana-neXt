@@ -253,7 +253,7 @@ test.describe('Portal — primer acceso ADMIN (MOD02)', () => {
     await seedPortalSession(page, { tenantSlug: 'isp-demo' });
 
     await page.goto('/auth/login');
-    await page.getByPlaceholder('ejemplo: isp-demo').fill('isp-demo');
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill('isp-demo');
     await page.getByLabel(/correo electrónico/i).fill('admin@isp.co');
     await page.getByPlaceholder('••••••••').fill('TempPass123!');
     await page.getByRole('button', { name: 'Ingresar' }).click();
@@ -261,7 +261,7 @@ test.describe('Portal — primer acceso ADMIN (MOD02)', () => {
 
     await page.goto('/auth/login');
     await page.waitForLoadState('networkidle');
-    await page.getByPlaceholder('ejemplo: isp-demo').fill('isp-demo');
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill('isp-demo');
     await page.getByLabel(/correo electrónico/i).fill('admin@isp.co');
     await page.getByPlaceholder('••••••••').fill('NuevoPass456!');
     await page.getByRole('button', { name: 'Ingresar' }).click();
@@ -273,7 +273,7 @@ test.describe('Portal — primer acceso ADMIN (MOD02)', () => {
 
     await expect(page.getByRole('heading', { name: /bienvenido al portal/i })).toBeVisible();
 
-    await page.getByPlaceholder('ejemplo: isp-demo').fill('isp-demo');
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill('isp-demo');
     await page.getByLabel(/correo electrónico/i).fill('admin@isp.co');
     await page.getByPlaceholder('••••••••').fill('TempPass123!');
     await page.getByRole('button', { name: 'Ingresar' }).click();
@@ -286,7 +286,7 @@ test.describe('Portal — primer acceso ADMIN (MOD02)', () => {
     const afterLogin: string[] = [];
     await page.goto('/auth/login');
     await page.waitForLoadState('networkidle');
-    await page.getByPlaceholder('ejemplo: isp-demo').fill('isp-demo');
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill('isp-demo');
     await page.getByLabel(/correo electrónico/i).fill('admin@isp.co');
     await page.getByPlaceholder('••••••••').fill('TempPass123!');
     page.on('request', (request) => afterLogin.push(new URL(request.url()).pathname));
@@ -309,7 +309,7 @@ test.describe('Portal — primer acceso ADMIN (MOD02)', () => {
     await page.goto('/auth/login');
     await page.waitForLoadState('networkidle');
 
-    await page.getByPlaceholder('ejemplo: isp-demo').fill('isp-demo');
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill('isp-demo');
     await page.getByLabel(/correo electrónico/i).fill('admin@isp.co');
     await page.getByPlaceholder('••••••••').fill('TempPass123!');
     await page.getByRole('button', { name: 'Ingresar' }).click();
@@ -320,7 +320,7 @@ test.describe('Portal — primer acceso ADMIN (MOD02)', () => {
     await page.goto('/auth/login');
     await page.waitForLoadState('networkidle');
 
-    await page.getByPlaceholder('ejemplo: isp-demo').fill('isp-demo');
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill('isp-demo');
     await page.getByLabel(/correo electrónico/i).fill('admin@isp.co');
     await page.getByPlaceholder('••••••••').fill('NuevoPass456!');
     await page.getByRole('button', { name: 'Ingresar' }).click();
@@ -422,7 +422,7 @@ test.describe('Portal — MFA enforcement por rol (MOD02)', () => {
     // El token limitado se siembra por el flujo real de login (memoria), no por
     // localStorage (C-3/C-9): el cliente ya no lee claves de token de storage.
     await page.goto('/auth/login');
-    await page.getByPlaceholder('ejemplo: isp-demo').fill('isp-demo');
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill('isp-demo');
     await page.getByLabel(/correo electrónico/i).fill('admin@isp.co');
     await page.getByPlaceholder('••••••••').fill('TempPass123!');
     await page.getByRole('button', { name: 'Ingresar' }).click();

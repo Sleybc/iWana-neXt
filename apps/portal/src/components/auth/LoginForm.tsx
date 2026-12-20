@@ -10,7 +10,20 @@ import { loginSchema, type LoginFormValues } from '@iwana/shared';
 import { ApiError } from '@/lib/api-client';
 import { resolveTenantSlug } from '@/lib/tenant-resolution';
 import { useAuth } from './AuthProvider';
-import { AUTH_FORM_SECURE_FOOTER_CLASS, Button, FormField, FormStatus, Input } from '@iwana/ui';
+import {
+  AUTH_FORM_FIELD_ICON_CLASS,
+  AUTH_FORM_FIELD_ICON_PASSWORD_CLASS,
+  AUTH_FORM_FIELD_ICON_SLOT_CLASS,
+  AUTH_FORM_FORGOT_LINK_CLASS,
+  AUTH_FORM_FORGOT_ROW_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_SECURE_FOOTER_CLASS,
+  AUTH_FORM_STACK_CLASS,
+  Button,
+  FormField,
+  FormStatus,
+  Input,
+} from '@iwana/ui';
 
 const errorMessages: Record<number, string> = {
   400: 'Falta o es inválido el identificador de la empresa.',
@@ -84,7 +97,7 @@ export function LoginForm({
     <form
       method="post"
       onSubmit={handleSubmit(onSubmit)}
-      className="flex flex-col gap-6"
+      className={AUTH_FORM_STACK_CLASS}
       noValidate
       aria-label="Formulario de inicio de sesión"
     >
@@ -98,9 +111,11 @@ export function LoginForm({
       >
         <Input
           type="text"
-          placeholder="ejemplo: isp-demo"
+          placeholder="ejemplo: empresa-demo"
           autoComplete="organization"
-          startIcon={<Building2 className="size-4" />}
+          startIcon={<Building2 />}
+          startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+          className={AUTH_FORM_FIELD_ICON_CLASS}
           value={tenantSlug}
           onChange={(event) => {
             setTenantError(null);
@@ -122,13 +137,16 @@ export function LoginForm({
           type="email"
           placeholder="persona@example.com"
           autoComplete="email"
-          startIcon={<Mail className="size-4" />}
+          startIcon={<Mail />}
+          startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+          className={AUTH_FORM_FIELD_ICON_CLASS}
           {...register('email')}
         />
       </FormField>
 
-      <div className="flex flex-col gap-2">
+      <div className={AUTH_FORM_FORGOT_ROW_CLASS}>
         <FormField
+          className="contents"
           label="Contraseña"
           errorOrigin="submit"
           {...(errors.password?.message ? { error: errors.password.message } : {})}
@@ -137,18 +155,20 @@ export function LoginForm({
             type="password"
             placeholder="••••••••"
             autoComplete="current-password"
-            startIcon={<LockKeyhole className="size-4" />}
+            startIcon={<LockKeyhole />}
+            startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+            className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
             {...register('password')}
           />
         </FormField>
-        <Button asChild variant="link" className="self-end">
+        <Button asChild variant="link" className={AUTH_FORM_FORGOT_LINK_CLASS}>
           <a href="/auth/forgot-password">¿Olvidaste tu contraseña?</a>
         </Button>
       </div>
 
       <FormStatus status={serverError ? 'error' : 'idle'} message={serverError ?? undefined} />
 
-      <Button type="submit" loading={isSubmitting} className="w-full">
+      <Button type="submit" loading={isSubmitting} className={AUTH_FORM_PRIMARY_BUTTON_CLASS}>
         {isSubmitting ? 'Ingresando...' : 'Ingresar'}
         {!isSubmitting && <ArrowRight aria-hidden="true" />}
       </Button>
@@ -159,7 +179,7 @@ export function LoginForm({
             className="size-4 text-iwana-secondary-700 dark:text-iwana-secondary-400"
             aria-hidden="true"
           />
-          <span>Verificación en dos pasos y políticas activas por empresa.</span>
+          <span>Verificación en dos pasos disponible</span>
         </div>
       </div>
     </form>

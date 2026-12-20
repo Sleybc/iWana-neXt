@@ -1,40 +1,60 @@
-export const AUTH_FORM_PANEL_PREMIUM_CLASS =
-  'rounded-[30px] border border-white/70 bg-white/95 p-8 shadow-iwana-lg lg:p-12 dark:border-dark-border dark:bg-dark-surface-2 dark:shadow-none';
+/**
+ * Receta visual de las pantallas de acceso (lámina aprobada 2026-12-20), aplicada por className
+ * sobre las primitives Button e Input. Las variantes de alto de ventana (900 y 800 px) son la
+ * compactación de la lámina. Las clases van literales: Tailwind no ve las que se arman con plantillas.
+ */
+export const AUTH_FORM_PANEL_PREMIUM_CLASS = `rounded-[30px] border border-white/70 bg-white/95 p-8 shadow-iwana-lg lg:p-10 lg:[@media(max-height:900px)]:px-9 lg:[@media(max-height:900px)]:py-8 lg:[@media(max-height:800px)]:py-7 dark:border-dark-border dark:bg-dark-surface-2 dark:shadow-none`;
 
-export const AUTH_FORM_LABEL_CLASS = 'text-sm font-bold text-dark-surface dark:text-white';
+/** Separación entre campos del formulario. */
+export const AUTH_FORM_STACK_CLASS = `flex flex-col gap-5 lg:[@media(max-height:900px)]:gap-4 lg:[@media(max-height:800px)]:gap-3.5`;
 
-export const AUTH_FORM_INPUT_BASE_CLASS =
-  'h-10 w-full rounded-xl border pointer-coarse:h-11 bg-iwana-surface-soft pl-12 text-base text-slate-900 placeholder:text-slate-400 transition-all focus:border-transparent focus:outline-none focus:ring-2 dark:border-iwana-neutral-600 dark:bg-dark-surface-3 dark:text-white dark:placeholder:text-gray-400';
+/**
+ * Fondo y borde de los controles, también para `Textarea`. El borde de error va con `aria-invalid:`
+ * porque el `className` pisa el borde de error de la primitive.
+ */
+export const AUTH_FORM_CONTROL_SURFACE_CLASS =
+  'border-iwana-neutral-200 bg-iwana-surface-soft hover:border-iwana-neutral-400 placeholder:text-iwana-neutral-700 aria-invalid:border-error-600 aria-invalid:hover:border-error-600 dark:border-dark-border-2 dark:hover:border-iwana-neutral-700 dark:placeholder:text-iwana-neutral-400 dark:aria-invalid:border-error-400 dark:aria-invalid:hover:border-error-400';
 
-export const AUTH_FORM_INPUT_WITH_LEADING_ICON_CLASS = `${AUTH_FORM_INPUT_BASE_CLASS} pr-4`;
-export const AUTH_FORM_INPUT_WITH_BOTH_ICONS_CLASS = `${AUTH_FORM_INPUT_BASE_CLASS} pr-12`;
+/** Campo de 56 px (52 con ventana baja). */
+export const AUTH_FORM_FIELD_CLASS = `h-14 px-4 text-base pointer-coarse:h-14 pointer-coarse:text-base lg:[@media(max-height:900px)]:h-13 ${AUTH_FORM_CONTROL_SURFACE_CLASS}`;
+export const AUTH_FORM_FIELD_ICON_CLASS = `${AUTH_FORM_FIELD_CLASS} pl-12`;
+// El botón del ojo es de la primitive: se ensancha a 44 px por selector de hermano.
+const EYE_BUTTON = '[&~button]:size-11 [&~button_svg]:size-5';
+export const AUTH_FORM_FIELD_PASSWORD_CLASS = `${AUTH_FORM_FIELD_CLASS} pr-13 ${EYE_BUTTON}`;
+export const AUTH_FORM_FIELD_ICON_PASSWORD_CLASS = `${AUTH_FORM_FIELD_ICON_CLASS} pr-13 ${EYE_BUTTON}`;
+/** Para `startIconClassName`: icono de 20 px en el tono oscuro de la lámina. */
+export const AUTH_FORM_FIELD_ICON_SLOT_CLASS =
+  'left-4 text-iwana-neutral-700 dark:text-iwana-neutral-400 [&_svg]:size-5';
 
-export const AUTH_FORM_ICON_LEADING_CLASS =
-  'absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400 dark:text-gray-400';
+/**
+ * Fila de contraseña: el enlace va después del campo en el DOM y la cuadrícula lo sube a la línea
+ * de la etiqueta. Exige que el `FormField` (o el contenedor de `Input`) lleve `contents`.
+ */
+export const AUTH_FORM_FORGOT_ROW_CLASS =
+  'grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 [&_label]:pb-0 [&_label~*]:col-span-2';
+export const AUTH_FORM_FORGOT_LINK_CLASS =
+  'col-start-2 row-start-1 justify-self-end font-semibold pointer-coarse:-my-2.5 text-iwana-secondary-800 dark:text-iwana-secondary-400';
 
-export const AUTH_FORM_ICON_TRAILING_BUTTON_CLASS =
-  'absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-slate-600 dark:text-gray-400 dark:hover:text-gray-300';
+/** Botón principal: lima con texto azul noche, igual en claro y oscuro. */
+export const AUTH_FORM_PRIMARY_BUTTON_CLASS = `mt-1 h-14 w-full gap-2.5 bg-iwana-secondary text-lg font-bold text-iwana-primary hover:bg-iwana-secondary-400 active:scale-[0.99] active:bg-iwana-secondary-600 pointer-coarse:h-14 lg:[@media(max-height:900px)]:h-13 dark:bg-iwana-secondary dark:text-iwana-primary dark:hover:bg-iwana-secondary-400 dark:active:bg-iwana-secondary-600 [&_svg]:size-5`;
 
-export const AUTH_FORM_INPUT_FOCUS_CLASS =
-  'border-slate-200 focus:ring-iwana-secondary-700 dark:focus:ring-iwana-secondary';
-export const AUTH_FORM_INPUT_ERROR_CLASS = 'border-red-500 focus:ring-red-500';
+/** Botón secundario que comparte fila con el principal: mismo alto. */
+export const AUTH_FORM_SECONDARY_BUTTON_CLASS =
+  'h-14 pointer-coarse:h-14 lg:[@media(max-height:900px)]:h-13';
 
-export const AUTH_FORM_ERROR_CLASS = 'mt-1 text-xs text-red-600 dark:text-red-400';
+export const AUTH_FORM_SECURE_FOOTER_CLASS = `mt-5 flex flex-col items-center gap-2 border-t border-iwana-neutral-200 pt-4 text-center lg:[@media(max-height:900px)]:mt-4 lg:[@media(max-height:900px)]:pt-3 dark:border-dark-border`;
 
-export const AUTH_FORM_ALERT_ERROR_CLASS =
-  'flex items-start gap-3 rounded-[24px] border border-red-200/80 bg-[linear-gradient(135deg,rgba(254,242,242,0.98),rgba(254,226,226,0.82))] px-4 py-3 text-sm text-red-700 shadow-iwana-soft dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:shadow-none';
+/** Panel de marca, igual en portal y web. */
+export const AUTH_FORM_ASIDE_CLASS = `relative hidden gap-8 border-r border-white/10 text-white lg:flex lg:flex-col lg:justify-between lg:p-12 lg:[@media(max-height:900px)]:px-11 lg:[@media(max-height:900px)]:py-9`;
+export const AUTH_FORM_ASIDE_EYEBROW_CLASS =
+  'mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-300';
+export const AUTH_FORM_ASIDE_TITLE_CLASS =
+  'max-w-xl text-[40px] font-bold leading-[1.2] tracking-[-0.025em] text-white';
+export const AUTH_FORM_ASIDE_ACCENT_CLASS = 'block text-iwana-secondary-300';
+export const AUTH_FORM_ASIDE_LEAD_CLASS =
+  'mt-5 max-w-md text-base leading-relaxed text-iwana-neutral-300';
+export const AUTH_FORM_ASIDE_COPY_CLASS = 'text-sm text-iwana-neutral-300';
 
-export const AUTH_FORM_ALERT_INFO_CLASS =
-  'flex items-start gap-3 rounded-[24px] border border-sky-200/80 bg-[linear-gradient(135deg,rgba(239,246,255,0.98),rgba(224,242,254,0.82))] px-4 py-3 text-sm text-sky-700 shadow-iwana-soft dark:border-sky-800 dark:bg-sky-900/20 dark:text-sky-300 dark:shadow-none';
-
-export const AUTH_FORM_SECTION_CARD_CLASS =
-  'rounded-2xl border border-gray-100 bg-gray-50/60 p-4 dark:border-dark-border dark:bg-dark-surface-3/60';
-
-export const AUTH_FORM_INFO_BOX_CLASS =
-  'rounded-[24px] border border-iwana-primary-100 bg-[linear-gradient(135deg,rgba(248,250,245,0.96),rgba(255,255,255,0.92))] p-4 shadow-iwana-soft dark:border-dark-border dark:bg-dark-surface-3 dark:shadow-none';
-
-export const AUTH_FORM_PRIMARY_BUTTON_CLASS =
-  'mt-4 flex w-full items-center justify-center gap-2 rounded-xl !bg-iwana-secondary text-lg font-bold !text-dark-surface shadow-lg shadow-iwana-secondary/20 transition-all hover:!bg-[#94b126] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70';
-
-export const AUTH_FORM_SECURE_FOOTER_CLASS =
-  'mt-8 flex flex-col items-center gap-2 border-t border-slate-100 pt-6 text-center dark:border-dark-border';
+/** Rótulo previo al título de la tarjeta. */
+export const AUTH_FORM_INTRO_EYEBROW_CLASS =
+  'mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400';

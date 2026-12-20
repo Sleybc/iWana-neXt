@@ -255,7 +255,7 @@ test.describe('Portal auth + notifications', () => {
     const loginA11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(loginA11y.violations).toEqual([]);
 
-    await page.getByPlaceholder('ejemplo: isp-demo').fill('isp-demo');
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill('isp-demo');
     await page.getByLabel(/correo electrónico/i).fill('admin@test-isp.co');
     await page.getByPlaceholder('••••••••').fill('Password123!');
     await page.getByRole('button', { name: 'Ingresar' }).click();

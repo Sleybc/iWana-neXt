@@ -17,7 +17,7 @@ describe('LoginBrandPanel', () => {
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('Producto de prueba');
     expect(heading).toHaveTextContent('Superficie de prueba');
-    expect(heading).not.toHaveTextContent('Sistema Integrado');
+    expect(heading).not.toHaveTextContent('Tu empresa al día');
   });
 
   it('con la opción apagada no revela el nombre de la superficie', () => {
@@ -25,8 +25,16 @@ describe('LoginBrandPanel', () => {
 
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('iWana neXt');
-    expect(heading).toHaveTextContent('Sistema Integrado');
+    expect(heading).toHaveTextContent('Tu empresa al día');
     expect(heading).not.toHaveTextContent('Superficie de prueba');
     expect(heading).not.toHaveTextContent('Producto de prueba');
+  });
+
+  it('usa el texto y el pie cortos del panel, sin píldora', () => {
+    render(<LoginBrandPanel />);
+
+    expect(screen.getByText('Toda la operación en un solo lugar.')).toBeInTheDocument();
+    expect(screen.getByText('© 2026 iWana neXt')).toBeInTheDocument();
+    expect(screen.queryByText(/trazabilidad activas/)).not.toBeInTheDocument();
   });
 });

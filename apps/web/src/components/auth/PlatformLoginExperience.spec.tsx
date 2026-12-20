@@ -51,4 +51,15 @@ describe('PlatformLoginExperience', () => {
     expect(screen.getByText('Plataforma iWana')).toBeInTheDocument();
     expect(screen.queryByText(/gobierno/i)).not.toBeInTheDocument();
   });
+
+  it('muestra el panel de marca sin píldoras y con pie corto', () => {
+    render(<PlatformLoginExperience />);
+
+    expect(screen.getByText('Centro operativo')).toBeInTheDocument();
+    expect(
+      screen.getByText('Empresas, usuarios y actividad en un solo lugar.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('© 2026 iWana neXt')).toBeInTheDocument();
+    expect(screen.queryByText('Acceso seguro')).not.toBeInTheDocument();
+  });
 });

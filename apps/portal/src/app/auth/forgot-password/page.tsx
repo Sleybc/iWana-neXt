@@ -5,7 +5,15 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Button, FormField, FormStatus, Input } from '@iwana/ui';
+import {
+  AUTH_FORM_FIELD_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_STACK_CLASS,
+  Button,
+  FormField,
+  FormStatus,
+  Input,
+} from '@iwana/ui';
 import { AuthIntro } from '@/components/auth/AuthIntro';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { LoginBrandPanel } from '@/components/auth/LoginBrandPanel';
@@ -68,7 +76,7 @@ export default function ForgotPasswordPage() {
         />
       }
     >
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+      <form onSubmit={handleSubmit(onSubmit)} className={AUTH_FORM_STACK_CLASS} noValidate>
         <FormField
           label="Empresa"
           errorOrigin="submit"
@@ -78,6 +86,7 @@ export default function ForgotPasswordPage() {
             type="text"
             placeholder="isp-demo"
             autoComplete="organization"
+            className={AUTH_FORM_FIELD_CLASS}
             {...register('tenantSlug')}
           />
         </FormField>
@@ -91,6 +100,7 @@ export default function ForgotPasswordPage() {
             type="email"
             placeholder="persona@example.com"
             autoComplete="email"
+            className={AUTH_FORM_FIELD_CLASS}
             {...register('email')}
           />
         </FormField>
@@ -100,7 +110,7 @@ export default function ForgotPasswordPage() {
           message={serverError ?? serverMessage ?? undefined}
         />
 
-        <Button type="submit" className="w-full" loading={isSubmitting}>
+        <Button type="submit" className={AUTH_FORM_PRIMARY_BUTTON_CLASS} loading={isSubmitting}>
           {isSubmitting ? 'Enviando...' : 'Enviar enlace de recuperación'}
         </Button>
       </form>

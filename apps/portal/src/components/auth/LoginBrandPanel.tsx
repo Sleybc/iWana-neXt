@@ -1,6 +1,13 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import {
+  AUTH_FORM_ASIDE_ACCENT_CLASS,
+  AUTH_FORM_ASIDE_CLASS,
+  AUTH_FORM_ASIDE_COPY_CLASS,
+  AUTH_FORM_ASIDE_EYEBROW_CLASS,
+  AUTH_FORM_ASIDE_LEAD_CLASS,
+  AUTH_FORM_ASIDE_TITLE_CLASS,
+} from '@iwana/ui';
 import { type TenantPublicBranding } from '@/lib/api-client';
 
 /**
@@ -12,7 +19,6 @@ interface LoginBrandPanelProps {
   isLoadingBranding?: boolean;
   title?: string;
   subtitle?: string;
-  children?: ReactNode;
 }
 
 export function LoginBrandPanel({
@@ -20,24 +26,20 @@ export function LoginBrandPanel({
   isLoadingBranding = false,
   title,
   subtitle,
-  children,
 }: LoginBrandPanelProps) {
   const headerLogo = branding?.logoDarkUrl ?? branding?.logoLightUrl;
   const productName = branding?.productName ?? branding?.displayName ?? 'iWana neXt';
   const surfaceName = branding?.surfaceName ?? 'Portal empresarial';
-  const resolvedTitle = title ?? (branding?.showTenantName ? productName : 'iWana neXt');
-  const resolvedSubtitle =
-    subtitle ??
-    (branding?.showTenantName
-      ? `Acceso seguro al portal de ${productName} con políticas activas y trazabilidad por empresa.`
-      : 'Autenticación segura, verificación en dos pasos y trazabilidad para la operación empresarial.');
+  const brandName = branding?.showTenantName ? productName : 'iWana neXt';
+  const resolvedTitle = title ?? brandName;
+  const resolvedSubtitle = subtitle ?? 'Toda la operación en un solo lugar.';
 
   return (
-    <div className="relative hidden border-r border-white/10 p-8 text-white lg:flex lg:flex-col lg:justify-between lg:p-16">
+    <div className={AUTH_FORM_ASIDE_CLASS}>
       <div className="relative z-10 flex items-center gap-3">
         {headerLogo ? (
           <div className="flex h-12 min-w-[140px] items-center rounded-2xl bg-white/8 px-4 backdrop-blur-md">
-            <img src={headerLogo} alt={resolvedTitle} className="max-h-7 w-auto object-contain" />
+            <img src={headerLogo} alt={brandName} className="max-h-7 w-auto object-contain" />
           </div>
         ) : (
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-iwana-secondary text-dark-surface">
@@ -60,34 +62,23 @@ export function LoginBrandPanel({
             </svg>
           </div>
         )}
-        <span className="text-2xl font-bold tracking-tight text-white">{resolvedTitle}</span>
+        <span className="text-2xl font-bold tracking-tight text-white">{brandName}</span>
       </div>
 
-      <div className="relative z-10 my-auto">
-        <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.26em] text-iwana-secondary">
+      <div className="relative z-10">
+        <p className={AUTH_FORM_ASIDE_EYEBROW_CLASS}>
           {isLoadingBranding ? 'Resolviendo identidad' : 'Acceso empresarial'}
         </p>
-        <h1 className="mb-4 max-w-xl text-3xl font-bold leading-tight tracking-tight text-white lg:text-5xl">
+        <h1 className={AUTH_FORM_ASIDE_TITLE_CLASS}>
           {resolvedTitle}
-          <br />
-          <span className="text-iwana-secondary">
-            {branding?.showTenantName ? surfaceName : 'Sistema Integrado'}
+          <span className={AUTH_FORM_ASIDE_ACCENT_CLASS}>
+            {branding?.showTenantName || title ? surfaceName : 'Tu empresa al día'}
           </span>
         </h1>
-        <p className="max-w-md text-base leading-relaxed text-iwana-neutral-400">
-          {resolvedSubtitle}
-        </p>
-        {children ?? (
-          <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-iwana-neutral-300 backdrop-blur-md">
-            <span className="h-2 w-2 rounded-full bg-iwana-secondary" aria-hidden="true" />
-            Verificación en dos pasos y trazabilidad activas por empresa
-          </div>
-        )}
+        <p className={AUTH_FORM_ASIDE_LEAD_CLASS}>{resolvedSubtitle}</p>
       </div>
 
-      <div className="relative z-10 text-sm text-iwana-neutral-400">
-        © 2026 iwana. Todos los derechos reservados.
-      </div>
+      <p className={`relative z-10 ${AUTH_FORM_ASIDE_COPY_CLASS}`}>© 2026 {brandName}</p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 # INFORME — Adopción de flujos
 
-**Versión:** 1.0 · **Estado:** fase cerrada el 2026-12-17; falta G6.5 de dos arreglos (ver «Cierre de la fase») · **Plan:** [`2026-12-16-adopcion-de-flujos.md`](../plans/2026-12-16-adopcion-de-flujos.md)
+**Versión:** 1.0 · **Estado:** fase cerrada el 2026-12-17, con G6.5 GO (ver «Cierre de la fase») · **Plan:** [`2026-12-16-adopcion-de-flujos.md`](../plans/2026-12-16-adopcion-de-flujos.md)
 
 ## Ola 1 — Hora de la empresa y defectos visibles (2026-12-16)
 
@@ -376,7 +376,7 @@ El dueño autorizó el cierre el 2026-12-17. Las olas 1 a 6 están publicadas ha
 
 En el mismo tren salieron arreglos ajenos a las olas: búsqueda de órdenes y protección de titulares (`7dd3df90`, `46252acd`, `a05d019c`) y foco al activar promociones (`551e9d57`).
 
-**Defectos hallados por el dueño en el estable**, corregidos, desplegados y confirmados por él; sin push:
+**Defectos hallados por el dueño en el estable**, corregidos, desplegados y confirmados por él. Publicados con v0.1.3 (`437590cf`), G6.5 GO el 2026-12-17: CI 50141775096, en su segundo intento (el primero agotó el tiempo en R4.1 parte 1/2, sin pruebas fallidas), y E2E Web Admin Smoke 50141775170:
 
 | Commit     | Defecto                                                                                                                                                                                        | Arreglo y prueba                                                                                                                                                                                                                                                            |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -399,8 +399,7 @@ En el mismo tren salieron arreglos ajenos a las olas: búsqueda de órdenes y pr
 | Órdenes que la búsqueda aún puede mostrar sin comprobar al titular: [informe de búsqueda](INFORME-TRANSVERSAL-BUSQUEDA-PORTAL-v1.0.md), deuda (e) a (h)                                 | Dueño, como CTO; luego `sr-backend` |
 | Coordenadas con el mismo tipo inexacto, sin síntoma encontrado: `party`, `expediente-record`, `coverage-check` y `subscriber`, donde la API entrega texto y OpenAPI dice número         | `sr-backend`                        |
 | `lock_timeout`, visitas vencidas y orden de bloqueos de la supresión (ola 6, «Servidor»)                                                                                                | `sr-backend`                        |
-| `pnpm release patch` con las frases de `unreleased` y su tag; publicar con él `7d30d300` y `59bb21a5`, y comprobar su G6.5                                                              | Sesión coordinadora                 |
 
 **Revisión `docs-governance`:** 3 bloqueantes (pendientes ya hechos en el plan y versión sin registrar aquí) y 5 menores, corregidos.
 
-**No verificado en la fase:** confirmar una visita y «Reagendar» en el estable con un usuario real (en la última comprobación había 0 eventos y 0 reagendamientos); Firefox, Safari y lector de pantalla; G6.5 de `7d30d300` y `59bb21a5`.
+**No verificado en la fase:** confirmar una visita y «Reagendar» en el estable con un usuario real (en la última comprobación había 0 eventos y 0 reagendamientos); Firefox, Safari y lector de pantalla.

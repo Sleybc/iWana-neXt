@@ -868,7 +868,7 @@ test.describe('Dashboard empresarial — baseline CA (selectores semánticos D-6
     await setupDashboardMocks(page, { role: 'ADMIN' });
     await page.goto('/auth/login');
 
-    await page.getByPlaceholder('ejemplo: isp-demo').fill(MOCK_TENANT_SLUG);
+    await page.getByPlaceholder('ejemplo: empresa-demo').fill(MOCK_TENANT_SLUG);
     await page.getByLabel(/correo/i).fill('admin@test-isp.co');
     await page.getByRole('textbox', { name: /^contraseña/i }).fill('PasswordSegura123!');
     await page.getByRole('button', { name: /ingresar/i }).click();

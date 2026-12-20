@@ -42,10 +42,31 @@ describe('LoginForm (portal)', () => {
     jest.clearAllMocks();
   });
 
+  it('pone el enlace de contraseña después del campo, sin tabindex positivo, y usa el botón principal compartido', () => {
+    render(<LoginForm tenantSlug="" tenantLocked={false} onTenantSlugChange={jest.fn()} />);
+
+    const password = screen.getByPlaceholderText('••••••••');
+    const eye = screen.getByRole('button', { name: 'Mostrar contraseña' });
+    const link = screen.getByRole('link', { name: '¿Olvidaste tu contraseña?' });
+    const submit = screen.getByRole('button', { name: 'Ingresar' });
+    const follows = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    expect(follows(password, eye)).toBe(true);
+    expect(follows(eye, link)).toBe(true);
+    expect(follows(link, submit)).toBe(true);
+    expect(link).toHaveClass('col-start-2', 'row-start-1');
+    expect(
+      document.querySelectorAll('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])'),
+    ).toHaveLength(0);
+    expect(submit).toHaveClass('h-14', 'bg-iwana-secondary', 'text-iwana-primary', 'font-bold');
+    expect(submit).not.toHaveClass('bg-iwana-primary');
+  });
+
   it('muestra empresa bloqueada cuando viene por variable de entorno', () => {
     render(<LoginForm tenantSlug="isp-env" tenantLocked onTenantSlugChange={jest.fn()} />);
 
-    const tenantInput = screen.getByPlaceholderText('ejemplo: isp-demo');
+    const tenantInput = screen.getByPlaceholderText('ejemplo: empresa-demo');
     expect(tenantInput).toBeDisabled();
     expect(
       screen.getByText(/Empresa bloqueada por configuración global del sistema/i),
@@ -77,7 +98,7 @@ describe('LoginForm (portal)', () => {
 
     render(<LoginFormWrapper />);
 
-    fireEvent.change(screen.getByPlaceholderText('ejemplo: isp-demo'), {
+    fireEvent.change(screen.getByPlaceholderText('ejemplo: empresa-demo'), {
       target: { value: '  ISP-DEMO  ' },
     });
     fireEvent.change(screen.getByLabelText('Correo electrónico'), {

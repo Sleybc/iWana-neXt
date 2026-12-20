@@ -25,6 +25,15 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  AUTH_FORM_FIELD_ICON_CLASS,
+  AUTH_FORM_FIELD_ICON_PASSWORD_CLASS,
+  AUTH_FORM_FIELD_ICON_SLOT_CLASS,
+  AUTH_FORM_FORGOT_LINK_CLASS,
+  AUTH_FORM_FORGOT_ROW_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_SECONDARY_BUTTON_CLASS,
+  AUTH_FORM_SECURE_FOOTER_CLASS,
+  AUTH_FORM_STACK_CLASS,
   Badge,
   Button,
   Card,
@@ -168,7 +177,7 @@ export function LoginForm() {
     return (
       <form
         onSubmit={onEmailSubmit}
-        className="flex flex-col gap-6"
+        className={AUTH_FORM_STACK_CLASS}
         noValidate
         aria-label="Formulario de correo inicial"
       >
@@ -185,7 +194,9 @@ export function LoginForm() {
           type="email"
           autoComplete="email"
           placeholder="persona@example.com"
-          startIcon={<Mail className="size-4" />}
+          startIcon={<Mail />}
+          startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+          className={AUTH_FORM_FIELD_ICON_CLASS}
           error={emailForm.formState.errors.email?.message}
           {...emailForm.register('email')}
         />
@@ -198,9 +209,7 @@ export function LoginForm() {
 
         <Button
           type="submit"
-          variant="lime"
-          size="lg"
-          className="w-full"
+          className={AUTH_FORM_PRIMARY_BUTTON_CLASS}
           loading={emailForm.formState.isSubmitting}
         >
           {emailForm.formState.isSubmitting ? (
@@ -220,7 +229,7 @@ export function LoginForm() {
     return (
       <form
         onSubmit={onPasswordSubmit}
-        className="flex flex-col gap-6"
+        className={AUTH_FORM_STACK_CLASS}
         noValidate
         aria-label="Formulario de creación de contraseña"
       >
@@ -246,7 +255,9 @@ export function LoginForm() {
           type="password"
           placeholder="••••••••••"
           autoComplete="new-password"
-          startIcon={<LockKeyhole className="size-4" />}
+          startIcon={<LockKeyhole />}
+          startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+          className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
           error={passwordForm.formState.errors.password?.message}
           {...passwordForm.register('password')}
         />
@@ -256,7 +267,9 @@ export function LoginForm() {
           type="password"
           placeholder="••••••••••"
           autoComplete="new-password"
-          startIcon={<LockKeyhole className="size-4" />}
+          startIcon={<LockKeyhole />}
+          startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+          className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
           error={passwordForm.formState.errors.confirmPassword?.message}
           {...passwordForm.register('confirmPassword')}
         />
@@ -271,18 +284,15 @@ export function LoginForm() {
           <Button
             type="button"
             variant="secondary"
-            size="lg"
             onClick={handleBackToEmail}
-            className="flex-1"
+            className={`${AUTH_FORM_SECONDARY_BUTTON_CLASS} flex-1`}
           >
             <ArrowLeft aria-hidden="true" />
             Atrás
           </Button>
           <Button
             type="submit"
-            variant="lime"
-            size="lg"
-            className="flex-[2]"
+            className={`${AUTH_FORM_PRIMARY_BUTTON_CLASS} mt-0 flex-[2]`}
             loading={passwordForm.formState.isSubmitting}
           >
             {passwordForm.formState.isSubmitting ? 'Creando cuenta' : 'Crear cuenta'}
@@ -312,42 +322,37 @@ export function LoginForm() {
   return (
     <form
       onSubmit={loginForm.handleSubmit(onLoginSubmit)}
-      className="flex flex-col gap-6"
+      className={AUTH_FORM_STACK_CLASS}
       noValidate
       aria-label="Formulario de inicio de sesión"
     >
-      <Card variant="soft" density="compact">
-        <CardContent>
-          <CardTitle as="h3">Acceso administrativo</CardTitle>
-          <CardDescription>
-            Usa tu cuenta de plataforma para revisar empresas, usuarios internos y actividad
-            operativa con trazabilidad centralizada.
-          </CardDescription>
-        </CardContent>
-      </Card>
-
       <Input
         label="Correo electrónico"
         type="email"
         placeholder="persona@example.com"
         autoComplete="email"
-        startIcon={<UserRound className="size-4" />}
+        startIcon={<UserRound />}
+        startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+        className={AUTH_FORM_FIELD_ICON_CLASS}
         error={loginForm.formState.errors.email?.message}
         {...loginForm.register('email')}
       />
 
-      <div className="flex flex-col gap-2">
+      <div className={AUTH_FORM_FORGOT_ROW_CLASS}>
         <Input
+          containerClassName="contents"
           label="Contraseña"
           type="password"
           placeholder="••••••••"
           autoComplete="current-password"
-          startIcon={<LockKeyhole className="size-4" />}
+          startIcon={<LockKeyhole />}
+          startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+          className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
           error={loginForm.formState.errors.password?.message}
           {...loginForm.register('password')}
         />
-        <Button asChild variant="link" inline className="self-end">
-          <a href="/auth/forgot-password">¿Necesitas ayuda con tu acceso?</a>
+        <Button asChild variant="link" inline className={AUTH_FORM_FORGOT_LINK_CLASS}>
+          <a href="/auth/forgot-password">¿Olvidaste tu contraseña?</a>
         </Button>
       </div>
 
@@ -359,9 +364,7 @@ export function LoginForm() {
 
       <Button
         type="submit"
-        variant="lime"
-        size="lg"
-        className="mt-2 w-full"
+        className={AUTH_FORM_PRIMARY_BUTTON_CLASS}
         loading={loginForm.formState.isSubmitting}
       >
         {loginForm.formState.isSubmitting ? (
@@ -374,18 +377,14 @@ export function LoginForm() {
         )}
       </Button>
 
-      <div className="mt-2 flex flex-col items-center gap-2 border-t border-line-subtle pt-6 text-center">
-        <div className="flex items-center gap-1 text-xs font-semibold text-iwana-neutral-800 dark:text-iwana-neutral-300">
+      <div className={AUTH_FORM_SECURE_FOOTER_CLASS}>
+        <div className="flex items-center gap-2 text-xs font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
           <ShieldCheck
             className="size-4 text-iwana-secondary-700 dark:text-iwana-secondary-400"
             aria-hidden="true"
           />
-          <span>Sesión protegida</span>
+          <span>Protegido con verificación en dos pasos</span>
         </div>
-        <p className="text-xs text-iwana-neutral-800 dark:text-iwana-neutral-300">
-          El acceso se valida con controles de seguridad, verificación adicional cuando aplica y
-          registro centralizado de actividad.
-        </p>
       </div>
     </form>
   );

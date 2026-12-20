@@ -1,5 +1,6 @@
 'use client';
 
+import { AUTH_FORM_INTRO_EYEBROW_CLASS } from '@iwana/ui';
 import { LoginForm } from '@/components/auth/LoginForm';
 import {
   PlatformAuthExperience,
@@ -21,17 +22,16 @@ export function PlatformLoginExperience({ variant = 'premium' }: PlatformLoginEx
       variant={variant}
       ariaLabel="Página de inicio de sesión"
       shellTestId="platform-login-shell"
-      asideAccent="Centro operativo integrado"
-      asideDescription="Ingresa con tu cuenta de plataforma para coordinar empresas, usuarios internos y trazabilidad desde un solo lugar."
+      asideAccent="Centro operativo"
+      asideDescription="Empresas, usuarios y actividad en un solo lugar."
       intro={
         <>
-          <p className="portal-eyebrow mb-3">{branding.surfaceName}</p>
-          <h2 className="mb-2 text-3xl font-bold text-iwana-primary dark:text-white">
+          <p className={AUTH_FORM_INTRO_EYEBROW_CLASS}>{branding.surfaceName}</p>
+          <h2 className="mb-2 text-2xl font-bold wrap-break-word text-iwana-primary sm:text-3xl dark:text-white">
             Bienvenido a {branding.productName}
           </h2>
           <p className="text-base text-iwana-neutral-800 dark:text-iwana-neutral-300">
-            Ingresa con tu cuenta de plataforma para administrar empresas, usuarios internos y
-            actividad operativa.
+            Ingresa con tu cuenta de plataforma.
           </p>
         </>
       }

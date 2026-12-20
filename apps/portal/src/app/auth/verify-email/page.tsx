@@ -7,7 +7,17 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Button, FormField, FormStatus, Input, Textarea } from '@iwana/ui';
+import {
+  AUTH_FORM_CONTROL_SURFACE_CLASS,
+  AUTH_FORM_FIELD_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_STACK_CLASS,
+  Button,
+  FormField,
+  FormStatus,
+  Input,
+  Textarea,
+} from '@iwana/ui';
 import { AuthIntro } from '@/components/auth/AuthIntro';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { LoginBrandPanel } from '@/components/auth/LoginBrandPanel';
@@ -107,7 +117,11 @@ function VerifyEmailContent() {
       }
     >
       <div className="space-y-8">
-        <form onSubmit={verifyForm.handleSubmit(onVerify)} className="space-y-4" noValidate>
+        <form
+          onSubmit={verifyForm.handleSubmit(onVerify)}
+          className={AUTH_FORM_STACK_CLASS}
+          noValidate
+        >
           <FormField
             label="Empresa"
             errorOrigin="submit"
@@ -115,7 +129,12 @@ function VerifyEmailContent() {
               ? { error: verifyErrors.tenantSlug.message }
               : {})}
           >
-            <Input type="text" placeholder="isp-demo" {...verifyForm.register('tenantSlug')} />
+            <Input
+              type="text"
+              placeholder="isp-demo"
+              className={AUTH_FORM_FIELD_CLASS}
+              {...verifyForm.register('tenantSlug')}
+            />
           </FormField>
 
           <FormField
@@ -125,6 +144,7 @@ function VerifyEmailContent() {
           >
             <Textarea
               rows={3}
+              className={AUTH_FORM_CONTROL_SURFACE_CLASS}
               placeholder="Pega aquí el código"
               {...verifyForm.register('token')}
             />
@@ -135,7 +155,11 @@ function VerifyEmailContent() {
             message={verifyError ?? verifyMessage ?? undefined}
           />
 
-          <Button type="submit" className="w-full" loading={verifyForm.formState.isSubmitting}>
+          <Button
+            type="submit"
+            className={AUTH_FORM_PRIMARY_BUTTON_CLASS}
+            loading={verifyForm.formState.isSubmitting}
+          >
             {verifyForm.formState.isSubmitting ? 'Verificando...' : 'Verificar correo'}
           </Button>
         </form>
@@ -150,7 +174,11 @@ function VerifyEmailContent() {
             </p>
           </div>
 
-          <form onSubmit={resendForm.handleSubmit(onResend)} className="space-y-4" noValidate>
+          <form
+            onSubmit={resendForm.handleSubmit(onResend)}
+            className={AUTH_FORM_STACK_CLASS}
+            noValidate
+          >
             <div className="grid gap-4 md:grid-cols-2">
               <FormField
                 label="Empresa"
@@ -159,7 +187,12 @@ function VerifyEmailContent() {
                   ? { error: resendErrors.tenantSlug.message }
                   : {})}
               >
-                <Input type="text" placeholder="isp-demo" {...resendForm.register('tenantSlug')} />
+                <Input
+                  type="text"
+                  placeholder="isp-demo"
+                  className={AUTH_FORM_FIELD_CLASS}
+                  {...resendForm.register('tenantSlug')}
+                />
               </FormField>
 
               <FormField
@@ -170,6 +203,7 @@ function VerifyEmailContent() {
                 <Input
                   type="email"
                   placeholder="persona@example.com"
+                  className={AUTH_FORM_FIELD_CLASS}
                   {...resendForm.register('email')}
                 />
               </FormField>

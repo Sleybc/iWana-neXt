@@ -129,6 +129,7 @@ Qué usar (y qué nunca) al construir cada patrón de pantalla. Fuentes reales: 
 
 - Split-screen: panel oscuro de marca (imagen + gradiente + logo en badge lima + patrón de puntos) + card blanca `rounded-2xl shadow-2xl max-w-[480px]` (valor previo al contrato; se actualiza con la ola 5 del plan `docs/plans/2026-12-08-lenguaje-visual-unico.md`).
 - **Usa:** `AuthPremiumShell`, `AuthBrandHeader`, `auth-form-styles` de `@iwana/ui`. Aquí sí se permiten glass y decoración orgánica (pantalla de marca).
+- **Excepción v2.52 (contrato DS, 2026-12-20):** botón principal y campos de estas pantallas usan las constantes de `auth-form-styles.ts` (botón `secondary` con texto `primary`, 56/52 px; campo con borde suave bajo 3:1, riesgo aceptado por el dueño); no es patrón para otras pantallas.
 
 ## 13. Timeline de actividad
 

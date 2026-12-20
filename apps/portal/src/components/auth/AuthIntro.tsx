@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import { AUTH_FORM_INTRO_EYEBROW_CLASS } from '@iwana/ui';
 
 interface AuthIntroProps {
   title: ReactNode;
@@ -20,15 +21,11 @@ export function AuthIntro({
 }: AuthIntroProps) {
   return (
     <>
-      {eyebrow ? (
-        <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-iwana-secondary-700 dark:text-iwana-secondary-400">
-          {eyebrow}
-        </p>
-      ) : null}
+      {eyebrow ? <p className={AUTH_FORM_INTRO_EYEBROW_CLASS}>{eyebrow}</p> : null}
       <Heading
         ref={titleRef}
         tabIndex={titleRef ? -1 : undefined}
-        className="mb-2 text-3xl font-bold text-iwana-primary focus:outline-none dark:text-white"
+        className="mb-2 text-2xl font-bold wrap-break-word text-iwana-primary sm:text-3xl focus:outline-none dark:text-white"
       >
         {title}
       </Heading>

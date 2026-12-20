@@ -1,10 +1,9 @@
 {
   "U4:hex": {
-    "components/auth/auth-form-styles.ts": 1,
     "components/auth/AuthPremiumShell.tsx": 1
   },
   "U4:rounded-arbitrary": {
-    "components/auth/auth-form-styles.ts": 4,
+    "components/auth/auth-form-styles.ts": 1,
     "components/Chart.tsx": 1,
     "components/SectionAccordion.tsx": 1
   },
@@ -13,11 +12,9 @@
     "components/SectionAccordion.tsx": 2
   },
   "U4:palette-state": {
-    "components/auth/auth-form-styles.ts": 21,
     "components/OtpInput.tsx": 1
   },
   "U4:gray": {
-    "components/auth/auth-form-styles.ts": 6,
     "components/Chart.tsx": 15,
     "components/CheckboxCard.tsx": 6,
     "components/FormSection.tsx": 5,

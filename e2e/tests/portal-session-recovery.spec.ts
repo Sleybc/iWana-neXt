@@ -568,7 +568,7 @@ async function readNoReloadProbe(page: Page): Promise<string | undefined> {
 async function loginViaUi(page: Page): Promise<void> {
   await page.goto('/auth/login');
   await expect(page.getByRole('heading', { name: /bienvenido a/i })).toBeVisible();
-  await page.getByPlaceholder('ejemplo: isp-demo').fill(TENANT_SLUG);
+  await page.getByPlaceholder('ejemplo: empresa-demo').fill(TENANT_SLUG);
   await page.getByLabel(/correo electrónico/i).fill(USER_EMAIL);
   await page.getByPlaceholder('••••••••').fill('Password123!');
   await page.getByRole('button', { name: 'Ingresar' }).click();

@@ -3,7 +3,14 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, CodeField, FormStatus } from '@iwana/ui';
+import {
+  AUTH_FORM_FIELD_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_STACK_CLASS,
+  Button,
+  CodeField,
+  FormStatus,
+} from '@iwana/ui';
 import { ApiError } from '@/lib/api-client';
 import { mfaLoginUnauthorizedMessage } from '@/lib/auth-error-codes';
 import { useAuth } from './AuthProvider';
@@ -55,7 +62,7 @@ export function MfaVerifyForm() {
         e.preventDefault();
         handleVerify(code);
       }}
-      className="flex flex-col gap-6"
+      className={AUTH_FORM_STACK_CLASS}
       noValidate
     >
       <CodeField
@@ -63,12 +70,18 @@ export function MfaVerifyForm() {
         value={code}
         onValueChange={handleCodeChange}
         disabled={loading}
+        className={AUTH_FORM_FIELD_CLASS}
         aria-invalid={error ? true : undefined}
       />
 
       <FormStatus status={error ? 'error' : 'idle'} message={error ?? undefined} />
 
-      <Button type="submit" loading={loading} disabled={code.length !== 6} className="w-full">
+      <Button
+        type="submit"
+        loading={loading}
+        disabled={code.length !== 6}
+        className={AUTH_FORM_PRIMARY_BUTTON_CLASS}
+      >
         {loading ? 'Verificando...' : 'Verificar código'}
       </Button>
 

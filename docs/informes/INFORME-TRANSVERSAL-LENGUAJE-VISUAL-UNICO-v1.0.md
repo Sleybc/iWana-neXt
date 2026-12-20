@@ -4033,3 +4033,17 @@ El rango incluye correcciones de contratos, seguridad y zona horaria publicadas 
 **Para después:** festivos en Mes (lectura por rango en el servidor); zona horaria de Tareas y órdenes de trabajo; adopción de flujos (mover y reagendar visitas guardadas); cobertura de los cinco componentes de calendario bajo 80 %; «o arrástralo aquí» en celular; títulos de confirmación de la consola como pregunta; tildes en `TaskCoreFields.tsx`; y lo listado en 6b2.
 
 **No verificado en la fase:** lector de pantalla real; navegadores distintos de Chromium; despliegue de 6b en el estable.
+
+## Después del cierre — Pantallas de acceso (2026-12-20)
+
+Rediseño aprobado por el dueño sobre la lámina `docs/prototipo/prototipo_ingreso.html`; reglas y riesgo aceptado del borde en el contrato DS v2.52. Alcance: las pantallas bajo `AuthPremiumShell` en portal y web. Sin cambios en el flujo de autenticación.
+
+| Prueba                                         | Resultado                |
+| ---------------------------------------------- | ------------------------ |
+| `@iwana/ui`, completo                          | 107 suites, 1435 pruebas |
+| `@iwana/portal`, acceso y arquitectura         | 17 suites, 119 pruebas   |
+| `@iwana/web`, acceso y arquitectura            | 8 suites, 25 pruebas     |
+| E2E portal (acceso) / web (acceso y dashboard) | 21 de 21 / 14 de 14      |
+| Typecheck y lint de los tres paquetes          | Sin errores              |
+
+**Límites:** verificar correo excede el alto de la ventana en 41 px a 1600 × 900; la marca de empresa se revisó con datos simulados; sin lector de pantalla real.

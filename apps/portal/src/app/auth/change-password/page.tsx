@@ -12,8 +12,12 @@ import { AuthIntro } from '@/components/auth/AuthIntro';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { LoginBrandPanel } from '@/components/auth/LoginBrandPanel';
 import {
-  Alert,
+  AUTH_FORM_FIELD_ICON_PASSWORD_CLASS,
+  AUTH_FORM_FIELD_ICON_SLOT_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
   AUTH_FORM_SECURE_FOOTER_CLASS,
+  AUTH_FORM_STACK_CLASS,
+  Alert,
   AuthBrandHeader,
   Button,
   FormField,
@@ -105,7 +109,7 @@ export default function ChangePasswordPage() {
     >
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className="flex flex-col gap-6"
+        className={AUTH_FORM_STACK_CLASS}
         noValidate
         aria-label="Formulario de cambio de contraseña"
       >
@@ -118,7 +122,9 @@ export default function ChangePasswordPage() {
             type="password"
             placeholder="Contraseña temporal recibida"
             autoComplete="current-password"
-            startIcon={<LockKeyhole className="size-4" />}
+            startIcon={<LockKeyhole />}
+            startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+            className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
             {...register('currentPassword')}
           />
         </FormField>
@@ -133,7 +139,9 @@ export default function ChangePasswordPage() {
               type="password"
               placeholder="Nueva contraseña (mínimo 10 caracteres)"
               autoComplete="new-password"
-              startIcon={<LockKeyhole className="size-4" />}
+              startIcon={<LockKeyhole />}
+              startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+              className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
               {...register('newPassword')}
             />
           </FormField>
@@ -162,7 +170,9 @@ export default function ChangePasswordPage() {
             type="password"
             placeholder="Repite la nueva contraseña"
             autoComplete="new-password"
-            startIcon={<LockKeyhole className="size-4" />}
+            startIcon={<LockKeyhole />}
+            startIconClassName={AUTH_FORM_FIELD_ICON_SLOT_CLASS}
+            className={AUTH_FORM_FIELD_ICON_PASSWORD_CLASS}
             {...register('confirmPassword')}
           />
         </FormField>
@@ -170,7 +180,7 @@ export default function ChangePasswordPage() {
         {/* Error del servidor */}
         <FormStatus status={serverError ? 'error' : 'idle'} message={serverError ?? undefined} />
 
-        <Button type="submit" loading={isSubmitting} className="w-full">
+        <Button type="submit" loading={isSubmitting} className={AUTH_FORM_PRIMARY_BUTTON_CLASS}>
           {isSubmitting ? 'Guardando...' : 'Establecer nueva contraseña'}
           {!isSubmitting && <ArrowRight aria-hidden="true" />}
         </Button>

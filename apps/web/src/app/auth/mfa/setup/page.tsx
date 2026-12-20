@@ -2,7 +2,14 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, Button, Input } from '@iwana/ui';
+import {
+  Alert,
+  AUTH_FORM_FIELD_CLASS,
+  AUTH_FORM_PRIMARY_BUTTON_CLASS,
+  AUTH_FORM_STACK_CLASS,
+  Button,
+  Input,
+} from '@iwana/ui';
 import { PlatformAuthExperience } from '@/components/auth/PlatformAuthExperience';
 import { PlatformMfaQr } from '@/components/auth/PlatformMfaQr';
 import { ApiError, authApi, persistAccessToken } from '@/lib/api-client';
@@ -73,7 +80,7 @@ export default function PlatformMfaSetupPage() {
           )}
           {!setup && !error && !confirmed && <p role="status">Preparando el código QR…</p>}
           {setup && (
-            <form onSubmit={verify} className="space-y-4">
+            <form onSubmit={verify} className={AUTH_FORM_STACK_CLASS}>
               <PlatformMfaQr qrCodeBase64={setup.qrCodeBase64} otpauthUri={setup.otpauthUri} />
               <Input
                 label="Código de seis dígitos"
@@ -83,8 +90,13 @@ export default function PlatformMfaSetupPage() {
                 pattern="[0-9]{6}"
                 maxLength={6}
                 required
+                className={AUTH_FORM_FIELD_CLASS}
               />
-              <Button type="submit" disabled={submitting}>
+              <Button
+                type="submit"
+                disabled={submitting}
+                className={AUTH_FORM_PRIMARY_BUTTON_CLASS}
+              >
                 {submitting ? 'Confirmando…' : 'Activar verificación'}
               </Button>
             </form>

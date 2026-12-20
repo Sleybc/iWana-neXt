@@ -74,7 +74,7 @@ test.describe('Portal login branding público', () => {
     const { requestedSlugs } = await setupLoginBrandingMocks(page);
 
     await page.goto('/auth/login');
-    const tenantInput = page.getByPlaceholder('ejemplo: isp-demo');
+    const tenantInput = page.getByPlaceholder('ejemplo: empresa-demo');
     await tenantInput.fill('isp-demo');
     await tenantInput.blur();
 
@@ -98,7 +98,7 @@ test.describe('Portal login branding público', () => {
     const { requestedSlugs } = await setupLoginBrandingMocks(page);
 
     await page.goto('/auth/login');
-    const tenantInput = page.getByPlaceholder('ejemplo: isp-demo');
+    const tenantInput = page.getByPlaceholder('ejemplo: empresa-demo');
     await tenantInput.fill('tenant-inexistente');
     await tenantInput.blur();
 
