@@ -29,6 +29,8 @@ import {
   ExpedienteStatus,
   SubscriberStatus,
   TechnicalViabilityResult,
+  type ExpedienteListSortField,
+  type ExpedienteListSortOrder,
 } from '@iwana/shared';
 
 const DOCUMENT_TYPE_OPTIONS = ['CC', 'CE', 'TI', 'NIT', 'PASAPORTE', 'PEP', 'PPT', 'OTRO'];
@@ -687,6 +689,8 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     excludeBlocked?: boolean | undefined;
     includeCompleted?: boolean | undefined;
     view?: ExpedienteListView | undefined;
+    sortBy?: ExpedienteListSortField | undefined;
+    sortOrder?: ExpedienteListSortOrder | undefined;
     page?: number | undefined;
     limit?: number | undefined;
   }): Promise<{
@@ -749,12 +753,20 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         );
       }
 
-      // DEF-1: desempate por id para paginación offset estable.
-      query
-        .orderBy('expediente.createdAt', 'DESC')
-        .addOrderBy('expediente.id', 'DESC')
-        .skip((page - 1) * limit)
-        .take(limit);
+      // DEF-1: desempate por id (mismo sentido que el orden) para paginación offset estable.
+      // Por defecto: createdAt DESC. Por nombre se compara sin distinguir mayúsculas.
+      // atajo: sin índice por LOWER(full_name); subir si el listado por nombre se vuelve lento.
+      const sortBy = filters.sortBy ?? 'createdAt';
+      const direction =
+        (filters.sortOrder ?? (sortBy === 'fullName' ? 'asc' : 'desc')) === 'asc' ? 'ASC' : 'DESC';
+      if (sortBy === 'fullName') {
+        query
+          .orderBy('LOWER(expediente.fullName)', direction)
+          .addOrderBy('expediente.id', direction);
+      } else {
+        query.orderBy('expediente.createdAt', direction).addOrderBy('expediente.id', direction);
+      }
+      query.skip((page - 1) * limit).take(limit);
 
       const [rows, count] = await query.getManyAndCount();
       const pageIds = rows.map((row) => row.id);

@@ -60,8 +60,8 @@ import { formatContractAlias, formatRestrictableLocation } from './subscriber-ui
 
 const SEGMENT_LABELS: Record<string, string> = {
   [CustomerSegment.RESIDENTIAL]: 'Residencial',
-  [CustomerSegment.SOHO]: 'SOHO',
-  [CustomerSegment.PYME]: 'Pyme',
+  [CustomerSegment.SOHO]: 'Micronegocio',
+  [CustomerSegment.PYME]: 'PyME',
   [CustomerSegment.CORPORATE]: 'Corporativo',
   [CustomerSegment.GOVERNMENT]: 'Gobierno',
   [CustomerSegment.WHOLESALE]: 'Mayorista',

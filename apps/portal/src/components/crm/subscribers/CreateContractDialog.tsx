@@ -61,8 +61,8 @@ import {
 
 const SEGMENT_OPTIONS = [
   { value: CustomerSegment.RESIDENTIAL, label: 'Residencial' },
-  { value: CustomerSegment.SOHO, label: 'SOHO' },
-  { value: CustomerSegment.PYME, label: 'Pyme' },
+  { value: CustomerSegment.SOHO, label: 'Micronegocio' },
+  { value: CustomerSegment.PYME, label: 'PyME' },
   { value: CustomerSegment.CORPORATE, label: 'Corporativo' },
   { value: CustomerSegment.GOVERNMENT, label: 'Gobierno' },
   { value: CustomerSegment.WHOLESALE, label: 'Mayorista' },
@@ -966,7 +966,7 @@ export function ServicePointFields({
               accept={STRATUM_EVIDENCE_ACCEPT}
               disabled={disabled}
               onChange={(event) => void handleFileChange(event)}
-              className="w-full rounded-xl border border-line-control bg-white px-3 py-2 text-sm text-iwana-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:bg-dark-surface dark:text-iwana-neutral-300"
+              className="w-full rounded-xl border border-line-field bg-white px-3 py-2 text-sm text-iwana-neutral-800 hover:border-line-field-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:bg-dark-surface dark:text-iwana-neutral-300"
             />
           </FormField>
           {hasStratumEvidence || pendingEvidenceFile ? (

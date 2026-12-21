@@ -11,6 +11,7 @@ import {
   CompanyZoneScope,
   useCompanyTimeZone,
   useOptionalCompanyTimeZone,
+  useOptionalCompanyZone,
 } from './company-zone';
 
 jest.mock('@/lib/api-client', () => {
@@ -152,6 +153,8 @@ describe('CompanyZoneScope y useOptionalCompanyTimeZone', () => {
     AccessPermissionKey.OPERATIONS_TASKS_READ_OWN,
     AccessPermissionKey.COMMERCIAL_OFFERS_READ,
     AccessPermissionKey.INVENTORY_STOCK_READ,
+    AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+    AccessPermissionKey.CRM_EXPEDIENTES_READ,
   ])('sin proveedor la pide con %s, un permiso que no es de Agenda', async (permission) => {
     granted = [permission];
     agendaSettings.mockResolvedValue({ timezone: 'America/Lima' });
@@ -163,6 +166,38 @@ describe('CompanyZoneScope y useOptionalCompanyTimeZone', () => {
     granted = [AccessPermissionKey.BILLING_INVOICES_READ];
     render(<Optional label="uno" />);
     expect(screen.getByText('uno: sin zona')).toBeInTheDocument();
+    expect(agendaSettings).not.toHaveBeenCalled();
+  });
+});
+
+function Status() {
+  const { timeZone, loading } = useOptionalCompanyZone();
+  return <p>{loading ? 'cargando' : (timeZone ?? 'sin zona')}</p>;
+}
+
+describe('useOptionalCompanyZone: distingue cargando de no disponible', () => {
+  beforeEach(() => {
+    agendaSettings.mockReset();
+    granted = [AccessPermissionKey.CRM_EXPEDIENTES_LIST];
+  });
+
+  it('cargando, luego con zona', async () => {
+    agendaSettings.mockResolvedValue({ timezone: 'America/Bogota' });
+    render(<Status />);
+    expect(screen.getByText('cargando')).toBeInTheDocument();
+    expect(await screen.findByText('America/Bogota')).toBeInTheDocument();
+  });
+
+  it('con error deja de cargar y no hay zona', async () => {
+    agendaSettings.mockRejectedValue(new Error('red'));
+    render(<Status />);
+    expect(await screen.findByText('sin zona')).toBeInTheDocument();
+  });
+
+  it('sin permiso no carga nunca y no pide nada', () => {
+    granted = [AccessPermissionKey.BILLING_INVOICES_READ];
+    render(<Status />);
+    expect(screen.getByText('sin zona')).toBeInTheDocument();
     expect(agendaSettings).not.toHaveBeenCalled();
   });
 });

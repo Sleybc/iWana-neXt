@@ -1,8 +1,7 @@
+import { parseExpedienteListView, type ExpedienteListView } from '@iwana/shared';
 import { Archive, FolderOpen, Wrench, type LucideIcon } from 'lucide-react';
 
-export type ExpedienteListView = 'open' | 'converted' | 'archive' | 'all';
-
-const EXPEDIENTE_LIST_VIEWS = new Set<ExpedienteListView>(['open', 'converted', 'archive', 'all']);
+export type { ExpedienteListView };
 
 export function getDefaultExpedienteView(): ExpedienteListView {
   return 'open';
@@ -13,11 +12,7 @@ export function parseExpedienteViewFromSearchParams(
   params: URLSearchParams,
   fallback: ExpedienteListView = getDefaultExpedienteView(),
 ): ExpedienteListView {
-  const raw = params.get('view');
-  if (raw && EXPEDIENTE_LIST_VIEWS.has(raw as ExpedienteListView)) {
-    return raw as ExpedienteListView;
-  }
-  return fallback;
+  return parseExpedienteListView(params.get('view') ?? undefined) ?? fallback;
 }
 
 export const EXPEDIENTE_TAB_VIEWS = ['open', 'converted', 'archive'] as const;
@@ -44,11 +39,12 @@ export function getExpedienteViewIcon(view: (typeof EXPEDIENTE_TAB_VIEWS)[number
 
 export type ExpedienteEmptyActionKind = 'create' | 'clear-filters' | 'none';
 
+/** Textos del listado vacío (spec CRM 2026-05-11 §9.5). */
 export function getExpedienteEmptyCopy(
   view: ExpedienteListView,
   hasFilters: boolean,
 ): { title: string; description: string } {
-  if (hasFilters || view === 'all') {
+  if (hasFilters) {
     return {
       title: 'No se encontraron resultados',
       description: 'Ajusta la búsqueda o limpia los filtros para ver otras oportunidades.',
@@ -57,50 +53,40 @@ export function getExpedienteEmptyCopy(
 
   if (view === 'converted') {
     return {
-      title: 'Sin oportunidades en instalación',
-      description: 'Las que pasen a visita de instalación aparecerán aquí.',
+      title: 'No hay oportunidades en instalación',
+      description:
+        'Aquí aparecen las que están listas para instalar o con la instalación agendada.',
     };
   }
 
   if (view === 'archive') {
     return {
-      title: 'Sin oportunidades cerradas',
-      description: 'Las convertidas a cliente o descartadas aparecerán aquí.',
+      title: 'Aún no hay oportunidades cerradas',
+      description: 'Aquí aparecen las que ya son clientes activos y las descartadas.',
+    };
+  }
+
+  if (view === 'all') {
+    return {
+      title: 'Aún no hay oportunidades',
+      description: 'Registra la primera para iniciar el seguimiento comercial.',
     };
   }
 
   return {
-    title: 'Aún no hay oportunidades abiertas',
-    description: 'Registra la primera para iniciar el seguimiento comercial.',
+    title: 'No hay oportunidades abiertas',
+    description: 'Cuando registres una, aparece aquí hasta que pase a instalación o se cierre.',
   };
 }
 
-/** En instalación y Cerradas no ofrecen alta: el formulario de creación ya está en la página. */
+/** Solo «Abiertas» y «Total» sin filtros ofrecen el alta; En instalación y Cerradas, ninguna acción. */
 export function getExpedienteEmptyActionKind(
   view: ExpedienteListView,
   hasFilters: boolean,
 ): ExpedienteEmptyActionKind {
-  if (hasFilters || view === 'all') {
+  if (hasFilters) {
     return 'clear-filters';
   }
 
-  if (view === 'open') {
-    return 'create';
-  }
-
-  return 'none';
-}
-
-export function getOriginViewFromStatus(status: string): ExpedienteListView {
-  const openStatuses = [
-    'NUEVO_POTENCIAL',
-    'PRECALIFICADO',
-    'VALIDANDO_COBERTURA',
-    'EN_COTIZACION',
-    'LISTO_PARA_INSTALACION',
-  ];
-  const convertedStatuses = ['INSTALACION_AGENDADA'];
-  if (openStatuses.includes(status)) return 'open';
-  if (convertedStatuses.includes(status)) return 'converted';
-  return 'archive';
+  return view === 'open' || view === 'all' ? 'create' : 'none';
 }

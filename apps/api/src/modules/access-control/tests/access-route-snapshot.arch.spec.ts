@@ -106,7 +106,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // Riesgo 299 (ronda 3): `GET /crm/subscribers/:subscriberId/contracts/plan-price` (tarifa del alta)
     // y `GET /crm/contracts/:id/plan-price` (tarifa del cambio de plan), ambas bajo
     // `crm.contracts.manage`, solo `added`.
-    // BZ1 (riesgo 39): `GET /wfm/agenda-settings`, la zona de la empresa, bajo una de las 12 claves
+    // BZ1 (riesgo 39): `GET /wfm/agenda-settings`, la zona de la empresa, bajo una de las 14 claves
     // de pantallas con horas (`@AnyOfPermissions`, `agenda-zone-keys.ts`), solo `added`.
     // Adopción de flujos, ola 2: `GET /wfm/calendar-closures`, cierres y festivos por rango bajo
     // `wfm.schedule.read` (fecha y nombre, sin campos de cierre), solo `added`.

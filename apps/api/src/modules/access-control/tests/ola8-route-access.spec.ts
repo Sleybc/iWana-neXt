@@ -125,7 +125,7 @@ const FIXTURE_ALLOWED = (
 
 describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => {
   it('las 38 rutas declaran exactamente la clave de la tabla congelada y ninguna conserva @Roles', () => {
-    // Fuera de la tabla: `GET /wfm/agenda-settings` (12 claves congeladas), `GET /wfm/calendar-closures`
+    // Fuera de la tabla: `GET /wfm/agenda-settings` (14 claves congeladas), `GET /wfm/calendar-closures`
     // (`wfm.schedule.read`) y `GET /wfm/events/:id/reschedules` (`wfm.schedule.read`); cada una con su prueba.
     expect(
       OLA8_ROUTES.filter(
@@ -146,7 +146,7 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
     expect(byId.get(AGENDA_ROUTE)?.keys).toEqual(AGENDA_ZONE_KEYS_FROZEN);
     expect(byId.get(CLOSURES_ROUTE)?.keys).toEqual([K.WFM_SCHEDULE_READ]);
     expect(byId.get(RESCHEDULES_ROUTE)?.keys).toEqual([K.WFM_SCHEDULE_READ]);
-    expect(AGENDA_ZONE_KEYS_FROZEN).toHaveLength(12);
+    expect(AGENDA_ZONE_KEYS_FROZEN).toHaveLength(14);
     expect(
       OLA8_ROUTES.filter((route) => Reflect.getMetadata(ROLES_KEY, route.handler) !== undefined),
     ).toEqual([]);

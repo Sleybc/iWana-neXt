@@ -1492,7 +1492,8 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
       page.on('request', onRequest);
       page.on('response', onResponse);
       const startedAt = Date.now();
-      await page.getByRole('link', { name: 'Abrir' }).first().click();
+      // §9.3 Fila: sin botón «Abrir»; el nombre es el único enlace de la fila.
+      await page.getByRole('link', { name: 'Empresa Demo SAS', exact: true }).click();
       await expect(page.getByText('Acción recomendada ahora', { exact: true })).toBeVisible();
       const clickToShellMs = Date.now() - startedAt;
       page.off('request', onRequest);
@@ -1505,12 +1506,12 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await setupCrmMocks(page);
     await setAuthSession(page);
     await page.goto('/dashboard/crm/expedientes');
-    await expect(page.getByRole('link', { name: 'Abrir' }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Empresa Demo SAS', exact: true })).toBeVisible();
 
     const cold = await measureOpen('cold');
 
     await page.goto('/dashboard/crm/expedientes');
-    await expect(page.getByRole('link', { name: 'Abrir' }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Empresa Demo SAS', exact: true })).toBeVisible();
     const warm = await measureOpen('warm');
 
     for (const measurement of [cold, warm]) {
@@ -1554,9 +1555,10 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByRole('heading', { name: 'Oportunidades', exact: true })).toBeVisible();
-    await expect(page.getByRole('tablist', { name: 'Vistas de oportunidades' })).toBeVisible();
-    await expect(page.getByText('Empresa Demo SAS')).toBeVisible();
-    // La fila tiene además «Abrir oportunidad de …» (1e16ac4d); se abre por el nombre.
+    // §9.2: «Vistas de oportunidades» pasa a «Grupos de oportunidades».
+    await expect(page.getByRole('tablist', { name: 'Grupos de oportunidades' })).toBeVisible();
+    // §9.3: la tarjeta bajo md repite el texto (oculta con CSS); el enlace visible es único.
+    await expect(page.getByRole('link', { name: 'Empresa Demo SAS', exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Empresa Demo SAS', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/dashboard/crm/expedientes/${mockExpediente.id}`));
     await expect(page.getByRole('heading', { name: /empresa demo sas/i })).toBeVisible();
@@ -1710,6 +1712,8 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.waitForLoadState('networkidle');
 
     await page.getByPlaceholder('Buscar por nombre…').fill('Empresa Demo');
+    // §9.2: el campo «Documento» está en el menú «Más filtros», con `crm.subscribers.lookup`.
+    await page.getByRole('button', { name: /^Más filtros/ }).click();
     await page.getByLabel('Documento').fill('900123456');
     await page.getByLabel('Documento').press('Tab');
     await page.waitForTimeout(500);
@@ -1871,10 +1875,13 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
 
     // Esperar a que carguen las pestañas de la lista operativa
     await expect(page.getByRole('tab', { name: /abiertas/i })).toBeVisible();
-    await expect(page.getByText('Empresa Demo SAS')).toBeVisible();
+    // §9.3: la tarjeta bajo md repite el texto (oculta con CSS); se consulta el enlace visible.
+    await expect(page.getByRole('link', { name: 'Empresa Demo SAS', exact: true })).toBeVisible();
 
     await page.getByRole('tab', { name: /en instalación/i }).click();
-    await expect(page.getByText('Empresa convertida SAS')).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Empresa convertida SAS', exact: true }),
+    ).toBeVisible();
 
     // Abrir detalle del expediente convertido
     await page.getByRole('link', { name: 'Empresa convertida SAS', exact: true }).click();

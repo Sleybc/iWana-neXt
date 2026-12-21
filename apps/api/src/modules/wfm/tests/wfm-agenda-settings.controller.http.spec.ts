@@ -1,10 +1,18 @@
-import { INestApplication, Logger, UnauthorizedException, ValidationPipe } from '@nestjs/common';
+import {
+  ForbiddenException,
+  INestApplication,
+  Logger,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { AccessPermissionKey, UserRole } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../access-control/guards/permissions.guard';
+import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { categoriesHoldingAny } from '../../access-control/tests/category-keys';
 import { RequestTemplatePermissionsGuard } from '../../access-control/tests/template-permissions-guard';
 import { AGENDA_ZONE_KEYS_FROZEN } from '../../access-control/tests/agenda-zone-keys';
@@ -186,5 +194,38 @@ describe('GET /wfm/agenda-settings', () => {
     await get(`${UserRole.NOC}@tenant-desconocido`)
       .expect(500)
       .expect(({ body }) => expect(body.timezone).toBeUndefined());
+  });
+});
+
+// Decisión del dueño (2026-12-20, ADR-120 D1): quien tiene permisos de Oportunidades lee la zona.
+// Guard real y metadatos reales del handler: decide por las claves efectivas, no por la categoría.
+describe('GET /wfm/agenda-settings: claves de Oportunidades', () => {
+  const decide = (granted: AccessPermissionKey[]) =>
+    new PermissionsGuard(new Reflector(), {
+      getEffectivePermissionsForUser: jest.fn().mockResolvedValue(granted),
+    } as unknown as EffectivePermissionsService).canActivate({
+      getHandler: () => WfmController.prototype.getAgendaSettings,
+      getClass: () => WfmController,
+      switchToHttp: () => ({
+        getRequest: () => ({
+          user: { sub: 'u1', role: UserRole.HR, type: 'tenant' },
+          params: {},
+          body: {},
+        }),
+      }),
+    } as never);
+
+  it.each([AccessPermissionKey.CRM_EXPEDIENTES_LIST, AccessPermissionKey.CRM_EXPEDIENTES_READ])(
+    'un perfil con solo %s la lee',
+    async (key) => {
+      await expect(decide([key])).resolves.toBe(true);
+    },
+  );
+
+  it('un perfil sin ninguna clave de la lista recibe 403, aunque tenga otras del CRM', async () => {
+    await expect(decide([])).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(decide([AccessPermissionKey.CRM_EXPEDIENTES_MANAGE])).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 });

@@ -1450,6 +1450,32 @@ describe('DashboardClient', () => {
     expect(within(areas).getAllByText('En riesgo')).toHaveLength(3);
   });
 
+  it('P4: «abiertas» son las de la pestaña Abiertas; «Listo para instalación» ya no cuenta', async () => {
+    crmPipelineSummary.mockResolvedValue({
+      data: {
+        NUEVO_POTENCIAL: 3,
+        EN_COTIZACION: 2,
+        LISTO_PARA_INSTALACION: 4,
+        INSTALACION_AGENDADA: 1,
+        DESCARTADO: 1,
+        CLIENTE_ACTIVO: 2,
+      },
+      total: 13,
+    });
+    render(<DashboardClient />);
+
+    const areas = await screen.findByRole('region', { name: 'Por área' });
+    await within(areas).findByText('en seguimiento por etapa');
+    expect(within(areas).queryByText(/Listo para instalación/i)).not.toBeInTheDocument();
+    expect(within(areas).queryByText(/Instalación agendada/i)).not.toBeInTheDocument();
+    expect(within(areas).getByText(/Cotización/i)).toBeInTheDocument();
+    expect(within(areas).getByText(/^Nuevo$/)).toBeInTheDocument();
+    // 3 + 2: el total de abiertas es el de la pestaña, con el que coincide el enlace `view=open`.
+    expect(within(areas).getByText('en seguimiento por etapa')).toHaveTextContent(
+      /^5\s*en seguimiento por etapa$/,
+    );
+  });
+
   it('área sin acceso muestra el mensaje de negocio, no un cero, y permite reintentar', async () => {
     const { ApiError } = jest.requireMock('@/lib/api-client') as {
       ApiError: new (status: number, message: string) => Error;

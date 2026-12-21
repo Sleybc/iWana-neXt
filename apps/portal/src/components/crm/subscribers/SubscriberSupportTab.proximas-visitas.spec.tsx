@@ -396,7 +396,7 @@ describe('SubscriberSupportTab — próximas visitas y lista densa (P3)', () => 
       expect(wfmApi.agendaSettings).toHaveBeenCalledTimes(1);
     });
 
-    // `wfm.dispatch.read` ya es una de las 12 claves que leen la zona (1A): sin ninguna de ellas
+    // `wfm.dispatch.read` ya es una de las 14 claves que leen la zona (1A): sin ninguna de ellas
     // no hay franja ni lectura de la zona.
     it('sin ninguna de las claves que leen la zona no pide la zona', async () => {
       mockPermissions.current = new Set([AccessPermissionKey.ASSURANCE_TICKETS_READ]);

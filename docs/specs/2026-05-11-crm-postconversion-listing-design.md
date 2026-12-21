@@ -3,6 +3,7 @@
 **Version:** 1.0  
 **Estado:** En revisión  
 **Fecha:** 2026-05-11  
+**Enmienda:** 2026-12-20 (D4, «Listo para instalación» pasa a «En instalación»; textos del tablero en §9). Origen: decisiones D3-D7 y P2 del dueño en `docs/plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md`, lámina `docs/prototipo/prototipo_oportunidades.html` y contrato visual v2.53 §3.24.  
 **Modo activo:** Mixto  
 **Spec de entrada:** `docs/specs/SPEC-MOD05-CRM-POSTCONVERSION-FULLSTACK-v1.0.md`  
 **PRD rector:** `docs/prds/PRD-MOD05-CRM-SUBSCRIBERS-FASE-03-v1.0.md`  
@@ -51,8 +52,8 @@ Se descarta migrar la pantalla a una reescritura amplia basada en server compone
 
 Reglas:
 
-1. `open` es el default cuando `view` no se informa.
-2. `converted` retorna solo `INSTALACION_AGENDADA`.
+1. `open` es el default cuando `view` no se informa y retorna `NUEVO_POTENCIAL`, `PRECALIFICADO`, `VALIDANDO_COBERTURA` y `EN_COTIZACION`. _Enmienda 2026-12-20 (D4): `LISTO_PARA_INSTALACION` ya no está en `open`._
+2. `converted` retorna `LISTO_PARA_INSTALACION` e `INSTALACION_AGENDADA`. _Enmienda 2026-12-20 (D4): antes solo `INSTALACION_AGENDADA`; la API, las pestañas y las cifras usan una sola agrupación (`packages/shared`)._
 3. `archive` retorna `CLIENTE_ACTIVO` y `DESCARTADO`.
 4. `all` no aplica partición por bandeja.
 5. si llegan `view` e `includeCompleted`, prevalece `view`.
@@ -152,8 +153,8 @@ Subscriber 360° conserva el enlace inverso existente al expediente origen sin r
 
 Cobertura mínima:
 
-1. `open` excluye `INSTALACION_AGENDADA`, `CLIENTE_ACTIVO` y `DESCARTADO`;
-2. `converted` retorna solo `INSTALACION_AGENDADA`;
+1. `open` excluye `LISTO_PARA_INSTALACION`, `INSTALACION_AGENDADA`, `CLIENTE_ACTIVO` y `DESCARTADO` (enmienda 2026-12-20, D4);
+2. `converted` retorna `LISTO_PARA_INSTALACION` e `INSTALACION_AGENDADA` (enmienda 2026-12-20, D4);
 3. `archive` retorna `CLIENTE_ACTIVO` y `DESCARTADO`;
 4. `all` permite búsqueda transversal;
 5. `includeCompleted` sigue funcionando cuando `view` no viene;
@@ -198,3 +199,96 @@ El operador distingue sin ambigüedad tres bandejas operativas:
 3. archivo histórico cerrado.
 
 La trazabilidad CRM <-> Subscriber se conserva, el backend sigue siendo la fuente de verdad y la fase puede ejecutarse sin migraciones ni cambios de boundary.
+
+---
+
+## 9. Textos visibles del tablero de Oportunidades (enmienda 2026-12-20)
+
+Fuente única para `fe-platform` y `sr-qa`. Los textos salen de la lámina `docs/prototipo/prototipo_oportunidades.html` («Lo decidido») y de `ExpedientesLandingClient.tsx`, `expediente-list-view.ts` y `expediente-ui.ts`; los nombres de etapa no cambian. «Cambia» muestra el texto de hoy (antes); «=» es que se conserva. Los nombres «Convertidas» y «Archivo» de §4.1, §4.2 y §6.3 quedan superados por **En instalación** y **Cerradas**. Los ejemplos usan datos ficticios.
+
+### 9.1 Cabecera y cifras
+
+| Elemento | Texto | Cambia |
+| --- | --- | --- |
+| Título y descripción | «Oportunidades» · «Registra y da seguimiento a tus oportunidades comerciales.» | = |
+| Botón de alta (cabecera, solo con `crm.expedientes.manage`) | «Nueva oportunidad» | Nuevo: antes el formulario fijo con «Crear» |
+| Región de cifras (solo con `crm.expedientes.read`) | «Cifras de oportunidades» | «Resumen de oportunidades» |
+| Cifra 1 | «Abiertas» · «Sin instalar ni cerrar» · detalle de la barra: «Nuevo», «Precalificado», «Validando cobertura», «En cotización», cada una con su número, precedido para lector de pantalla de «Reparto por etapa: » | Nuevo |
+| Cifra 2 | «En instalación» · «Listas {n} · Agendadas {n}» | Nuevo |
+| Cifra 3 | «Cerradas» · «Activo {n} · Descartado {n}» | Nuevo |
+| Cifra 4 | «Total» · «En las tres pestañas» | Antes: «Total de oportunidades» · «En todas las vistas» |
+| Cifras retiradas | «Captación inicial», «Calificación», «Instalación y activación» y sus frases de apoyo | Retiradas (D3) |
+| Nombre accesible de cada cifra | «{rótulo}, {n} oportunidad» / «{rótulo}, {n} oportunidades» | Nuevo |
+| Cifra sin dato | «–» · «No disponible» · «Reintentar» · «Actualizando» | = |
+
+### 9.2 Pestañas y barra del listado
+
+| Elemento | Texto | Cambia |
+| --- | --- | --- |
+| Lista de pestañas | «Grupos de oportunidades» | «Vistas de oportunidades» |
+| Pestañas | «Abiertas» · «En instalación» · «Cerradas»; cada una con su número, y para lector de pantalla «, {n} oportunidades» | = |
+| Panel con la cifra «Total» activa | «Total de oportunidades» | «Resultados de todas las pestañas» |
+| Búsqueda | «Buscar oportunidad» · marcador «Buscar por nombre…» | = |
+| Filtro de etapa | «Etapa» / «Etapa: {etapa}» · menú «Todas las etapas», luego las etapas del grupo con su número | Nuevo |
+| Botón de filtros | «Más filtros»; con filtros activos, para lector de pantalla «, {n} activo» / «, {n} activos» | Nuevo |
+| Campo del menú (solo con `crm.subscribers.lookup`) | «Documento» (visible) · marcador «Número de documento» | Antes sin rótulo visible |
+| Casilla | «Buscar en todas las pestañas» | = |
+| Ayuda de la casilla | Activa: «Muestra coincidencias de las tres pestañas; la columna Etapa dice en cuál está cada una.» · Inactiva: «Se activa cuando escribes un nombre o un documento.» | Nuevo (antes la casilla desactivada no explicaba) |
+| Botones del menú | «Limpiar filtros» · «Listo» | «Limpiar filtros» = |
+| Filtros activos | Grupo «Filtros activos» · «Etapa: {etapa}», «Documento: {valor}», «Todas las pestañas» · «Quitar el filtro {chip}» | Nuevo |
+| Aviso de página inexistente | «Página fuera de rango» · «Esa página ya no existe. Mostrando la última página disponible.» | = |
+| Anuncio del listado | «{n} oportunidad» / «{n} oportunidades» + « en «{Grupo}»» o « en todas las pestañas» + «, con los filtros aplicados» si hay filtros | «{n} oportunidades mostradas» |
+
+### 9.3 Tabla y tarjeta
+
+| Elemento | Texto | Cambia |
+| --- | --- | --- |
+| Título de la tabla (solo lector de pantalla) | «Oportunidades» | «Listado de oportunidades» |
+| Encabezados | «Oportunidad» (ordena) · «Etapa» · «Origen» · «Creada» (ordena) · «Abrir la ficha» (solo lector de pantalla) | Antes «Nombre», «Estado», «Fuente», «Ubicación», «Creado», «Acción» (P2: «Origen» es el nombre único) |
+| Celda Oportunidad | Nombre y, debajo, el tipo de cliente; sin tipo: «Sin tipo de cliente» | Nuevo |
+| Celda Etapa | Icono y nombre de la etapa; con el total o la búsqueda en todas las pestañas, debajo el grupo: «Abiertas», «En instalación» o «Cerradas» | = (el grupo ahora sigue D4) |
+| Celda Origen | Origen y, debajo, el municipio; sin municipio «Sin municipio»; sin `address.list` «Restringido por tu rol»; sin origen «Sin origen» | «Sin canal» → «Sin origen» (P2) |
+| Celda Creada | Fecha corta de `es-CO`, p. ej. «20 dic 2026» | = |
+| Datos protegidos | «Anonimizado» y marcas de privacidad actuales | = |
+| Fila | Un solo enlace: el nombre (sin `crm.expedientes.read` es texto sin enlace y la fila no abre). Sin botón «Abrir» | Antes: nombre enlazado y botón «Abrir de {nombre}» |
+| Tarjeta bajo `md` | Nombre y tipo, etapa, y lista con rótulos solo para lector de pantalla: «Origen», «Responsable», «Municipio», «Creada»; responsable sin asignar: «Sin asignar»; sin nombre disponible: «No disponible» | Nuevo (P7: «Responsable» solo aquí) |
+| Paginador | `TablePager`: «{de}–{a} de {total} oportunidades» y su tamaño de página | = |
+| Etapa o origen no reconocidos | Etapa «Sin etapa»; origen «Otro». Nunca el valor técnico | Antes se mostraba el valor con guiones bajos cambiados por espacios |
+
+### 9.4 Diálogo de alta
+
+Título «Nueva oportunidad» · descripción «Con estos cuatro datos empieza el seguimiento. El resto se completa en la ficha.» · cerrar con Escape, «Cancelar», «Cerrar» (icono) o fuera del diálogo; al cerrar, el foco vuelve a «Nueva oportunidad».
+
+| Campo | Rótulo | Marcador y valores | Cambia |
+| --- | --- | --- | --- |
+| Nombre | «Nombre completo (obligatorio)» | «Ej. Empresa Demo SAS» · máximo 160 caracteres | Rótulo: antes «Nombre completo» |
+| Tipo de cliente | «Tipo de cliente (obligatorio)» | «Selecciona» · Residencial, Micronegocio, PyME, Corporativo, Gobierno, Mayorista | «SOHO» → «Micronegocio»; orden de la lámina; «(obligatorio)» nuevo |
+| Origen | «Origen (obligatorio)» | **Sin preselección:** «Selecciona» · Visita a oficina, WhatsApp, Llamada entrante, Llamada saliente, Redes sociales, Referido por cliente, Referido por vendedor, Referido por técnico, Puerta a puerta, Evento / feria, Formulario web, Otro | Antes llegaba «Otro» elegido; «(obligatorio)» nuevo |
+| Asesor de origen | «Asesor de origen (opcional)» | «Sin asignar» por defecto · «{Nombre} — {correo}» | Rótulo: antes «Asesor de origen» |
+| Botones | «Cancelar» (secundario) · «Crear oportunidad» (principal); en curso «Creando…» | «Crear» → «Crear oportunidad» | |
+
+| Mensaje | Texto | Cambia |
+| --- | --- | --- |
+| Nombre vacío (bajo el campo) | «Escribe el nombre de la oportunidad.» | Antes un mensaje único: «Nombre completo y origen son obligatorios para crear la oportunidad.» |
+| Nombre largo | «El nombre completo no puede superar 160 caracteres.» | = |
+| Tipo sin elegir | «Selecciona el tipo de cliente.» | = |
+| Origen sin elegir | «Selecciona el origen.» | Nuevo |
+| Falla al crear (aviso dentro del diálogo) | «No se pudo crear la oportunidad» · «No fue posible crear la oportunidad.» (o el mensaje seguro de la API) | = |
+| Creada | Aviso en la página: «Oportunidad creada» · ««{nombre}» quedó en «Nuevo», en la pestaña Abiertas.» · cerrar «Cerrar aviso». La lista pasa a «Abiertas», sin filtros y ordenada por «Creada» descendente | Nuevo |
+| Creada sin asesor | Aviso de advertencia, en lugar del anterior: «La oportunidad se creó, pero falta el asesor de origen» · «La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes corregirlo desde el detalle.» · acción «Abrir detalle para corregirlo» (solo con `crm.expedientes.read`) | = |
+
+Los errores de campo se muestran bajo el campo, con icono y texto, enlazados al campo y con el foco en el primero que falla.
+
+### 9.5 Estados del listado
+
+| Estado | Título | Descripción | Acción | Cambia |
+| --- | --- | --- | --- | --- |
+| Primera vez, «Abiertas» | «No hay oportunidades abiertas» | «Cuando registres una, aparece aquí hasta que pase a instalación o se cierre.» | «Nueva oportunidad» (solo con `crm.expedientes.manage`) | Antes «Aún no hay oportunidades abiertas» · «Registra la primera para iniciar el seguimiento comercial.» |
+| Primera vez, «En instalación» | «No hay oportunidades en instalación» | «Aquí aparecen las que están listas para instalar o con la instalación agendada.» | Ninguna | Antes «Sin oportunidades en instalación» · «Las que pasen a visita de instalación aparecerán aquí.» |
+| Primera vez, «Cerradas» | «Aún no hay oportunidades cerradas» | «Aquí aparecen las que ya son clientes activos y las descartadas.» | Ninguna | Antes «Sin oportunidades cerradas» · «Las convertidas a cliente o descartadas aparecerán aquí.» |
+| Primera vez, «Total» | «Aún no hay oportunidades» | «Registra la primera para iniciar el seguimiento comercial.» | «Nueva oportunidad» (con `crm.expedientes.manage`) | Nuevo (resuelto aquí: la lámina reutiliza el de «Abiertas») |
+| Sin resultados (hay datos y filtros) | «No se encontraron resultados» | «Ajusta la búsqueda o limpia los filtros para ver otras oportunidades.» | «Limpiar filtros» (secundario) | = |
+| Cargando | Filas de carga con la forma de la fila (baldosa, dos líneas, etapa, origen, fecha), cifras y pestañas sin número; anuncio «Cargando oportunidades…»; al actualizar «Actualizando oportunidades…» | | | = el texto; forma nueva |
+| Error | «No pudimos cargar las oportunidades» | «Revisa tu conexión e inténtalo de nuevo. Si el problema continúa, avisa a soporte.» | «Reintentar» (secundario) | Antes «No fue posible cargar las oportunidades» y la descripción salía de la API |
+
+Con filas ya cargadas, un error al actualizar muestra el mismo aviso sobre la tabla y conserva las filas.

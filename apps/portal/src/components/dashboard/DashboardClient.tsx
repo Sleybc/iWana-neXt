@@ -18,6 +18,7 @@ import {
   COMPANY_ZONE_READ_PERMISSIONS,
   ExpedienteStatus,
   isValidTimeZone,
+  resolveExpedienteViewForStatus,
   type SubscriberQueueCounts,
 } from '@iwana/shared';
 import {
@@ -170,10 +171,9 @@ interface DashboardSourcesState {
   'cases-series': SourceState<AssuranceDashboardSeries>;
 }
 
-const CLOSED_PIPELINE_STATUSES = new Set<string>([
-  ExpedienteStatus.CLIENTE_ACTIVO,
-  ExpedienteStatus.DESCARTADO,
-]);
+/** «Abiertas» = la vista `open` del listado de Oportunidades (P4): misma agrupación que su pestaña. */
+const isOpenPipelineStatus = (status: string) =>
+  resolveExpedienteViewForStatus(status as ExpedienteStatus) === 'open';
 
 const TAB_REFRESH_MS = 5 * 60 * 1000;
 const dashboardDateFormatter = new Intl.DateTimeFormat('es-CO', {
@@ -304,7 +304,7 @@ function openPipelineCount(pipeline: CrmPipelineSummary | null): number | null {
   if (!pipeline) return null;
   let sum = 0;
   for (const [status, count] of Object.entries(pipeline.data)) {
-    if (!CLOSED_PIPELINE_STATUSES.has(status)) {
+    if (isOpenPipelineStatus(status)) {
       sum += count;
     }
   }
@@ -577,7 +577,7 @@ function openPipelineByStatus(pipeline: CrmPipelineSummary | null) {
   if (!pipeline) return null;
   const openByStatus: Record<string, number> = {};
   for (const [status, count] of Object.entries(pipeline.data)) {
-    if (!CLOSED_PIPELINE_STATUSES.has(status)) openByStatus[status] = count;
+    if (isOpenPipelineStatus(status)) openByStatus[status] = count;
   }
   return { openByStatus, open: openPipelineCount(pipeline) ?? 0 };
 }

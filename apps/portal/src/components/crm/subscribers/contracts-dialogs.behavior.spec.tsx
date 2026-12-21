@@ -411,13 +411,13 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
   const submit = () =>
     fireEvent.click(screen.getByRole('button', { name: 'Crear servicio en borrador' }));
 
-  it('un suscriptor Pyme ve y envía la tarifa Pyme, sin copia del plan', async () => {
+  it('un suscriptor PyME ve y envía la tarifa PyME, sin copia del plan', async () => {
     const price = jest.spyOn(contractsApi, 'getPlanPrice').mockResolvedValue(planPrice(150000));
     const create = jest.spyOn(contractsApi, 'createForSubscriber').mockResolvedValue(CONTRACT);
     await renderAndPickPlan(CustomerSegment.PYME);
 
     const shown = await screen.findByTestId('contract-plan-price');
-    await waitFor(() => expect(shown).toHaveTextContent(/Tarifa mensual \(Pyme\).*150\.000/));
+    await waitFor(() => expect(shown).toHaveTextContent(/Tarifa mensual \(PyME\).*150\.000/));
     expect(shown).not.toHaveTextContent('99.000');
     expect(price).toHaveBeenCalledWith('subscriber-test', 'plan-1');
 
@@ -450,7 +450,7 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
     const create = jest.spyOn(contractsApi, 'createForSubscriber').mockResolvedValue(CONTRACT);
     await renderAndPickPlan(CustomerSegment.PYME);
 
-    expect(await screen.findByText(/Tarifa mensual \(Pyme\).*\$\s?0/)).toBeInTheDocument();
+    expect(await screen.findByText(/Tarifa mensual \(PyME\).*\$\s?0/)).toBeInTheDocument();
     const button = screen.getByRole('button', { name: 'Crear servicio en borrador' });
     expect(button).toBeEnabled();
 
@@ -543,7 +543,7 @@ describe('CreateContractDialog — tarifa del segmento (riesgo 299)', () => {
     const create = jest.spyOn(contractsApi, 'createForSubscriber').mockResolvedValue(CONTRACT);
     await renderAndPickPlan(CustomerSegment.PYME);
 
-    await screen.findByText(/Tarifa mensual \(Pyme\).*150\.000/);
+    await screen.findByText(/Tarifa mensual \(PyME\).*150\.000/);
     submit();
 
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));

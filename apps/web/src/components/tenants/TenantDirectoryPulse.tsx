@@ -45,7 +45,7 @@ export function TenantDirectoryPulse({
           ariaLabel={label}
           labels={LABELS}
           linkComponent={Link}
-          className="sm:grid-cols-3 max-sm:[&>*]:min-h-0 max-sm:[&>*]:py-3 max-sm:[&>*>.portal-eyebrow-muted]:min-h-0"
+          className="max-sm:[&>*]:min-h-0 max-sm:[&>*]:py-3 max-sm:[&>*>.portal-eyebrow-muted]:min-h-0"
         />
       )}
     </div>

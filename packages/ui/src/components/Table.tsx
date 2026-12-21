@@ -315,7 +315,8 @@ const TableSortableHead = React.forwardRef<HTMLTableCellElement, TableSortableHe
           aria-label={sortButtonName(children, dir)}
           onClick={() => onSortChange(nextSort(field, activeSort))}
           className={cn(
-            'inline-flex items-center gap-1 rounded-sm transition-colors max-sm:hidden',
+            // El botón no hereda `text-transform` ni `letter-spacing`: la receta del encabezado (v2.53) se repite.
+            'inline-flex items-center gap-1 rounded-sm uppercase tracking-wide transition-colors max-sm:hidden',
             size === 'lg' ? 'h-11 min-w-11' : 'pointer-coarse:h-11 pointer-coarse:min-w-11',
             'disabled:pointer-events-none disabled:opacity-50',
             focusInsetClassName,

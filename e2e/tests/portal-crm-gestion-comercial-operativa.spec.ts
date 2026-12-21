@@ -89,7 +89,8 @@ const mockAttribution = {
   actorId: 'user-uuid-admin-test',
   actorRole: 'ADMIN',
   actorName: 'Usuario de prueba',
-  acquisitionChannel: 'REFERRAL',
+  // §9.3: un origen no reconocido se muestra «Otro»; la atribución usa un origen del catálogo.
+  acquisitionChannel: 'REFERIDO_CLIENTE',
   notes: null,
   attributedAt: '2026-03-26T10:00:00.000Z',
   attributedBy: 'user-uuid-admin-test',
@@ -756,7 +757,9 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
     const origin = facts.getByRole('term').filter({ hasText: /^Origen$/ });
 
     await expect(origin).toBeVisible();
-    await expect(origin.locator('xpath=following-sibling::*[1]')).toHaveText('REFERRAL');
+    await expect(origin.locator('xpath=following-sibling::*[1]')).toHaveText(
+      'Referido por cliente',
+    );
   });
 
   test('bloque de originador muestra la atribución comercial activa', async ({ page }) => {

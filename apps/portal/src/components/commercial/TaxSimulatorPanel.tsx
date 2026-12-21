@@ -125,7 +125,7 @@ export function TaxSimulatorPanel() {
             onChange={(e) => setSegment(e.target.value as SimulateTaxDto['segment'])}
           >
             <option value="RESIDENTIAL">Residencial</option>
-            <option value="SOHO">SOHO (oficina pequeña)</option>
+            <option value="SOHO">Micronegocio</option>
             <option value="PYME">PyME</option>
             <option value="CORPORATE">Corporativo</option>
           </Select>

@@ -1,21 +1,40 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Panel,
   Alert,
   AlertDescription,
   AlertTitle,
+  Avatar,
   Badge,
   Button,
   Card,
   Checkbox,
+  DataList,
+  DataListItem,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
+  FilterChip,
   Input,
   ListToolbar,
+  PageHeader,
   PulseStrip,
   Select,
+  SkeletonBlock,
+  StackedBar,
+  StageBadge,
   Table,
   TableBody,
   TableCell,
@@ -25,22 +44,40 @@ import {
   TablePager,
   TableRow,
   TableSkeletonRows,
+  TableSortableHead,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  SkeletonBlock,
-  PageHeader,
+  getStageDisplay,
+  type PulseCellData,
 } from '@iwana/ui';
 import type { ListMeta } from '@iwana/shared';
-import { AccessPermissionKey, AcquisitionChannel, CustomerSegment } from '@iwana/shared';
-import { ArrowRight, Building2, CircleDashed, Plus, User } from 'lucide-react';
+import {
+  AccessPermissionKey,
+  EXPEDIENTE_LIST_SORT_FIELDS,
+  EXPEDIENTE_VIEW_STATUSES,
+  ExpedienteStatus,
+  resolveExpedienteViewForStatus,
+  type ExpedienteListSortField,
+} from '@iwana/shared';
+import {
+  Check,
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  CircleDashed,
+  Megaphone,
+  MapPin,
+  Plus,
+  UserRound,
+} from 'lucide-react';
 import { crmApi, usersApi, type ExpedienteRecord, type InternalUser } from '@/lib/api-client';
 import { EMPTY_LIST_META, listPageWindow, normalizeListMeta } from '@/lib/list-meta';
 import { PORTAL_DEFAULT_PAGE_SIZE } from '@/lib/portal-page-size';
-import { getSafeCrmErrorMessage } from './crm-error-message';
 import { useTableQueryState } from '@/lib/use-table-query-state';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import { useOptionalCompanyZone } from '@/components/shared/company-zone';
 import {
   RestrictedByRole,
   useSubscriberFieldAccess,
@@ -48,12 +85,11 @@ import {
 import { PrivacyMarks } from '@/components/privacy/PrivacyMarks';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import {
-  ACQUISITION_CHANNEL_OPTIONS,
   CUSTOMER_SEGMENT_OPTIONS,
   formatAcquisitionChannel,
-  formatCrmDate,
+  formatCrmShortDate,
   formatMunicipio,
-  getStatusMeta,
+  normalizeStatus,
 } from '@/components/crm/expedientes/expediente-ui';
 import {
   EXPEDIENTE_TAB_VIEWS,
@@ -62,61 +98,36 @@ import {
   getExpedienteEmptyCopy,
   getExpedienteViewIcon,
   getExpedienteViewLabel,
-  getOriginViewFromStatus,
   parseExpedienteViewFromSearchParams,
   type ExpedienteListView,
 } from '@/components/crm/expedientes/expediente-list-view';
+import { getSafeCrmErrorMessage } from './crm-error-message';
+import { ExpedienteCreateDialog, type ExpedienteCreatedResult } from './ExpedienteCreateDialog';
 
-const OPEN_STATUSES = [
-  'NUEVO_POTENCIAL',
-  'PRECALIFICADO',
-  'VALIDANDO_COBERTURA',
-  'EN_COTIZACION',
-  'LISTO_PARA_INSTALACION',
-] as const;
-const CONVERTED_STATUSES = ['INSTALACION_AGENDADA'] as const;
-const ARCHIVE_STATUSES = ['CLIENTE_ACTIVO', 'DESCARTADO'] as const;
+type TabView = (typeof EXPEDIENTE_TAB_VIEWS)[number];
 
-const FILTER_KEYS = ['view', 'search', 'documentNumber', 'allViews'] as const;
+const FILTER_KEYS = ['view', 'search', 'documentNumber', 'allViews', 'status'] as const;
 const OPPORTUNITIES_RESOURCE = { singular: 'oportunidad', plural: 'oportunidades' } as const;
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
-const CREATE_FORM_NAME_ID = 'expediente-full-name';
+const ALL_STATUSES: readonly ExpedienteStatus[] = Object.values(ExpedienteStatus);
+const STAGE_RAMP = [1, 2, 3, 4] as const;
+const SORT_OPTIONS = [
+  { value: 'createdAt:desc', label: 'Más recientes primero' },
+  { value: 'createdAt:asc', label: 'Más antiguas primero' },
+  { value: 'fullName:asc', label: 'Nombre, A a Z' },
+  { value: 'fullName:desc', label: 'Nombre, Z a A' },
+];
 
-function getTabCount(
-  view: 'open' | 'converted' | 'archive',
-  summary: Record<string, number>,
-): number {
-  if (view === 'open') return OPEN_STATUSES.reduce((sum, key) => sum + (summary[key] ?? 0), 0);
-  if (view === 'converted') {
-    return CONVERTED_STATUSES.reduce((sum, key) => sum + (summary[key] ?? 0), 0);
-  }
-  return ARCHIVE_STATUSES.reduce((sum, key) => sum + (summary[key] ?? 0), 0);
+type Notice =
+  | { kind: 'created'; fullName: string }
+  | { kind: 'attribution'; id: string; fullName: string };
+
+function statusesOf(view: ExpedienteListView): readonly ExpedienteStatus[] {
+  return EXPEDIENTE_VIEW_STATUSES[view] ?? ALL_STATUSES;
 }
 
-function validateCreateValues(values: {
-  fullName: string;
-  acquisitionChannel: string;
-  customerSegment: string;
-}): string | null {
-  const fullName = values.fullName.trim();
-
-  if (!fullName || !values.acquisitionChannel) {
-    return 'Nombre completo y origen son obligatorios para crear la oportunidad.';
-  }
-
-  if (!values.customerSegment) {
-    return 'Selecciona el tipo de cliente.';
-  }
-
-  if (fullName.length > 160) {
-    return 'El nombre completo no puede superar 160 caracteres.';
-  }
-
-  return null;
-}
-
-function mapListError(error: unknown): string {
-  return getSafeCrmErrorMessage(error, 'No fue posible cargar las oportunidades de la empresa.');
+function sumCounts(statuses: readonly string[], counts: Record<string, number>): number {
+  return statuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
 }
 
 function parseViewFilter(raw: string | undefined): ExpedienteListView {
@@ -124,13 +135,23 @@ function parseViewFilter(raw: string | undefined): ExpedienteListView {
   return parseExpedienteViewFromSearchParams(new URLSearchParams({ view: raw }));
 }
 
+function employeeName(employee: InternalUser): string {
+  return [employee.firstName, employee.lastName].filter(Boolean).join(' ') || employee.email;
+}
+
+function plural(count: number): string {
+  return `${count} ${count === 1 ? 'oportunidad' : 'oportunidades'}`;
+}
+
 function ExpedientesLandingClientInner() {
+  const router = useRouter();
   const tableShellRef = useRef<HTMLDivElement | null>(null);
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
-  const createNameRef = useRef<HTMLInputElement | null>(null);
+  const createButtonRef = useRef<HTMLButtonElement | null>(null);
+  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  const { page, pageSize, filters, setPage, setPageSize, setFilters, setQuery } =
+  const { page, pageSize, filters, sort, setPage, setPageSize, setFilters, setSort, setQuery } =
     useTableQueryState({
       filterKeys: FILTER_KEYS,
       defaultPageSize: PORTAL_DEFAULT_PAGE_SIZE,
@@ -140,8 +161,16 @@ function ExpedientesLandingClientInner() {
   const urlSearch = filters.search ?? '';
   const allViewsEnabled = filters.allViews === '1';
 
-  // El resumen del pipeline exige `crm.expedientes.read` (el listado, solo `list`) y el alta, `manage`.
+  // Las cifras exigen `crm.expedientes.read` (el listado, solo `list`) y el alta, `manage`.
   const { hasPermission } = usePermissions();
+  const companyZone = useOptionalCompanyZone();
+  // Mientras la zona carga se ve el esqueleto, no «Fecha no disponible»; con error o sin permiso, sí.
+  const createdAtLabel = (iso: string) =>
+    companyZone.loading ? (
+      <SkeletonBlock className="inline-block h-4 w-20 rounded-lg align-middle" />
+    ) : (
+      formatCrmShortDate(iso, companyZone.timeZone)
+    );
   // ADR-120 ola 7: la API responde 403 a `documentNumber` sin `crm.subscribers.lookup`; sin él se ignora.
   const canLookupDocument = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP);
   const urlDocument = canLookupDocument ? (filters.documentNumber ?? '') : '';
@@ -162,24 +191,24 @@ function ExpedientesLandingClientInner() {
   const [summaryError, setSummaryError] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [listError, setListError] = useState<string | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [attributionWarningExpedienteId, setAttributionWarningExpedienteId] = useState<
-    string | null
-  >(null);
+  const [listError, setListError] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
   const [employees, setEmployees] = useState<InternalUser[]>([]);
-  const [createValues, setCreateValues] = useState({
-    fullName: '',
-    customerSegment: '',
-    acquisitionChannel: 'OTRO',
-    originadorId: '',
-  });
+  const [createOpen, setCreateOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const hasQueryText = Boolean(urlSearch || urlDocument);
   const effectiveView: ExpedienteListView = allViewsEnabled && hasQueryText ? 'all' : activeView;
-  const hasActiveFilters = Boolean(urlSearch || urlDocument || allViewsEnabled);
+  const stageOptions = statusesOf(effectiveView);
+  const urlStatus = filters.status as ExpedienteStatus | undefined;
+  const statusFilter = urlStatus && stageOptions.includes(urlStatus) ? urlStatus : null;
+  const sortField: ExpedienteListSortField | null =
+    sort && (EXPEDIENTE_LIST_SORT_FIELDS as readonly string[]).includes(sort.by)
+      ? (sort.by as ExpedienteListSortField)
+      : null;
+  const activeSort = sortField && sort ? { by: sortField, dir: sort.dir } : null;
+  const hasActiveFilters = Boolean(urlSearch || urlDocument || allViewsEnabled || statusFilter);
   const emptyCopy = getExpedienteEmptyCopy(effectiveView, hasActiveFilters);
   const emptyActionKind = getExpedienteEmptyActionKind(effectiveView, hasActiveFilters);
 
@@ -205,18 +234,21 @@ function ExpedientesLandingClientInner() {
       } else {
         setInitialLoading(true);
       }
-      setListError(null);
+      setListError(false);
       setSummaryError(false);
 
-      const listFilters: {
-        view: ExpedienteListView;
-        page: number;
-        limit: number;
-        search?: string;
-        documentNumber?: string;
-      } = { view: effectiveView, page, limit: pageSize };
+      const listFilters: Parameters<typeof crmApi.listExpedientes>[0] = {
+        view: effectiveView,
+        page,
+        limit: pageSize,
+      };
       if (urlSearch) listFilters.search = urlSearch;
       if (urlDocument) listFilters.documentNumber = urlDocument;
+      if (statusFilter) listFilters.status = statusFilter;
+      if (sortField && sort) {
+        listFilters.sortBy = sortField;
+        listFilters.sortOrder = sort.dir;
+      }
 
       try {
         const [summaryResult, listResult] = await Promise.allSettled([
@@ -265,8 +297,8 @@ function ExpedientesLandingClientInner() {
         setExpedientes(listRes.data);
         setMeta(nextMeta);
         hasLoadedOnceRef.current = true;
-      } catch (error) {
-        setListError(mapListError(error));
+      } catch {
+        setListError(true);
         if (!soft) {
           setExpedientes([]);
           setMeta(EMPTY_LIST_META);
@@ -276,7 +308,18 @@ function ExpedientesLandingClientInner() {
         setRefreshing(false);
       }
     },
-    [canRead, effectiveView, page, pageSize, setQuery, urlDocument, urlSearch],
+    [
+      canRead,
+      effectiveView,
+      page,
+      pageSize,
+      setQuery,
+      sort,
+      sortField,
+      statusFilter,
+      urlDocument,
+      urlSearch,
+    ],
   );
 
   useEffect(() => {
@@ -326,258 +369,307 @@ function ExpedientesLandingClientInner() {
   });
   const showPager = !initialLoading && meta.total > 0;
   const showPageSize = showPager && meta.total > Math.min(...[10, 20, 50]);
+  const groupCount = (view: ExpedienteListView) => sumCounts(statusesOf(view), counts);
+  const stageCount = (status: ExpedienteStatus) => counts[status] ?? 0;
 
-  const summaryCells = [
-    {
-      id: 'total',
-      label: 'Total de oportunidades',
-      hint: 'En todas las vistas',
-      value: Object.values(counts).reduce((sum, value) => sum + value, 0),
-      onRetry: summaryError && !listError ? () => void loadPage({ soft: true }) : undefined,
-    },
-    {
-      id: 'captacion',
-      label: 'Captación inicial',
-      hint: 'Nuevas y precalificadas',
-      value: (counts.NUEVO_POTENCIAL ?? 0) + (counts.PRECALIFICADO ?? 0),
-    },
-    {
-      id: 'calificacion',
-      label: 'Calificación',
-      hint: 'Cobertura y cotización',
-      value: (counts.VALIDANDO_COBERTURA ?? 0) + (counts.EN_COTIZACION ?? 0),
-    },
-    {
-      id: 'instalacion',
-      label: 'Instalación y activación',
-      hint: 'Listas, agendadas y activas',
-      value:
-        (counts.LISTO_PARA_INSTALACION ?? 0) +
-        (counts.INSTALACION_AGENDADA ?? 0) +
-        (counts.CLIENTE_ACTIVO ?? 0),
-    },
-  ].map((cell) => ({
-    ...cell,
-    value: summary === null ? null : cell.value,
-    state: summary === null ? ('error' as const) : ('idle' as const),
-  }));
-
-  function focusCreateForm() {
-    createNameRef.current?.focus();
-    createNameRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  function changeView(view: ExpedienteListView) {
+    setFilters({ view: view === 'open' ? null : view, status: null, allViews: null });
   }
 
-  function handleTabChange(view: (typeof EXPEDIENTE_TAB_VIEWS)[number]) {
-    setFilters({
-      view: view === 'open' ? null : view,
-      allViews: null,
-    });
-  }
-
-  function handleClearFilters() {
-    setDocumentDraft('');
-    setFilters({
-      search: null,
-      documentNumber: null,
-      allViews: null,
-    });
-  }
-
-  async function handleCreateNew(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const validationError = validateCreateValues(createValues);
-    if (validationError) {
-      setCreateError(validationError);
+  function chooseStage(status: ExpedienteStatus | null) {
+    if (!status) {
+      setFilters({ status: null });
       return;
     }
-
-    try {
-      setCreating(true);
-      setCreateError(null);
-      setAttributionWarningExpedienteId(null);
-      const payload: {
-        fullName: string;
-        customerSegment: CustomerSegment;
-        acquisitionChannel: AcquisitionChannel;
-      } = {
-        fullName: createValues.fullName.trim(),
-        customerSegment: createValues.customerSegment as CustomerSegment,
-        acquisitionChannel: createValues.acquisitionChannel as AcquisitionChannel,
-      };
-
-      const created = await crmApi.createExpediente(payload);
-
-      if (createValues.originadorId) {
-        try {
-          await crmApi.createAttribution(created.id, {
-            actorId: createValues.originadorId,
-            acquisitionChannel: createValues.acquisitionChannel as AcquisitionChannel,
-          });
-        } catch {
-          setAttributionWarningExpedienteId(created.id);
-          await loadPage({ soft: true });
-          return;
-        }
-      }
-
-      setCreateValues({
-        fullName: '',
-        customerSegment: '',
-        acquisitionChannel: 'OTRO',
-        originadorId: '',
-      });
-      await loadPage({ soft: true });
-    } catch (err) {
-      setCreateError(getSafeCrmErrorMessage(err, 'No fue posible crear la oportunidad.'));
-      setAttributionWarningExpedienteId(null);
-    } finally {
-      setCreating(false);
-    }
+    // Fuera de «Total» y de la búsqueda en todas las pestañas, la etapa lleva a su grupo.
+    const group = resolveExpedienteViewForStatus(status);
+    setFilters(
+      effectiveView === 'all'
+        ? { status }
+        : { view: group === 'open' ? null : group, status, allViews: null },
+    );
   }
 
-  const loadingAnnouncement =
+  function clearFilters() {
+    setDocumentDraft('');
+    setFilters({ search: null, documentNumber: null, allViews: null, status: null });
+  }
+
+  function removeChip(patch: Record<string, string | null>) {
+    setFilters(patch);
+    window.requestAnimationFrame(() => moreButtonRef.current?.focus());
+  }
+
+  function handleCreated(result: ExpedienteCreatedResult) {
+    setCreateOpen(false);
+    setNotice(
+      result.attributionFailed
+        ? { kind: 'attribution', id: result.id, fullName: result.fullName }
+        : { kind: 'created', fullName: result.fullName },
+    );
+    // La lista vuelve a «Abiertas», sin filtros y por «Creada» descendente (spec §9.4).
+    const alreadyDefault =
+      !filters.view &&
+      !urlSearch &&
+      !filters.documentNumber &&
+      !filters.allViews &&
+      !filters.status &&
+      !sort &&
+      page === 1;
+    if (alreadyDefault) {
+      void loadPage({ soft: true });
+      return;
+    }
+    setDocumentDraft('');
+    setQuery({
+      page: 1,
+      sortBy: null,
+      sortDir: null,
+      filters: { view: null, search: null, documentNumber: null, allViews: null, status: null },
+    });
+  }
+
+  const loadingCell = summary === null;
+  const cell = (
+    view: ExpedienteListView,
+    label: string,
+    hint: string | undefined,
+    visual?: React.ReactNode,
+  ): PulseCellData => ({
+    id: view,
+    label,
+    hint,
+    value: loadingCell ? null : groupCount(view),
+    // §9.1: «{rótulo}, {n} oportunidades»; sin dato la primitive dice «No disponible».
+    ...(loadingCell ? {} : { accessibleName: `${label}, ${plural(groupCount(view))}` }),
+    state: loadingCell ? 'error' : 'idle',
+    onClick: () => changeView(view),
+    pressed: effectiveView === view,
+    ...(visual ? { visual } : {}),
+    ...(view === 'open' && summaryError && !listError
+      ? { onRetry: () => void loadPage({ soft: true }) }
+      : {}),
+  });
+
+  const openStages = statusesOf('open');
+  const summaryCells: PulseCellData[] = [
+    cell(
+      'open',
+      'Abiertas',
+      'Sin instalar ni cerrar',
+      loadingCell ? undefined : (
+        <StackedBar
+          ariaLabel="Reparto por etapa"
+          size="sm"
+          showValue
+          segments={openStages.map((status, index) => ({
+            key: status,
+            label: getStageDisplay(status).label,
+            value: stageCount(status),
+            ramp: STAGE_RAMP[index] ?? 4,
+          }))}
+        />
+      ),
+    ),
+    cell(
+      'converted',
+      'En instalación',
+      `Listas ${stageCount(ExpedienteStatus.LISTO_PARA_INSTALACION)} · Agendadas ${stageCount(ExpedienteStatus.INSTALACION_AGENDADA)}`,
+    ),
+    cell(
+      'archive',
+      'Cerradas',
+      `Activo ${stageCount(ExpedienteStatus.CLIENTE_ACTIVO)} · Descartado ${stageCount(ExpedienteStatus.DESCARTADO)}`,
+    ),
+    {
+      ...cell('all', 'Total', 'En las tres pestañas'),
+      value: loadingCell ? null : sumCounts(ALL_STATUSES, counts),
+    },
+  ];
+
+  const activeSortValue = `${activeSort?.by ?? 'createdAt'}:${activeSort?.dir ?? 'desc'}`;
+  const responsibleName = (expediente: ExpedienteRecord): string => {
+    if (!expediente.assignedTo) return 'Sin asignar';
+    const employee = employees.find((item) => item.id === expediente.assignedTo);
+    return employee ? employeeName(employee) : 'No disponible';
+  };
+
+  const groupLabel = (expediente: ExpedienteRecord) =>
+    getExpedienteViewLabel(
+      resolveExpedienteViewForStatus(normalizeStatus(expediente.status) as ExpedienteStatus),
+    );
+  const protectedRow = (expediente: ExpedienteRecord) =>
+    Boolean(expediente.anonymizedAt || expediente.privacyRestricted);
+  const segmentLabel = (expediente: ExpedienteRecord) =>
+    CUSTOMER_SEGMENT_OPTIONS.find((option) => option.value === expediente.customerSegment)?.label ??
+    'Sin tipo de cliente';
+  const municipality = (expediente: ExpedienteRecord) =>
+    addressList || protectedRow(expediente) ? (
+      privacyDisplayValue(
+        expediente.anonymizedAt ? null : formatMunicipio(expediente.municipality || ''),
+        {
+          privacyRestricted: expediente.privacyRestricted,
+          anonymizedAt: expediente.anonymizedAt,
+          emptyValue: 'Sin municipio',
+        },
+      )
+    ) : (
+      <RestrictedByRole />
+    );
+  const detailHref = (expediente: ExpedienteRecord) =>
+    `/dashboard/crm/expedientes/${expediente.id}`;
+  const rowLink = (expediente: ExpedienteRecord) =>
+    canRead ? (
+      <Button asChild variant="bare">
+        <Link href={detailHref(expediente)}>
+          <span className="truncate text-sm font-semibold text-iwana-primary underline-offset-4 group-hover/row:underline dark:text-white/90">
+            {expedienteName(expediente)}
+          </span>
+        </Link>
+      </Button>
+    ) : (
+      <span className="block min-w-0 truncate text-sm font-semibold">
+        {expedienteName(expediente)}
+      </span>
+    );
+  const stageStatus = (expediente: ExpedienteRecord) => normalizeStatus(expediente.status);
+
+  const announcement =
     initialLoading && expedientes.length === 0
-      ? 'Cargando oportunidades'
+      ? 'Cargando oportunidades…'
       : refreshing
-        ? 'Actualizando listado de oportunidades'
-        : `${expedientes.length} oportunidades mostradas`;
+        ? 'Actualizando oportunidades…'
+        : listError
+          ? ''
+          : `${plural(meta.total)}${
+              effectiveView === 'all'
+                ? ' en todas las pestañas'
+                : ` en «${getExpedienteViewLabel(effectiveView)}»`
+            }${hasActiveFilters ? ', con los filtros aplicados' : ''}`;
 
   const tabValue = effectiveView === 'all' ? 'all' : activeView;
+  const loadingRows = initialLoading && expedientes.length === 0;
+  const stageTrigger = statusFilter ? `Etapa: ${getStageDisplay(statusFilter).label}` : 'Etapa';
+  const activeChips = [
+    statusFilter
+      ? {
+          key: 'status',
+          text: `Etapa: ${getStageDisplay(statusFilter).label}`,
+          patch: { status: null },
+        }
+      : null,
+    urlDocument
+      ? { key: 'document', text: `Documento: ${urlDocument}`, patch: { documentNumber: null } }
+      : null,
+    allViewsEnabled ? { key: 'all', text: 'Todas las pestañas', patch: { allViews: null } } : null,
+  ].filter((chip): chip is NonNullable<typeof chip> => chip !== null);
+
+  const stageFilter = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="secondary" size="md">
+          {stageTrigger}
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent width="w-64" aria-label="Etapa">
+        {[null, ...stageOptions].map((status) => {
+          const checked = status === statusFilter;
+          return (
+            <DropdownMenuItem
+              key={status ?? 'todas'}
+              role="menuitemradio"
+              aria-checked={checked}
+              onClick={() => chooseStage(status)}
+            >
+              {status ? getStageDisplay(status).label : 'Todas las etapas'}
+              {status && summary ? (
+                <span className="ml-auto tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                  {stageCount(status)}
+                </span>
+              ) : null}
+              {checked ? <Check aria-hidden="true" className="ml-1" /> : null}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const mobileSort = (
+    <div className="md:hidden">
+      <Select
+        aria-label="Ordenar por"
+        value={activeSortValue}
+        onChange={(event) => {
+          const [by, dir] = event.target.value.split(':');
+          setSort(
+            event.target.value === 'createdAt:desc'
+              ? null
+              : { by: by as string, dir: dir === 'asc' ? 'asc' : 'desc' },
+          );
+        }}
+        options={SORT_OPTIONS}
+      />
+    </div>
+  );
 
   return (
     <div className="min-w-0 space-y-3 pb-6">
       <PageHeader
         title="Oportunidades"
         description="Registra y da seguimiento a tus oportunidades comerciales."
+        actions={
+          canCreate ? (
+            <Button ref={createButtonRef} type="button" onClick={() => setCreateOpen(true)}>
+              <Plus aria-hidden="true" />
+              Nueva oportunidad
+            </Button>
+          ) : undefined
+        }
       />
+
+      {notice ? (
+        <Alert
+          variant={notice.kind === 'created' ? 'success' : 'warning'}
+          live={notice.kind === 'created' ? 'polite' : 'assertive'}
+          onClose={() => setNotice(null)}
+          action={
+            notice.kind === 'attribution' && canRead ? (
+              <Button variant="secondary" size="sm" asChild>
+                <Link href={`/dashboard/crm/expedientes/${notice.id}`}>
+                  Abrir detalle para corregirlo
+                </Link>
+              </Button>
+            ) : undefined
+          }
+        >
+          <AlertTitle>
+            {notice.kind === 'created'
+              ? 'Oportunidad creada'
+              : 'La oportunidad se creó, pero falta el asesor de origen'}
+          </AlertTitle>
+          <AlertDescription>
+            {notice.kind === 'created'
+              ? `«${notice.fullName}» quedó en «Nuevo», en la pestaña Abiertas.`
+              : 'La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes corregirlo desde el detalle.'}
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {canRead ? (
         <PulseStrip
           cells={summaryCells}
           loading={summaryLoading}
-          ariaLabel="Resumen de oportunidades"
+          density="compact"
+          ariaLabel="Cifras de oportunidades"
           labels={{
             unavailable: 'No disponible',
             noData: 'Sin dato disponible',
             retry: 'Reintentar',
             updating: 'Actualizando',
           }}
-          className="grid-cols-2 lg:grid-cols-4 [&>article]:min-h-28 [&>article]:px-3 [&>article]:py-3 sm:[&>article]:px-4 [&>article>*]:max-w-full [&>article>.tabular-nums]:wrap-anywhere max-sm:[&>article>.tabular-nums]:text-2xl"
         />
-      ) : null}
-
-      {canCreate ? (
-        <Panel title="Nueva oportunidad">
-          <form
-            id="nueva-oportunidad"
-            onSubmit={handleCreateNew}
-            className="scroll-mt-24 space-y-4"
-            noValidate
-          >
-            <div className="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,1fr))_auto]">
-              <Input
-                id={CREATE_FORM_NAME_ID}
-                ref={createNameRef}
-                label="Nombre completo"
-                value={createValues.fullName}
-                onChange={(event) =>
-                  setCreateValues((current) => ({ ...current, fullName: event.target.value }))
-                }
-                placeholder="Ej. Empresa Demo SAS"
-                maxLength={160}
-                containerClassName="max-sm:col-span-2"
-              />
-              <Select
-                id="expediente-customer-segment"
-                label="Tipo de cliente"
-                value={createValues.customerSegment}
-                onChange={(event) =>
-                  setCreateValues((current) => ({
-                    ...current,
-                    customerSegment: event.target.value,
-                  }))
-                }
-                placeholder="Selecciona"
-                options={CUSTOMER_SEGMENT_OPTIONS.map(({ value, label }) => ({ value, label }))}
-              />
-              <Select
-                id="expediente-acquisition-channel"
-                label="Origen"
-                value={createValues.acquisitionChannel}
-                onChange={(event) =>
-                  setCreateValues((current) => ({
-                    ...current,
-                    acquisitionChannel: event.target.value,
-                  }))
-                }
-                options={ACQUISITION_CHANNEL_OPTIONS.map(({ value, label }) => ({ value, label }))}
-              />
-              <Select
-                id="expediente-originador"
-                label="Asesor de origen"
-                value={createValues.originadorId}
-                onChange={(event) =>
-                  setCreateValues((current) => ({
-                    ...current,
-                    originadorId: event.target.value,
-                  }))
-                }
-                options={[
-                  { value: '', label: 'Sin asignar' },
-                  ...employees.map((employee) => ({
-                    value: employee.id,
-                    label: [
-                      employee.firstName,
-                      employee.lastName,
-                      employee.firstName || employee.lastName ? '—' : '',
-                      employee.email,
-                    ]
-                      .filter(Boolean)
-                      .join(' ')
-                      .trim(),
-                  })),
-                ]}
-              />
-              <Button
-                type="submit"
-                loading={creating}
-                className="col-span-2 w-full sm:w-fit xl:col-span-1"
-              >
-                {!creating && <Plus aria-hidden="true" />}
-                {creating ? 'Creando…' : 'Crear'}
-              </Button>
-            </div>
-
-            {createError ? (
-              <Alert variant="error">
-                <AlertTitle>No se pudo crear la oportunidad</AlertTitle>
-                <AlertDescription>{createError}</AlertDescription>
-              </Alert>
-            ) : null}
-
-            {attributionWarningExpedienteId ? (
-              <Alert
-                variant="warning"
-                live="assertive"
-                action={
-                  canRead ? (
-                    <Button variant="secondary" size="sm" asChild>
-                      <Link href={`/dashboard/crm/expedientes/${attributionWarningExpedienteId}`}>
-                        Abrir detalle para corregirlo
-                      </Link>
-                    </Button>
-                  ) : undefined
-                }
-              >
-                <AlertTitle>La oportunidad se creó, pero falta el asesor de origen</AlertTitle>
-                <AlertDescription>
-                  La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes
-                  corregirlo desde el detalle.
-                </AlertDescription>
-              </Alert>
-            ) : null}
-          </form>
-        </Panel>
       ) : null}
 
       {listError ? (
@@ -589,8 +681,10 @@ function ExpedientesLandingClientInner() {
             </Button>
           }
         >
-          <AlertTitle>No fue posible cargar las oportunidades</AlertTitle>
-          <AlertDescription>{listError}</AlertDescription>
+          <AlertTitle>No pudimos cargar las oportunidades</AlertTitle>
+          <AlertDescription>
+            Revisa tu conexión e inténtalo de nuevo. Si el problema continúa, avisa a soporte.
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -601,66 +695,88 @@ function ExpedientesLandingClientInner() {
         </Alert>
       ) : null}
 
-      <Tabs
-        variant="underline"
-        value={tabValue}
-        onValueChange={(view) => handleTabChange(view as (typeof EXPEDIENTE_TAB_VIEWS)[number])}
-      >
-        <TabsList aria-label="Vistas de oportunidades">
-          {EXPEDIENTE_TAB_VIEWS.map((view) => {
-            const ViewIcon = getExpedienteViewIcon(view);
-            return (
-              <TabsTrigger key={view} value={view}>
-                <ViewIcon aria-hidden="true" />
-                <span>{getExpedienteViewLabel(view)}</span>
-                {/* El conteo se muestra también en 0: sin él, «En instalación» parecía sin cargar. */}
-                {summary !== null && (
-                  <Badge variant="primary" className="tabular-nums">
-                    {getTabCount(view, counts)}
-                  </Badge>
-                )}
-              </TabsTrigger>
-            );
-          })}
-        </TabsList>
-        <Card ref={tableShellRef} padding="none" busy={refreshing} className="overflow-hidden">
+      <Card ref={tableShellRef} padding="none" busy={refreshing} className="overflow-hidden">
+        <Tabs
+          variant="underline"
+          value={tabValue}
+          onValueChange={(view) => changeView(view as TabView)}
+        >
+          <TabsList
+            aria-label="Grupos de oportunidades"
+            className="border-b border-line-subtle px-4 md:px-5"
+          >
+            {EXPEDIENTE_TAB_VIEWS.map((view) => {
+              const ViewIcon = getExpedienteViewIcon(view);
+              return (
+                // El nombre va en `aria-label`: un sufijo `sr-only` dentro del rótulo suma un espacio antes de la coma
+                // en los navegadores (el texto con `position: absolute` se trata como bloque). El nombre empieza por el rótulo visible (2.5.3).
+                <TabsTrigger
+                  key={view}
+                  value={view}
+                  {...(summary !== null
+                    ? {
+                        'aria-label': `${getExpedienteViewLabel(view)}, ${plural(groupCount(view))}`,
+                      }
+                    : {})}
+                >
+                  <ViewIcon aria-hidden="true" />
+                  <span>{getExpedienteViewLabel(view)}</span>
+                  {/* El conteo se muestra también en 0: sin él, «En instalación» parecía sin cargar. */}
+                  {summary !== null ? (
+                    <Badge variant="primary" className="tabular-nums" aria-hidden="true">
+                      {groupCount(view)}
+                    </Badge>
+                  ) : null}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+
           <ListToolbar
+            className="py-3"
             search={{
               value: urlSearch,
               onSearchChange: (value) => setFilters({ search: value.trim() || null }),
               label: 'Buscar oportunidad',
               placeholder: 'Buscar por nombre…',
             }}
+            filters={
+              <>
+                {stageFilter}
+                {mobileSort}
+              </>
+            }
+            moreFilters={{
+              activeCount: (urlDocument ? 1 : 0) + (allViewsEnabled ? 1 : 0),
+              onOpen: () => setMoreOpen(true),
+              buttonRef: moreButtonRef,
+            }}
           />
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-4 md:px-5">
-            {canLookupDocument && (
-              <Input
-                id="expediente-document-filter"
-                aria-label="Documento"
-                value={documentDraft}
-                onChange={(event) => setDocumentDraft(event.target.value)}
-                placeholder="Número de documento"
-                containerClassName="min-w-56 flex-1 basis-56"
-              />
-            )}
-
-            <Checkbox
-              label="Buscar en todas las pestañas"
-              checked={allViewsEnabled}
-              disabled={!urlSearch && !documentDraft.trim() && !allViewsEnabled}
-              onChange={(event) => setFilters({ allViews: event.target.checked ? '1' : null })}
-            />
-
-            {hasActiveFilters ? (
-              <Button type="button" variant="ghost" onClick={handleClearFilters}>
+          {activeChips.length > 0 ? (
+            <div
+              role="group"
+              aria-label="Filtros activos"
+              className="flex flex-wrap items-center gap-2 px-4 pb-4 md:px-5"
+            >
+              {activeChips.map((chip) => (
+                <FilterChip
+                  key={chip.key}
+                  removable
+                  removeLabel={`Quitar el filtro ${chip.text}`}
+                  onRemove={() => removeChip(chip.patch)}
+                >
+                  {chip.text}
+                </FilterChip>
+              ))}
+              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
                 Limpiar filtros
               </Button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
 
           <div className="sr-only" aria-live="polite" aria-atomic="true">
-            {loadingAnnouncement}
+            {announcement}
           </div>
 
           <TabsContent
@@ -668,10 +784,7 @@ function ExpedientesLandingClientInner() {
             tabIndex={-1}
             className="mt-0"
             {...(tabValue === 'all'
-              ? {
-                  'aria-labelledby': undefined,
-                  'aria-label': 'Resultados de todas las pestañas',
-                }
+              ? { 'aria-labelledby': undefined, 'aria-label': 'Total de oportunidades' }
               : {})}
           >
             {!initialLoading && !listError && expedientes.length === 0 ? (
@@ -682,161 +795,262 @@ function ExpedientesLandingClientInner() {
                 message={emptyCopy.description}
                 action={
                   emptyActionKind === 'clear-filters' ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={handleClearFilters}
-                    >
+                    <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
                       Limpiar filtros
                     </Button>
                   ) : emptyActionKind === 'create' && canCreate ? (
-                    <Button type="button" variant="primary" size="sm" onClick={focusCreateForm}>
+                    <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
                       Nueva oportunidad
                     </Button>
                   ) : undefined
                 }
               />
             ) : (
-              <Table
-                caption="Listado de oportunidades"
-                busy={initialLoading || refreshing}
-                busyLabel={
-                  initialLoading ? 'Cargando oportunidades…' : 'Actualizando oportunidades…'
-                }
-              >
-                <TableHeader>
-                  <tr>
-                    <TableHead>Nombre</TableHead>
-                    <TableHead>Estado</TableHead>
-                    <TableHead>Fuente</TableHead>
-                    <TableHead>Ubicación</TableHead>
-                    <TableHead>Creado</TableHead>
-                    <TableHead align="right">Acción</TableHead>
-                  </tr>
-                </TableHeader>
-                <TableBody>
-                  {initialLoading && expedientes.length === 0 ? (
-                    <TableSkeletonRows columns={6} rows={5} />
-                  ) : null}
+              <>
+                <div className="hidden md:block">
+                  <Table
+                    caption="Oportunidades"
+                    busy={initialLoading || refreshing}
+                    busyLabel={
+                      initialLoading ? 'Cargando oportunidades…' : 'Actualizando oportunidades…'
+                    }
+                  >
+                    <TableHeader>
+                      <tr>
+                        <TableSortableHead
+                          field="fullName"
+                          activeSort={activeSort}
+                          onSortChange={setSort}
+                        >
+                          Oportunidad
+                        </TableSortableHead>
+                        <TableHead>Etapa</TableHead>
+                        <TableHead>Origen</TableHead>
+                        <TableSortableHead
+                          field="createdAt"
+                          activeSort={activeSort}
+                          onSortChange={setSort}
+                        >
+                          Creada
+                        </TableSortableHead>
+                        <TableHead>
+                          <span className="sr-only">Abrir la ficha</span>
+                        </TableHead>
+                      </tr>
+                    </TableHeader>
+                    <TableBody>
+                      {loadingRows ? <TableSkeletonRows columns={5} rows={5} identity /> : null}
 
-                  {expedientes.map((expediente) => (
-                    <TableRow key={expediente.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-3">
-                          <span
-                            aria-hidden="true"
-                            className="grid size-9 shrink-0 place-items-center rounded-xl bg-iwana-primary-100 text-iwana-primary dark:bg-dark-surface-4 dark:text-white"
-                          >
-                            {expediente.personType === 'PERSONA_NATURAL' ? (
-                              <User className="size-5" />
-                            ) : (
-                              <Building2 className="size-5" />
-                            )}
-                          </span>
-                          {canRead ? (
-                            <Button asChild variant="link">
-                              <Link href={`/dashboard/crm/expedientes/${expediente.id}`}>
-                                {expedienteName(expediente)}
-                              </Link>
-                            </Button>
-                          ) : (
-                            <span className="block min-w-0 truncate font-medium">
-                              {expedienteName(expediente)}
+                      {expedientes.map((expediente) => (
+                        <TableRow
+                          key={expediente.id}
+                          {...(canRead
+                            ? { onActivate: () => router.push(detailHref(expediente)) }
+                            : {})}
+                        >
+                          <TableCell>
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span aria-hidden="true">
+                                <Avatar name={expedienteName(expediente)} shape="tile" size="md" />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  {rowLink(expediente)}
+                                  <PrivacyMarks marks={expediente.privacyMarks ?? []} />
+                                </div>
+                                <p className="truncate text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                  {segmentLabel(expediente)}
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-col items-start gap-1">
+                              <StageBadge status={stageStatus(expediente)} />
+                              {effectiveView === 'all' ? (
+                                <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                  {groupLabel(expediente)}
+                                </span>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <p className="text-sm">
+                              {formatAcquisitionChannel(expediente.acquisitionChannel)}
+                            </p>
+                            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                              {municipality(expediente)}
+                            </p>
+                          </TableCell>
+                          <TableCell>
+                            <span className="tabular-nums">
+                              {createdAtLabel(expediente.createdAt)}
                             </span>
-                          )}
-                          <PrivacyMarks marks={expediente.privacyMarks ?? []} />
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col items-start gap-1">
-                          <Badge variant={getStatusMeta(expediente.status).variant}>
-                            {getStatusMeta(expediente.status).label}
-                          </Badge>
-                          {effectiveView === 'all' ? (
-                            <Badge variant="neutral">
-                              {getExpedienteViewLabel(getOriginViewFromStatus(expediente.status))}
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="neutral">
-                          {formatAcquisitionChannel(expediente.acquisitionChannel)}
-                        </Badge>
-                        {expediente.sourceDetail &&
-                        !expediente.privacyRestricted &&
-                        !expediente.anonymizedAt ? (
-                          <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                            {expediente.sourceDetail}
-                          </p>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        {addressList || expediente.anonymizedAt || expediente.privacyRestricted ? (
-                          privacyDisplayValue(
-                            expediente.anonymizedAt
-                              ? null
-                              : formatMunicipio(expediente.municipality || ''),
-                            {
-                              privacyRestricted: expediente.privacyRestricted,
-                              anonymizedAt: expediente.anonymizedAt,
-                              emptyValue: 'Sin municipio',
-                            },
-                          )
-                        ) : (
-                          <RestrictedByRole />
-                        )}
-                      </TableCell>
-                      <TableCell>{formatCrmDate(expediente.createdAt)}</TableCell>
-                      <TableCell className="text-right">
-                        {canRead ? (
-                          <Button variant="ghost" asChild>
-                            <Link
-                              href={`/dashboard/crm/expedientes/${expediente.id}`}
-                              aria-label={`Abrir oportunidad de ${
-                                expediente.anonymizedAt || expediente.privacyRestricted
-                                  ? 'datos protegidos'
-                                  : expediente.fullName
-                              }`}
-                            >
-                              Abrir
-                              <ArrowRight aria-hidden="true" />
-                            </Link>
-                          </Button>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                          </TableCell>
+                          <TableCell className="w-10 text-right">
+                            {canRead ? (
+                              <ChevronRight
+                                aria-hidden="true"
+                                className="ml-auto size-4 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                              />
+                            ) : null}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <div className="md:hidden">
+                  <DataList
+                    label="Oportunidades"
+                    loading={loadingRows}
+                    loadingLabel="Cargando oportunidades…"
+                  >
+                    {expedientes.map((expediente) => (
+                      <DataListItem
+                        key={expediente.id}
+                        avatar={<Avatar name={expedienteName(expediente)} shape="tile" size="md" />}
+                        title={rowLink(expediente)}
+                        subtitle={segmentLabel(expediente)}
+                        {...(canRead
+                          ? { onActivate: () => router.push(detailHref(expediente)) }
+                          : {})}
+                        meta={
+                          <>
+                            <StageBadge status={stageStatus(expediente)} />
+                            {effectiveView === 'all' ? (
+                              <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                                {groupLabel(expediente)}
+                              </span>
+                            ) : null}
+                            <dl className="mt-1 grid w-full gap-1.5 border-t border-line-subtle pt-3 text-sm">
+                              {[
+                                {
+                                  label: 'Origen',
+                                  icon: Megaphone,
+                                  value: formatAcquisitionChannel(expediente.acquisitionChannel),
+                                },
+                                {
+                                  label: 'Responsable',
+                                  icon: UserRound,
+                                  value: responsibleName(expediente),
+                                },
+                                {
+                                  label: 'Municipio',
+                                  icon: MapPin,
+                                  value: municipality(expediente),
+                                },
+                                {
+                                  label: 'Creada',
+                                  icon: CalendarDays,
+                                  value: createdAtLabel(expediente.createdAt),
+                                },
+                              ].map(({ label, icon: Icon, value }) => (
+                                <div key={label} className="flex items-center gap-2">
+                                  <dt className="sr-only">{label}</dt>
+                                  <Icon
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0 text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                                  />
+                                  <dd className="min-w-0 truncate">{value}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </>
+                        }
+                      />
+                    ))}
+                  </DataList>
+                </div>
+              </>
             )}
           </TabsContent>
+        </Tabs>
 
-          {showPager ? (
-            <TablePager
-              page={effectivePage}
-              pageCount={Math.max(1, pageCount)}
-              onPageChange={setPage}
-              from={from}
-              to={to}
-              total={meta.total}
-              resource={OPPORTUNITIES_RESOURCE}
-              totalIsEstimate={meta.totalIsEstimate}
-              loading={refreshing}
-              pageSizeControl={
-                showPageSize ? (
-                  <TablePageSizeSelect
-                    value={pageSize}
-                    onChange={setPageSize}
-                    disabled={refreshing}
+        {showPager ? (
+          <TablePager
+            page={effectivePage}
+            pageCount={Math.max(1, pageCount)}
+            onPageChange={setPage}
+            from={from}
+            to={to}
+            total={meta.total}
+            resource={OPPORTUNITIES_RESOURCE}
+            totalIsEstimate={meta.totalIsEstimate}
+            loading={refreshing}
+            pageSizeControl={
+              showPageSize ? (
+                <TablePageSizeSelect
+                  value={pageSize}
+                  onChange={setPageSize}
+                  disabled={refreshing}
+                />
+              ) : undefined
+            }
+          />
+        ) : null}
+      </Card>
+
+      {moreOpen ? (
+        <Dialog open onOpenChange={(next) => !next && setMoreOpen(false)}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>Más filtros</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <div className="space-y-4">
+                {canLookupDocument ? (
+                  <Input
+                    id="expediente-document-filter"
+                    label="Documento"
+                    value={documentDraft}
+                    onChange={(event) => setDocumentDraft(event.target.value)}
+                    placeholder="Número de documento"
+                    autoComplete="off"
                   />
-                ) : undefined
-              }
-            />
-          ) : null}
-        </Card>
-      </Tabs>
+                ) : null}
+                <Checkbox
+                  label="Buscar en todas las pestañas"
+                  checked={allViewsEnabled}
+                  disabled={!urlSearch && !documentDraft.trim() && !allViewsEnabled}
+                  aria-describedby="expediente-all-views-help"
+                  onChange={(event) =>
+                    setFilters({ allViews: event.target.checked ? '1' : null, status: null })
+                  }
+                />
+                <p
+                  id="expediente-all-views-help"
+                  className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                >
+                  {allViewsEnabled
+                    ? 'Muestra coincidencias de las tres pestañas; la columna Etapa dice en cuál está cada una.'
+                    : 'Se activa cuando escribes un nombre o un documento.'}
+                </p>
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              {hasActiveFilters ? (
+                <Button type="button" variant="ghost" onClick={clearFilters}>
+                  Limpiar filtros
+                </Button>
+              ) : null}
+              <Button type="button" onClick={() => setMoreOpen(false)}>
+                Listo
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {createOpen ? (
+        <ExpedienteCreateDialog
+          employees={employees}
+          returnFocusRef={createButtonRef}
+          onClose={() => setCreateOpen(false)}
+          onCreated={handleCreated}
+        />
+      ) : null}
     </div>
   );
 }

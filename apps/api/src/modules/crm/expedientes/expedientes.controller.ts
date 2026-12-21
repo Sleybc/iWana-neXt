@@ -40,6 +40,10 @@ import {
   type PrivacyMark,
   type SubscriberLookupIdentifierKind,
   type SubscriberLookupSurface,
+  EXPEDIENTE_LIST_SORT_FIELDS,
+  EXPEDIENTE_LIST_SORT_ORDERS,
+  type ExpedienteListSortField,
+  type ExpedienteListSortOrder,
 } from '@iwana/shared';
 import { Request, Response } from 'express';
 import { DataSource } from 'typeorm';
@@ -173,6 +177,19 @@ export class ExpedientesController {
   @ApiExtraModels(CrmListPaginationDto)
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1, minimum: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 20, maximum: 100 })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    enum: EXPEDIENTE_LIST_SORT_FIELDS,
+    description:
+      'Campo de orden: `fullName` (nombre) o `createdAt` (fecha de creación, por defecto).',
+  })
+  @ApiQuery({
+    name: 'sortOrder',
+    required: false,
+    enum: EXPEDIENTE_LIST_SORT_ORDERS,
+    description: 'Sentido del orden. Por defecto `desc` para `createdAt` y `asc` para `fullName`.',
+  })
   async findAll(
     @Query('status') status?: string,
     @Query('municipality') municipality?: string,
@@ -185,8 +202,12 @@ export class ExpedientesController {
     @Query('view') view?: string,
     @CurrentUser() user?: JwtPayload,
     @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
   ) {
     const readAccess = this.resolveBlockedReadAccess(permissions);
+    // Frontera: un valor de orden desconocido se rechaza, no se ignora.
+    const sort = parseListSort(sortBy, sortOrder);
     // D-8bis (RF-ACC-33): comparar el documento exacto es una búsqueda por identificador. Sin
     // `lookup` se rechaza, como la búsqueda exacta de suscriptores: ignorar el filtro devolvería
     // la lista completa como si fuera el resultado.
@@ -212,6 +233,7 @@ export class ExpedientesController {
       excludeBlocked: Boolean(search || documentNumber) && !readAccess.canSeeBlocked,
       includeCompleted: includeCompleted === 'true',
       view: parseExpedienteListView(view),
+      ...sort,
     });
     const blockedServed = readAccess.canSeeBlocked
       ? result.data.filter((record) => this.isBlocked(record.privacyMarks, record.anonymizedAt))
@@ -1025,3 +1047,19 @@ export class PipelineController {
 
 documentRoutePermissions(ExpedientesController);
 documentRoutePermissions(PipelineController);
+
+function parseListSort(
+  sortBy?: string,
+  sortOrder?: string,
+): { sortBy?: ExpedienteListSortField; sortOrder?: ExpedienteListSortOrder } {
+  const field = sortBy ? EXPEDIENTE_LIST_SORT_FIELDS.find((f) => f === sortBy) : undefined;
+  const order = sortOrder ? EXPEDIENTE_LIST_SORT_ORDERS.find((o) => o === sortOrder) : undefined;
+  if ((sortBy && !field) || (sortOrder && !order)) {
+    throw new BadRequestException({
+      code: 'INVALID_EXPEDIENTE_SORT',
+      message:
+        'El orden solicitado no es válido. Usa nombre o fecha de creación, ascendente o descendente.',
+    });
+  }
+  return { ...(field ? { sortBy: field } : {}), ...(order ? { sortOrder: order } : {}) };
+}

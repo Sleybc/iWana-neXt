@@ -43,6 +43,14 @@ function renderPulse({ isLoading = false, hasError = false } = {}) {
 }
 
 describe('TenantDirectoryPulse', () => {
+  it('no fuerza tres columnas desde sm: la regla de cantidad impar de PulseStrip evita la celda vacía', () => {
+    renderPulse();
+    const region = screen.getByRole('region', { name: COPY.tenants.pulseLabel });
+    expect(region.className).not.toContain('sm:grid-cols-3');
+    expect(region.className).toContain('xl:grid-cols-3');
+    expect(region.lastElementChild?.className).toContain('sm:col-span-2 xl:col-span-1');
+  });
+
   it('agrupa las tres señales en una sola región', () => {
     renderPulse();
 

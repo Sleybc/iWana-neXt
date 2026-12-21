@@ -268,6 +268,29 @@ describe('ListToolbar · más filtros', () => {
   });
 });
 
+describe('ListToolbar · filters (v2.53)', () => {
+  it('pinta los controles del dominio en la primera fila, entre el buscador y «Más filtros»', () => {
+    render({
+      search: { value: '', onSearchChange: () => undefined, label: 'Buscar' },
+      filters: <button type="button">Etapa</button>,
+      moreFilters: { activeCount: 0, onOpen: () => undefined },
+    });
+
+    const row = input().closest('div.flex-wrap')!;
+    const texts = Array.from(row.querySelectorAll('button')).map((b) => b.textContent);
+    expect(texts).toEqual(['Etapa', 'Más filtros']);
+    expect(row.contains(input())).toBe(true);
+  });
+
+  it('solo con `filters` la primera fila existe; sin nada no se pinta', () => {
+    render({ filters: <button type="button">Etapa</button> });
+    expect(button('Etapa')).toBeDefined();
+
+    render({});
+    expect(container.querySelector('button')).toBeNull();
+  });
+});
+
 describe('ListToolbar · orden', () => {
   const sort = (onValueChange = jest.fn()) => ({
     options: sortOptions,

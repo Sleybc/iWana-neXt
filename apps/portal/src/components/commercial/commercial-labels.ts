@@ -35,7 +35,7 @@ export const TAX_TYPE_LABELS: Record<string, string> = {
 
 export const TAX_SEGMENT_LABELS: Record<string, string> = {
   RESIDENTIAL: 'Residencial',
-  SOHO: 'SOHO (oficina pequeña)',
+  SOHO: 'Micronegocio',
   PYME: 'PyME',
   CORPORATE: 'Corporativo',
   GOVERNMENT: 'Gobierno',

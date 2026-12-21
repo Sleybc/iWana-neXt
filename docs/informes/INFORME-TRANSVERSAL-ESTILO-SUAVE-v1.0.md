@@ -1,6 +1,6 @@
 # INFORME — Estilo suave y tablero de Oportunidades
 
-**Versión:** 1.0 · **Estado:** fase abierta; ola 1 en commit local, sin publicar ni desplegar · **Plan:** [`2026-12-20-estilo-suave-y-tablero-oportunidades.md`](../plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md)
+**Versión:** 1.0 · **Estado:** fase abierta; ola 1 en `b98ad30e`, olas 2 y 3 en G6 para un solo commit; nada publicado ni desplegado · **Plan:** [`2026-12-20-estilo-suave-y-tablero-oportunidades.md`](../plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md)
 
 ## Ola 1 — Piezas compartidas (2026-12-20)
 
@@ -17,12 +17,12 @@ Encargo: [`PROMPT-TRANSVERSAL-ESTILO-SUAVE-OLA1-v1.0.md`](../prompts/PROMPT-TRAN
 
 **Decisiones**
 
-| Decisión                                                                                    | Motivo                                                                                                                                         |
-| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Decisión                                                                                    | Motivo                                                                                                                                              |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Encabezado de tabla en `font-medium tracking-wide`, no `font-semibold tracking-widest`      | Con el segundo, la tabla de routers pasaba de 942 a 1051 px y desbordaba 109 px a 1280. El estilo no puede ensanchar una tabla que ya cabía (§3.12) |
-| `OperationalSidePeek` con `shadow-iwana-overlay`                                            | §3.10; con `soft` quedaba sin sombra en oscuro                                                                                                 |
-| `ModuleSubnav`, `SectionAccordion` y `ExecutionOrderProvisioningPanel` sin sombra en oscuro | Regla general de superficies (§2.11); antes usaban un valor fijo                                                                               |
-| Casilla, radio, pista y otros 8 controles siguen en `line-control`                          | §2.2 los trata como controles, no como campos                                                                                                  |
+| `OperationalSidePeek` con `shadow-iwana-overlay`                                            | §3.10; con `soft` quedaba sin sombra en oscuro                                                                                                      |
+| `ModuleSubnav`, `SectionAccordion` y `ExecutionOrderProvisioningPanel` sin sombra en oscuro | Regla general de superficies (§2.11); antes usaban un valor fijo                                                                                    |
+| Casilla, radio, pista y otros 8 controles siguen en `line-control`                          | §2.2 los trata como controles, no como campos                                                                                                       |
 
 **Atajo:** `AccessControlSettingsClient.tsx`, tabla «Perfiles personalizados»: relleno de celda reducido solo en `xl` para que quepa en media columna. Sin holgura a 1280 px; con nombres largos vuelve a desplazarse, como antes de la ola. Sube a una prop de densidad de `Table` al segundo consumidor.
 
@@ -30,15 +30,15 @@ Encargo: [`PROMPT-TRANSVERSAL-ESTILO-SUAVE-OLA1-v1.0.md`](../prompts/PROMPT-TRAN
 
 **Evidencia previa al commit**
 
-| Gate                                  | Resultado                                                                                                    |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Lint y typecheck de `ui`, `portal`, `web` | Sin errores                                                                                              |
-| `ui`                                  | 109 suites, 1473 pruebas (base 107 / 1435); cobertura de líneas 92,64 %                                      |
-| `portal` / `web`                      | 546 suites, 6993 pruebas, 1 omitida (igual a la base) / 54 suites, 504 pruebas (igual a la base)             |
-| Reutilización                         | `ui-reuse.arch.spec` en verde en los tres; `ui-reuse.baseline.json` sin cambios                              |
-| E2E portal                            | 113 de 115 en la segunda pasada; los 2 restantes, `portal-settings-access-ui`, 14 de 14 tras el ajuste       |
-| E2E consola                           | 25 de 25, con `web-estilo-suave-ca.spec.ts` nuevo (8 pruebas)                                                |
-| Skills, agentes y documentos          | `sync:skills:check` (43), `sync:agents:check` (16), `audit:doc-locations` sin hallazgos; `test:tooling` 411 de 413, 2 omitidas |
+| Gate                                      | Resultado                                                                                                                      |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Lint y typecheck de `ui`, `portal`, `web` | Sin errores                                                                                                                    |
+| `ui`                                      | 109 suites, 1473 pruebas (base 107 / 1435); cobertura de líneas 92,64 %                                                        |
+| `portal` / `web`                          | 546 suites, 6993 pruebas, 1 omitida (igual a la base) / 54 suites, 504 pruebas (igual a la base)                               |
+| Reutilización                             | `ui-reuse.arch.spec` en verde en los tres; `ui-reuse.baseline.json` sin cambios                                                |
+| E2E portal                                | 113 de 115 en la segunda pasada; los 2 restantes, `portal-settings-access-ui`, 14 de 14 tras el ajuste                         |
+| E2E consola                               | 25 de 25, con `web-estilo-suave-ca.spec.ts` nuevo (8 pruebas)                                                                  |
+| Skills, agentes y documentos              | `sync:skills:check` (43), `sync:agents:check` (16), `audit:doc-locations` sin hallazgos; `test:tooling` 411 de 413, 2 omitidas |
 
 Tras esa corrida completa hubo un retoque (hover del botón secundario y comentarios de atajo) verificado solo con sus specs: `Button` 27 de 27, `AccessControlSettingsClient` 91 de 91, typecheck de `ui` y portal, y el E2E de ajustes de acceso 14 de 14 sin regenerar capturas.
 
@@ -50,3 +50,110 @@ Cambio de la ola en código y pruebas: 54 archivos, +424 / −95 líneas (antes 
 - En tableta y modo oscuro, la tabla de sedes parte algunas celdas en dos líneas; ya ocurría.
 
 **No verificado:** E2E `*-live` y con base real (la base de desarrollo no tiene empresas); el resto de E2E de portal y consola; desborde de tablas del portal distintas a la de routers; una casilla sin marcar junto a un campo; lector de pantalla; navegadores distintos de Chromium; el resultado en el estable.
+
+## Ola 2 — Tablero de Oportunidades (2026-12-20)
+
+Encargo: [`PROMPT-TRANSVERSAL-ESTILO-SUAVE-OLA2-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-ESTILO-SUAVE-OLA2-v1.0.md). Base: `b98ad30e`. Contrato: v2.54 (aditiva). Textos: [spec del listado](../specs/2026-05-11-crm-postconversion-listing-design.md) §9.
+
+**Qué cambia**
+
+- La lista sube: a 1090 × 978 px la primera fila empieza bajo el 45 % del alto (antes 72 %) y la tabla no se desplaza de lado.
+- «Nueva oportunidad» va en la cabecera y abre un diálogo; el origen ya no llega preseleccionado.
+- Cuatro cifras (Abiertas, En instalación, Cerradas, Total) que filtran; pestañas dentro de la tarjeta.
+- «Listo para instalación» pasa a «En instalación» en la API, las pestañas y las cifras (D4).
+- La fila completa abre la ficha; la etapa lleva icono y texto (`StageBadge`); orden por nombre y por fecha.
+- Bajo `md` el listado son tarjetas.
+- «Origen» sustituye a «Fuente» y «Canal»; «Micronegocio» a «SOHO». También en la ficha, la bitácora y el buscador, porque comparten los textos.
+
+**Decisiones**
+
+| Decisión                                                                                  | Motivo                                                                   |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Una sola agrupación de etapas por pestaña, en `@iwana/shared`                             | Había una en la API y tres copias en el portal                           |
+| `sortBy` (`createdAt`, `fullName`) y `sortOrder`; un valor desconocido responde 400       | P3. El orden por defecto no cambia                                       |
+| Si falla guardar el asesor de origen, el diálogo se cierra y queda el aviso con su enlace | La oportunidad ya existe; reintentar en el formulario la duplicaría      |
+| Etapa u origen no reconocidos se muestran como «Sin etapa» y «Otro»                       | Antes se veía el valor interno                                           |
+| Fecha «19 dic 2026», en la zona de la empresa                                             | Contrato §3.24 y spec §9.3                                               |
+| `Tabs`: sin pestaña seleccionada, la primera es alcanzable con teclado                    | Con «Total» activa ninguna lo era (WCAG 2.1.1). Aplica a todo el sistema |
+| CA-7 del plan: los estados conservan su acción y toman el texto de la spec §9.5           | El plan decía «conservan su texto» y la lámina cambia cuatro             |
+
+**Atajos**
+
+- `expediente.service.ts`: orden por `LOWER(full_name)` sin índice; sube si el listado por nombre se vuelve lento.
+- `expediente-ui.ts`: un rol sin lectura de la zona de la empresa ve la fecha en la zona del navegador. Ninguna clave `crm.expedientes.*` está en `COMPANY_ZONE_READ_PERMISSIONS`; ampliarla es una decisión de acceso (ADR-120 D1) que esta ola no tomó.
+- `expediente-ui.ts`: los tonos de etapa de la ficha siguen locales y difieren de `StageBadge` en «Nuevo» y «Listo para instalación»; se alinean al revisar la ficha.
+
+**Revisiones:** `boundary-reviewer` y `contract-drift-reviewer` GO. `test-change-reviewer` GO; los 13 casos que señaló sin cobertura quedaron restituidos. `ds-owner`, veredicto visual: aprobado con observaciones; la fecha (P1) quedó corregida. `sr-qa` encontró cuatro defectos con su E2E nuevo (contraste de la cifra seleccionada, pestañas sin teclado, foco al validar y nombre accesible), corregidos en la ola.
+
+**Evidencia previa al commit**
+
+| Gate                      | Resultado                                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Lint y typecheck          | Sin errores en `shared`, `ui`, `api`, `web` y `portal`                                                                  |
+| `shared` / `ui`           | 80 suites, 1057 pruebas (base 79 / 1054) / 110 suites, 1498 pruebas (base 109 / 1473); cobertura de líneas 92,86 %      |
+| `portal` / `web`          | 546 suites, 7028 pruebas, 1 omitida (base 6993) / 54 suites, 504 pruebas                                                |
+| `api`, completa           | 772 suites, 11526 pruebas, 11 omitidas (base 11520); sin Postgres ni Redis                                              |
+| Reutilización             | `ui-reuse.arch.spec` en verde; `ui-reuse.baseline.json` sin cambios                                                     |
+| E2E                       | `portal-crm-oportunidades-tablero` (nuevo) 81 de 81 en 1090 y 390 px, claro y oscuro; `portal-crm-expedientes` 15 de 15 |
+| Herramientas y documentos | `test:tooling` 411 de 413, 2 omitidas; `sync:*:check` y auditorías documentales en verde                                |
+
+Tras la corrida completa cambió el formato de fecha; se verificó con los specs relacionados (portal 113 suites / 2024 pruebas; ui 5 / 187), typecheck y los dos E2E.
+
+**Sin corregir**
+
+- El Inicio cuenta «Listo para instalación» como abierta y enlaza a «Abiertas»: su cifra puede no coincidir con la pestaña hasta la ola 3 (P4).
+- `CreateContractDialog` y `ContractDetailDrawer` siguen diciendo «SOHO»; entran en la ola 3.
+- El PRD dice «Canal de captación».
+- `baseline.passed` de `e2e/r41-shards.json` sigue en 399; se sube con el conteo de la primera corrida de CI.
+
+**No verificado:** el orden por nombre contra Postgres real (depende de la collation); pruebas de integración y `*-live`; el tiempo del E2E nuevo en CI (estimado en local: unos 3 min, en la parte 2); contraste en oscuro del texto de la cifra seleccionada medido a mano; el parpadeo de la fecha mientras carga la zona; lector de pantalla; navegadores distintos de Chromium; el resultado en el estable.
+
+## Ola 3 — Barrido (2026-12-20)
+
+Encargo: [`PROMPT-TRANSVERSAL-ESTILO-SUAVE-OLA3-v1.0.md`](../prompts/PROMPT-TRANSVERSAL-ESTILO-SUAVE-OLA3-v1.0.md). Se construyó sobre la ola 2 sin commit; el dueño aceptó un solo commit para las dos.
+
+**Qué cambia**
+
+- Los perfiles con `crm.expedientes.list` o `crm.expedientes.read` leen la zona de la empresa (decisión del dueño). `GET /wfm/agenda-settings` sigue devolviendo solo la zona; la lista pasa de 12 a 14 claves.
+- El tablero ya no pinta «Creada» con la zona del navegador: muestra el marcador de carga mientras la zona llega y «Fecha no disponible» si falla o no hay permiso.
+- El Inicio cuenta como abiertas las etapas de la pestaña «Abiertas», desde `@iwana/shared` (P4).
+- `PulseStrip` con cantidad impar de cifras: la última ocupa dos columnas entre `sm` y `xl`. Quita la celda vacía del Inicio y del directorio de empresas de la consola.
+- «SOHO» pasa a «Micronegocio» y «Pyme» a «PyME» en contratos y en el simulador de impuestos.
+- El campo de archivo del diálogo de contrato usa `line-field`. En ajustes de operación en campo, el botón largo ya no se sale de su tarjeta a 390 px.
+
+**Decisiones**
+
+| Decisión                                                                                                     | Motivo                                                                        |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `useOptionalCompanyZone()` devuelve zona y estado de carga; `useOptionalCompanyTimeZone` no cambia           | Sin distinguirlos, «Fecha no disponible» parpadeaba en cada carga del tablero |
+| Selector de color, marcador «sin asignar», zona de carga del logo y lienzo de firma siguen en `line-control` | §2.2 los trata como controles                                                 |
+| `FilterChip` (peso 500) y `SegmentedControl` (radio 12) no se tocan                                          | Es lo que fijan §3.15 y §3.9; unificarlos a píldora es decisión del dueño     |
+| «Pyme» → «PyME»                                                                                              | Dictamen de `ds-owner`; no estaba en el plan                                  |
+
+**Recorrido visual (`sr-qa`):** 52 de 52 rutas del portal y 9 de 9 de la consola, en claro y oscuro, a 1090 y 390 px, con API simulada. Todos los botones salvo las piezas de arriba son píldora de peso 600; los 618 campos y 534 disparadores de lista o fecha llevan `line-field`; ninguna página ni tabla desborda. Los dos hallazgos que se notaban (botón de operación en campo y celda vacía de la consola) se corrigieron en la ola.
+
+**Pendientes para la revisión de cada pieza** (anotados en el contrato v2.54)
+
+- `SectionAccordion variant="card"` cerrado: radio 20, `border-gray-50` y `shadow-sm`, que sigue pintando en oscuro; 8 pantallas.
+- `CheckboxCard`, `RadioCardGroup` y `FormSection` con `border-gray-*`; `.portal-input-surface` sin uso.
+- 11 `<input type="file">` nativos que deberían usar `FileDropzone`.
+- `PulseStrip` `compact` con cantidad impar puede dejar una celda vacía bajo `lg`; no se vio en pantalla.
+- Búsqueda por nombre y filtro por documento viajan en la URL del tablero y quedan en el historial del navegador; es anterior a la fase (`sec-eng`, bajo).
+
+**Revisiones:** `sec-eng` GO sobre el acceso a la zona y el listado, sin hallazgos medios ni altos. `test-change-reviewer` GO; sus cuatro observaciones menores quedaron cerradas. `ds-owner`: aprobado con observaciones.
+
+**Evidencia previa al commit (olas 2 y 3 juntas)**
+
+| Gate                      | Resultado                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Lint y typecheck          | Sin errores en `shared`, `ui`, `api`, `web` y `portal`                                                             |
+| `shared` / `ui`           | 80 suites, 1057 pruebas (base 79 / 1054) / 110 suites, 1501 pruebas (base 109 / 1473); cobertura de líneas 92,86 % |
+| `portal`                  | 546 suites, 7041 pruebas, 1 omitida (base 6993)                                                                    |
+| `web` / `api`             | 54 suites, 505 pruebas (base 504) / 772 suites, 11529 pruebas, 11 omitidas (base 11520); sin Postgres ni Redis     |
+| Arquitectura y acceso     | 39 `*.arch.spec` en verde; `ui-reuse.baseline.json` sin cambios                                                    |
+| E2E                       | Tablero y oportunidades 96 de 96; Inicio 51 de 51; estilo en la consola 8 de 8                                     |
+| Herramientas y documentos | `test:tooling`, `sync:*:check` y auditorías documentales en verde                                                  |
+
+En la primera corrida completa del portal falló `AssetLoansPanel.spec.tsx` («muestra estado vacío cuando no hay comodatos»), ajeno a la fase. Pasó en la corrida completa siguiente, 5 de 5 aislado y 3 de 3 con otro spec en paralelo: intermitente bajo carga, sin causa en el diff.
+
+**No verificado:** el marcador de carga de la fecha y el Inicio a 1090 px en un navegador con datos reales; dos rutas que la simulación dejó en error o «no encontrado» (regularizar aprovisionamiento y detalle de un servicio); tablas con datos de usuarios del portal y de usuarios y auditoría de la consola; diálogos de segundo nivel y paneles laterales; lo ya listado en la ola 2.

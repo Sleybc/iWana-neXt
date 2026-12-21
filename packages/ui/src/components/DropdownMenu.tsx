@@ -27,13 +27,15 @@ function useDropdownMenuContext(componentName: string): DropdownMenuContextValue
   return context;
 }
 
-/** Items enfocables: salta `disabled` nativo y `aria-disabled="true"`. */
+/** Items enfocables (`menuitem` y `menuitemradio`): salta `disabled` nativo y `aria-disabled="true"`. */
 function getFocusableMenuItems(container: HTMLElement | null): HTMLElement[] {
   if (!container) {
     return [];
   }
 
-  return Array.from(container.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter((item) => {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'),
+  ).filter((item) => {
     if (item.hasAttribute('disabled') || (item as HTMLButtonElement).disabled) {
       return false;
     }

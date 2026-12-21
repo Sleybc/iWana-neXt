@@ -73,7 +73,11 @@ export function FieldOperationsSettingsClient() {
         title={FIELD_OPERATIONS_SETTINGS_COPY.panelTitle}
         description={FIELD_OPERATIONS_SETTINGS_COPY.panelDescription}
       >
-        <Card variant="soft" density="compact" className="flex items-center justify-between gap-4">
+        <Card
+          variant="soft"
+          density="compact"
+          className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between"
+        >
           <div>
             <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {canEdit
@@ -84,7 +88,11 @@ export function FieldOperationsSettingsClient() {
               {FIELD_OPERATIONS_SETTINGS_COPY.helperText}
             </p>
           </div>
-          <Button asChild variant="secondary" className="shrink-0">
+          <Button
+            asChild
+            variant="secondary"
+            className="max-w-full sm:shrink-0 max-sm:h-auto max-sm:whitespace-normal max-sm:py-2 max-sm:text-left"
+          >
             <Link href="/dashboard/settings/calendar">Ir a Calendario operativo y jornadas →</Link>
           </Button>
         </Card>

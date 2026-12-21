@@ -229,6 +229,38 @@ describe('ExpedientesController', () => {
     );
   });
 
+  it('propaga el orden por nombre y rechaza un orden desconocido', async () => {
+    expedienteServiceMock.findAll.mockResolvedValue({ data: [], total: 0 });
+    const call = (sortBy?: string, sortOrder?: string) =>
+      (controller as any).findAll(
+        undefined,
+        undefined,
+        undefined,
+        1,
+        20,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        sortBy,
+        sortOrder,
+      );
+
+    await call('fullName', 'desc');
+    expect(expedienteServiceMock.findAll).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sortBy: 'fullName', sortOrder: 'desc' }),
+    );
+    await call();
+    expect(expedienteServiceMock.findAll.mock.calls.at(-1)?.[0]).not.toHaveProperty('sortBy');
+
+    await expect(call('email')).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'INVALID_EXPEDIENTE_SORT' }),
+    });
+    await expect(call('fullName', 'up')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('obtiene el resumen del pipeline desde el servicio dedicado', async () => {
     expedienteServiceMock.getPipelineSummary.mockResolvedValue({
       data: { [ExpedienteStatus.NUEVO_POTENCIAL]: 2 },

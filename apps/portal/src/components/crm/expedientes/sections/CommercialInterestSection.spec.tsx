@@ -184,7 +184,14 @@ describe('CommercialInterestSection', () => {
 
     await screen.findByRole('listbox', { name: 'Tipo de cliente' });
 
-    const optionLabels = ['Residencial', 'SOHO', 'PyME', 'Gobierno', 'Corporativo', 'Mayorista'];
+    const optionLabels = [
+      'Residencial',
+      'Micronegocio',
+      'PyME',
+      'Corporativo',
+      'Gobierno',
+      'Mayorista',
+    ];
     expect(screen.getAllByRole('option')).toHaveLength(optionLabels.length);
     for (const label of optionLabels) {
       expect(screen.getByRole('option', { name: label })).toBeInTheDocument();

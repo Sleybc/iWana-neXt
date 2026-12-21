@@ -24,6 +24,13 @@ export function setTestCompanyZoneUnavailable(unavailable: boolean): void {
   zoneUnavailable = unavailable;
 }
 
+// Zona leyéndose todavía: el hook con estado da `loading`.
+let zoneLoading = false;
+
+export function setTestCompanyZoneLoading(loading: boolean): void {
+  zoneLoading = loading;
+}
+
 export function companyZoneDouble(defaultTimeZone: string = TEST_COMPANY_TIME_ZONE) {
   const current = () => companyOverride ?? defaultTimeZone;
   // `requireActual` queda dentro de la función: `jest.mock` se eleva sobre los imports.
@@ -39,6 +46,10 @@ export function companyZoneDouble(defaultTimeZone: string = TEST_COMPANY_TIME_ZO
     CompanyZoneGate: Resolved,
     useCompanyZoneState: state,
     useCompanyTimeZone: () => current(),
-    useOptionalCompanyTimeZone: () => (zoneUnavailable ? null : current()),
+    useOptionalCompanyTimeZone: () => (zoneUnavailable || zoneLoading ? null : current()),
+    useOptionalCompanyZone: () => ({
+      timeZone: zoneUnavailable || zoneLoading ? null : current(),
+      loading: zoneLoading && !zoneUnavailable,
+    }),
   };
 }

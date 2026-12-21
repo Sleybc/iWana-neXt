@@ -190,6 +190,20 @@ describe('Tabs: teclado', () => {
   });
 });
 
+describe('Tabs: sin pestaña seleccionada', () => {
+  it('la primera pestaña habilitada es tabulable y, al elegir una, solo ella', () => {
+    mount(<Sample initial="" />);
+    const order = () => ['A', 'B', 'C'].map((label) => tab(label).tabIndex);
+    expect(order()).toEqual([0, -1, -1]);
+
+    mount(<Sample initial="" disabled={['a']} />);
+    expect(order()).toEqual([-1, 0, -1]);
+
+    act(() => tab('C').click());
+    expect(order()).toEqual([-1, -1, 0]);
+  });
+});
+
 describe('Tabs: lista anidada', () => {
   const outerChange = jest.fn();
 

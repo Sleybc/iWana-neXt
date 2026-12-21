@@ -17,6 +17,9 @@ import {
   type UpdateOperatorContractProfileInput,
 } from '@iwana/shared';
 import type {
+  ExpedienteListSortField,
+  ExpedienteListSortOrder,
+  ExpedienteListView,
   TicketCommentAttachment,
   TicketCommentAttachmentsField,
   TicketListAttachmentCountField,
@@ -6168,7 +6171,7 @@ export type ExpedienteStatus =
   | 'CLIENTE_ACTIVO'
   | 'DESCARTADO';
 
-export type ExpedienteListView = 'open' | 'converted' | 'archive' | 'all';
+export type { ExpedienteListView };
 
 export interface ExpedienteSubscriberSummary {
   id: string;
@@ -6751,6 +6754,8 @@ export const crmApi = {
       includeCompleted?: boolean;
       page?: number;
       limit?: number;
+      sortBy?: ExpedienteListSortField;
+      sortOrder?: ExpedienteListSortOrder;
     },
     tenantSlug?: string,
     options?: Pick<RequestOptions, 'signal'>,
@@ -6766,6 +6771,8 @@ export const crmApi = {
     if (filters?.includeCompleted) searchParams.set('includeCompleted', 'true');
     if (filters?.page) searchParams.set('page', String(filters.page));
     if (filters?.limit) searchParams.set('limit', String(filters.limit));
+    if (filters?.sortBy) searchParams.set('sortBy', filters.sortBy);
+    if (filters?.sortOrder) searchParams.set('sortOrder', filters.sortOrder);
 
     const query = searchParams.toString();
 

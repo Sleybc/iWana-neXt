@@ -254,6 +254,18 @@ describe('TableSortableHead (ADR-065 §17-22)', () => {
   const head = (index: number) => container.querySelectorAll('thead th')[index] as HTMLElement;
   const sortButton = (index: number) => head(index).querySelector('button')!;
 
+  it('el botón de la cabecera ordenable repite la receta del encabezado (mayúsculas y tracking)', () => {
+    act(() => root.render(<Listado />));
+    const plain = q<HTMLElement>('thead th:nth-child(3)');
+    expect(plain.className).toContain('uppercase');
+    expect(plain.className).toContain('tracking-wide');
+    for (const index of [0, 1]) {
+      const button = q<HTMLElement>(`thead th:nth-child(${index + 1}) button`);
+      expect(button.className).toContain('uppercase');
+      expect(button.className).toContain('tracking-wide');
+    }
+  });
+
   it('emite aria-sort none en las ordenables inactivas y nombra la acción siguiente', () => {
     act(() => root.render(<Listado />));
 

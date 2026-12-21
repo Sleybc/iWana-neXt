@@ -107,6 +107,11 @@ export interface ListToolbarProps {
   search?: ListToolbarSearch;
   statusFilter?: ListToolbarStatusFilter;
   toggleFilters?: ListToolbarToggleFilters;
+  /**
+   * Controles propios del dominio en la primera fila, entre el buscador y «Más filtros» (p. ej. un
+   * `FilterChip` con menú de etapas, v2.53). El nombre accesible y el estado son de quien los pasa.
+   */
+  filters?: React.ReactNode;
   moreFilters?: ListToolbarMoreFilters;
   sort?: ListToolbarSort;
   /** Densidad de filas (solo desde `md`: bajo `md` no hay tabla). La persistencia es de la pantalla. */
@@ -197,30 +202,6 @@ function SortMenu({ sort, busy }: { sort: ListToolbarSort; busy: boolean }) {
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
-  // `DropdownMenu` mueve el foco solo entre `menuitem`: las flechas de `menuitemradio` son de este menú.
-  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
-    );
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    const last = items.length - 1;
-    const next =
-      event.key === 'ArrowDown'
-        ? (current + 1) % items.length
-        : event.key === 'ArrowUp'
-          ? current <= 0
-            ? last
-            : current - 1
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? last
-              : -1;
-    if (next < 0 || items.length === 0) return;
-    event.preventDefault();
-    items[next]?.focus();
-  };
-
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -235,7 +216,7 @@ function SortMenu({ sort, busy }: { sort: ListToolbarSort; busy: boolean }) {
           <ChevronDown aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent ref={menuRef} width="w-64" onKeyDown={onKeyDown}>
+      <DropdownMenuContent ref={menuRef} width="w-64">
         {sort.options.map((option) => {
           const checked = option.value === sort.value;
           return (
@@ -266,6 +247,7 @@ function ListToolbar({
   search,
   statusFilter,
   toggleFilters,
+  filters,
   moreFilters,
   sort,
   density,
@@ -335,9 +317,10 @@ function ListToolbar({
   ) : null;
   return (
     <div className={cn('flex flex-col gap-3 px-4 py-4 md:px-5', className)}>
-      {search || moreFilters || sort || density ? (
+      {search || filters || moreFilters || sort || density ? (
         <div className="flex flex-wrap items-center gap-2">
           {search ? <SearchField search={search} size={size} /> : null}
+          {filters}
           {moreFilters ? (
             <Button
               ref={moreFilters.buttonRef}

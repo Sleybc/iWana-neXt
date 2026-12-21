@@ -1,5 +1,6 @@
 import type { ExpedienteStatus } from '@/lib/api-client';
 import { CustomerSegment } from '@iwana/shared';
+import { getStageDisplay } from '@iwana/ui';
 import { portalActiveBadgeVariant } from '@/lib/portal-status-badge-rules';
 
 export type StatusBadgeVariant =
@@ -25,26 +26,32 @@ const LEGACY_STATUS_MAP: Record<string, ExpedienteStatus> = {
   PENDIENTE_DECISION: 'EN_COTIZACION',
 };
 
-export const EXPEDIENTE_STATUS_META: Record<
-  ExpedienteStatus,
-  { label: string; variant: StatusBadgeVariant }
-> = {
-  NUEVO_POTENCIAL: { label: 'Nuevo', variant: 'info' },
-  PRECALIFICADO: { label: 'Precalificado', variant: 'primary' },
-  VALIDANDO_COBERTURA: { label: 'Validando cobertura', variant: 'primary' },
-  EN_COTIZACION: { label: 'En cotización', variant: 'info' },
-  LISTO_PARA_INSTALACION: { label: 'Listo para instalación', variant: 'success' },
-  INSTALACION_AGENDADA: { label: 'Instalación agendada', variant: 'success' },
-  CLIENTE_ACTIVO: { label: 'Activo', variant: portalActiveBadgeVariant },
-  DESCARTADO: { label: 'Descartado', variant: 'neutral' },
+// atajo: el texto de cada etapa sale de `StageBadge` (única fuente, §3.24) pero los tonos siguen aquí
+// porque la ficha aún los usa; migran a `StageBadge` al revisar la ficha (P5).
+const EXPEDIENTE_STATUS_VARIANT: Record<ExpedienteStatus, StatusBadgeVariant> = {
+  NUEVO_POTENCIAL: 'info',
+  PRECALIFICADO: 'primary',
+  VALIDANDO_COBERTURA: 'primary',
+  EN_COTIZACION: 'info',
+  LISTO_PARA_INSTALACION: 'success',
+  INSTALACION_AGENDADA: 'success',
+  CLIENTE_ACTIVO: portalActiveBadgeVariant,
+  DESCARTADO: 'neutral',
 };
+
+export const EXPEDIENTE_STATUS_META = Object.fromEntries(
+  (Object.keys(EXPEDIENTE_STATUS_VARIANT) as ExpedienteStatus[]).map((status) => [
+    status,
+    { label: getStageDisplay(status).label, variant: EXPEDIENTE_STATUS_VARIANT[status] },
+  ]),
+) as Record<ExpedienteStatus, { label: string; variant: StatusBadgeVariant }>;
 
 /**
  * Normaliza un estado (incluyendo legacy) a su equivalente consolidado.
  * Si el estado no existe en el mapa actual ni en el mapa legacy,
  * lo retorna tal cual para que el fallback lo maneje.
  */
-function normalizeStatus(status: string): string {
+export function normalizeStatus(status: string): string {
   return LEGACY_STATUS_MAP[status] ?? status;
 }
 
@@ -55,7 +62,7 @@ export function getStatusBadgeVariant(status: string): StatusBadgeVariant {
 
 export function formatExpedienteStatus(status: string): string {
   const normalized = normalizeStatus(status);
-  return EXPEDIENTE_STATUS_META[normalized as ExpedienteStatus]?.label ?? status.replace(/_/g, ' ');
+  return EXPEDIENTE_STATUS_META[normalized as ExpedienteStatus]?.label ?? 'Sin etapa';
 }
 
 /**
@@ -66,16 +73,36 @@ export function getStatusMeta(status: string): { label: string; variant: StatusB
   const normalized = normalizeStatus(status);
   return (
     EXPEDIENTE_STATUS_META[normalized as ExpedienteStatus] ?? {
-      label: status.replace(/_/g, ' '),
+      label: 'Sin etapa',
       variant: 'neutral' as StatusBadgeVariant,
     }
   );
 }
 
+const DATE_UNAVAILABLE_LABEL = 'Fecha no disponible';
+
 export function formatCrmDate(value: string): string {
   return new Intl.DateTimeFormat('es-CO', {
     dateStyle: 'medium',
   }).format(new Date(value));
+}
+
+/**
+ * «19 dic 2026»: fecha corta de la lámina y de la spec §9.3, en la zona de la empresa. Se arma por
+ * partes porque el `short` de `es-CO` varía entre motores («19 de dic de 2026»). Sin zona
+ * (cargando o con error) no se pinta con la del navegador: dice «Fecha no disponible», como el resto del portal.
+ */
+export function formatCrmShortDate(value: string, timeZone: string | null): string {
+  if (!timeZone) return DATE_UNAVAILABLE_LABEL;
+  const parts = new Intl.DateTimeFormat('es-CO', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone,
+  }).formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('day')} ${part('month').replace('.', '')} ${part('year')}`;
 }
 
 export function formatCrmDateTime(value: string): string {
@@ -100,12 +127,13 @@ export const ACQUISITION_CHANNEL_OPTIONS = [
   { value: 'OTRO', label: 'Otro' },
 ] as const;
 
+/** «Origen» es el nombre único del dato (P2); un origen no reconocido es «Otro», nunca el valor técnico. */
 export function formatAcquisitionChannel(value: string | null | undefined): string {
   if (!value) {
-    return 'Sin canal';
+    return 'Sin origen';
   }
 
-  return ACQUISITION_CHANNEL_OPTIONS.find((option) => option.value === value)?.label ?? value;
+  return ACQUISITION_CHANNEL_OPTIONS.find((option) => option.value === value)?.label ?? 'Otro';
 }
 
 export function getContactResultBadgeVariant(result: string): StatusBadgeVariant {
@@ -184,10 +212,10 @@ export function formatDocumentType(value: string): string {
 
 export const CUSTOMER_SEGMENT_OPTIONS: { value: CustomerSegment; label: string }[] = [
   { value: CustomerSegment.RESIDENTIAL, label: 'Residencial' },
-  { value: CustomerSegment.SOHO, label: 'SOHO' },
+  { value: CustomerSegment.SOHO, label: 'Micronegocio' },
   { value: CustomerSegment.PYME, label: 'PyME' },
-  { value: CustomerSegment.GOVERNMENT, label: 'Gobierno' },
   { value: CustomerSegment.CORPORATE, label: 'Corporativo' },
+  { value: CustomerSegment.GOVERNMENT, label: 'Gobierno' },
   { value: CustomerSegment.WHOLESALE, label: 'Mayorista' },
 ];
 

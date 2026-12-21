@@ -2288,6 +2288,36 @@ describe('ExpedienteService', () => {
     expect((result.data[0] as any).pipelineProgress).toBe(75);
   });
 
+  it.each([
+    [{}, 'expediente.createdAt', 'DESC'],
+    [{ sortBy: 'createdAt', sortOrder: 'asc' }, 'expediente.createdAt', 'ASC'],
+    [{ sortBy: 'fullName' }, 'LOWER(expediente.fullName)', 'ASC'],
+    [{ sortBy: 'fullName', sortOrder: 'desc' }, 'LOWER(expediente.fullName)', 'DESC'],
+    [{ sortOrder: 'asc' }, 'expediente.createdAt', 'ASC'],
+  ] as const)('ordena el listado con %j y desempata por id', async (sort, column, direction) => {
+    const orderBy = jest.fn().mockReturnThis();
+    const addOrderBy = jest.fn().mockReturnThis();
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+      callback({
+        manager: {
+          createQueryBuilder: jest.fn().mockReturnValue({
+            andWhere: jest.fn().mockReturnThis(),
+            orderBy,
+            addOrderBy,
+            skip: jest.fn().mockReturnThis(),
+            take: jest.fn().mockReturnThis(),
+            getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+          }),
+        },
+      }),
+    );
+
+    await service.findAll({ page: 1, limit: 10, ...sort });
+
+    expect(orderBy).toHaveBeenCalledWith(column, direction);
+    expect(addOrderBy).toHaveBeenCalledWith('expediente.id', direction);
+  });
+
   it('filtra por assignedTo y documentNumber via hash SQL sin decrypt (D-4)', async () => {
     const encryptedDocument = encryptTestValue('900123456');
     const matchingExpediente = buildExpediente({

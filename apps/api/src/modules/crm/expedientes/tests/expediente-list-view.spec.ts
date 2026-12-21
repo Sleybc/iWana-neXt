@@ -1,6 +1,7 @@
-import { ExpedienteStatus } from '@iwana/shared';
+import { ExpedienteStatus, resolveExpedienteStatusesForView as fromShared } from '@iwana/shared';
 import { parseExpedienteListView, resolveExpedienteStatusesForView } from '../expediente-list-view';
 
+// La agrupación se prueba en @iwana/shared; aquí solo se verifica que la API reutiliza esa misma definición.
 describe('expediente-list-view', () => {
   it('omite la vista cuando el filtro no existe o no está reconocido', () => {
     expect(parseExpedienteListView()).toBeUndefined();
@@ -8,22 +9,14 @@ describe('expediente-list-view', () => {
     expect(parseExpedienteListView('unknown')).toBeUndefined();
   });
 
-  it('resuelve cada vista a su partición semántica de estados', () => {
-    expect(parseExpedienteListView('open')).toBe('open');
-    expect(resolveExpedienteStatusesForView('open')).toEqual([
-      ExpedienteStatus.NUEVO_POTENCIAL,
-      ExpedienteStatus.PRECALIFICADO,
-      ExpedienteStatus.VALIDANDO_COBERTURA,
-      ExpedienteStatus.EN_COTIZACION,
+  it('usa la agrupación compartida, con «Listo para instalación» en converted (D4)', () => {
+    expect(resolveExpedienteStatusesForView).toBe(fromShared);
+    expect(resolveExpedienteStatusesForView('converted')).toContain(
       ExpedienteStatus.LISTO_PARA_INSTALACION,
-    ]);
-    expect(resolveExpedienteStatusesForView('converted')).toEqual([
-      ExpedienteStatus.INSTALACION_AGENDADA,
-    ]);
-    expect(resolveExpedienteStatusesForView('archive')).toEqual([
-      ExpedienteStatus.CLIENTE_ACTIVO,
-      ExpedienteStatus.DESCARTADO,
-    ]);
+    );
+    expect(resolveExpedienteStatusesForView('open')).not.toContain(
+      ExpedienteStatus.LISTO_PARA_INSTALACION,
+    );
     expect(resolveExpedienteStatusesForView('all')).toBeNull();
   });
 });

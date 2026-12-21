@@ -12,6 +12,8 @@ import { AccessPermissionKey } from '../enums/access-control';
  * - `commercial.offers.read`: promociones y combos.
  * - `inventory.stock.read`: Inventario, con reposición y compras.
  * - `wfm.dispatch.read`: eventualidades operativas en Ajustes.
+ * - `crm.expedientes.list`, `.read`: tablero de Oportunidades y ficha del expediente, que pintan fechas
+ *   (decisión del dueño, 2026-12-20; ADR-120 D1: el acceso lo deciden los permisos efectivos).
  */
 export const COMPANY_ZONE_READ_PERMISSIONS = [
   AccessPermissionKey.WFM_SCHEDULE_READ,
@@ -26,4 +28,6 @@ export const COMPANY_ZONE_READ_PERMISSIONS = [
   AccessPermissionKey.COMMERCIAL_OFFERS_READ,
   AccessPermissionKey.INVENTORY_STOCK_READ,
   AccessPermissionKey.WFM_DISPATCH_READ,
+  AccessPermissionKey.CRM_EXPEDIENTES_LIST,
+  AccessPermissionKey.CRM_EXPEDIENTES_READ,
 ] as const;

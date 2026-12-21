@@ -110,6 +110,21 @@ function TabsList({ className, onKeyDown, ...props }: React.HTMLAttributes<HTMLD
   const listRef = React.useRef<HTMLDivElement | null>(null);
   useOverflowFade(listRef, variant === 'underline');
 
+  // Patrón de `tablist`: con una pestaña seleccionada solo ella es tabulable; sin ninguna (p. ej. una
+  // vista que no es pestaña), la primera, para que el teclado alcance la lista.
+  React.useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>('button[role="tab"]')).filter(
+      (tab) => tab.closest('[role="tablist"]') === list,
+    );
+    const selected = tabs.some((tab) => tab.getAttribute('aria-selected') === 'true');
+    const fallback = selected ? undefined : tabs.find((tab) => !tab.disabled);
+    for (const tab of tabs) {
+      tab.tabIndex = tab.getAttribute('aria-selected') === 'true' || tab === fallback ? 0 : -1;
+    }
+  });
+
   return (
     <div
       ref={listRef}

@@ -53,3 +53,38 @@ describe('DropdownMenuContent size="lg" (v2.37, aditivo)', () => {
     expect(cls).toContain('pointer-coarse:h-11');
   });
 });
+
+describe('DropdownMenu · menuitemradio (v2.53)', () => {
+  it('las flechas, Inicio y Fin recorren también los ítems `menuitemradio`, con vuelta', () => {
+    act(() =>
+      root.render(
+        <DropdownMenu defaultOpen>
+          <DropdownMenuContent aria-label="Etapa">
+            {['Todas', 'Nuevo', 'Precalificado'].map((label, index) => (
+              <DropdownMenuItem key={label} role="menuitemradio" aria-checked={index === 0}>
+                {label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>,
+      ),
+    );
+    const items = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
+    const press = (key: string) =>
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      });
+
+    act(() => items[0]?.focus());
+    press('ArrowDown');
+    expect(document.activeElement).toBe(items[1]);
+    press('End');
+    expect(document.activeElement).toBe(items[2]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(items[0]);
+    press('ArrowUp');
+    expect(document.activeElement).toBe(items[2]);
+    press('Home');
+    expect(document.activeElement).toBe(items[0]);
+  });
+});

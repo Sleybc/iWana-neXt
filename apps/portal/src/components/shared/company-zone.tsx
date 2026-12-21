@@ -129,12 +129,26 @@ export function useCompanyTimeZone(): string {
  * solo con alguno de los permisos de `COMPANY_ZONE_READ_PERMISSIONS` y si `enabled`.
  */
 export function useOptionalCompanyTimeZone(enabled = true): string | null {
+  return useOptionalCompanyZone(enabled).timeZone;
+}
+
+/**
+ * Igual que `useOptionalCompanyTimeZone`, pero dice si la zona todavía carga: `loading` es `true`
+ * solo mientras hay una lectura en curso; con error o sin permiso es `false` y `timeZone` `null`.
+ */
+export function useOptionalCompanyZone(enabled = true): {
+  timeZone: string | null;
+  loading: boolean;
+} {
   const shared = useContext(CompanyZoneContext);
   const { hasPermission } = usePermissions();
   const allowed = COMPANY_ZONE_READ_PERMISSIONS.some((key) => hasPermission(key));
   const own = useCompanyZone(enabled && allowed && shared === undefined);
   const state = shared ?? own;
-  return state.status === 'ready' ? state.timeZone : null;
+  return {
+    timeZone: state.status === 'ready' ? state.timeZone : null,
+    loading: state.status === 'loading' && (shared !== undefined || (enabled && allowed)),
+  };
 }
 
 /** Para pantallas que guardan: esqueleto al cargar y «Reintentar» si falla; nunca hora del navegador. */

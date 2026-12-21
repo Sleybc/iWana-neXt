@@ -49,6 +49,15 @@ describe('FieldOperationsSettingsClient', () => {
     ).toHaveAttribute('href', '/dashboard/settings/calendar');
   });
 
+  it('a 390 px la tarjeta apila el texto y el enlace, y el enlace puede partir su texto', () => {
+    render(<FieldOperationsSettingsClient />);
+    const link = screen.getByRole('link', { name: /Ir a Calendario operativo y jornadas/ });
+    // El Link simulado no pasa className: la tarjeta es lo comprobable aquí; el enlace, en navegador.
+    expect(link.closest('div[class*="max-sm"], div[class*="flex-col"]')?.className).toContain(
+      'sm:flex-row',
+    );
+  });
+
   it('should show an unavailable session state when no portal session is resolved', () => {
     useAuthMock.mockReturnValue({
       user: null,

@@ -32,6 +32,11 @@ export interface PulseCellData {
    * `aria-pressed`; seleccionada se ve por forma (fondo, borde interior de 2 px e icono), no solo por color.
    */
   pressed?: boolean | undefined;
+  /**
+   * Nombre accesible completo de la celda (p. ej. «Abiertas, 12 oportunidades», spec CRM §9.1). Sin él
+   * es «{rótulo}: {cifra}». La acción de `actionLabel` se sigue añadiendo.
+   */
+  accessibleName?: string | undefined;
   /** Solo la acción: PulseStrip antepone rótulo y cifra al nombre accesible (contrato DS v1.6). */
   actionLabel?: string | undefined;
   onRetry?: (() => void) | undefined;
@@ -85,6 +90,35 @@ const interactiveCellClassName = cn(
   interactiveFocusClassName,
   'focus-visible:ring-inset focus-visible:ring-offset-0',
 );
+// Esquinas exteriores de la franja compacta: el anillo de la celda seleccionada sigue el radio de la
+// tarjeta (`rounded-2xl`). Bajo `lg` la retícula es de 2 columnas; desde `lg`, una sola fila.
+const cornerClassName = {
+  tl: ['rounded-tl-2xl', 'lg:rounded-tl-2xl', 'lg:rounded-tl-none'],
+  tr: ['rounded-tr-2xl', 'lg:rounded-tr-2xl', 'lg:rounded-tr-none'],
+  bl: ['rounded-bl-2xl', 'lg:rounded-bl-2xl', 'lg:rounded-bl-none'],
+  br: ['rounded-br-2xl', 'lg:rounded-br-2xl', 'lg:rounded-br-none'],
+} as const;
+
+function compactCorners(index: number, count: number): string {
+  const rows = Math.ceil(count / 2);
+  const last = count - 1;
+  const small = {
+    tl: index === 0,
+    tr: index === Math.min(1, last),
+    bl: index === (rows - 1) * 2,
+    br: index === rows * 2 - 1 && index <= last,
+  };
+  const wide = { tl: index === 0, tr: index === last, bl: index === 0, br: index === last };
+  return (Object.keys(cornerClassName) as (keyof typeof cornerClassName)[])
+    .map((corner) => {
+      const [onSmall, onWide, offWide] = cornerClassName[corner];
+      if (small[corner]) return wide[corner] ? onSmall : `${onSmall} ${offWide}`;
+      return wide[corner] ? onWide : '';
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
 // Celda que filtra (§3.5bis, v2.53): el borde de 2 px va por dentro (anillo interior) y el foco, con
 // contorno, 4 px más adentro para que ambos se vean a la vez. Mezcla opaca del oscuro: primary-800 al 50 % sobre d2.
 const filterCellClassName =
@@ -110,7 +144,7 @@ export function PulseStrip({
 }: PulseStripProps) {
   const idPrefix = React.useId();
   const compact = density === 'compact';
-  const baseCellClassName = compact ? compactCellClassName : cellClassName;
+  const baseCell = compact ? compactCellClassName : cellClassName;
   if (cells.length === 0) return null;
 
   return (
@@ -126,7 +160,15 @@ export function PulseStrip({
         className,
       )}
     >
-      {cells.map((cell) => {
+      {cells.map((cell, index) => {
+        const corners = compact ? compactCorners(index, cells.length) : '';
+        // Con cantidad impar, la última ocupa las dos columnas de `sm` a `xl`: sin celda gris vacía.
+        const baseCellClassName = cn(
+          baseCell,
+          !compact && cells.length % 2 === 1 && index === cells.length - 1
+            ? 'sm:col-span-2 xl:col-span-1'
+            : '',
+        );
         if (loading || cell.state === 'loading') {
           return (
             <article
@@ -149,25 +191,40 @@ export function PulseStrip({
         const valueText =
           cell.value === null ? labels.noData : (cell.formatValue ?? formatInteger)(cell.value);
         // El aria-label tapa el contenido: la cifra entra en el nombre; señal y frase, en la descripción.
-        const accessibleName = [`${cell.label}: ${valueText}`, cell.actionLabel]
+        const accessibleName = [
+          cell.accessibleName ?? `${cell.label}: ${valueText}`,
+          cell.actionLabel,
+        ]
           .filter(Boolean)
           .join('. ');
         const delta = compact ? undefined : cell.delta;
         const filters = cell.onClick !== undefined && cell.pressed !== undefined;
         const deltaId = `${idPrefix}-${cell.id}-delta`;
         const hintId = `${idPrefix}-${cell.id}-hint`;
+        const visualId = `${idPrefix}-${cell.id}-visual`;
         const describedBy =
           [
             delta ? deltaId : null,
             // Si la frase repite la acción, ya está en el nombre: no se lee dos veces.
             cell.hint && cell.hint !== cell.actionLabel ? hintId : null,
+            // Compacta (§3.5bis): la barra es decorativa y su reparto se dice en la descripción.
+            compact && !isError && cell.visual ? visualId : null,
           ]
             .filter(Boolean)
             .join(' ') || undefined;
+        // Sobre el fondo de la celda seleccionada (iwana-primary-100) el neutral-700 da 4,09:1: neutral-800 pasa 4,5:1.
+        const pressedText =
+          filters && cell.pressed ? 'text-iwana-neutral-800 dark:text-iwana-neutral-400' : '';
         const body = (
           <>
             {/* Dos líneas reservadas: un rótulo largo no desalinea las cifras. */}
-            <span className={cn('portal-eyebrow-muted', !compact && 'flex min-h-8 items-start')}>
+            <span
+              className={cn(
+                'portal-eyebrow-muted',
+                !compact && 'flex min-h-8 items-start',
+                pressedText,
+              )}
+            >
               {cell.label}
             </span>
             {isError ? (
@@ -195,7 +252,10 @@ export function PulseStrip({
             {!isError && cell.hint ? (
               <span
                 id={hintId}
-                className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
+                className={cn(
+                  'text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400',
+                  pressedText,
+                )}
               >
                 {cell.hint}
               </span>
@@ -208,7 +268,9 @@ export function PulseStrip({
             {/* Hueco reservado en todos los estados; la pantalla pasa `visual`, no estilos. */}
             {compact ? (
               !isError && cell.visual ? (
-                <span className="mt-1 flex w-full">{cell.visual}</span>
+                <span id={visualId} className="mt-1 flex w-full">
+                  {cell.visual}
+                </span>
               ) : null
             ) : (
               <span className="mt-auto flex h-8 w-full items-end pt-1">
@@ -266,10 +328,11 @@ export function PulseStrip({
                 filters
                   ? cn(
                       baseCellClassName,
+                      corners,
                       filterCellClassName,
                       cell.pressed ? filterCellPressedClassName : filterCellIdleClassName,
                     )
-                  : cn(baseCellClassName, interactiveCellClassName)
+                  : cn(baseCellClassName, corners, interactiveCellClassName)
               }
             >
               {body}
