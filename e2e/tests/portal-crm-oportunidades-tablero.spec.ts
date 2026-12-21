@@ -433,7 +433,15 @@ for (const env of ENVIRONMENTS) {
       page,
     }) => {
       const longName = 'Organización de prueba con un nombre deliberadamente largo SAS';
-      await setupBoard(page, { data: [opp(1, longName, 'NUEVO_POTENCIAL'), ...DATASET.slice(1)] });
+      await setupBoard(page, {
+        data: [
+          opp(1, longName, 'NUEVO_POTENCIAL', {
+            acquisitionChannel: 'OFICINA',
+            municipality: 'San Andrés de Cuerquia',
+          }),
+          ...DATASET.slice(1),
+        ],
+      });
       await openBoard(page, env.scheme);
       const link = page.getByRole('link', { name: longName, exact: true }).locator('visible=true');
       await expect(link).toBeVisible();
@@ -466,8 +474,51 @@ for (const env of ENVIRONMENTS) {
           .nth(3)
           .boundingBox();
         expect(created!.height, 'la fecha ocupa una línea').toBeLessThan(80);
+        // «Origen»: el canal en una línea y la fila acotada (antes 2 + 3 líneas y ~105 px).
+        const row = page.getByRole('table').getByRole('row').nth(1);
+        const channel = await row.getByText('Visita a oficina', { exact: true }).boundingBox();
+        expect(channel!.height, 'el canal ocupa una línea').toBeLessThan(24);
+        expect((await row.boundingBox())!.height, 'fila acotada').toBeLessThan(80);
       }
       await expect(link).toHaveAttribute('title', longName);
+    });
+
+    test('ajuste: las tres pestañas caben enteras sin deslizar; el conteo solo se ve desde sm y siempre está en el nombre', async ({
+      page,
+    }) => {
+      await setupBoard(page);
+      await openBoard(page, env.scheme);
+      const tabs = page.getByRole('tablist', { name: 'Grupos de oportunidades' });
+      const tab = tabs.getByRole('tab');
+      await expect(tab).toHaveCount(3);
+      for (const width of env.mobile ? [env.width, 375] : [env.width]) {
+        await page.setViewportSize({ width, height: env.height });
+        const list = await tabs.evaluate((el) => ({
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        }));
+        expect(
+          list.scrollWidth,
+          `${width} px: sin desplazamiento en las pestañas`,
+        ).toBeLessThanOrEqual(list.clientWidth);
+        const listBox = (await tabs.boundingBox())!;
+        for (const i of [0, 1, 2]) {
+          const box = (await tab.nth(i).boundingBox())!;
+          expect(box.x, `${width} px: pestaña ${i + 1} dentro`).toBeGreaterThanOrEqual(
+            listBox.x - 1,
+          );
+          expect(box.x + box.width, `${width} px: pestaña ${i + 1} entera`).toBeLessThanOrEqual(
+            Math.min(width, listBox.x + listBox.width) + 1,
+          );
+          expect(box.height, 'objetivo táctil').toBeGreaterThanOrEqual(40);
+          await expect(tab.nth(i)).toHaveAccessibleName(/, \d+ /);
+          const badge = tab.nth(i).getByText(/^\d+$/).locator('visible=true');
+          await expect(badge).toHaveCount(env.mobile ? 0 : 1);
+        }
+        await expect
+          .poll(() => tabs.evaluate((el) => el.hasAttribute('data-fade-end')))
+          .toBe(false);
+      }
     });
 
     test('a11y (WCAG 2.2 AA): el contraste del texto del tablero cumple, también en la cifra seleccionada', async ({

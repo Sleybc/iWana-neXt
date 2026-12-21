@@ -94,13 +94,23 @@ function useOverflowFade(ref: React.RefObject<HTMLElement | null>, enabled: bool
       list.toggleAttribute('data-fade-start', start);
       list.toggleAttribute('data-fade-end', end);
     };
-    update();
     list.addEventListener('scroll', update, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
-    observer?.observe(list);
+    // Cada pestaña se observa también: un conteo o una fuente que llegan tarde ensanchan la fila
+    // sin cambiar el tamaño de la lista, y sin esto el atenuado quedaba desactualizado.
+    const observeTabs = () => {
+      observer?.observe(list);
+      for (const child of Array.from(list.children)) observer?.observe(child);
+      update();
+    };
+    observeTabs();
+    const mutations =
+      typeof MutationObserver === 'undefined' ? null : new MutationObserver(observeTabs);
+    mutations?.observe(list, { childList: true });
     return () => {
       list.removeEventListener('scroll', update);
       observer?.disconnect();
+      mutations?.disconnect();
     };
   }, [ref, enabled]);
 }

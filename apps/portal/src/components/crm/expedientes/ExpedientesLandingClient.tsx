@@ -706,7 +706,7 @@ function ExpedientesLandingClientInner() {
         >
           <TabsList
             aria-label="Grupos de oportunidades"
-            className="border-b border-line-subtle px-4 md:px-5"
+            className="border-b border-line-subtle px-2 sm:px-4 md:px-5"
           >
             {EXPEDIENTE_TAB_VIEWS.map((view) => {
               const ViewIcon = getExpedienteViewIcon(view);
@@ -716,17 +716,22 @@ function ExpedientesLandingClientInner() {
                 <TabsTrigger
                   key={view}
                   value={view}
+                  className="max-sm:gap-1.5 max-sm:px-2"
                   {...(summary !== null
                     ? {
                         'aria-label': `${getExpedienteViewLabel(view)}, ${plural(groupCount(view))}`,
                       }
                     : {})}
                 >
-                  <ViewIcon aria-hidden="true" />
+                  <ViewIcon aria-hidden="true" className="max-sm:hidden" />
                   <span>{getExpedienteViewLabel(view)}</span>
-                  {/* El conteo se muestra también en 0: sin él, «En instalación» parecía sin cargar. */}
+                  {/* El conteo se muestra también en 0: sin él, «En instalación» parecía sin cargar. Bajo `sm` se oculta (como el icono, que a 375 px desborda 9 px) para que las tres pestañas quepan; sigue en el `aria-label`. */}
                   {summary !== null ? (
-                    <Badge variant="primary" className="tabular-nums" aria-hidden="true">
+                    <Badge
+                      variant="primary"
+                      className="tabular-nums max-sm:hidden"
+                      aria-hidden="true"
+                    >
                       {groupCount(view)}
                     </Badge>
                   ) : null}
@@ -877,8 +882,8 @@ function ExpedientesLandingClientInner() {
                               ) : null}
                             </div>
                           </TableCell>
-                          <TableCell>
-                            <p className="text-sm">
+                          <TableCell className="min-w-44">
+                            <p className="whitespace-nowrap text-sm">
                               {formatAcquisitionChannel(expediente.acquisitionChannel)}
                             </p>
                             <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
