@@ -832,7 +832,7 @@ export function AdditionalServicesPanel({
             )
           }
           footer={
-            <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:flex-1 sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:flex-1 max-sm:[&_button]:px-3 sm:justify-between">
               <div className="contents sm:block">
                 {editingService && canEdit ? (
                   <Button
