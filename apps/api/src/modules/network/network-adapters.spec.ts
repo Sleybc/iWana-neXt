@@ -130,6 +130,38 @@ describe('Network service-provisioning adapters', () => {
       'No se encontró el aprovisionamiento activado.',
     );
   });
+
+  it('lista la activación comercial pendiente del suscriptor en el tenant del contexto', async () => {
+    const query = jest.fn().mockResolvedValue([
+      {
+        id: 'sp-1',
+        expediente_id: 'exp-1',
+        contract_id: null,
+        status: 'BLOCKED',
+        detail: 'FISCAL_INCOMPLETE',
+      },
+    ]);
+    runInTenant.mockImplementation(async (_source, schema, operation) => {
+      expect(schema).toBe(context.schemaName);
+      return operation({ query } as never);
+    });
+    const adapter = new ServiceProvisioningCommercialStatusAdapter({} as never, {} as never);
+
+    await expect(adapter.listPendingActivation('sub-1')).resolves.toEqual([
+      {
+        serviceProvisioningId: 'sp-1',
+        expedienteId: 'exp-1',
+        contractId: null,
+        status: 'BLOCKED',
+        detail: 'FISCAL_INCOMPLETE',
+      },
+    ]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('activated_at IS NOT NULL'), [
+      context.tenantId,
+      'sub-1',
+    ]);
+    expect(query.mock.calls[0]?.[0]).toContain("'CONTACT_REQUIRED', 'FISCAL_INCOMPLETE'");
+  });
 });
 
 describe('ManualRouterProvisioningAdapter', () => {

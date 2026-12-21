@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
-import { AuditAction, SUBSCRIBER_FISCAL_DATA_INCOMPLETE } from '@iwana/shared';
+import { AuditAction, SUBSCRIBER_FISCAL_DATA_INCOMPLETE, SubscriberStatus } from '@iwana/shared';
 import { DataSource, IsNull } from 'typeorm';
 import {
   CrmActorReadPort,
@@ -28,6 +28,7 @@ import {
 } from './dto/expediente-detail-bootstrap.dto';
 import type { ExpedienteSensitiveFieldPresence } from './expediente-section-completeness.types';
 import { DOCUMENT_SUPPORT_KEYS, type DocumentSupportFlags } from './document-support.types';
+import { EXPEDIENTE_ACTIVATED_EVENT } from './events/expediente-pipeline.events';
 
 const BOOTSTRAP_CONTEXT_FIELDS: (keyof ExpedienteRecord)[] = [
   'id',
@@ -61,6 +62,11 @@ const BOOTSTRAP_CONTEXT_FIELDS: (keyof ExpedienteRecord)[] = [
   'createdAt',
   'updatedAt',
 ];
+
+const SUBSCRIBER_CAUSE_CODES: ReadonlySet<string> = new Set([
+  SUBSCRIBER_FISCAL_DATA_INCOMPLETE,
+  'SUBSCRIBER_CONTACT_REQUIRED',
+]);
 
 const PRESENCE_ALIASES = {
   documentNumber: 'bootstrap_has_document_number',
@@ -134,7 +140,9 @@ export class ExpedienteDetailBootstrapService {
       enrichmentsPromise,
     ]);
 
-    const conversionFailure = await this.withFiscalMissing(id, pendingFailure);
+    const [operationalMetadata, currentAttribution, responsibility, subscriberSummary] =
+      enrichments;
+    const conversionFailure = this.withCauseInSubscriber(pendingFailure, subscriberSummary);
 
     const pipelineRecommendation =
       await this.pipelineRecommendationService.getRecommendationFromContext(
@@ -142,9 +150,6 @@ export class ExpedienteDetailBootstrapService {
         completeness,
         sensitiveFieldPresence,
       );
-
-    const [operationalMetadata, currentAttribution, responsibility, subscriberSummary] =
-      enrichments;
 
     const result: ExpedienteDetailBootstrap = {
       expediente: this.toSafeProjection(expediente, sensitiveFieldPresence),
@@ -318,7 +323,7 @@ export class ExpedienteDetailBootstrapService {
                   errorCode: pendingFailure.errorCode,
                   attempts: pendingFailure.attempts,
                   lastFailedAt: pendingFailure.lastFailedAt,
-                  missing: null,
+                  causeInSubscriber: false,
                 }
               : null,
             sensitiveFieldPresence: {
@@ -405,19 +410,35 @@ export class ExpedienteDetailBootstrapService {
     };
   }
 
-  /** Calcula en vivo los datos fiscales que faltan; el fallo guardado solo conserva el código. */
-  private async withFiscalMissing(
-    expedienteId: string,
+  /**
+   * R5: un fallo de activación cuya causa son datos del suscriptor se resuelve en su ficha.
+   * `CONVERSION_FAILED` cuenta si hoy le faltan datos (la activación sin contacto no deja código).
+   */
+  private withCauseInSubscriber(
     failure: ConversionFailureSummary | null,
-  ): Promise<ConversionFailureSummary | null> {
-    if (failure?.errorCode !== SUBSCRIBER_FISCAL_DATA_INCOMPLETE) return failure;
-    const missing = await this.subscribersReadPort.findFiscalMissingByExpedienteId(expedienteId);
-    return { ...failure, missing };
+    subscriber: SubscriberSummary | null,
+  ): ConversionFailureSummary | null {
+    if (!failure) return null;
+    const requirements = subscriber?.activationRequirements;
+    const dataMissing =
+      !!requirements && (requirements.contactMissing || requirements.fiscalMissing.length > 0);
+    const causeInSubscriber =
+      failure.eventName === EXPEDIENTE_ACTIVATED_EVENT &&
+      (SUBSCRIBER_CAUSE_CODES.has(failure.errorCode) ||
+        (failure.errorCode === 'CONVERSION_FAILED' && dataMissing));
+    return { ...failure, causeInSubscriber };
   }
 
   private async getOptionalSubscriberSummary(id: string): Promise<SubscriberSummary | null> {
     try {
-      return await this.subscribersReadPort.findSummaryByExpedienteId(id);
+      const summary = await this.subscribersReadPort.findSummaryByExpedienteId(id);
+      if (!summary) return null;
+      // Solo el prospecto tiene pendientes de activación (R4).
+      const activationRequirements =
+        summary.status === SubscriberStatus.PROSPECT
+          ? await this.subscribersReadPort.findActivationRequirementsByExpedienteId(id)
+          : null;
+      return { ...summary, activationRequirements };
     } catch (error) {
       if (this.isSchemaCompatibilityError(error)) {
         return null;

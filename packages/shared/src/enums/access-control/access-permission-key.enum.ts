@@ -124,6 +124,8 @@ export enum AccessPermissionKey {
   CRM_EXPEDIENTES_LIST = 'crm.expedientes.list',
   /** Cambiar el estado del expediente y reactivarlo (ola 5). */
   CRM_EXPEDIENTES_TRANSITION = 'crm.expedientes.transition',
+  /** Cierre manual a CLIENTE_ACTIVO como excepción, con motivo (ADR-027 enmienda 2026-12-21). */
+  CRM_EXPEDIENTES_CLOSE_EXCEPTION = 'crm.expedientes.close_exception',
   /** Registrar consentimientos del expediente (ola 5). */
   CRM_EXPEDIENTES_CONSENTS_MANAGE = 'crm.expedientes.consents.manage',
   /** Revocar consentimientos del expediente (ola 5). */

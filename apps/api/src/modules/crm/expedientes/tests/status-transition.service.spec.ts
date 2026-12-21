@@ -258,7 +258,7 @@ describe('StatusTransitionService', () => {
       valid: true,
       warningTitle: 'Soportes documentales pendientes',
       warningMessage:
-        'El expediente puede avanzar a Cliente activo. Los soportes documentales están pendientes y deben gestionarse lo antes posible.',
+        'Los soportes documentales están pendientes y deben gestionarse lo antes posible.',
       missingRequirements: [
         {
           sectionKey: 'documentSupport',

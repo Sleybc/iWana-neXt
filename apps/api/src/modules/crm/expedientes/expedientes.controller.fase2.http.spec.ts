@@ -8,7 +8,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 import request from 'supertest';
 import { TenantContext } from '@iwana/db';
 import * as IwanaDatabase from '@iwana/db';
-import { AccessPermissionKey, AuditAction, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, AuditAction, ExpedienteStatus, UserRole } from '@iwana/shared';
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -23,6 +23,7 @@ import { StatusTransitionService } from './status-transition.service';
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { PipelineRecommendationService } from './pipeline-recommendation.service';
 import { ExpedienteDetailBootstrapService } from './expediente-detail-bootstrap.service';
+import { ExpedienteActivationRetryService } from './expediente-activation-retry.service';
 import { ExpedientesBlockedTitularGuard } from './guards/expedientes-blocked-titular.guard';
 
 jest.mock('../../auth/guards/jwt-auth.guard', () => ({
@@ -119,6 +120,8 @@ describe('ExpedientesController Fase2', () => {
     updateSection: jest.fn().mockResolvedValue({ id: '1' }),
     getPrivacyMarksForExpediente: jest.fn().mockResolvedValue([]),
     retryConversionEvent: jest.fn().mockResolvedValue({ retried: true, resolved: true }),
+    transitionStatus: jest.fn(),
+    reactivate: jest.fn(),
     getTimelineSummary: jest.fn().mockResolvedValue({ changes: [], activities: [], metadata: {} }),
     getTimelinePage: jest.fn().mockResolvedValue({ data: [], meta: { totalItems: 0 } }),
     getDocumentSupports: jest.fn().mockResolvedValue([]),
@@ -166,6 +169,7 @@ describe('ExpedientesController Fase2', () => {
   };
   const pipelineMock = { getRecommendation: jest.fn().mockResolvedValue(null) };
   const bootstrapMock = { getDetailBootstrap: jest.fn().mockResolvedValue({}) };
+  const activationRetryMock = { retryPendingActivation: jest.fn().mockResolvedValue(undefined) };
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -181,6 +185,7 @@ describe('ExpedientesController Fase2', () => {
         { provide: getDataSourceToken(), useValue: dataSourceMock },
         { provide: PersonalIdentifierLookupLimiter, useValue: limiterMock },
         { provide: SubscriberAccessMonitor, useValue: monitorMock },
+        { provide: ExpedienteActivationRetryService, useValue: activationRetryMock },
         ExpedientesBlockedTitularGuard,
         Reflector,
         PermissionsGuard,
@@ -361,6 +366,132 @@ describe('ExpedientesController Fase2', () => {
       '00000000-0000-4000-8000-000000000001',
       'admin-001',
     );
+    // H8: el reintento manual también pone al día el estado comercial del servicio.
+    expect(activationRetryMock.retryPendingActivation).toHaveBeenCalledWith(
+      '00000000-0000-4000-8000-000000000001',
+      'admin-001',
+    );
+  });
+
+  describe('cierre manual a CLIENTE_ACTIVO como excepción (ADR-027, enmienda 2026-12-21)', () => {
+    const expedienteId = '00000000-0000-4000-8000-000000000001';
+    const transition = (body: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .patch(`/api/v1/crm/expedientes/${expedienteId}/status`)
+        .set('Authorization', 'Bearer sales-token')
+        .send(body);
+
+    beforeEach(() => {
+      expedienteServiceMock.transitionStatus.mockResolvedValue({ id: expedienteId });
+    });
+
+    it('sin crm.expedientes.close_exception responde 403 con código propio y no transiciona', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+      ]);
+      const response = await transition({
+        targetStatus: ExpedienteStatus.CLIENTE_ACTIVO,
+        reason: 'Venta sin instalación',
+      }).expect(403);
+      expect(response.body).toMatchObject({ code: 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN' });
+      expect(statusMock.validateTransition).not.toHaveBeenCalled();
+      expect(expedienteServiceMock.transitionStatus).not.toHaveBeenCalled();
+    });
+
+    it('con el permiso delega el cierre marcado como excepción', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+        AccessPermissionKey.CRM_EXPEDIENTES_CLOSE_EXCEPTION,
+      ]);
+      await transition({
+        targetStatus: ExpedienteStatus.CLIENTE_ACTIVO,
+        reason: 'Venta sin instalación',
+      }).expect(200);
+      expect(expedienteServiceMock.transitionStatus).toHaveBeenCalledWith(
+        expedienteId,
+        { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO, reason: 'Venta sin instalación' },
+        'sales-001',
+        { closeException: true },
+      );
+    });
+
+    it('las demás etapas no exigen el permiso nuevo', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+      ]);
+      await transition({ targetStatus: ExpedienteStatus.EN_COTIZACION }).expect(200);
+      expect(expedienteServiceMock.transitionStatus).toHaveBeenCalledWith(
+        expedienteId,
+        { targetStatus: ExpedienteStatus.EN_COTIZACION },
+        'sales-001',
+        { closeException: false },
+      );
+    });
+
+    it.each([
+      [[AccessPermissionKey.CRM_EXPEDIENTES_READ], false],
+      [
+        [
+          AccessPermissionKey.CRM_EXPEDIENTES_READ,
+          AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+          AccessPermissionKey.CRM_EXPEDIENTES_CLOSE_EXCEPTION,
+        ],
+        true,
+      ],
+    ])('F5: reactivar con %j pasa canCloseByException=%s al servicio', async (keys, expected) => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+        ...keys.filter((key) => key === AccessPermissionKey.CRM_EXPEDIENTES_CLOSE_EXCEPTION),
+      ]);
+      expedienteServiceMock.reactivate.mockResolvedValueOnce({ id: expedienteId });
+      await request(app.getHttpServer())
+        .post(`/api/v1/crm/expedientes/${expedienteId}/reactivate`)
+        .set('Authorization', 'Bearer sales-token')
+        .expect(201);
+      expect(expedienteServiceMock.reactivate).toHaveBeenCalledWith(expedienteId, 'sales-001', {
+        canCloseByException: expected,
+      });
+    });
+
+    it('F5: el 403 del servicio al reactivar a CLIENTE_ACTIVO llega con su código', async () => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+        AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+      ]);
+      expedienteServiceMock.reactivate.mockRejectedValueOnce(
+        new ForbiddenException({
+          code: 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN',
+          message:
+            'No tienes permiso para marcar la oportunidad como cliente activo sin la instalación.',
+        }),
+      );
+      const response = await request(app.getHttpServer())
+        .post(`/api/v1/crm/expedientes/${expedienteId}/reactivate`)
+        .set('Authorization', 'Bearer sales-token')
+        .expect(403);
+      expect(response.body).toMatchObject({ code: 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN' });
+    });
+
+    it.each([
+      [[AccessPermissionKey.CRM_EXPEDIENTES_READ], false],
+      [
+        [
+          AccessPermissionKey.CRM_EXPEDIENTES_READ,
+          AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+          AccessPermissionKey.CRM_EXPEDIENTES_CLOSE_EXCEPTION,
+        ],
+        true,
+      ],
+    ])('el bootstrap informa canCloseByException con %j → %s', async (keys, expected) => {
+      permsMock.getEffectivePermissionsForUser.mockResolvedValue(keys);
+      bootstrapMock.getDetailBootstrap.mockResolvedValueOnce({
+        expediente: { id: expedienteId, anonymizedAt: null },
+      });
+      const response = await request(app.getHttpServer())
+        .get(`/api/v1/crm/expedientes/${expedienteId}/bootstrap`)
+        .set('Authorization', 'Bearer sales-token')
+        .expect(200);
+      expect(response.body.data.canCloseByException).toBe(expected);
+    });
   });
 
   const blockedReadRoutes = [

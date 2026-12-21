@@ -455,6 +455,52 @@ describe('SubscriberStatusTransitionService', () => {
       );
     });
 
+    // ADR-027, enmienda 2026-12-21 (R2, H10): activo por cualquier vía, el fallo se resuelve.
+    it.each([
+      ['6e2eb956-c266-4c14-b00d-0eea857f66cc', '6e2eb956-c266-4c14-b00d-0eea857f66cc'],
+      ['network-worker', null],
+    ])(
+      'resuelve en la misma transacción el fallo pendiente de activación (actor %s)',
+      async (actorId, resolvedBy) => {
+        const subscriber = buildSubscriber({
+          status: SubscriberStatus.PROSPECT,
+          expedienteId: 'exp-1',
+          activatedAt: null,
+        });
+        const query = jest.fn().mockResolvedValue([]);
+        mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
+          callback({
+            manager: { findOne: async () => subscriber, update: jest.fn() },
+            query,
+          }),
+        );
+
+        await service.transition(subscriber.id, SubscriberStatus.ACTIVE, null, actorId);
+
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(query).toHaveBeenCalledWith(
+          expect.stringContaining('UPDATE crm_conversion_failures'),
+          ['tenant-001', 'exp-1', resolvedBy, 'crm.expediente.activated'],
+        );
+        expect(query.mock.calls[0]?.[0]).toContain('event_name = $4');
+      },
+    );
+
+    it('no toca fallos de conversión al suspender un suscriptor con expediente', async () => {
+      const subscriber = buildSubscriber({
+        status: SubscriberStatus.ACTIVE,
+        expedienteId: 'exp-1',
+      });
+      const query = jest.fn();
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
+        callback({ manager: { findOne: async () => subscriber, update: jest.fn() }, query }),
+      );
+
+      await service.transition(subscriber.id, SubscriberStatus.SUSPENDED, 'Mora', 'actor-1');
+
+      expect(query).not.toHaveBeenCalled();
+    });
+
     it.each([SubscriberStatus.PROSPECT, SubscriberStatus.SUSPENDED])(
       'rechaza %s → ACTIVE si faltan ambos contactos',
       async (status) => {

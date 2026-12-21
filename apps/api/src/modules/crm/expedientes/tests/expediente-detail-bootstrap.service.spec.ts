@@ -58,7 +58,7 @@ describe('ExpedienteDetailBootstrapService', () => {
   };
   const subscribersServiceMock = {
     findSummaryByExpedienteId: jest.fn(),
-    findFiscalMissingByExpedienteId: jest.fn(),
+    findActivationRequirementsByExpedienteId: jest.fn(),
   };
   const crmActorReadPortMock = {
     findByIds: jest.fn(),
@@ -384,13 +384,14 @@ describe('ExpedienteDetailBootstrapService', () => {
       errorCode: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
       attempts: 2,
       lastFailedAt: pendingFailure.lastFailedAt,
-      missing: null,
+      // R5 (ADR-027, enmienda 2026-12-21): un fallo propio de la conversión no vive en el suscriptor.
+      causeInSubscriber: false,
     });
     expect(Object.keys(pending.conversionFailure ?? {}).sort()).toEqual(
-      ['attempts', 'errorCode', 'eventName', 'lastFailedAt', 'missing'].sort(),
+      // ADR-027 (enmienda 2026-12-21): `missing` se retiró; los faltantes viven en
+      // `subscriberSummary.activationRequirements`.
+      ['attempts', 'causeInSubscriber', 'errorCode', 'eventName', 'lastFailedAt'].sort(),
     );
-    expect(pending.conversionFailure).toHaveProperty('missing', null);
-    expect(subscribersServiceMock.findFiscalMissingByExpedienteId).not.toHaveBeenCalled();
 
     findFailure.mockResolvedValueOnce(null);
     const resolved = (await service.getDetailBootstrap('exp-1', 'actor-1')) as unknown as {
@@ -399,37 +400,89 @@ describe('ExpedienteDetailBootstrapService', () => {
     expect(resolved.conversionFailure).toBeNull();
   });
 
-  it('calcula en vivo los datos fiscales faltantes cuando el fallo es SUBSCRIBER_FISCAL_DATA_INCOMPLETE', async () => {
-    const projectionQuery = buildProjectionQuery(buildExpediente());
-    const findFailure = jest.fn().mockResolvedValue({
+  describe('pendientes de activación del suscriptor (ADR-027, enmienda 2026-12-21, R4 y R5)', () => {
+    function arrangeFailure(failure: Record<string, unknown> | null) {
+      const manager = {
+        createQueryBuilder: jest.fn().mockReturnValue(buildProjectionQuery(buildExpediente())),
+        find: jest.fn().mockResolvedValue([]),
+        findOne: jest.fn().mockResolvedValue(failure),
+      };
+      mockRunInTenantSchema.mockImplementation(async (_dataSource, _schemaName, callback) =>
+        callback({ manager } as never),
+      );
+    }
+    const activatedFailure = (errorCode: string) => ({
       eventName: 'crm.expediente.activated',
-      errorCode: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE',
+      errorCode,
       attempts: 1,
       lastFailedAt: new Date('2026-12-20T12:00:00.000Z'),
     });
-    const manager = {
-      createQueryBuilder: jest.fn().mockReturnValue(projectionQuery),
-      find: jest.fn().mockResolvedValue([]),
-      findOne: findFailure,
-    };
-    mockRunInTenantSchema.mockImplementation(async (_dataSource, _schemaName, callback) =>
-      callback({ manager } as never),
+
+    it('calcula en vivo los pendientes del prospecto en su resumen', async () => {
+      arrangeFailure(null);
+      subscribersServiceMock.findSummaryByExpedienteId.mockResolvedValue({
+        id: 'sub-1',
+        status: 'PROSPECT',
+        fullName: 'Titular ficticio',
+      });
+      subscribersServiceMock.findActivationRequirementsByExpedienteId.mockResolvedValue({
+        fiscalMissing: ['VAT_RESPONSIBILITY'],
+        contactMissing: true,
+      });
+
+      const result = await service.getDetailBootstrap('exp-1', 'actor-1');
+
+      expect(result.subscriberSummary).toEqual({
+        id: 'sub-1',
+        status: 'PROSPECT',
+        fullName: 'Titular ficticio',
+        activationRequirements: { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: true },
+      });
+      expect(subscribersServiceMock.findActivationRequirementsByExpedienteId).toHaveBeenCalledWith(
+        'exp-1',
+      );
+    });
+
+    it('no calcula pendientes para un suscriptor activo', async () => {
+      arrangeFailure(null);
+      subscribersServiceMock.findSummaryByExpedienteId.mockResolvedValue({
+        id: 'sub-1',
+        status: 'ACTIVE',
+        fullName: 'Titular ficticio',
+      });
+
+      const result = await service.getDetailBootstrap('exp-1', 'actor-1');
+
+      expect(result.subscriberSummary?.activationRequirements).toBeNull();
+      expect(
+        subscribersServiceMock.findActivationRequirementsByExpedienteId,
+      ).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['SUBSCRIBER_FISCAL_DATA_INCOMPLETE', { fiscalMissing: [], contactMissing: false }, true],
+      ['SUBSCRIBER_CONTACT_REQUIRED', { fiscalMissing: [], contactMissing: false }, true],
+      ['CONVERSION_FAILED', { fiscalMissing: [], contactMissing: true }, true],
+      ['CONVERSION_FAILED', { fiscalMissing: [], contactMissing: false }, false],
+      ['STRATUM_REQUIRED', { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: false }, false],
+    ])(
+      'causeInSubscriber con %s y pendientes %j es %s',
+      async (errorCode, requirements, expected) => {
+        arrangeFailure(activatedFailure(errorCode));
+        subscribersServiceMock.findSummaryByExpedienteId.mockResolvedValue({
+          id: 'sub-1',
+          status: 'PROSPECT',
+          fullName: 'Titular ficticio',
+        });
+        subscribersServiceMock.findActivationRequirementsByExpedienteId.mockResolvedValue(
+          requirements,
+        );
+
+        const result = await service.getDetailBootstrap('exp-1', 'actor-1');
+
+        expect(result.conversionFailure?.causeInSubscriber).toBe(expected);
+      },
     );
-    subscribersServiceMock.findFiscalMissingByExpedienteId.mockResolvedValueOnce([
-      'VAT_RESPONSIBILITY',
-      'LEGAL_REPRESENTATIVE',
-    ]);
-
-    const incomplete = await service.getDetailBootstrap('exp-1', 'actor-1');
-    expect(incomplete.conversionFailure?.missing).toEqual([
-      'VAT_RESPONSIBILITY',
-      'LEGAL_REPRESENTATIVE',
-    ]);
-    expect(subscribersServiceMock.findFiscalMissingByExpedienteId).toHaveBeenCalledWith('exp-1');
-
-    subscribersServiceMock.findFiscalMissingByExpedienteId.mockResolvedValueOnce([]);
-    const complete = await service.getDetailBootstrap('exp-1', 'actor-1');
-    expect(complete.conversionFailure?.missing).toEqual([]);
   });
 
   it('acepta flags booleanos serializados y mantiene la proyección segura sin fila raw', async () => {

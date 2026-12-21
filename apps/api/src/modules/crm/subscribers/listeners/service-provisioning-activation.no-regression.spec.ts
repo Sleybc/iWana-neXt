@@ -5,7 +5,7 @@
 // inventario no limita el catálogo a estos tres valores; exige que cada uno siga saliendo
 // en su caso y que el adaptador los persista y audite.
 import { TenantContext, runInTenantSchema } from '@iwana/db';
-import { ExpedienteStatus, SubscriberStatus } from '@iwana/shared';
+import { ExpedienteStatus, PersonType, SubscriberStatus, VatResponsibility } from '@iwana/shared';
 import { ServiceProvisioningActivatedEvent } from '../../../network/events/service-provisioning-activated.event';
 import { NetworkActivationListenerError } from '../../../network/events/network-activation-listener.error';
 import { ServiceProvisioningCommercialStatusAdapter } from '../../../network/adapters/service-provisioning-commercial-status.adapter';
@@ -39,6 +39,10 @@ function activation(expedienteId: string | null = EXPEDIENTE_ID) {
 }
 
 const withContact = { emailEncrypted: 'ciphertext-ficticio', phoneEncrypted: null };
+const withFiscal = {
+  personType: PersonType.NATURAL,
+  vatResponsibility: VatResponsibility.NO_RESPONSABLE,
+};
 
 describe('W0 listener de aprovisionamiento — motivos de commercialActivationStatus', () => {
   let expedienteService: { transitionStatus: jest.Mock };
@@ -68,6 +72,12 @@ describe('W0 listener de aprovisionamiento — motivos de commercialActivationSt
   });
 
   it('CONTACT_REQUIRED: el expediente rechaza CLIENTE_ACTIVO por falta de contacto', async () => {
+    // Carrera: el suscriptor tenía los datos al leerlo y el expediente los rechaza bajo bloqueo.
+    subscribersService.findByExpedienteId.mockResolvedValue({
+      status: SubscriberStatus.PROSPECT,
+      ...withContact,
+      ...withFiscal,
+    });
     expedienteService.transitionStatus.mockRejectedValue({
       response: { code: 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED' },
     });
@@ -98,9 +108,13 @@ describe('W0 listener de aprovisionamiento — motivos de commercialActivationSt
     await listener.handle(activation());
 
     expect(port.record).toHaveBeenCalledWith(PROVISIONING_ID, 'BLOCKED', 'FISCAL_INCOMPLETE');
+    // ADR-027, enmienda 2026-12-21 (R1): el expediente no se mueve con datos pendientes.
+    expect(expedienteService.transitionStatus).not.toHaveBeenCalled();
   });
 
-  it('DONE: pasa el expediente a CLIENTE_ACTIVO como network-worker y no deja motivo', async () => {
+  it('DONE: suscriptor ya activo sin datos fiscales pasa el expediente a CLIENTE_ACTIVO como network-worker', async () => {
+    // F1 (ADR-027, enmienda 2026-12-21): un suscriptor ya activo solo exige contacto; la guarda
+    // real de ExpedienteService se prueba en expediente-activation-retry.postgres.integration.
     subscribersService.findByExpedienteId.mockResolvedValue({
       status: SubscriberStatus.ACTIVE,
       ...withContact,
@@ -112,7 +126,6 @@ describe('W0 listener de aprovisionamiento — motivos de commercialActivationSt
       EXPEDIENTE_ID,
       { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
       'network-worker',
-      { requireFiscalCompleteness: false },
     );
     expect(port.record).toHaveBeenCalledWith(PROVISIONING_ID, 'DONE', null);
   });

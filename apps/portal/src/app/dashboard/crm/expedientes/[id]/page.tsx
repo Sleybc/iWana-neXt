@@ -1,7 +1,6 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -82,19 +81,22 @@ import {
 } from '@/lib/api-client';
 import { ExpedienteHeader } from '@/components/crm/expedientes/ExpedienteHeader';
 import { ExpedienteConversionBanner } from '@/components/crm/expedientes/ExpedienteConversionBanner';
+import { CloseAsActiveClientDialog } from '@/components/crm/expedientes/CloseAsActiveClientDialog';
+import {
+  classifyReactivateError,
+  ReactivateBlockedAlert,
+  type ReactivateBlocked,
+} from '@/components/crm/expedientes/ReactivateBlockedAlert';
 import { ConsentsPanel } from '@/components/crm/expedientes/ConsentsPanel';
 import {
   EXPEDIENTE_STATUS_META,
+  INSTALLATION_STATUSES,
   getStatusMeta,
   formatAcquisitionChannel,
 } from '@/components/crm/expedientes/expediente-ui';
 import { ExpedienteTabsContainer } from '@/components/crm/expedientes/ExpedienteTabsContainer';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import {
-  FISCAL_MISSING_FIELD_LABELS,
-  readFiscalDataIncompleteError,
-} from '@/components/crm/subscribers/subscriber-fiscal';
 import { useSubscriberFieldAccess } from '@/components/crm/subscribers/subscriber-field-access';
 import {
   ACQUISITION_CHANNEL_OPTIONS,
@@ -119,7 +121,11 @@ import {
 import { ExpedienteSchedulingActions } from '@/components/crm/expedientes/ExpedienteSchedulingActions';
 import { useCrmInstallationFieldWork } from '@/components/crm/expedientes/useCrmInstallationFieldWork';
 import { useCrmVisitRequestAction } from '@/components/crm/expedientes/useCrmVisitRequestAction';
-import { getSafeCrmErrorMessage } from '@/components/crm/expedientes/crm-error-message';
+import {
+  formatMissingFieldsMessage,
+  getSafeCrmErrorMessage,
+  readMissingFields,
+} from '@/components/crm/expedientes/crm-error-message';
 import {
   invalidateExpedienteTimelineCache,
   resolveExpedienteCacheScope,
@@ -259,6 +265,9 @@ export default function ExpedienteDetailPage() {
     useState<ExpedienteDetailBootstrap['subscriberSummary']>(null);
   const [conversionFailure, setConversionFailure] =
     useState<ExpedienteDetailBootstrap['conversionFailure']>(null);
+  const [canCloseByException, setCanCloseByException] = useState(false);
+  const [closeDialogOpen, setCloseDialogOpen] = useState(false);
+  const applyTransitionButtonRef = useRef<HTMLButtonElement>(null);
   const [isRetryingConversion, setIsRetryingConversion] = useState(false);
   const [conversionRetryError, setConversionRetryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -273,8 +282,9 @@ export default function ExpedienteDetailPage() {
   const [transitionReason, setTransitionReason] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionMessageTone, setActionMessageTone] = useState<'success' | 'error' | 'info'>('info');
-  const [contactActionAvailable, setContactActionAvailable] = useState(false);
-  const [subscriberActionTab, setSubscriberActionTab] = useState<string | null>(null);
+  // Aviso que acompaña a un mensaje de éxito; solo se muestra mientras ese mensaje siga vigente.
+  const [actionNote, setActionNote] = useState<{ forMessage: string; text: string } | null>(null);
+  const [reactivateBlocked, setReactivateBlocked] = useState<ReactivateBlocked | null>(null);
   const [lockedSections, setLockedSections] = useState<Set<SectionId>>(new Set());
   const [currentAttribution, setCurrentAttribution] =
     useState<ExpedienteDetailAttributionSummary | null>(null);
@@ -335,6 +345,11 @@ export default function ExpedienteDetailPage() {
   const canRetryConversion =
     permissionsStatus === 'ready' &&
     hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION);
+  const canOpenSubscriber =
+    permissionsStatus === 'ready' && hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+  // R3: sin el permiso de cierre excepcional, «Cliente activo» no se ofrece ni se sugiere.
+  const selectedTarget: ExpedienteStatus | '' =
+    transitionTarget === 'CLIENTE_ACTIVO' && !canCloseByException ? '' : transitionTarget;
   const lastEditedByLabel =
     operationalMetadata?.lastEditedBy.name?.trim() ||
     currentUserDisplayName ||
@@ -369,6 +384,7 @@ export default function ExpedienteDetailPage() {
     setResponsibility(bootstrap.responsibility);
     setSubscriberSummary(bootstrap.subscriberSummary);
     setConversionFailure(bootstrap.conversionFailure);
+    setCanCloseByException(bootstrap.canCloseByException ?? false);
     setTransitionTarget((current) =>
       current && current !== bootstrap.expediente.status
         ? current
@@ -956,7 +972,7 @@ export default function ExpedienteDetailPage() {
     }
   };
 
-  const handleTransition = async (targetStatus = transitionTarget) => {
+  const handleTransition = async (targetStatus = selectedTarget) => {
     if (!targetStatus) {
       setActionMessageTone('error');
       setActionMessage('Selecciona un estado destino antes de aplicar la transición.');
@@ -969,11 +985,15 @@ export default function ExpedienteDetailPage() {
       return;
     }
 
+    // R3: el cierre manual pide un motivo y un permiso propios; se resuelve en su diálogo.
+    if (targetStatus === 'CLIENTE_ACTIVO') {
+      setActionMessage(null);
+      setCloseDialogOpen(true);
+      return;
+    }
+
     try {
       setActionMessage(null);
-      setContactActionAvailable(false);
-      setSubscriberActionTab(null);
-      setSubscriberActionTab(null);
 
       // No hay secciones con campos requeridos pre-transición que deban auto-persistirse.
       // Billing e instalación ya no son secciones del expediente.
@@ -999,32 +1019,6 @@ export default function ExpedienteDetailPage() {
     } catch (err) {
       setActionMessageTone('error');
       if (
-        targetStatus === 'CLIENTE_ACTIVO' &&
-        err instanceof ApiError &&
-        err.status === 422 &&
-        err.code === 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED'
-      ) {
-        setActionMessage(
-          'No se puede marcar como cliente activo: el suscriptor no tiene teléfono ni correo registrados.',
-        );
-        setContactActionAvailable(Boolean(subscriberSummary?.id));
-        return;
-      }
-      const fiscalMissing =
-        targetStatus === 'CLIENTE_ACTIVO' ? readFiscalDataIncompleteError(err) : null;
-      if (fiscalMissing) {
-        const labels = fiscalMissing.map((field) => FISCAL_MISSING_FIELD_LABELS[field]);
-        setActionMessage(
-          labels.length > 0
-            ? `No se puede marcar como cliente activo: faltan datos fiscales del suscriptor (${labels.join(', ')}). Complétalos en su ficha.`
-            : 'No se puede marcar como cliente activo: faltan datos fiscales del suscriptor. Complétalos en su ficha.',
-        );
-        setContactActionAvailable(Boolean(subscriberSummary?.id));
-        setSubscriberActionTab('tributario');
-        setSubscriberActionTab('tributario');
-        return;
-      }
-      if (
         targetStatus === 'LISTO_PARA_INSTALACION' &&
         err instanceof ApiError &&
         err.status === 422 &&
@@ -1036,12 +1030,7 @@ export default function ExpedienteDetailPage() {
         return;
       }
       if (err instanceof ApiError) {
-        const missing: string[] = Array.isArray(
-          (err as ApiError & { details?: { missingFields?: unknown[] } }).details?.missingFields,
-        )
-          ? ((err as ApiError & { details?: { missingFields?: string[] } }).details!
-              .missingFields ?? [])
-          : [];
+        const missing = readMissingFields(err);
 
         if (
           targetStatus === 'INSTALACION_AGENDADA' &&
@@ -1052,11 +1041,7 @@ export default function ExpedienteDetailPage() {
         }
 
         if (missing.length > 0) {
-          const preview = missing.slice(0, 3).join(', ');
-          const extra = missing.length > 3 ? ` y ${missing.length - 3} más` : '';
-          setActionMessage(
-            `No es posible avanzar al estado seleccionado. Faltantes: ${preview}${extra}.`,
-          );
+          setActionMessage(formatMissingFieldsMessage(missing));
         } else {
           setActionMessage(getSafeCrmErrorMessage(err, 'No fue posible cambiar el estado.'));
         }
@@ -1064,6 +1049,30 @@ export default function ExpedienteDetailPage() {
         setActionMessage(getSafeCrmErrorMessage(err, 'No fue posible cambiar el estado.'));
       }
     }
+  };
+
+  const handleCloseByException = async (reason: string) => {
+    const response = await crmApi.transitionExpedienteStatus(id, {
+      targetStatus: 'CLIENTE_ACTIVO',
+      reason,
+    });
+    markTimelineMutation();
+    setCloseDialogOpen(false);
+    if (!(await loadExpediente({ clearActionMessage: false }))) {
+      return;
+    }
+    setTransitionReason('');
+    const message = 'La oportunidad quedó como cliente activo.';
+    setActionMessageTone('success');
+    setActionMessage(message);
+    setActionNote(
+      response.transitionWarning
+        ? {
+            forMessage: message,
+            text: `${response.transitionWarning.title}. ${response.transitionWarning.message}`,
+          }
+        : null,
+    );
   };
 
   const handleRetryConversion = async () => {
@@ -1093,6 +1102,7 @@ export default function ExpedienteDetailPage() {
   const handleReactivate = async () => {
     try {
       setActionMessage(null);
+      setReactivateBlocked(null);
       await crmApi.reactivateExpediente(id);
       markTimelineMutation();
       if (!(await loadExpediente())) {
@@ -1100,6 +1110,12 @@ export default function ExpedienteDetailPage() {
       }
       setActionMessage('Oportunidad reactivada correctamente.');
     } catch (err) {
+      const blocked = classifyReactivateError(err);
+      if (blocked) {
+        setReactivateBlocked(blocked);
+        return;
+      }
+      setActionMessageTone('error');
       setActionMessage(getSafeCrmErrorMessage(err, 'No fue posible reactivar la oportunidad.'));
     }
   };
@@ -1140,20 +1156,7 @@ export default function ExpedienteDetailPage() {
   const tabVistaGeneral = (
     <div className="space-y-6">
       {actionMessage && (
-        <Alert
-          variant={actionMessageTone}
-          action={
-            contactActionAvailable && subscriberSummary?.id ? (
-              <Button asChild variant="secondary" size="sm">
-                <Link
-                  href={`/dashboard/crm/subscribers/${subscriberSummary.id}${subscriberActionTab ? `?tab=${subscriberActionTab}` : ''}`}
-                >
-                  Abrir ficha del suscriptor
-                </Link>
-              </Button>
-            ) : undefined
-          }
-        >
+        <Alert variant={actionMessageTone}>
           <AlertTitle>
             {actionMessageTone === 'error'
               ? 'No fue posible completar la acción'
@@ -1162,6 +1165,9 @@ export default function ExpedienteDetailPage() {
                 : 'Información de la oportunidad'}
           </AlertTitle>
           <AlertDescription>{actionMessage}</AlertDescription>
+          {actionNote?.forMessage === actionMessage ? (
+            <AlertDescription>{actionNote.text}</AlertDescription>
+          ) : null}
         </Alert>
       )}
       {coordinationError && (
@@ -1196,7 +1202,9 @@ export default function ExpedienteDetailPage() {
               : 'Revisa el estado comercial para continuar la oportunidad.'
         }
         actions={
-          canTransition && pipelineRecommendation?.suggestedStatus ? (
+          canTransition &&
+          pipelineRecommendation?.suggestedStatus &&
+          (pipelineRecommendation.suggestedStatus !== 'CLIENTE_ACTIVO' || canCloseByException) ? (
             <Button
               type="button"
               variant="secondary"
@@ -1318,19 +1326,30 @@ export default function ExpedienteDetailPage() {
               <Select
                 id="transition-target"
                 label="Nuevo estado"
-                value={transitionTarget}
+                value={selectedTarget}
                 options={PIPELINE_STATUS_OPTIONS.filter(
-                  (option) => option.value !== expediente.status,
+                  (option) =>
+                    option.value !== expediente.status &&
+                    (option.value !== 'CLIENTE_ACTIVO' || canCloseByException),
                 ).map(({ value, label }) => ({ value, label }))}
                 onChange={(event) => setTransitionTarget(event.target.value as ExpedienteStatus)}
+                {...(!canCloseByException && INSTALLATION_STATUSES.includes(expediente.status)
+                  ? {
+                      helperText:
+                        'El cierre como cliente activo ocurre solo al terminar la instalación.',
+                    }
+                  : {})}
               />
-              <Input
-                id="transition-reason"
-                label="Motivo (opcional)"
-                value={transitionReason}
-                onChange={(event) => setTransitionReason(event.target.value)}
-                placeholder="Registra contexto de la transición"
-              />
+              {/* Con «Cliente activo» el motivo se pide en el diálogo de cierre. */}
+              {selectedTarget === 'CLIENTE_ACTIVO' ? null : (
+                <Input
+                  id="transition-reason"
+                  label="Motivo (opcional)"
+                  value={transitionReason}
+                  onChange={(event) => setTransitionReason(event.target.value)}
+                  placeholder="Registra contexto de la transición"
+                />
+              )}
             </>
           ) : (
             <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400 md:col-span-2">
@@ -1341,10 +1360,11 @@ export default function ExpedienteDetailPage() {
           <div className="flex flex-wrap justify-end gap-2 md:col-span-2">
             {canTransition ? (
               <Button
+                ref={applyTransitionButtonRef}
                 type="button"
                 onClick={() => handleTransition()}
                 disabled={
-                  transitionTarget === 'LISTO_PARA_INSTALACION' &&
+                  selectedTarget === 'LISTO_PARA_INSTALACION' &&
                   installationReadiness?.canTransition === false
                 }
               >
@@ -1373,7 +1393,7 @@ export default function ExpedienteDetailPage() {
             </Button>
           </div>
         </div>
-        {transitionTarget === 'LISTO_PARA_INSTALACION' && installationReadiness && (
+        {selectedTarget === 'LISTO_PARA_INSTALACION' && installationReadiness && (
           <Alert variant="neutral" live="off" className="mt-4">
             <AlertTitle>{installationReadiness.title}</AlertTitle>
             <AlertDescription>{installationReadiness.message}</AlertDescription>
@@ -1388,7 +1408,22 @@ export default function ExpedienteDetailPage() {
             </Button>
           </div>
         )}
+        {reactivateBlocked && expediente.status === 'DESCARTADO' ? (
+          <ReactivateBlockedAlert
+            blocked={reactivateBlocked}
+            subscriberId={canOpenSubscriber ? (subscriberSummary?.id ?? null) : null}
+          />
+        ) : null}
       </Panel>
+
+      <CloseAsActiveClientDialog
+        open={closeDialogOpen}
+        onOpenChange={setCloseDialogOpen}
+        onConfirm={handleCloseByException}
+        onForbidden={() => void loadExpediente({ clearActionMessage: false })}
+        subscriberId={canOpenSubscriber ? (subscriberSummary?.id ?? null) : null}
+        returnFocusFallbackRef={applyTransitionButtonRef}
+      />
 
       <ConsentsPanel
         expedienteId={expediente.id}
@@ -1525,6 +1560,7 @@ export default function ExpedienteDetailPage() {
             subscriberSummary={subscriberSummary}
             conversionFailure={conversionFailure}
             canRetryConversion={canRetryConversion}
+            canOpenSubscriber={canOpenSubscriber}
             isRetrying={isRetryingConversion}
             retryError={conversionRetryError}
             onRetryConversion={() => void handleRetryConversion()}

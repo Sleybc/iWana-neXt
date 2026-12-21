@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -1911,6 +1912,272 @@ describe('ExpedienteService', () => {
     expect(expediente.status).toBe(ExpedienteStatus.INSTALACION_AGENDADA);
     expect(save).not.toHaveBeenCalled();
     expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+  });
+
+  describe('cierre manual como excepción (ADR-027, enmienda 2026-12-21, R3)', () => {
+    const readySubscriber = {
+      id: 'sub-ready',
+      status: SubscriberStatus.PROSPECT,
+      personType: PersonType.NATURAL,
+      emailEncrypted: 'cifrado',
+      phoneEncrypted: null,
+      vatResponsibility: 'NO_RESPONSABLE',
+      rutResponsibilities: null,
+    };
+
+    function arrange(id: string) {
+      const expediente = buildExpediente({ id, status: ExpedienteStatus.INSTALACION_AGENDADA });
+      const savedStatusChanges: Array<Record<string, unknown>> = [];
+      const save = jest.fn(async (entity: unknown, data: Record<string, unknown>) => {
+        if (entity === ExpedienteRecord) Object.assign(expediente, data);
+        if (entity === StatusChange) savedStatusChanges.push(data);
+        return data;
+      });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            save,
+            update: jest.fn().mockResolvedValue(undefined),
+            findOne: async () => ({ ...expediente }),
+          },
+        }),
+      );
+      completenessCalculatorMock.calculate.mockResolvedValue({
+        commercial: 100,
+        legal: 100,
+        technical: 100,
+        operational: 100,
+        overall: 100,
+      });
+      return { expediente, save, savedStatusChanges };
+    }
+
+    it.each([undefined, '   ', '<b></b>'])(
+      'rechaza el cierre sin motivo útil (%p) con 422 propio y sin guardar',
+      async (reason) => {
+        const { expediente, save } = arrange('exp-close-no-reason');
+        subscribersServiceMock.findByExpedienteId.mockResolvedValue(readySubscriber);
+
+        await expect(
+          service.transitionStatus(
+            expediente.id,
+            {
+              targetStatus: ExpedienteStatus.CLIENTE_ACTIVO,
+              ...(reason === undefined ? {} : { reason }),
+            },
+            'user-1',
+            { closeException: true },
+          ),
+        ).rejects.toMatchObject({
+          constructor: UnprocessableEntityException,
+          response: { code: 'EXPEDIENTE_CLOSE_EXCEPTION_REASON_REQUIRED' },
+        });
+        expect(save).not.toHaveBeenCalled();
+        expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+      },
+    );
+
+    it('mantiene la guarda de contacto antes de exigir el motivo', async () => {
+      const { expediente } = arrange('exp-close-no-contact');
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue({
+        ...readySubscriber,
+        emailEncrypted: null,
+      });
+
+      await expect(
+        service.transitionStatus(
+          expediente.id,
+          { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
+          'user-1',
+          { closeException: true },
+        ),
+      ).rejects.toMatchObject({ response: { code: 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED' } });
+    });
+
+    it('guarda el motivo saneado en el historial y audita solo la marca, sin el texto', async () => {
+      const actorUserId = '6e2eb956-c266-4c14-b00d-0eea857f66cc';
+      const { expediente, savedStatusChanges } = arrange('exp-close-exception');
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue(readySubscriber);
+      const reason = '<b>Venta sin instalación física</b>';
+
+      await service.transitionStatus(
+        expediente.id,
+        { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO, reason },
+        actorUserId,
+        { closeException: true },
+      );
+
+      expect(expediente.status).toBe(ExpedienteStatus.CLIENTE_ACTIVO);
+      expect(savedStatusChanges).toEqual([
+        expect.objectContaining({ reason: 'Venta sin instalación física' }),
+      ]);
+      expect(auditServiceMock.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entityType: 'ExpedienteRecord',
+          newValue: {
+            fromStatus: ExpedienteStatus.INSTALACION_AGENDADA,
+            toStatus: ExpedienteStatus.CLIENTE_ACTIVO,
+            reasonProvided: true,
+            closeException: true,
+          },
+        }),
+      );
+      expect(JSON.stringify(auditServiceMock.log.mock.calls)).not.toContain('Venta sin');
+    });
+
+    it('F6: escribe el historial con el motivo en la misma transacción del cambio de etapa', async () => {
+      const { expediente, save } = arrange('exp-close-same-tx');
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue(readySubscriber);
+      const savedPerTransaction: unknown[][] = [];
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) => {
+        const saved: unknown[] = [];
+        savedPerTransaction.push(saved);
+        return callback({
+          manager: {
+            save: async (entity: unknown, data: Record<string, unknown>) => {
+              saved.push(entity);
+              return save(entity, data);
+            },
+            update: jest.fn().mockResolvedValue(undefined),
+            findOne: async () => ({ ...expediente }),
+          },
+        });
+      });
+
+      await service.transitionStatus(
+        expediente.id,
+        { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO, reason: 'Venta sin instalación' },
+        '6e2eb956-c266-4c14-b00d-0eea857f66cc',
+        { closeException: true },
+      );
+
+      expect(savedPerTransaction).toContainEqual([ExpedienteRecord, StatusChange]);
+      expect(savedPerTransaction.flat().filter((entity) => entity === StatusChange)).toHaveLength(
+        1,
+      );
+    });
+
+    it('F6: si el historial con el motivo falla, el cierre excepcional no se confirma', async () => {
+      const { expediente, save } = arrange('exp-close-history-fails');
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue(readySubscriber);
+      save.mockImplementation(async (entity: unknown, data: Record<string, unknown>) => {
+        if (entity === StatusChange) throw new Error('historial sintético caído');
+        return data;
+      });
+
+      await expect(
+        service.transitionStatus(
+          expediente.id,
+          { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO, reason: 'Venta sin instalación' },
+          '6e2eb956-c266-4c14-b00d-0eea857f66cc',
+          { closeException: true },
+        ),
+      ).rejects.toThrow('historial sintético caído');
+      expect(auditServiceMock.log).not.toHaveBeenCalledWith(
+        expect.objectContaining({ entityType: 'ExpedienteRecord' }),
+      );
+      expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+    });
+
+    it('F1: un suscriptor ya activo sin datos fiscales no frena el cierre', async () => {
+      const { expediente } = arrange('exp-close-active-subscriber');
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue({
+        ...readySubscriber,
+        status: SubscriberStatus.ACTIVE,
+        vatResponsibility: null,
+      });
+
+      await service.transitionStatus(
+        expediente.id,
+        { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
+        'network-worker',
+      );
+
+      expect(expediente.status).toBe(ExpedienteStatus.CLIENTE_ACTIVO);
+    });
+
+    it('F1: un prospecto sin datos fiscales sigue frenado por la guarda fiscal', async () => {
+      const { expediente, save } = arrange('exp-close-prospect-no-fiscal');
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue({
+        ...readySubscriber,
+        vatResponsibility: null,
+      });
+
+      await expect(
+        service.transitionStatus(
+          expediente.id,
+          { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
+          'network-worker',
+        ),
+      ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE' } });
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    describe('F5: reactivar un descarte que venía de CLIENTE_ACTIVO es un cierre', () => {
+      function arrangeDiscarded(id: string) {
+        const arranged = arrange(id);
+        Object.assign(arranged.expediente, {
+          status: ExpedienteStatus.DESCARTADO,
+          previousStatus: ExpedienteStatus.CLIENTE_ACTIVO,
+        });
+        return arranged;
+      }
+
+      it('sin el permiso del cierre excepcional responde 403 propio y no guarda', async () => {
+        const { expediente, save } = arrangeDiscarded('exp-reactivate-forbidden');
+        subscribersServiceMock.findByExpedienteId.mockResolvedValue(readySubscriber);
+
+        await expect(service.reactivate(expediente.id, 'user-1')).rejects.toMatchObject({
+          constructor: ForbiddenException,
+          response: { code: 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN' },
+        });
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('con el permiso mantiene la guarda de contacto', async () => {
+        const { expediente, save } = arrangeDiscarded('exp-reactivate-no-contact');
+        subscribersServiceMock.findByExpedienteId.mockResolvedValue({
+          ...readySubscriber,
+          emailEncrypted: null,
+        });
+
+        await expect(
+          service.reactivate(expediente.id, 'user-1', { canCloseByException: true }),
+        ).rejects.toMatchObject({ response: { code: 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED' } });
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('con el permiso mantiene la guarda fiscal de un prospecto', async () => {
+        const { expediente } = arrangeDiscarded('exp-reactivate-no-fiscal');
+        subscribersServiceMock.findByExpedienteId.mockResolvedValue({
+          ...readySubscriber,
+          vatResponsibility: null,
+        });
+
+        await expect(
+          service.reactivate(expediente.id, 'user-1', { canCloseByException: true }),
+        ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE' } });
+      });
+
+      it('con el permiso y los datos listos vuelve a CLIENTE_ACTIVO', async () => {
+        const { expediente } = arrangeDiscarded('exp-reactivate-ok');
+        subscribersServiceMock.findByExpedienteId.mockResolvedValue(readySubscriber);
+
+        await service.reactivate(expediente.id, 'user-1', { canCloseByException: true });
+
+        expect(expediente.status).toBe(ExpedienteStatus.CLIENTE_ACTIVO);
+      });
+
+      it('otro estado previo no exige el permiso ni las guardas del cierre', async () => {
+        const { expediente } = arrangeDiscarded('exp-reactivate-other');
+        expediente.previousStatus = ExpedienteStatus.INSTALACION_AGENDADA;
+
+        await service.reactivate(expediente.id, 'user-1');
+
+        expect(expediente.status).toBe(ExpedienteStatus.INSTALACION_AGENDADA);
+        expect(subscribersServiceMock.findByExpedienteId).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it('rechaza LISTO_PARA_INSTALACION sin autorización contractual antes de guardar', async () => {

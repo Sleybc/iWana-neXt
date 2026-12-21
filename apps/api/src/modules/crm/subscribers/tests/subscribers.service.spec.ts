@@ -40,6 +40,7 @@ import { IPrivacyLegalTextReadPort } from '../../../privacy/ports/privacy-legal-
 import { IPrivacyMarksReadPort } from '../../../privacy/ports/privacy-marks-read.port';
 import { PlanCatalogReadPort } from '../../../commercial/ports/plan-catalog-read.port';
 import { CrmQuoteReadPort } from '../../ports/crm-quote-read.port';
+import { ExpedienteActivationRetryPort } from '../../ports/expediente-activation-retry.port';
 import { calculateNitVerificationDigit } from '../../../../common/crypto/nit-verification-digit.adapter';
 
 // Mocks para multi-tenant
@@ -1364,6 +1365,102 @@ describe('SubscribersService', () => {
         await expect(
           service.update(existing.id, { phone: '3000000001' }, 'actor-1'),
         ).resolves.toMatchObject({ id: existing.id });
+      });
+    });
+
+    describe('reintento de la activación (ADR-027, enmienda 2026-12-21, R2)', () => {
+      const retry = { retryPendingActivation: jest.fn() };
+      const get = jest.fn();
+      beforeEach(() => {
+        retry.retryPendingActivation.mockReset().mockResolvedValue(undefined);
+        get
+          .mockReset()
+          .mockImplementation((token: unknown) =>
+            token === ExpedienteActivationRetryPort
+              ? retry
+              : { retryPendingForSubscriber: jest.fn() },
+          );
+        (service as unknown as { moduleRef: unknown }).moduleRef = { get };
+      });
+
+      it('al guardar datos de un prospecto con expediente, reintenta con el usuario que guardó', async () => {
+        const existing = buildSubscriber({
+          status: SubscriberStatus.PROSPECT,
+          expedienteId: 'exp-1',
+        });
+        mockSave(existing);
+
+        await service.update(existing.id, { phone: '3000000001' }, 'actor-1');
+
+        expect(get).toHaveBeenCalledWith(ExpedienteActivationRetryPort, { strict: false });
+        expect(retry.retryPendingActivation).toHaveBeenCalledWith('exp-1', 'actor-1');
+      });
+
+      it.each([
+        ['un suscriptor activo', { status: SubscriberStatus.ACTIVE, expedienteId: 'exp-1' }],
+        ['un prospecto sin expediente', { status: SubscriberStatus.PROSPECT, expedienteId: null }],
+      ])('no reintenta para %s', async (_label, overrides) => {
+        const existing = buildSubscriber(overrides);
+        mockSave(existing);
+
+        await service.update(existing.id, { phone: '3000000001' }, 'actor-1');
+
+        expect(retry.retryPendingActivation).not.toHaveBeenCalled();
+      });
+
+      it('un fallo del reintento no revierte lo guardado', async () => {
+        retry.retryPendingActivation.mockRejectedValue(new Error('caída'));
+        const existing = buildSubscriber({
+          status: SubscriberStatus.PROSPECT,
+          expedienteId: 'exp-1',
+        });
+        mockSave(existing);
+
+        await expect(
+          service.update(existing.id, { phone: '3000000001' }, 'actor-1'),
+        ).resolves.toMatchObject({ id: existing.id });
+      });
+
+      it('al activarlo desde su ficha, pone al día su expediente', async () => {
+        const subscriber = buildSubscriber({ id: 'sub-ficha', expedienteId: 'exp-1' });
+        jest
+          .spyOn(
+            (service as any).statusTransitionService as SubscriberStatusTransitionService,
+            'transition',
+          )
+          .mockResolvedValue({
+            fromStatus: SubscriberStatus.PROSPECT,
+            toStatus: SubscriberStatus.ACTIVE,
+            reason: null,
+          });
+        jest.spyOn(service, 'findById').mockResolvedValue(subscriber);
+
+        await service.transitionStatus(subscriber.id, SubscriberStatus.ACTIVE, null, 'actor-1');
+
+        expect(retry.retryPendingActivation).toHaveBeenCalledWith('exp-1', 'actor-1');
+      });
+
+      it('no reintenta al suspender ni si ya estaba activo', async () => {
+        const subscriber = buildSubscriber({ id: 'sub-ficha', expedienteId: 'exp-1' });
+        const transition = jest.spyOn(
+          (service as any).statusTransitionService as SubscriberStatusTransitionService,
+          'transition',
+        );
+        jest.spyOn(service, 'findById').mockResolvedValue(subscriber);
+        transition.mockResolvedValueOnce({
+          fromStatus: SubscriberStatus.ACTIVE,
+          toStatus: SubscriberStatus.SUSPENDED,
+          reason: 'Mora',
+        });
+        await service.transitionStatus(subscriber.id, SubscriberStatus.SUSPENDED, 'Mora', 'a-1');
+        transition.mockResolvedValueOnce({
+          fromStatus: SubscriberStatus.ACTIVE,
+          toStatus: SubscriberStatus.ACTIVE,
+          reason: null,
+        });
+        await service.transitionStatus(subscriber.id, SubscriberStatus.ACTIVE, null, 'a-1');
+
+        expect(retry.retryPendingActivation).not.toHaveBeenCalled();
       });
     });
 

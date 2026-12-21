@@ -2,7 +2,7 @@
 
 **Version:** 1.0  
 **Estado:** Aprobado  
-**Enmienda vigente:** «Enmienda (2026-10-22)», al final; aprobada por el CTO el 2026-10-22.  
+**Enmiendas vigentes:** «Enmienda (2026-10-22)», aprobada por el CTO el 2026-10-22, y «Enmienda (2026-12-21)», aprobada por el dueño el 2026-12-21; ambas al final.  
 **Fecha:** 2026-04-17
 
 ## Contexto
@@ -46,6 +46,18 @@ Introducida por [ADR-098](ADR-098-IPAM-y-Aprovisionamiento-Certificado-MOD13.md)
 - Desde ahí la cadena no cambia: `crm.expediente.activated` → `activateFromExpediente` → suscriptor `ACTIVE`.
 - Se mantienen las guardas existentes: contacto real y completitud fiscal. Si una falla, se registra «activación comercial pendiente» con su causa, visible en la ficha y en la bandeja de aprovisionamiento, y la transición del expediente no se fuerza.
 - El contrato no se activa por esta vía: su activación es la convención de firma (ADR-088).
+
+## Enmienda (2026-12-21, AI-EM-ARCH) — aprobada por el dueño el 2026-12-21
+
+Origen: caso del estable del 2026-12-21 y [spec de cierre de oportunidad](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) §3.
+
+Resuelve la contradicción entre «la transición no se revierte» (Decisión) y «la transición no se fuerza» (enmienda de 2026-10-22), que el código resolvió cerrando el expediente con el suscriptor en prospecto.
+
+- **Etapa 2, regla única:** el expediente solo pasa a `CLIENTE_ACTIVO` cuando el suscriptor puede quedar `ACTIVE`. Las guardas de contacto real y completitud fiscal se evalúan **antes** de la transición, en el disparador manual y en el de MOD13. Si una falla, el expediente no cambia de etapa.
+- **Disparador de MOD13:** con una guarda fallida registra «activación comercial pendiente» con su causa y no mueve el expediente. El servicio de red queda `ACTIVE` (ADR-098 D7 no cambia).
+- **Reintento:** al completarse los datos del suscriptor, MOD05 reintenta la etapa 2 sin intervención y actualiza el estado comercial del aprovisionamiento.
+- **Disparador manual:** pasa a ser una excepción con permiso propio y motivo auditado.
+- **«No se revierte»** se conserva para la etapa 1 (`LISTO_PARA_INSTALACION`) y para fallos inesperados de la etapa 2, que siguen registrándose para reintento operativo.
 
 ## Referencias
 

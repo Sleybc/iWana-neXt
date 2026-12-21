@@ -21,10 +21,11 @@ import {
   canonicalizeNetworkExecutionEvent,
   ExecutionOrderResult,
   ExecutionOrderStatus,
-  ExpedienteStatus,
+  PersonType,
   RegularizeProvisioningBodySchema,
   SubscriberStatus,
   UserRole,
+  VatResponsibility,
   WfmWorkType,
   type NetworkExecutionEvent,
 } from '@iwana/shared';
@@ -146,6 +147,8 @@ describeWithServices(
         }
         await commercialStatusDelegate.record(id, status, detail);
       },
+      listPendingActivation: (subscriber) =>
+        commercialStatusDelegate.listPendingActivation(subscriber),
     };
 
     async function clearTenantRows(): Promise<void> {
@@ -448,6 +451,8 @@ describeWithServices(
         status: subscriberIsActive ? SubscriberStatus.ACTIVE : SubscriberStatus.PROSPECT,
         emailEncrypted: 'ciphertext-email',
         phoneEncrypted: null,
+        personType: PersonType.NATURAL,
+        vatResponsibility: VatResponsibility.NO_RESPONSABLE,
       }));
       subscribersService.activateFromExpediente.mockImplementation(async () => {
         subscriberIsActive = true;
@@ -642,10 +647,15 @@ describeWithServices(
       }
     }, 60_000);
 
-    it('CA-NET-10: conserva el servicio ACTIVE y registra contacto pendiente al fallar la transición CRM', async () => {
+    it('CA-NET-10: conserva el servicio ACTIVE y registra contacto pendiente sin mover la oportunidad', async () => {
       await insertCertifiedService(expedienteId);
-      expedienteService.transitionStatus.mockRejectedValueOnce({
-        response: { code: 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED' },
+      // ADR-027 (enmienda 2026-12-21, R1): sin contacto, CRM no intenta la transición.
+      subscribersService.findByExpedienteId.mockResolvedValueOnce({
+        status: SubscriberStatus.PROSPECT,
+        emailEncrypted: null,
+        phoneEncrypted: null,
+        personType: PersonType.NATURAL,
+        vatResponsibility: VatResponsibility.NO_RESPONSABLE,
       });
       const envelope: NetworkExecutionEvent = {
         eventId,
@@ -698,13 +708,8 @@ describeWithServices(
         expect(state.assignment).toMatchObject({ status: 'ACTIVE' });
         expect(state.inbox?.processed_at).toBeInstanceOf(Date);
         expect(state.inbox?.last_error_code).toBeNull();
-        expect(expedienteService.transitionStatus).toHaveBeenCalledWith(
-          expedienteId,
-          { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
-          'network-worker',
-          { requireFiscalCompleteness: false },
-        );
-        expect(subscribersService.findByExpedienteId).not.toHaveBeenCalled();
+        expect(expedienteService.transitionStatus).not.toHaveBeenCalled();
+        expect(subscribersService.findByExpedienteId).toHaveBeenCalledTimes(1);
         await expect(readAuditEntries()).resolves.toEqual([
           expect.objectContaining({
             entity_type: 'ServiceProvisioning',

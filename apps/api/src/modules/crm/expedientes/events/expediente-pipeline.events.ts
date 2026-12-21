@@ -7,6 +7,9 @@ export class ExpedienteReadyForInstallationEvent {
   ) {}
 }
 
+/** Nombre del evento de la etapa 2 de ADR-027; lo comparten emisor, listener y reintentos. */
+export const EXPEDIENTE_ACTIVATED_EVENT = 'crm.expediente.activated';
+
 export class ExpedienteActivatedEvent {
   constructor(
     public readonly tenantId: string,

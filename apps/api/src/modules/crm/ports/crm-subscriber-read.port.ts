@@ -21,6 +21,12 @@ export interface CrmTicketPartySnapshot {
   profile: { kind: 'SUBSCRIBER' | 'EXPEDIENTE'; id: string } | null;
 }
 
+export interface SubscriberActivationRequirements {
+  fiscalMissing: SubscriberFiscalMissingField[];
+  /** Sin teléfono ni correo propios del suscriptor. */
+  contactMissing: boolean;
+}
+
 export interface CrmSubscriberSummarySnapshot {
   id: string;
   status: string;
@@ -59,12 +65,12 @@ export abstract class CrmSubscriberReadPort {
   ): Promise<CrmSubscriberSummarySnapshot | null>;
 
   /**
-   * Datos fiscales que faltan hoy al suscriptor del expediente (lista vacía si está completo);
+   * Lo que impide hoy activar al suscriptor del expediente (ADR-027, guardas de la etapa 2);
    * `null` si el expediente aún no tiene suscriptor.
    */
-  abstract findFiscalMissingByExpedienteId(
+  abstract findActivationRequirementsByExpedienteId(
     expedienteId: string,
-  ): Promise<SubscriberFiscalMissingField[] | null>;
+  ): Promise<SubscriberActivationRequirements | null>;
 
   abstract listContractIds(
     tenantId: string,

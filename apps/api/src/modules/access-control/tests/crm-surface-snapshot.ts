@@ -184,8 +184,21 @@ function sentinelBootstrap(): Record<string, unknown> {
       currentResponsibleUserId: ID,
       currentResponsible: { userId: ID, name: 's:responsible', role: 'SALES' },
     },
-    subscriberSummary: { id: ID, status: 'ACTIVE', fullName: 's:subscriberSummary.fullName' },
-    conversionFailure: null,
+    // MOD05 cierre de oportunidad (ADR-027, enmienda 2026-12-21): suscriptor en prospecto con
+    // requisitos de activación pendientes y fallo de activación con la causa en el suscriptor.
+    subscriberSummary: {
+      id: ID,
+      status: 'PROSPECT',
+      fullName: 's:subscriberSummary.fullName',
+      activationRequirements: { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: true },
+    },
+    conversionFailure: {
+      eventName: 'crm.expediente.activated',
+      errorCode: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE',
+      attempts: 1,
+      lastFailedAt: AT,
+      causeInSubscriber: true,
+    },
   };
 }
 

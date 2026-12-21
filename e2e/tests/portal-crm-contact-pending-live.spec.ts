@@ -411,6 +411,21 @@ async function chooseOption(page: Page, label: string, optionLabel: string): Pro
   await page.getByRole('option', { name: optionLabel, exact: true }).click();
 }
 
+// R3: el cierre manual a «Cliente activo» es una excepción con permiso y motivo; se pide en un diálogo.
+async function submitCloseAsActiveClient(page: Page, expedienteId: string) {
+  const dialog = page.getByRole('dialog', { name: 'Cerrar como cliente activo' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Motivo del cierre').fill('Regularización de prueba sin instalación');
+  const responsePromise = page.waitForResponse(
+    (response) =>
+      response.url().includes(`/crm/expedientes/${expedienteId}/status`) &&
+      response.request().method() === 'PATCH',
+  );
+  // `exact`: el × se llama «Cerrar Cerrar como cliente activo» (§3.16) y contiene el mismo texto.
+  await dialog.getByRole('button', { name: 'Cerrar como cliente activo', exact: true }).click();
+  return { dialog, response: await responsePromise };
+}
+
 async function loginInPortal(page: Page): Promise<void> {
   await page.goto('/auth/login');
   await page.getByLabel('Empresa').fill(TENANT_SLUG);
@@ -527,17 +542,17 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
     await page.goto(`/dashboard/crm/expedientes/${noContact.id}`);
     await expect(page.getByRole('heading', { name: noContact.fullName })).toBeVisible();
     await chooseOption(page, 'Nuevo estado', 'Cliente activo');
-    const incompleteExpedienteResponsePromise = page.waitForResponse(
-      (response) =>
-        response.url().includes(`/crm/expedientes/${noContact.id}/status`) &&
-        response.request().method() === 'PATCH',
-    );
     await page.getByRole('button', { name: 'Aplicar transición' }).click();
-    const incompleteRejection = await incompleteExpedienteResponsePromise;
+    const { dialog: incompleteDialog, response: incompleteRejection } =
+      await submitCloseAsActiveClient(page, noContact.id);
     expect(incompleteRejection.status()).toBe(400);
     expect((await incompleteRejection.json()) as { code?: string }).toMatchObject({
       code: 'INVALID_STATUS_TRANSITION',
     });
+    // El diálogo sigue abierto con el aviso del rechazo; se cierra sin cambiar la etapa.
+    await expect(incompleteDialog.getByRole('alert')).toBeVisible();
+    await incompleteDialog.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(incompleteDialog).toHaveCount(0);
     const unchangedExpediente = await expectJson<{ status: string }>(
       api!,
       `/crm/expedientes/${noContact.id}`,
@@ -610,27 +625,25 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
     await page.goto(`/dashboard/crm/expedientes/${legacy.id}`);
     await expect(page.getByRole('heading', { name: legacy.fullName })).toBeVisible();
     await chooseOption(page, 'Nuevo estado', 'Cliente activo');
-    const expediente422Promise = page.waitForResponse(
-      (response) =>
-        response.url().includes(`/crm/expedientes/${legacy.id}/status`) &&
-        response.request().method() === 'PATCH',
-    );
     await page.getByRole('button', { name: 'Aplicar transición' }).click();
-    const expedienteRejection = await expediente422Promise;
+    const { dialog: contactDialog, response: expedienteRejection } =
+      await submitCloseAsActiveClient(page, legacy.id);
     expect(expedienteRejection.status()).toBe(422);
     expect((await expedienteRejection.json()) as { code?: string }).toMatchObject({
       code: 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED',
     });
+    await expect(contactDialog.getByText('Falta un medio de contacto')).toBeVisible();
     await expect(
-      page.getByText(
-        'No se puede marcar como cliente activo: el suscriptor no tiene teléfono ni correo registrados.',
+      contactDialog.getByText(
+        'El suscriptor no tiene teléfono ni correo registrados. Agrégalo en su ficha y vuelve a intentarlo.',
         { exact: true },
       ),
     ).toBeVisible();
-    const subscriberLink = page.getByRole('link', { name: 'Abrir ficha del suscriptor' });
+    // El contacto se completa en la pestaña «Datos» de la ficha.
+    const subscriberLink = contactDialog.getByRole('link', { name: 'Abrir ficha del suscriptor' });
     await expect(subscriberLink).toHaveAttribute(
       'href',
-      `/dashboard/crm/subscribers/${legacy.subscriberId}`,
+      `/dashboard/crm/subscribers/${legacy.subscriberId}?tab=datos`,
     );
     const stillPendingLegacyExpediente = await expectJson<{ status: string }>(
       api!,
@@ -677,13 +690,12 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
     await page.goto(`/dashboard/crm/expedientes/${legacy.id}`);
     await expect(page.getByRole('heading', { name: legacy.fullName })).toBeVisible();
     await chooseOption(page, 'Nuevo estado', 'Cliente activo');
-    const expedienteActivationPromise = page.waitForResponse(
-      (response) =>
-        response.url().includes(`/crm/expedientes/${legacy.id}/status`) &&
-        response.request().method() === 'PATCH',
-    );
     await page.getByRole('button', { name: 'Aplicar transición' }).click();
-    expect((await expedienteActivationPromise).status()).toBe(200);
+    const { response: expedienteActivation } = await submitCloseAsActiveClient(page, legacy.id);
+    expect(expedienteActivation.status()).toBe(200);
+    // Este caso no tiene soportes: la API responde con su aviso y este reemplaza al mensaje de éxito.
+    // El mensaje de éxito lo cubre `[id]/page.spec.tsx` (UX9); aquí basta con que el diálogo cierre.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(currentStatusValue(page)).toHaveText('Activo');
     const finalLegacyExpediente = await expectJson<{ status: string }>(
       api!,

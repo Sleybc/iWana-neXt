@@ -188,22 +188,41 @@ describe('Superficies de CRM por categoría (ola 5, D-3)', () => {
     'title',
   ];
 
+  // Cierre de oportunidad (ADR-027, enmienda 2026-12-21): revisados sin grupo y calificados por
+  // ruta, para que un campo futuro con la misma hoja en otra superficie no pase por revisado.
+  // Son la marca del permiso propio del usuario, nombres de campos fiscales faltantes, banderas
+  // de estado y el fallo técnico de la etapa 2. `contactMissing` es «contacto pendiente», no el
+  // contacto. Queda revisado sin grupo (no está en CRM_FIELD_GROUPS); su análogo `contactPending`
+  // (mismo `hasRealContact`) es NONE en la proyección del suscriptor. No sigue a `hasLocation`
+  // (ADDRESS), que es un dato del expediente.
+  const REVIEWED_BY_PATH: readonly string[] = [
+    'expedienteBootstrap.data.canCloseByException',
+    'expedienteBootstrap.data.conversionFailure.attempts',
+    'expedienteBootstrap.data.conversionFailure.causeInSubscriber',
+    'expedienteBootstrap.data.conversionFailure.errorCode',
+    'expedienteBootstrap.data.conversionFailure.eventName',
+    'expedienteBootstrap.data.conversionFailure.lastFailedAt',
+    'expedienteBootstrap.data.subscriberSummary.activationRequirements.contactMissing',
+    'expedienteBootstrap.data.subscriberSummary.activationRequirements.fiscalMissing',
+  ];
+
   it('ninguna superficie de CRM devuelve un campo sin clasificar ni revisado', () => {
     const unclassified = new Set<string>();
+    const reviewedPaths = new Set<string>();
     for (const [name, value] of Object.entries(
       surfaces['ADMIN'] as unknown as Record<string, unknown>,
     )) {
       if (!Array.isArray(value) || name === 'searchModes') continue;
       for (const field of value as string[]) {
-        const last =
-          field
-            .replace(/(~masked|=.*)$/u, '')
-            .split(/[.\]]/u)
-            .pop() ?? field;
-        if (!CRM_FIELD_GROUPS.has(last)) unclassified.add(last);
+        const path = field.replace(/(~masked|=.*|\[\])$/u, '');
+        const last = path.split(/[.\]]/u).pop() ?? field;
+        if (CRM_FIELD_GROUPS.has(last)) continue;
+        if (REVIEWED_BY_PATH.includes(`${name}.${path}`)) reviewedPaths.add(`${name}.${path}`);
+        else unclassified.add(last);
       }
     }
     expect([...unclassified].sort()).toEqual([...REVIEWED_UNCLASSIFIED].sort());
+    expect([...reviewedPaths].sort()).toEqual([...REVIEWED_BY_PATH].sort());
   });
 
   // SEC5-02 (aprobada, opción A): la ficha que carga `consents` aplica la regla de la IP del subrecurso.

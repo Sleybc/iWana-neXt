@@ -63,11 +63,16 @@ import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { CrmListPaginationDto } from '../dto/crm-list-pagination.dto';
 import { CrmListLimitPipe, CrmListPagePipe } from '../pipes/crm-list-pagination.pipe';
-import { ExpedienteService } from './expediente.service';
+import {
+  CLOSE_EXCEPTION_FORBIDDEN_MESSAGE,
+  EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN,
+  ExpedienteService,
+} from './expediente.service';
 import { StatusTransitionService } from './status-transition.service';
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { PipelineRecommendationService } from './pipeline-recommendation.service';
 import { ExpedienteDetailBootstrapService } from './expediente-detail-bootstrap.service';
+import { ExpedienteActivationRetryService } from './expediente-activation-retry.service';
 import { IDENTITY_DOCUMENT_SUPPORT_KEYS } from './document-support.types';
 import {
   canReadSupportDocuments,
@@ -151,6 +156,7 @@ export class ExpedientesController {
     // Opcionales: sin limitador la búsqueda por documento falla cerrado (503).
     @Optional() private readonly lookupLimiter?: PersonalIdentifierLookupLimiter,
     @Optional() private readonly accessMonitor?: SubscriberAccessMonitor,
+    @Optional() private readonly activationRetry?: ExpedienteActivationRetryService,
   ) {}
 
   @Post()
@@ -300,6 +306,9 @@ export class ExpedientesController {
     const privacyRestricted = blocked && !readAccess.canSeeBlocked;
     data.expediente.privacyMarks = privacyMarks;
     data.expediente.privacyRestricted = privacyRestricted;
+    data.canCloseByException =
+      !!permissions?.includes(AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION) &&
+      permissions.includes(AccessPermissionKey.CRM_EXPEDIENTES_CLOSE_EXCEPTION);
     await this.auditRecordAccess(id, user, blocked, readAccess.grantedBy);
     if (privacyRestricted) {
       data.expediente = this.projectExpediente(data.expediente, false);
@@ -399,11 +408,33 @@ export class ExpedientesController {
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION)
   @SkipAudit()
   @ApiOperation({ summary: 'Transición de estado del pipeline' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN: pasar a CLIENTE_ACTIVO exige además crm.expedientes.close_exception.',
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED, SUBSCRIBER_FISCAL_DATA_INCOMPLETE o EXPEDIENTE_CLOSE_EXCEPTION_REASON_REQUIRED (cierre manual sin motivo).',
+  })
   async transitionStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodBodyValidationPipe(TransitionStatusSchema)) dto: TransitionStatusDto,
     @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
   ) {
+    // ADR-027 (enmienda 2026-12-21): el cierre manual es una excepción con permiso propio y motivo.
+    const closeException = dto.targetStatus === ExpedienteStatus.CLIENTE_ACTIVO;
+    if (
+      closeException &&
+      !permissions?.includes(AccessPermissionKey.CRM_EXPEDIENTES_CLOSE_EXCEPTION)
+    ) {
+      throw new ForbiddenException({
+        code: EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN,
+        message: CLOSE_EXCEPTION_FORBIDDEN_MESSAGE,
+      });
+    }
     const validation = await this.statusTransitionService.validateTransition(id, dto.targetStatus);
 
     if (!validation.valid) {
@@ -419,7 +450,7 @@ export class ExpedientesController {
     }
 
     const data = reduceDocumentSupportsToStatus(
-      await this.expedienteService.transitionStatus(id, dto, user.sub),
+      await this.expedienteService.transitionStatus(id, dto, user.sub, { closeException }),
     );
     const completeness = await this.completenessCalculator.calculate(id);
     const pipelineRecommendation = await this.pipelineRecommendationService.getRecommendation(id);
@@ -447,9 +478,25 @@ export class ExpedientesController {
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION)
   @SkipAudit()
   @ApiOperation({ summary: 'Reactivar expediente descartado' })
-  async reactivate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
+  @ApiResponse({
+    status: 403,
+    description:
+      'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN: volver a CLIENTE_ACTIVO exige además crm.expedientes.close_exception.',
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED o SUBSCRIBER_FISCAL_DATA_INCOMPLETE al volver a CLIENTE_ACTIVO.',
+  })
+  async reactivate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions?: readonly AccessPermissionKey[] | undefined,
+  ) {
+    const canCloseByException =
+      permissions?.includes(AccessPermissionKey.CRM_EXPEDIENTES_CLOSE_EXCEPTION) === true;
     const data = reduceDocumentSupportsToStatus(
-      await this.expedienteService.reactivate(id, user.sub),
+      await this.expedienteService.reactivate(id, user.sub, { canCloseByException }),
     );
     return { data };
   }
@@ -464,8 +511,10 @@ export class ExpedientesController {
     description: 'Sin crm.expedientes.retry_conversion (antes crm.subscribers.manage)..',
   })
   async retryConversion(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtPayload) {
-    const data = await this.expedienteService.retryConversionEvent(id, user.sub);
-    return { data };
+    const result = await this.expedienteService.retryConversionEvent(id, user.sub);
+    // R2: también cierra la activación comercial pendiente (o el expediente) si los datos ya están.
+    await this.activationRetry?.retryPendingActivation(id, user.sub);
+    return { data: result };
   }
 
   @Get(':id/timeline')

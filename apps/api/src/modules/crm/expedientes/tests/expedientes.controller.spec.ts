@@ -343,6 +343,8 @@ describe('ExpedientesController', () => {
     expect(result).toEqual(expect.objectContaining({ data: expect.any(Object) }));
     expect(Object.keys(result.data).sort()).toEqual(
       [
+        // ADR-027 (enmienda 2026-12-21, R3): sin crm.expedientes.close_exception llega en false.
+        'canCloseByException',
         'completeness',
         'currentAttribution',
         'expediente',
@@ -352,6 +354,7 @@ describe('ExpedientesController', () => {
         'subscriberSummary',
       ].sort(),
     );
+    expect(result.data['canCloseByException']).toBe(false);
     expect(result).toEqual(
       expect.objectContaining({
         data: expect.objectContaining({

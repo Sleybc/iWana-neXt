@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AccessPermissionKey } from '@iwana/shared';
 import * as conversionBanner from '@/components/crm/expedientes/ExpedienteConversionBanner';
 import ExpedienteDetailPage from './page';
@@ -1139,91 +1139,590 @@ describe('ExpedienteDetailPage', () => {
     expect(screen.queryByRole('button', { name: 'Aplicar transición' })).not.toBeInTheDocument();
   });
 
-  it('CA-E3-03 muestra el 422 de activación con enlace a la ficha del suscriptor', async () => {
-    crmApiMock.getExpedienteBootstrap.mockResolvedValue(
-      buildExpedienteBootstrapResponse(
-        {
-          subscriberSummary: {
-            id: 'subscriber-pending',
-            status: 'PROSPECT',
-            fullName: 'Juan Perez',
-          },
-        },
-        { status: 'INSTALACION_AGENDADA' },
-      ),
-    );
-    crmApiMock.getExpediente.mockResolvedValue(
-      buildExpedienteResponse({
-        data: buildExpediente({ status: 'INSTALACION_AGENDADA' }),
-      }),
-    );
-    crmApiMock.transitionExpedienteStatus.mockRejectedValue(
-      new ApiError(
-        422,
-        'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED',
-        'No se puede marcar como cliente activo: el suscriptor no tiene teléfono ni correo registrados.',
-      ),
+  describe('cierre excepcional a «Cliente activo» (R3, CA4)', () => {
+    const PENDING_SUBSCRIBER = {
+      id: 'subscriber-pending',
+      status: 'PROSPECT',
+      fullName: 'Juan Perez',
+      activationRequirements: { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: false },
+    };
+    const BASE_PERMISSIONS = [
+      AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
+      AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+      AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION,
+    ];
+
+    function mockPermissions(...extra: AccessPermissionKey[]) {
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: NO_RESOLVED_PERMISSIONS,
+        hasPermission: (permission: AccessPermissionKey) =>
+          BASE_PERMISSIONS.includes(permission) || extra.includes(permission),
+      });
+    }
+
+    function mockBootstrap(
+      overrides: Record<string, unknown> = {},
+      status: string = 'INSTALACION_AGENDADA',
+    ) {
+      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+        buildExpedienteBootstrapResponse(
+          { subscriberSummary: PENDING_SUBSCRIBER, ...overrides },
+          { status },
+        ),
+      );
+      crmApiMock.getExpediente.mockResolvedValue(
+        buildExpedienteResponse({ data: buildExpediente({ status }) }),
+      );
+    }
+
+    async function openCloseDialog() {
+      render(<ExpedienteDetailPage />);
+      await waitFor(() => expect(screen.getByLabelText('Nuevo estado')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+      return screen.findByRole('dialog', { name: 'Cerrar como cliente activo' });
+    }
+
+    function writeReason(text: string) {
+      fireEvent.change(screen.getByLabelText(/Motivo del cierre/), { target: { value: text } });
+    }
+
+    function submit() {
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar como cliente activo' }));
+    }
+
+    // El «Select» del sistema es un combobox: sus opciones existen al abrir la lista.
+    async function openStatusOptions() {
+      const select = await screen.findByLabelText('Nuevo estado');
+      fireEvent.click(select);
+      const listbox = await screen.findByRole('listbox');
+      return { select, listbox };
+    }
+
+    it.each(['LISTO_PARA_INSTALACION', 'INSTALACION_AGENDADA'])(
+      'UX6: sin el permiso, «Cliente activo» no se ofrece ni se sugiere y se ve la ayuda en %s',
+      async (status) => {
+        mockBootstrap({}, status);
+        render(<ExpedienteDetailPage />);
+
+        const { select, listbox } = await openStatusOptions();
+        expect(within(listbox).getAllByRole('option').length).toBeGreaterThan(1);
+        expect(within(listbox).queryByRole('option', { name: 'Cliente activo' })).toBeNull();
+        expect(select).not.toHaveTextContent('Cliente activo');
+        expect(
+          screen.getByText('El cierre como cliente activo ocurre solo al terminar la instalación.'),
+        ).toBeInTheDocument();
+      },
     );
 
-    render(<ExpedienteDetailPage />);
+    it('UX6: en otras etapas, sin el permiso, no hay ayuda ni la opción', async () => {
+      mockBootstrap({}, 'EN_COTIZACION');
+      render(<ExpedienteDetailPage />);
 
-    await waitFor(() => expect(screen.getByLabelText('Nuevo estado')).toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText('Nuevo estado'), {
-      target: { value: 'CLIENTE_ACTIVO' },
+      const { listbox } = await openStatusOptions();
+      expect(within(listbox).getAllByRole('option').length).toBeGreaterThan(1);
+      expect(within(listbox).queryByRole('option', { name: 'Cliente activo' })).toBeNull();
+      expect(
+        screen.queryByText('El cierre como cliente activo ocurre solo al terminar la instalación.'),
+      ).not.toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
 
-    expect(
-      await screen.findByText(
-        'No se puede marcar como cliente activo: el suscriptor no tiene teléfono ni correo registrados.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Abrir ficha del suscriptor' })).toHaveAttribute(
-      'href',
-      '/dashboard/crm/subscribers/subscriber-pending',
+    it('con el permiso la opción está en la lista, sin ayuda, y es la etapa sugerida tras agendar', async () => {
+      mockBootstrap({ canCloseByException: true });
+      render(<ExpedienteDetailPage />);
+
+      const { select, listbox } = await openStatusOptions();
+      expect(within(listbox).getByRole('option', { name: 'Cliente activo' })).toBeInTheDocument();
+      expect(select).toHaveTextContent('Cliente activo');
+      expect(
+        screen.queryByText('El cierre como cliente activo ocurre solo al terminar la instalación.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('UX6: sin el permiso no ofrece aplicar la sugerencia «Cliente activo»; con él abre el diálogo', async () => {
+      const recommendation = {
+        currentStatus: 'INSTALACION_AGENDADA',
+        suggestedStatus: 'CLIENTE_ACTIVO',
+        recommendationReason: 'Todo listo.',
+        blockingRequirements: [],
+        informationalRequirements: [],
+      };
+      mockBootstrap({ pipelineRecommendation: recommendation });
+      const { unmount } = render(<ExpedienteDetailPage />);
+      await screen.findByLabelText('Nuevo estado');
+      expect(screen.queryByRole('button', { name: 'Aplicar sugerencia' })).not.toBeInTheDocument();
+      unmount();
+
+      mockBootstrap({ pipelineRecommendation: recommendation, canCloseByException: true });
+      render(<ExpedienteDetailPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Aplicar sugerencia' }));
+
+      expect(
+        await screen.findByRole('dialog', { name: 'Cerrar como cliente activo' }),
+      ).toBeInTheDocument();
+      expect(crmApiMock.transitionExpedienteStatus).not.toHaveBeenCalled();
+    });
+
+    it('UX7: elegir «Cliente activo» no abre el diálogo; «Aplicar transición» sí, y oculta el motivo opcional', async () => {
+      mockBootstrap({ canCloseByException: true }, 'LISTO_PARA_INSTALACION');
+      render(<ExpedienteDetailPage />);
+
+      fireEvent.click(await screen.findByLabelText('Nuevo estado'));
+      expect(screen.getByLabelText('Motivo (opcional)')).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('option', { name: 'Cliente activo' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Motivo (opcional)')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'Cerrar como cliente activo' });
+      expect(dialog).toHaveTextContent(
+        'Lo normal es que la oportunidad pase a Cliente activo sola, cuando termina la instalación. Usa este cierre solo si no hay instalación, por ejemplo un servicio sin visita, o para regularizar un caso. Queda registrado en el historial.',
+      );
+      expect(
+        screen.getByText('Explica por qué se cierra sin esperar la instalación.'),
+      ).toBeInTheDocument();
+      expect(crmApiMock.transitionExpedienteStatus).not.toHaveBeenCalled();
+    });
+
+    it.each(['', '   '])(
+      'UX8: enviar sin motivo (%j) no llama a la API, muestra el error y enfoca el campo',
+      async (text) => {
+        mockBootstrap({ canCloseByException: true });
+        await openCloseDialog();
+
+        writeReason(text);
+        submit();
+
+        const field = screen.getByLabelText(/Motivo del cierre/);
+        expect(await screen.findByText('Escribe el motivo del cierre.')).toBeInTheDocument();
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+        expect(field).toHaveFocus();
+        expect(crmApiMock.transitionExpedienteStatus).not.toHaveBeenCalled();
+      },
     );
+
+    it('UX9: con motivo envía el motivo recortado, recarga y confirma con el mensaje de éxito', async () => {
+      mockBootstrap({ canCloseByException: true });
+      await openCloseDialog();
+
+      writeReason('  Servicio sin visita  ');
+      submit();
+
+      await waitFor(() => {
+        expect(crmApiMock.transitionExpedienteStatus).toHaveBeenCalledWith('exp-1', {
+          targetStatus: 'CLIENTE_ACTIVO',
+          reason: 'Servicio sin visita',
+        });
+      });
+      expect(
+        await screen.findByText('La oportunidad quedó como cliente activo.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledTimes(2);
+      expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
+    });
+
+    it('éxito (§5-bis.2): el foco vuelve a «Aplicar transición» al cerrarse el diálogo', async () => {
+      mockBootstrap({ canCloseByException: true });
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      await screen.findByText('La oportunidad quedó como cliente activo.');
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Aplicar transición' })).toHaveFocus(),
+      );
+    });
+
+    it('C7: si la API devuelve un aviso al cerrar, muestra el éxito y el aviso debajo', async () => {
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockResolvedValue({
+        data: {},
+        transitionWarning: {
+          title: 'Soportes documentales pendientes',
+          message: 'Faltan soportes por cargar en la oportunidad.',
+        },
+      });
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      const success = await screen.findByText('La oportunidad quedó como cliente activo.');
+      const note = screen.getByText(
+        'Soportes documentales pendientes. Faltan soportes por cargar en la oportunidad.',
+      );
+      expect(success.closest('[role="status"], [role="alert"], div')).toContainElement(note);
+    });
+
+    describe('reactivar una oportunidad descartada que estaba como cliente activo (C1)', () => {
+      async function reactivateWith(error: unknown) {
+        mockBootstrap({ canCloseByException: true }, 'DESCARTADO');
+        crmApiMock.reactivateExpediente.mockRejectedValue(error);
+        render(<ExpedienteDetailPage />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Reactivar oportunidad' }));
+      }
+
+      it('403 sin el permiso: explica que vuelve a «Cliente activo» y nombra el permiso', async () => {
+        await reactivateWith(
+          new ApiError(403, 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN', 'Sin permiso'),
+        );
+
+        const alert = await screen.findByText('No se puede reactivar esta oportunidad');
+        const box = alert.parentElement as HTMLElement;
+        expect(box).toHaveTextContent('reactivarla la devuelve a ese estado');
+        expect(box).toHaveTextContent('«Cerrar oportunidades como cliente activo»');
+        expect(
+          screen.queryByText('No fue posible reactivar la oportunidad.'),
+        ).not.toBeInTheDocument();
+      });
+
+      it('422 fiscal: lista lo que falta con enlaces a la ficha', async () => {
+        mockPermissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+        await reactivateWith(
+          Object.assign(
+            new ApiError(422, 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE', 'Datos fiscales incompletos'),
+            { details: { missing: ['VAT_RESPONSIBILITY'] } },
+          ),
+        );
+
+        expect(await screen.findByText('Faltan datos fiscales del suscriptor')).toBeInTheDocument();
+        expect(
+          screen.getByRole('link', {
+            name: 'Responsabilidad de IVA — ficha del suscriptor, pestaña Tributario',
+          }),
+        ).toHaveAttribute('href', '/dashboard/crm/subscribers/subscriber-pending?tab=tributario');
+      });
+
+      it('422 de contacto: pide agregarlo y enlaza a la ficha', async () => {
+        mockPermissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+        await reactivateWith(
+          new ApiError(422, 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED', 'Falta contacto'),
+        );
+
+        expect(await screen.findByText('Falta un medio de contacto')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Abrir ficha del suscriptor' })).toHaveAttribute(
+          'href',
+          '/dashboard/crm/subscribers/subscriber-pending?tab=datos',
+        );
+      });
+
+      it('sin acceso a Suscriptores los pendientes van como texto y se pide completarlos', async () => {
+        await reactivateWith(
+          Object.assign(new ApiError(422, 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE', 'Incompletos'), {
+            details: { missing: ['VAT_RESPONSIBILITY'] },
+          }),
+        );
+
+        await screen.findByText('Faltan datos fiscales del suscriptor');
+        expect(screen.queryByRole('link', { name: /Responsabilidad de IVA/ })).toBeNull();
+        expect(
+          screen.getByText('Pide a quien administra suscriptores que los complete.'),
+        ).toBeInTheDocument();
+      });
+
+      it('otro error conserva el mensaje general', async () => {
+        await reactivateWith(new ApiError(500, 'INTERNAL', 'x'));
+        expect(
+          await screen.findByText('No fue posible reactivar la oportunidad.'),
+        ).toBeInTheDocument();
+      });
+    });
+
+    it('UX9 · 422 fiscal: deja el diálogo abierto con la lista de faltantes con enlaces y conserva el motivo', async () => {
+      mockPermissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+        Object.assign(
+          new ApiError(422, 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE', 'Datos fiscales incompletos'),
+          { details: { missing: ['VAT_RESPONSIBILITY', 'LEGAL_REPRESENTATIVE'] } },
+        ),
+      );
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Faltan datos fiscales del suscriptor');
+      expect(alert).toHaveTextContent('No se puede cerrar la oportunidad hasta completarlos:');
+      const base = '/dashboard/crm/subscribers/subscriber-pending';
+      expect(
+        within(alert).getByRole('link', {
+          name: 'Responsabilidad de IVA — ficha del suscriptor, pestaña Tributario',
+        }),
+      ).toHaveAttribute('href', `${base}?tab=tributario`);
+      expect(
+        within(alert).getByRole('link', {
+          name: 'Representante legal — ficha del suscriptor, pestaña Datos',
+        }),
+      ).toHaveAttribute('href', `${base}?tab=datos`);
+      expect(
+        screen.getByRole('dialog', { name: 'Cerrar como cliente activo' }),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Motivo del cierre/)).toHaveValue('Servicio sin visita');
+
+      fireEvent.click(
+        within(alert).getByRole('link', {
+          name: 'Representante legal — ficha del suscriptor, pestaña Datos',
+        }),
+      );
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('UX5 · sin acceso a Suscriptores, el 422 fiscal lista los faltantes como texto, sin enlaces', async () => {
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+        Object.assign(
+          new ApiError(422, 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE', 'Datos fiscales incompletos'),
+          { details: { missing: ['VAT_RESPONSIBILITY'] } },
+        ),
+      );
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'Responsabilidad de IVA — ficha del suscriptor, pestaña Tributario',
+      );
+      expect(alert).toHaveTextContent('Pide a quien administra suscriptores que los complete.');
+      expect(within(alert).queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    it('UX9 · 422 de contacto: deja el diálogo abierto con el botón a la pestaña Datos', async () => {
+      mockPermissions(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+        new ApiError(422, 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED', 'sin contacto'),
+      );
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Falta un medio de contacto');
+      expect(alert).toHaveTextContent(
+        'El suscriptor no tiene teléfono ni correo registrados. Agrégalo en su ficha y vuelve a intentarlo.',
+      );
+      expect(
+        within(alert).getByRole('link', { name: 'Abrir ficha del suscriptor' }),
+      ).toHaveAttribute('href', '/dashboard/crm/subscribers/subscriber-pending?tab=datos');
+      expect(screen.getByLabelText(/Motivo del cierre/)).toHaveValue('Servicio sin visita');
+    });
+
+    it('422 de motivo obligatorio de la API: lo muestra en el campo', async () => {
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+        new ApiError(422, 'EXPEDIENTE_CLOSE_EXCEPTION_REASON_REQUIRED', 'motivo'),
+      );
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      expect(await screen.findByText('Escribe el motivo del cierre.')).toBeInTheDocument();
+      expect(
+        screen.getByRole('dialog', { name: 'Cerrar como cliente activo' }),
+      ).toBeInTheDocument();
+    });
+
+    it('403: avisa que el perfil ya no lo permite, deja solo «Cancelar» y al cerrar recarga el detalle', async () => {
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+        new ApiError(403, 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN', 'sin permiso'),
+      );
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      expect(
+        await screen.findByText(
+          'Tu perfil ya no permite cerrar oportunidades como cliente activo.',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Cerrar como cliente activo' }),
+      ).not.toBeInTheDocument();
+      expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+      await waitFor(() => expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('400 por secciones incompletas: muestra los faltantes vigentes y deja el diálogo abierto', async () => {
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+        Object.assign(new ApiError(400, 'INVALID_STATUS_TRANSITION', 'transición inválida'), {
+          details: { missingFields: ['Dirección', 'Plan', 'Contacto', 'Estrato'] },
+        }),
+      );
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      expect(
+        await screen.findByText(
+          'No es posible avanzar al estado seleccionado. Faltantes: Dirección, Plan, Contacto y 1 más.',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('dialog', { name: 'Cerrar como cliente activo' }),
+      ).toBeInTheDocument();
+    });
+
+    it('error inesperado: muestra el texto fijo, conserva el motivo y no expone el mensaje técnico', async () => {
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(new Error('respuesta interna'));
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      expect(
+        await screen.findByText(
+          'No se pudo cerrar la oportunidad. Vuelve a intentarlo; si el problema continúa, contacta a soporte.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('respuesta interna')).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/Motivo del cierre/)).toHaveValue('Servicio sin visita');
+      expect(screen.getByRole('button', { name: 'Cerrar como cliente activo' })).toBeEnabled();
+    });
+
+    it.each([
+      ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
+      ['Cancelar', () => fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))],
+    ])(
+      'UX10: cerrar con %s devuelve el foco a «Aplicar transición» y no cambia la etapa',
+      async (_name, close) => {
+        mockBootstrap({ canCloseByException: true });
+        await openCloseDialog();
+
+        close();
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Aplicar transición' })).toHaveFocus(),
+        );
+        expect(crmApiMock.transitionExpedienteStatus).not.toHaveBeenCalled();
+      },
+    );
+
+    it('ya no muestra los mensajes de 422 de «Cliente activo» en la pestaña Vista general', async () => {
+      mockBootstrap({ canCloseByException: true });
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+        new ApiError(422, 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED', 'sin contacto'),
+      );
+      await openCloseDialog();
+
+      writeReason('Servicio sin visita');
+      submit();
+
+      await screen.findByText('Falta un medio de contacto');
+      expect(screen.queryByText('No fue posible completar la acción')).not.toBeInTheDocument();
+    });
   });
 
-  it('muestra los datos fiscales faltantes del 422 de activación con enlace a la ficha', async () => {
-    crmApiMock.getExpedienteBootstrap.mockResolvedValue(
-      buildExpedienteBootstrapResponse(
-        {
-          subscriberSummary: {
-            id: 'subscriber-pending',
-            status: 'PROSPECT',
-            fullName: 'Juan Perez',
-          },
-        },
-        { status: 'INSTALACION_AGENDADA' },
-      ),
-    );
-    crmApiMock.getExpediente.mockResolvedValue(
-      buildExpedienteResponse({ data: buildExpediente({ status: 'INSTALACION_AGENDADA' }) }),
-    );
-    crmApiMock.transitionExpedienteStatus.mockRejectedValue(
-      Object.assign(
-        new ApiError(422, 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE', 'Datos fiscales incompletos'),
-        { details: { missing: ['VAT_RESPONSIBILITY', 'LEGAL_REPRESENTATIVE'] } },
-      ),
-    );
+  describe('aviso del suscriptor en el detalle', () => {
+    const PROSPECT = {
+      id: 'subscriber-pending',
+      status: 'PROSPECT',
+      fullName: 'Juan Perez',
+      activationRequirements: { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: true },
+    };
 
-    render(<ExpedienteDetailPage />);
+    it('UX1: en «Listo para instalación» con prospecto muestra la lista con enlaces a la ficha', async () => {
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: NO_RESOLVED_PERMISSIONS,
+        hasPermission: () => true,
+      });
+      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+        buildExpedienteBootstrapResponse(
+          { subscriberSummary: PROSPECT },
+          { status: 'LISTO_PARA_INSTALACION' },
+        ),
+      );
+      render(<ExpedienteDetailPage />);
 
-    await waitFor(() => expect(screen.getByLabelText('Nuevo estado')).toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText('Nuevo estado'), {
-      target: { value: 'CLIENTE_ACTIVO' },
+      expect(await screen.findByText('El suscriptor aún no está activo')).toBeInTheDocument();
+      expect(
+        screen.getByRole('link', {
+          name: 'Teléfono o correo de contacto — ficha del suscriptor, pestaña Datos',
+        }),
+      ).toHaveAttribute('href', '/dashboard/crm/subscribers/subscriber-pending?tab=datos');
+      expect(screen.getByRole('link', { name: 'Ir al suscriptor' })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
 
-    expect(
-      await screen.findByText(
-        'No se puede marcar como cliente activo: faltan datos fiscales del suscriptor (Responsabilidad de IVA, Representante legal). Complétalos en su ficha.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Abrir ficha del suscriptor' })).toHaveAttribute(
-      'href',
-      '/dashboard/crm/subscribers/subscriber-pending?tab=tributario',
-    );
+    it('UX5: sin crm.subscribers.read la lista va como texto, sin enlaces ni botón', async () => {
+      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+        buildExpedienteBootstrapResponse(
+          { subscriberSummary: PROSPECT },
+          { status: 'LISTO_PARA_INSTALACION' },
+        ),
+      );
+      render(<ExpedienteDetailPage />);
+
+      expect(await screen.findByText('El suscriptor aún no está activo')).toBeInTheDocument();
+      expect(
+        screen.getByText('Pide a quien administra suscriptores que los complete.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Ir al suscriptor' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /ficha del suscriptor/ })).not.toBeInTheDocument();
+    });
+
+    it('UX3: «Cliente activo» con prospecto avisa que el suscriptor sigue sin activar', async () => {
+      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+        buildExpedienteBootstrapResponse(
+          { subscriberSummary: PROSPECT },
+          { status: 'CLIENTE_ACTIVO' },
+        ),
+      );
+      render(<ExpedienteDetailPage />);
+
+      expect(
+        await screen.findByText(
+          'La oportunidad está cerrada, pero el suscriptor sigue sin activar',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText('Esta oportunidad ya fue convertida a suscriptor.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('UX4: un fallo por datos del suscriptor no muestra «Reintentar conversión»', async () => {
+      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+        buildExpedienteBootstrapResponse(
+          {
+            subscriberSummary: PROSPECT,
+            conversionFailure: {
+              eventName: 'crm.expediente.activated',
+              errorCode: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE',
+              attempts: 1,
+              lastFailedAt: '2026-10-15T12:00:00.000Z',
+              missing: ['VAT_RESPONSIBILITY'],
+              causeInSubscriber: true,
+            },
+          },
+          { status: 'INSTALACION_AGENDADA' },
+        ),
+      );
+      render(<ExpedienteDetailPage />);
+
+      expect(await screen.findByText('El suscriptor aún no está activo')).toBeInTheDocument();
+      expect(screen.queryByText('Hay una conversión pendiente')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Reintentar conversión' }),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it('invalida el timeline al guardar una sección desde Gestión', async () => {

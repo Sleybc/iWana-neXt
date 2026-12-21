@@ -214,6 +214,12 @@ const CRM_OLA5_KEYS: ReadonlyArray<readonly [AccessPermissionKey, string, string
     'transition',
     'Cambiar el estado de una oportunidad y reactivarla',
   ],
+  // Fuera de la ola 5: la siembra la migración tenant 242 (ADR-027, enmienda del 2026-12-21).
+  [
+    AccessPermissionKey.CRM_EXPEDIENTES_CLOSE_EXCEPTION,
+    'close_exception',
+    'Cerrar oportunidades como cliente activo',
+  ],
   [
     AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE,
     'consents.manage',

@@ -51,6 +51,12 @@ export const EXPEDIENTE_STATUS_META = Object.fromEntries(
  * Si el estado no existe en el mapa actual ni en el mapa legacy,
  * lo retorna tal cual para que el fallback lo maneje.
  */
+/** Etapas con la instalación por delante: aquí el cierre a «Cliente activo» ocurre solo al terminar. */
+export const INSTALLATION_STATUSES: ExpedienteStatus[] = [
+  'LISTO_PARA_INSTALACION',
+  'INSTALACION_AGENDADA',
+];
+
 export function normalizeStatus(status: string): string {
   return LEGACY_STATUS_MAP[status] ?? status;
 }

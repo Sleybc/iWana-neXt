@@ -2,7 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { SubscriberStatus } from '@iwana/shared';
 import { SubscribersService } from '../subscribers.service';
-import { ExpedienteActivatedEvent } from '../../expedientes/events/expediente-pipeline.events';
+import {
+  EXPEDIENTE_ACTIVATED_EVENT,
+  ExpedienteActivatedEvent,
+} from '../../expedientes/events/expediente-pipeline.events';
 import { SubscriberActivatedEvent } from '../events/subscriber-activated.event';
 
 @Injectable()
@@ -14,7 +17,7 @@ export class SubscriberActivationListener {
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  @OnEvent('crm.expediente.activated', { suppressErrors: false })
+  @OnEvent(EXPEDIENTE_ACTIVATED_EVENT, { suppressErrors: false })
   async handle(event: ExpedienteActivatedEvent): Promise<void> {
     const updated = await this.subscribersService.activateFromExpediente(
       event.expedienteId,

@@ -67,11 +67,9 @@ import {
   legalRepresentativeSchema,
   nitVerificationDigitSchema,
   rutResponsibilitiesSchema,
-  type SubscriberFiscalMissingField,
 } from '@iwana/shared';
 import { Subscriber } from './entities/subscriber.entity';
 import { hasRealContact } from './subscriber-contact.util';
-import { evaluateSubscriberFiscalCompleteness } from './subscriber-fiscal-completeness.service';
 import {
   CONTACT_PENDING_SQL,
   FISCAL_INCOMPLETE_SQL,
@@ -113,6 +111,9 @@ import {
 import { findTicketRequesterIdsByName, resolveTicketParties } from './ticket-party-resolution';
 import { CrmQuoteReadPort } from '../ports/crm-quote-read.port';
 import { ContractAutoCreationPort } from '../ports/contract-auto-creation.port';
+import { ExpedienteActivationRetryPort } from '../ports/expediente-activation-retry.port';
+import type { SubscriberActivationRequirements } from '../ports/crm-subscriber-read.port';
+import { evaluateActivationRequirements } from './subscriber-activation-requirements';
 import { ANONYMIZED } from '../privacy-adapters/titular-erasure/titular-erasure-sql';
 import { titularAnonymizedConflict } from './guards/titular-anonymized-conflict';
 
@@ -1091,6 +1092,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
   ): Promise<Subscriber> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     let pendingAutoContractExpedienteId: string | null = null;
+    let prospectExpedienteId: string | null = null;
     await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const entity = await qr.manager.findOne(Subscriber, {
         where: { id, tenantId },
@@ -1300,6 +1302,9 @@ export class SubscribersService implements CrmSubscriberReadPort {
       if (entity.contractAutoCreationIssue && entity.expedienteId) {
         pendingAutoContractExpedienteId = entity.expedienteId;
       }
+      if (entity.status === SubscriberStatus.PROSPECT && entity.expedienteId) {
+        prospectExpedienteId = entity.expedienteId;
+      }
     });
 
     this.logger.log(`Suscriptor actualizado: ${id} [actor: ${actorId}]`);
@@ -1318,6 +1323,9 @@ export class SubscribersService implements CrmSubscriberReadPort {
 
     if (pendingAutoContractExpedienteId) {
       await this.retryPendingAutoContract(id, pendingAutoContractExpedienteId, actorId);
+    }
+    if (prospectExpedienteId) {
+      await this.retryPendingActivation(prospectExpedienteId, actorId);
     }
 
     return this.findById(id);
@@ -1412,6 +1420,23 @@ export class SubscribersService implements CrmSubscriberReadPort {
   }
 
   /**
+   * ADR-027 (enmienda 2026-12-21): con los datos o el estado del suscriptor al día, reintenta la
+   * etapa 2 de su expediente. Mismo patrón que `retryPendingAutoContract`: el puerto se resuelve en
+   * ejecución y un fallo no revierte lo ya guardado.
+   */
+  private async retryPendingActivation(expedienteId: string, actorId: string): Promise<void> {
+    if (!this.moduleRef) return;
+    try {
+      const port = this.moduleRef.get(ExpedienteActivationRetryPort, { strict: false });
+      await port.retryPendingActivation(expedienteId, actorId);
+    } catch (error) {
+      this.logger.warn(
+        `[activation-retry] Reintento de la activación fallido expediente=${expedienteId} ${summarizeErrorForLog(error)}`,
+      );
+    }
+  }
+
+  /**
    * Soft delete de suscriptor.
    */
   async remove(id: string, actorId: string): Promise<void> {
@@ -1457,7 +1482,17 @@ export class SubscribersService implements CrmSubscriberReadPort {
     actorId: string,
   ): Promise<Subscriber> {
     const result = await this.statusTransitionService.transition(id, targetStatus, reason, actorId);
-    return this.findById(id);
+    const subscriber = await this.findById(id);
+    // R2: activado desde su ficha, el expediente y el estado comercial se ponen al día.
+    if (
+      targetStatus === SubscriberStatus.ACTIVE &&
+      result.fromStatus !== SubscriberStatus.ACTIVE &&
+      subscriber.expedienteId
+    ) {
+      await this.retryPendingActivation(subscriber.expedienteId, actorId);
+      return this.findById(id);
+    }
+    return subscriber;
   }
 
   /**
@@ -1742,11 +1777,11 @@ export class SubscribersService implements CrmSubscriberReadPort {
     };
   }
 
-  async findFiscalMissingByExpedienteId(
+  async findActivationRequirementsByExpedienteId(
     expedienteId: string,
-  ): Promise<SubscriberFiscalMissingField[] | null> {
+  ): Promise<SubscriberActivationRequirements | null> {
     const subscriber = await this.findByExpedienteId(expedienteId);
-    return subscriber ? evaluateSubscriberFiscalCompleteness(subscriber).missing : null;
+    return subscriber ? evaluateActivationRequirements(subscriber) : null;
   }
 
   async listContractIds(

@@ -377,7 +377,8 @@ describe('invariante catálogo MOD00_ACCESS_V2', () => {
     // +8: la ola 6 suma 8 claves de comercial e impuestos (migración 234).
     // +16: la ola 7 suma 16 claves de gobierno y transversales, una de ellas ADMIN_ONLY (migración 235).
     // +7: la ola 8 suma 6 claves de WFM y `portal.search.use` (migración 236).
-    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(152);
+    // +1: `crm.expedientes.close_exception`, cierre excepcional (ADR-027, migración 242).
+    expect(ROLE_ASSIGNABLE_PERMISSION_MATRIX_V2[UserRole.ADMIN]).toHaveLength(153);
     const promoted = [
       AccessPermissionKey.COMMERCIAL_CATALOG_READ,
       AccessPermissionKey.COMMERCIAL_CATALOG_MANAGE,

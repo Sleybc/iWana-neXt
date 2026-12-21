@@ -294,9 +294,11 @@ describeWithDb('G1 autorización y fallo de conversión contra PostgreSQL real',
       errorCode: 'CONVERSION_FAILED',
       attempts: 1,
       lastFailedAt: expect.any(Date),
+      // ADR-027 (enmienda 2026-12-21, R5): causa propia; los faltantes viven en activationRequirements.
+      causeInSubscriber: false,
     });
     expect(Object.keys(pending.conversionFailure ?? {}).sort()).toEqual(
-      ['attempts', 'errorCode', 'eventName', 'lastFailedAt'].sort(),
+      ['attempts', 'causeInSubscriber', 'errorCode', 'eventName', 'lastFailedAt'].sort(),
     );
 
     eventEmitter.emitAsync.mockResolvedValueOnce([]);

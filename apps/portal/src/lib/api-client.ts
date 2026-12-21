@@ -6174,10 +6174,18 @@ export type ExpedienteStatus =
 
 export type { ExpedienteListView };
 
+/** Lo que impide hoy activar al suscriptor; lo calcula la API, la pantalla no. */
+export interface ExpedienteActivationRequirements {
+  fiscalMissing: SubscriberFiscalMissingField[];
+  contactMissing: boolean;
+}
+
 export interface ExpedienteSubscriberSummary {
   id: string;
   status: 'LEAD' | 'PROSPECT' | 'ACTIVE' | 'SUSPENDED' | 'CANCELLED';
   fullName: string;
+  /** Solo con el suscriptor en prospecto; `null` u omitido en otro estado o con una API anterior. */
+  activationRequirements?: ExpedienteActivationRequirements | null;
 }
 
 /**
@@ -6223,8 +6231,8 @@ export interface ExpedienteConversionFailure {
   errorCode: string;
   attempts: number;
   lastFailedAt: string;
-  /** Faltantes fiscales actuales cuando el código es de datos fiscales incompletos; `null` en otro caso. */
-  missing?: SubscriberFiscalMissingField[] | null;
+  /** `true` si la causa vive en el suscriptor (datos fiscales o contacto) y se resuelve en su ficha. */
+  causeInSubscriber?: boolean;
 }
 
 export interface ExpedienteDetailBootstrap {
@@ -6236,6 +6244,8 @@ export interface ExpedienteDetailBootstrap {
   responsibility: ResponsibilitySnapshot | null;
   subscriberSummary: ExpedienteSubscriberSummary | null;
   conversionFailure: ExpedienteConversionFailure | null;
+  /** `true` si el usuario puede pasar la oportunidad a «Cliente activo» a mano (R3). */
+  canCloseByException?: boolean;
 }
 
 export interface ExpedienteRecord {

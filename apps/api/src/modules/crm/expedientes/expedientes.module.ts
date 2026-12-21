@@ -26,6 +26,10 @@ import { PrivacyModule } from '../../privacy/privacy.module';
 import { PersonalIdentifierLookupLimiter } from '../../../common/personal-identifier-lookup-limiter';
 import { SubscriberAccessMonitorModule } from '../subscribers/access/subscriber-access-monitor.module';
 import { ExpedientesBlockedTitularGuard } from './guards/expedientes-blocked-titular.guard';
+import { ExpedienteActivationRetryService } from './expediente-activation-retry.service';
+import { ExpedienteActivationRetryPort } from '../ports/expediente-activation-retry.port';
+import { NetworkCommercialStatusModule } from '../../network/network-commercial-status.module';
+import { ContractPendingSignatureReadModule } from '../pending-signature/contract-pending-signature-read.module';
 
 @Module({
   imports: [
@@ -45,6 +49,8 @@ import { ExpedientesBlockedTitularGuard } from './guards/expedientes-blocked-tit
     AccessControlModule,
     PrivacyModule,
     SubscriberAccessMonitorModule,
+    NetworkCommercialStatusModule,
+    ContractPendingSignatureReadModule,
   ],
   controllers: [ExpedientesController, PipelineController],
   providers: [
@@ -57,7 +63,9 @@ import { ExpedientesBlockedTitularGuard } from './guards/expedientes-blocked-tit
     ExpedientesBlockedTitularGuard,
     PersonalIdentifierLookupLimiter,
     { provide: CrmActorReadPort, useClass: CrmActorReadAdapter },
+    ExpedienteActivationRetryService,
+    { provide: ExpedienteActivationRetryPort, useExisting: ExpedienteActivationRetryService },
   ],
-  exports: [ExpedienteService],
+  exports: [ExpedienteService, ExpedienteActivationRetryPort],
 })
 export class ExpedientesModule {}

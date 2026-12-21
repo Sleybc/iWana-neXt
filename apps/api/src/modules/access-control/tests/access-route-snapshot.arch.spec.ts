@@ -128,6 +128,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
         (entry) =>
           !admittedDebtDifferences.has(entry) &&
           !DEUDA_D3.test(entry) &&
+          !CIERRE_EXCEPCIONAL.test(entry) &&
+          !CIERRE_SENTINELA.test(entry) &&
           !ola8Route.test(entry) &&
           !ola7Route.test(entry) &&
           !ola3Route.test(entry) &&
@@ -158,6 +160,14 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   // SECD3-01 y SECD3-02: `documentSupports` reducido a estados y `stratumEvidenceMediaId` sin `address.read`.
   const DEUDA_D3 =
     /^crmSurfaces\[[A-Z_]+\]\.(contract(List|Record|sOfSubscriber) :: \+data(\[\])?\.hasStratumEvidence|expedienteList :: (\+|-)data\[\]\.documentSupports(\.identity_document\.versions\[\]\.status)?|expedienteRecord :: (\+|-)data\.documentSupports(\.identity_document\.versions\[\]\.status)?|contractList :: -data\[\]\.stratumEvidenceMediaId|expedienteDocumentSupports :: (\+data\.items\[\]\.(requiredPermission|restricted=true)|-data\.items\[\]\.versions\[\]\.(fileName|id|note|status)))$/u;
+  // MOD05 cierre de oportunidad (ADR-027, enmienda 2026-12-21): el bootstrap del expediente informa
+  // si el usuario puede hacer el cierre excepcional; solo ADMIN tiene la clave por defecto.
+  const CIERRE_EXCEPCIONAL =
+    /^crmSurfaces\[(ADMIN\]\.expedienteBootstrap :: \+data\.canCloseByException=true|(AUDITOR|SALES|SUPPORT)\]\.expedienteBootstrap :: \+data\.canCloseByException=false)$/u;
+  // El bootstrap simulado suma un prospecto con requisitos de activación y un fallo de activación
+  // con la causa en el suscriptor (SEC-05): campos sin dato del titular, iguales para las cuatro.
+  const CIERRE_SENTINELA =
+    /^crmSurfaces\[(ADMIN|AUDITOR|SALES|SUPPORT)\]\.expedienteBootstrap :: \+data\.(conversionFailure\.(attempts|causeInSubscriber=true|errorCode|eventName|lastFailedAt)|subscriberSummary\.activationRequirements\.(contactMissing=true|fiscalMissing\[\]))$/u;
   const routeDiffs = (
     suffix: string,
     family: 'ola3' | 'ola4' | 'ola5' | 'ola6' | 'ola7' | 'ola8',
@@ -368,9 +378,13 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     }
   });
 
-  it('la diferencia admitida 6 de la ola 5 solo quita campos a NOC, SALES y AUDITOR, y la IP de la ficha; ADMIN no cambia', () => {
+  it('fuera de la deuda D3 y del cierre de oportunidad, las superficies de CRM solo pierden campos (diferencia 6 de la ola 5): NOC, SALES, AUDITOR y la IP de la ficha; ADMIN no pierde nada', () => {
     const lost = fixture.admittedDifferences.filter(
-      (entry) => entry.startsWith('crmSurfaces[') && !DEUDA_D3.test(entry),
+      (entry) =>
+        entry.startsWith('crmSurfaces[') &&
+        !DEUDA_D3.test(entry) &&
+        !CIERRE_EXCEPCIONAL.test(entry) &&
+        !CIERRE_SENTINELA.test(entry),
     );
     expect(lost.every((entry) => / :: -/u.test(entry))).toBe(true);
     const count = new Map<string, number>();

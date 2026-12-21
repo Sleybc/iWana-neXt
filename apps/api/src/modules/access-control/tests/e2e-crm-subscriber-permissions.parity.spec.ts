@@ -29,7 +29,7 @@ const isMirrored = (key: string): boolean =>
 
 /** Escritura por la acción de la clave, sin consultar el helper. */
 const isWriteKey = (key: string): boolean =>
-  /\.(create|delete|manage|annotate|override|retry_conversion|transition|revoke|check|sign|accept)$/u.test(
+  /\.(create|delete|manage|annotate|override|retry_conversion|transition|close_exception|revoke|check|sign|accept)$/u.test(
     key,
   );
 

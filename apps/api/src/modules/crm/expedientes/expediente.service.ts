@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   Inject,
   Injectable,
@@ -65,6 +66,7 @@ import { titularAnonymizedConflict } from '../subscribers/guards/titular-anonymi
 import { CrmActorReadPort } from '../ports/crm-actor-read.port';
 import { CrmExpedienteDisplayNameReadPort } from '../ports/crm-expediente-display-name-read.port';
 import {
+  EXPEDIENTE_ACTIVATED_EVENT,
   ExpedienteActivatedEvent,
   ExpedienteDiscardedEvent,
   ExpedienteReadyForInstallationEvent,
@@ -252,6 +254,11 @@ const SECTION_FIELD_LABELS: Record<string, string> = {
   requiredMaterials: 'Materiales requeridos',
 };
 
+// `resolved_by` es uuid: un actor de sistema ('network-worker') se guarda como NULL.
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+export const EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN = 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN';
+export const CLOSE_EXCEPTION_FORBIDDEN_MESSAGE =
+  'No tienes permiso para marcar la oportunidad como cliente activo sin la instalación.';
 const TIMELINE_DEFAULT_LIMIT = 5;
 const TIMELINE_MAX_LIMIT = 50;
 const TIMELINE_MAX_OFFSET = 500;
@@ -1197,8 +1204,8 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     id: string,
     dto: TransitionStatusDto,
     actorUserId: string,
-    // El listener de MOD13 registra el caso fiscal incompleto como BLOCKED; no debe fallar aquí.
-    options: { requireFiscalCompleteness?: boolean } = {},
+    // Cierre manual a CLIENTE_ACTIVO desde la ficha: excepción con motivo (ADR-027, enmienda 2026-12-21).
+    options: { closeException?: boolean } = {},
   ): Promise<ExpedienteRecord> {
     const { schemaName, tenantId, tenantSlug } = TenantContext.getOrThrow();
     await runInTenantSchema(this.dataSource, schemaName, (qr) =>
@@ -1216,23 +1223,18 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     }
 
     if (toStatus === ExpedienteStatus.CLIENTE_ACTIVO) {
-      const subscriber = await this.subscribersService.findByExpedienteId(id);
-      if (!subscriber || !hasRealContact(subscriber)) {
-        throw new UnprocessableEntityException({
-          code: 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED',
-          message:
-            'No se puede marcar como cliente activo: el suscriptor no tiene teléfono ni correo registrados.',
-        });
-      }
-      const { missing } = evaluateSubscriberFiscalCompleteness(subscriber);
-      if (options.requireFiscalCompleteness !== false && missing.length > 0) {
-        throw new UnprocessableEntityException({
-          code: SUBSCRIBER_FISCAL_DATA_INCOMPLETE,
-          message:
-            'No se puede marcar como cliente activo: faltan datos fiscales del suscriptor. Complétalos en su ficha.',
-          missing,
-        });
-      }
+      await this.assertSubscriberReadyForClose(id);
+    }
+
+    const closeException =
+      options.closeException === true && toStatus === ExpedienteStatus.CLIENTE_ACTIVO;
+    const reason = closeException ? this.sanitizePlainText(dto.reason ?? '') : (dto.reason ?? null);
+    if (closeException && !reason) {
+      throw new UnprocessableEntityException({
+        code: 'EXPEDIENTE_CLOSE_EXCEPTION_REASON_REQUIRED',
+        message:
+          'Para marcar la oportunidad como cliente activo sin la instalación, escribe el motivo.',
+      });
     }
 
     if (toStatus === ExpedienteStatus.LISTO_PARA_INSTALACION) {
@@ -1277,6 +1279,15 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     }
 
     const now = new Date();
+    const statusChange = {
+      tenantId,
+      expedienteId: id,
+      fromStatus,
+      toStatus,
+      changedAt: now,
+      actorName,
+      reason,
+    };
     entity.previousStatus = fromStatus;
     entity.status = toStatus;
     entity.statusChangedAt = now;
@@ -1309,20 +1320,21 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       }
       prepareFiscalDocumentForSave(current);
       await qr.manager.save(ExpedienteRecord, current);
+      if (closeException) {
+        // El motivo del cierre excepcional es su evidencia: sin historial no hay cierre (R3).
+        if (!statusChangeActorId) throw new Error('Cierre excepcional sin actor persistible.');
+        await this.saveStatusChange(qr, { ...statusChange, changedBy: statusChangeActorId });
+      }
     });
 
-    await this.persistStatusChangeSafely({
-      schemaName,
-      tenantId,
-      expedienteId: id,
-      fromStatus,
-      toStatus,
-      changedAt: now,
-      changedBy: statusChangeActorId,
-      actorName,
-      reason: dto.reason ?? null,
-      contextLabel: 'TRANSITION',
-    });
+    if (!closeException) {
+      await this.persistStatusChangeSafely({
+        ...statusChange,
+        schemaName,
+        changedBy: statusChangeActorId,
+        contextLabel: 'TRANSITION',
+      });
+    }
 
     await this.syncCompleteness(id, schemaName);
 
@@ -1331,7 +1343,12 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       entityType: 'ExpedienteRecord',
       entityId: id,
       userId: actorUserId,
-      newValue: { fromStatus, toStatus, reasonProvided: Boolean(dto.reason?.trim()) },
+      newValue: {
+        fromStatus,
+        toStatus,
+        reasonProvided: Boolean(reason?.trim()),
+        ...(closeException ? { closeException: true } : {}),
+      },
     });
 
     if (toStatus === ExpedienteStatus.LISTO_PARA_INSTALACION) {
@@ -1352,7 +1369,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
 
     if (toStatus === ExpedienteStatus.CLIENTE_ACTIVO) {
       await this.emitPipelineEventSafely(
-        'crm.expediente.activated',
+        EXPEDIENTE_ACTIVATED_EVENT,
         new ExpedienteActivatedEvent(tenantId, schemaName, id, actorUserId),
         id,
       );
@@ -1373,7 +1390,12 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
    * Reactivar expediente descartado
    * CA-11
    */
-  async reactivate(id: string, actorUserId: string): Promise<ExpedienteRecord> {
+  async reactivate(
+    id: string,
+    actorUserId: string,
+    // Volver a CLIENTE_ACTIVO es un cierre: exige el permiso del cierre excepcional (R3, SEC-01).
+    options: { canCloseByException?: boolean } = {},
+  ): Promise<ExpedienteRecord> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
     await runInTenantSchema(this.dataSource, schemaName, (qr) =>
       this.lockExpedienteForMutation(qr, id),
@@ -1385,6 +1407,15 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     }
 
     const previousStatus = entity.previousStatus || ExpedienteStatus.NUEVO_POTENCIAL;
+    if (previousStatus === ExpedienteStatus.CLIENTE_ACTIVO) {
+      if (options.canCloseByException !== true) {
+        throw new ForbiddenException({
+          code: EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN,
+          message: CLOSE_EXCEPTION_FORBIDDEN_MESSAGE,
+        });
+      }
+      await this.assertSubscriberReadyForClose(id);
+    }
     const actorName = await this.resolveActorName(schemaName, actorUserId);
     const statusChangeActorId = this.resolveStatusChangeActorId(actorUserId, entity.createdBy);
     const changedAt = new Date();
@@ -3322,7 +3353,11 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         qr.manager.update(
           CrmConversionFailure,
           { expedienteId, eventName, resolvedAt: IsNull() },
-          { resolvedAt: new Date(), resolvedBy: resolvedBy ?? payload.actorUserId },
+          {
+            resolvedAt: new Date(),
+            resolvedBy:
+              [resolvedBy, payload.actorUserId].find((id) => id && UUID_PATTERN.test(id)) ?? null,
+          },
         ),
       );
     } catch {
@@ -3338,7 +3373,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       return Boolean(await this.subscribersService.findByExpedienteId(expedienteId));
     }
 
-    if (eventName === 'crm.expediente.activated') {
+    if (eventName === EXPEDIENTE_ACTIVATED_EVENT) {
       const subscriber = await this.subscribersService.findByExpedienteId(expedienteId);
       return subscriber?.status === SubscriberStatus.ACTIVE;
     }
@@ -3400,7 +3435,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         };
       case ExpedienteStatus.CLIENTE_ACTIVO:
         return {
-          eventName: 'crm.expediente.activated',
+          eventName: EXPEDIENTE_ACTIVATED_EVENT,
           payload: new ExpedienteActivatedEvent(tenantId, schemaName, expedienteId, actorUserId),
         };
       case ExpedienteStatus.DESCARTADO:
@@ -3441,29 +3476,67 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     const changedBy = params.changedBy;
 
     try {
-      await runInTenantSchema(this.dataSource, params.schemaName, async (qr) => {
-        const statusChangePayload = {
-          tenantId: params.tenantId,
-          expedienteId: params.expedienteId,
-          fromStatus: params.fromStatus,
-          toStatus: params.toStatus,
-          changedAt: params.changedAt,
-          changedBy,
-          actorName: params.actorName,
-          reason: params.reason,
-        };
-
-        const statusChangeEntity =
-          typeof qr.manager.create === 'function'
-            ? qr.manager.create(StatusChange, statusChangePayload)
-            : statusChangePayload;
-        await qr.manager.save(StatusChange, statusChangeEntity as StatusChange);
-      });
+      await runInTenantSchema(this.dataSource, params.schemaName, (qr) =>
+        this.saveStatusChange(qr, { ...params, changedBy }),
+      );
     } catch (error) {
       // No bloquear la operación de negocio por fallos en trazabilidad histórica.
       this.logger.warn(
         `[${params.contextLabel}] Falló persistencia de status_change para expediente ${params.expedienteId}: ${summarizeErrorForLog(error)}`,
       );
+    }
+  }
+
+  private async saveStatusChange(
+    qr: QueryRunner,
+    params: {
+      tenantId: string;
+      expedienteId: string;
+      fromStatus: ExpedienteStatus;
+      toStatus: ExpedienteStatus;
+      changedAt: Date;
+      changedBy: string;
+      actorName: string | null;
+      reason: string | null;
+    },
+  ): Promise<void> {
+    const payload = {
+      tenantId: params.tenantId,
+      expedienteId: params.expedienteId,
+      fromStatus: params.fromStatus,
+      toStatus: params.toStatus,
+      changedAt: params.changedAt,
+      changedBy: params.changedBy,
+      actorName: params.actorName,
+      reason: params.reason,
+    };
+    const entity =
+      typeof qr.manager.create === 'function' ? qr.manager.create(StatusChange, payload) : payload;
+    await qr.manager.save(StatusChange, entity as StatusChange);
+  }
+
+  /**
+   * Guardas del cierre a CLIENTE_ACTIVO (ADR-027): contacto siempre; datos fiscales solo si el
+   * suscriptor aún no está activo, porque protegen su activación (enmienda 2026-12-21, F1).
+   */
+  private async assertSubscriberReadyForClose(expedienteId: string): Promise<void> {
+    const subscriber = await this.subscribersService.findByExpedienteId(expedienteId);
+    if (!subscriber || !hasRealContact(subscriber)) {
+      throw new UnprocessableEntityException({
+        code: 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED',
+        message:
+          'No se puede marcar como cliente activo: el suscriptor no tiene teléfono ni correo registrados.',
+      });
+    }
+    if (subscriber.status === SubscriberStatus.ACTIVE) return;
+    const { missing } = evaluateSubscriberFiscalCompleteness(subscriber);
+    if (missing.length > 0) {
+      throw new UnprocessableEntityException({
+        code: SUBSCRIBER_FISCAL_DATA_INCOMPLETE,
+        message:
+          'No se puede marcar como cliente activo: faltan datos fiscales del suscriptor. Complétalos en su ficha.',
+        missing,
+      });
     }
   }
 

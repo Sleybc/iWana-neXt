@@ -198,6 +198,7 @@ import { BackfillInactiveProfileSuspensions2380000000238 } from './238_backfill_
 import { CreateOperationalTaskIdempotencyRecords2390000000239 } from './239_create_operational_task_idempotency_records';
 import { SubscriberStratumOptionalNonResidential2400000000240 } from './240_subscriber_stratum_optional_non_residential';
 import { AddAssigneesToScheduleRescheduleLogs2410000000241 } from './241_add_assignees_to_schedule_reschedule_logs';
+import { SeedExpedienteCloseExceptionPermission2420000000242 } from './242_seed_expediente_close_exception_permission';
 import { DataSource, MigrationInterface, QueryRunner } from 'typeorm';
 import { SafeTypeOrmLogger } from '../../safe-typeorm.logger';
 import { isMigrationDeferred, type DeferrableMigration } from '../shared/deferred-migration.util';
@@ -477,6 +478,7 @@ export const TENANT_MIGRATIONS: (new () => MigrationInterface)[] = [
   CreateOperationalTaskIdempotencyRecords2390000000239,
   SubscriberStratumOptionalNonResidential2400000000240,
   AddAssigneesToScheduleRescheduleLogs2410000000241,
+  SeedExpedienteCloseExceptionPermission2420000000242,
 ];
 
 const MIGRATION_LOCK_NAMESPACE = 42;

@@ -14,6 +14,7 @@ import { Subscriber } from './entities/subscriber.entity';
 import { hasRealContact } from './subscriber-contact.util';
 import { SubscriberFiscalCompletenessService } from './subscriber-fiscal-completeness.service';
 import { titularAnonymizedConflict } from './guards/titular-anonymized-conflict';
+import { EXPEDIENTE_ACTIVATED_EVENT } from '../expedientes/events/expediente-pipeline.events';
 
 /**
  * Transiciones permitidas del ciclo de vida del suscriptor.
@@ -60,6 +61,8 @@ const TRANSITION_REQUIREMENTS: Record<string, { fields: string[]; description: s
     description: 'Se requiere motivo de cancelación',
   },
 };
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 export interface TransitionResult {
   fromStatus: SubscriberStatus;
@@ -195,6 +198,21 @@ export class SubscriberStatusTransitionService {
             : {}),
         },
       );
+      // R2 (ADR-027): activado por cualquier vía, el fallo pendiente de su activación se resuelve.
+      if (targetStatus === SubscriberStatus.ACTIVE && subscriber.expedienteId) {
+        await qr.query(
+          `UPDATE crm_conversion_failures
+              SET resolved_at = now(), resolved_by = $3
+            WHERE tenant_id = $1 AND expediente_id = $2
+              AND event_name = $4 AND resolved_at IS NULL`,
+          [
+            tenantId,
+            subscriber.expedienteId,
+            UUID_PATTERN.test(actorId) ? actorId : null,
+            EXPEDIENTE_ACTIVATED_EVENT,
+          ],
+        );
+      }
       return { fromStatus, changed: true };
     });
     const { fromStatus } = transition;

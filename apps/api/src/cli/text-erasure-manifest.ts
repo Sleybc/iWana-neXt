@@ -4606,6 +4606,12 @@ export const TEXT_ERASURE_MANIFEST: readonly TextErasureManifestEntry[] = [
     d: 'ENUM: marca que la migración 236 añadió la fila respaldada; sin datos del titular',
   },
   {
+    t: 'expediente_close_exception_backup_242',
+    c: 'permission_key',
+    k: 'EXCLUIDA',
+    d: 'CATALOGO: respaldo reversible de la clave de cierre excepcional concedida a la plantilla «Administrador general» (migración 242); sin datos del titular',
+  },
+  {
     t: 'access_suspension_backfill_238',
     c: 'permission_key',
     k: 'EXCLUIDA',

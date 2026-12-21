@@ -50,10 +50,18 @@ export interface CurrentAttributionSummary {
   revokedAt: Date | null;
 }
 
+/** Lo que impide hoy activar al suscriptor (guardas de la etapa 2 de ADR-027). */
+export interface SubscriberActivationRequirementsSummary {
+  fiscalMissing: SubscriberFiscalMissingField[];
+  contactMissing: boolean;
+}
+
 export interface SubscriberSummary {
   id: string;
   status: string;
   fullName: string;
+  /** Calculado en vivo con el suscriptor sin activar; `null` si ya está activo o no aplica. */
+  activationRequirements?: SubscriberActivationRequirementsSummary | null;
 }
 
 export interface ConversionFailureSummary {
@@ -61,8 +69,8 @@ export interface ConversionFailureSummary {
   errorCode: string;
   attempts: number;
   lastFailedAt: Date;
-  /** Datos fiscales que faltan hoy; solo con SUBSCRIBER_FISCAL_DATA_INCOMPLETE, si no `null`. */
-  missing: SubscriberFiscalMissingField[] | null;
+  /** R5: la causa se resuelve en la ficha del suscriptor, no con «Reintentar conversión». */
+  causeInSubscriber: boolean;
 }
 
 export interface ExpedienteDetailBootstrap {
@@ -74,6 +82,8 @@ export interface ExpedienteDetailBootstrap {
   responsibility: ResponsibilitySnapshot | null;
   subscriberSummary: SubscriberSummary | null;
   conversionFailure: ConversionFailureSummary | null;
+  /** R3: el usuario puede pasar la oportunidad a «Cliente activo» a mano (lo fija el controlador). */
+  canCloseByException?: boolean;
 }
 
 export class MissingRequirementDto implements MissingRequirement {
@@ -293,6 +303,14 @@ export class CurrentAttributionSummaryDto implements CurrentAttributionSummary {
   revokedAt!: Date | null;
 }
 
+export class SubscriberActivationRequirementsSummaryDto implements SubscriberActivationRequirementsSummary {
+  @ApiProperty({ type: [String], enum: SUBSCRIBER_FISCAL_MISSING_FIELDS })
+  fiscalMissing!: SubscriberFiscalMissingField[];
+
+  @ApiProperty({ type: Boolean, description: 'Sin teléfono ni correo del suscriptor.' })
+  contactMissing!: boolean;
+}
+
 export class SubscriberSummaryDto implements SubscriberSummary {
   @ApiProperty({ type: String, format: 'uuid' })
   id!: string;
@@ -302,6 +320,14 @@ export class SubscriberSummaryDto implements SubscriberSummary {
 
   @ApiProperty({ type: String })
   fullName!: string;
+
+  @ApiProperty({
+    type: () => SubscriberActivationRequirementsSummaryDto,
+    nullable: true,
+    description:
+      'Pendientes para activar al suscriptor, calculados en vivo; null si ya está activo o no está en prospecto.',
+  })
+  activationRequirements!: SubscriberActivationRequirementsSummary | null;
 }
 
 export class ConversionFailureSummaryDto implements ConversionFailureSummary {
@@ -318,12 +344,11 @@ export class ConversionFailureSummaryDto implements ConversionFailureSummary {
   lastFailedAt!: Date;
 
   @ApiProperty({
-    type: [String],
-    enum: SUBSCRIBER_FISCAL_MISSING_FIELDS,
-    nullable: true,
-    description: 'Datos fiscales que faltan hoy; null si el fallo no es de datos fiscales.',
+    type: Boolean,
+    description:
+      'true si la causa vive en el suscriptor (datos fiscales o contacto) y se resuelve en su ficha; false para fallos propios de la conversión.',
   })
-  missing!: SubscriberFiscalMissingField[] | null;
+  causeInSubscriber!: boolean;
 }
 
 export class ExpedienteDetailBootstrapDataDto {
@@ -350,6 +375,13 @@ export class ExpedienteDetailBootstrapDataDto {
 
   @ApiProperty({ type: ConversionFailureSummaryDto, nullable: true })
   conversionFailure!: ConversionFailureSummary | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'true si el usuario tiene crm.expedientes.transition y crm.expedientes.close_exception (cierre manual a CLIENTE_ACTIVO).',
+  })
+  canCloseByException!: boolean;
 }
 
 export class ExpedienteDetailBootstrapResponseDto {

@@ -17,3 +17,20 @@ export function getSafeCrmErrorMessage(error: unknown, fallback: string): string
       return fallback;
   }
 }
+
+/** Faltantes que la API devuelve en `details.missingFields` al rechazar una transición. */
+export function readMissingFields(error: unknown): string[] {
+  const missing =
+    error instanceof ApiError
+      ? (error.details as { missingFields?: unknown } | undefined)?.missingFields
+      : undefined;
+  return Array.isArray(missing)
+    ? missing.filter((field): field is string => typeof field === 'string')
+    : [];
+}
+
+export function formatMissingFieldsMessage(missing: string[]): string {
+  const preview = missing.slice(0, 3).join(', ');
+  const extra = missing.length > 3 ? ` y ${missing.length - 3} más` : '';
+  return `No es posible avanzar al estado seleccionado. Faltantes: ${preview}${extra}.`;
+}
