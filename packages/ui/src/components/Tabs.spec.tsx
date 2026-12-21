@@ -308,3 +308,194 @@ describe('Tabs size="lg" (v2.39, A, §3.8)', () => {
     expect(first().className).not.toMatch(/(?<![:-])h-11\b/);
   });
 });
+
+/**
+ * jsdom no trae `ResizeObserver` ni layout. El doble registra qué se observa y, como el navegador,
+ * solo avisa de los elementos observados; las medidas de la lista se fijan en `metrics`.
+ */
+class FakeResizeObserver {
+  static instances: FakeResizeObserver[] = [];
+  readonly observed = new Set<Element>();
+  readonly disconnect = jest.fn(() => this.observed.clear());
+  private readonly callback: () => void;
+
+  constructor(callback: () => void) {
+    this.callback = callback;
+    FakeResizeObserver.instances.push(this);
+  }
+
+  observe(target: Element) {
+    this.observed.add(target);
+  }
+
+  unobserve(target: Element) {
+    this.observed.delete(target);
+  }
+
+  resize(target: Element) {
+    if (this.observed.has(target)) this.callback();
+  }
+}
+
+describe('Tabs underline: atenuado por desborde (§3.8)', () => {
+  const metrics = { scrollWidth: 0, clientWidth: 0, scrollLeft: 0 };
+  const measured = ['scrollWidth', 'clientWidth', 'scrollLeft'] as const;
+  const originalObserver = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+
+  beforeEach(() => {
+    FakeResizeObserver.instances = [];
+    Object.assign(metrics, { scrollWidth: 0, clientWidth: 0, scrollLeft: 0 });
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver;
+    // La lista es lo único que se mide: las pestañas conservan el 0 de jsdom.
+    for (const key of measured) {
+      Object.defineProperty(HTMLElement.prototype, key, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.getAttribute('role') === 'tablist' ? metrics[key] : 0;
+        },
+      });
+    }
+  });
+
+  afterEach(() => {
+    for (const key of measured)
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = originalObserver;
+  });
+
+  const sample = (labels: string[], variant: 'underline' | 'default' = 'underline') => (
+    <Tabs variant={variant} defaultValue={labels[0] ?? ''}>
+      <TabsList>
+        {labels.map((label) => (
+          <TabsTrigger key={label} value={label}>
+            {label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  );
+  const list = () => container.querySelector<HTMLElement>('[role="tablist"]')!;
+  // En `underline` el botón repite el texto en la copia oculta del semibold: se busca la visible.
+  const underlineTab = (label: string) => {
+    const found = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (button) =>
+        button.querySelector(':scope > span > span:not([aria-hidden])')?.textContent === label,
+    );
+    if (!found) throw new Error(`No existe la pestaña ${label}`);
+    return found;
+  };
+  const fade = () => ({
+    start: list().hasAttribute('data-fade-start'),
+    end: list().hasAttribute('data-fade-end'),
+  });
+  const observedTargets = () =>
+    FakeResizeObserver.instances.flatMap((observer) => Array.from(observer.observed));
+  /** El navegador avisa de que `target` cambió de tamaño. */
+  const resize = (target: Element) =>
+    act(() => FakeResizeObserver.instances.forEach((observer) => observer.resize(target)));
+
+  it('con desborde atenúa solo el final de la lista', () => {
+    Object.assign(metrics, { scrollWidth: 300, clientWidth: 100 });
+    mount(sample(['Resumen', 'Historial']));
+    expect(fade()).toEqual({ start: false, end: true });
+  });
+
+  it('sin desborde no atenúa ningún lado', () => {
+    Object.assign(metrics, { scrollWidth: 100, clientWidth: 100 });
+    mount(sample(['Resumen', 'Historial']));
+    expect(fade()).toEqual({ start: false, end: false });
+  });
+
+  it.each([
+    [101, false],
+    [102, true],
+  ])(
+    'tolera 1 px de redondeo: scrollWidth %d sobre clientWidth 100 → atenuado %p',
+    (width, end) => {
+      Object.assign(metrics, { scrollWidth: width, clientWidth: 100 });
+      mount(sample(['Resumen', 'Historial']));
+      expect(fade().end).toBe(end);
+    },
+  );
+
+  it('al desplazar atenúa el inicio y retira el final al llegar al último extremo', () => {
+    Object.assign(metrics, { scrollWidth: 300, clientWidth: 100 });
+    mount(sample(['Resumen', 'Historial']));
+    const scrollTo = (scrollLeft: number) => {
+      metrics.scrollLeft = scrollLeft;
+      act(() => list().dispatchEvent(new Event('scroll')));
+      return fade();
+    };
+    expect(scrollTo(1)).toEqual({ start: false, end: true });
+    expect(scrollTo(50)).toEqual({ start: true, end: true });
+    expect(scrollTo(200)).toEqual({ start: true, end: false });
+  });
+
+  it('la variante por defecto no atenúa aunque desborde ni observa nada', () => {
+    Object.assign(metrics, { scrollWidth: 300, clientWidth: 100 });
+    mount(sample(['Resumen', 'Historial'], 'default'));
+    expect(fade()).toEqual({ start: false, end: false });
+    expect(FakeResizeObserver.instances).toHaveLength(0);
+  });
+
+  it('observa la lista y cada pestaña', () => {
+    mount(sample(['Resumen', 'Historial']));
+    const targets = observedTargets();
+    expect(targets).toHaveLength(3);
+    expect(targets).toEqual(
+      expect.arrayContaining([list(), underlineTab('Resumen'), underlineTab('Historial')]),
+    );
+  });
+
+  it('re-evalúa cuando una pestaña se ensancha sin que cambie el tamaño de la lista', () => {
+    Object.assign(metrics, { scrollWidth: 100, clientWidth: 100 });
+    mount(sample(['Resumen', 'Historial']));
+    expect(fade().end).toBe(false);
+
+    // Llega un conteo o una fuente: el contenido crece, la lista no (solo avisa la pestaña).
+    metrics.scrollWidth = 300;
+    resize(underlineTab('Historial'));
+    expect(fade().end).toBe(true);
+
+    metrics.scrollWidth = 100;
+    resize(underlineTab('Historial'));
+    expect(fade().end).toBe(false);
+  });
+
+  it('una pestaña añadida después del montaje re-evalúa y queda observada', async () => {
+    Object.assign(metrics, { scrollWidth: 100, clientWidth: 100 });
+    mount(sample(['Resumen', 'Historial']));
+    expect(fade().end).toBe(false);
+
+    metrics.scrollWidth = 300;
+    await act(async () => root.render(sample(['Resumen', 'Historial', 'Notas'])));
+    expect(fade().end).toBe(true);
+    expect(observedTargets()).toContain(underlineTab('Notas'));
+
+    metrics.scrollWidth = 100;
+    resize(underlineTab('Notas'));
+    expect(fade().end).toBe(false);
+  });
+
+  it('al desmontar desconecta los observadores y retira el listener de scroll', () => {
+    mount(sample(['Resumen', 'Historial']));
+    const detached = list();
+    const mutations = jest.spyOn(MutationObserver.prototype, 'disconnect');
+    expect(observedTargets().length).toBeGreaterThan(0);
+
+    act(() => root.unmount());
+    // `afterEach` desmonta de nuevo: se le deja una raíz viva.
+    root = createRoot(container);
+
+    expect(FakeResizeObserver.instances).toHaveLength(1);
+    const [observer] = FakeResizeObserver.instances;
+    expect(observer?.disconnect).toHaveBeenCalledTimes(1);
+    expect(observer?.observed.size).toBe(0);
+    expect(mutations).toHaveBeenCalledTimes(1);
+    mutations.mockRestore();
+
+    Object.assign(metrics, { scrollWidth: 300, clientWidth: 100 });
+    detached.dispatchEvent(new Event('scroll'));
+    expect(detached.hasAttribute('data-fade-end')).toBe(false);
+  });
+});
