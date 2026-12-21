@@ -3,9 +3,8 @@
 ## Verificador auxiliar — iWana neXt Platform
 
 **Versión:** 1.1
-**Estado:** Vigente — verificador auxiliar (aprobado por el usuario titular del repositorio, 2026-10-09; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §11)
+**Estado:** Vigente — verificador auxiliar (historial al final del documento)
 **Fecha:** 2026-10-09 (v1.1: 2026-11-09)
-**Cambio v1.0 → v1.1 (2026-11-09):** orden de verificadores: se corre antes de `boundary-reviewer` y `gate-verifier`. Ver [INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.3 (D9).
 **Clasificación:** Técnico — Confidencial
 **Identificador:** AI-CONTRACT-REV
 **Categoría:** Verificador auxiliar (ver [Protocolo_Colaboracion_Multiagente_v1.md](Protocolo_Colaboracion_Multiagente_v1.md) §1 y §9) — **no es rol de la RACI ni destino de escalación**
@@ -52,3 +51,12 @@ Tabla `símbolo · productor · consumidor · proyección · portal · hallazgo 
 - **Lo invocan:** AI-SR-FULL, AI-FE-PLATFORM o AI-DATA-ENG cuando una ola toca un contrato compartido; AI-EM-ARCH al consolidar; se corre antes de `boundary-reviewer` y `gate-verifier`.
 - **Deriva a:** AI-BOUNDARY-REV (boundaries), AI-SEC-ENG (seguridad), AI-EM-ARCH (ambigüedad del contrato).
 - **Reporta a:** el agente que lo invocó. No participa en la red de consulta §6.1.
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** aprobado por el usuario titular del repositorio, 2026-10-09; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §11
+- **Cambio v1.0 → v1.1 (2026-11-09):** orden de verificadores: se corre antes de `boundary-reviewer` y `gate-verifier`. Ver [INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.3 (D9).

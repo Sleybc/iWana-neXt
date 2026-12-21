@@ -74,7 +74,7 @@ Claude Code (CLI / extension IDE) lee `CLAUDE.md` automaticamente desde la raiz 
 - `.github/instructions/*.instructions.md` por `applyTo`
 - `.agents/skills/INDEX.md` y el `SKILL.md` de la skill activada por descripcion
 
-Claude Code no tiene un mecanismo nativo de `skills.paths` para directorios de skills de proyecto arbitrarios (no existe `.claude/skills/` en este repo y no se debe crear uno que duplique `.agents/skills/`). El catalogo se aplica por lectura documental: antes de una tarea de un dominio cubierto por una skill, Claude Code lee el `SKILL.md` correspondiente con su herramienta de lectura de archivos y aplica sus reglas como si fueran parte de este bootstrap. Las skills nativas que expone la tool `Skill` del harness (utilidades genericas del cliente, no del catalogo del repo) son un mecanismo aparte y no reemplazan este flujo.
+Claude Code descubre el catalogo por los punteros generados de `.claude/skills/` (`pnpm sync:skills`, ADR-092): al activarse uno, lee y aplica el `SKILL.md` canonico de `.agents/skills/`. Los punteros no se editan a mano ni reciben copia de contenido. Las skills nativas que expone la tool `Skill` del harness (utilidades genericas del cliente, no del catalogo del repo) son un mecanismo aparte y no reemplazan este flujo.
 
 ## Regla de precedencia del repositorio
 

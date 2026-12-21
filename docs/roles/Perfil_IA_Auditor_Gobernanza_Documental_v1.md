@@ -3,7 +3,7 @@
 ## Verificador auxiliar — iWana neXt Platform
 
 **Versión:** 1.0
-**Estado:** Vigente — verificador auxiliar (aprobado por el usuario titular del repositorio, 2026-10-09; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §10)
+**Estado:** Vigente — verificador auxiliar (historial al final del documento)
 **Fecha:** 2026-10-09
 **Clasificación:** Técnico — Confidencial
 **Identificador:** AI-DOCS-GOV
@@ -51,3 +51,11 @@ Resultado de los dos scripts, seguido de la tabla `archivo · regla · hallazgo 
 - **Deriva a:** AI-EM-ARCH (vocabulario o ubicación sin regla).
 - **Reporta a:** el agente que lo invocó. No participa en la red de consulta §6.1.
 - **Limitación de cliente:** en OpenCode corre con `bash: deny`; el agente padre le pasa la lista de archivos y el resultado de los scripts.
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** aprobado por el usuario titular del repositorio, 2026-10-09; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §10

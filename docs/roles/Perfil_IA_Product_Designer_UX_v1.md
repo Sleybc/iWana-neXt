@@ -3,9 +3,8 @@
 ## Especialización ISP / SaaS multi-tenant — iWana neXt Platform
 
 **Versión:** 1.4 (alineado a la dirección visual "Firma iWana" — [spec 2026-07-12](../specs/2026-07-12-firma-iwana-diseno-visual-design.md))
-**Estado:** Vigente (v1.0 aprobada por [ADR-049](../adrs/ADR-049-Split-Design-Layer-Frontend-Platform.md), 2026-07-10; actualización v1.1 aprobada por el CTO junto con el protocolo v1.2, 2026-07-12; v1.3, 2026-11-09: auditoría de cruces, Ola 2; v1.4, 2026-11-09: auditoría de cruces, Ola 4)
+**Estado:** Vigente (historial al final del documento)
 **Fecha:** 2026-11-09
-**Cambio v1.3 → v1.4 (2026-11-09):** auditoría de cruces, Ola 4 ([informe](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.5). El «Prompt base (compacto)» se sustituye por el bloque `=== AI-PROD-UX (prod-ux) ===` congelado (6 líneas); sin formatos que conservar en este perfil.
 **Clasificación:** Estratégico — Confidencial
 **Identificador:** AI-PROD-UX
 **Capa organizacional:** Design Layer (ver [Protocolo_Colaboracion_Multiagente_v1.md](Protocolo_Colaboracion_Multiagente_v1.md))
@@ -109,3 +108,12 @@ Fuentes de diseño: los tres dominios de ADR-056 §3. Decides sin gate dentro de
 token nuevo va a DS-OWNER; un dato o alcance nuevo, a EM-ARCH. Congelas la spec temprano.
 Sin PII en wireframes. Bloqueo: [BLOQUEO] a EM-ARCH.
 ```
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** v1.0 aprobada por [ADR-049](../adrs/ADR-049-Split-Design-Layer-Frontend-Platform.md), 2026-07-10; actualización v1.1 aprobada por el CTO junto con el protocolo v1.2, 2026-07-12; v1.3, 2026-11-09: auditoría de cruces, Ola 2; v1.4, 2026-11-09: auditoría de cruces, Ola 4
+- **Cambio v1.3 → v1.4 (2026-11-09):** auditoría de cruces, Ola 4 ([informe](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.5). El «Prompt base (compacto)» se sustituye por el bloque `=== AI-PROD-UX (prod-ux) ===` congelado (6 líneas); sin formatos que conservar en este perfil.

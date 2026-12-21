@@ -3,10 +3,8 @@
 ## Especialización ISP / OSS / BSS / NMS / EMS / ERP — iWana neXt Platform
 
 **Versión:** 1.5
-**Estado:** Vigente (v1.0 aprobada 2026-03-07; actualización v1.1 aprobada por el CTO, 2026-07-18: alineación al split ADR-049, corrección de roles inexistentes y de hechos volátiles — auditoría integral, ver informe vivo de roles; v1.2, 2026-11-09: auditoría de cruces, Ola 1, G0 aprobado por el CTO el 2026-11-08; v1.3, 2026-11-09: auditoría de cruces, Ola 2 (D4); v1.4, 2026-11-09: auditoría de cruces, Ola 4)
+**Estado:** Vigente (historial al final del documento)
 **Fecha:** 2026-11-09
-**Cambio v1.4 → v1.5 (2026-11-09):** decisión del CTO sobre la escalación de la [auditoría de cruces](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §7: el plazo ARCO se cita por la norma (Ley 1581, arts. 14 y 15) sin cifra; AES-256 en reposo queda verificado (ADR-058, AES-256-GCM) y pierde el marcador; TLS 1.3 se exige en el borde externo (nginx), y el TLS interno entre servicios no es requisito: el CTO lo cierra formalmente.
-**Cambio v1.3 → v1.4 (2026-11-09):** auditoría de cruces, Ola 4 ([informe](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.5). La Parte II se compacta al bloque `=== AI-SEC-ENG (sec-eng) ===` congelado (5 líneas) + «Formatos» y «Anti-patrones» literales; `Versión del Perfil` → 1.4.
 **Clasificación:** Estratégico — Confidencial  
 **Identificador:** AI-SEC-ENG  
 **Rol operativo:** Seguridad aplicativa, threat modeling, hardening, auditoría de cumplimiento y validación de controles  
@@ -400,3 +398,13 @@ Este perfil debe activarse como **revisor de seguridad** en cada ciclo de desarr
 ## 3. IDE y modelo
 
 El IDE y el modelo se deciden por sesión operativa, no en el perfil (dato volátil). Criterio: un modelo con razonamiento profundo y contexto amplio para sostener el análisis de seguridad y regulatorio. La superficie de trabajo vigente se rige por `AGENTS.md`.
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** v1.0 aprobada 2026-03-07; actualización v1.1 aprobada por el CTO, 2026-07-18: alineación al split ADR-049, corrección de roles inexistentes y de hechos volátiles — auditoría integral, ver informe vivo de roles; v1.2, 2026-11-09: auditoría de cruces, Ola 1, G0 aprobado por el CTO el 2026-11-08; v1.3, 2026-11-09: auditoría de cruces, Ola 2 (D4); v1.4, 2026-11-09: auditoría de cruces, Ola 4
+- **Cambio v1.4 → v1.5 (2026-11-09):** decisión del CTO sobre la escalación de la [auditoría de cruces](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §7: el plazo ARCO se cita por la norma (Ley 1581, arts. 14 y 15) sin cifra; AES-256 en reposo queda verificado (ADR-058, AES-256-GCM) y pierde el marcador; TLS 1.3 se exige en el borde externo (nginx), y el TLS interno entre servicios no es requisito: el CTO lo cierra formalmente.
+- **Cambio v1.3 → v1.4 (2026-11-09):** auditoría de cruces, Ola 4 ([informe](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.5). La Parte II se compacta al bloque `=== AI-SEC-ENG (sec-eng) ===` congelado (5 líneas) + «Formatos» y «Anti-patrones» literales; `Versión del Perfil` → 1.4.

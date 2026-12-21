@@ -48,7 +48,7 @@
 ### Bloque copiar-pegar
 
 > Actua como `{subagente}`. Lee `AGENTS.md`, el plan `{ruta}` y tu encargo `{ruta}` §{fase}.
-> Antes de escribir codigo lee los `SKILL.md` de: `{skill}`, `{skill}` (en `.agents/skills/<nombre>/SKILL.md`, como documentacion, no como tool).
+> Antes de escribir codigo lee los `SKILL.md` de: `{skill}`, `{skill}` (en `.agents/skills/<nombre>/SKILL.md`).
 > Consumes el contrato congelado `{ruta}` v{N}: no lo modifiques; si necesitas cambiarlo, emite `[BLOQUEO]` y para.
 > Alcance: solo {fase}. Fuera de alcance: {lo excluido}.
 > Cierras cuando: {condicion stop/go}. Reporta entregables con ruta, evidencia con conteo real de tests, y deuda nueva por severidad.

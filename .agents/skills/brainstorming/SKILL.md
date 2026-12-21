@@ -9,26 +9,22 @@ Help turn ideas into fully formed designs and specs through natural collaborativ
 
 Start by understanding the current project context, then ask questions one at a time to refine the idea. Once you understand what you're building, present the design and get user approval.
 
-<HARD-GATE>
-Applies to new features and changes of behavior that have no approved spec. Until you have presented a design and the user has approved it, do NOT invoke any implementation skill, write any code, scaffold any project, or take any implementation action.
+## Approval gate
 
-Does NOT apply to changes that add no new behavior: configuration, renames, pure refactors, documentation, or a bugfix whose root cause is already known. Those go straight to the domain skill.
-</HARD-GATE>
+For a new feature or a change of behavior with no approved spec, nothing is implemented until the user has approved a design: no implementation skill, no code, no scaffolding. The gate exists because the user owns the product decision and an unexamined assumption is cheapest to fix before code exists.
 
-## Anti-Pattern: "This Is Too Simple To Need A Design"
-
-A new feature or behavior change that "looks simple" is where unexamined assumptions cause the most wasted work. The design can be short (a few sentences), but you MUST present it and get approval. This anti-pattern does not stretch the gate to changes that add no behavior (see HARD-GATE above).
+The design scales to the change: a few sentences for a small one. The gate does not apply to changes that add no new behavior (configuration, renames, pure refactors, documentation, a bugfix whose root cause is known); those go straight to the domain skill.
 
 ## Checklist
 
-You MUST create a task for each of these items and complete them in order:
+The steps, in order. Skip the ones the request already settles:
 
 1. **Explore project context** — check files, docs, recent commits
 2. **Offer visual companion** (if topic will involve visual questions) — this is its own message, not combined with a clarifying question. See the Visual Companion section below.
 3. **Ask clarifying questions** — one at a time, understand purpose/constraints/success criteria
 4. **Propose 2-3 approaches** — with trade-offs and your recommendation
 5. **Present design** — in sections scaled to their complexity, get user approval after each section
-6. **Write design doc** — save to `docs/specs/YYYY-MM-DD-<name>.md` (no `-design` suffix). Do NOT commit it: commit only when the user asks (`iwana-checkpoint-commit`)
+6. **Write design doc** — save to `docs/specs/YYYY-MM-DD-<name>.md` (no `-design` suffix). It is not committed: the repo commits only when the user asks (`iwana-checkpoint-commit`)
 7. **Spec self-review** — quick inline check for placeholders, contradictions, ambiguity, scope (see below)
 8. **User reviews written spec** — ask user to review the spec file before proceeding
 9. **Transition to implementation** — invoke writing-plans skill to create implementation plan
@@ -65,7 +61,7 @@ digraph brainstorming {
 }
 ```
 
-**The terminal state is invoking writing-plans.** Do NOT invoke frontend-design, mcp-builder, or any other implementation skill. The ONLY skill you invoke after brainstorming is writing-plans.
+The flow ends by invoking `writing-plans`: implementation starts from a plan, not from the design conversation.
 
 ## The Process
 
@@ -112,8 +108,7 @@ digraph brainstorming {
 
 - Write the validated design (spec) to `docs/specs/YYYY-MM-DD-<name>.md` (no `-design` suffix)
   - (User preferences for spec location override this default)
-- Use elements-of-style:writing-clearly-and-concisely skill if available
-- Do NOT commit the spec on your own. The repo commits only when the user asks (`iwana-checkpoint-commit`)
+- The spec is not committed here: the repo commits only when the user asks (`iwana-checkpoint-commit`)
 
 **Spec Self-Review:**
 After writing the spec document, look at it with fresh eyes:
@@ -134,33 +129,32 @@ Wait for the user's response. If they request changes, make them and re-run the 
 
 **Implementation:**
 
-- Invoke the writing-plans skill to create a detailed implementation plan
-- Do NOT invoke any other skill. writing-plans is the next step.
+- Invoke the writing-plans skill to create the implementation plan
 
 ## Key Principles
 
 - **One question at a time** - Don't overwhelm with multiple questions
 - **Multiple choice preferred** - Easier to answer than open-ended when possible
-- **YAGNI ruthlessly** - Remove unnecessary features from all designs
-- **Explore alternatives** - Always propose 2-3 approaches before settling
+- **YAGNI** - Remove features nobody asked for from the design
+- **Explore alternatives** - Propose 2-3 approaches before settling, unless only one is viable
 - **Incremental validation** - Present design, get approval before moving on
 - **Be flexible** - Go back and clarify when something doesn't make sense
 
 ## Visual Companion
 
-A browser-based companion for showing mockups, diagrams, and visual options during brainstorming. Available as a tool — not a mode. Accepting the companion means it's available for questions that benefit from visual treatment; it does NOT mean every question goes through the browser.
+A browser-based companion for showing mockups, diagrams, and visual options during brainstorming. Available as a tool — not a mode. Accepting the companion means it's available for questions that benefit from visual treatment; it does not mean every question goes through the browser.
 
 **Offering the companion:** When you anticipate that upcoming questions will involve visual content (mockups, layouts, diagrams), offer it once for consent:
 > "Some of what we're working on might be easier to explain if I can show it to you in a web browser. I can put together mockups, diagrams, comparisons, and other visuals as we go. This feature is still new and can be token-intensive. Want to try it? (Requires opening a local URL)"
 
-**This offer MUST be its own message.** Do not combine it with clarifying questions, context summaries, or any other content. The message should contain ONLY the offer above and nothing else. Wait for the user's response before continuing. If they decline, proceed with text-only brainstorming.
+Send the offer as its own message, so the user answers it before anything else. Wait for the user's response before continuing. If they decline, proceed with text-only brainstorming.
 
-**Per-question decision:** Even after the user accepts, decide FOR EACH QUESTION whether to use the browser or the terminal. The test: **would the user understand this better by seeing it than reading it?**
+**Per-question decision:** Even after the user accepts, decide for each question whether to use the browser or the terminal. The test: **would the user understand this better by seeing it than reading it?**
 
-- **Use the browser** for content that IS visual — mockups, wireframes, layout comparisons, architecture diagrams, side-by-side visual designs
+- **Use the browser** for content that is visual — mockups, wireframes, layout comparisons, architecture diagrams, side-by-side visual designs
 - **Use the terminal** for content that is text — requirements questions, conceptual choices, tradeoff lists, A/B/C/D text options, scope decisions
 
 A question about a UI topic is not automatically a visual question. "What does personality mean in this context?" is a conceptual question — use the terminal. "Which wizard layout works better?" is a visual question — use the browser.
 
 If they agree to the companion, read the detailed guide before proceeding:
-`skills/brainstorming/visual-companion.md`
+`.agents/skills/brainstorming/visual-companion.md`

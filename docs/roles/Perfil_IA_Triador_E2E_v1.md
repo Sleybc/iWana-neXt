@@ -3,7 +3,7 @@
 ## Verificador auxiliar — iWana neXt Platform
 
 **Versión:** 1.0
-**Estado:** Vigente — verificador auxiliar (aprobado por el usuario titular del repositorio, 2026-10-09; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §11)
+**Estado:** Vigente — verificador auxiliar (historial al final del documento)
 **Fecha:** 2026-10-09
 **Clasificación:** Técnico — Confidencial
 **Identificador:** AI-E2E-TRIAGE
@@ -50,3 +50,11 @@ Tabla `spec:línea · proyecto · clase · evidencia · siguiente paso` y conteo
 - **Lo invocan:** AI-SR-QA, AI-FE-PLATFORM o AI-EM-ARCH tras una corrida E2E roja.
 - **Deriva a:** AI-SR-QA (el test debe cambiar), AI-FE-PLATFORM o AI-SR-FULL (regresión de producto), AI-PLAT-OPS (entorno de CI o imágenes).
 - **Reporta a:** el agente que lo invocó. No participa en la red de consulta §6.1.
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** aprobado por el usuario titular del repositorio, 2026-10-09; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §11

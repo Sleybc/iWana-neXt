@@ -35,12 +35,12 @@ Segun la tarea: PRD de modulo, HLD, ADR propuesto, prompt de ejecucion por fase,
 
 *(Añadido el 2026-09-14 con el perfil v2.5 §3.6.)*
 
-Cuando la tarea **cierra un alcance** —PRD, spec, plan de fase, o informe que aprueba trabajo ejecutable— no basta con la definicion. Se emiten **cuatro** artefactos juntos:
+Cuando la tarea **cierra un alcance** —PRD, spec, plan de fase, o informe que aprueba trabajo ejecutable— no basta con la definicion. Se emiten juntos la definicion y el plan; la matriz y el launcher, solo si la ola es multiagente o la ejecuta otra sesion:
 
 1. **La definicion** — PRD, HLD, spec o informe.
 2. **El plan de orquestacion** — `docs/plans/YYYY-MM-DD-<nombre>.md`: bloques, dependencias, ruta critica, olas, gates y bloqueos. Incluye una seccion `## Linea base de pruebas` que el primer bloque de cada ola llena **antes de tocar codigo** (skill `iwana-test-evidence` → «Linea base»); el gate 14 del protocolo compara contra ella al cerrar. El INFORME de cierre lleva la comparacion antes → despues por paquete y las lineas agregadas/quitadas de la ola (`AGENTS.md` → Simplicidad).
-3. **La matriz de dispatch** — dentro del plan: por bloque, el subagente de `.claude/agents/` y sus skills **obligatorias / de apoyo con condicion / descartadas con motivo**, cada una verificada contra disco.
-4. **El prompt corto de lanzamiento** — `docs/prompts/PROMPT-{MODULO}-{FASE}-LAUNCH-v{VERSION}.md`, techo de 40 lineas, espejado en la seccion `## Lanzamiento` del plan.
+3. **La matriz de dispatch**, con la misma condicion que el launcher — dentro del plan: por bloque, el subagente de `.claude/agents/` y sus skills **obligatorias / de apoyo con condicion**, cada una verificada contra disco. En una ola de un solo bloque, el encargo nombra al subagente y sus skills obligatorias.
+4. **El prompt corto de lanzamiento**, solo si la ola es multiagente o la ejecuta otra sesion (`AGENTS.md` → Topes de ceremonia, ADR-107 D8.2) — `docs/prompts/PROMPT-{MODULO}-{FASE}-LAUNCH-v{VERSION}.md`, techo de 40 lineas, espejado en la seccion `## Lanzamiento` del plan.
 
 Procedimiento completo: [`PROMPT-OPERATIVO-ANALISIS-DISPATCH-v1.0.md`](PROMPT-OPERATIVO-ANALISIS-DISPATCH-v1.0.md). Plantilla del launcher: [`TEMPLATE-PROMPT-LANZAMIENTO.md`](TEMPLATE-PROMPT-LANZAMIENTO.md).
 

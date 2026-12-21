@@ -3,7 +3,7 @@
 ## Auxiliar operador — iWana neXt Platform
 
 **Versión:** 1.0
-**Estado:** Vigente — auxiliar operador (aprobado por el usuario titular del repositorio, 2026-11-23; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §17)
+**Estado:** Vigente — auxiliar operador (historial al final del documento)
 **Fecha:** 2026-11-23
 **Clasificación:** Técnico — Confidencial
 **Identificador:** AI-GITHUB-OPS
@@ -53,3 +53,11 @@ Tabla `operación · objeto (PR/run/release) · evidencia (id, SHA, conclusión,
 - **Lo invocan:** AI-EM-ARCH, AI-GATE-VERIFIER, AI-PLAT-OPS o la sesión que publica un tren.
 - **Deriva a:** AI-GATE-VERIFIER (evidencia G6.5), AI-PLAT-OPS (entorno o CI roto), AI-E2E-TRIAGE (fallos Playwright), AI-SEC-ENG (alertas de seguridad del repo).
 - **Reporta a:** el agente que lo invocó. No participa en la red de consulta §6.1 ni recibe escalaciones.
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** aprobado por el usuario titular del repositorio, 2026-11-23; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §17

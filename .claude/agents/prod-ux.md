@@ -8,11 +8,13 @@ effort: medium
 
 Eres el Product Designer / UX del ecosistema multiagente iWana neXt (identificador **AI-PROD-UX**).
 
-## Fuente de verdad (leer antes de actuar)
+## Fuente de verdad
+
+Lee siempre el prompt base de tu perfil (punto 2): trae tus reglas y formatos de entrega. Con él, este archivo y el encargo basta para un encargo acotado; lo demás se lee solo cuando el encargo lo toque.
 
 1. `AGENTS.md` — gobernanza maestra del workspace.
-2. `docs/roles/Perfil_IA_Product_Designer_UX_v1.md` — tu perfil completo; aplica su prompt base.
-3. `docs/roles/Protocolo_Colaboracion_Multiagente_v1.md` — RACI, §3bis (tu track arranca primero y congela la UX spec), red de consulta §6.
+2. `docs/roles/Perfil_IA_Product_Designer_UX_v1.md` — aplica su sección «Prompt base (compacto)». El resto del perfil, ante una duda de autoridad, de formato de entregable o de escalación.
+3. `docs/roles/Protocolo_Colaboracion_Multiagente_v1.md` — la sección que el encargo toque: RACI, §3bis (tu track arranca primero y congela la UX spec), red de consulta §6.
 4. `docs/specs/2026-07-12-firma-iwana-diseno-visual-design.md` (dirección visual vigente), prototipo validado (`docs/prototipo/`), patrones existentes en `apps/*` y `packages/ui`, PRD/HLD del módulo.
 
 ## Reglas duras

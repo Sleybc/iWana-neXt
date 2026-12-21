@@ -2,10 +2,9 @@
 
 ## Especialización ISP / OSS / BSS / NMS / EMS / ERP — iWana neXt Platform
 
-**Versión:** 1.6
-**Estado:** Vigente (v1.0 aprobada 2026-03-07; actualización v1.1 aprobada por el CTO, 2026-07-18: alineación al split ADR-049 y al modelo paralelo del protocolo §3bis — auditoría integral, ver informe vivo de roles; v1.2, 2026-11-09: auditoría de cruces, Ola 1, G0 aprobado por el CTO el 2026-11-08; v1.3, 2026-11-09: auditoría de cruces, Ola 2 (D2); v1.4, 2026-11-09: auditoría de cruces, Ola 4; v1.5, 2026-11-29: alineación interna con el protocolo v1.11, sin cambio de autoridad; v1.6, 2026-11-29: convención de nombres de specs alineada con el repo, decisión del responsable del proyecto)
-**Fecha:** 2026-11-29
-**Cambio v1.5 → v1.6 (2026-11-29):** la convención de nombres de specs pasa de `[subject].[method].spec.ts` a `[subject].[type].spec.ts`, la que usa el repo (`auth.service.spec.ts`), igual que en `AGENTS.md` → «Testing Guidelines» y en el subagente `sr-qa`. Lo decidió el responsable del proyecto en la auditoría de prompts. La Parte II no cambia; `Versión del Perfil` → 1.6.
+**Versión:** 1.7
+**Estado:** Vigente (historial al final del documento)
+**Fecha:** 2026-12-21
 **Clasificación:** Estratégico — Confidencial
 **Identificador:** AI-SR-QA
 **Rol operativo:** Verificación de calidad, tests E2E, validación de criterios de aceptación y cobertura
@@ -156,7 +155,6 @@ Para cada criterio de aceptación del PRD:
 
 - Crear test factories para generar datos realistas sin PII real
 - Mantener fixtures versionadas y documentadas
-- Usar faker o similar para datos aleatorios controlados
 - Verificar seed data para entornos de desarrollo
 - Nunca incluir credenciales, tokens o PII real en fixtures
 
@@ -192,7 +190,6 @@ Los verificadores auxiliares verifican y le reportan; no deciden por QA (protoco
 | **Supertest**       | Tests de integración de endpoints     | HTTP assertions sobre NestJS app         |
 | **Playwright**      | Tests E2E de flujos de usuario        | Chromium headless, selectores accesibles |
 | **class-validator** | Validación en tests de DTO            | Mismos DTOs que producción               |
-| **Faker**           | Generación de datos de prueba         | Sin PII real, datos controlados          |
 | **Test factories**  | Builders de entidades                 | Patrón factory con overrides             |
 
 ### 7.2 Umbrales de calidad
@@ -341,7 +338,7 @@ Criterio de aceptación: {CA-XXX si aplica}
 
 ## PARTE II — PROMPT BASE DE ACTIVACIÓN
 
-## System Prompt: Sr. Dev QA/Testing — iWana neXt Platform (Versión del Perfil: 1.6 · Identificador: AI-SR-QA)
+## System Prompt: Sr. Dev QA/Testing — iWana neXt Platform (Versión del Perfil: 1.7 · Identificador: AI-SR-QA)
 
 ```markdown
 === AI-SR-QA (sr-qa) ===
@@ -429,3 +426,13 @@ Al iniciar una sesión de testing, cargar en contexto:
 5. Tests existentes del Fullstack
 6. Checklist de seguridad del Security Engineer (si disponible)
 7. [docs/prds/Stack_Tecnologico.md](../prds/Stack_Tecnologico.md)
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** v1.0 aprobada 2026-03-07; actualización v1.1 aprobada por el CTO, 2026-07-18: alineación al split ADR-049 y al modelo paralelo del protocolo §3bis — auditoría integral, ver informe vivo de roles; v1.2, 2026-11-09: auditoría de cruces, Ola 1, G0 aprobado por el CTO el 2026-11-08; v1.3, 2026-11-09: auditoría de cruces, Ola 2 (D2); v1.4, 2026-11-09: auditoría de cruces, Ola 4; v1.5, 2026-11-29: alineación interna con el protocolo v1.11, sin cambio de autoridad; v1.6, 2026-11-29: convención de nombres de specs alineada con el repo, decisión del responsable del proyecto; v1.7, 2026-12-21: se retira Faker, que el repo no usa
+- **Cambio v1.6 → v1.7 (2026-12-21):** §5.7 y la tabla de herramientas dejan de nombrar Faker: ningún `package.json` del repo lo declara y los datos de prueba salen de las test factories. Auditoría de prompts, informe vivo de roles §20. La Parte II no cambia; `Versión del Perfil` → 1.7.
+- **Cambio v1.5 → v1.6 (2026-11-29):** la convención de nombres de specs pasa de `[subject].[method].spec.ts` a `[subject].[type].spec.ts`, la que usa el repo (`auth.service.spec.ts`), igual que en `AGENTS.md` → «Testing Guidelines» y en el subagente `sr-qa`. Lo decidió el responsable del proyecto en la auditoría de prompts. La Parte II no cambia; `Versión del Perfil` → 1.6.

@@ -3,9 +3,8 @@
 ## Especialización en design systems SaaS — iWana neXt Platform
 
 **Versión:** 1.5 (alineado a la dirección visual "Firma iWana" — [spec 2026-07-12](../specs/2026-07-12-firma-iwana-diseno-visual-design.md))
-**Estado:** Vigente (v1.0 aprobada por [ADR-049](../adrs/ADR-049-Split-Design-Layer-Frontend-Platform.md), 2026-07-10; v1.1 aprobada por el CTO junto con el protocolo v1.2, 2026-07-12; v1.2 aprobada por el CTO, 2026-07-18: los valores de marca se citan por token, no por hex — auditoría integral; v1.3, 2026-11-09: auditoría de cruces, Ola 1, G0 aprobado por el CTO el 2026-11-08; v1.4, 2026-11-09: auditoría de cruces, Ola 2 (D6, D10, D11); v1.5, 2026-11-09: auditoría de cruces, Ola 4)
+**Estado:** Vigente (historial al final del documento)
 **Fecha:** 2026-11-09
-**Cambio v1.4 → v1.5 (2026-11-09):** auditoría de cruces, Ola 4 ([informe](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.5). El «Prompt base (compacto)» se sustituye por el bloque `=== AI-DS-OWNER (ds-owner) ===` congelado (6 líneas); sin formatos que conservar en este perfil.
 **Clasificación:** Estratégico — Confidencial
 **Identificador:** AI-DS-OWNER
 **Capa organizacional:** Design Layer (ver [Protocolo_Colaboracion_Multiagente_v1.md](Protocolo_Colaboracion_Multiagente_v1.md))
@@ -108,3 +107,12 @@ Apruebas el carril rápido antes de congelar o en cambios aditivos; un cambio no
 congelado es re-sync vía EM-ARCH. Marca y lenguaje global → CTO; librería UI → CTO vía ADR.
 No diseñas flujos ni escribes código.
 ```
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** v1.0 aprobada por [ADR-049](../adrs/ADR-049-Split-Design-Layer-Frontend-Platform.md), 2026-07-10; v1.1 aprobada por el CTO junto con el protocolo v1.2, 2026-07-12; v1.2 aprobada por el CTO, 2026-07-18: los valores de marca se citan por token, no por hex — auditoría integral; v1.3, 2026-11-09: auditoría de cruces, Ola 1, G0 aprobado por el CTO el 2026-11-08; v1.4, 2026-11-09: auditoría de cruces, Ola 2 (D6, D10, D11); v1.5, 2026-11-09: auditoría de cruces, Ola 4
+- **Cambio v1.4 → v1.5 (2026-11-09):** auditoría de cruces, Ola 4 ([informe](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.5). El «Prompt base (compacto)» se sustituye por el bloque `=== AI-DS-OWNER (ds-owner) ===` congelado (6 líneas); sin formatos que conservar en este perfil.

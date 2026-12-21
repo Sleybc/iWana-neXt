@@ -29,8 +29,9 @@ prompt de ejecucion vigentes de la fase.
 
 2. **Plan de orquestacion** → `docs/plans/YYYY-MM-DD-<nombre>.md`
    - Olas y dependencias entre bloques.
-   - **Matriz de dispatch**: una fila por bloque con subagente de `.claude/agents/` y tres listas
-     de skills — obligatorias, de apoyo (con su condicion) y descartadas (con su motivo).
+   - **Matriz de dispatch**, solo si la ola es multiagente o la ejecuta otra sesion: una fila por
+     bloque con subagente de `.claude/agents/` y dos listas de skills — obligatorias y de apoyo
+     (con su condicion).
    - Verifica cada skill contra disco antes de citarla: `ls .agents/skills/<nombre>/SKILL.md`.
    - Procedimiento: `docs/prompts/PROMPT-OPERATIVO-ANALISIS-DISPATCH-v1.0.md`.
 

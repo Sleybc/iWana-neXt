@@ -52,7 +52,7 @@ Cada despacho lleva **exactamente** estos siete elementos. Un encargo al que le 
 
 1. **Rol:** el subagente de `.claude/agents/` que corresponde al perfil (`sr-backend`, `fe-platform`, `ds-owner`, `prod-ux`, `sr-qa`, `sec-eng`, `data-eng`, `plat-ops`). **AI-EM-ARCH no es subagente** (protocolo §33): es el agente padre que despacha.
 2. **Encargo:** el prompt de ejecucion por ruta, y **que fase de ese prompt le toca** cuando el documento cubre varias o sirve a varios agentes.
-3. **Skills:** las **obligatorias** de su bloque segun la matriz de dispatch del plan, con la instruccion de **leerlas antes de escribir codigo**; las **de apoyo** con su condicion de activacion; y las **descartadas con su motivo**, que es lo que impide que el agente las abra por su cuenta y amplie alcance. `AGENTS.md`: Claude Code aplica el dispatch leyendo el `SKILL.md`, no invocandolo como tool.
+3. **Skills:** las **obligatorias** de su bloque segun la matriz de dispatch del plan, con la instruccion de **leerlas antes de escribir codigo**; y las **de apoyo** con su condicion de activacion. Se citan con su ruta: Claude Code las descubre por los punteros de `.claude/skills/` y aplica el `SKILL.md` canonico.
 4. **Contratos congelados** que consume o produce, citados por ruta y version (§3bis regla 1).
 5. **DoR:** que debe verificar antes de empezar, y que hacer si falta (emitir `[BLOQUEO]`, no arrancar igual).
 6. **Stop/go:** las condiciones bajo las que su fase no cierra.

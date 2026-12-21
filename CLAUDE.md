@@ -41,8 +41,12 @@ con su plan multiagente:
 `docs/prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md`. En cada
 delegación usa la matriz de despacho del §19 de
 `docs/informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md`.
-Ante «revisa esta función», lanza al rol competente con alcance de solo lectura.
-Ante «corrige este error», delega diagnóstico, arreglo y verificación según el bloque.
+Revisar, diagnosticar e investigar lo puedes hacer tú. Lanza un rol de solo
+lectura cuando el trabajo se divide en piezas independientes, cuando exige leer
+mucho que la principal no necesita conservar, o cuando hace falta una revisión
+independiente de la tuya: seguridad, boundaries, contratos o un gate.
+Todo cambio de código o pruebas se delega: ante «corrige este error» puedes
+diagnosticar, y delegas el arreglo y su verificación según el bloque.
 Elige y lanza el rol con el modelo y esfuerzo que correspondan al bloque
 sin pedir al usuario que seleccione cada subagente. Respeta las dependencias,
 los gates y el alcance autorizado por la petición.

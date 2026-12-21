@@ -1,8 +1,8 @@
 # INFORME — Auditoría y optimización del ecosistema multiagente (perfiles IA)
 
-**Versión:** 1.16
+**Versión:** 1.17
 **Estado:** Vigente
-**Fecha:** 2026-07-10 (v1.1: 2026-07-18; v1.2 — auditoría integral y correcciones aplicadas: 2026-07-18; **v1.3 — auditoría del perfil AI-EM-ARCH y emisión de v2.2: 2026-08-02**, ver §6; **v1.4 — auditoría del protocolo y emisión de v1.4: 2026-08-02**, ver §7; **v1.5 — decisiones del CTO que cierran ambos pendientes: 2026-08-02**, ver §8; **v1.6 — diferimiento del dominio productivo vía ADR-070 (superado): 2026-08-02**, ver §9; **v1.7 — alta de tres verificadores auxiliares: 2026-10-08**, ver §10; **v1.8 — sus perfiles y la categoría en el protocolo v1.6: 2026-10-09**, ver §10.3); **v1.9 — dos verificadores auxiliares más (AI-CONTRACT-REV, AI-E2E-TRIAGE): 2026-10-09**, ver §11; **v1.10 — un verificador auxiliar más (AI-TEST-CHANGE-REV) y ajuste de AI-GATE-VERIFIER: 2026-10-31**, ver §12; **v1.11 — carraca de conteos y criterio de simplicidad: 2026-11-07**, ver §13; **v1.12 — auditoría de cruces, Ola 1: 2026-11-09**, ver §14; **v1.13 — auditoría de cruces, Ola 2: 2026-11-09**, ver §15; **v1.14 — auditoría de cruces, Ola 4: 2026-11-09**, ver §16; **v1.15 — alta de AI-GITHUB-OPS, primer auxiliar operador: 2026-11-23**, ver §17; **v1.16 — alta de AI-REG-REV: 2026-11-30**, ver §18
+**Fecha:** 2026-07-10 (v1.1: 2026-07-18; v1.2 — auditoría integral y correcciones aplicadas: 2026-07-18; **v1.3 — auditoría del perfil AI-EM-ARCH y emisión de v2.2: 2026-08-02**, ver §6; **v1.4 — auditoría del protocolo y emisión de v1.4: 2026-08-02**, ver §7; **v1.5 — decisiones del CTO que cierran ambos pendientes: 2026-08-02**, ver §8; **v1.6 — diferimiento del dominio productivo vía ADR-070 (superado): 2026-08-02**, ver §9; **v1.7 — alta de tres verificadores auxiliares: 2026-10-08**, ver §10; **v1.8 — sus perfiles y la categoría en el protocolo v1.6: 2026-10-09**, ver §10.3); **v1.9 — dos verificadores auxiliares más (AI-CONTRACT-REV, AI-E2E-TRIAGE): 2026-10-09**, ver §11; **v1.10 — un verificador auxiliar más (AI-TEST-CHANGE-REV) y ajuste de AI-GATE-VERIFIER: 2026-10-31**, ver §12; **v1.11 — carraca de conteos y criterio de simplicidad: 2026-11-07**, ver §13; **v1.12 — auditoría de cruces, Ola 1: 2026-11-09**, ver §14; **v1.13 — auditoría de cruces, Ola 2: 2026-11-09**, ver §15; **v1.14 — auditoría de cruces, Ola 4: 2026-11-09**, ver §16; **v1.15 — alta de AI-GITHUB-OPS, primer auxiliar operador: 2026-11-23**, ver §17; **v1.16 — alta de AI-REG-REV: 2026-11-30**, ver §18; **v1.17 — auditoría de prompts contra la guía de harnesses: 2026-12-21**, ver §20
 **Sin pendientes de gobernanza abiertos.** La decisión menor que abrió v1.7 se cerró en v1.8 (§10.3). El dominio productivo, último asunto que quedaba, se cerró por diferimiento formal con disparador de reactivación ([ADR-070](../adrs/ADR-070-Diferimiento-Dominio-Productivo.md) (superado)) — ver §9.
 **Alcance:** Auditoría de `Perfil_IA_EM_Architect_Unificado_v1`, `Perfil_IA_Sr_Dev_Fullstack_v1` y `Perfil_IA_Senior_UI_Systems_Designer_v1`; emisión de versiones v2 y del protocolo de colaboración compartido.
 **Documentos emitidos:**
@@ -297,7 +297,7 @@ Ocho superficies pasan de *bloqueado/pendiente* a *diferido por ADR-070 (superad
 
 | Subagente | Identificador | `readonly` | Modelo (Claude Code) | Cubre |
 | --- | --- | --- | --- | --- |
-| `boundary-reviewer` | AI-BOUNDARY-REV | `true` | sonnet | Gate «No boundary violations» y gotchas de tenancy (SET LOCAL, contexto tenant en BullMQ, `TenantContext.getOrThrow()`) |
+| `boundary-reviewer` | AI-BOUNDARY-REV | `true` | opus (era sonnet al alta; vigente en §19) | Gate «No boundary violations» y gotchas de tenancy (SET LOCAL, contexto tenant en BullMQ, `TenantContext.getOrThrow()`) |
 | `gate-verifier` | AI-GATE-VERIFIER | `false` | sonnet | «Gates Before Merge» con comandos y conteos reales |
 | `docs-governance` | AI-DOCS-GOV | `true` | haiku | Lo semántico de «Documentation Rules» que no cubren los scripts de auditoría |
 
@@ -444,7 +444,7 @@ Todos los bloques son literales de §10.5 y caben en el techo de 15 líneas. En 
 
 | Identificador | Subagente | Perfil | Motivo |
 | --- | --- | --- | --- |
-| AI-GITHUB-OPS | `github-ops` (sonnet, operador no destructivo) | [Perfil_IA_Operador_Plataforma_GitHub_v1.md](../roles/Perfil_IA_Operador_Plataforma_GitHub_v1.md) | La operación de la plataforma GitHub (PRs, issues, releases) y la vigilancia de la corrida post-push (ADR-107) se hacían a mano en cada ola. `plat-ops` escribe el CI pero no lo opera; `gate-verifier` reúne evidencia pero no re-ejecuta ni publica. |
+| AI-GITHUB-OPS | `github-ops` (haiku; era sonnet al alta, vigente en §19; operador no destructivo) | [Perfil_IA_Operador_Plataforma_GitHub_v1.md](../roles/Perfil_IA_Operador_Plataforma_GitHub_v1.md) | La operación de la plataforma GitHub (PRs, issues, releases) y la vigilancia de la corrida post-push (ADR-107) se hacían a mano en cada ola. `plat-ops` escribe el CI pero no lo opera; `gate-verifier` reúne evidencia pero no re-ejecuta ni publica. |
 
 **Enmienda del protocolo v1.11 (§9):** la categoría auxiliar pasa a «verificador u operador». El operador ejecuta operaciones acotadas no destructivas de su superficie a pedido del invocador (re-ejecutar un run de CI, publicar una release, crear una review); no decide alcance, no recibe escalaciones y la accountability del entregable queda en quien invoca. Precedente de acción acotada: `e2e-triage` re-ejecuta un test aislado. Sin ADR: no mueve autoridad hacia o desde el CTO; aprobado por el usuario titular.
 
@@ -474,7 +474,7 @@ Alta en un solo acto según el protocolo §9 (v1.12): perfil, fila en *Verificad
 
 ## 19. Despacho automático en Claude Code (2026-11-30)
 
-En los chats principales nuevos de Claude Desktop (Code), el bootstrap activa al orquestador desde el primer mensaje, también para revisiones y correcciones puntuales. En las sesiones secundarias se conserva el encargo recibido. Pendiente de verificar el primer despacho de un chat nuevo en Desktop. El padre clasifica cada bloque y lanza únicamente los roles que corresponden a la etapa y sus gates. El modelo y esfuerzo de base de cada subagente viven en su frontmatter en `.claude/agents/`. El padre puede cambiarlos por encargo. Las familias Opus, Sonnet y Haiku de la tabla corresponden a 5.5, y Fable a 5.2.
+En los chats principales nuevos de Claude Desktop (Code), el bootstrap activa al orquestador desde el primer mensaje, también para revisiones y correcciones puntuales. Desde el 2026-12-21 (§20) el orquestador puede revisar, diagnosticar e investigar por sí mismo; todo cambio de código o pruebas se sigue delegando. En las sesiones secundarias se conserva el encargo recibido. Pendiente de verificar el primer despacho de un chat nuevo en Desktop. El padre clasifica cada bloque y lanza únicamente los roles que corresponden a la etapa y sus gates. El modelo y esfuerzo de base de cada subagente viven en su frontmatter en `.claude/agents/`. El padre puede cambiarlos por encargo. Las familias Opus, Sonnet y Haiku de la tabla corresponden a 5.5, y Fable a 5.2.
 
 | Responsable | Etapa o entrega | Modelo y esfuerzo inicial | Cuándo ajustar |
 | --- | --- | --- | --- |
@@ -510,8 +510,8 @@ Al activar una fase en Desktop, identifica su sesión principal por módulo, fas
 
 | Situación | Acción del orquestador |
 | --- | --- |
-| Pregunta de gobierno, decisión o consolidación | Resuelve en la principal. |
-| Implementación, revisión o prueba acotada cuyo resultado alimenta el siguiente paso | Lanza el rol con `Agent` según la matriz. Puede haber varios subagentes en paralelo. |
+| Pregunta de gobierno, decisión o consolidación; lectura, diagnóstico o revisión que no exige independencia | Resuelve en la principal. |
+| Implementación o prueba acotada cuyo resultado alimenta el siguiente paso; revisión que exige independencia (seguridad, boundaries, contratos, gates), que se divide en piezas o que exige leer mucho que la principal no necesita conservar | Lanza el rol con `Agent` según la matriz. Puede haber varios subagentes en paralelo. |
 | Trabajo autorizado con objetivo y entrega propios que puede avanzar por separado y necesita seguimiento posterior | Reutiliza una sesión secundaria del mismo encargo o inicia una. Comprueba que las escrituras no se solapen y que el destino disponga de los archivos, servicios y permisos necesarios. |
 
 Para una secundaria, envía el encargo del bloque con fase y principal de retorno, rol, selección de modelo y esfuerzo prevista, alcance y evidencia esperada. La secundaria ejecuta ese bloque. En el plan existente o el resumen de la principal deja el enlace o ID observable y el estado. Al recibir el resultado, coteja la evidencia con el criterio de aceptación y consolida en la principal. Una tarea sugerida queda pendiente hasta que Desktop confirme su inicio.
@@ -519,3 +519,59 @@ Para una secundaria, envía el encargo del bloque con fase y principal de retorn
 En una sesión local o SSH, usa la tarjeta de tarea sugerida cuando corresponda. El usuario inicia la nueva sesión con **Start**. Mientras tanto, sigue los bloques disponibles. Si la superficie carece de tarjeta y el trabajo cabe en un subagente, usa `Agent`. En un **Project** ya autorizado para trabajo en la nube, el coordinador puede iniciar y seguir un hilo directamente. Mantén en el entorno local los encargos que dependan de cambios sin publicar, PostgreSQL o Redis de desarrollo. [Sesiones de Desktop](https://code.claude.com/docs/en/desktop#start-a-task-that-claude-suggests) · [Projects](https://code.claude.com/docs/en/claude-projects)
 
 Ejemplo MOD11: delega la regresión del cierre retrasado a un subagente. Si también se autorizó investigar OTs históricas afectadas, esa investigación puede tener una sesión local propia y devolver sus resultados a la principal.
+
+## 20. Actualización 2026-12-21 — Auditoría de prompts contra la guía de harnesses
+
+Auditoría de la gobernanza de agentes contra «Unhobbling agent harnesses» (Anthropic, 2026-12-08) y la rúbrica `prompt-audit` de la skill `claude-api`. Alcance: `AGENTS.md`, `CLAUDE.md`, `.agents/BOOTSTRAP.md`, protocolo, perfiles de rol, subagentes, prompts operativos y 12 skills de flujo. Sin historial de git ni medición de efecto. El usuario titular del repositorio aprobó corregir los nueve hechos que el repo contradecía y, después, las dos contradicciones entre reglas (filas 10 y 11), resueltas por precedencia, el ajuste de delegación de la fila 12 y el de lectura de los subagentes de la fila 13:
+
+| # | Archivo | Corrección |
+| --- | --- | --- |
+| 1 | `Perfil_IA_EM_Architect_Unificado_v2.md` (v2.10) | Cita el protocolo vigente (v1.13 tras la fila 10); decía v1.10 |
+| 2 | `.agents/BOOTSTRAP.md` | Retira «no existe `.claude/skills/`»: hay punteros generados (ADR-092) |
+| 3 | `PROMPT-OPERATIVO-ANALISIS-DISPATCH-v1.0.md`, `TEMPLATE-PROMPT-LANZAMIENTO.md` | Claude Code descubre las skills por los punteros; ya no «solo documentación» |
+| 4 | `PROMPT-OPERATIVO-ANALISIS-DISPATCH-v1.0.md` | Retira la regla de `ui-ux-pro-max`, skill que no está en disco; quedan cuatro reglas |
+| 5 | `PROMPT-OPERATIVO-ACTUALIZAR-INFORME-VIVO-v1.0.md`, `PROMPT-OPERATIVO-REVISAR-BOUNDARY-MODULITH-v1.0.md` | Retiran `.github/copilot-instructions.md`, que no existe |
+| 6 | `.agents/skills/brainstorming/SKILL.md` | Retira tres skills que no están en el catálogo |
+| 7 | `.agents/skills/writing-plans/SKILL.md` | Plantilla de tarea en TypeScript y Jest; era Python y `pytest` |
+| 8 | `Perfil_IA_Sr_Dev_QA_Testing_v1.md` (v1.7) | Retira Faker: ningún `package.json` lo declara |
+| 9 | `PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md`, perfil AI-EM-ARCH §3.6, §7, §10.13 y Parte II | Launcher solo en ola multiagente o de otra sesión (ADR-107 D8.2) |
+| 10 | `Protocolo_Colaboracion_Multiagente_v1.md` (v1.13) §1 | Modo de sesión por superficie, como `AGENTS.md`: orquestador en chats principales de Claude Desktop, ejecutor en las demás; decía ejecutor en cualquier cliente |
+| 11 | `.agents/skills/executing-plans/SKILL.md` | La prohibición de implementadores en paralelo se acota a los mismos archivos; con archivos disjuntos y contrato congelado corren en paralelo, como el protocolo §3bis |
+| 12 | `CLAUDE.md` y §19 de este informe | El orquestador puede revisar, diagnosticar e investigar por sí mismo; lanza un rol de solo lectura cuando el trabajo se divide, exige mucha lectura o necesita una revisión independiente. Todo cambio de código o pruebas se sigue delegando: el límite «sin código productivo» y la decisión del 2026-11-30 (§19) no cambian |
+| 13 | Los 8 subagentes ejecutores de `.claude/agents/` (y sus generados de OpenCode y Codex) | La sección «Fuente de verdad» deja de exigir el perfil completo y el protocolo en cada encargo: se aplica siempre el prompt base del perfil (de 7 a 68 líneas según el rol); el resto del perfil se lee ante una duda de autoridad, formato o escalación, y del protocolo solo la sección que el encargo toque. `AGENTS.md` y el contexto del módulo no cambian; `sec-eng` conserva «nunca revisas sin PRD y HLD». Prueba del 2026-12-21 con `sec-eng` sobre un diff de dos DTO (solo saltos de línea): veredicto correcto con 3 llamadas a herramientas, pero la primera redacción («bastan este archivo y el encargo») hizo que no abriera ni el prompt base ni PRD/HLD; se corrigió a «lee siempre el prompt base». Segunda corrida con la redacción corregida, mismo encargo: mismo veredicto, abrió solo la Parte II del perfil (líneas 310-377) y nada del protocolo, 5 llamadas frente a 3 y unos 45.700 tokens frente a 44.000. Tercera corrida, `sr-qa` en Sonnet 5.5 con una revisión de solo lectura de specs ajustados del CRM (unas 80 líneas de diff): abrió solo la Parte II de su perfil (líneas 341-396), nada del protocolo ni de las skills; 20 llamadas, unos 127.000 tokens, 131 s; hallazgos con `archivo:línea` cotejados en la principal. Tres corridas de solo lectura, sin comparación contra la definición anterior y sin encargos de implementación |
+
+Pendientes de decisión del CTO, sin cambio aplicado:
+
+- Que el orquestador ejecute arreglos acotados: descartado por el titular el 2026-12-21. Exigiría cambiar el límite «sin código productivo» y definir quién revisa lo que escribe el orquestador.
+- Historial de versiones dentro de protocolo, perfiles e `INDEX.md`; moverlo aquí exige cambiar la regla del protocolo §9.
+- Reescritura de las skills de flujo heredadas (`verification-before-completion`, `systematic-debugging`, `receiving-code-review`, `executing-plans`, `writing-plans`, `brainstorming`) y reducción de la matriz de dispatch.
+
+### Cierre frente a la guía (2026-12-21)
+
+Segunda pasada sobre los mismos archivos, patrón por patrón. Verificación: `sync:skills:check`, `sync:agents:check`, `sync:mcp:check` y `audit:doc-locations` en verde; `audit:adr-citations` con 0 bloqueantes; `test:tooling` 411 pasan, 0 fallan, 2 omitidas.
+
+| Patrón de la guía | Estado | Evidencia |
+| --- | --- | --- |
+| Hechos desfasados y reglas que se contradicen | Cerrado | Filas 1 a 11; las citas que quedan son de historial |
+| Delegación obligatoria | Parcial, por decisión | Fila 12: lecturas a criterio del orquestador; código y pruebas se delegan siempre |
+| Lectura fija antes de cada encargo | Cerrado en ejecutores | Fila 13, tres corridas de solo lectura; los 8 auxiliares no se tocaron |
+| Énfasis en mayúsculas | Cerrado | 0 en `AGENTS.md`, `CLAUDE.md`, bootstrap, subagentes, prompts operativos y las seis skills de flujo (fila 14) |
+| Revisor por paso | Cerrado | Fila 14: `executing-plans` pide una revisión independiente por ola, y por tarea solo en seguridad, tenant, migraciones, dinero o contrato compartido |
+| Rituales de verificación y andamios de razonamiento | Cerrado | Fila 14: las tres skills pasan de reglas absolutas a principio, razón y criterio de cierre |
+| Presupuestos de tokens o de turnos | No aplica | Ningún tope en subagentes ni prompts |
+| Roles fijos de subagente | Se conserva | RACI y separación productor-aprobador: límite duro, no andamio |
+| Límites duros y aprobaciones | Se conserva | Hooks, gates y aprobación del CTO sin cambio |
+| Medir antes y después | Sin hacer | No hay línea base de tokens ni de tiempo por fase |
+
+Después del cierre, el titular pidió corregir lo abierto (fila 14) y los modelos desfasados:
+
+| # | Archivo | Corrección |
+| --- | --- | --- |
+| 14 | `.agents/skills/{verification-before-completion,systematic-debugging,receiving-code-review,executing-plans,writing-plans,brainstorming}/SKILL.md` | Las seis skills heredadas se reescriben sin énfasis en mayúsculas, amenazas ni frases de anuncio, con el porqué de cada regla; pasan de 1.137 a 463 líneas. Se conservan los límites: aprobación del diseño antes de implementar, causa antes del arreglo, evidencia antes de afirmar, sin commit por tarea. `executing-plans` cambia la revisión en dos etapas por tarea por una revisión independiente por ola |
+| 15 | Este informe, §10.1 y la fila de `github-ops` | `boundary-reviewer` figura como opus y `github-ops` como haiku, igual que sus definiciones y el §19 |
+| 16 | `.claude/agents/sr-backend.md` y sus generados | El prompt de ejecución se exige en olas de fase; un arreglo acotado se implementa con el encargo que lo delega. Decía «sin prompt de ejecución no implementes», que chocaba con la delegación de arreglos de `CLAUDE.md` |
+| 17 | Protocolo (v1.14) §9 y los 19 documentos de `docs/roles/` | El historial de versiones pasa de la cabecera a una sección final. Traslado sin cambio normativo: los perfiles no suben versión |
+| 18 | `AGENTS.md` → Skills Dispatch, prompts de activación y de análisis de dispatch, perfil AI-EM-ARCH (v2.10) y skill `iwana-cierre-fase` | La matriz de dispatch se exige solo en olas multiagente o de otra sesión, la condición del launcher, y pierde la lista de skills descartadas |
+
+Queda abierto: la medición antes y después (sin línea base). Las skills reescritas y las tres decisiones de las filas 16 a 18 no se probaron con un encargo real.
+

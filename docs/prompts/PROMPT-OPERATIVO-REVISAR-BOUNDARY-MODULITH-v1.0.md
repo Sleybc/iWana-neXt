@@ -20,7 +20,6 @@ Instrucciones:
 - Si no encuentras hallazgos, dilo explícitamente y menciona riesgos residuales o vacios de validacion.
 - Usa como referencias principales:
   - AGENTS.md
-  - .github/copilot-instructions.md
   - .github/instructions/api.instructions.md
   - .github/instructions/portal.instructions.md
   - .github/instructions/web.instructions.md

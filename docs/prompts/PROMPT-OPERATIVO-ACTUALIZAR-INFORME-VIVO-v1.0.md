@@ -12,7 +12,7 @@ Instrucciones:
 - Identifica primero el informe vigente mas relacionado en `docs/informes/`.
 - Si existe un informe vivo aplicable, actualizalo en lugar de crear uno nuevo.
 - Si no existe uno claramente relacionado, propon el archivo correcto siguiendo la convencion documental del repo.
-- Mantén la salida alineada a la gobernanza documental de `AGENTS.md`, `.github/copilot-instructions.md` y `.github/instructions/docs.instructions.md`.
+- Mantén la salida alineada a la gobernanza documental de `AGENTS.md` y `.github/instructions/docs.instructions.md`.
 - Incluye solo informacion verificable a partir del codigo, pruebas y documentos presentes en el repo.
 - Resume:
   - objetivo del cambio
@@ -25,5 +25,4 @@ Instrucciones:
 
 Contexto recomendado a revisar antes de editar:
 - AGENTS.md
-- .github/copilot-instructions.md
 - .github/instructions/docs.instructions.md

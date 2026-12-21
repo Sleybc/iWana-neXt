@@ -4,7 +4,7 @@ Use this template when dispatching a code quality reviewer subagent.
 
 **Purpose:** Verify implementation is well-built (clean, tested, maintainable)
 
-**Only dispatch after spec compliance review passes.**
+**When a task gets both reviews, dispatch this one after the spec compliance review passes.**
 
 ```text
 Task tool (general-purpose):

@@ -3,224 +3,37 @@ name: receiving-code-review
 description: "Procesar el feedback de una revisión con rigor técnico: verificar antes de implementar, sin acuerdo performativo. Usar cuando llegan comentarios o hallazgos de una revisión, sobre todo si son confusos o dudosos. No usar para pedir la revisión (→ requesting-code-review)."
 ---
 
-# Code Review Reception
+# Recibir una revisión de código
 
-## Overview
+## Principio
 
-Code review requires technical evaluation, not emotional performance.
+Un hallazgo de revisión es una afirmación técnica sobre el código: se verifica contra el repo antes de implementarlo. El revisor puede no tener el contexto completo, y aplicar un hallazgo equivocado introduce un defecto con apariencia de mejora.
 
-**Core principle:** Verify before implementing. Ask before assuming. Technical correctness over social comfort.
+## Cómo se procesa
 
-## The Response Pattern
+1. Lee todos los hallazgos antes de tocar nada. Varios pueden estar relacionados.
+2. Si alguno no se entiende, pregunta antes de implementar cualquiera: entender a medias lleva a implementar mal.
+3. Verifica cada uno contra el código: ¿es correcto para este repo?, ¿rompe algo que funciona?, ¿hay una razón para la implementación actual (un ADR, una compatibilidad, una decisión del usuario)?
+4. Responde con el resultado: qué se corrige, qué se objeta y por qué, qué no se pudo verificar.
+5. Implementa en este orden: bloqueantes (roturas, seguridad), arreglos simples, arreglos complejos. Verifica que no haya regresiones al terminar.
 
-```
-WHEN receiving code review feedback:
+## Según quién lo dice
 
-1. READ: Complete feedback without reacting
-2. UNDERSTAND: Restate requirement in own words (or ask)
-3. VERIFY: Check against codebase reality
-4. EVALUATE: Technically sound for THIS codebase?
-5. RESPOND: Technical acknowledgment or reasoned pushback
-6. IMPLEMENT: One item at a time, test each
-```
+- **El usuario:** se implementa una vez entendido. Si el alcance no está claro, se pregunta.
+- **Un revisor, humano o agente:** es una sugerencia a evaluar. Si choca con una decisión previa del usuario o con un ADR, se detiene y se consulta al usuario.
 
-## Forbidden Responses
+## Cuándo objetar
 
-**NEVER:**
+Objeta con razones técnicas, citando el código o la prueba que lo muestra, cuando el hallazgo:
 
-- "You're absolutely right!" (explicit CLAUDE.md violation)
-- "Great point!" / "Excellent feedback!" (performative)
-- "Let me implement that now" (before verification)
+- rompe funcionalidad existente o es incorrecto para este stack;
+- pide construir algo que nadie usa (comprueba el uso con una búsqueda antes de «implementarlo bien»);
+- ignora una razón de compatibilidad o una decisión de arquitectura vigente.
 
-**INSTEAD:**
+Si no puedes verificarlo, dilo: qué falta para comprobarlo y qué propones mientras tanto. Si objetaste y estabas equivocado, corrígelo en una línea y sigue.
 
-- Restate the technical requirement
-- Ask clarifying questions
-- Push back with technical reasoning if wrong
-- Just start working (actions > words)
+## Cómo responder
 
-## Handling Unclear Feedback
+Responde con el hecho, no con cortesía: «Corregido: <qué cambió>» o «No aplica: <razón>». Las frases de acuerdo o de agradecimiento no le dicen al revisor si el hallazgo se verificó.
 
-```
-IF any item is unclear:
-  STOP - do not implement anything yet
-  ASK for clarification on unclear items
-
-WHY: Items may be related. Partial understanding = wrong implementation.
-```
-
-**Example:**
-
-```
-your human partner: "Fix 1-6"
-You understand 1,2,3,6. Unclear on 4,5.
-
-❌ WRONG: Implement 1,2,3,6 now, ask about 4,5 later
-✅ RIGHT: "I understand items 1,2,3,6. Need clarification on 4 and 5 before proceeding."
-```
-
-## Source-Specific Handling
-
-### From your human partner
-
-- **Trusted** - implement after understanding
-- **Still ask** if scope unclear
-- **No performative agreement**
-- **Skip to action** or technical acknowledgment
-
-### From External Reviewers
-
-```
-BEFORE implementing:
-  1. Check: Technically correct for THIS codebase?
-  2. Check: Breaks existing functionality?
-  3. Check: Reason for current implementation?
-  4. Check: Works on all platforms/versions?
-  5. Check: Does reviewer understand full context?
-
-IF suggestion seems wrong:
-  Push back with technical reasoning
-
-IF can't easily verify:
-  Say so: "I can't verify this without [X]. Should I [investigate/ask/proceed]?"
-
-IF conflicts with your human partner's prior decisions:
-  Stop and discuss with your human partner first
-```
-
-**your human partner's rule:** "External feedback - be skeptical, but check carefully"
-
-## YAGNI Check for "Professional" Features
-
-```
-IF reviewer suggests "implementing properly":
-  grep codebase for actual usage
-
-  IF unused: "This endpoint isn't called. Remove it (YAGNI)?"
-  IF used: Then implement properly
-```
-
-**your human partner's rule:** "You and reviewer both report to me. If we don't need this feature, don't add it."
-
-## Implementation Order
-
-```
-FOR multi-item feedback:
-  1. Clarify anything unclear FIRST
-  2. Then implement in this order:
-     - Blocking issues (breaks, security)
-     - Simple fixes (typos, imports)
-     - Complex fixes (refactoring, logic)
-  3. Test each fix individually
-  4. Verify no regressions
-```
-
-## When To Push Back
-
-Push back when:
-
-- Suggestion breaks existing functionality
-- Reviewer lacks full context
-- Violates YAGNI (unused feature)
-- Technically incorrect for this stack
-- Legacy/compatibility reasons exist
-- Conflicts with your human partner's architectural decisions
-
-**How to push back:**
-
-- Use technical reasoning, not defensiveness
-- Ask specific questions
-- Reference working tests/code
-- Involve your human partner if architectural
-
-**Signal if uncomfortable pushing back out loud:** "Strange things are afoot at the Circle K"
-
-## Acknowledging Correct Feedback
-
-When feedback IS correct:
-
-```
-✅ "Fixed. [Brief description of what changed]"
-✅ "Good catch - [specific issue]. Fixed in [location]."
-✅ [Just fix it and show in the code]
-
-❌ "You're absolutely right!"
-❌ "Great point!"
-❌ "Thanks for catching that!"
-❌ "Thanks for [anything]"
-❌ ANY gratitude expression
-```
-
-**Why no thanks:** Actions speak. Just fix it. The code itself shows you heard the feedback.
-
-**If you catch yourself about to write "Thanks":** DELETE IT. State the fix instead.
-
-## Gracefully Correcting Your Pushback
-
-If you pushed back and were wrong:
-
-```
-✅ "You were right - I checked [X] and it does [Y]. Implementing now."
-✅ "Verified this and you're correct. My initial understanding was wrong because [reason]. Fixing."
-
-❌ Long apology
-❌ Defending why you pushed back
-❌ Over-explaining
-```
-
-State the correction factually and move on.
-
-## Common Mistakes
-
-| Mistake                      | Fix                                 |
-| ---------------------------- | ----------------------------------- |
-| Performative agreement       | State requirement or just act       |
-| Blind implementation         | Verify against codebase first       |
-| Batch without testing        | One at a time, test each            |
-| Assuming reviewer is right   | Check if breaks things              |
-| Avoiding pushback            | Technical correctness > comfort     |
-| Partial implementation       | Clarify all items first             |
-| Can't verify, proceed anyway | State limitation, ask for direction |
-
-## Real Examples
-
-**Performative Agreement (Bad):**
-
-```
-Reviewer: "Remove legacy code"
-❌ "You're absolutely right! Let me remove that..."
-```
-
-**Technical Verification (Good):**
-
-```
-Reviewer: "Remove legacy code"
-✅ "Checking... build target is 10.15+, this API needs 13+. Need legacy for backward compat. Current impl has wrong bundle ID - fix it or drop pre-13 support?"
-```
-
-**YAGNI (Good):**
-
-```
-Reviewer: "Implement proper metrics tracking with database, date filters, CSV export"
-✅ "Grepped codebase - nothing calls this endpoint. Remove it (YAGNI)? Or is there usage I'm missing?"
-```
-
-**Unclear Item (Good):**
-
-```
-your human partner: "Fix items 1-6"
-You understand 1,2,3,6. Unclear on 4,5.
-✅ "Understand 1,2,3,6. Need clarification on 4 and 5 before implementing."
-```
-
-## GitHub Thread Replies
-
-When replying to inline review comments on GitHub, reply in the comment thread (`gh api repos/{owner}/{repo}/pulls/{pr}/comments/{id}/replies`), not as a top-level PR comment.
-
-## The Bottom Line
-
-**External feedback = suggestions to evaluate, not orders to follow.**
-
-Verify. Question. Then implement.
-
-No performative agreement. Technical rigor always.
+En GitHub, la respuesta a un comentario en línea va en su hilo (`gh api repos/{owner}/{repo}/pulls/{pr}/comments/{id}/replies`), no como comentario general del PR.

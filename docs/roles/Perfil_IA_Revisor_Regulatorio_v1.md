@@ -3,7 +3,7 @@
 ## Verificador auxiliar — iWana neXt Platform
 
 **Versión:** 1.0
-**Estado:** Vigente — verificador auxiliar (aprobado por el usuario titular del repositorio, 2026-11-30; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §18)
+**Estado:** Vigente — verificador auxiliar (historial al final del documento)
 **Fecha:** 2026-11-30
 **Clasificación:** Técnico — Confidencial
 **Identificador:** AI-REG-REV
@@ -50,3 +50,11 @@ Tabla `valor o cita · fuente declarada · veredicto` y lista de archivos revisa
 - **Lo invocan:** AI-SR-FULL, AI-FE-PLATFORM, AI-PROD-UX o AI-DATA-ENG cuando una ola toca valores normativos de Billing, CRM/Portal, Assurance/PQR, Reporting o HCM/SG-SST; AI-EM-ARCH al cerrar una definición o consolidar. Se corre antes de `gate-verifier`.
 - **Deriva a:** AI-EM-ARCH (contradicción entre el diff y su documento), AI-SEC-ENG (PII afectada). Un valor sin fuente se reporta como «requiere decisión del responsable del proyecto»: el CTO consulta a Legal.
 - **Reporta a:** el agente que lo invocó. No participa en la red de consulta §6.1.
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** aprobado por el usuario titular del repositorio, 2026-11-30; ver [informe vivo de roles](../informes/INFORME-ROLES-ECOSISTEMA-MULTIAGENTE-v1.0.md) §18

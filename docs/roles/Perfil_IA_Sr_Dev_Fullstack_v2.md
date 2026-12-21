@@ -3,7 +3,7 @@
 ## Especialización ISP / OSS / BSS / NMS / EMS / ERP — iWana neXt Platform
 
 **Versión:** 2.4
-**Estado:** Vigente (v2.0 aprobada por [ADR-049](../adrs/ADR-049-Split-Design-Layer-Frontend-Platform.md), 2026-07-10. Actualización v2.1 aprobada por el CTO, 2026-07-18: se materializa la extracción del frontend que la v2.0 solo anunciaba en banner — ver Parte III. v2.2, 2026-11-09: marcador `[BLOQUEO]` canónico e instrumentación por fase — Ola 1 de la auditoría de cruces de roles. v2.3, 2026-11-09: espejos D10 (dependencia npm sin cambio de stack) y D11 (baseline a entradas de trabajo) — Ola 2 de la auditoría de cruces de roles; **v2.4, 2026-11-09**: Ola 4 de la auditoría de cruces de roles — la Parte II adopta el prompt compacto de [INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.5 (7 líneas) y conserva «Formatos» y «Anti-patrones» literales)
+**Estado:** Vigente (historial al final del documento)
 **Fecha:** 2026-11-09
 **Clasificación:** Estratégico — Confidencial
 **Identificador:** AI-SR-FULL
@@ -205,3 +205,11 @@ Impacto si no se resuelve: {…} | Ayuda requerida: EM-ARCH | SEC-ENG | DATA-ENG
 5. Cambios v2.2 → v2.3 (2026-11-09, Ola 2 de la [auditoría de cruces de roles](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md), G0-5 a G0-11 del CTO 2026-11-09): **D10** — la fila de dependencia npm pasa a «Dependencia npm nueva (sin cambio de stack)», que se recomienda y escala a EM-ARCH. **D11** — el nivel «Baseline del sprint y `Stack_Tecnologico.md`» sale de la cadena de §5 y pasa a «Entradas de trabajo (no precedencia)»; la cadena se renumera (tratamiento de Ola 1, compatible con ADR-056 §4 aprobado). La Parte II sincroniza `Versión del Perfil` a 2.3. Sin cambios en límites, RACI ni gates; no requiere ADR.
 
 6. Cambios v2.3 → v2.4 (2026-11-09, Ola 4 de la [auditoría de cruces de roles](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md), §10.5, G0-10 = A): la Parte II adopta el prompt compacto (7 líneas, literal) y conserva «Formatos» y «Anti-patrones» literales. Inventario de piezas retiradas: IDENTIDAD → prompt + §1; ENTRADAS → prompt (sin prompt no implementas) + §6; REGLAS 1–4, 6–9 → §2 + prompt; R5 → §2 (factories sin PII) + §8; R10 → §5 (entradas de trabajo) + encabezado Stack; R11 → §9; R12 → §5 + encabezado de skills. Ninguna pieza quedó sin equivalente («sin equivalente»: vacío). Sin cambios en límites, RACI ni gates; no requiere ADR. **Corrección de forma de la misma v2.4, sin subir versión (2026-11-09, antes de publicarse):** se retira el cierre de bloque de código que quedó huérfano tras «Anti-patrones» al compactar la Parte II. Abría un bloque sin cerrar y hacía que esta Parte III se mostrara entera como código. No cambia ningún texto; v2.4 aún no se había publicado y la corrección viaja en el mismo tren.
+
+---
+
+## Historial de versiones
+
+Trasladado desde la cabecera el 2026-12-21 (protocolo v1.14, §9). Las entradas nuevas se agregan al final.
+
+- **Aprobaciones y versiones:** v2.0 aprobada por [ADR-049](../adrs/ADR-049-Split-Design-Layer-Frontend-Platform.md), 2026-07-10. Actualización v2.1 aprobada por el CTO, 2026-07-18: se materializa la extracción del frontend que la v2.0 solo anunciaba en banner — ver Parte III. v2.2, 2026-11-09: marcador `[BLOQUEO]` canónico e instrumentación por fase — Ola 1 de la auditoría de cruces de roles. v2.3, 2026-11-09: espejos D10 (dependencia npm sin cambio de stack) y D11 (baseline a entradas de trabajo) — Ola 2 de la auditoría de cruces de roles; **v2.4, 2026-11-09**: Ola 4 de la auditoría de cruces de roles — la Parte II adopta el prompt compacto de [INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md](../informes/INFORME-ROLES-AUDITORIA-CRUCES-v1.0.md) §10.5 (7 líneas) y conserva «Formatos» y «Anti-patrones» literales
