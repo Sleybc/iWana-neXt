@@ -1149,4 +1149,23 @@ test.describe('Tablero de oportunidades · permisos', () => {
     await expect(page.getByText('No hay oportunidades abiertas', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Nueva oportunidad' })).toHaveCount(0);
   });
+
+  test('llegar con #nueva-oportunidad abre el diálogo y al cerrarlo quita el hash sin perder la query', async ({
+    page,
+  }) => {
+    await setupBoard(page);
+    await openBoard(page, 'light', '?view=all#nueva-oportunidad');
+    const dialog = page.getByRole('dialog', { name: 'Nueva oportunidad' });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/dashboard\/crm\/expedientes\?view=all$/);
+  });
+
+  test('sin crm.expedientes.manage, #nueva-oportunidad no abre el diálogo', async ({ page }) => {
+    const permissions = ALL_READ_PERMISSIONS.filter((key) => key !== 'crm.expedientes.manage');
+    await setupBoard(page, { permissions });
+    await openBoard(page, 'light', '#nueva-oportunidad');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
 });

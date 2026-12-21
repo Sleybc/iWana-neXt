@@ -143,6 +143,8 @@ function plural(count: number): string {
   return `${count} ${count === 1 ? 'oportunidad' : 'oportunidades'}`;
 }
 
+const CREATE_HASH = '#nueva-oportunidad';
+
 function ExpedientesLandingClientInner() {
   const router = useRouter();
   const tableShellRef = useRef<HTMLDivElement | null>(null);
@@ -215,6 +217,18 @@ function ExpedientesLandingClientInner() {
   useEffect(() => {
     setDocumentDraft(urlDocument);
   }, [urlDocument]);
+
+  // Entradas externas (alta de suscriptor, alertas) llegan con `#nueva-oportunidad`; el hash se lee en efecto por la hidratación.
+  useEffect(() => {
+    if (canCreate && window.location.hash === CREATE_HASH) setCreateOpen(true);
+  }, [canCreate]);
+
+  const closeCreate = () => {
+    setCreateOpen(false);
+    if (window.location.hash === CREATE_HASH) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -401,7 +415,7 @@ function ExpedientesLandingClientInner() {
   }
 
   function handleCreated(result: ExpedienteCreatedResult) {
-    setCreateOpen(false);
+    closeCreate();
     setNotice(
       result.attributionFailed
         ? { kind: 'attribution', id: result.id, fullName: result.fullName }
@@ -1055,7 +1069,7 @@ function ExpedientesLandingClientInner() {
         <ExpedienteCreateDialog
           employees={employees}
           returnFocusRef={createButtonRef}
-          onClose={() => setCreateOpen(false)}
+          onClose={closeCreate}
           onCreated={handleCreated}
         />
       ) : null}

@@ -466,11 +466,17 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
     // Primer caso: conversión HTTP real con expediente sin canal principal.
     const noContact = await seedExpediente(false, true, page);
 
-    // El ingreso comercial abre el formulario de Oportunidades.
+    // El ingreso comercial lleva al tablero de Oportunidades; el formulario de alta es el diálogo
+    // de «Nueva oportunidad» (spec CRM 2026-05-11 §9.4), que ya no vive en línea.
     await page.goto('/dashboard/crm/subscribers/new');
     await expect(page).toHaveURL(/\/dashboard\/crm\/expedientes#nueva-oportunidad$/);
-    await expect(page.getByRole('heading', { name: 'Nueva oportunidad' })).toBeVisible();
+    // El hash `#nueva-oportunidad` abre el diálogo por sí solo, sin pulsar el botón.
+    const createDialog = page.getByRole('dialog', { name: 'Nueva oportunidad' });
+    await expect(createDialog).toBeVisible();
+    await expect(createDialog.getByRole('heading', { name: 'Nueva oportunidad' })).toBeVisible();
     expect(createRequests).toHaveLength(0);
+    await page.keyboard.press('Escape');
+    await expect(createDialog).toHaveCount(0);
 
     await page.goto(`/dashboard/crm/subscribers/${noContact.subscriberId}`);
     await expect(page.getByRole('heading', { name: noContact.fullName })).toBeVisible();

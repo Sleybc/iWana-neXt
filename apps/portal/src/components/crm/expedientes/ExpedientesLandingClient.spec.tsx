@@ -257,6 +257,36 @@ describe('ExpedientesLandingClient', () => {
       });
   });
 
+  describe('entrada por #nueva-oportunidad', () => {
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('con el hash y permiso abre el diálogo y al cerrarlo quita el hash conservando la query', async () => {
+      window.history.replaceState(
+        null,
+        '',
+        '/dashboard/crm/expedientes?view=open#nueva-oportunidad',
+      );
+      renderLanding();
+      expect(await screen.findByRole('dialog', { name: 'Nueva oportunidad' })).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Nueva oportunidad' }), {
+        key: 'Escape',
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Nueva oportunidad' })).not.toBeInTheDocument(),
+      );
+      expect(window.location.hash).toBe('');
+      expect(window.location.search).toBe('?view=open');
+    });
+
+    it('con el hash y sin permiso de alta no abre nada', async () => {
+      window.history.replaceState(null, '', '/dashboard/crm/expedientes#nueva-oportunidad');
+      mockHasPermission.mockImplementation((p) => p !== 'crm.expedientes.manage');
+      renderLanding();
+      await waitFor(() => expect(crmApiMock.listExpedientes).toHaveBeenCalled());
+      expect(screen.queryByRole('dialog', { name: 'Nueva oportunidad' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('cabecera y alta', () => {
     it('el alta es un botón de la cabecera y ya no hay formulario fijo en la página', async () => {
       renderLanding();
