@@ -4049,3 +4049,5 @@ Rediseño aprobado por el dueño sobre la lámina `docs/prototipo/prototipo_ingr
 **Ajuste posterior:** bajo `sm` (640 px) el enlace «¿Olvidaste tu contraseña?» pasa bajo el campo, a la derecha; antes, entre 320 y 412 px la fila ensanchaba la columna y el campo de contraseña se salía del formulario. Cubierto por E2E a 320, 360 y 390 px en portal y web.
 
 **Límites:** verificar correo excede el alto de la ventana en 41 px a 1600 × 900; la marca de empresa se revisó con datos simulados; sin lector de pantalla real.
+
+**Publicación y G6.5:** `32748462` y `afc75c4e` publicados el 2026-12-20. G6.5 GO sobre `afc75c4e`: CI `50649258891` en success (el primer intento cortó «Unit tests (portal)» a los 15 min; relanzado, 119 suites y 2023 pruebas) y E2E Web Admin Smoke `50649258817` en success. «Unit tests (portal)» tarda entre 9 y 14 min con límite de 15: subir el límite es decisión del dueño.

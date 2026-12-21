@@ -1,6 +1,6 @@
 # INFORME — Estilo suave y tablero de Oportunidades
 
-**Versión:** 1.0 · **Estado:** fase abierta; ola 1 en `b98ad30e`, olas 2 y 3 en G6 para un solo commit; nada publicado ni desplegado · **Plan:** [`2026-12-20-estilo-suave-y-tablero-oportunidades.md`](../plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md)
+**Versión:** 1.0 · **Estado:** fase cerrada el 2026-12-21; olas en `b98ad30e` y `d72c7513`, correcciones en `2698a365`, `56af0c56` y `fb80bbe1`; el estable tiene el portal en `56af0c56` y consola, API y worker en `d72c7513`; publicación en «Cierre de la fase»; G6.5 pendiente del CI del push · **Plan:** [`2026-12-20-estilo-suave-y-tablero-oportunidades.md`](../plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md)
 
 ## Ola 1 — Piezas compartidas (2026-12-20)
 
@@ -157,3 +157,56 @@ Encargo: [`PROMPT-TRANSVERSAL-ESTILO-SUAVE-OLA3-v1.0.md`](../prompts/PROMPT-TRAN
 En la primera corrida completa del portal falló `AssetLoansPanel.spec.tsx` («muestra estado vacío cuando no hay comodatos»), ajeno a la fase. Pasó en la corrida completa siguiente, 5 de 5 aislado y 3 de 3 con otro spec en paralelo: intermitente bajo carga, sin causa en el diff.
 
 **No verificado:** el marcador de carga de la fecha y el Inicio a 1090 px en un navegador con datos reales; dos rutas que la simulación dejó en error o «no encontrado» (regularizar aprovisionamiento y detalle de un servicio); tablas con datos de usuarios del portal y de usuarios y auditoría de la consola; diálogos de segundo nivel y paneles laterales; lo ya listado en la ola 2.
+
+## Cierre de la fase (2026-12-21)
+
+**Correcciones tras ver el tablero en el estable con datos reales** (un nombre de 45 caracteres; las pruebas usaban nombres cortos)
+
+| Commit     | Defecto                                                                                              | Arreglo                                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `2698a365` | La tabla medía 780 px en 753 y cortaba la flecha; en el celular el nombre se salía de la tarjeta     | El nombre se recorta con puntos suspensivos y lleva `title`; la fecha va en una línea                                            |
+| `56af0c56` | «Origen» quedaba en 94 px y cinco líneas (fila de 105 px)                                            | Ancho mínimo en la celda y canal en una línea                                                                                    |
+| `56af0c56` | En el celular la pestaña «Cerradas» quedaba fuera de la vista y el borde atenuado de `Tabs` no salía | Bajo `sm` se ocultan el icono y el conteo (decisión del dueño; el conteo sigue en el nombre accesible); `Tabs` observa sus hijos |
+
+Medido en el estable a 1090 px: desborde 27 → 0 px, «Origen» 94 → 176 px, fila 105 → 69 px. A 375 px las tres pestañas caben (342 de 342 px) con 44 px de alto. E2E del tablero: 91 de 91 con `fb80bbe1`.
+
+**Despliegue al estable** (desde commits locales, runbook §1.3): `d72c7513` en consola, portal, API y worker, sin migraciones ni cambios de compose o nginx; luego solo el portal en `2698a365` y `56af0c56`. Los nueve contenedores quedaron sanos. Respaldo usado: el volcado horario previo (runbook §1.3, paso 6), sin restore de prueba. CA-11 en modo remoto: 92 de 93. Falla C7 (log de acceso de nginx): `docker logs --since` devuelve vacío para el contenedor de nginx con Docker 29.10.2, aunque el log tiene las líneas esperadas; el despliegue no tocó nginx y no se sabe si ya pasaba.
+
+**Líneas de la fase** (`afc75c4e..fb80bbe1`): código y pruebas, 106 archivos, +4972 −1035; documentos, 10 archivos, +1796 −182.
+
+**Atajos**
+
+| Marcador                                             | Dónde                             | Cuándo subir                                   |
+| ---------------------------------------------------- | --------------------------------- | ---------------------------------------------- |
+| Orden por nombre sin índice sobre `LOWER(full_name)` | `expediente.service.ts`           | Si el listado por nombre se vuelve lento       |
+| Tonos de etapa de la ficha fuera de `StageBadge`     | `expediente-ui.ts`                | Al revisar la ficha de la oportunidad          |
+| Relleno `xl:[&_td]:px-2` en la tabla de perfiles     | `AccessControlSettingsClient.tsx` | Prop de densidad de `Table` al segundo consumo |
+
+**Regresión hallada por el gate del tren** (`fb80bbe1`): el tablero cambió el formulario de alta en la página por una ventana, y tres entradas (redirección de «nuevo suscriptor», lista de suscriptores y avisos de primeros pasos) siguen enlazando al ancla `#nueva-oportunidad`: llegaban al tablero sin abrir nada. Ahora el ancla abre la ventana si el perfil puede crear, y al cerrarla se quita de la dirección. La destapó `portal-crm-contact-pending-live.spec.ts`, que solo corre con API real; quedó adaptado y exige que la ventana abra tras la redirección.
+
+**Gates** ([lista de `AGENTS.md`](../../AGENTS.md)): `pnpm prepush` sobre `fb80bbe1`, 28 comprobaciones, 0 fallos y 2 avisos que solo cubre CI (611 suites de `api` y 323 de `portal`), en 1334 s. La corrida anterior, sobre `56af0c56`, dio el rojo de arriba.
+
+| Gate                                   | Resultado                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Lint y typecheck                       | 8 paquetes, sin errores                                                                     |
+| Unit `api` / `portal` / `web`          | 696 / 2066 / 472 pruebas, 0 fallos (relacionadas con el cambio)                             |
+| Unit `worker` / `db` / `shared` / `ui` | 284 / 498 (paquete completo) / 107 / 1219 pruebas, 0 fallos                                 |
+| E2E portal / consola / API real        | 272 pasan y 8 omitidas (9 specs) / 8 de 8 / 103 de 103 (4 specs)                            |
+| Herramientas y documentos              | `test:tooling` 411 pasan, 0 fallos; `sync:*:check` y auditorías documentales en verde       |
+| Seguridad, boundaries y contratos      | `sec-eng`, `boundary-reviewer` y `contract-drift-reviewer` GO (olas 2 y 3); sin migraciones |
+
+Las suites completas de los cinco paquetes corrieron antes del commit de las olas 2 y 3 (tabla de la ola 3); después solo cambió el tablero del portal y `Tabs`. Revisión documental (`docs-governance`): sin hallazgos de nombre, carpeta, enlaces ni PII; sus dos bloqueantes (G6.5 anunciado sin registro y gates sin cifras) se corrigieron aquí.
+
+**Pendientes**
+
+| Pendiente                                                                                        | Responsable         |
+| ------------------------------------------------------------------------------------------------ | ------------------- |
+| Subir `baseline.passed` de `e2e/r41-shards.json` con el conteo de CI y medir el spec del tablero | `sr-qa`, tras el CI |
+| C7 de CA-11: leer el log de nginx sin `--since`                                                  | `plat-ops`          |
+| Redesplegar el portal (`fb80bbe1`) y la consola (arreglo de `Tabs`)                              | `plat-ops`          |
+| Registrar el G6.5 de esta fase en el siguiente commit funcional (ADR-107)                        | AI-EM-ARCH          |
+| Capturas `*-win32.png` desfasadas desde la ola 1                                                 | `sr-qa`, en Windows |
+| Pendientes de piezas anotados en la ola 3 y en el contrato v2.54                                 | `ds-owner`          |
+| Siguiente módulo del programa: ficha de la oportunidad (`StageFunnel`, tonos de etapa)           | Dueño               |
+
+**No verificado:** la pestaña «Abiertas» con filas y el orden por nombre o fecha con datos reales (el estable tiene una oportunidad); el orden por nombre contra la collation de Postgres; el arreglo global de `Tabs` contra los E2E de otras pantallas con pestañas fuera del gate del tren; anchos menores de 375 px; lector de pantalla y navegadores distintos de Chromium.
