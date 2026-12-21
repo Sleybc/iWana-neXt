@@ -520,15 +520,18 @@ function ExpedientesLandingClientInner() {
     `/dashboard/crm/expedientes/${expediente.id}`;
   const rowLink = (expediente: ExpedienteRecord) =>
     canRead ? (
-      <Button asChild variant="bare">
-        <Link href={detailHref(expediente)}>
-          <span className="truncate text-sm font-semibold text-iwana-primary underline-offset-4 group-hover/row:underline dark:text-white/90">
+      <Button asChild variant="bare" className="min-w-0 max-w-full">
+        <Link href={detailHref(expediente)} title={expedienteName(expediente)}>
+          <span className="min-w-0 truncate text-sm font-semibold text-iwana-primary underline-offset-4 group-hover/row:underline dark:text-white/90">
             {expedienteName(expediente)}
           </span>
         </Link>
       </Button>
     ) : (
-      <span className="block min-w-0 truncate text-sm font-semibold">
+      <span
+        className="block min-w-0 truncate text-sm font-semibold"
+        title={expedienteName(expediente)}
+      >
         {expedienteName(expediente)}
       </span>
     );
@@ -848,7 +851,7 @@ function ExpedientesLandingClientInner() {
                             ? { onActivate: () => router.push(detailHref(expediente)) }
                             : {})}
                         >
-                          <TableCell>
+                          <TableCell className="w-full max-w-0">
                             <div className="flex min-w-0 items-center gap-3">
                               <span aria-hidden="true">
                                 <Avatar name={expedienteName(expediente)} shape="tile" size="md" />
@@ -883,7 +886,7 @@ function ExpedientesLandingClientInner() {
                             </p>
                           </TableCell>
                           <TableCell>
-                            <span className="tabular-nums">
+                            <span className="whitespace-nowrap tabular-nums">
                               {createdAtLabel(expediente.createdAt)}
                             </span>
                           </TableCell>

@@ -429,6 +429,47 @@ for (const env of ENVIRONMENTS) {
       }
     });
 
+    test('ajuste: un nombre largo se recorta con elipsis y no ensancha la tabla ni la tarjeta', async ({
+      page,
+    }) => {
+      const longName = 'Organización de prueba con un nombre deliberadamente largo SAS';
+      await setupBoard(page, { data: [opp(1, longName, 'NUEVO_POTENCIAL'), ...DATASET.slice(1)] });
+      await openBoard(page, env.scheme);
+      const link = page.getByRole('link', { name: longName, exact: true }).locator('visible=true');
+      await expect(link).toBeVisible();
+
+      if (env.mobile) {
+        // Ningún elemento de la tarjeta sobresale del viewport.
+        const card = page
+          .getByRole('list', { name: 'Oportunidades' })
+          .getByRole('listitem')
+          .first();
+        const overflowing = await card.evaluate((root) =>
+          [root, ...Array.from(root.querySelectorAll('*'))]
+            .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+            .map((el) => `${el.tagName}.${String(el.className).slice(0, 40)}`),
+        );
+        expect(overflowing).toEqual([]);
+      } else {
+        // La tabla cabe en su contenedor: sin desplazamiento lateral.
+        const scroller = page.getByRole('table').locator('xpath=..');
+        const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        }));
+        expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+        const created = await page
+          .getByRole('table')
+          .getByRole('row')
+          .nth(1)
+          .getByRole('cell')
+          .nth(3)
+          .boundingBox();
+        expect(created!.height, 'la fecha ocupa una línea').toBeLessThan(80);
+      }
+      await expect(link).toHaveAttribute('title', longName);
+    });
+
     test('a11y (WCAG 2.2 AA): el contraste del texto del tablero cumple, también en la cifra seleccionada', async ({
       page,
     }) => {
