@@ -2,6 +2,15 @@
 
 Generado por `pnpm release` desde packages/shared/src/release/release-notes.json; no editar a mano.
 
+## v0.1.4 — 2026-12-21
+
+- El ingreso al portal y a la consola tiene un diseño nuevo, más claro y con textos más cortos. Las pantallas para recuperar tu contraseña y verificar tu cuenta usan el mismo estilo.
+- El portal y la consola tienen un estilo más suave: botones redondeados, campos con borde más claro y tarjetas con una sombra ligera.
+- Oportunidades tiene un tablero nuevo: la lista va primero, las cifras de arriba filtran la lista, puedes ordenar por nombre o por fecha y en el celular se ve en tarjetas.
+- Crear una oportunidad se hace ahora desde un botón en la cabecera, en una ventana propia.
+- Las oportunidades listas para instalación aparecen en la pestaña En instalación, y el Inicio cuenta las abiertas igual que el tablero.
+- La fecha de creación de cada oportunidad usa la hora de tu empresa.
+
 ## v0.1.3 — 2026-12-17
 
 - Ya puedes reagendar una visita: cambia el día, la hora o el responsable y queda guardado el motivo. En el computador también puedes arrastrarla en la agenda.
