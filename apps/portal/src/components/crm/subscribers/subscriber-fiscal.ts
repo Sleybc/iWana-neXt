@@ -50,6 +50,24 @@ export const FISCAL_MISSING_FIELD_LABELS: Record<SubscriberFiscalMissingField, s
   LEGAL_REPRESENTATIVE: 'Representante legal',
 };
 
+/** Pestaña de la ficha del suscriptor donde se completa cada dato fiscal (`?tab=` y rótulo visible). */
+export const FISCAL_MISSING_FIELD_TABS: Record<
+  SubscriberFiscalMissingField,
+  { tab: 'tributario' | 'datos'; label: 'Tributario' | 'Datos' }
+> = {
+  VAT_RESPONSIBILITY: { tab: 'tributario', label: 'Tributario' },
+  RUT_RESPONSIBILITIES: { tab: 'tributario', label: 'Tributario' },
+  NIT_VERIFICATION_DIGIT: { tab: 'datos', label: 'Datos' },
+  LEGAL_REPRESENTATIVE: { tab: 'datos', label: 'Datos' },
+};
+
+/** Conserva solo los faltantes conocidos, en el orden canónico. */
+export function filterFiscalMissingFields(
+  values: readonly string[] | null | undefined,
+): SubscriberFiscalMissingField[] {
+  return SUBSCRIBER_FISCAL_MISSING_FIELDS.filter((field) => (values ?? []).includes(field));
+}
+
 export function formatVatResponsibility(value: VatResponsibility | null | undefined): string {
   return value ? VAT_RESPONSIBILITY_LABELS[value] : 'Pendiente de completar';
 }
@@ -95,7 +113,5 @@ export function readFiscalDataIncompleteError(
     details && typeof details === 'object' && 'missing' in details
       ? (details as { missing?: unknown }).missing
       : undefined;
-  if (!Array.isArray(rawMissing)) return [];
-
-  return SUBSCRIBER_FISCAL_MISSING_FIELDS.filter((field) => rawMissing.includes(field));
+  return Array.isArray(rawMissing) ? filterFiscalMissingFields(rawMissing) : [];
 }

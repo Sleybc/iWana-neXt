@@ -58,6 +58,7 @@ describe('ExpedienteDetailBootstrapService', () => {
   };
   const subscribersServiceMock = {
     findSummaryByExpedienteId: jest.fn(),
+    findFiscalMissingByExpedienteId: jest.fn(),
   };
   const crmActorReadPortMock = {
     findByIds: jest.fn(),
@@ -383,16 +384,52 @@ describe('ExpedienteDetailBootstrapService', () => {
       errorCode: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
       attempts: 2,
       lastFailedAt: pendingFailure.lastFailedAt,
+      missing: null,
     });
     expect(Object.keys(pending.conversionFailure ?? {}).sort()).toEqual(
-      ['attempts', 'errorCode', 'eventName', 'lastFailedAt'].sort(),
+      ['attempts', 'errorCode', 'eventName', 'lastFailedAt', 'missing'].sort(),
     );
+    expect(pending.conversionFailure).toHaveProperty('missing', null);
+    expect(subscribersServiceMock.findFiscalMissingByExpedienteId).not.toHaveBeenCalled();
 
     findFailure.mockResolvedValueOnce(null);
     const resolved = (await service.getDetailBootstrap('exp-1', 'actor-1')) as unknown as {
       conversionFailure: unknown;
     };
     expect(resolved.conversionFailure).toBeNull();
+  });
+
+  it('calcula en vivo los datos fiscales faltantes cuando el fallo es SUBSCRIBER_FISCAL_DATA_INCOMPLETE', async () => {
+    const projectionQuery = buildProjectionQuery(buildExpediente());
+    const findFailure = jest.fn().mockResolvedValue({
+      eventName: 'crm.expediente.activated',
+      errorCode: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE',
+      attempts: 1,
+      lastFailedAt: new Date('2026-12-20T12:00:00.000Z'),
+    });
+    const manager = {
+      createQueryBuilder: jest.fn().mockReturnValue(projectionQuery),
+      find: jest.fn().mockResolvedValue([]),
+      findOne: findFailure,
+    };
+    mockRunInTenantSchema.mockImplementation(async (_dataSource, _schemaName, callback) =>
+      callback({ manager } as never),
+    );
+    subscribersServiceMock.findFiscalMissingByExpedienteId.mockResolvedValueOnce([
+      'VAT_RESPONSIBILITY',
+      'LEGAL_REPRESENTATIVE',
+    ]);
+
+    const incomplete = await service.getDetailBootstrap('exp-1', 'actor-1');
+    expect(incomplete.conversionFailure?.missing).toEqual([
+      'VAT_RESPONSIBILITY',
+      'LEGAL_REPRESENTATIVE',
+    ]);
+    expect(subscribersServiceMock.findFiscalMissingByExpedienteId).toHaveBeenCalledWith('exp-1');
+
+    subscribersServiceMock.findFiscalMissingByExpedienteId.mockResolvedValueOnce([]);
+    const complete = await service.getDetailBootstrap('exp-1', 'actor-1');
+    expect(complete.conversionFailure?.missing).toEqual([]);
   });
 
   it('acepta flags booleanos serializados y mantiene la proyección segura sin fila raw', async () => {

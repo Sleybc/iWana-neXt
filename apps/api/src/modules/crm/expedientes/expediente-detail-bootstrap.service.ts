@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
-import { AuditAction } from '@iwana/shared';
+import { AuditAction, SUBSCRIBER_FISCAL_DATA_INCOMPLETE } from '@iwana/shared';
 import { DataSource, IsNull } from 'typeorm';
 import {
   CrmActorReadPort,
@@ -107,8 +107,11 @@ export class ExpedienteDetailBootstrapService {
 
   async getDetailBootstrap(id: string, actorUserId: string): Promise<ExpedienteDetailBootstrap> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
-    const { expediente, sensitiveFieldPresence, conversionFailure } =
-      await this.loadContextProjection(id, schemaName);
+    const {
+      expediente,
+      sensitiveFieldPresence,
+      conversionFailure: pendingFailure,
+    } = await this.loadContextProjection(id, schemaName);
 
     const relatedContextPromise = this.completenessCalculator.loadRelatedContext(id, schemaName);
     const completenessPromise = relatedContextPromise.then((relatedContext) => {
@@ -130,6 +133,8 @@ export class ExpedienteDetailBootstrapService {
       completenessPromise,
       enrichmentsPromise,
     ]);
+
+    const conversionFailure = await this.withFiscalMissing(id, pendingFailure);
 
     const pipelineRecommendation =
       await this.pipelineRecommendationService.getRecommendationFromContext(
@@ -313,6 +318,7 @@ export class ExpedienteDetailBootstrapService {
                   errorCode: pendingFailure.errorCode,
                   attempts: pendingFailure.attempts,
                   lastFailedAt: pendingFailure.lastFailedAt,
+                  missing: null,
                 }
               : null,
             sensitiveFieldPresence: {
@@ -397,6 +403,16 @@ export class ExpedienteDetailBootstrapService {
       },
       lastActivityAt: latestAudit?.createdAt ?? expediente.updatedAt ?? null,
     };
+  }
+
+  /** Calcula en vivo los datos fiscales que faltan; el fallo guardado solo conserva el código. */
+  private async withFiscalMissing(
+    expedienteId: string,
+    failure: ConversionFailureSummary | null,
+  ): Promise<ConversionFailureSummary | null> {
+    if (failure?.errorCode !== SUBSCRIBER_FISCAL_DATA_INCOMPLETE) return failure;
+    const missing = await this.subscribersReadPort.findFiscalMissingByExpedienteId(expedienteId);
+    return { ...failure, missing };
   }
 
   private async getOptionalSubscriberSummary(id: string): Promise<SubscriberSummary | null> {

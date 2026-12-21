@@ -1184,6 +1184,48 @@ describe('ExpedienteDetailPage', () => {
     );
   });
 
+  it('muestra los datos fiscales faltantes del 422 de activación con enlace a la ficha', async () => {
+    crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+      buildExpedienteBootstrapResponse(
+        {
+          subscriberSummary: {
+            id: 'subscriber-pending',
+            status: 'PROSPECT',
+            fullName: 'Juan Perez',
+          },
+        },
+        { status: 'INSTALACION_AGENDADA' },
+      ),
+    );
+    crmApiMock.getExpediente.mockResolvedValue(
+      buildExpedienteResponse({ data: buildExpediente({ status: 'INSTALACION_AGENDADA' }) }),
+    );
+    crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+      Object.assign(
+        new ApiError(422, 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE', 'Datos fiscales incompletos'),
+        { details: { missing: ['VAT_RESPONSIBILITY', 'LEGAL_REPRESENTATIVE'] } },
+      ),
+    );
+
+    render(<ExpedienteDetailPage />);
+
+    await waitFor(() => expect(screen.getByLabelText('Nuevo estado')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Nuevo estado'), {
+      target: { value: 'CLIENTE_ACTIVO' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+
+    expect(
+      await screen.findByText(
+        'No se puede marcar como cliente activo: faltan datos fiscales del suscriptor (Responsabilidad de IVA, Representante legal). Complétalos en su ficha.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Abrir ficha del suscriptor' })).toHaveAttribute(
+      'href',
+      '/dashboard/crm/subscribers/subscriber-pending?tab=tributario',
+    );
+  });
+
   it('invalida el timeline al guardar una sección desde Gestión', async () => {
     render(<ExpedienteDetailPage />);
 

@@ -1,6 +1,7 @@
 import type { TitularWriteReference } from './titular-write-reference';
 import type { QueryRunner } from 'typeorm';
 import { Injectable } from '@nestjs/common';
+import type { SubscriberFiscalMissingField } from '@iwana/shared';
 
 /** Referencia de un ticket a un titular CRM (solicitante o relacionado). */
 export type CrmTicketPartyLookup = TitularWriteReference;
@@ -56,6 +57,14 @@ export abstract class CrmSubscriberReadPort {
   abstract findSummaryByExpedienteId(
     expedienteId: string,
   ): Promise<CrmSubscriberSummarySnapshot | null>;
+
+  /**
+   * Datos fiscales que faltan hoy al suscriptor del expediente (lista vacía si está completo);
+   * `null` si el expediente aún no tiene suscriptor.
+   */
+  abstract findFiscalMissingByExpedienteId(
+    expedienteId: string,
+  ): Promise<SubscriberFiscalMissingField[] | null>;
 
   abstract listContractIds(
     tenantId: string,

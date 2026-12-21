@@ -702,6 +702,7 @@ describeWithServices(
           expedienteId,
           { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
           'network-worker',
+          { requireFiscalCompleteness: false },
         );
         expect(subscribersService.findByExpedienteId).not.toHaveBeenCalled();
         await expect(readAuditEntries()).resolves.toEqual([

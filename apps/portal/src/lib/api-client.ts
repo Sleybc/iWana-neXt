@@ -31,6 +31,7 @@ import type {
   ExecutionOrderLookupResponse,
   LinkExecutionOrderBody,
   LinkExecutionOrderResponse,
+  SubscriberFiscalMissingField,
   SubscriberUpcomingVisitsResponse,
 } from '@iwana/shared';
 
@@ -6222,6 +6223,8 @@ export interface ExpedienteConversionFailure {
   errorCode: string;
   attempts: number;
   lastFailedAt: string;
+  /** Faltantes fiscales actuales cuando el código es de datos fiscales incompletos; `null` en otro caso. */
+  missing?: SubscriberFiscalMissingField[] | null;
 }
 
 export interface ExpedienteDetailBootstrap {

@@ -112,6 +112,7 @@ describe('W0 listener de aprovisionamiento — motivos de commercialActivationSt
       EXPEDIENTE_ID,
       { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
       'network-worker',
+      { requireFiscalCompleteness: false },
     );
     expect(port.record).toHaveBeenCalledWith(PROVISIONING_ID, 'DONE', null);
   });

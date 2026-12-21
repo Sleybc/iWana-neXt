@@ -15,6 +15,7 @@ import {
   ConsentType,
   CustomerSegment,
   ExpedienteStatus,
+  PersonType,
   SubscriberStatus,
   TechnicalViabilityResult,
 } from '@iwana/shared';
@@ -1870,6 +1871,45 @@ describe('ExpedienteService', () => {
     });
     expect(save).not.toHaveBeenCalled();
     expect(auditServiceMock.log).not.toHaveBeenCalled();
+    expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+  });
+
+  it('rechaza CLIENTE_ACTIVO con datos fiscales incompletos, informa los faltantes y no cambia el estado', async () => {
+    const expediente = buildExpediente({
+      id: 'exp-fiscal-incomplete',
+      status: ExpedienteStatus.INSTALACION_AGENDADA,
+    });
+    jest.spyOn(service, 'findById').mockResolvedValue(expediente);
+    const save = jest.fn();
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+      callback({ manager: { findOne: jest.fn().mockResolvedValue(expediente), save } }),
+    );
+    subscribersServiceMock.findByExpedienteId.mockResolvedValue({
+      id: 'sub-fiscal-incomplete',
+      status: SubscriberStatus.PROSPECT,
+      personType: PersonType.NATURAL,
+      emailEncrypted: 'cifrado',
+      phoneEncrypted: null,
+      vatResponsibility: null,
+      rutResponsibilities: null,
+    });
+
+    await expect(
+      service.transitionStatus(
+        expediente.id,
+        { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
+        'user-1',
+      ),
+    ).rejects.toMatchObject({
+      constructor: UnprocessableEntityException,
+      response: {
+        code: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE',
+        missing: expect.arrayContaining(['VAT_RESPONSIBILITY']),
+      },
+    });
+
+    expect(expediente.status).toBe(ExpedienteStatus.INSTALACION_AGENDADA);
+    expect(save).not.toHaveBeenCalled();
     expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
   });
 

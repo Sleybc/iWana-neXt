@@ -77,6 +77,7 @@ describe('ServiceProvisioningActivationListener', () => {
       activation.expedienteId,
       { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
       'network-worker',
+      { requireFiscalCompleteness: false },
     );
     expect(commercialStatusPort.record).toHaveBeenCalledWith(
       activation.serviceProvisioningId,

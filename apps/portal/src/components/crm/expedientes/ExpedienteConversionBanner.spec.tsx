@@ -148,4 +148,91 @@ describe('ExpedienteConversionBanner', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reintentar conversión' })).not.toBeInTheDocument();
   });
+
+  describe('datos fiscales incompletos', () => {
+    const fiscalFailure = {
+      ...pendingFailure,
+      eventName: 'crm.expediente.activated',
+      errorCode: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE',
+    };
+    const summary = { id: 'sub-9', status: 'PROSPECT', fullName: 'Laura Pérez' } as const;
+
+    it('cada dato faltante enlaza a su pestaña de la ficha', () => {
+      render(
+        <ExpedienteConversionBanner
+          status="INSTALACION_AGENDADA"
+          subscriberSummary={summary}
+          conversionFailure={{
+            ...fiscalFailure,
+            missing: [
+              'VAT_RESPONSIBILITY',
+              'RUT_RESPONSIBILITIES',
+              'NIT_VERIFICATION_DIGIT',
+              'LEGAL_REPRESENTATIVE',
+            ],
+          }}
+          canRetryConversion
+          onRetryConversion={jest.fn()}
+        />,
+      );
+
+      expect(screen.getByText(/faltan datos fiscales/)).toBeInTheDocument();
+      expect(screen.getByText(/no en la Gestión de la oportunidad/)).toBeInTheDocument();
+      const base = '/dashboard/crm/subscribers/sub-9';
+      const links: [string, string][] = [
+        [
+          'Responsabilidad de IVA — ficha del suscriptor, pestaña Tributario',
+          `${base}?tab=tributario`,
+        ],
+        [
+          'Responsabilidades del RUT — ficha del suscriptor, pestaña Tributario',
+          `${base}?tab=tributario`,
+        ],
+        [
+          'Dígito de verificación del NIT — ficha del suscriptor, pestaña Datos',
+          `${base}?tab=datos`,
+        ],
+        ['Representante legal — ficha del suscriptor, pestaña Datos', `${base}?tab=datos`],
+      ];
+      for (const [name, href] of links) {
+        expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
+      }
+      expect(screen.getAllByRole('link')).toHaveLength(4);
+      expect(screen.getByRole('button', { name: 'Reintentar conversión' })).toBeInTheDocument();
+      expect(screen.queryByText('SUBSCRIBER_FISCAL_DATA_INCOMPLETE')).not.toBeInTheDocument();
+    });
+
+    it.each([[{ missing: [] }], [{ missing: null }], [{}]])(
+      'con faltantes %j pide revisar y reintentar',
+      (extra) => {
+        render(
+          <ExpedienteConversionBanner
+            status="INSTALACION_AGENDADA"
+            subscriberSummary={summary}
+            conversionFailure={{ ...fiscalFailure, ...extra }}
+          />,
+        );
+
+        expect(
+          screen.getByText(/Revisa los datos fiscales en la ficha del suscriptor/),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+        expect(
+          screen.getByRole('link', { name: 'Completar datos fiscales en la ficha del suscriptor' }),
+        ).toHaveAttribute('href', '/dashboard/crm/subscribers/sub-9?tab=tributario');
+      },
+    );
+
+    it('otro código no muestra lista ni enlace fiscal', () => {
+      render(
+        <ExpedienteConversionBanner
+          status="LISTO_PARA_INSTALACION"
+          subscriberSummary={summary}
+          conversionFailure={pendingFailure}
+        />,
+      );
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+      expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    });
+  });
 });

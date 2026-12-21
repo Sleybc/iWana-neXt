@@ -50,6 +50,7 @@ export class ServiceProvisioningActivationListener {
           event.expedienteId,
           { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
           SYSTEM_ACTOR,
+          { requireFiscalCompleteness: false },
         );
       } catch (error) {
         if (this.isContactRequired(error)) {

@@ -91,6 +91,10 @@ import {
 import { ExpedienteTabsContainer } from '@/components/crm/expedientes/ExpedienteTabsContainer';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
+import {
+  FISCAL_MISSING_FIELD_LABELS,
+  readFiscalDataIncompleteError,
+} from '@/components/crm/subscribers/subscriber-fiscal';
 import { useSubscriberFieldAccess } from '@/components/crm/subscribers/subscriber-field-access';
 import {
   ACQUISITION_CHANNEL_OPTIONS,
@@ -270,6 +274,7 @@ export default function ExpedienteDetailPage() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionMessageTone, setActionMessageTone] = useState<'success' | 'error' | 'info'>('info');
   const [contactActionAvailable, setContactActionAvailable] = useState(false);
+  const [subscriberActionTab, setSubscriberActionTab] = useState<string | null>(null);
   const [lockedSections, setLockedSections] = useState<Set<SectionId>>(new Set());
   const [currentAttribution, setCurrentAttribution] =
     useState<ExpedienteDetailAttributionSummary | null>(null);
@@ -967,6 +972,8 @@ export default function ExpedienteDetailPage() {
     try {
       setActionMessage(null);
       setContactActionAvailable(false);
+      setSubscriberActionTab(null);
+      setSubscriberActionTab(null);
 
       // No hay secciones con campos requeridos pre-transición que deban auto-persistirse.
       // Billing e instalación ya no son secciones del expediente.
@@ -1001,6 +1008,20 @@ export default function ExpedienteDetailPage() {
           'No se puede marcar como cliente activo: el suscriptor no tiene teléfono ni correo registrados.',
         );
         setContactActionAvailable(Boolean(subscriberSummary?.id));
+        return;
+      }
+      const fiscalMissing =
+        targetStatus === 'CLIENTE_ACTIVO' ? readFiscalDataIncompleteError(err) : null;
+      if (fiscalMissing) {
+        const labels = fiscalMissing.map((field) => FISCAL_MISSING_FIELD_LABELS[field]);
+        setActionMessage(
+          labels.length > 0
+            ? `No se puede marcar como cliente activo: faltan datos fiscales del suscriptor (${labels.join(', ')}). Complétalos en su ficha.`
+            : 'No se puede marcar como cliente activo: faltan datos fiscales del suscriptor. Complétalos en su ficha.',
+        );
+        setContactActionAvailable(Boolean(subscriberSummary?.id));
+        setSubscriberActionTab('tributario');
+        setSubscriberActionTab('tributario');
         return;
       }
       if (
@@ -1124,7 +1145,9 @@ export default function ExpedienteDetailPage() {
           action={
             contactActionAvailable && subscriberSummary?.id ? (
               <Button asChild variant="secondary" size="sm">
-                <Link href={`/dashboard/crm/subscribers/${subscriberSummary.id}`}>
+                <Link
+                  href={`/dashboard/crm/subscribers/${subscriberSummary.id}${subscriberActionTab ? `?tab=${subscriberActionTab}` : ''}`}
+                >
                   Abrir ficha del suscriptor
                 </Link>
               </Button>

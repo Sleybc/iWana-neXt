@@ -67,9 +67,11 @@ import {
   legalRepresentativeSchema,
   nitVerificationDigitSchema,
   rutResponsibilitiesSchema,
+  type SubscriberFiscalMissingField,
 } from '@iwana/shared';
 import { Subscriber } from './entities/subscriber.entity';
 import { hasRealContact } from './subscriber-contact.util';
+import { evaluateSubscriberFiscalCompleteness } from './subscriber-fiscal-completeness.service';
 import {
   CONTACT_PENDING_SQL,
   FISCAL_INCOMPLETE_SQL,
@@ -1738,6 +1740,13 @@ export class SubscribersService implements CrmSubscriberReadPort {
       status: subscriber.status,
       fullName,
     };
+  }
+
+  async findFiscalMissingByExpedienteId(
+    expedienteId: string,
+  ): Promise<SubscriberFiscalMissingField[] | null> {
+    const subscriber = await this.findByExpedienteId(expedienteId);
+    return subscriber ? evaluateSubscriberFiscalCompleteness(subscriber).missing : null;
   }
 
   async listContractIds(

@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { SUBSCRIBER_FISCAL_MISSING_FIELDS, type SubscriberFiscalMissingField } from '@iwana/shared';
 import type { CompletenessResult } from '../completeness-calculator.service';
 import type { PipelineRecommendation } from '../pipeline-recommendation.service';
 import type { ResponsibilitySnapshot } from '../../responsibilities/responsibilities.service';
@@ -60,6 +61,8 @@ export interface ConversionFailureSummary {
   errorCode: string;
   attempts: number;
   lastFailedAt: Date;
+  /** Datos fiscales que faltan hoy; solo con SUBSCRIBER_FISCAL_DATA_INCOMPLETE, si no `null`. */
+  missing: SubscriberFiscalMissingField[] | null;
 }
 
 export interface ExpedienteDetailBootstrap {
@@ -313,6 +316,14 @@ export class ConversionFailureSummaryDto implements ConversionFailureSummary {
 
   @ApiProperty({ type: String, format: 'date-time' })
   lastFailedAt!: Date;
+
+  @ApiProperty({
+    type: [String],
+    enum: SUBSCRIBER_FISCAL_MISSING_FIELDS,
+    nullable: true,
+    description: 'Datos fiscales que faltan hoy; null si el fallo no es de datos fiscales.',
+  })
+  missing!: SubscriberFiscalMissingField[] | null;
 }
 
 export class ExpedienteDetailBootstrapDataDto {

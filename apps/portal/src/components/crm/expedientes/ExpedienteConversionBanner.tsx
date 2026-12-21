@@ -5,6 +5,11 @@ import {
   type ExpedienteStatus,
   type ExpedienteSubscriberSummary,
 } from '@/lib/api-client';
+import {
+  FISCAL_MISSING_FIELD_LABELS,
+  FISCAL_MISSING_FIELD_TABS,
+  filterFiscalMissingFields,
+} from '@/components/crm/subscribers/subscriber-fiscal';
 
 const CONVERTED_STATUSES: ExpedienteStatus[] = ['INSTALACION_AGENDADA', 'CLIENTE_ACTIVO'];
 
@@ -18,6 +23,10 @@ export function getExpedienteConversionFailureMessage(
       return 'No se creó el suscriptor: la empresa no tiene publicado el texto de autorización. Pide a quien administra la privacidad que lo publique.';
     case 'SUBSCRIBER_STRATUM_INVALID':
       return 'No se creó el suscriptor: revisa el estrato en Dirección. Indica un estrato de 1 a 6 o, si el cliente no es residencial, elige 0.';
+    case 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE':
+      return failure.missing?.length
+        ? 'El suscriptor no se activó porque faltan datos fiscales. Se completan en la ficha del suscriptor, no en la Gestión de la oportunidad. Después reintenta la conversión.'
+        : 'El suscriptor no se activó por datos fiscales incompletos. Revisa los datos fiscales en la ficha del suscriptor, no en la Gestión de la oportunidad, y reintenta la conversión.';
     case 'SUBSCRIBER_CONTACT_REQUIRED':
       if (failure.eventName === 'crm.expediente.activated') {
         return 'El suscriptor no se activó: registra al menos un teléfono o un correo.';
@@ -46,6 +55,10 @@ export function ExpedienteConversionBanner({
   onRetryConversion?: () => void;
 }) {
   if (conversionFailure) {
+    const isFiscalFailure = conversionFailure.errorCode === 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE';
+    const fiscalMissing = isFiscalFailure
+      ? filterFiscalMissingFields(conversionFailure.missing)
+      : [];
     const canShowRetry = canRetryConversion && Boolean(onRetryConversion);
 
     return (
@@ -70,6 +83,40 @@ export function ExpedienteConversionBanner({
         <AlertDescription>
           {getExpedienteConversionFailureMessage(conversionFailure)}
         </AlertDescription>
+        {fiscalMissing.length > 0 ? (
+          <AlertDescription>
+            Datos que faltan:
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {fiscalMissing.map((field) => {
+                const { tab, label } = FISCAL_MISSING_FIELD_TABS[field];
+                const text = `${FISCAL_MISSING_FIELD_LABELS[field]} — ficha del suscriptor, pestaña ${label}`;
+                return (
+                  <li key={field}>
+                    {subscriberSummary ? (
+                      <Link
+                        href={`/dashboard/crm/subscribers/${subscriberSummary.id}?tab=${tab}`}
+                        className="underline underline-offset-2"
+                      >
+                        {text}
+                      </Link>
+                    ) : (
+                      text
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </AlertDescription>
+        ) : isFiscalFailure && subscriberSummary ? (
+          <AlertDescription>
+            <Link
+              href={`/dashboard/crm/subscribers/${subscriberSummary.id}?tab=tributario`}
+              className="underline underline-offset-2"
+            >
+              Completar datos fiscales en la ficha del suscriptor
+            </Link>
+          </AlertDescription>
+        ) : null}
         {!canShowRetry ? (
           <AlertDescription>Pide a un administrador que reintente la conversión.</AlertDescription>
         ) : null}

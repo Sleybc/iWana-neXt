@@ -27,6 +27,7 @@ import {
   ConsentChannel,
   CustomerSegment,
   ExpedienteStatus,
+  SUBSCRIBER_FISCAL_DATA_INCOMPLETE,
   SubscriberStatus,
   TechnicalViabilityResult,
   type ExpedienteListSortField,
@@ -111,6 +112,7 @@ import {
   isBlockingLegalComplianceStatus,
 } from '../provisioning-readiness';
 import { SubscribersService } from '../subscribers/subscribers.service';
+import { evaluateSubscriberFiscalCompleteness } from '../subscribers/subscriber-fiscal-completeness.service';
 import { hasRealContact } from '../subscribers/subscriber-contact.util';
 import {
   type ExpedienteTimelineActorDto,
@@ -1195,6 +1197,8 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     id: string,
     dto: TransitionStatusDto,
     actorUserId: string,
+    // El listener de MOD13 registra el caso fiscal incompleto como BLOCKED; no debe fallar aquí.
+    options: { requireFiscalCompleteness?: boolean } = {},
   ): Promise<ExpedienteRecord> {
     const { schemaName, tenantId, tenantSlug } = TenantContext.getOrThrow();
     await runInTenantSchema(this.dataSource, schemaName, (qr) =>
@@ -1218,6 +1222,15 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
           code: 'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED',
           message:
             'No se puede marcar como cliente activo: el suscriptor no tiene teléfono ni correo registrados.',
+        });
+      }
+      const { missing } = evaluateSubscriberFiscalCompleteness(subscriber);
+      if (options.requireFiscalCompleteness !== false && missing.length > 0) {
+        throw new UnprocessableEntityException({
+          code: SUBSCRIBER_FISCAL_DATA_INCOMPLETE,
+          message:
+            'No se puede marcar como cliente activo: faltan datos fiscales del suscriptor. Complétalos en su ficha.',
+          missing,
         });
       }
     }
