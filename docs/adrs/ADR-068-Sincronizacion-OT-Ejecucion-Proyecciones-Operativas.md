@@ -66,8 +66,8 @@ La solucion debe preservar:
 
 | Evento | Owner | Consumidores esperados | Efecto |
 | --- | --- | --- | --- |
-| `VisitScheduledV1` | MOD09 | MOD11 | Crear una única OT por visita/sitio |
-| `VisitWindowChangedV1` | MOD09 | MOD11 | Actualizar ventana antes de ejecución o abrir excepción |
+| `VisitScheduledV1` | MOD09 | MOD11 | Crear una única OT por visita/sitio (enmienda 2026-12-22: ya no crea la OT; sale por el outbox de MOD11) |
+| `VisitWindowChangedV1` | MOD09 | MOD11 | Actualizar ventana antes de ejecución o abrir excepción (enmienda 2026-12-22: sale por el outbox de MOD11) |
 | `VisitResourceChangedV1` | MOD09 | MOD11 | Actualizar recurso planificado antes de ejecución o abrir excepción |
 | `VisitCancelledV1` | MOD09 | MOD11 | Cancelar si estado lo permite o registrar conflicto |
 | `ExecutionOrderStartedV1` | MOD11 | MOD09 | Evento/solicitud/tarea pasan a ejecucion |
@@ -164,7 +164,7 @@ Persistencia minima exigida:
 
 ## Enmienda 2026-12-22 — `VisitScheduledV1` y `VisitWindowChangedV1` salen por el outbox de MOD11
 
-Aprobada por el dueño del producto el 2026-12-22 (fase «MOD05 Cierre de oportunidad», [spec](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) §5-bis.5).
+Aprobada por el CTO (dueño del producto) el 2026-12-22; ratificación confirmada el mismo día al cierre de la fase (fase «MOD05 Cierre de oportunidad», [spec](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) §5-bis.5).
 
 - **Qué cambia en «Eventos mínimos»:** el hecho sigue naciendo en la agenda (MOD09), pero la OT se crea, enlaza y reagenda de forma síncrona en la transacción de la agenda, no por coreografía. Por eso ambos eventos se escriben en el outbox de MOD11 dentro de esa transacción, con `aggregateId` = OT y `aggregateVersion` = versión de la OT tras el cambio. Mismo precedente que `VisitResourceChangedV1` (ADR-090).
 - **Efecto:** ya no significan «crear la OT»; avisan que la visita de una OT existente quedó agendada o cambió de ventana. Si algún día se implementa la creación de la OT por evento, usará un tipo nuevo.

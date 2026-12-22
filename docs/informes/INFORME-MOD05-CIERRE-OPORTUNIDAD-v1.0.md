@@ -1,6 +1,6 @@
 # INFORME — MOD05 Cierre de oportunidad
 
-**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Estado:** Fase en curso (olas 1, 2 y 3 en G6 local y en el estable; G6.5 pendiente del push) · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Última actualización:** 2026-12-22 · **Estado:** Fase en curso (olas 1, 2 y 3 en G6 local y en el estable; G6.5 pendiente del push) · **Emitido por:** AI-EM-ARCH
 **Definición:** [spec](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) · [plan](../plans/2026-12-21-mod05-cierre-de-oportunidad.md) · [ADR-027, enmienda 2026-12-21](../adrs/ADR-027-Conversion-Expediente-Subscriber-Two-Stage.md)
 
 ## 1. Antecedente
@@ -93,7 +93,7 @@ Hallado en esta ola: `b5-identity-conversion.postgres.integration.spec.ts` estab
 | --- | --- |
 | Typecheck y lint de shared, api, worker, portal y web | Limpios |
 | Unitarias, suites/tests/omitidas (3A-1 → señal) | api 774/11625/11 → 776/11695/11 · portal 547/7133/1 → 548/7138/1 (zonas horarias 2029 → 2032) · shared 80/1057/0 → 81/1069/0 · worker 33/379/0 y web 54/505/0 (primera línea base) |
-| Integración con Postgres | 8 suites, 106 tests, incluidos los 14 casos de CA9 «la etapa sigue a la visita»; con Redis local, `network-execution-event` 5/5 |
+| Integración con Postgres | 8 suites, 106 tests, incluidos los 14 casos de CA7 «la etapa sigue a la visita» (agendar, reagendar, cancelar, no realizada con y sin causa, avisos desordenados y simultáneos, oportunidad activa o descartada), que cumplen CA9 para R6; con Redis local, `network-execution-event` 5/5 |
 | Arquitectura, contratos y `prepush` | En verde; contrato de red v1.17 intacto |
 
 Revisiones: `boundary-reviewer` GO; `sec-eng` aprobado con condiciones, corregidas; `contract-drift-reviewer` PASS en código y adendas registradas; `test-change-reviewer` sin regresión. La primera corrida de gates fue NO-GO por un log que rompía `log-error-safety`; corregido y suite de api repetida.
@@ -124,6 +124,8 @@ Revisiones: `boundary-reviewer` GO; `sec-eng` aprobado con condiciones, corregid
 
 ## 5. No verificado y riesgo
 
-- `network-execution-event.wiring.postgres.integration.spec.ts` falla en local por un privilegio del rol en la base `test`; pasa en CI (run 50855295628). Pendiente de CI, junto con G6.5 y la cobertura porcentual.
+- `network-execution-event.wiring.postgres.integration.spec.ts` falla en local por un privilegio del rol en la base `test`; pasó en CI sobre `d19eb154` (run 50855295628), anterior a la fase; no corrido sobre la fase. Pendiente de CI, junto con G6.5 y la cobertura porcentual.
 - Pantalla en navegador, WCAG del diálogo y E2E de los avisos de prospecto con API real.
 - Portal y API de la ola deben desplegarse juntos.
+- **Cierre de fase en espera (2026-12-22):** el CTO pidió probar una visita real en el estable antes de publicar. Quedan `pnpm release patch`, el push del tren y G6.5.
+- El ensayo CA-11 marca un falso negativo en C7 (`scripts/ca11/ensayo-ca11.mjs` lee `docker logs --since` sin `--tail`); se corrige en otra sesión.

@@ -2,7 +2,7 @@
 
 **Versión:** 1.0
 **Estado:** Aprobado (G0) por el dueño en sesión el 2026-12-21, con las recomendaciones P1 a P5
-**Fecha:** 2026-12-21
+**Fecha:** 2026-12-21 · **Última actualización:** 2026-12-22
 **Emisor:** AI-EM-ARCH (modo Product Architect)
 **Módulos:** MOD05 CRM (dueño) · MOD13 aprovisionamiento (bandeja y estado comercial) · WFM y MOD11 (solo lectura y señales existentes)
 **ADR:** [ADR-027](../adrs/ADR-027-Conversion-Expediente-Subscriber-Two-Stage.md) (enmienda del 2026-12-21, aprobada por el dueño) · [ADR-098](../adrs/ADR-098-IPAM-y-Aprovisionamiento-Certificado-MOD13.md) D7 · [ADR-114](../adrs/ADR-114-Uso-por-Empresa-en-la-Consola-de-Plataforma.md) (cupo; no cambia) · [ADR-077](../adrs/ADR-077-Ciclo-Vida-Visita-No-Realizada.md) (visita no realizada; no cambia)
@@ -75,13 +75,13 @@ ADR-027 dice en su decisión que la transición «no se revierte» si falla la a
 ### R6. Instalación que no se logra
 
 - Si la visita de instalación queda cancelada o no realizada, la oportunidad vuelve a «Listo para instalación» con la causa en su historial y visible en el detalle. Reagendar la devuelve a «Instalación agendada».
-- El paso a «Instalación agendada» y su regreso los decide la API a partir de la señal de MOD11, no el portal.
+- El paso a «Instalación agendada» y su regreso los decide la API a partir de la señal de MOD11, no el portal. El portal queda solo como segundo disparador al agendar (plan, adenda 2026-12-22).
 - No se puede descartar una oportunidad con una visita de instalación vigente: primero se cancela la visita en Programación.
 - Al descartar, el contrato en borrador del prospecto se anula.
 
 ## 5-bis. Flujo y textos de la ola 1
 
-_Enmienda 1U (prod-ux, 2026-12-21) a R3, R4 (primer punto) y R5. Pendiente de aprobación del orquestador; la consume 1B. Solo flujo, estados y textos: la maqueta usa las primitives y los tokens que ya existen (`Alert`, `Panel`, `Dialog`, `Select`; contrato DS §3.4 y §3.16)._
+_Enmienda 1U (prod-ux, 2026-12-21) a R3, R4 (primer punto) y R5. Aprobada por el orquestador; la consumió 1B. Solo flujo, estados y textos: la maqueta usa las primitives y los tokens que ya existen (`Alert`, `Panel`, `Dialog`, `Select`; contrato DS §3.4 y §3.16)._
 
 ### 5-bis.1 Una sola pieza: el aviso del suscriptor
 

@@ -1,6 +1,6 @@
 # Plan — MOD05 Cierre de oportunidad coherente
 
-**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Estado:** Aprobado por el dueño el 2026-12-21 («Aprobar y lanzar»), con las recomendaciones P1 a P5 · **Emitido por:** AI-EM-ARCH (modo Orquestador)
+**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Última actualización:** 2026-12-22 · **Estado:** Aprobado por el dueño el 2026-12-21 («Aprobar y lanzar»), con las recomendaciones P1 a P5 · **Emitido por:** AI-EM-ARCH (modo Orquestador)
 **Definición:** [spec de cierre de oportunidad](../specs/2026-12-21-mod05-cierre-de-oportunidad.md). Citada como R (requisito), CA (criterio), H (hecho) y P (pregunta).
 **Antecedente:** `82e1f29c`, ya en el estable: rechazo previo por datos fiscales en el cierre manual y aviso con enlaces al suscriptor.
 

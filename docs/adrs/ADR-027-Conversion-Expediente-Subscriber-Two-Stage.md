@@ -2,7 +2,7 @@
 
 **Version:** 1.0  
 **Estado:** Aprobado  
-**Enmiendas vigentes:** «Enmienda (2026-10-22)», aprobada por el CTO el 2026-10-22, y «Enmienda (2026-12-21)», aprobada por el dueño el 2026-12-21; ambas al final.  
+**Enmiendas vigentes:** «Enmienda (2026-10-22)», aprobada por el CTO el 2026-10-22, y «Enmienda (2026-12-21)», aprobada por el CTO (dueño del producto) el 2026-12-21; ambas al final.  
 **Fecha:** 2026-04-17
 
 ## Contexto
@@ -17,7 +17,7 @@ Se adopta una conversión **two-stage** por eventos de dominio intra-módulo CRM
 2. `CLIENTE_ACTIVO` emite `crm.expediente.activated` y promueve `PROSPECT → ACTIVE` asignando `activatedAt`.
 3. `DESCARTADO` emite `crm.expediente.discarded` y cancela automáticamente subscriber `PROSPECT` vinculado.
 
-La transición del expediente **no se revierte** si falla el downstream de subscriber; el fallo se registra para reintento operativo.
+La transición del expediente **no se revierte** si falla el downstream de subscriber; el fallo se registra para reintento operativo (acotado por la enmienda de 2026-12-21).
 
 ## Consecuencias
 
@@ -47,7 +47,7 @@ Introducida por [ADR-098](ADR-098-IPAM-y-Aprovisionamiento-Certificado-MOD13.md)
 - Se mantienen las guardas existentes: contacto real y completitud fiscal. Si una falla, se registra «activación comercial pendiente» con su causa, visible en la ficha y en la bandeja de aprovisionamiento, y la transición del expediente no se fuerza.
 - El contrato no se activa por esta vía: su activación es la convención de firma (ADR-088).
 
-## Enmienda (2026-12-21, AI-EM-ARCH) — aprobada por el dueño el 2026-12-21
+## Enmienda (2026-12-21, AI-EM-ARCH) — aprobada por el CTO (dueño del producto) el 2026-12-21
 
 Origen: caso del estable del 2026-12-21 y [spec de cierre de oportunidad](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) §3.
 
