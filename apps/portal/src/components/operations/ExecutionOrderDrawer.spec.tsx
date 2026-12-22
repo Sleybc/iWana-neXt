@@ -616,6 +616,25 @@ describe('ExecutionOrderDrawer', () => {
       expect(within(section).getByRole('progressbar')).toHaveValue(40);
     });
 
+    it('anuncia el rechazo del cierre una sola vez y dentro de la sección de cierre', () => {
+      const message = 'No puedes cerrar la orden como no ejecutada.';
+      renderDrawer({
+        order: detailFactory({ status: ExecutionOrderStatus.IN_PROGRESS }),
+        closeError: { code: 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT', message },
+        itemUsage: itemUsageFactory().map((usage) => ({
+          ...usage,
+          requirementKey: 'req-ont-serial',
+        })),
+      });
+
+      const section = screen.getByRole('region', { name: 'Cierre' });
+      expect(within(section).getByText(message).closest('[role="alert"]')).not.toBeNull();
+      expect(screen.getAllByText(message)).toHaveLength(1);
+      expect(
+        within(section).getByRole('button', { name: 'Revisar materiales y equipos' }),
+      ).toBeInTheDocument();
+    });
+
     it('shows actionable closure gaps without exposing internal identifiers', () => {
       renderDrawer({
         order: detailFactory({ status: ExecutionOrderStatus.IN_PROGRESS }),

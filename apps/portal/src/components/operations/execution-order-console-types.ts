@@ -67,6 +67,8 @@ export interface ExecutionOrderDrawerProps {
   isSubmitting: boolean;
   isAnalyzingEvidence?: boolean;
   error: string | null;
+  /** Rechazo del envío del cierre; se muestra en la sección de cierre, no arriba. */
+  closeError?: ExecutionOrderCloseError | null;
   successMessage?: string | null;
   offline: boolean;
   onClose: () => void;
@@ -105,6 +107,11 @@ export interface ExecutionOrderDrawerProps {
   nonRealizationCauses?: NonRealizationCause[] | null;
   /** ADR-077 — callback de subida de evidencia para intento fallido. */
   onUploadNonRealizationEvidence?: (file: File) => Promise<void | boolean>;
+}
+
+export interface ExecutionOrderCloseError {
+  code: string | null;
+  message: string;
 }
 
 export interface ExecutionOrderItemUsageBatchRow {

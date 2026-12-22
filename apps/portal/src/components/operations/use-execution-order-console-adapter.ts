@@ -18,6 +18,7 @@ import {
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import type { RequirementActionDescriptor } from './execution-order-actions';
 import type {
+  ExecutionOrderCloseError,
   ExecutionOrderItemOption,
   ExecutionOrderItemUsageBatchRow,
   ExecutionOrderItemUsageBatchResult,
@@ -127,6 +128,8 @@ export function useExecutionOrderConsoleAdapter() {
   const [executionOrderError, setExecutionOrderError] = useState<string | null>(null);
   const [executionOrderSuccess, setExecutionOrderSuccess] = useState<string | null>(null);
   const [isLoadingExecutionOrder, setIsLoadingExecutionOrder] = useState(false);
+  const [executionOrderCloseError, setExecutionOrderCloseError] =
+    useState<ExecutionOrderCloseError | null>(null);
   const [isSubmittingExecutionOrder, setIsSubmittingExecutionOrder] = useState(false);
   const [isAnalyzingEvidence, setIsAnalyzingEvidence] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -176,6 +179,7 @@ export function useExecutionOrderConsoleAdapter() {
   });
   const openRequirementAction = (action: RequirementActionDescriptor | null) => {
     setExecutionOrderError(null);
+    setExecutionOrderCloseError(null);
     setExecutionOrderSuccess(null);
     activeConsumptionRequirement.current = action?.kind === 'consumption' ? action : null;
     custody.openAction(action);
@@ -184,6 +188,7 @@ export function useExecutionOrderConsoleAdapter() {
     if (!selectedExecutionOrder) return null;
     setIsSubmittingExecutionOrder(true);
     setExecutionOrderError(null);
+    setExecutionOrderCloseError(null);
     setExecutionOrderSuccess(null);
     return {
       order: selectedExecutionOrder,
@@ -205,6 +210,7 @@ export function useExecutionOrderConsoleAdapter() {
       setIsAnalyzingEvidence(false);
       setIsLoadingExecutionOrder(true);
       setExecutionOrderError(null);
+      setExecutionOrderCloseError(null);
       setExecutionOrderSuccess(null);
       setExecutionOrderEvidenceState('loading');
 
@@ -719,7 +725,10 @@ export function useExecutionOrderConsoleAdapter() {
       }
     } catch (error) {
       if (isCurrentExecutionOrderMutation(context)) {
-        setExecutionOrderError(mapOperationsError(error));
+        setExecutionOrderCloseError({
+          code: error instanceof ApiError ? error.code : null,
+          message: mapOperationsError(error),
+        });
         setExecutionOrderMissingRequirements(getMissingRequirements(error));
       }
     } finally {
@@ -755,6 +764,7 @@ export function useExecutionOrderConsoleAdapter() {
     setIsSubmittingExecutionOrder(false);
     setIsAnalyzingEvidence(false);
     setExecutionOrderError(null);
+    setExecutionOrderCloseError(null);
     setExecutionOrderSuccess(null);
     setExecutionOrderMissingRequirements([]);
   }, [custody]);
@@ -786,6 +796,7 @@ export function useExecutionOrderConsoleAdapter() {
     executionOrderCustodyOptions,
     executionOrderMissingRequirements,
     executionOrderError,
+    executionOrderCloseError,
     executionOrderSuccess,
     isLoadingExecutionOrder,
     isSubmittingExecutionOrder,

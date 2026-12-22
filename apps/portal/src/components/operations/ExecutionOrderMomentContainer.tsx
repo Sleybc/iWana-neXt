@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ExecutionOrderResult, WfmWorkType } from '@iwana/shared';
+import { ExecutionOrderResult, InventoryDisposition, WfmWorkType } from '@iwana/shared';
 import {
   Button,
   OperationalSidePeek,
@@ -54,6 +54,7 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
     isLoading,
     isSubmitting,
     error,
+    closeError = null,
     successMessage = null,
     offline,
     onClose,
@@ -152,6 +153,12 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
       heading?.focus();
     }, 0);
   };
+  // Requisito de material donde se registró el equipo instalado: ahí se revierte.
+  const installedUsageKey = itemUsage.find(
+    (usage) =>
+      usage.finalDisposition === InventoryDisposition.INSTALLED_AT_CUSTOMER &&
+      template?.requirements.some((requirement) => requirement.key === usage.requirementKey),
+  )?.requirementKey;
   const refreshAction = onRefreshDetail ? (
     <Button type="button" onClick={() => void onRefreshDetail()}>
       Actualizar detalle
@@ -228,7 +235,7 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
         </Alert>
       ) : (
         <div className="space-y-3">
-          {error && !selectedAction && error !== NETWORK_PROVISIONING_COPY.closureGateIncomplete ? (
+          {error && !selectedAction ? (
             <Alert variant="error" icon={<AlertCircle />} live="polite" action={refreshAction}>
               <AlertTitle>No fue posible completar la operación</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
@@ -371,7 +378,25 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
             provisioningRequired={provisioningRequired}
             provisioningCertified={provisioningSnapshot.certified === true}
             provisioningStatusKnown={provisioningSnapshot.enabled !== null}
-            closureGateError={error === NETWORK_PROVISIONING_COPY.closureGateIncomplete}
+            closureGateError={
+              closeError?.message === NETWORK_PROVISIONING_COPY.closureGateIncomplete
+            }
+            closeError={closeError}
+            closeErrorAction={
+              closeError?.code === 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT' &&
+              installedUsageKey ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11"
+                  onClick={() => focusRequirementBody(installedUsageKey)}
+                >
+                  Revisar materiales y equipos
+                </Button>
+              ) : (
+                refreshAction
+              )
+            }
             onReviewProvisioning={() => focusRequirementBody(provisioningKey)}
           />
         </div>

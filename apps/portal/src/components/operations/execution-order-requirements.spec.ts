@@ -23,6 +23,41 @@ describe('execution-order-requirements', () => {
     expect(mapOperationsError(error)).toBe('El elemento consultado ya no está disponible.');
   });
 
+  it.each([
+    [
+      'aprovisionamiento',
+      ['Aprovisionamiento certificado'],
+      'No puedes cerrar esta instalación todavía. Falta completar el aprovisionamiento certificado.',
+    ],
+    [
+      'un requisito de plantilla',
+      ['Fotos del trabajo'],
+      'No puedes cerrar la orden todavía. Falta: Fotos del trabajo.',
+    ],
+    [
+      'varios requisitos',
+      ['Fotos del trabajo', 'Firma del cliente', 'Prueba de servicio'],
+      'Para cerrar la orden faltan: Fotos del trabajo, Firma del cliente y Prueba de servicio.',
+    ],
+    [
+      'lista vacía',
+      [],
+      'No puedes cerrar la orden todavía. Revisa los requisitos pendientes e inténtalo de nuevo.',
+    ],
+  ])('cierre incompleto por %s nombra lo que falta', (_case, missing, expected) => {
+    const error = new ApiError(
+      422,
+      'CLOSURE_GATE_INCOMPLETE',
+      'requisitos pendientes',
+      undefined,
+      missing,
+    );
+
+    expect(mapOperationsError(error)).toBe(expected);
+    // Las etiquetas sueltas no se repiten en el bloque «Requisitos pendientes».
+    expect(getMissingRequirements(error)).toEqual([]);
+  });
+
   it('conserva la etiqueta real de un requisito faltante', () => {
     const error = new ApiError(422, 'CLOSURE_GAP', 'Faltan requisitos', undefined, [
       {

@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { Camera, CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react';
 import { ExecutionOrderResult } from '@iwana/shared';
 import type { ExecutionOrderTemplateVersion } from '@iwana/shared';
@@ -21,6 +22,7 @@ import { NETWORK_PROVISIONING_COPY } from '@/components/network/network-provisio
 import type { NonRealizationCause } from '@/lib/api-client';
 import type { ExecutionOrderDetailResponse } from '@/lib/api-client';
 import { getTerminalHelp } from './execution-order-commitment-copy';
+import type { ExecutionOrderCloseError } from './execution-order-console-types';
 import { canInteract, isTerminalStatus } from './execution-order-moment';
 import { getExecutionOrderCompletionDisplay } from './execution-order-view';
 import {
@@ -51,6 +53,8 @@ export interface ExecutionOrderCloseSectionProps {
   provisioningCertified?: boolean;
   provisioningStatusKnown?: boolean;
   closureGateError?: boolean;
+  closeError?: ExecutionOrderCloseError | null;
+  closeErrorAction?: ReactNode;
   onReviewProvisioning?: (() => void) | undefined;
 }
 
@@ -65,6 +69,8 @@ export function ExecutionOrderCloseSection({
   provisioningCertified = false,
   provisioningStatusKnown = false,
   closureGateError = false,
+  closeError = null,
+  closeErrorAction,
   onReviewProvisioning,
 }: ExecutionOrderCloseSectionProps) {
   const timeZone = useOptionalCompanyTimeZone();
@@ -72,6 +78,14 @@ export function ExecutionOrderCloseSection({
   const canClose = template !== null && order.allowedActions?.includes('CLOSE') === true;
   const completion = getExecutionOrderCompletionDisplay(order.completion);
   const assigneePresent = order.assignee != null;
+  // El rechazo de aprovisionamiento ya tiene su propia alerta arriba de la sección.
+  const closeErrorAlert =
+    closeError && !(closureGateError && !form.isNotExecuted) ? (
+      <Alert variant="error" icon={<AlertCircle />} live="assertive" action={closeErrorAction}>
+        <AlertTitle>No se pudo cerrar la orden</AlertTitle>
+        <AlertDescription>{closeError.message}</AlertDescription>
+      </Alert>
+    ) : null;
 
   return (
     <section
@@ -330,6 +344,8 @@ export function ExecutionOrderCloseSection({
             </Alert>
           )}
 
+          {closeErrorAlert}
+
           {!form.closeConfirmOpen ? (
             <Button
               type="button"
@@ -394,7 +410,8 @@ export function ExecutionOrderCloseSection({
           )}
         </div>
       ) : (
-        <div className="mt-3">
+        <div className="mt-3 space-y-3">
+          {closeErrorAlert}
           {template === null ? (
             <Alert variant="error" icon={<AlertCircle />} live="polite">
               <AlertTitle>Plantilla no disponible</AlertTitle>

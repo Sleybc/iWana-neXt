@@ -606,6 +606,7 @@ function ExecutionOrdersInbox() {
         isSubmitting={orderConsole.isSubmittingExecutionOrder}
         isAnalyzingEvidence={orderConsole.isAnalyzingEvidence}
         error={orderConsole.executionOrderError}
+        closeError={orderConsole.executionOrderCloseError}
         successMessage={orderConsole.executionOrderSuccess}
         offline={orderConsole.offline}
         onRefreshDetail={orderConsole.retryExecutionOrder}

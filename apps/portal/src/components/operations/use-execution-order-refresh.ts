@@ -11,7 +11,7 @@ import {
   collectExecutionOrderCollectionPages,
   type CollectedExecutionOrderCollection,
 } from './execution-order-collections';
-import { mapOperationsError } from './execution-order-requirements';
+import { joinLabels, mapOperationsError } from './execution-order-requirements';
 
 // apps/portal/src/components/operations/use-execution-order-refresh.ts
 // Slot R4 (Ola 2b, CA-12) — política de refresco por mutación de la consola de OT.
@@ -125,12 +125,6 @@ async function readResource(
         ),
       };
   }
-}
-
-function joinLabels(labels: string[]): string {
-  return labels.length > 1
-    ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}`
-    : (labels[0] ?? '');
 }
 
 /** Sesión vencida, permisos u OT retirada se dicen tal cual; el resto nombra el recurso. */

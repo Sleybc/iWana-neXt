@@ -7,16 +7,57 @@
 // `ExecutionOrderMissingRequirement` migra aquí; `ExecutionOrderDrawer.tsx`
 // re-punta su import type a este módulo (hay dos importadores del monolito,
 // no uno: `page.tsx`, que desaparece, y el drawer, que permanece).
+import { NETWORK_PROVISIONING_COPY } from '@/components/network/network-provisioning-labels';
 import { ApiError, type ExecutionOrderDetailResponse } from '@/lib/api-client';
 import type {
   ExecutionOrderTemplateRequirement,
   ExecutionOrderTemplateVersion,
 } from '@iwana/shared';
 
+export function joinLabels(labels: string[]): string {
+  return labels.length > 1
+    ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}`
+    : (labels[0] ?? '');
+}
+
+/** `missingRequirements` llega en la raíz del error o dentro de `details`. */
+function rawMissingRequirements(error: ApiError): unknown[] {
+  const details = error.details;
+  const values =
+    error.missingRequirements ??
+    (details && typeof details === 'object'
+      ? (details as { missingRequirements?: unknown }).missingRequirements
+      : undefined);
+  return Array.isArray(values) ? values : [];
+}
+
+/** La API usa este código para aprovisionamiento y para requisitos de plantilla. */
+function closureGateIncompleteMessage(error: ApiError): string {
+  const labels = rawMissingRequirements(error).filter(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0,
+  );
+  if (labels.length === 0) {
+    return 'No puedes cerrar la orden todavía. Revisa los requisitos pendientes e inténtalo de nuevo.';
+  }
+  if (labels.length === 1 && labels[0] === 'Aprovisionamiento certificado') {
+    return NETWORK_PROVISIONING_COPY.closureGateIncomplete;
+  }
+  return labels.length === 1
+    ? `No puedes cerrar la orden todavía. Falta: ${labels[0]}.`
+    : `Para cerrar la orden faltan: ${joinLabels(labels)}.`;
+}
+
 export function mapOperationsError(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === 'CLOSURE_GATE_INCOMPLETE') {
-      return 'No puedes cerrar esta instalación todavía. Falta completar el aprovisionamiento certificado.';
+    if (error.code === 'CLOSURE_GATE_INCOMPLETE') return closureGateIncompleteMessage(error);
+    if (error.code === 'CLOSURE_GATE_SNAPSHOT_MISSING') {
+      return 'No puedes cerrar la orden porque no tiene una plantilla de cierre asignada. Consulta al coordinador.';
+    }
+    if (error.code === 'CLOSURE_GATE_UNAVAILABLE') {
+      return 'No pudimos validar los requisitos de cierre. Inténtalo de nuevo en unos minutos.';
+    }
+    if (error.code === 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT') {
+      return 'No puedes cerrar la orden como no ejecutada porque tiene equipos registrados como instalados. Revierte esos equipos en los materiales de la orden y vuelve a confirmar el cierre.';
     }
     if (error.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente para continuar.';
     if (error.status === 403) return 'No tienes permisos para operar esta vista de Operaciones.';
@@ -36,25 +77,8 @@ export interface ExecutionOrderMissingRequirement {
 
 export function getMissingRequirements(error: unknown): ExecutionOrderMissingRequirement[] {
   if (!(error instanceof ApiError)) return [];
-  const details = error.details;
-  const values =
-    error.missingRequirements ??
-    (details && typeof details === 'object'
-      ? (details as { missingRequirements?: unknown }).missingRequirements
-      : undefined);
-  if (!Array.isArray(values)) return [];
-
-  return values.flatMap((value): ExecutionOrderMissingRequirement[] => {
-    if (typeof value === 'string') {
-      return [
-        {
-          requirementId: value,
-          label: 'Requisito pendiente',
-          kind: 'OTHER',
-          reason: 'Completa el requisito pendiente antes de cerrar la orden.',
-        },
-      ];
-    }
+  // Las etiquetas sueltas (string) ya van nombradas en `mapOperationsError`.
+  return rawMissingRequirements(error).flatMap((value): ExecutionOrderMissingRequirement[] => {
     if (!value || typeof value !== 'object') return [];
     const requirement = value as Record<string, unknown>;
     if (typeof requirement.requirementId !== 'string') {

@@ -4,7 +4,12 @@
 // sustituye por un doble porque su política es de R3; aquí solo importa cuándo
 // la pide el refresco. Cada caso cuenta las lecturas que dispara la mutación.
 import { act, renderHook } from '@testing-library/react';
-import { inventoryApi, tasksApi, type ExecutionOrderDetailResponse } from '@/lib/api-client';
+import {
+  ApiError,
+  inventoryApi,
+  tasksApi,
+  type ExecutionOrderDetailResponse,
+} from '@/lib/api-client';
 import { emptyPageListMeta } from '@/lib/list-meta';
 import type { RequirementActionDescriptor } from './execution-order-actions';
 import { useExecutionOrderConsole } from './use-execution-order-console';
@@ -248,6 +253,26 @@ describe('consola de OT — refresco selectivo tras cada mutación (R4, CA-12)',
     expect(api.close).toHaveBeenCalledWith('eo-1', payload, OPEN_VERSION);
     expect(readCounts()).toEqual({ detail: 1, activities: 0, itemUsage: 0, evidence: 0 });
     expect(view.result.current.executionOrderSuccess).toBe('El cierre fue registrado.');
+  });
+
+  it('el rechazo del cierre va a executionOrderCloseError y no al aviso general', async () => {
+    const view = await mountOpen();
+    jest
+      .mocked(api.close)
+      .mockRejectedValueOnce(
+        new ApiError(422, 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT', 'detalle del servidor'),
+      );
+
+    await act(async () => view.result.current.handleCloseExecutionOrder({} as never));
+
+    expect(view.result.current.executionOrderError).toBeNull();
+    expect(view.result.current.executionOrderCloseError).toEqual({
+      code: 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT',
+      message: expect.stringContaining('Revierte esos equipos'),
+    });
+
+    await act(async () => view.result.current.handleCloseExecutionOrder({} as never));
+    expect(view.result.current.executionOrderCloseError).toBeNull();
   });
 
   describe('consumo y custodia', () => {
