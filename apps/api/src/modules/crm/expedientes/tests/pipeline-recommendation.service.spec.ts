@@ -149,7 +149,7 @@ describe('PipelineRecommendationService', () => {
     expect(result.recommendationReason).toContain('ubicación');
   });
 
-  it('propone los hitos de instalación y activación según los vínculos y el avance funcional', async () => {
+  it('propone los hitos de instalación según los vínculos y el avance funcional', async () => {
     const pendingTicket = await service.getRecommendationFromContext(
       buildExpediente({
         status: ExpedienteStatus.NUEVO_POTENCIAL,
@@ -189,33 +189,50 @@ describe('PipelineRecommendationService', () => {
       }),
     );
     expect(atThreshold.suggestedStatus).toBe(ExpedienteStatus.LISTO_PARA_INSTALACION);
+  });
 
-    const active = await service.getRecommendationFromContext(
+  it('desde LISTO_PARA_INSTALACION sugiere como máximo INSTALACION_AGENDADA', async () => {
+    const result = await service.getRecommendationFromContext(
       buildExpediente({
-        status: ExpedienteStatus.NUEVO_POTENCIAL,
+        status: ExpedienteStatus.LISTO_PARA_INSTALACION,
         ticketId: 'ticket-sintetico',
         workOrderId: 'ot-sintetica',
       }),
-      buildCompleteness({
-        sectionCompleteness: [
-          {
-            key: 'identification',
-            label: 'Identificación',
-            percentage: 100,
-            completedFields: 4,
-            totalFields: 4,
-            missingFields: [],
-          },
-        ],
-      }),
+      buildFullCompleteness(),
     );
-    expect(active).toEqual(
+
+    expect(result).toEqual(
       expect.objectContaining({
-        suggestedStatus: ExpedienteStatus.CLIENTE_ACTIVO,
-        recommendationReason: expect.stringContaining('datos funcionales completos'),
+        suggestedStatus: ExpedienteStatus.INSTALACION_AGENDADA,
+        recommendationReason: expect.stringContaining('orden de trabajo'),
       }),
     );
   });
+
+  it.each([ExpedienteStatus.INSTALACION_AGENDADA, ExpedienteStatus.CLIENTE_ACTIVO])(
+    'no sugiere el cierre desde %s con ticket, orden y datos al 100 %%',
+    async (status) => {
+      const support = {
+        sectionKey: 'documentSupport',
+        sectionLabel: 'Soportes documentales',
+        fieldKey: 'identity_document',
+        fieldLabel: 'Documento de identidad',
+      };
+
+      const result = await service.getRecommendationFromContext(
+        buildExpediente({ status, ticketId: 'ticket-sintetico', workOrderId: 'ot-sintetica' }),
+        buildFullCompleteness({ missingRequirements: [support] }),
+      );
+
+      expect(result).toEqual({
+        currentStatus: status,
+        suggestedStatus: null,
+        recommendationReason: null,
+        blockingRequirements: [],
+        informationalRequirements: [support],
+      });
+    },
+  );
 
   it('alcanza PRECALIFICADO por identidad y contacto, y respeta flags negativos de proyección', async () => {
     const qualified = await service.getRecommendationFromContext(
@@ -328,6 +345,22 @@ function buildCompleteness(overrides: Partial<CompletenessResult> = {}): Complet
     missingRequirements: [],
     ...overrides,
   };
+}
+
+function buildFullCompleteness(overrides: Partial<CompletenessResult> = {}): CompletenessResult {
+  return buildCompleteness({
+    sectionCompleteness: [
+      {
+        key: 'identification',
+        label: 'Identificación',
+        percentage: 100,
+        completedFields: 4,
+        totalFields: 4,
+        missingFields: [],
+      },
+    ],
+    ...overrides,
+  });
 }
 
 function buildExpediente(

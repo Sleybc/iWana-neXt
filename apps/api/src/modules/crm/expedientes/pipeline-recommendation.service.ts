@@ -19,6 +19,9 @@ const PIPELINE_STATUS_ORDER: Record<ExpedienteStatus, number> = {
   [ExpedienteStatus.DESCARTADO]: -1,
 };
 
+// El cierre no se recomienda: es automático al instalar o una excepción manual con permiso y motivo.
+type SuggestableStatus = Exclude<ExpedienteStatus, ExpedienteStatus.CLIENTE_ACTIVO>;
+
 /**
  * Resultado de la recomendación del pipeline asistido.
  * Spec: docs/superpowers/specs/2026-05-05-crm-pipeline-state-recommendation-design.md
@@ -42,7 +45,8 @@ export interface PipelineRecommendation {
  * datos mínimos, ubicación, plan elegido, viabilidad funcional, ticket/OT.
  *
  * Los soportes documentales NO bloquean el pipeline — son solo pendientes informativos.
- * El usuario siempre confirma la transición manualmente.
+ * Nunca sugiere CLIENTE_ACTIVO; el hito máximo es INSTALACION_AGENDADA.
+ * Spec: docs/specs/2026-12-21-mod05-cierre-de-oportunidad.md §4 y R3.
  */
 @Injectable()
 export class PipelineRecommendationService {
@@ -133,13 +137,8 @@ export class PipelineRecommendationService {
     expediente: ExpedienteRecord,
     functionalOverall: number,
     sensitiveFieldPresence?: ExpedienteSensitiveFieldPresence,
-  ): ExpedienteStatus {
-    // Hito CLIENTE_ACTIVO: ticket + OT + datos funcionales completos
-    if (expediente.ticketId && expediente.workOrderId && functionalOverall >= 100) {
-      return ExpedienteStatus.CLIENTE_ACTIVO;
-    }
-
-    // Hito INSTALACION_AGENDADA: ticket y orden de trabajo vinculados
+  ): SuggestableStatus {
+    // Hito máximo, INSTALACION_AGENDADA: ticket y orden de trabajo vinculados
     if (expediente.ticketId && expediente.workOrderId) {
       return ExpedienteStatus.INSTALACION_AGENDADA;
     }
@@ -185,11 +184,11 @@ export class PipelineRecommendationService {
    */
   private buildReasonAndBlocking(
     expediente: ExpedienteRecord,
-    suggestedStatus: ExpedienteStatus,
+    suggestedStatus: SuggestableStatus,
     functionalMissing: MissingRequirement[],
     functionalOverall: number,
   ): { reason: string; blocking: MissingRequirement[] } {
-    const REASON_MAP: Record<ExpedienteStatus, string> = {
+    const REASON_MAP: Record<SuggestableStatus, string> = {
       [ExpedienteStatus.NUEVO_POTENCIAL]: 'La oportunidad tiene datos mínimos registrados.',
       [ExpedienteStatus.PRECALIFICADO]: 'La oportunidad tiene identificación y contacto completos.',
       [ExpedienteStatus.VALIDANDO_COBERTURA]:
@@ -200,8 +199,6 @@ export class PipelineRecommendationService {
         'Las secciones principales del expediente están completas. Puede avanzar a instalación.',
       [ExpedienteStatus.INSTALACION_AGENDADA]:
         'El ticket y la orden de trabajo están vinculados. La instalación puede ser agendada.',
-      [ExpedienteStatus.CLIENTE_ACTIVO]:
-        'La oportunidad tiene datos funcionales completos, ticket y orden de trabajo.',
       [ExpedienteStatus.DESCARTADO]: 'El expediente fue descartado.',
     };
 
@@ -225,7 +222,7 @@ export class PipelineRecommendationService {
    */
   private getBlockingForSuggestedStatus(
     expediente: ExpedienteRecord,
-    suggestedStatus: ExpedienteStatus,
+    suggestedStatus: SuggestableStatus,
     functionalMissing: MissingRequirement[],
     functionalOverall: number,
   ): MissingRequirement[] {
@@ -266,10 +263,6 @@ export class PipelineRecommendationService {
         }
         return missing;
       }
-
-      case ExpedienteStatus.CLIENTE_ACTIVO:
-        // Faltantes funcionales al 100% + ticket + OT
-        return functionalMissing;
 
       default:
         return [];
