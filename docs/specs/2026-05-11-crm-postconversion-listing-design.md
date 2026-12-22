@@ -4,6 +4,7 @@
 **Estado:** En revisión  
 **Fecha:** 2026-05-11  
 **Enmienda:** 2026-12-20 (D4, «Listo para instalación» pasa a «En instalación»; textos del tablero en §9). Origen: decisiones D3-D7 y P2 del dueño en `docs/plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md`, lámina `docs/prototipo/prototipo_oportunidades.html` y contrato visual v2.53 §3.24.  
+**Enmienda:** 2026-12-22 (decisión del dueño: el listado queda sin barra de búsqueda ni filtros; ver §4.2).  
 **Modo activo:** Mixto  
 **Spec de entrada:** `docs/specs/SPEC-MOD05-CRM-POSTCONVERSION-FULLSTACK-v1.0.md`  
 **PRD rector:** `docs/prds/PRD-MOD05-CRM-SUBSCRIBERS-FASE-03-v1.0.md`  
@@ -100,21 +101,21 @@ La pantalla `apps/portal/src/app/dashboard/crm/expedientes/page.tsx` mantiene su
 1. vista por defecto `Abiertas`;
 2. selector principal de vistas `Abiertas`, `Convertidas`, `Archivo`;
 3. badges de conteo apoyados en `getPipelineSummary()`;
-4. filtros existentes preservados;
-5. acción secundaria `Buscar en todo CRM`.
+4. sin búsqueda ni filtros propios (enmienda 2026-12-22, §4.2).
 
 La pantalla no filtra estados localmente. Cada cambio de vista dispara una nueva lectura remota usando `crmApi.listExpedientes({ view })`.
 
-### 4.2 Regla para búsqueda global
+### 4.2 Búsqueda y filtros (enmienda 2026-12-22)
 
-`Buscar en todo CRM` solo se habilita cuando exista `search` o `documentNumber`.
+El listado no tiene barra de búsqueda ni filtros; se retiran la búsqueda por nombre, «Etapa», «Más filtros» (documento y «Buscar en todas las pestañas») y los filtros activos.
 
-Comportamiento:
+1. Buscar una oportunidad por nombre o documento se hace en el buscador universal (ADR-119), que muestra hasta 5 coincidencias por grupo y exige `portal.search.use`.
+2. Las pestañas y las cifras son los únicos selectores; «Total» muestra las tres pestañas y, en cada fila, su grupo.
+3. El único filtro de la dirección es `view`. `search`, `documentNumber`, `status` y `allViews` se ignoran: el portal no lleva datos personales en la dirección desde esta pantalla.
+4. Bajo `md` se conserva «Ordenar por», porque las tarjetas no tienen encabezados.
+5. No se puede ver una sola etapa: límite aceptado por el dueño.
 
-1. al activarse, consulta `view='all'`;
-2. mantiene los filtros escritos;
-3. cada resultado muestra un badge adicional indicando su bandeja de origen: `Abiertas`, `Convertidas` o `Archivo`;
-4. si el usuario limpia búsqueda y documento, la tabla vuelve a la vista operativa seleccionada.
+La API conserva sus parámetros.
 
 ### 4.3 Detalle de expediente
 
@@ -141,7 +142,7 @@ Subscriber 360° conserva el enlace inverso existente al expediente origen sin r
 ## 5. Errores y validación
 
 1. `view` inválido retorna `400`; no cae silenciosamente en `open`.
-2. El portal no debe habilitar `Todo CRM` sin búsqueda o documento.
+2. Retirado (enmienda 2026-12-22).
 3. No se agregan endpoints nuevos ni cambios de schema.
 4. `includeCompleted` se mantiene solo para compatibilidad con consumidores existentes mientras el portal migra a `view`.
 
@@ -166,7 +167,7 @@ Cobertura mínima:
 
 1. la pantalla abre en `Abiertas`;
 2. cambiar de vista vuelve a leer backend y actualiza conteo/copy;
-3. `Buscar en todo CRM` conserva filtros y etiqueta bandeja de origen;
+3. «Total» muestra las tres pestañas y el grupo de cada fila; los parámetros antiguos de filtro se ignoran (enmienda 2026-12-22);
 4. el detalle muestra banner de conversión cuando aplica;
 5. el CTA al suscriptor navega correctamente cuando hay vínculo.
 
@@ -175,7 +176,7 @@ Cobertura mínima:
 Flujo focal:
 
 1. navegación entre `Abiertas`, `Convertidas` y `Archivo`;
-2. búsqueda global de expediente convertido desde `Todo CRM`;
+2. retirado (enmienda 2026-12-22);
 3. expediente convertido -> subscriber;
 4. subscriber -> expediente origen.
 
@@ -221,23 +222,17 @@ Fuente única para `fe-platform` y `sr-qa`. Los textos salen de la lámina `docs
 | Nombre accesible de cada cifra | «{rótulo}, {n} oportunidad» / «{rótulo}, {n} oportunidades» | Nuevo |
 | Cifra sin dato | «–» · «No disponible» · «Reintentar» · «Actualizando» | = |
 
-### 9.2 Pestañas y barra del listado
+### 9.2 Pestañas del listado
 
 | Elemento | Texto | Cambia |
 | --- | --- | --- |
 | Lista de pestañas | «Grupos de oportunidades» | «Vistas de oportunidades» |
 | Pestañas | «Abiertas» · «En instalación» · «Cerradas»; cada una con su número, y para lector de pantalla «, {n} oportunidades» | = |
 | Panel con la cifra «Total» activa | «Total de oportunidades» | «Resultados de todas las pestañas» |
-| Búsqueda | «Buscar oportunidad» · marcador «Buscar por nombre…» | = |
-| Filtro de etapa | «Etapa» / «Etapa: {etapa}» · menú «Todas las etapas», luego las etapas del grupo con su número | Nuevo |
-| Botón de filtros | «Más filtros»; con filtros activos, para lector de pantalla «, {n} activo» / «, {n} activos» | Nuevo |
-| Campo del menú (solo con `crm.subscribers.lookup`) | «Documento» (visible) · marcador «Número de documento» | Antes sin rótulo visible |
-| Casilla | «Buscar en todas las pestañas» | = |
-| Ayuda de la casilla | Activa: «Muestra coincidencias de las tres pestañas; la columna Etapa dice en cuál está cada una.» · Inactiva: «Se activa cuando escribes un nombre o un documento.» | Nuevo (antes la casilla desactivada no explicaba) |
-| Botones del menú | «Limpiar filtros» · «Listo» | «Limpiar filtros» = |
-| Filtros activos | Grupo «Filtros activos» · «Etapa: {etapa}», «Documento: {valor}», «Todas las pestañas» · «Quitar el filtro {chip}» | Nuevo |
+| Búsqueda y filtros | Ninguno | Retirados (enmienda 2026-12-22, §4.2) |
+| Orden bajo `md` | «Ordenar por» | = |
 | Aviso de página inexistente | «Página fuera de rango» · «Esa página ya no existe. Mostrando la última página disponible.» | = |
-| Anuncio del listado | «{n} oportunidad» / «{n} oportunidades» + « en «{Grupo}»» o « en todas las pestañas» + «, con los filtros aplicados» si hay filtros | «{n} oportunidades mostradas» |
+| Anuncio del listado | «{n} oportunidad» / «{n} oportunidades» + « en «{Grupo}»» o « en todas las pestañas» | «{n} oportunidades mostradas» |
 
 ### 9.3 Tabla y tarjeta
 
@@ -246,7 +241,7 @@ Fuente única para `fe-platform` y `sr-qa`. Los textos salen de la lámina `docs
 | Título de la tabla (solo lector de pantalla) | «Oportunidades» | «Listado de oportunidades» |
 | Encabezados | «Oportunidad» (ordena) · «Etapa» · «Origen» · «Creada» (ordena) · «Abrir la ficha» (solo lector de pantalla) | Antes «Nombre», «Estado», «Fuente», «Ubicación», «Creado», «Acción» (P2: «Origen» es el nombre único) |
 | Celda Oportunidad | Nombre y, debajo, el tipo de cliente; sin tipo: «Sin tipo de cliente» | Nuevo |
-| Celda Etapa | Icono y nombre de la etapa; con el total o la búsqueda en todas las pestañas, debajo el grupo: «Abiertas», «En instalación» o «Cerradas» | = (el grupo ahora sigue D4) |
+| Celda Etapa | Icono y nombre de la etapa; con «Total», debajo el grupo: «Abiertas», «En instalación» o «Cerradas» | = (el grupo ahora sigue D4) |
 | Celda Origen | Origen y, debajo, el municipio; sin municipio «Sin municipio»; sin `address.list` «Restringido por tu rol»; sin origen «Sin origen» | «Sin canal» → «Sin origen» (P2) |
 | Celda Creada | Fecha corta de `es-CO`, p. ej. «20 dic 2026» | = |
 | Datos protegidos | «Anonimizado» y marcas de privacidad actuales | = |
@@ -274,7 +269,7 @@ Título «Nueva oportunidad» · descripción «Con estos cuatro datos empieza e
 | Tipo sin elegir | «Selecciona el tipo de cliente.» | = |
 | Origen sin elegir | «Selecciona el origen.» | Nuevo |
 | Falla al crear (aviso dentro del diálogo) | «No se pudo crear la oportunidad» · «No fue posible crear la oportunidad.» (o el mensaje seguro de la API) | = |
-| Creada | Aviso en la página: «Oportunidad creada» · ««{nombre}» quedó en «Nuevo», en la pestaña Abiertas.» · cerrar «Cerrar aviso». La lista pasa a «Abiertas», sin filtros y ordenada por «Creada» descendente | Nuevo |
+| Creada | Aviso en la página: «Oportunidad creada» · ««{nombre}» quedó en «Nuevo», en la pestaña Abiertas.» · cerrar «Cerrar aviso». La lista pasa a «Abiertas», ordenada por «Creada» descendente | Nuevo |
 | Creada sin asesor | Aviso de advertencia, en lugar del anterior: «La oportunidad se creó, pero falta el asesor de origen» · «La oportunidad se creó, pero no se pudo guardar el asesor de origen. Puedes corregirlo desde el detalle.» · acción «Abrir detalle para corregirlo» (solo con `crm.expedientes.read`) | = |
 
 Los errores de campo se muestran bajo el campo, con icono y texto, enlazados al campo y con el foco en el primero que falla.
@@ -287,7 +282,6 @@ Los errores de campo se muestran bajo el campo, con icono y texto, enlazados al 
 | Primera vez, «En instalación» | «No hay oportunidades en instalación» | «Aquí aparecen las que están listas para instalar o con la instalación agendada.» | Ninguna | Antes «Sin oportunidades en instalación» · «Las que pasen a visita de instalación aparecerán aquí.» |
 | Primera vez, «Cerradas» | «Aún no hay oportunidades cerradas» | «Aquí aparecen las que ya son clientes activos y las descartadas.» | Ninguna | Antes «Sin oportunidades cerradas» · «Las convertidas a cliente o descartadas aparecerán aquí.» |
 | Primera vez, «Total» | «Aún no hay oportunidades» | «Registra la primera para iniciar el seguimiento comercial.» | «Nueva oportunidad» (con `crm.expedientes.manage`) | Nuevo (resuelto aquí: la lámina reutiliza el de «Abiertas») |
-| Sin resultados (hay datos y filtros) | «No se encontraron resultados» | «Ajusta la búsqueda o limpia los filtros para ver otras oportunidades.» | «Limpiar filtros» (secundario) | = |
 | Cargando | Filas de carga con la forma de la fila (baldosa, dos líneas, etapa, origen, fecha), cifras y pestañas sin número; anuncio «Cargando oportunidades…»; al actualizar «Actualizando oportunidades…» | | | = el texto; forma nueva |
 | Error | «No pudimos cargar las oportunidades» | «Revisa tu conexión e inténtalo de nuevo. Si el problema continúa, avisa a soporte.» | «Reintentar» (secundario) | Antes «No fue posible cargar las oportunidades» y la descripción salía de la API |
 

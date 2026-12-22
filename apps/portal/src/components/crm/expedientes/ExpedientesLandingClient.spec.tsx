@@ -404,12 +404,11 @@ describe('ExpedientesLandingClient', () => {
       expect(crmApiMock.createExpediente).not.toHaveBeenCalled();
     });
 
-    it('crea con asesor: guarda la atribución con el origen, avisa y vuelve a Abiertas sin filtros', async () => {
+    it('crea con asesor: guarda la atribución con el origen, avisa y vuelve a Abiertas con el orden por defecto', async () => {
       crmApiMock.createExpediente.mockResolvedValue({ id: 'expediente-created' });
       crmApiMock.createAttribution.mockResolvedValue({ data: {} });
       searchParamsMock = new URLSearchParams({
         view: 'archive',
-        search: 'ana',
         sortBy: 'fullName',
         sortDir: 'asc',
       });
@@ -437,9 +436,9 @@ describe('ExpedientesLandingClient', () => {
         '«Cliente Demo SAS» quedó en «Nuevo», en la pestaña Abiertas.',
       );
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      // Abiertas, sin filtros y por «Creada» descendente: la URL queda limpia.
+      // Abiertas y por «Creada» descendente: la URL queda limpia.
       const href = String(replaceMock.mock.calls.at(-1)?.[0]);
-      expect(href).not.toMatch(/view=|search=|sortBy=|sortDir=/);
+      expect(href).not.toMatch(/view=|sortBy=|sortDir=/);
 
       fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }));
       expect(screen.queryByText('Oportunidad creada')).not.toBeInTheDocument();
@@ -673,7 +672,7 @@ describe('ExpedientesLandingClient', () => {
   });
 
   describe('barra del listado', () => {
-    it('abre en Abiertas y solo pide «all» con búsqueda o documento', async () => {
+    it('abre en Abiertas y no pide «all»', async () => {
       renderLanding();
 
       await waitFor(() =>
@@ -686,134 +685,35 @@ describe('ExpedientesLandingClient', () => {
           (call: [{ view?: string }]) => call[0]?.view !== 'all',
         ),
       ).toBe(true);
-      expect(screen.getByRole('searchbox', { name: 'Buscar oportunidad' })).toHaveAttribute(
-        'placeholder',
-        'Buscar por nombre…',
-      );
     });
 
-    it('usa view=all cuando hay documento y el alcance cubre todas las pestañas', async () => {
-      searchParamsMock = new URLSearchParams({ documentNumber: '900123456', allViews: '1' });
-      renderLanding();
-
-      await waitFor(() =>
-        expect(crmApiMock.listExpedientes).toHaveBeenCalledWith(
-          expect.objectContaining({ view: 'all', documentNumber: '900123456' }),
-        ),
+    it('ignora los filtros antiguos de la dirección y ya no pinta la barra', async () => {
+      searchParamsMock = new URLSearchParams(
+        'search=ana&documentNumber=900123456&status=PRECALIFICADO&allViews=1',
       );
-      const chips = screen.getByRole('group', { name: 'Filtros activos' });
-      expect(within(chips).getByText('Documento: 900123456')).toBeInTheDocument();
-      expect(within(chips).getByText('Todas las pestañas')).toBeInTheDocument();
-      fireEvent.click(
-        within(chips).getByRole('button', { name: 'Quitar el filtro Todas las pestañas' }),
-      );
-      expect(String(replaceMock.mock.calls.at(-1)?.[0])).not.toContain('allViews');
-    });
-
-    it('«Más filtros» cuenta lo activo, abre el menú y explica la casilla', async () => {
-      searchParamsMock = new URLSearchParams({ search: 'ana' });
-      renderLanding();
-      await waitFor(() => expect(crmApiMock.listExpedientes).toHaveBeenCalled());
-
-      const trigger = screen.getByRole('button', { name: /^Más filtros/ });
-      fireEvent.click(trigger);
-      const dialog = await screen.findByRole('dialog', { name: 'Más filtros' });
-
-      expect(within(dialog).getByLabelText('Documento')).toHaveAttribute(
-        'placeholder',
-        'Número de documento',
-      );
-      expect(
-        within(dialog).getByText('Se activa cuando escribes un nombre o un documento.'),
-      ).toBeInTheDocument();
-      fireEvent.click(
-        within(dialog).getByRole('checkbox', { name: 'Buscar en todas las pestañas' }),
-      );
-      expect(String(replaceMock.mock.calls.at(-1)?.[0])).toContain('allViews=1');
-
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Listo' }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    });
-
-    it('la casilla de todas las pestañas está desactivada sin búsqueda ni documento', async () => {
-      renderLanding();
-      await waitFor(() => expect(crmApiMock.listExpedientes).toHaveBeenCalled());
-
-      fireEvent.click(screen.getByRole('button', { name: /^Más filtros/ }));
-      const dialog = await screen.findByRole('dialog', { name: 'Más filtros' });
-      expect(
-        within(dialog).getByRole('checkbox', { name: 'Buscar en todas las pestañas' }),
-      ).toBeDisabled();
-    });
-
-    it('sin crm.subscribers.lookup oculta el documento e ignora documentNumber de la dirección', async () => {
-      mockHasPermission.mockImplementation((permission) => permission !== 'crm.subscribers.lookup');
-      searchParamsMock = new URLSearchParams({ documentNumber: '900123456' });
       renderLanding();
 
       await waitFor(() => expect(crmApiMock.listExpedientes).toHaveBeenCalled());
-      fireEvent.click(screen.getByRole('button', { name: /^Más filtros/ }));
-      const dialog = await screen.findByRole('dialog', { name: 'Más filtros' });
-      expect(within(dialog).queryByLabelText('Documento')).not.toBeInTheDocument();
-      for (const call of crmApiMock.listExpedientes.mock.calls) {
-        expect(call[0]).not.toHaveProperty('documentNumber');
+      for (const [filters] of crmApiMock.listExpedientes.mock.calls) {
+        expect(filters).toEqual({ view: 'open', page: 1, limit: PORTAL_DEFAULT_PAGE_SIZE });
       }
+      expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /^(Etapa|Más filtros)/ }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Filtros activos' })).not.toBeInTheDocument();
+      // «Ordenar por» sigue, solo bajo `md`.
+      expect(
+        screen.getByRole('combobox', { name: 'Ordenar por' }).closest('.md\\:hidden'),
+      ).not.toBeNull();
     });
 
-    it('el filtro de etapa lista las del grupo con su número y lleva a su grupo al elegirla', async () => {
-      renderLanding();
-      await waitFor(() => expect(crmApiMock.getPipelineSummary).toHaveBeenCalled());
-
-      fireEvent.click(await screen.findByRole('button', { name: 'Etapa' }));
-      const items = await screen.findAllByRole('menuitemradio');
-      expect(items.map((item) => item.textContent)).toEqual([
-        'Todas las etapas',
-        'Nuevo2',
-        'Precalificado1',
-        'Validando cobertura1',
-        'En cotización1',
-      ]);
-      expect(items[0]).toHaveAttribute('aria-checked', 'true');
-
-      fireEvent.click(items[1]!);
-      expect(String(replaceMock.mock.calls.at(-1)?.[0])).toContain('status=NUEVO_POTENCIAL');
-    });
-
-    it('con una etapa activa la pide a la API y la muestra como filtro que se puede quitar', async () => {
-      searchParamsMock = new URLSearchParams({ status: 'PRECALIFICADO' });
-      renderLanding();
-
-      await waitFor(() =>
-        expect(crmApiMock.listExpedientes).toHaveBeenCalledWith(
-          expect.objectContaining({ view: 'open', status: 'PRECALIFICADO' }),
-        ),
-      );
-      expect(screen.getByRole('button', { name: 'Etapa: Precalificado' })).toBeInTheDocument();
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Quitar el filtro Etapa: Precalificado' }),
-      );
-      expect(String(replaceMock.mock.calls.at(-1)?.[0])).not.toContain('status=');
-    });
-
-    it('ignora una etapa de la dirección que no pertenece al grupo visible', async () => {
-      searchParamsMock = new URLSearchParams({ status: 'DESCARTADO' });
-      renderLanding();
-
-      await waitFor(() => expect(crmApiMock.listExpedientes).toHaveBeenCalled());
-      for (const call of crmApiMock.listExpedientes.mock.calls) {
-        expect(call[0]).not.toHaveProperty('status');
-      }
-    });
-
-    it('anuncia el resultado con el grupo y los filtros aplicados', async () => {
-      searchParamsMock = new URLSearchParams({ search: 'ana' });
+    it('anuncia el resultado con el grupo', async () => {
       crmApiMock.listExpedientes.mockResolvedValue(listWith([ROW]));
       renderLanding();
 
       await waitFor(() =>
-        expect(
-          screen.getByText('1 oportunidad en «Abiertas», con los filtros aplicados'),
-        ).toBeInTheDocument(),
+        expect(screen.getByText('1 oportunidad en «Abiertas»')).toBeInTheDocument(),
       );
     });
   });
@@ -1087,19 +987,6 @@ describe('ExpedientesLandingClient', () => {
       ).toBeInTheDocument();
     });
 
-    it('sin resultados con filtros ofrece «Limpiar filtros» y los quita', async () => {
-      searchParamsMock = new URLSearchParams({ search: 'zzz' });
-      renderLanding();
-
-      expect(await screen.findByText('No se encontraron resultados')).toBeInTheDocument();
-      expect(
-        screen.getByText('Ajusta la búsqueda o limpia los filtros para ver otras oportunidades.'),
-      ).toBeInTheDocument();
-      fireEvent.click(screen.getAllByRole('button', { name: 'Limpiar filtros' })[0]!);
-      const href = String(replaceMock.mock.calls.at(-1)?.[0]);
-      expect(href).not.toContain('search=');
-    });
-
     it('si falla la carga muestra un mensaje seguro con «Reintentar» y no el detalle técnico', async () => {
       crmApiMock.listExpedientes.mockRejectedValueOnce(new Error('detalle técnico no visible'));
       renderLanding();
@@ -1127,7 +1014,7 @@ describe('ExpedientesLandingClient', () => {
       await within(table).findByRole('row', { name: /Laura Prueba/ });
 
       crmApiMock.listExpedientes.mockRejectedValueOnce(new Error('detalle técnico'));
-      searchParamsMock = new URLSearchParams({ search: 'laura' });
+      searchParamsMock = new URLSearchParams({ sortBy: 'fullName', sortDir: 'asc' });
       view.rerender(<ExpedientesLandingClient />);
 
       const alert = await screen.findByText('No pudimos cargar las oportunidades');
@@ -1145,10 +1032,9 @@ describe('ExpedientesLandingClient', () => {
       ).toBeTruthy();
     });
 
-    it('cambiar de página pide la siguiente con la vista, la etapa y el orden vigentes', async () => {
+    it('cambiar de página pide la siguiente con la vista y el orden vigentes', async () => {
       searchParamsMock = new URLSearchParams({
         view: 'converted',
-        status: 'INSTALACION_AGENDADA',
         sortBy: 'fullName',
         sortDir: 'asc',
       });
@@ -1170,7 +1056,6 @@ describe('ExpedientesLandingClient', () => {
       const href = String(pushMock.mock.calls.at(-1)?.[0]);
       expect(href).toContain('page=2');
       expect(href).toContain('view=converted');
-      expect(href).toContain('status=INSTALACION_AGENDADA');
       expect(href).toContain('sortBy=fullName');
       view.rerender(<ExpedientesLandingClient />);
       await waitFor(() =>
@@ -1178,7 +1063,6 @@ describe('ExpedientesLandingClient', () => {
           expect.objectContaining({
             page: 2,
             view: 'converted',
-            status: 'INSTALACION_AGENDADA',
             sortBy: 'fullName',
             sortOrder: 'asc',
           }),

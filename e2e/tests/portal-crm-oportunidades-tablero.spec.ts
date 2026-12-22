@@ -183,14 +183,7 @@ async function setupBoard(page: Page, options: MockOptions = {}): Promise<Mocks>
         return json(route, 500, { message: 'list down' });
       }
       const view = url.searchParams.get('view') ?? 'open';
-      const status = url.searchParams.get('status');
-      const search = (url.searchParams.get('search') ?? '').toLowerCase();
-      let rows = data.filter(
-        (item) =>
-          (view === 'all' || GROUP_OF[item.status] === view) &&
-          (!status || item.status === status) &&
-          item.fullName.toLowerCase().includes(search),
-      );
+      let rows = data.filter((item) => view === 'all' || GROUP_OF[item.status] === view);
       const sortBy = url.searchParams.get('sortBy') ?? 'createdAt';
       const dir = url.searchParams.get('sortOrder') === 'asc' ? 1 : -1;
       rows = [...rows].sort((a, b) =>
@@ -649,7 +642,7 @@ for (const env of ENVIRONMENTS) {
       await expect(strip.getByRole('button', { name: 'Total, 8 oportunidades' })).toBeVisible();
     });
 
-    test('CA-4: con el total, la fila «Listo para instalación» dice que está en «En instalación»; el menú de etapa sigue el grupo', async ({
+    test('CA-4: con el total, la fila «Listo para instalación» dice que está en «En instalación»', async ({
       page,
     }) => {
       await setupBoard(page);
@@ -662,25 +655,6 @@ for (const env of ENVIRONMENTS) {
         : page.getByRole('row').filter({ hasText: 'Colegio San Martin' });
       await expect(ready.getByText('Listo para instalación', { exact: true })).toBeVisible();
       await expect(ready.getByText('En instalación', { exact: true })).toBeVisible();
-
-      // Menú «Etapa» de «En instalación»: sus dos etapas, con su número.
-      await page.goto('/dashboard/crm/expedientes?view=converted');
-      await page.getByRole('button', { name: 'Etapa', exact: true }).click();
-      const menu = page.getByRole('menu', { name: 'Etapa' });
-      await expect(
-        menu.getByRole('menuitemradio', { name: /Listo para instalación/ }),
-      ).toBeVisible();
-      await expect(menu.getByRole('menuitemradio', { name: /Instalación agendada/ })).toBeVisible();
-      await expect(menu.getByRole('menuitemradio', { name: /Nuevo/ })).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      // «Abiertas» no ofrece «Listo para instalación».
-      await page.goto('/dashboard/crm/expedientes');
-      await page.getByRole('button', { name: 'Etapa', exact: true }).click();
-      await expect(
-        page
-          .getByRole('menu', { name: 'Etapa' })
-          .getByRole('menuitemradio', { name: /Listo para instalación/ }),
-      ).toHaveCount(0);
     });
 
     test('CA-3: sin crm.expedientes.read no hay cifras ni lectura del resumen y las pestañas siguen filtrando', async ({
@@ -986,23 +960,6 @@ for (const env of ENVIRONMENTS) {
       await expect(
         page.getByRole('tabpanel').getByRole('button', { name: 'Nueva oportunidad' }),
       ).toBeVisible();
-    });
-
-    test('CA-7: una búsqueda sin coincidencias dice «No se encontraron resultados» y «Limpiar filtros» restablece', async ({
-      page,
-    }) => {
-      await setupBoard(page);
-      await openBoard(page, env.scheme);
-      await page.getByRole('searchbox', { name: 'Buscar oportunidad' }).fill('zzz inexistente');
-      await expect(page.getByText('No se encontraron resultados', { exact: true })).toBeVisible();
-      await expect(
-        page.getByText('Ajusta la búsqueda o limpia los filtros para ver otras oportunidades.'),
-      ).toBeVisible();
-      await page.getByRole('tabpanel').getByRole('button', { name: 'Limpiar filtros' }).click();
-      await expect(
-        page.getByRole('link', { name: 'Comercial Aurora SAS', exact: true }),
-      ).toBeVisible();
-      await expect(page.getByRole('searchbox', { name: 'Buscar oportunidad' })).toHaveValue('');
     });
 
     test('CA-7: la carga anuncia «Cargando oportunidades…» y las pestañas no traen número hasta tener datos', async ({

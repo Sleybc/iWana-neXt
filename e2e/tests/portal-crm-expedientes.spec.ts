@@ -170,7 +170,6 @@ async function setupCrmMocks(
     role?: string;
   } = {},
 ) {
-  let capturedExpedientesQuery = '';
   let capturedTechnicalPayload: Record<string, unknown> | null = null;
   let capturedConsentPayload: Record<string, unknown> | null = null;
   let expedienteConsentRecords: Record<string, unknown>[] = [];
@@ -836,7 +835,6 @@ async function setupCrmMocks(
 
     if (pathname.endsWith('/crm/expedientes') && method === 'GET') {
       const urlObj = new URL(url);
-      capturedExpedientesQuery = urlObj.search;
       const view = urlObj.searchParams.get('view') ?? 'open';
       const expedientesByView: Record<string, (typeof mockExpediente)[]> = {
         open: [mockExpediente],
@@ -1419,7 +1417,6 @@ async function setupCrmMocks(
   });
 
   return {
-    getCapturedExpedientesQuery: () => capturedExpedientesQuery,
     getCapturedTechnicalPayload: () => capturedTechnicalPayload,
     getCapturedCommercialCatalogRequests: () => capturedCommercialCatalogRequests,
     getCapturedVisitRequestPayload: () => capturedVisitRequestPayload,
@@ -1703,23 +1700,6 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
       page.getByText(/consentimiento de tratamiento de datos fue revocado/i),
     ).toBeVisible();
     await expect(page.getByText(/datos protegidos y consentimientos/i)).toHaveCount(0);
-  });
-
-  test('CRM envía filtros de búsqueda y documento exacto al backend', async ({ page }) => {
-    const mocks = await setupCrmMocks(page);
-    await setAuthSession(page);
-    await page.goto('/dashboard/crm/expedientes');
-    await page.waitForLoadState('networkidle');
-
-    await page.getByPlaceholder('Buscar por nombre…').fill('Empresa Demo');
-    // §9.2: el campo «Documento» está en el menú «Más filtros», con `crm.subscribers.lookup`.
-    await page.getByRole('button', { name: /^Más filtros/ }).click();
-    await page.getByLabel('Documento').fill('900123456');
-    await page.getByLabel('Documento').press('Tab');
-    await page.waitForTimeout(500);
-
-    expect(mocks.getCapturedExpedientesQuery()).toContain('search=Empresa+Demo');
-    expect(mocks.getCapturedExpedientesQuery()).toContain('documentNumber=900123456');
   });
 
   test('CRM permite registrar intento de contacto y lo refleja en timeline', async ({ page }) => {

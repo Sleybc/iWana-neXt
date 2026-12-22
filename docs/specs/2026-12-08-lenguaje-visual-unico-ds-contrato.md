@@ -2874,6 +2874,8 @@ _Fuente: lámina `docs/prototipo/prototipo_oportunidades.html`. Lo que sigue **s
 
 #### Listado: tabla o tablero
 
+**[Decisión del dueño 2026-12-22] El listado de Oportunidades no lleva barra (`ListToolbar`), filtros ni estado «sin resultados»; prevalece `docs/specs/2026-05-11-crm-postconversion-listing-design.md` §4.2 sobre lo que siga en esta sección.**
+
 **[v2.53] Esta tarjeta ya no lleva fila de título con «Nueva oportunidad» (ver «Cambios de la v2.53»); las pestañas son su primera fila.** Tarjeta `h3` «Oportunidades», descripción «Abre una para ver su ficha. Cambia la etapa con «Avanzar» o con el menú «Cambiar etapa».», y en la cabecera, a la derecha, `SegmentedControl` (`shape="pill"`, `size="sm"`, `radiogroup` «Vista del listado», **Tabla** por defecto · **Tablero**) y «Nueva oportunidad» (`primary md`). Debajo, las **tres pestañas** (§3.8; `tablist` «Grupos de oportunidades»): **Abiertas · En instalación · Cerradas**, cada una con su conteo en `Badge neutral` (`aria-hidden`) y en `sr-only` («, N oportunidades»). Cambiar de vista **conserva** pestaña, búsqueda y filtros.
 
 | Parte    | Receta                                                                                                                                                                                                                            |

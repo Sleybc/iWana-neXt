@@ -37,24 +37,16 @@ describe('expediente list view', () => {
   });
 
   it('describe vacíos accionables por vista', () => {
-    expect(getExpedienteEmptyCopy('open', false).title).toBe('No hay oportunidades abiertas');
-    expect(getExpedienteEmptyCopy('converted', false).title).toBe(
-      'No hay oportunidades en instalación',
-    );
-    expect(getExpedienteEmptyCopy('archive', false).title).toBe(
-      'Aún no hay oportunidades cerradas',
-    );
-    expect(getExpedienteEmptyCopy('all', false).title).toBe('Aún no hay oportunidades');
-    expect(getExpedienteEmptyCopy('open', true).title).toBe('No se encontraron resultados');
-    expect(getExpedienteEmptyCopy('all', true).title).toBe('No se encontraron resultados');
+    expect(getExpedienteEmptyCopy('open').title).toBe('No hay oportunidades abiertas');
+    expect(getExpedienteEmptyCopy('converted').title).toBe('No hay oportunidades en instalación');
+    expect(getExpedienteEmptyCopy('archive').title).toBe('Aún no hay oportunidades cerradas');
+    expect(getExpedienteEmptyCopy('all').title).toBe('Aún no hay oportunidades');
   });
 
   it('ofrece el alta en Abiertas y Total, y ninguna acción en En instalación ni Cerradas', () => {
-    expect(getExpedienteEmptyActionKind('open', false)).toBe('create');
-    expect(getExpedienteEmptyActionKind('all', false)).toBe('create');
-    expect(getExpedienteEmptyActionKind('converted', false)).toBe('none');
-    expect(getExpedienteEmptyActionKind('archive', false)).toBe('none');
-    expect(getExpedienteEmptyActionKind('converted', true)).toBe('clear-filters');
-    expect(getExpedienteEmptyActionKind('all', true)).toBe('clear-filters');
+    expect(getExpedienteEmptyActionKind('open')).toBe('create');
+    expect(getExpedienteEmptyActionKind('all')).toBe('create');
+    expect(getExpedienteEmptyActionKind('converted')).toBe('none');
+    expect(getExpedienteEmptyActionKind('archive')).toBe('none');
   });
 });

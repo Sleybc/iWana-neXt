@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   AlertDescription,
@@ -11,24 +11,9 @@ import {
   Badge,
   Button,
   Card,
-  Checkbox,
   DataList,
   DataListItem,
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   EmptyState,
-  FilterChip,
-  Input,
-  ListToolbar,
   PageHeader,
   PulseStrip,
   Select,
@@ -62,9 +47,7 @@ import {
   type ExpedienteListSortField,
 } from '@iwana/shared';
 import {
-  Check,
   CalendarDays,
-  ChevronDown,
   ChevronRight,
   CircleDashed,
   Megaphone,
@@ -106,7 +89,7 @@ import { ExpedienteCreateDialog, type ExpedienteCreatedResult } from './Expedien
 
 type TabView = (typeof EXPEDIENTE_TAB_VIEWS)[number];
 
-const FILTER_KEYS = ['view', 'search', 'documentNumber', 'allViews', 'status'] as const;
+const FILTER_KEYS = ['view'] as const;
 const OPPORTUNITIES_RESOURCE = { singular: 'oportunidad', plural: 'oportunidades' } as const;
 const PAGE_OUT_OF_RANGE_NOTICE = 'Esa página ya no existe. Mostrando la última página disponible.';
 const ALL_STATUSES: readonly ExpedienteStatus[] = Object.values(ExpedienteStatus);
@@ -151,7 +134,6 @@ function ExpedientesLandingClientInner() {
   const outOfRangeShownRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const createButtonRef = useRef<HTMLButtonElement | null>(null);
-  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const { page, pageSize, filters, sort, setPage, setPageSize, setFilters, setSort, setQuery } =
     useTableQueryState({
@@ -160,9 +142,6 @@ function ExpedientesLandingClientInner() {
     });
 
   const activeView = parseViewFilter(filters.view);
-  const urlSearch = filters.search ?? '';
-  const allViewsEnabled = filters.allViews === '1';
-
   // Las cifras exigen `crm.expedientes.read` (el listado, solo `list`) y el alta, `manage`.
   const { hasPermission } = usePermissions();
   const companyZone = useOptionalCompanyZone();
@@ -173,9 +152,6 @@ function ExpedientesLandingClientInner() {
     ) : (
       formatCrmShortDate(iso, companyZone.timeZone)
     );
-  // ADR-120 ola 7: la API responde 403 a `documentNumber` sin `crm.subscribers.lookup`; sin él se ignora.
-  const canLookupDocument = hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP);
-  const urlDocument = canLookupDocument ? (filters.documentNumber ?? '') : '';
   const canRead = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_READ);
   const canCreate = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
   // D-3: sin `address.list` el municipio no llega; no es «Sin municipio».
@@ -186,7 +162,6 @@ function ExpedientesLandingClientInner() {
       anonymizedAt: expediente.anonymizedAt,
     });
 
-  const [documentDraft, setDocumentDraft] = useState(urlDocument);
   const [expedientes, setExpedientes] = useState<ExpedienteRecord[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_LIST_META);
   const [summary, setSummary] = useState<Record<string, number> | null>(null);
@@ -198,25 +173,14 @@ function ExpedientesLandingClientInner() {
   const [outOfRangeNotice, setOutOfRangeNotice] = useState<string | null>(null);
   const [employees, setEmployees] = useState<InternalUser[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
 
-  const hasQueryText = Boolean(urlSearch || urlDocument);
-  const effectiveView: ExpedienteListView = allViewsEnabled && hasQueryText ? 'all' : activeView;
-  const stageOptions = statusesOf(effectiveView);
-  const urlStatus = filters.status as ExpedienteStatus | undefined;
-  const statusFilter = urlStatus && stageOptions.includes(urlStatus) ? urlStatus : null;
   const sortField: ExpedienteListSortField | null =
     sort && (EXPEDIENTE_LIST_SORT_FIELDS as readonly string[]).includes(sort.by)
       ? (sort.by as ExpedienteListSortField)
       : null;
   const activeSort = sortField && sort ? { by: sortField, dir: sort.dir } : null;
-  const hasActiveFilters = Boolean(urlSearch || urlDocument || allViewsEnabled || statusFilter);
-  const emptyCopy = getExpedienteEmptyCopy(effectiveView, hasActiveFilters);
-  const emptyActionKind = getExpedienteEmptyActionKind(effectiveView, hasActiveFilters);
-
-  useEffect(() => {
-    setDocumentDraft(urlDocument);
-  }, [urlDocument]);
+  const emptyCopy = getExpedienteEmptyCopy(activeView);
+  const emptyActionKind = getExpedienteEmptyActionKind(activeView);
 
   // Entradas externas (alta de suscriptor, alertas) llegan con `#nueva-oportunidad`; el hash se lee en efecto por la hidratación.
   useEffect(() => {
@@ -230,16 +194,6 @@ function ExpedientesLandingClientInner() {
     }
   };
 
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      const nextDocument = documentDraft.trim();
-      if (nextDocument === urlDocument) return;
-      setFilters({ documentNumber: nextDocument || null });
-    }, 350);
-
-    return () => window.clearTimeout(timeout);
-  }, [documentDraft, setFilters, urlDocument]);
-
   const loadPage = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = opts?.soft === true && hasLoadedOnceRef.current;
@@ -252,13 +206,10 @@ function ExpedientesLandingClientInner() {
       setSummaryError(false);
 
       const listFilters: Parameters<typeof crmApi.listExpedientes>[0] = {
-        view: effectiveView,
+        view: activeView,
         page,
         limit: pageSize,
       };
-      if (urlSearch) listFilters.search = urlSearch;
-      if (urlDocument) listFilters.documentNumber = urlDocument;
-      if (statusFilter) listFilters.status = statusFilter;
       if (sortField && sort) {
         listFilters.sortBy = sortField;
         listFilters.sortOrder = sort.dir;
@@ -322,18 +273,7 @@ function ExpedientesLandingClientInner() {
         setRefreshing(false);
       }
     },
-    [
-      canRead,
-      effectiveView,
-      page,
-      pageSize,
-      setQuery,
-      sort,
-      sortField,
-      statusFilter,
-      urlDocument,
-      urlSearch,
-    ],
+    [activeView, canRead, page, pageSize, setQuery, sort, sortField],
   );
 
   useEffect(() => {
@@ -387,31 +327,7 @@ function ExpedientesLandingClientInner() {
   const stageCount = (status: ExpedienteStatus) => counts[status] ?? 0;
 
   function changeView(view: ExpedienteListView) {
-    setFilters({ view: view === 'open' ? null : view, status: null, allViews: null });
-  }
-
-  function chooseStage(status: ExpedienteStatus | null) {
-    if (!status) {
-      setFilters({ status: null });
-      return;
-    }
-    // Fuera de «Total» y de la búsqueda en todas las pestañas, la etapa lleva a su grupo.
-    const group = resolveExpedienteViewForStatus(status);
-    setFilters(
-      effectiveView === 'all'
-        ? { status }
-        : { view: group === 'open' ? null : group, status, allViews: null },
-    );
-  }
-
-  function clearFilters() {
-    setDocumentDraft('');
-    setFilters({ search: null, documentNumber: null, allViews: null, status: null });
-  }
-
-  function removeChip(patch: Record<string, string | null>) {
-    setFilters(patch);
-    window.requestAnimationFrame(() => moreButtonRef.current?.focus());
+    setFilters({ view: view === 'open' ? null : view });
   }
 
   function handleCreated(result: ExpedienteCreatedResult) {
@@ -421,26 +337,13 @@ function ExpedientesLandingClientInner() {
         ? { kind: 'attribution', id: result.id, fullName: result.fullName }
         : { kind: 'created', fullName: result.fullName },
     );
-    // La lista vuelve a «Abiertas», sin filtros y por «Creada» descendente (spec §9.4).
-    const alreadyDefault =
-      !filters.view &&
-      !urlSearch &&
-      !filters.documentNumber &&
-      !filters.allViews &&
-      !filters.status &&
-      !sort &&
-      page === 1;
+    // La lista vuelve a «Abiertas» y por «Creada» descendente (spec §9.4).
+    const alreadyDefault = !filters.view && !sort && page === 1;
     if (alreadyDefault) {
       void loadPage({ soft: true });
       return;
     }
-    setDocumentDraft('');
-    setQuery({
-      page: 1,
-      sortBy: null,
-      sortDir: null,
-      filters: { view: null, search: null, documentNumber: null, allViews: null, status: null },
-    });
+    setQuery({ page: 1, sortBy: null, sortDir: null, filters: { view: null } });
   }
 
   const loadingCell = summary === null;
@@ -458,7 +361,7 @@ function ExpedientesLandingClientInner() {
     ...(loadingCell ? {} : { accessibleName: `${label}, ${plural(groupCount(view))}` }),
     state: loadingCell ? 'error' : 'idle',
     onClick: () => changeView(view),
-    pressed: effectiveView === view,
+    pressed: activeView === view,
     ...(visual ? { visual } : {}),
     ...(view === 'open' && summaryError && !listError
       ? { onRetry: () => void loadPage({ soft: true }) }
@@ -559,77 +462,12 @@ function ExpedientesLandingClientInner() {
         : listError
           ? ''
           : `${plural(meta.total)}${
-              effectiveView === 'all'
+              activeView === 'all'
                 ? ' en todas las pestañas'
-                : ` en «${getExpedienteViewLabel(effectiveView)}»`
-            }${hasActiveFilters ? ', con los filtros aplicados' : ''}`;
+                : ` en «${getExpedienteViewLabel(activeView)}»`
+            }`;
 
-  const tabValue = effectiveView === 'all' ? 'all' : activeView;
   const loadingRows = initialLoading && expedientes.length === 0;
-  const stageTrigger = statusFilter ? `Etapa: ${getStageDisplay(statusFilter).label}` : 'Etapa';
-  const activeChips = [
-    statusFilter
-      ? {
-          key: 'status',
-          text: `Etapa: ${getStageDisplay(statusFilter).label}`,
-          patch: { status: null },
-        }
-      : null,
-    urlDocument
-      ? { key: 'document', text: `Documento: ${urlDocument}`, patch: { documentNumber: null } }
-      : null,
-    allViewsEnabled ? { key: 'all', text: 'Todas las pestañas', patch: { allViews: null } } : null,
-  ].filter((chip): chip is NonNullable<typeof chip> => chip !== null);
-
-  const stageFilter = (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button type="button" variant="secondary" size="md">
-          {stageTrigger}
-          <ChevronDown aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent width="w-64" aria-label="Etapa">
-        {[null, ...stageOptions].map((status) => {
-          const checked = status === statusFilter;
-          return (
-            <DropdownMenuItem
-              key={status ?? 'todas'}
-              role="menuitemradio"
-              aria-checked={checked}
-              onClick={() => chooseStage(status)}
-            >
-              {status ? getStageDisplay(status).label : 'Todas las etapas'}
-              {status && summary ? (
-                <span className="ml-auto tabular-nums text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                  {stageCount(status)}
-                </span>
-              ) : null}
-              {checked ? <Check aria-hidden="true" className="ml-1" /> : null}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-
-  const mobileSort = (
-    <div className="md:hidden">
-      <Select
-        aria-label="Ordenar por"
-        value={activeSortValue}
-        onChange={(event) => {
-          const [by, dir] = event.target.value.split(':');
-          setSort(
-            event.target.value === 'createdAt:desc'
-              ? null
-              : { by: by as string, dir: dir === 'asc' ? 'asc' : 'desc' },
-          );
-        }}
-        options={SORT_OPTIONS}
-      />
-    </div>
-  );
 
   return (
     <div className="min-w-0 space-y-3 pb-6">
@@ -715,7 +553,7 @@ function ExpedientesLandingClientInner() {
       <Card ref={tableShellRef} padding="none" busy={refreshing} className="overflow-hidden">
         <Tabs
           variant="underline"
-          value={tabValue}
+          value={activeView}
           onValueChange={(view) => changeView(view as TabView)}
         >
           <TabsList
@@ -754,58 +592,32 @@ function ExpedientesLandingClientInner() {
             })}
           </TabsList>
 
-          <ListToolbar
-            className="py-3"
-            search={{
-              value: urlSearch,
-              onSearchChange: (value) => setFilters({ search: value.trim() || null }),
-              label: 'Buscar oportunidad',
-              placeholder: 'Buscar por nombre…',
-            }}
-            filters={
-              <>
-                {stageFilter}
-                {mobileSort}
-              </>
-            }
-            moreFilters={{
-              activeCount: (urlDocument ? 1 : 0) + (allViewsEnabled ? 1 : 0),
-              onOpen: () => setMoreOpen(true),
-              buttonRef: moreButtonRef,
-            }}
-          />
-
-          {activeChips.length > 0 ? (
-            <div
-              role="group"
-              aria-label="Filtros activos"
-              className="flex flex-wrap items-center gap-2 px-4 pb-4 md:px-5"
-            >
-              {activeChips.map((chip) => (
-                <FilterChip
-                  key={chip.key}
-                  removable
-                  removeLabel={`Quitar el filtro ${chip.text}`}
-                  onRemove={() => removeChip(chip.patch)}
-                >
-                  {chip.text}
-                </FilterChip>
-              ))}
-              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
-                Limpiar filtros
-              </Button>
-            </div>
-          ) : null}
+          {/* Bajo `md` no hay encabezados: es el único modo de ordenar. */}
+          <div className="px-4 py-3 md:hidden">
+            <Select
+              aria-label="Ordenar por"
+              value={activeSortValue}
+              onChange={(event) => {
+                const [by, dir] = event.target.value.split(':');
+                setSort(
+                  event.target.value === 'createdAt:desc'
+                    ? null
+                    : { by: by as string, dir: dir === 'asc' ? 'asc' : 'desc' },
+                );
+              }}
+              options={SORT_OPTIONS}
+            />
+          </div>
 
           <div className="sr-only" aria-live="polite" aria-atomic="true">
             {announcement}
           </div>
 
           <TabsContent
-            value={tabValue}
+            value={activeView}
             tabIndex={-1}
             className="mt-0"
-            {...(tabValue === 'all'
+            {...(activeView === 'all'
               ? { 'aria-labelledby': undefined, 'aria-label': 'Total de oportunidades' }
               : {})}
           >
@@ -816,11 +628,7 @@ function ExpedientesLandingClientInner() {
                 title={emptyCopy.title}
                 message={emptyCopy.description}
                 action={
-                  emptyActionKind === 'clear-filters' ? (
-                    <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
-                      Limpiar filtros
-                    </Button>
-                  ) : emptyActionKind === 'create' && canCreate ? (
+                  emptyActionKind === 'create' && canCreate ? (
                     <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
                       Nueva oportunidad
                     </Button>
@@ -889,7 +697,7 @@ function ExpedientesLandingClientInner() {
                           <TableCell>
                             <div className="flex flex-col items-start gap-1">
                               <StageBadge status={stageStatus(expediente)} />
-                              {effectiveView === 'all' ? (
+                              {activeView === 'all' ? (
                                 <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                                   {groupLabel(expediente)}
                                 </span>
@@ -941,7 +749,7 @@ function ExpedientesLandingClientInner() {
                         meta={
                           <>
                             <StageBadge status={stageStatus(expediente)} />
-                            {effectiveView === 'all' ? (
+                            {activeView === 'all' ? (
                               <span className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
                                 {groupLabel(expediente)}
                               </span>
@@ -1013,57 +821,6 @@ function ExpedientesLandingClientInner() {
           />
         ) : null}
       </Card>
-
-      {moreOpen ? (
-        <Dialog open onOpenChange={(next) => !next && setMoreOpen(false)}>
-          <DialogContent size="sm">
-            <DialogHeader>
-              <DialogTitle>Más filtros</DialogTitle>
-            </DialogHeader>
-            <DialogBody>
-              <div className="space-y-4">
-                {canLookupDocument ? (
-                  <Input
-                    id="expediente-document-filter"
-                    label="Documento"
-                    value={documentDraft}
-                    onChange={(event) => setDocumentDraft(event.target.value)}
-                    placeholder="Número de documento"
-                    autoComplete="off"
-                  />
-                ) : null}
-                <Checkbox
-                  label="Buscar en todas las pestañas"
-                  checked={allViewsEnabled}
-                  disabled={!urlSearch && !documentDraft.trim() && !allViewsEnabled}
-                  aria-describedby="expediente-all-views-help"
-                  onChange={(event) =>
-                    setFilters({ allViews: event.target.checked ? '1' : null, status: null })
-                  }
-                />
-                <p
-                  id="expediente-all-views-help"
-                  className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400"
-                >
-                  {allViewsEnabled
-                    ? 'Muestra coincidencias de las tres pestañas; la columna Etapa dice en cuál está cada una.'
-                    : 'Se activa cuando escribes un nombre o un documento.'}
-                </p>
-              </div>
-            </DialogBody>
-            <DialogFooter>
-              {hasActiveFilters ? (
-                <Button type="button" variant="ghost" onClick={clearFilters}>
-                  Limpiar filtros
-                </Button>
-              ) : null}
-              <Button type="button" onClick={() => setMoreOpen(false)}>
-                Listo
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      ) : null}
 
       {createOpen ? (
         <ExpedienteCreateDialog
