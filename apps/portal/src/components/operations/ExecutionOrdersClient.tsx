@@ -26,7 +26,8 @@ import {
 import { AccessPermissionKey } from '@iwana/shared';
 import type { ExecutionOrderQueue, ExecutionOrderQueueCounts } from '@iwana/shared';
 import type { ExecutionOrderListItem, ListExecutionOrdersQuery } from '@/lib/api-client';
-import { tasksApi } from '@/lib/api-client';
+import { tasksApi, wfmApi } from '@/lib/api-client';
+import type { NonRealizationCause } from '@/lib/api-client';
 import type { ListMeta } from '@iwana/shared';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { CompanyZoneScope, useCompanyZoneState } from '@/components/shared/company-zone';
@@ -37,6 +38,7 @@ import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-p
 import { ExecutionOrderDrawer } from './ExecutionOrderDrawer';
 import { ExecutionOrdersTable } from './ExecutionOrdersTable';
 import { ExecutionOrdersToolbar } from './ExecutionOrdersToolbar';
+import { NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY } from './use-execution-order-close-form';
 import { useExecutionOrderConsole } from './use-execution-order-console';
 import { mapOperationsError } from './execution-order-requirements';
 import { EXECUTION_ORDER_TO_SCHEDULE_LABEL } from './execution-order-window-copy';
@@ -123,6 +125,27 @@ function ExecutionOrdersInbox() {
   const orderConsole = useExecutionOrderConsole();
   const { openExecutionOrder, closeExecutionOrder } = orderConsole;
   const executionOrderId = searchParams.get('executionOrderId');
+
+  // ADR-077: el catálogo de causas habilita «No ejecutada» al cerrar. Solo quien puede cerrar
+  // lo pide, una vez por sesión de la consola; si falla (permiso, red) el cierre conserva las
+  // dos opciones de ejecución, sin alertas.
+  const canExecuteOrders = hasPermission(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE);
+  const [nonRealizationCauses, setNonRealizationCauses] = useState<NonRealizationCause[] | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!canExecuteOrders) return;
+    let cancelled = false;
+    wfmApi.nonRealizationCauses
+      .list()
+      .then((causes) => {
+        if (!cancelled) setNonRealizationCauses(causes);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [canExecuteOrders]);
 
   // ── Bandeja de OT (F5) ────────────────────────────────────────────────────
   const [orders, setOrders] = useState<ExecutionOrderListItem[]>([]);
@@ -615,6 +638,12 @@ function ExecutionOrdersInbox() {
         onRegisterItemUsageBatch={orderConsole.handleRegisterExecutionOrderItemUsageBatch}
         onReverseItemUsage={orderConsole.handleReverseExecutionOrderItemUsage}
         onUploadEvidence={orderConsole.handleUploadEvidence}
+        nonRealizationCauses={nonRealizationCauses}
+        onUploadNonRealizationEvidence={(file) =>
+          orderConsole.handleUploadEvidence(file, NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY, {
+            evidenceType: 'PHOTO',
+          })
+        }
         onCloseOrder={orderConsole.handleCloseExecutionOrder}
       />
     </div>

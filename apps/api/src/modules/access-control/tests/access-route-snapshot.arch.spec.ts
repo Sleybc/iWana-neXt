@@ -337,9 +337,10 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       expect(current.routes[id]?.roles).toBeNull();
       expect(current.routes[id]?.guards).toContain('PermissionsGuard');
       expect(current.routes[id]?.guards).not.toContain('RolesGuard');
-      // H-11: la bandeja de solicitudes admite dos claves («cualquiera de»).
+      // «Cualquiera de»: la bandeja de solicitudes, dos claves (H-11); las causas de no realización,
+      // la agenda o cualquiera de las dos lecturas de órdenes.
       expect(current.routes[id]?.permissions).toHaveLength(
-        id === 'GET /wfm/visit-requests' ? 2 : 1,
+        id === 'GET /wfm/visit-requests' ? 2 : id === 'GET /wfm/non-realization-causes' ? 3 : 1,
       );
       if (id === 'GET /wfm/visit-requests') continue;
       expect({ id, allowed: current.routes[id]?.allowed }).toEqual({

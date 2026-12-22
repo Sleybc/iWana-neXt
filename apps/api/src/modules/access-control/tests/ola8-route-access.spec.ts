@@ -90,6 +90,17 @@ const ROUTE_KEYS: ReadonlyArray<readonly [string, AccessPermissionKey]> = [
   ['POST /wfm/visit-requests/:id/schedule-recommendations', K.WFM_VISIT_REQUESTS_MANAGE],
 ];
 
+/** Claves adicionales de las rutas de la tabla que aceptan «cualquiera de». */
+const EXTRA_KEYS: Readonly<Record<string, readonly AccessPermissionKey[]>> = {
+  // H-11 (deuda D2): la bandeja admite también la clave de las solicitudes.
+  'GET /wfm/visit-requests': [K.WFM_VISIT_REQUESTS_READ],
+  // Quien lee órdenes necesita las causas para cerrarlas como no ejecutadas.
+  'GET /wfm/non-realization-causes': [
+    K.OPERATIONS_EXECUTION_ORDERS_READ,
+    K.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  ],
+};
+
 /** Por clave: una categoría cuya plantilla la trae (entra) y otra que no (403). */
 const KEY_PROBES: ReadonlyArray<readonly [AccessPermissionKey, UserRole, UserRole]> = [
   [K.WFM_SCHEDULE_READ, UserRole.TECHNICIAN, UserRole.SALES],
@@ -136,13 +147,7 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
       )
         .map((route) => [route.id, route.keys])
         .sort(),
-    ).toEqual(
-      ROUTE_KEYS.map(([id, key]) => [
-        id,
-        // H-11 (deuda D2): la bandeja admite también la clave de las solicitudes.
-        id === 'GET /wfm/visit-requests' ? [key, K.WFM_VISIT_REQUESTS_READ] : [key],
-      ]).sort(),
-    );
+    ).toEqual(ROUTE_KEYS.map(([id, key]) => [id, [key, ...(EXTRA_KEYS[id] ?? [])]]).sort());
     expect(byId.get(AGENDA_ROUTE)?.keys).toEqual(AGENDA_ZONE_KEYS_FROZEN);
     expect(byId.get(CLOSURES_ROUTE)?.keys).toEqual([K.WFM_SCHEDULE_READ]);
     expect(byId.get(RESCHEDULES_ROUTE)?.keys).toEqual([K.WFM_SCHEDULE_READ]);
@@ -202,6 +207,18 @@ describe('Ola 8: acceso por permiso en WFM y en la búsqueda del portal', () => 
         K.COMMERCIAL_PRICING_MANAGE,
         K.INVENTORY_PURCHASING_READ,
       ),
+    ).toBe(false);
+  });
+
+  it('GET /wfm/non-realization-causes: basta leer la agenda o las órdenes; ejecutar sin leer da 403', async () => {
+    const route = byId.get('GET /wfm/non-realization-causes')!;
+    const holding = (...keys: AccessPermissionKey[]) => passes(route, UserRole.HR, new Set(keys));
+    expect(await holding(K.WFM_SCHEDULE_READ)).toBe(true);
+    expect(await holding(K.OPERATIONS_EXECUTION_ORDERS_READ)).toBe(true);
+    expect(await holding(K.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED)).toBe(true);
+    expect(await holding()).toBe(false);
+    expect(
+      await holding(K.OPERATIONS_EXECUTION_ORDERS_EXECUTE, K.WFM_DISPATCH_READ, K.TENANT_READ),
     ).toBe(false);
   });
 

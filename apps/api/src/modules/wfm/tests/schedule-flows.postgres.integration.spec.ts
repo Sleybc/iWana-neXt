@@ -10,6 +10,7 @@ import {
   ExecutionOrderTemplate,
   ExecutionOrderTemplateRequirement,
   ExecutionOrderTemplateVersion,
+  NonRealizationCause,
   OrganizationBusinessHoursException,
   OrganizationCompanyBusinessHours,
   resolveMigrationDbCredentials,
@@ -52,6 +53,10 @@ import {
   createTenantDataSource,
 } from '../../../../../../packages/database/src/migrations/tenant/runner';
 import { ephemeralSchemaName } from '../../../../../../packages/database/test/ephemeral-schema';
+import {
+  DEFAULT_NON_REALIZATION_CAUSES,
+  NonRealizationCausesService,
+} from '../services/non-realization-causes.service';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleEventAssignmentService } from '../services/schedule-event-assignment.service';
@@ -252,6 +257,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
         ExecutionOrderTemplateRequirement,
         ExecutionOrderTemplateVersion,
         ExpedienteRecord,
+        NonRealizationCause,
         OrganizationBusinessHoursException,
         OrganizationCompanyBusinessHours,
         SalesAttribution,
@@ -383,6 +389,32 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
   });
 
   const E = RESCHEDULE_VISIT_ERROR_CODE;
+
+  describe('causas de no realización', () => {
+    it('lecturas simultáneas con el catálogo vacío siembran una sola vez y todas lo ven completo', async () => {
+      const causes = new NonRealizationCausesService(dataSource);
+      const expected = DEFAULT_NON_REALIZATION_CAUSES.map((cause) => cause.code).sort();
+
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await dataSource.query(`DELETE FROM ${q('non_realization_causes')}`);
+        const lists = await Promise.all(
+          Array.from({ length: 5 }, () => inTenant(() => causes.listActive())),
+        );
+        for (const list of lists) {
+          expect(list.map((cause) => cause.code).sort()).toEqual(expected);
+        }
+      }
+
+      const evidence = (await inTenant(() => causes.listActive())).filter(
+        (cause) => cause.requiresEvidence,
+      );
+      expect(evidence.map((cause) => cause.code)).toEqual([
+        'ACCESO_DENEGADO',
+        'CLIENTE_AUSENTE',
+        'DIRECCION_INCORRECTA',
+      ]);
+    });
+  });
 
   describe('reagendar con PostgreSQL real', () => {
     it('con orden vinculada, horario y técnico cambian juntos', async () => {

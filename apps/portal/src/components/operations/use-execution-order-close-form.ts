@@ -53,12 +53,17 @@ function isCustomerAcceptanceComplete(
   return artifactId.trim().length > 0 && method === 'SIGNATURE';
 }
 
+/** Clave con la que la foto del intento fallido se registra en la orden (la API no valida la clave contra la plantilla). */
+export const NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY = 'NON_REALIZATION_EVIDENCE';
+
 export interface ExecutionOrderCloseFormInput {
   orderId: string | undefined;
   itemUsage: ExecutionOrderItemUsage[];
   template: ExecutionOrderTemplateVersion | null;
   evidence: ExecutionOrderEvidence[] | null | undefined;
   nonRealizationCauses: NonRealizationCause[] | null;
+  /** Registra la foto en la orden; `false` = no quedó registrada. */
+  onUploadNonRealizationEvidence?: ((file: File) => Promise<void | boolean>) | undefined;
   onCloseOrder: (payload: CloseExecutionOrderDto) => Promise<void>;
 }
 
@@ -68,6 +73,7 @@ export function useExecutionOrderCloseForm({
   template,
   evidence,
   nonRealizationCauses,
+  onUploadNonRealizationEvidence,
   onCloseOrder,
 }: ExecutionOrderCloseFormInput) {
   const timeZone = useOptionalCompanyTimeZone();
@@ -185,12 +191,24 @@ export function useExecutionOrderCloseForm({
 
     setCloseValidationError(null);
     setCloseConfirmOpen(false);
+    // La foto se registra antes del cierre: si falla, el cierre no sale y el handler ya mostró el error.
+    if (
+      isNotExecuted &&
+      nonRealizationRequiresEvidence &&
+      nonRealizationEvidenceFile &&
+      onUploadNonRealizationEvidence
+    ) {
+      const registered = await onUploadNonRealizationEvidence(nonRealizationEvidenceFile);
+      if (registered === false) return;
+    }
     const payload: CloseExecutionOrderDto = {
       result: closeResult,
       summary: closeSummary.trim(),
     };
     if (isNotExecuted && selectedNonRealizationCauseId) {
       payload.reasonCode = selectedNonRealizationCauseId;
+      const note = nonRealizationNote.trim();
+      if (note) payload.closeNotes = `${payload.summary}\n${note}`.slice(0, 4000);
       if (selectedNonRealizationCause) {
         payload.followUp = {
           reasonCode: selectedNonRealizationCause.code,
@@ -215,6 +233,10 @@ export function useExecutionOrderCloseForm({
     isNotExecuted,
     selectedNonRealizationCauseId,
     selectedNonRealizationCause,
+    nonRealizationNote,
+    nonRealizationRequiresEvidence,
+    nonRealizationEvidenceFile,
+    onUploadNonRealizationEvidence,
   ]);
 
   return {

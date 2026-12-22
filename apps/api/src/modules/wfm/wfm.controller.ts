@@ -760,8 +760,16 @@ export class WfmController {
   // ─── Non-Realization Causes (Taxonomía) ─────────────────────────────────
 
   @Get('non-realization-causes')
-  @Permissions(AccessPermissionKey.WFM_SCHEDULE_READ)
-  @ApiOperation({ summary: 'Listar causas activas de no realización de visita' })
+  @AnyOfPermissions(
+    AccessPermissionKey.WFM_SCHEDULE_READ,
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+    AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+  )
+  @ApiOperation({
+    summary: 'Listar causas activas de no realización de visita',
+    description:
+      'Catálogo de la empresa, sin datos personales. Basta leer la agenda o las órdenes de trabajo (todas o las asignadas). Si la empresa aún no tiene causas, se crean las causas base.',
+  })
   async listNonRealizationCauses() {
     return this.nonRealizationCausesService.listActive();
   }

@@ -10,7 +10,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { UserRole, WfmWorkType } from '@iwana/shared';
 import { ExecutionOrdersClient } from './ExecutionOrdersClient';
-import { ApiError, tasksApi } from '@/lib/api-client';
+import { ApiError, tasksApi, wfmApi } from '@/lib/api-client';
 import {
   setTestCompanyTimeZone,
   setTestCompanyZoneUnavailable,
@@ -56,15 +56,15 @@ jest.mock('@/components/auth/AuthProvider', () => ({
 }));
 
 // Ola 4 de ADR-120: el perfil de campo se decide por permiso. El técnico lee solo sus órdenes
-// (`read_assigned`); el resto de sesiones de la prueba supervisa (`read`). Sin otras claves.
+// (`read_assigned`); el resto de sesiones de la prueba supervisa (`read`) y ejecuta (`execute`).
 jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => ({
     status: 'ready',
     hasPermission: (permission: string) =>
-      permission ===
-      (mockCurrentUser.role === 'TECHNICIAN'
-        ? 'operations.execution_orders.read_assigned'
-        : 'operations.execution_orders.read'),
+      mockCurrentUser.role === 'TECHNICIAN'
+        ? permission === 'operations.execution_orders.read_assigned'
+        : permission === 'operations.execution_orders.read' ||
+          permission === 'operations.execution_orders.execute',
     hasAnyPermission: () => false,
   }),
 }));
@@ -122,6 +122,7 @@ jest.mock('@/lib/api-client', () => ({
     },
     create: jest.fn(),
   },
+  wfmApi: { nonRealizationCauses: { list: jest.fn().mockResolvedValue([]) } },
   usersApi: {
     // El crawl del directorio ya no existe (CA-08); el typeahead queda
     // disponible para el filtro «Asignado a» (solo se invoca al escribir).
@@ -402,6 +403,95 @@ describe('ExecutionOrdersClient', () => {
       expect(lastListParams()).toEqual(
         expect.objectContaining({ queue: 'ACTIVE', number: 'OTE-1' }),
       );
+    });
+  });
+
+  describe('ADR-077 — causas de no realización en el cierre', () => {
+    const cause = {
+      id: 'cause-1',
+      code: 'CUSTOMER_ABSENT',
+      label: 'El cliente no estaba',
+      category: 'CUSTOMER' as const,
+      requiresEvidence: false,
+    };
+
+    async function openClosableOrder() {
+      jest.mocked(tasksApi.executionOrders.get).mockResolvedValue({
+        id: 'eo-causes-001',
+        number: 'OT-CAUSES-001',
+        version: 1,
+        status: 'IN_PROGRESS',
+        workType: WfmWorkType.INSTALLATION,
+        template: {
+          id: 'tpl-001',
+          key: 'INSTALACION_FIBRA',
+          version: 1,
+          label: 'Instalación fibra',
+          requirements: [],
+        },
+        schedule: {
+          eventId: 'event-001',
+          window: { startAt: '2026-07-30T14:00:00.000Z', endAt: '2026-07-30T16:00:00.000Z' },
+        },
+        site: { id: 'site-001', label: 'Sitio autorizado' },
+        completion: { progress: 0 },
+        syncState: 'IN_SYNC',
+        inventoryReconciliation: 'NOT_REQUIRED',
+        allowedActions: ['CLOSE'],
+        createdAt: '2026-07-30T12:00:00.000Z',
+        updatedAt: '2026-07-30T12:00:00.000Z',
+      } as never);
+      jest.mocked(tasksApi.executionOrders.listActivities).mockResolvedValue([]);
+      jest.mocked(tasksApi.executionOrders.listItemUsage).mockResolvedValue([]);
+      jest.mocked(tasksApi.executionOrders.listEvidence).mockResolvedValue({ data: [] } as never);
+      searchParamsMock = new URLSearchParams({ executionOrderId: 'eo-causes-001' });
+      render(<ExecutionOrdersClient />);
+      const user = userEvent.setup();
+      // La bandeja tiene su propio filtro «Resultado»: el del cierre es `eo-close-result`.
+      await screen.findByRole('button', { name: 'Cerrar OT' });
+      const closeResult = screen
+        .getAllByRole('combobox', { name: 'Resultado' })
+        .find((element) => element.id === 'eo-close-result');
+      await user.click(closeResult as HTMLElement);
+      return screen.getAllByRole('option').map((option) => option.textContent);
+    }
+
+    beforeEach(() => {
+      jest.mocked(wfmApi.nonRealizationCauses.list).mockClear();
+    });
+
+    afterEach(() => {
+      searchParamsMock = new URLSearchParams();
+      jest.mocked(wfmApi.nonRealizationCauses.list).mockResolvedValue([]);
+    });
+
+    it('con causas cargadas ofrece «No ejecutada» junto a las dos opciones de ejecución', async () => {
+      jest.mocked(wfmApi.nonRealizationCauses.list).mockResolvedValue([cause]);
+      expect(await openClosableOrder()).toEqual([
+        'Ejecutada',
+        'Ejecutada con observaciones',
+        'No ejecutada',
+      ]);
+      expect(wfmApi.nonRealizationCauses.list).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['sin causas en el catálogo', () => Promise.resolve([])],
+      ['con la carga fallida', () => Promise.reject(new Error('Sin permiso'))],
+    ])('%s no ofrece «No ejecutada» y el cierre sigue disponible', async (_caso, load) => {
+      jest.mocked(wfmApi.nonRealizationCauses.list).mockImplementation(load as never);
+      const options = await openClosableOrder();
+      expect(options).toEqual(['Ejecutada', 'Ejecutada con observaciones']);
+      expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeInTheDocument();
+      expect(screen.queryByText('Causas no disponibles')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('no pide el catálogo a quien no puede cerrar órdenes', async () => {
+      mockCurrentUser = { id: 'tech-1', role: UserRole.TECHNICIAN };
+      render(<ExecutionOrdersClient />);
+      await screen.findByRole('table', { name: 'Bandeja de órdenes de ejecución' });
+      expect(wfmApi.nonRealizationCauses.list).not.toHaveBeenCalled();
     });
   });
 

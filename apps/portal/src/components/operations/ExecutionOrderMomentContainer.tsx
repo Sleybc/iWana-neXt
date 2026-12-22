@@ -99,6 +99,7 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
     template,
     evidence,
     nonRealizationCauses,
+    onUploadNonRealizationEvidence,
     onCloseOrder,
   });
   const forbidden = order !== null && order.allowedActions === null;
@@ -366,7 +367,6 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
             isSubmitting={isSubmitting}
             offline={offline}
             nonRealizationCauses={nonRealizationCauses}
-            onUploadNonRealizationEvidence={onUploadNonRealizationEvidence}
             provisioningRequired={provisioningRequired}
             provisioningCertified={provisioningSnapshot.certified === true}
             provisioningStatusKnown={provisioningSnapshot.enabled !== null}

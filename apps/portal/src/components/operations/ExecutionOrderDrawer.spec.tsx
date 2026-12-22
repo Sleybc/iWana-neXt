@@ -1520,6 +1520,77 @@ describe('ExecutionOrderDrawer', () => {
       expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
     });
 
+    describe('cierre «No ejecutada»', () => {
+      const causes = [
+        {
+          id: 'cause-1',
+          code: 'CUSTOMER_ABSENT',
+          label: 'El cliente no estaba',
+          category: 'CUSTOMER' as const,
+          requiresEvidence: true,
+        },
+      ];
+
+      async function fillAndConfirm(
+        props: Partial<Parameters<typeof ExecutionOrderDrawer>[0]>,
+        withNote: boolean,
+      ) {
+        const user = userEvent.setup();
+        renderDrawer({
+          order: detailFactory({ status: ExecutionOrderStatus.IN_PROGRESS }),
+          nonRealizationCauses: causes,
+          ...props,
+        });
+        await user.click(screen.getByRole('combobox', { name: 'Resultado' }));
+        await user.click(screen.getByRole('option', { name: 'No ejecutada' }));
+        await user.click(screen.getByText('El cliente no estaba'));
+        await user.upload(
+          screen.getByLabelText('Evidencia de intento fallido'),
+          new File(['x'], 'sitio.jpg', { type: 'image/jpeg' }),
+        );
+        if (withNote) {
+          await user.type(
+            screen.getByRole('textbox', { name: 'Cuéntanos qué pasó' }),
+            'Nadie abrió',
+          );
+        }
+        await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
+        await user.click(await screen.findByRole('button', { name: 'Cerrar OT' }));
+        await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
+      }
+
+      it('sube la foto antes del cierre y envía la causa en reasonCode con la nota', async () => {
+        const calls: string[] = [];
+        const onUploadNonRealizationEvidence = jest.fn().mockImplementation(async () => {
+          calls.push('upload');
+          return true;
+        });
+        const onCloseOrder = jest.fn().mockImplementation(async () => {
+          calls.push('close');
+        });
+        await fillAndConfirm({ onUploadNonRealizationEvidence, onCloseOrder }, true);
+        await waitFor(() => expect(onCloseOrder).toHaveBeenCalledTimes(1));
+        expect(calls).toEqual(['upload', 'close']);
+        expect(onCloseOrder).toHaveBeenCalledWith(
+          expect.objectContaining({
+            result: ExecutionOrderResult.NOT_EXECUTED,
+            reasonCode: 'cause-1',
+            summary: 'Sin acceso',
+            closeNotes: 'Sin acceso\nNadie abrió',
+            followUp: { reasonCode: 'CUSTOMER_ABSENT' },
+          }),
+        );
+      });
+
+      it('no cierra si la foto no quedó registrada', async () => {
+        const onUploadNonRealizationEvidence = jest.fn().mockResolvedValue(false);
+        const onCloseOrder = jest.fn().mockResolvedValue(undefined);
+        await fillAndConfirm({ onUploadNonRealizationEvidence, onCloseOrder }, false);
+        await waitFor(() => expect(onUploadNonRealizationEvidence).toHaveBeenCalledTimes(1));
+        expect(onCloseOrder).not.toHaveBeenCalled();
+      });
+    });
+
     it('shows missing requirements from closure gate', () => {
       renderDrawer({
         order: detailFactory({

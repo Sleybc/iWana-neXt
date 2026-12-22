@@ -1,12 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { NonRealizationCause, runInTenantSchema, TenantContext } from '@iwana/db';
 import { NonRealizationCauseCategory } from '@iwana/shared';
 
 /**
  * Semillas base de causas de no realización (ADR-077 D1).
- * La migración 103 crea la tabla; este servicio siembra en el primer uso.
+ * La migración 103 crea la tabla; este servicio las siembra al listar por primera vez.
  */
 export const DEFAULT_NON_REALIZATION_CAUSES: Array<{
   code: string;
@@ -102,46 +102,36 @@ export const DEFAULT_NON_REALIZATION_CAUSES: Array<{
 export class NonRealizationCausesService {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
-  /**
-   * Siembra las causas base si el tenant no tiene ninguna registrada.
-   * Idempotente: no duplica códigos existentes.
-   */
-  async seedDefaults(): Promise<void> {
-    const { tenantId, schemaName } = TenantContext.getOrThrow();
-
-    await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const existingCount = await qr.manager.count(NonRealizationCause, {
-        where: { tenantId, deletedAt: IsNull() },
-      });
-
-      if (existingCount > 0) return;
-
-      for (const cause of DEFAULT_NON_REALIZATION_CAUSES) {
-        const entity = qr.manager.create(NonRealizationCause, {
-          tenantId,
-          code: cause.code,
-          label: cause.label,
-          category: cause.category,
-          requiresEvidence: cause.requiresEvidence,
-          pausesSla: cause.pausesSla,
-          closesWork: cause.closesWork,
-          isActive: true,
-        });
-        await qr.manager.save(NonRealizationCause, entity);
-      }
-    });
-  }
-
-  /** Lista todas las causas activas del tenant. */
+  /** Lista las causas activas del tenant; la primera lectura siembra las causas base. */
   async listActive(): Promise<NonRealizationCause[]> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await this.seedDefaultsIfEmpty(qr.manager, tenantId);
       return qr.manager.find(NonRealizationCause, {
         where: { tenantId, isActive: true, deletedAt: IsNull() },
         order: { code: 'ASC' as const },
       });
     });
+  }
+
+  /**
+   * Siembra las causas base si el tenant no tiene ninguna, activa o no. Dos lecturas simultáneas no
+   * chocan: la segunda espera a la primera en el índice único y omite lo ya insertado.
+   */
+  private async seedDefaultsIfEmpty(manager: EntityManager, tenantId: string): Promise<void> {
+    const existingCount = await manager.count(NonRealizationCause, {
+      where: { tenantId, deletedAt: IsNull() },
+    });
+    if (existingCount > 0) return;
+
+    await manager
+      .createQueryBuilder()
+      .insert()
+      .into(NonRealizationCause)
+      .values(DEFAULT_NON_REALIZATION_CAUSES.map((cause) => ({ ...cause, tenantId })))
+      .orIgnore()
+      .execute();
   }
 
   /** Obtiene una causa por su id. */

@@ -47,7 +47,6 @@ export interface ExecutionOrderCloseSectionProps {
   isSubmitting: boolean;
   offline: boolean;
   nonRealizationCauses: NonRealizationCause[] | null;
-  onUploadNonRealizationEvidence?: ((file: File) => Promise<void | boolean>) | undefined;
   provisioningRequired?: boolean;
   provisioningCertified?: boolean;
   provisioningStatusKnown?: boolean;
@@ -62,7 +61,6 @@ export function ExecutionOrderCloseSection({
   isSubmitting,
   offline,
   nonRealizationCauses,
-  onUploadNonRealizationEvidence,
   provisioningRequired = false,
   provisioningCertified = false,
   provisioningStatusKnown = false,
@@ -212,9 +210,6 @@ export function ExecutionOrderCloseSection({
                       const file = event.target.files?.[0];
                       if (!file) return;
                       form.setNonRealizationEvidenceFile(file);
-                      if (onUploadNonRealizationEvidence) {
-                        void onUploadNonRealizationEvidence(file);
-                      }
                     }}
                   />
                   {form.nonRealizationEvidenceFile ? (

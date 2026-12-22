@@ -11,7 +11,7 @@ import { collectRoutes } from './access-route-inventory';
  * `@AnyOfPermissions` abre una ruta con una sola de varias claves y no limita lo que responde.
  * Su uso es una lista cerrada: otra ruta que lo quiera pasa por el orquestador y por este archivo.
  */
-const ALLOWED_ROUTES = ['GET /wfm/agenda-settings'];
+const ALLOWED_ROUTES = ['GET /wfm/agenda-settings', 'GET /wfm/non-realization-causes'];
 
 describe('Uso de @AnyOfPermissions', () => {
   const marked = collectRoutes().filter((route) => route.anyOf);

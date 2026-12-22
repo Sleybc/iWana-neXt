@@ -19,20 +19,26 @@ const CAUSE_ID = '11111111-1111-4111-8111-111111111111';
 
 describe('NonRealizationCausesService', () => {
   const runMock = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
+  let insert: Record<'insert' | 'into' | 'values' | 'orIgnore' | 'execute', jest.Mock>;
   let manager: {
     count: jest.Mock;
-    create: jest.Mock;
-    save: jest.Mock;
+    createQueryBuilder: jest.Mock;
     find: jest.Mock;
     findOne: jest.Mock;
   };
   let service: NonRealizationCausesService;
 
   beforeEach(() => {
+    insert = {
+      insert: jest.fn().mockReturnThis(),
+      into: jest.fn().mockReturnThis(),
+      values: jest.fn().mockReturnThis(),
+      orIgnore: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue(undefined),
+    };
     manager = {
       count: jest.fn().mockResolvedValue(0),
-      create: jest.fn((_entity: unknown, data: object) => ({ ...data })),
-      save: jest.fn().mockResolvedValue(undefined),
+      createQueryBuilder: jest.fn(() => insert),
       find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn().mockResolvedValue(null),
     };
@@ -43,25 +49,38 @@ describe('NonRealizationCausesService', () => {
     service = new NonRealizationCausesService({} as DataSource);
   });
 
-  describe('seedDefaults', () => {
-    it('un tenant sin causas recibe todas las semillas, activas y con su tenant', async () => {
-      await service.seedDefaults();
+  describe('siembra al listar', () => {
+    it('un tenant sin causas recibe todas las semillas con su tenant antes de leer', async () => {
+      manager.find.mockResolvedValue([{ code: 'CLIENTE_AUSENTE' }]);
 
+      await expect(service.listActive()).resolves.toEqual([{ code: 'CLIENTE_AUSENTE' }]);
+
+      expect(runMock).toHaveBeenCalledTimes(1);
       expect(runMock).toHaveBeenCalledWith(expect.anything(), 'tenant_001', expect.any(Function));
-      expect(manager.save).toHaveBeenCalledTimes(DEFAULT_NON_REALIZATION_CAUSES.length);
-      const saved = manager.create.mock.calls.map(([, data]) => data);
-      expect(saved.map((cause) => cause.code)).toEqual(
-        DEFAULT_NON_REALIZATION_CAUSES.map((cause) => cause.code),
+      expect(insert.into).toHaveBeenCalledWith(NonRealizationCause);
+      expect(insert.values).toHaveBeenCalledWith(
+        DEFAULT_NON_REALIZATION_CAUSES.map((cause) => ({ ...cause, tenantId: 'tenant-001' })),
       );
-      expect(saved.every((cause) => cause.tenantId === 'tenant-001' && cause.isActive)).toBe(true);
+      expect(insert.execute.mock.invocationCallOrder[0]).toBeLessThan(
+        manager.find.mock.invocationCallOrder[0]!,
+      );
     });
 
-    it('es idempotente: con causas ya registradas no siembra nada', async () => {
+    it('con causas ya registradas no siembra nada', async () => {
       manager.count.mockResolvedValue(3);
 
-      await service.seedDefaults();
+      await service.listActive();
 
-      expect(manager.save).not.toHaveBeenCalled();
+      expect(manager.createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it('omite el conflicto de una siembra concurrente y devuelve lo que dejó la otra', async () => {
+      insert.execute.mockResolvedValue({ identifiers: [], generatedMaps: [], raw: [] });
+      manager.find.mockResolvedValue([{ code: 'CLIENTE_AUSENTE' }]);
+
+      await expect(service.listActive()).resolves.toHaveLength(1);
+
+      expect(insert.orIgnore).toHaveBeenCalledTimes(1);
     });
 
     it('las semillas no repiten código y cubren las categorías de cliente y operación', () => {

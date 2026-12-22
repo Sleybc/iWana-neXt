@@ -80,7 +80,14 @@ const ROUTE_PERMISSIONS: ReadonlyArray<
   ['listOperationalEventualities', AccessPermissionKey.WFM_DISPATCH_READ],
   ['updateOperationalEventualityStatus', AccessPermissionKey.WFM_EVENTUALITIES_MANAGE],
   ['deleteOperationalEventuality', AccessPermissionKey.WFM_EVENTUALITIES_MANAGE],
-  ['listNonRealizationCauses', AccessPermissionKey.WFM_SCHEDULE_READ],
+  [
+    'listNonRealizationCauses',
+    [
+      AccessPermissionKey.WFM_SCHEDULE_READ,
+      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ,
+      AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_READ_ASSIGNED,
+    ],
+  ],
   ['reviewNonRealizationCause', AccessPermissionKey.WFM_DISPATCH_MANAGE],
 ];
 
