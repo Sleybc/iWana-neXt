@@ -177,6 +177,6 @@ Gates (`gate-verifier`, GO para G6 local): api 778 suites / 11768 pasan + 11 omi
 
 - `network-execution-event.wiring.postgres.integration.spec.ts` falla en local por un privilegio del rol en la base `test`; pasó en CI sobre `d19eb154` (run 50855295628), anterior a la fase; no corrido sobre la fase. Pendiente de CI, junto con G6.5 y la cobertura porcentual.
 - Pantalla en navegador, WCAG del diálogo y E2E de los avisos de prospecto con API real.
-- API, worker y portal de la ola 4 deben desplegarse juntos. Nada de la ola 4 se probó en navegador ni contra la API real; cobertura sin medir.
+- Ola 4 desplegada en el estable el 2026-12-22: API, worker y portal en `c6f2ef3a` (web sigue en `17d108c7`), con respaldo previo y salud verificada; 0 solicitudes a medias del «Mover a pendientes» anterior. Nada de la ola 4 se probó en navegador ni contra la API real; cobertura sin medir.
 - **Cierre de fase (2026-12-22):** la prueba real del retroceso pasó (§3-quinquies). Quedan `pnpm release patch`, el push del tren y G6.5. El aviso «La instalación quedó pendiente» y el paso a «Instalación agendada» por la señal no tienen confirmación visual registrada.
 - El ensayo CA-11 marca un falso negativo en C7 (`scripts/ca11/ensayo-ca11.mjs` lee `docker logs --since` sin `--tail`); se corrige en otra sesión.
