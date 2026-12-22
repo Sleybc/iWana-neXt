@@ -699,3 +699,41 @@ describe('visit-request-origin-orchestration', () => {
     expect(visitRequestsCreateMock).not.toHaveBeenCalled();
   });
 });
+
+describe('resolveCrmInstallationFieldWork · permisos, zona y fallos', () => {
+  const EXPEDIENTE_ID = '550e8400-e29b-41d4-a716-446655440000';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    visitRequestsListMock.mockResolvedValue({ items: [] } as never);
+    eventsListMock.mockResolvedValue({ data: [] } as never);
+  });
+
+  it('informa el fallo de eventos en vez de afirmar que no hay visita', async () => {
+    eventsListMock.mockRejectedValue(new Error('sin agenda'));
+
+    await expect(resolveCrmInstallationFieldWork(EXPEDIENTE_ID)).resolves.toMatchObject({
+      kind: 'none',
+      failed: true,
+    });
+  });
+
+  it('informa el fallo de solicitudes cuando tampoco aparece un evento', async () => {
+    visitRequestsListMock.mockRejectedValue(new Error('sin solicitudes'));
+
+    await expect(resolveCrmInstallationFieldWork(EXPEDIENTE_ID)).resolves.toMatchObject({
+      failed: true,
+    });
+  });
+
+  it('no consulta lo que el perfil no puede leer y no lo cuenta como fallo', async () => {
+    const result = await resolveCrmInstallationFieldWork(EXPEDIENTE_ID, {
+      events: false,
+      visitRequests: false,
+    });
+
+    expect(visitRequestsListMock).not.toHaveBeenCalled();
+    expect(eventsListMock).not.toHaveBeenCalled();
+    expect(result.failed).toBeUndefined();
+  });
+});

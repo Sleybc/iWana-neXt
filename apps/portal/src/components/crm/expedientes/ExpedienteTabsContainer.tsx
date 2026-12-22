@@ -14,6 +14,8 @@ export interface ExpedienteTab {
 interface ExpedienteTabsContainerProps {
   tabs?: ExpedienteTab[];
   defaultTab?: string;
+  /** Pestaña controlada desde fuera (enlaces a una sección de «Gestión»). */
+  value?: string;
   onTabChange?: (tabId: string) => void | Promise<void>;
   loadingTabId?: string | null;
 }
@@ -21,15 +23,17 @@ interface ExpedienteTabsContainerProps {
 export function ExpedienteTabsContainer({
   tabs,
   defaultTab,
+  value,
   onTabChange,
   loadingTabId,
 }: ExpedienteTabsContainerProps) {
   const safeTabs = tabs ?? [];
   const [activeTab, setActiveTab] = useState<string | null>(defaultTab ?? safeTabs[0]?.id ?? null);
 
+  const requestedTab = value ?? activeTab;
   const resolvedActiveTab =
-    activeTab && safeTabs.some((tab) => tab.id === activeTab)
-      ? activeTab
+    requestedTab && safeTabs.some((tab) => tab.id === requestedTab)
+      ? requestedTab
       : (safeTabs[0]?.id ?? null);
 
   if (safeTabs.length === 0) {
@@ -66,7 +70,7 @@ export function ExpedienteTabsContainer({
         ))}
       </TabsList>
       {safeTabs.map((tab) => (
-        <TabsContent key={tab.id} value={tab.id} tabIndex={0} className="mt-6">
+        <TabsContent key={tab.id} value={tab.id} tabIndex={0} className="mt-4">
           {tab.content}
         </TabsContent>
       ))}

@@ -702,10 +702,12 @@ test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
 
     await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
 
-    await expect(page.getByText('Responsable', { exact: true })).toBeVisible();
-    await expect(page.getByText('Asesor de origen', { exact: true })).toBeVisible();
-    await expect(page.getByText('Interés del cliente', { exact: true })).toBeVisible();
-    await expect(page.getByText('Origen', { exact: true })).toBeVisible();
+    // «Datos del caso» repite «Responsable» y «Origen» fuera de la pestaña: se mira solo la pestaña.
+    const tab = page.getByRole('tabpanel', { name: 'Seguimiento' });
+    await expect(tab.getByText('Responsable', { exact: true })).toBeVisible();
+    await expect(tab.getByText('Asesor de origen', { exact: true })).toBeVisible();
+    await expect(tab.getByText('Interés del cliente', { exact: true })).toBeVisible();
+    await expect(tab.getByText('Origen', { exact: true })).toBeVisible();
   });
 
   test('bloque de responsable muestra al responsable actual', async ({ page }) => {

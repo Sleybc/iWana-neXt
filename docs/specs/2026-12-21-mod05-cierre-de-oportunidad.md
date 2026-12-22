@@ -81,6 +81,8 @@ ADR-027 dice en su decisión que la transición «no se revierte» si falla la a
 
 ## 5-bis. Flujo y textos de la ola 1
 
+_Enmienda del 2026-12-22: la cabecera y «Vista general» de la ficha las rige [2026-12-22-mod05-ficha-oportunidad-vista-general](2026-12-22-mod05-ficha-oportunidad-vista-general.md); su §10 lista las filas de esta sección que quedan sustituidas._
+
 _Enmienda 1U (prod-ux, 2026-12-21) a R3, R4 (primer punto) y R5. Aprobada por el orquestador; la consumió 1B. Solo flujo, estados y textos: la maqueta usa las primitives y los tokens que ya existen (`Alert`, `Panel`, `Dialog`, `Select`; contrato DS §3.4 y §3.16)._
 
 ### 5-bis.1 Una sola pieza: el aviso del suscriptor

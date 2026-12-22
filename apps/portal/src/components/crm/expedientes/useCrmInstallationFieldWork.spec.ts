@@ -54,9 +54,7 @@ describe('useCrmInstallationFieldWork', () => {
     await act(async () => {
       await expect(result.current.load()).rejects.toThrow('fallo transitorio');
     });
-    expect(result.current.error).toBe(
-      'No fue posible consultar el estado de la visita de instalación.',
-    );
+    expect(result.current.error).toBe('No pudimos consultar la visita.');
 
     await act(async () => {
       await result.current.load();

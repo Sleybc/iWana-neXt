@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AccessPermissionKey } from '@iwana/shared';
 import {
   Panel,
@@ -63,6 +63,9 @@ interface ExpedienteSectionsProps {
   actionMessage: string | null;
   actionMessageTone: 'success' | 'error' | 'info';
   onDocumentSupportSaved: () => Promise<void>;
+  /** Sección a la que llevar al usuario: desplaza, abre el acordeón y enfoca su encabezado. */
+  focusSection?: SectionId | 'document_support' | null;
+  onSectionFocused?: () => void;
 }
 
 export function ExpedienteSections({
@@ -82,10 +85,33 @@ export function ExpedienteSections({
   actionMessage,
   actionMessageTone,
   onDocumentSupportSaved,
+  focusSection = null,
+  onSectionFocused,
 }: ExpedienteSectionsProps) {
   const { hasPermission } = usePermissions();
   const canReadSupports = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ);
   const [leftAccordionOpenIds, setLeftAccordionOpenIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!focusSection) return;
+    const accordion = ['commercial_interest', 'legal_consent', 'document_support'].includes(
+      focusSection,
+    );
+    if (accordion && !leftAccordionOpenIds.has(focusSection)) {
+      setLeftAccordionOpenIds((current) => new Set(current).add(focusSection));
+      return;
+    }
+    // La tarjeta se enfoca por su título; en el acordeón, por su botón de cabecera.
+    const heading = accordion
+      ? document.getElementById(`section-header-${focusSection}`)
+      : document.querySelector<HTMLElement>(`[data-expediente-section="${focusSection}"] h3`);
+    if (heading) {
+      if (!heading.matches('button')) heading.tabIndex = -1;
+      heading.scrollIntoView?.({ block: 'start' });
+      heading.focus({ preventScroll: true });
+    }
+    onSectionFocused?.();
+  }, [focusSection, leftAccordionOpenIds, onSectionFocused]);
 
   if (expediente.privacyRestricted !== false) {
     return <Alert variant="warning">Datos bloqueados</Alert>;
@@ -302,7 +328,7 @@ export function ExpedienteSections({
     const showSaveButton = true;
 
     return (
-      <Card key={sectionId}>
+      <Card key={sectionId} data-expediente-section={sectionId} className="scroll-mt-24">
         <CardHeader className="items-center">
           <SectionHeader
             className="min-w-0 flex-1"

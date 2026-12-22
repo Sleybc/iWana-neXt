@@ -4,12 +4,11 @@ import { descriptionValue } from './helpers/description-item';
 import { chooseSelectOption } from './helpers/select-option';
 import { syntheticCcDocument } from './helpers/synthetic-document';
 
-/** «Estado actual» es un campo de «Datos del caso» con su insignia (1e16ac4d), no una frase. */
+/** La etapa vigente es el paso actual del recorrido de la cabecera. */
 function currentStatusValue(page: Page) {
   return page
-    .getByRole('term')
-    .filter({ hasText: /^Estado actual$/u })
-    .locator('xpath=following-sibling::dd[1]');
+    .getByRole('list', { name: 'Etapas de la oportunidad' })
+    .locator('[aria-current="step"]');
 }
 
 const privacyFixtureTenant = process.env.E2E_PRIVACY_1B_TENANT_SLUG;
@@ -188,7 +187,9 @@ async function createConvertedSubscriberFixture(page: Page): Promise<{
   const plan = await resolvePlan(page);
   const expediente = await createExpedienteFixture(page, plan.id);
   await page.goto(`/dashboard/crm/expedientes/${expediente.id}`);
-  await expect(page.getByRole('heading', { name: 'Consentimientos (Ley 1581)' })).toBeVisible();
+  await page.getByRole('button', { name: 'Ver autorizaciones' }).click();
+  const authorizationsPanel = page.getByRole('dialog', { name: 'Autorizaciones' });
+  await expect(authorizationsPanel).toBeVisible();
 
   // El texto vigente se revisa al registrar: vive en el diálogo de registro.
   await page.getByRole('button', { name: 'Registrar autorización' }).first().click();
@@ -207,6 +208,8 @@ async function createConvertedSubscriberFixture(page: Page): Promise<{
     .click();
   // La lista une fecha y medio en una línea («… · Medio: Teléfono») desde 1e16ac4d.
   await expect(page.getByText(/Medio: Teléfono$/u)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(authorizationsPanel).toHaveCount(0);
 
   for (const label of [
     'Precalificado',
@@ -214,11 +217,11 @@ async function createConvertedSubscriberFixture(page: Page): Promise<{
     'En cotización',
     'Listo para instalación',
   ]) {
-    const newStatus = page.getByLabel('Nuevo estado');
-    await newStatus.click();
+    await page.getByRole('button', { name: 'Cambiar etapa' }).click();
+    await page.getByLabel('Nueva etapa').click();
     await page.getByRole('option', { name: label }).click();
-    await page.getByRole('button', { name: 'Aplicar transición' }).click();
-    await expect(currentStatusValue(page)).toHaveText(label);
+    await page.getByRole('button', { name: 'Aplicar cambio' }).click();
+    await expect(currentStatusValue(page)).toContainText(label);
   }
 
   await expect

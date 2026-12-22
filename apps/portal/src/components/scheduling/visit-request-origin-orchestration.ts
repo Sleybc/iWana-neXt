@@ -41,6 +41,16 @@ export interface CrmInstallationFieldWork {
   scheduledStartAt: string | null;
   assignedUserId: string | null;
   href: string | null;
+  /** Zona de la empresa para fecha y hora; ausente si no se pudo leer (no se usa la del navegador). */
+  timeZone?: string;
+  /** La consulta falló: lo devuelto no prueba que no haya visita. */
+  failed?: true;
+}
+
+/** Consultas de agenda que el perfil puede hacer; sin permiso no se llaman y no cuentan como fallo. */
+export interface CrmInstallationFieldWorkAccess {
+  events: boolean;
+  visitRequests: boolean;
 }
 
 /** ADR-076 — resultado de verificación de trabajo activo para un origen. */
@@ -178,20 +188,25 @@ function deriveCrmInstallationFieldWork(
  */
 export async function resolveCrmInstallationFieldWork(
   expedienteId: string,
+  access: CrmInstallationFieldWorkAccess = { events: true, visitRequests: true },
 ): Promise<CrmInstallationFieldWork> {
   const [visitRequestsResult, eventsResult, settingsResult] = await Promise.allSettled([
-    wfmApi.visitRequests.list({
-      originContext: WorkOrderSourceContext.CRM,
-      workType: WfmWorkType.INSTALLATION,
-      originRef: expedienteId,
-      page: 1,
-      limit: CRM_ACTIVE_VISIT_LIST_LIMIT,
-    }),
-    wfmApi.events.list({
-      expedienteId,
-      page: 1,
-      limit: CRM_EVENTS_LIST_LIMIT,
-    }),
+    access.visitRequests
+      ? wfmApi.visitRequests.list({
+          originContext: WorkOrderSourceContext.CRM,
+          workType: WfmWorkType.INSTALLATION,
+          originRef: expedienteId,
+          page: 1,
+          limit: CRM_ACTIVE_VISIT_LIST_LIMIT,
+        })
+      : Promise.resolve({ items: [] as WfmVisitRequest[] }),
+    access.events
+      ? wfmApi.events.list({
+          expedienteId,
+          page: 1,
+          limit: CRM_EVENTS_LIST_LIMIT,
+        })
+      : Promise.resolve({ data: [] as WfmScheduleEvent[] }),
     wfmApi.agendaSettings(),
   ]);
 
@@ -201,7 +216,18 @@ export async function resolveCrmInstallationFieldWork(
 
   const timeZone = settingsResult.status === 'fulfilled' ? settingsResult.value.timezone : null;
 
-  return deriveCrmInstallationFieldWork(visitRequests, events, timeZone);
+  const fieldWork = deriveCrmInstallationFieldWork(visitRequests, events, timeZone);
+  // Un evento vigente manda sobre la solicitud: sin eventos no se sabe; sin solicitudes solo se
+  // sabe si ya apareció un evento. La zona horaria no decide si hay visita.
+  const failed =
+    eventsResult.status === 'rejected' ||
+    (visitRequestsResult.status === 'rejected' && fieldWork.kind === 'none');
+
+  return {
+    ...fieldWork,
+    ...(timeZone ? { timeZone } : {}),
+    ...(failed ? { failed: true as const } : {}),
+  };
 }
 
 /**
@@ -388,6 +414,7 @@ export async function createCrmVisitRequestAndRoute(input: {
   nextAction: VisitRequestNextAction;
   isAdditional?: boolean;
   additionalReason?: string | null;
+  access?: CrmInstallationFieldWorkAccess;
 }): Promise<CreateVisitRequestResult> {
   const latitude = parseOptionalCoordinate(input.latitude);
   const longitude = parseOptionalCoordinate(input.longitude);
@@ -407,7 +434,7 @@ export async function createCrmVisitRequestAndRoute(input: {
   }
 
   if (!isAdditional) {
-    const fieldWork = await resolveCrmInstallationFieldWork(input.expedienteId);
+    const fieldWork = await resolveCrmInstallationFieldWork(input.expedienteId, input.access);
     if (fieldWork.kind !== 'none' && fieldWork.visitRequestId) {
       return {
         visitRequest: { id: fieldWork.visitRequestId } as WfmVisitRequest,

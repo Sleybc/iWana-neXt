@@ -3,7 +3,10 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createCrmVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
-import type { VisitRequestNextAction } from '@/components/scheduling/visit-request-origin-orchestration';
+import type {
+  CrmInstallationFieldWorkAccess,
+  VisitRequestNextAction,
+} from '@/components/scheduling/visit-request-origin-orchestration';
 import { getSafeCrmErrorMessage } from './crm-error-message';
 import {
   invalidateExpedienteFieldWorkCache,
@@ -19,6 +22,7 @@ export interface CrmVisitRequestContext {
   sector?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  access?: CrmInstallationFieldWorkAccess;
 }
 
 export interface CrmVisitRequestSubmitOptions {
@@ -31,13 +35,14 @@ export function useCrmVisitRequestAction() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** Devuelve el mensaje del fallo, para quien deba decirlo en otro sitio; `null` si no lo hubo. */
   const submit = async (
     context: CrmVisitRequestContext,
     nextAction: VisitRequestNextAction,
     options?: CrmVisitRequestSubmitOptions,
-  ) => {
+  ): Promise<string | null> => {
     if (isSubmitting) {
-      return;
+      return null;
     }
 
     setIsSubmitting(true);
@@ -63,6 +68,9 @@ export function useCrmVisitRequestAction() {
         input.latitude = context.latitude;
         input.longitude = context.longitude;
       }
+      if (context.access) {
+        input.access = context.access;
+      }
       if (options?.isAdditional) {
         input.isAdditional = true;
         input.additionalReason = options.additionalReason ?? null;
@@ -74,17 +82,18 @@ export function useCrmVisitRequestAction() {
         context.expedienteId,
       );
       router.push(result.href);
+      return null;
     } catch (submitError) {
-      setError(
-        getSafeCrmErrorMessage(
-          submitError,
-          'No fue posible coordinar la visita de instalación. Intenta de nuevo.',
-        ),
+      const message = getSafeCrmErrorMessage(
+        submitError,
+        'No fue posible coordinar la visita de instalación. Intenta de nuevo.',
       );
+      setError(message);
+      return message;
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  return { error, isSubmitting, submit };
+  return { error, setError, isSubmitting, submit };
 }

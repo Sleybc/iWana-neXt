@@ -35,8 +35,11 @@ const RUN_ID = randomUUID().replace(/-/gu, '').slice(0, 12);
 const TENANT_SLUG = `srqa-mod05-g3-${RUN_ID}`;
 const TENANT_ADMIN_EMAIL = `srqa-mod05-g3-${RUN_ID}@example.invalid`;
 const REQUIRED_RETRY_MESSAGE =
-  'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Consentimientos y vuelve a intentarlo.';
+  'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones y vuelve a intentarlo.';
 const REQUIRED_R8_MESSAGE =
+  'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.';
+// La API conserva su texto; la ficha nombra el panel «Autorizaciones».
+const API_R8_MESSAGE =
   'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Consentimientos.';
 const INTERNAL_OR_PLACEHOLDER =
   /@placeholder\.iwana\.co|0000000000|SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED|crm\.expediente\.ready-for-installation|\b(?:NUEVO_POTENCIAL|EN_COTIZACION|LISTO_PARA_INSTALACION|PROSPECT|ACTIVE)\b/u;
@@ -403,19 +406,20 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
 
     await page.goto(`/dashboard/crm/expedientes/${expediente.id}`);
     await expect(page.getByRole('heading', { name: expediente.fullName })).toBeVisible();
-    await page.getByLabel('Nuevo estado').click();
+    await page.getByRole('button', { name: 'Cambiar etapa' }).click();
+    await page.getByLabel('Nueva etapa').click();
     await page.getByRole('option', { name: 'Listo para instalación', exact: true }).click();
     const r8ResponsePromise = page.waitForResponse(
       (response) =>
         response.url().includes(`/crm/expedientes/${expediente.id}/status`) &&
         response.request().method() === 'PATCH',
     );
-    await page.getByRole('button', { name: 'Aplicar transición' }).click();
+    await page.getByRole('button', { name: 'Aplicar cambio' }).click();
     const r8Response = await r8ResponsePromise;
     expect(r8Response.status()).toBe(422);
     expect((await r8Response.json()) as { code?: string; message?: string }).toMatchObject({
       code: 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED',
-      message: REQUIRED_R8_MESSAGE,
+      message: API_R8_MESSAGE,
     });
     await expect(page.getByText(REQUIRED_R8_MESSAGE, { exact: true })).toBeVisible();
     const unchanged = await expectJson<{ status: string }>(
@@ -428,6 +432,7 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
     expect(unchanged.status).not.toBe('LISTO_PARA_INSTALACION');
     await assertNoInternalCodeOrPlaceholder(page);
 
+    await page.getByRole('button', { name: 'Cancelar' }).click();
     await seedPendingConversionFailure(expediente.id);
     await page.reload();
     const failureMessage = page.getByText(REQUIRED_RETRY_MESSAGE, { exact: true });

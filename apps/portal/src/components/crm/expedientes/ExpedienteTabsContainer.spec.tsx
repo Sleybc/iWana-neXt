@@ -49,4 +49,18 @@ describe('ExpedienteTabsContainer', () => {
     expect(screen.getByRole('tab', { name: /Gestión/ })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Cargando gestión');
   });
+
+  it('controlada: muestra la pestaña pedida y avisa del cambio sin moverse sola', () => {
+    const onTabChange = jest.fn();
+    const { rerender } = render(
+      <ExpedienteTabsContainer tabs={tabs} value="resumen" onTabChange={onTabChange} />,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Gestión' }));
+    expect(onTabChange).toHaveBeenCalledWith('gestion');
+    expect(screen.getByText('Contenido resumen')).toBeInTheDocument();
+
+    rerender(<ExpedienteTabsContainer tabs={tabs} value="gestion" onTabChange={onTabChange} />);
+    expect(screen.getByText('Contenido gestión')).toBeInTheDocument();
+  });
 });

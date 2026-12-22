@@ -4,25 +4,16 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Panel,
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
-  DescriptionItem,
-  DescriptionList,
-  FormStatus,
-  Input,
   KeyFactsPanel,
-  KeyFactsSection,
-  ProgressMeter,
-  Select,
+  OperationalSidePeek,
   SkeletonBlock,
-  cn,
-  toneTextVariants,
+  StageProgress,
 } from '@iwana/ui';
-import { AccessPermissionKey, formatFullName } from '@iwana/shared';
+import { AccessPermissionKey } from '@iwana/shared';
 const ExpedienteSections = dynamic(
   () =>
     import('@/components/crm/expedientes/sections/ExpedienteSections').then(
@@ -57,15 +48,7 @@ const SeguimientoTab = dynamic(
     ),
   },
 );
-import {
-  ArrowLeft,
-  CalendarCheck2,
-  FileText,
-  LayoutDashboard,
-  Phone,
-  RefreshCw,
-  Sparkles,
-} from 'lucide-react';
+import { ArrowLeft, FileText, LayoutDashboard, Phone } from 'lucide-react';
 import {
   ApiError,
   CompletenessResult,
@@ -88,12 +71,7 @@ import {
   type ReactivateBlocked,
 } from '@/components/crm/expedientes/ReactivateBlockedAlert';
 import { ConsentsPanel } from '@/components/crm/expedientes/ConsentsPanel';
-import {
-  EXPEDIENTE_STATUS_META,
-  INSTALLATION_STATUSES,
-  getStatusMeta,
-  formatAcquisitionChannel,
-} from '@/components/crm/expedientes/expediente-ui';
+import { getStatusMeta, normalizeStatus } from '@/components/crm/expedientes/expediente-ui';
 import { ExpedienteTabsContainer } from '@/components/crm/expedientes/ExpedienteTabsContainer';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
@@ -120,11 +98,24 @@ import {
   canScheduleInstallation,
   hasMissingOperationalRefsForInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
-import { DiscardBlockedAlert } from '@/components/crm/expedientes/DiscardBlockedAlert';
 import { InstallationVisitNotice } from '@/components/crm/expedientes/InstallationVisitNotice';
-import { ExpedienteSchedulingActions } from '@/components/crm/expedientes/ExpedienteSchedulingActions';
-import { useCrmInstallationFieldWork } from '@/components/crm/expedientes/useCrmInstallationFieldWork';
-import { useCrmVisitRequestAction } from '@/components/crm/expedientes/useCrmVisitRequestAction';
+import {
+  ChangeStageDialog,
+  type StageChangeFailure,
+} from '@/components/crm/expedientes/ChangeStageDialog';
+import { CaseFacts } from '@/components/crm/expedientes/CaseFacts';
+import { NextStepPanel } from '@/components/crm/expedientes/NextStepPanel';
+import { PendingPanel } from '@/components/crm/expedientes/PendingPanel';
+import { SectionProgressPanel } from '@/components/crm/expedientes/SectionProgressPanel';
+import {
+  getNextStep,
+  getPendingRows,
+  type ExpedienteSectionTarget,
+  type NextStepAction,
+  type PendingInput,
+} from '@/components/crm/expedientes/expediente-overview';
+import { useExpedienteAuthorizations } from '@/components/crm/expedientes/useExpedienteAuthorizations';
+import { useExpedienteVisit } from '@/components/crm/expedientes/useExpedienteVisit';
 import {
   formatMissingFieldsMessage,
   isDiscardVisitActiveError,
@@ -136,105 +127,9 @@ import {
   resolveExpedienteCacheScope,
 } from '@/components/crm/expedientes/expediente-detail-cache';
 import type { SectionId, DraftValues } from '@/components/crm/expedientes/sections/types';
-import { getPortalUserRoleLabel } from '@/lib/user-labels';
 
 // `visibilitychange` y `focus` llegan juntos al volver a la pestaña.
 const RETURN_REFRESH_MIN_INTERVAL_MS = 5_000;
-
-function getInstallationFieldWorkCtaLabel(
-  kind: 'scheduled' | 'in_progress' | 'pending_inbox' | 'none',
-): string {
-  switch (kind) {
-    case 'scheduled':
-      return 'Ver la visita agendada';
-    case 'in_progress':
-      return 'Ver la visita en curso';
-    case 'pending_inbox':
-      return 'Abrir en pendientes';
-    default:
-      return 'Coordinar visita de instalación';
-  }
-}
-
-function getActorLabel(name: string | null | undefined): string {
-  return name?.trim() || 'Usuario no disponible';
-}
-
-function getCurrentUserDisplayName(
-  user:
-    | {
-        displayName: string;
-        firstName: string | null;
-        lastName: string | null;
-      }
-    | null
-    | undefined,
-): string | null {
-  if (!user) {
-    return null;
-  }
-
-  const fullName = formatFullName(user.firstName, user.lastName).trim();
-  return fullName || user.displayName || null;
-}
-
-const PIPELINE_STATUS_OPTIONS: Array<{
-  value: ExpedienteStatus;
-  label: string;
-}> = [
-  {
-    value: 'NUEVO_POTENCIAL',
-    label: 'Nuevo',
-  },
-  {
-    value: 'PRECALIFICADO',
-    label: 'Precalificado',
-  },
-  {
-    value: 'VALIDANDO_COBERTURA',
-    label: 'Validando cobertura',
-  },
-  {
-    value: 'EN_COTIZACION',
-    label: 'En cotización',
-  },
-  {
-    value: 'LISTO_PARA_INSTALACION',
-    label: 'Listo para instalación',
-  },
-  {
-    value: 'INSTALACION_AGENDADA',
-    label: 'Instalación agendada',
-  },
-  {
-    value: 'CLIENTE_ACTIVO',
-    label: 'Cliente activo',
-  },
-  {
-    value: 'DESCARTADO',
-    label: 'Descartado',
-  },
-];
-
-const PIPELINE_PROGRESS_ORDER: ExpedienteStatus[] = [
-  'NUEVO_POTENCIAL',
-  'PRECALIFICADO',
-  'VALIDANDO_COBERTURA',
-  'EN_COTIZACION',
-  'LISTO_PARA_INSTALACION',
-  'INSTALACION_AGENDADA',
-  'CLIENTE_ACTIVO',
-  'DESCARTADO',
-];
-
-function getSuggestedTransitionTarget(currentStatus: ExpedienteStatus): ExpedienteStatus {
-  const currentIndex = PIPELINE_PROGRESS_ORDER.indexOf(currentStatus);
-  if (currentIndex === -1 || currentIndex === PIPELINE_PROGRESS_ORDER.length - 1) {
-    return currentStatus;
-  }
-
-  return PIPELINE_PROGRESS_ORDER[currentIndex + 1]!;
-}
 
 export default function ExpedienteDetailPage() {
   const params = useParams();
@@ -275,7 +170,11 @@ export default function ExpedienteDetailPage() {
     useState<ExpedienteDetailBootstrap['conversionFailure']>(null);
   const [canCloseByException, setCanCloseByException] = useState(false);
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
-  const applyTransitionButtonRef = useRef<HTMLButtonElement>(null);
+  const [stageDialogOpen, setStageDialogOpen] = useState(false);
+  const stageButtonRef = useRef<HTMLButtonElement>(null);
+  const [authorizationsOpen, setAuthorizationsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('vista-general');
+  const [focusSection, setFocusSection] = useState<ExpedienteSectionTarget | null>(null);
   const [isRetryingConversion, setIsRetryingConversion] = useState(false);
   const [conversionRetryError, setConversionRetryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -286,14 +185,18 @@ export default function ExpedienteDetailPage() {
   const [savingSection, setSavingSection] = useState<SectionId | null>(null);
   const [operationalMetadata, setOperationalMetadata] =
     useState<ExpedienteOperationalMetadata | null>(null);
-  const [transitionTarget, setTransitionTarget] = useState<ExpedienteStatus | ''>('');
-  const [transitionReason, setTransitionReason] = useState('');
   const [technicalInvalidFields, setTechnicalInvalidFields] = useState<string[]>([]);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionMessageTone, setActionMessageTone] = useState<'success' | 'error' | 'info'>('info');
-  // Aviso que acompaña a un mensaje de éxito; solo se muestra mientras ese mensaje siga vigente.
-  const [actionNote, setActionNote] = useState<{ forMessage: string; text: string } | null>(null);
-  const [discardBlocked, setDiscardBlocked] = useState(false);
+  // Cambio de etapa, reactivación o recarga fallida: visible desde cualquier pestaña. Los mensajes
+  // de guardado de secciones (`actionMessage`) se quedan en «Gestión».
+  const [stageMessage, setStageMessage] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+    note?: string;
+  } | null>(null);
+  const [stageBusy, setStageBusy] = useState(false);
+  const stageBusyRef = useRef(false);
   const [installationVisitNotice, setInstallationVisitNotice] =
     useState<ExpedienteDetailBootstrap['installationVisitNotice']>(null);
   const [reactivateBlocked, setReactivateBlocked] = useState<ReactivateBlocked | null>(null);
@@ -308,19 +211,6 @@ export default function ExpedienteDetailPage() {
     gestion: null,
     seguimiento: null,
   });
-  const [isPreparingInstallation, setIsPreparingInstallation] = useState(false);
-  const {
-    error: coordinationError,
-    isSubmitting: isCoordinatingInstallation,
-    submit: submitVisitRequest,
-  } = useCrmVisitRequestAction();
-  const {
-    fieldWork: installationFieldWork,
-    isLoading: isInstallationFieldWorkLoading,
-    load: loadInstallationFieldWork,
-  } = useCrmInstallationFieldWork(id, false, tenantScope);
-  const hasActiveInstallationFieldWork = installationFieldWork.kind !== 'none';
-
   // Controla que el spinner de carga full-page solo se muestre en la carga inicial.
   // Las recargas posteriores (después de guardar) son silenciosas para no resetear el tab activo.
   const initialLoadDone = useRef(false);
@@ -353,38 +243,21 @@ export default function ExpedienteDetailPage() {
     }
   }, [departmentValue, municipalityValue]);
 
-  const currentUserDisplayName = getCurrentUserDisplayName(user);
   const canRetryConversion =
     permissionsStatus === 'ready' &&
     hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_RETRY_CONVERSION);
   const canOpenSubscriber =
     permissionsStatus === 'ready' && hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
-  // R3: sin el permiso de cierre excepcional, «Cliente activo» no se ofrece ni se sugiere.
-  const selectedTarget: ExpedienteStatus | '' =
-    transitionTarget === 'CLIENTE_ACTIVO' && !canCloseByException ? '' : transitionTarget;
-  const lastEditedByLabel =
-    operationalMetadata?.lastEditedBy.name?.trim() ||
-    currentUserDisplayName ||
-    'Usuario no disponible';
-  const createdByLabel =
-    operationalMetadata?.createdBy.name?.trim() ||
-    operationalMetadata?.lastEditedBy.name?.trim() ||
-    currentUserDisplayName ||
-    'Usuario no disponible';
-  const sectionCompleteness = completeness?.sectionCompleteness ?? [];
   const overallProgress = completeness?.overall ?? 0;
-  const completedSections = sectionCompleteness.filter(
-    (section) => section.percentage >= 100,
-  ).length;
   const installationReadiness = completeness?.installationReadiness ?? null;
-  const missingRequirements = completeness?.missingRequirements ?? [];
-  const canCoordinateInstallationVisit =
+  const canCoordinateInstallationVisit = Boolean(
     expediente &&
     canScheduleInstallation({
       status: expediente.status,
       overallProgress,
       canTransition: installationReadiness?.canTransition ?? false,
-    });
+    }),
+  );
 
   const applyBootstrap = useCallback((bootstrap: ExpedienteDetailBootstrap) => {
     bootstrapDataConsentRevokedRef.current = bootstrap.expediente.dataConsentRevoked;
@@ -398,11 +271,6 @@ export default function ExpedienteDetailPage() {
     setConversionFailure(bootstrap.conversionFailure);
     setCanCloseByException(bootstrap.canCloseByException ?? false);
     setInstallationVisitNotice(bootstrap.installationVisitNotice ?? null);
-    setTransitionTarget((current) =>
-      current && current !== bootstrap.expediente.status
-        ? current
-        : getSuggestedTransitionTarget(bootstrap.expediente.status),
-    );
   }, []);
 
   const applyDetailExpediente = useCallback((detail: ExpedienteRecord, refreshDraft = true) => {
@@ -428,11 +296,6 @@ export default function ExpedienteDetailPage() {
         return nextDraft;
       });
     }
-    setTransitionTarget((current) =>
-      current && current !== safeDetail.status
-        ? current
-        : getSuggestedTransitionTarget(safeDetail.status),
-    );
   }, []);
 
   const loadBootstrapRequest = useCallback(
@@ -544,6 +407,7 @@ export default function ExpedienteDetailPage() {
         setError(null);
         if (clearActionMessage) {
           setActionMessage(null);
+          setStageMessage(null);
         }
         return true;
       } catch (err) {
@@ -553,8 +417,10 @@ export default function ExpedienteDetailPage() {
         if (isInitial) {
           setError('No fue posible cargar la oportunidad solicitada.');
         } else {
-          setActionMessageTone('error');
-          setActionMessage('No fue posible actualizar la información de la oportunidad.');
+          setStageMessage({
+            tone: 'error',
+            text: 'No fue posible actualizar la información de la oportunidad.',
+          });
         }
         return false;
       } finally {
@@ -574,6 +440,8 @@ export default function ExpedienteDetailPage() {
       tenantScope,
     ],
   );
+
+  const clearFocusSection = useCallback(() => setFocusSection(null), []);
 
   const handleTabChange = useCallback(
     (tabId: string) => {
@@ -649,8 +517,11 @@ export default function ExpedienteDetailPage() {
       setSavedDraft({});
       setLockedSections(new Set());
       setSavingSection(null);
-      setTransitionTarget('');
-      setTransitionReason('');
+      setStageDialogOpen(false);
+      setAuthorizationsOpen(false);
+      setActiveTab('vista-general');
+      setFocusSection(null);
+      setStageMessage(null);
       setActionMessage(null);
       setActionMessageTone('info');
       setTabStatus({ gestion: 'idle', seguimiento: 'idle' });
@@ -659,6 +530,25 @@ export default function ExpedienteDetailPage() {
 
     void loadExpediente();
   }, [id, loadExpediente, tenantScope]);
+
+  const visit = useExpedienteVisit({
+    expedienteId: id,
+    tenantScope,
+    status: expediente?.status,
+    active: !loading && !isPrivacyRestricted && !expediente?.anonymizedAt,
+    loadDetail: loadDetailRequest,
+  });
+  const refreshVisitRef = useRef(visit.refresh);
+  refreshVisitRef.current = visit.refresh;
+
+  const canReadSubscribers =
+    permissionsStatus === 'ready' && hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ);
+  const authorizations = useExpedienteAuthorizations({
+    expedienteId: id,
+    subscriberId: subscriberSummary?.id ?? null,
+    canReadSubscriberAuthorizations: canReadPrivacy && canReadSubscribers,
+    enabled: !loading && !isPrivacyRestricted,
+  });
 
   const statusRef = useRef(expediente?.status);
   statusRef.current = expediente?.status;
@@ -671,6 +561,7 @@ export default function ExpedienteDetailPage() {
       if (document.visibilityState !== 'visible' || !initialLoadDone.current) return;
       if (Date.now() - lastReturnRefreshRef.current < RETURN_REFRESH_MIN_INTERVAL_MS) return;
       lastReturnRefreshRef.current = Date.now();
+      refreshVisitRef.current();
       const generation = requestGenerationRef.current;
 
       try {
@@ -681,9 +572,6 @@ export default function ExpedienteDetailPage() {
         if (requestGenerationRef.current !== generation) return;
         if (statusRef.current !== bootstrap.expediente.status) {
           markTimelineMutation();
-          // El destino preseleccionado era de la etapa anterior: se recalcula como al cargar.
-          setTransitionTarget('');
-          setTransitionReason('');
         }
         applyBootstrap(bootstrap);
         if (detail) applyDetailExpediente(detail, false);
@@ -705,31 +593,6 @@ export default function ExpedienteDetailPage() {
     loadBootstrapRequest,
     loadDetailRequest,
     markTimelineMutation,
-  ]);
-
-  useEffect(() => {
-    if (!id || !canCoordinateInstallationVisit || detailExpediente) {
-      return;
-    }
-
-    const requestGeneration = requestGenerationRef.current;
-    void loadDetailRequest()
-      .then((detail) => {
-        if (
-          activeExpedienteIdRef.current !== id ||
-          requestGenerationRef.current !== requestGeneration
-        ) {
-          return;
-        }
-        applyDetailExpediente(detail, false);
-      })
-      .catch(() => undefined);
-  }, [
-    applyDetailExpediente,
-    canCoordinateInstallationVisit,
-    detailExpediente,
-    id,
-    loadDetailRequest,
   ]);
 
   const dirtySections = useMemo(
@@ -944,144 +807,71 @@ export default function ExpedienteDetailPage() {
     }
   };
 
-  const handleCoordinateInstallation = async () => {
-    if (
-      !expediente ||
-      isCoordinatingInstallation ||
-      isInstallationFieldWorkLoading ||
-      isPreparingInstallation
-    ) {
-      return;
-    }
+  const scheduleVisit = (
+    nextAction: 'schedule-now' | 'send-to-pending',
+    additionalReason?: string,
+  ) =>
+    visit.coordinate(nextAction, {
+      canCoordinate: canCoordinateInstallationVisit,
+      ...(additionalReason ? { additionalReason } : {}),
+    });
 
-    if (hasActiveInstallationFieldWork) {
-      if (installationFieldWork.href) {
-        router.push(installationFieldWork.href);
-      }
-      return;
-    }
-
-    if (!canCoordinateInstallationVisit) {
-      return;
-    }
-
-    setIsPreparingInstallation(true);
+  const applyStage = async (
+    targetStatus: ExpedienteStatus,
+    reason: string,
+  ): Promise<StageChangeFailure | null> => {
     try {
-      const detail = detailExpedienteRef.current ?? (await loadDetailRequest());
-      const resolvedFieldWork = await loadInstallationFieldWork();
-
-      if (resolvedFieldWork.kind !== 'none') {
-        if (resolvedFieldWork.href) {
-          router.push(resolvedFieldWork.href);
-        }
-        return;
-      }
-
-      await submitVisitRequest(
-        {
-          expedienteId: detail.id,
-          customerLabel: detail.fullName,
-          municipality: detail.municipality,
-          address: detail.address,
-          latitude: detail.latitude ?? null,
-          longitude: detail.longitude ?? null,
-        },
-        'schedule-now',
-      );
-    } catch (err) {
-      setActionMessageTone('error');
-      setActionMessage(
-        getSafeCrmErrorMessage(
-          err,
-          'No fue posible preparar la información para coordinar la visita.',
-        ),
-      );
-    } finally {
-      setIsPreparingInstallation(false);
-    }
-  };
-
-  const handleTransition = async (targetStatus = selectedTarget) => {
-    if (!targetStatus) {
-      setActionMessageTone('error');
-      setActionMessage('Selecciona un estado destino antes de aplicar la transición.');
-      return;
-    }
-
-    if (expediente && targetStatus === expediente.status) {
-      setActionMessageTone('info');
-      setActionMessage('Selecciona un estado diferente al actual para avanzar.');
-      return;
-    }
-
-    // R3: el cierre manual pide un motivo y un permiso propios; se resuelve en su diálogo.
-    if (targetStatus === 'CLIENTE_ACTIVO') {
-      setActionMessage(null);
-      setCloseDialogOpen(true);
-      return;
-    }
-
-    try {
-      setActionMessage(null);
-      setDiscardBlocked(false);
-
-      // No hay secciones con campos requeridos pre-transición que deban auto-persistirse.
-      // Billing e instalación ya no son secciones del expediente.
-
+      setStageMessage(null);
       const response = await crmApi.transitionExpedienteStatus(id, {
         targetStatus,
-        ...(transitionReason.trim() ? { reason: transitionReason.trim() } : {}),
+        ...(reason ? { reason } : {}),
       });
       markTimelineMutation();
       if (!(await loadExpediente({ clearActionMessage: false }))) {
-        return;
+        return null;
       }
-      setTransitionReason('');
-      if (response.transitionWarning) {
-        setActionMessageTone('info');
-        setActionMessage(
-          `${response.transitionWarning.title}. ${response.transitionWarning.message}`,
-        );
-      } else {
-        setActionMessageTone('success');
-        setActionMessage('Transición aplicada correctamente.');
-      }
+      const warning = response.transitionWarning;
+      setStageMessage({
+        tone: 'success',
+        text: `La etapa cambió a ${getStatusMeta(targetStatus).label}.`,
+        ...(warning ? { note: `${warning.title}. ${warning.message}` } : {}),
+      });
+      return null;
     } catch (err) {
       if (targetStatus === 'DESCARTADO' && isDiscardVisitActiveError(err)) {
-        setDiscardBlocked(true);
-        return;
+        return { kind: 'discard-blocked' };
       }
-      setActionMessageTone('error');
+      const error = (message: string): StageChangeFailure => ({ kind: 'error', message });
       if (
         targetStatus === 'LISTO_PARA_INSTALACION' &&
         err instanceof ApiError &&
         err.status === 422 &&
         err.code === 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED'
       ) {
-        setActionMessage(
-          'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Consentimientos.',
+        return error(
+          'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.',
         );
-        return;
       }
       if (err instanceof ApiError) {
         const missing = readMissingFields(err);
-
         if (
           targetStatus === 'INSTALACION_AGENDADA' &&
           hasMissingOperationalRefsForInstallation(missing)
         ) {
-          void handleCoordinateInstallation();
-          return;
+          // La etapa la pone la visita: se coordina sin duplicar la que ya exista.
+          if (visit.activeHref) {
+            router.push(visit.activeHref);
+            return null;
+          }
+          // Sin poder coordinar no se cierra en silencio: se dice lo que falta.
+          if (!visit.hasActiveWork && canCoordinateInstallationVisit) {
+            const failure = await scheduleVisit('schedule-now');
+            return failure ? error(failure) : null;
+          }
         }
-
-        if (missing.length > 0) {
-          setActionMessage(formatMissingFieldsMessage(missing));
-        } else {
-          setActionMessage(getSafeCrmErrorMessage(err, 'No fue posible cambiar el estado.'));
-        }
-      } else {
-        setActionMessage(getSafeCrmErrorMessage(err, 'No fue posible cambiar el estado.'));
+        if (missing.length > 0) return error(formatMissingFieldsMessage(missing));
       }
+      return error(getSafeCrmErrorMessage(err, 'No fue posible cambiar la etapa.'));
     }
   };
 
@@ -1095,18 +885,12 @@ export default function ExpedienteDetailPage() {
     if (!(await loadExpediente({ clearActionMessage: false }))) {
       return;
     }
-    setTransitionReason('');
-    const message = 'La oportunidad quedó como cliente activo.';
-    setActionMessageTone('success');
-    setActionMessage(message);
-    setActionNote(
-      response.transitionWarning
-        ? {
-            forMessage: message,
-            text: `${response.transitionWarning.title}. ${response.transitionWarning.message}`,
-          }
-        : null,
-    );
+    const warning = response.transitionWarning;
+    setStageMessage({
+      tone: 'success',
+      text: 'La oportunidad quedó como cliente activo.',
+      ...(warning ? { note: `${warning.title}. ${warning.message}` } : {}),
+    });
   };
 
   const handleRetryConversion = async () => {
@@ -1135,23 +919,44 @@ export default function ExpedienteDetailPage() {
 
   const handleReactivate = async () => {
     try {
-      setActionMessage(null);
+      setStageMessage(null);
       setReactivateBlocked(null);
       await crmApi.reactivateExpediente(id);
       markTimelineMutation();
       if (!(await loadExpediente())) {
         return;
       }
-      setActionMessage('Oportunidad reactivada correctamente.');
+      setStageMessage({ tone: 'success', text: 'Oportunidad reactivada correctamente.' });
     } catch (err) {
       const blocked = classifyReactivateError(err);
       if (blocked) {
         setReactivateBlocked(blocked);
         return;
       }
-      setActionMessageTone('error');
-      setActionMessage(getSafeCrmErrorMessage(err, 'No fue posible reactivar la oportunidad.'));
+      setStageMessage({
+        tone: 'error',
+        text: getSafeCrmErrorMessage(err, 'No fue posible reactivar la oportunidad.'),
+      });
     }
+  };
+
+  // Acción directa de «Siguiente paso»: una a la vez.
+  const runStageAction = async (action: () => Promise<void>) => {
+    if (stageBusyRef.current) return;
+    stageBusyRef.current = true;
+    setStageBusy(true);
+    try {
+      await action();
+    } finally {
+      stageBusyRef.current = false;
+      setStageBusy(false);
+    }
+  };
+
+  const openSection = (section: ExpedienteSectionTarget | null) => {
+    setActiveTab('gestion');
+    handleTabChange('gestion');
+    setFocusSection(section);
   };
 
   const canManageAttribution = hasPermission(
@@ -1161,9 +966,18 @@ export default function ExpedienteDetailPage() {
   if (loading) {
     return (
       <div className="space-y-4" aria-busy="true">
-        <SkeletonBlock className="h-24 rounded-2xl" />
-        <SkeletonBlock className="h-40 rounded-2xl" />
-        <SkeletonBlock className="h-96 rounded-2xl" />
+        <span role="status" className="sr-only">
+          Cargando la oportunidad…
+        </span>
+        <SkeletonBlock className="h-16 w-2/3 rounded-2xl" />
+        <SkeletonBlock className="h-8 rounded-full" />
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="space-y-4">
+            <SkeletonBlock className="h-28 rounded-2xl" />
+            <SkeletonBlock className="h-64 rounded-2xl" />
+          </div>
+          <SkeletonBlock className="h-80 rounded-2xl" />
+        </div>
       </div>
     );
   }
@@ -1187,289 +1001,93 @@ export default function ExpedienteDetailPage() {
     );
   }
 
+  const canTransitionStage = canTransition && !expediente.anonymizedAt && !isPrivacyRestricted;
+  const stage = normalizeStatus(expediente.status) as ExpedienteStatus;
+  const pendingInput: PendingInput = {
+    status: stage,
+    anonymized: Boolean(expediente.anonymizedAt),
+    suggestedStatus: (pipelineRecommendation?.suggestedStatus ?? null) as ExpedienteStatus | null,
+    blockingRequirements: pipelineRecommendation?.blockingRequirements ?? [],
+    informationalRequirements: pipelineRecommendation?.informationalRequirements ?? [],
+    missingRequirements: completeness?.missingRequirements ?? [],
+    readiness: installationReadiness,
+    authorizations,
+    dataConsentRevoked: Boolean(expediente.dataConsentRevoked),
+    subscriber: subscriberSummary,
+    canOpenSubscriber: canReadSubscribers,
+    canReadSupports: hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ),
+  };
+  const pendingRows = getPendingRows(pendingInput);
+  const canManageConsents = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE);
+  const nextStep = getNextStep({
+    ...pendingInput,
+    pendingRows,
+    visit: visit.state,
+    canCoordinate: canCoordinateInstallationVisit,
+    canTransition,
+    canManage: canManageExpediente,
+    canManageConsents,
+    canOpenPendingVisits: visit.canOpenPendingVisits,
+  });
+
+  const handleNextStep = (action: NextStepAction) => {
+    switch (action.kind) {
+      case 'complete-data': {
+        const target = pendingRows[0]?.target;
+        if (target?.kind === 'authorizations') setAuthorizationsOpen(true);
+        else if (target?.kind === 'subscriber') router.push(target.href);
+        else openSection(target?.kind === 'section' ? target.section : null);
+        break;
+      }
+      case 'authorizations':
+        setAuthorizationsOpen(true);
+        break;
+      case 'transition':
+        void runStageAction(async () => {
+          const failure = await applyStage(action.target, '');
+          if (failure?.kind === 'error') {
+            setStageMessage({ tone: 'error', text: failure.message });
+          }
+        });
+        break;
+      case 'schedule-now':
+      case 'send-to-pending':
+        void scheduleVisit(action.kind);
+        break;
+      case 'reactivate':
+        void runStageAction(handleReactivate);
+        break;
+      case 'retry-visit':
+        visit.refresh();
+        break;
+      default:
+        break;
+    }
+  };
+
   const tabVistaGeneral = (
-    <div className="space-y-6">
-      {actionMessage && (
-        <Alert variant={actionMessageTone}>
-          <AlertTitle>
-            {actionMessageTone === 'error'
-              ? 'No fue posible completar la acción'
-              : actionMessageTone === 'success'
-                ? 'Acción completada'
-                : 'Información de la oportunidad'}
-          </AlertTitle>
-          <AlertDescription>{actionMessage}</AlertDescription>
-          {actionNote?.forMessage === actionMessage ? (
-            <AlertDescription>{actionNote.text}</AlertDescription>
-          ) : null}
-        </Alert>
-      )}
-      {discardBlocked ? <DiscardBlockedAlert /> : null}
-      {installationVisitNotice && expediente.status === 'LISTO_PARA_INSTALACION' ? (
-        <InstallationVisitNotice notice={installationVisitNotice} />
-      ) : null}
-      {coordinationError && (
-        <Alert variant="error">
-          <AlertTitle>No fue posible coordinar la visita</AlertTitle>
-          <AlertDescription>{coordinationError}</AlertDescription>
-        </Alert>
-      )}
-      <FormStatus
-        status={expediente.dataConsentRevoked ? 'error' : 'idle'}
-        message={
-          expediente.dataConsentRevoked
-            ? 'El consentimiento de tratamiento de datos fue revocado.'
-            : undefined
-        }
-      />
-      {/*
-        Vista general: lo que hay que hacer (siguiente paso, avance por sección, cambio de estado)
-        y las autorizaciones. Lo que hay que saber del caso vive en el panel de datos clave de la
-        ficha. El texto legal completo vive en el registro de la autorización, no aquí.
-      */}
-      <Panel
-        id="programacion"
-        title="Acción recomendada ahora"
-        description={
-          canCoordinateInstallationVisit || hasActiveInstallationFieldWork
-            ? hasActiveInstallationFieldWork
-              ? 'Revisa el trabajo de instalación activo.'
-              : 'Coordina la visita de instalación para continuar.'
-            : pipelineRecommendation?.suggestedStatus
-              ? `Avanzar a ${getStatusMeta(pipelineRecommendation.suggestedStatus).label}`
-              : 'Revisa el estado comercial para continuar la oportunidad.'
-        }
-        actions={
-          canTransition &&
-          pipelineRecommendation?.suggestedStatus &&
-          (pipelineRecommendation.suggestedStatus !== 'CLIENTE_ACTIVO' || canCloseByException) ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() =>
-                handleTransition(pipelineRecommendation.suggestedStatus as ExpedienteStatus)
-              }
-              disabled={
-                pipelineRecommendation.suggestedStatus === 'LISTO_PARA_INSTALACION' &&
-                installationReadiness?.canTransition === false
-              }
-            >
-              <Sparkles aria-hidden="true" />
-              Aplicar sugerencia
-            </Button>
-          ) : undefined
-        }
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-            {canCoordinateInstallationVisit && !hasActiveInstallationFieldWork
-              ? 'Crea la solicitud de visita y elige si deseas agendar de una vez o dejarla en pendientes.'
-              : (pipelineRecommendation?.recommendationReason ??
-                'Prioriza la siguiente acción operativa antes de continuar con ajustes secundarios.')}
-          </p>
-          {installationReadiness ? (
-            <Alert
-              variant={
-                installationReadiness.status === 'NOT_READY'
-                  ? 'warning'
-                  : installationReadiness.status === 'READY_WITH_PENDING'
-                    ? 'info'
-                    : 'success'
-              }
-            >
-              <AlertTitle>{installationReadiness.title}</AlertTitle>
-              <AlertDescription>{installationReadiness.message}</AlertDescription>
-            </Alert>
-          ) : null}
-          {pipelineRecommendation?.blockingRequirements.length ? (
-            <div className="space-y-1">
-              <p className={cn('text-sm font-semibold', toneTextVariants({ tone: 'error' }))}>
-                Bloqueantes para avanzar: {pipelineRecommendation.blockingRequirements.length}
-              </p>
-              <ul className="space-y-0.5">
-                {pipelineRecommendation.blockingRequirements.map((requirement) => (
-                  <li
-                    key={`${requirement.sectionKey}-${requirement.fieldKey}`}
-                    className={cn('text-sm', toneTextVariants({ tone: 'error' }))}
-                  >
-                    • {requirement.sectionLabel}: {requirement.fieldLabel}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {missingRequirements.length > 0 ? (
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
-                Pendientes principales
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {missingRequirements.slice(0, 6).map((requirement) => (
-                  <Badge
-                    key={`${requirement.sectionKey}-${requirement.fieldKey}`}
-                    variant="neutral"
-                  >
-                    {requirement.sectionLabel}: {requirement.fieldLabel}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-          ) : null}
-          {pipelineRecommendation?.informationalRequirements.length ? (
-            <p className={cn('text-sm', toneTextVariants({ tone: 'warning' }))}>
-              Recomendado para cerrar mejor:{' '}
-              {pipelineRecommendation.informationalRequirements.length} pendiente(s):{' '}
-              {pipelineRecommendation.informationalRequirements
-                .map((requirement) => `${requirement.sectionLabel}: ${requirement.fieldLabel}`)
-                .join(' · ')}
-              .
-            </p>
-          ) : null}
-          {(canCoordinateInstallationVisit || hasActiveInstallationFieldWork) &&
-          detailExpediente ? (
-            <ExpedienteSchedulingActions
-              expedienteId={detailExpediente.id}
-              tenantScope={tenantScope}
-              customerLabel={detailExpediente.fullName}
-              municipality={detailExpediente.municipality}
-              address={detailExpediente.address}
-              sector={detailExpediente.neighborhood ?? null}
-              latitude={detailExpediente.latitude ?? null}
-              longitude={detailExpediente.longitude ?? null}
-            />
-          ) : null}
-        </div>
-      </Panel>
-
-      <Panel
-        title="Resumen de la oportunidad"
-        description={`${completedSections}/${sectionCompleteness.length || 7} secciones completas`}
-      >
-        <ProgressMeter
-          value={overallProgress}
-          dimensions={sectionCompleteness.map((section) => ({
-            label: section.label,
-            value: section.percentage,
-          }))}
+    <div className="space-y-4">
+      {nextStep ? (
+        <NextStepPanel
+          key={stage}
+          step={nextStep}
+          busy={stageBusy || visit.isBusy}
+          coordinationError={visit.coordinationError}
+          onAction={handleNextStep}
+          onAdditionalVisit={(reason) => void scheduleVisit('schedule-now', reason)}
         />
-      </Panel>
-
-      <Panel
-        title="Acciones de estado"
-        description="Cambia el estado comercial de forma controlada y registra un motivo cuando aplique."
-      >
-        <div className="grid gap-4 md:grid-cols-2 md:items-end">
-          {canTransition ? (
-            <>
-              <Select
-                id="transition-target"
-                label="Nuevo estado"
-                value={selectedTarget}
-                options={PIPELINE_STATUS_OPTIONS.filter(
-                  (option) =>
-                    option.value !== expediente.status &&
-                    (option.value !== 'CLIENTE_ACTIVO' || canCloseByException),
-                ).map(({ value, label }) => ({ value, label }))}
-                onChange={(event) => setTransitionTarget(event.target.value as ExpedienteStatus)}
-                {...(!canCloseByException && INSTALLATION_STATUSES.includes(expediente.status)
-                  ? {
-                      helperText:
-                        'El cierre como cliente activo ocurre solo al terminar la instalación.',
-                    }
-                  : {})}
-              />
-              {/* Con «Cliente activo» el motivo se pide en el diálogo de cierre. */}
-              {selectedTarget === 'CLIENTE_ACTIVO' ? null : (
-                <Input
-                  id="transition-reason"
-                  label="Motivo (opcional)"
-                  value={transitionReason}
-                  onChange={(event) => setTransitionReason(event.target.value)}
-                  placeholder="Registra contexto de la transición"
-                />
-              )}
-            </>
-          ) : (
-            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400 md:col-span-2">
-              Tu perfil no permite cambiar el estado comercial de la oportunidad.
-            </p>
-          )}
-          {/* Las acciones van en su propia fila: junto a los campos no caben. */}
-          <div className="flex flex-wrap justify-end gap-2 md:col-span-2">
-            {canTransition ? (
-              <Button
-                ref={applyTransitionButtonRef}
-                type="button"
-                onClick={() => handleTransition()}
-                disabled={
-                  selectedTarget === 'LISTO_PARA_INSTALACION' &&
-                  installationReadiness?.canTransition === false
-                }
-              >
-                Aplicar transición
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => void handleCoordinateInstallation()}
-              disabled={
-                isCoordinatingInstallation ||
-                isInstallationFieldWorkLoading ||
-                isPreparingInstallation ||
-                (!hasActiveInstallationFieldWork && !canCoordinateInstallationVisit) ||
-                (hasActiveInstallationFieldWork && !installationFieldWork.href)
-              }
-              loading={
-                isCoordinatingInstallation ||
-                isInstallationFieldWorkLoading ||
-                isPreparingInstallation
-              }
-            >
-              <CalendarCheck2 aria-hidden="true" />
-              {getInstallationFieldWorkCtaLabel(installationFieldWork.kind)}
-            </Button>
-          </div>
-        </div>
-        {selectedTarget === 'LISTO_PARA_INSTALACION' && installationReadiness && (
-          <Alert variant="neutral" live="off" className="mt-4">
-            <AlertTitle>{installationReadiness.title}</AlertTitle>
-            <AlertDescription>{installationReadiness.message}</AlertDescription>
-          </Alert>
-        )}
-
-        {canTransition && expediente.status === 'DESCARTADO' && (
-          <div className="mt-4 flex justify-start">
-            <Button type="button" variant="ghost" onClick={handleReactivate}>
-              <RefreshCw aria-hidden="true" />
-              Reactivar oportunidad
-            </Button>
-          </div>
-        )}
-        {reactivateBlocked && expediente.status === 'DESCARTADO' ? (
-          <ReactivateBlockedAlert
-            blocked={reactivateBlocked}
-            subscriberId={canOpenSubscriber ? (subscriberSummary?.id ?? null) : null}
-          />
-        ) : null}
-      </Panel>
-
-      <CloseAsActiveClientDialog
-        open={closeDialogOpen}
-        onOpenChange={setCloseDialogOpen}
-        onConfirm={handleCloseByException}
-        onForbidden={() => void loadExpediente({ clearActionMessage: false })}
-        subscriberId={canOpenSubscriber ? (subscriberSummary?.id ?? null) : null}
-        returnFocusFallbackRef={applyTransitionButtonRef}
-      />
-
-      <ConsentsPanel
-        expedienteId={expediente.id}
-        subscriberId={subscriberSummary?.id ?? null}
-        canReadSubscriberAuthorizations={
-          canReadPrivacy && hasPermission(AccessPermissionKey.CRM_SUBSCRIBERS_READ)
-        }
-      />
+      ) : null}
+      {stage === 'DESCARTADO' || expediente.anonymizedAt ? null : (
+        <PendingPanel
+          rows={pendingRows}
+          authorizations={authorizations}
+          canManage={canManageExpediente}
+          canOpenSubscriber={canReadSubscribers}
+          onOpenSection={openSection}
+          onOpenAuthorizations={() => setAuthorizationsOpen(true)}
+        />
+      )}
+      <SectionProgressPanel completeness={completeness} />
     </div>
   );
 
@@ -1535,6 +1153,8 @@ export default function ExpedienteDetailPage() {
       savingSection={savingSection}
       actionMessage={actionMessage}
       actionMessageTone={actionMessageTone}
+      focusSection={focusSection}
+      onSectionFocused={clearFocusSection}
       onDocumentSupportSaved={async () => {
         markTimelineMutation();
         await loadExpediente();
@@ -1568,7 +1188,7 @@ export default function ExpedienteDetailPage() {
         : null;
 
   return (
-    <div className="space-y-6 pb-6">
+    <div className="space-y-4 pb-6">
       <ExpedienteHeader
         fullName={expediente.anonymizedAt ? '' : expediente.fullName}
         privacyRestricted={isPrivacyRestricted}
@@ -1576,13 +1196,20 @@ export default function ExpedienteDetailPage() {
         anonymizedRequestId={expediente.anonymizedRequestId}
         canReadPrivacy={canReadPrivacy}
         status={expediente.status}
-        overallProgress={overallProgress}
-        subtitle="Gestión progresiva comercial y operativa."
         createdAt={expediente.createdAt}
-        createdBy={createdByLabel !== 'Usuario no disponible' ? createdByLabel : null}
-        acquisitionChannel={formatAcquisitionChannel(
-          currentAttribution?.acquisitionChannel ?? expediente.acquisitionChannel,
-        )}
+        createdBy={operationalMetadata?.createdBy.name?.trim() || null}
+        actions={
+          canTransitionStage ? (
+            <Button
+              ref={stageButtonRef}
+              type="button"
+              variant="secondary"
+              onClick={() => setStageDialogOpen(true)}
+            >
+              Cambiar etapa
+            </Button>
+          ) : undefined
+        }
       />
       {isPrivacyRestricted ? (
         <Alert variant="warning">
@@ -1594,6 +1221,18 @@ export default function ExpedienteDetailPage() {
         </Alert>
       ) : (
         <>
+          <StageProgress status={stage} previousStatus={expediente.previousStatus} />
+          {stageMessage ? (
+            <Alert variant={stageMessage.tone}>
+              <AlertTitle as="p">
+                {stageMessage.tone === 'error'
+                  ? 'No fue posible completar la acción'
+                  : 'Acción completada'}
+              </AlertTitle>
+              <AlertDescription>{stageMessage.text}</AlertDescription>
+              {stageMessage.note ? <AlertDescription>{stageMessage.note}</AlertDescription> : null}
+            </Alert>
+          ) : null}
           <ExpedienteConversionBanner
             status={expediente.status}
             subscriberSummary={subscriberSummary}
@@ -1604,67 +1243,37 @@ export default function ExpedienteDetailPage() {
             retryError={conversionRetryError}
             onRetryConversion={() => void handleRetryConversion()}
           />
+          {installationVisitNotice && stage === 'LISTO_PARA_INSTALACION' ? (
+            <InstallationVisitNotice notice={installationVisitNotice} />
+          ) : null}
+          {reactivateBlocked && stage === 'DESCARTADO' ? (
+            <ReactivateBlockedAlert
+              blocked={reactivateBlocked}
+              subscriberId={canOpenSubscriber ? (subscriberSummary?.id ?? null) : null}
+            />
+          ) : null}
           <KeyFactsPanel
             title="Datos del caso"
+            headingLevel={2}
             facts={
-              <KeyFactsSection title="Resumen">
-                <DescriptionList columns={1}>
-                  <DescriptionItem label="Estado actual">
-                    <Badge variant={getStatusMeta(expediente.status).variant}>
-                      {getStatusMeta(expediente.status).label}
-                    </Badge>
-                  </DescriptionItem>
-                  <DescriptionItem
-                    label="Fuente"
-                    secondary={
-                      currentAttribution?.actorRole || currentAttribution?.acquisitionChannel ? (
-                        <>
-                          {currentAttribution.actorRole ? (
-                            <span className="block">
-                              {getPortalUserRoleLabel(currentAttribution.actorRole)}
-                            </span>
-                          ) : null}
-                          {currentAttribution.acquisitionChannel ? (
-                            <span className="block">
-                              {formatAcquisitionChannel(currentAttribution.acquisitionChannel)}
-                            </span>
-                          ) : null}
-                        </>
-                      ) : undefined
-                    }
-                  >
-                    {currentAttribution?.actorName?.trim()
-                      ? currentAttribution.actorName
-                      : formatAcquisitionChannel(expediente.acquisitionChannel)}
-                  </DescriptionItem>
-                  <DescriptionItem
-                    label="Asesor responsable"
-                    secondary={
-                      responsibility?.currentResponsible?.role
-                        ? getPortalUserRoleLabel(responsibility.currentResponsible.role)
-                        : undefined
-                    }
-                  >
-                    {responsibility?.currentResponsibleUserId
-                      ? (responsibility.currentResponsible?.name ?? 'Usuario asignado')
-                      : 'Sin asesor asignado'}
-                  </DescriptionItem>
-                  <DescriptionItem
-                    label="Ubicación"
-                    secondary="La dirección exacta se consulta en Gestión."
-                  >
-                    {bootstrapExpediente?.hasLocation
-                      ? 'Ubicación registrada'
-                      : 'Sin ubicación registrada'}
-                  </DescriptionItem>
-                </DescriptionList>
-              </KeyFactsSection>
+              <CaseFacts
+                responsibility={responsibility}
+                attribution={currentAttribution}
+                acquisitionChannel={expediente.acquisitionChannel}
+                subscriber={subscriberSummary}
+                canOpenSubscriber={canReadSubscribers}
+                authorizations={authorizations}
+                onOpenAuthorizations={() => setAuthorizationsOpen(true)}
+              />
             }
           >
             <ExpedienteTabsContainer
               key={id}
-              defaultTab="vista-general"
-              onTabChange={handleTabChange}
+              value={activeTab}
+              onTabChange={(tabId) => {
+                setActiveTab(tabId);
+                handleTabChange(tabId);
+              }}
               loadingTabId={loadingTabId}
               tabs={[
                 {
@@ -1688,6 +1297,39 @@ export default function ExpedienteDetailPage() {
               ]}
             />
           </KeyFactsPanel>
+          <ChangeStageDialog
+            open={stageDialogOpen}
+            onOpenChange={setStageDialogOpen}
+            currentStatus={stage}
+            canCloseByException={canCloseByException}
+            readiness={installationReadiness}
+            onApply={applyStage}
+            onCloseByException={() => setCloseDialogOpen(true)}
+            returnFocusFallbackRef={stageButtonRef}
+          />
+          <CloseAsActiveClientDialog
+            open={closeDialogOpen}
+            onOpenChange={setCloseDialogOpen}
+            onConfirm={handleCloseByException}
+            onForbidden={() => void loadExpediente({ clearActionMessage: false })}
+            subscriberId={canOpenSubscriber ? (subscriberSummary?.id ?? null) : null}
+            returnFocusFallbackRef={stageButtonRef}
+          />
+          <OperationalSidePeek
+            open={authorizationsOpen}
+            onOpenChange={setAuthorizationsOpen}
+            title="Autorizaciones"
+            description="Autorizaciones de tratamiento de datos y contacto (Ley 1581)."
+            size="lg"
+          >
+            <ConsentsPanel
+              expedienteId={expediente.id}
+              subscriberId={subscriberSummary?.id ?? null}
+              canReadSubscriberAuthorizations={canReadPrivacy && canReadSubscribers}
+              authorizations={authorizations}
+              embedded
+            />
+          </OperationalSidePeek>
         </>
       )}
     </div>

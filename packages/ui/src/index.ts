@@ -60,6 +60,7 @@ export * from './components/Panel';
 export * from './components/ListRow';
 export * from './components/ContractStatusBadge';
 export * from './components/StageBadge';
+export * from './components/StageProgress';
 export * from './components/ProvisioningStatusBadge';
 export * from './components/NetworkAddressCell';
 export * from './components/ServiceSummaryRow';

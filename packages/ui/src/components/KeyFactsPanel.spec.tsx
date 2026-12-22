@@ -117,3 +117,20 @@ describe('KeyFactsPanel (§3.14)', () => {
     expect(panel().querySelector('h4')!.textContent).toBe('Contacto');
   });
 });
+
+describe('KeyFactsPanel · nivel del encabezado', () => {
+  it('usa h3 por defecto y h2 cuando se pide', () => {
+    act(() => root.render(<KeyFactsPanel facts="datos">contenido</KeyFactsPanel>));
+    expect(container.querySelector('h3')).not.toBeNull();
+
+    act(() =>
+      root.render(
+        <KeyFactsPanel facts="datos" headingLevel={2}>
+          contenido
+        </KeyFactsPanel>,
+      ),
+    );
+    expect(container.querySelector('h2')).not.toBeNull();
+    expect(container.querySelector('h3')).toBeNull();
+  });
+});

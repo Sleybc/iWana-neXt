@@ -167,12 +167,26 @@ async function setupCrmMocks(
     installationReady?: boolean;
     privacyConsentConversion?: boolean;
     privacyMarkdownText?: boolean;
+    revokedConsent?: boolean;
     role?: string;
   } = {},
 ) {
   let capturedTechnicalPayload: Record<string, unknown> | null = null;
   let capturedConsentPayload: Record<string, unknown> | null = null;
-  let expedienteConsentRecords: Record<string, unknown>[] = [];
+  let expedienteConsentRecords: Record<string, unknown>[] = options.revokedConsent
+    ? [
+        {
+          id: 'consent-revoked-1',
+          consentType: 'DATA_TREATMENT',
+          status: 'REVOKED',
+          channel: 'TELEFONO',
+          obtainedAt: '2026-10-14T10:00:00.000Z',
+          ipAddress: null,
+          legalTextVersion: '3.2',
+          evidenceRef: null,
+        },
+      ]
+    : [];
   let contactAttemptCreated = false;
   let consentRevoked = false;
   const capturedCommercialCatalogRequests: string[] = [];
@@ -1424,6 +1438,14 @@ async function setupCrmMocks(
   };
 }
 
+/** El registro y la revocación viven en el panel lateral «Autorizaciones». */
+async function openAuthorizations(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Ver autorizaciones' }).click();
+  const panel = page.getByRole('dialog', { name: 'Autorizaciones' });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
 test.describe('CRM expedientes - cierre Sprint 02', () => {
   test('mide el critical path de apertura en frío y caliente', async ({ page }) => {
     type MeasuredRequest = {
@@ -1491,7 +1513,7 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
       const startedAt = Date.now();
       // §9.3 Fila: sin botón «Abrir»; el nombre es el único enlace de la fila.
       await page.getByRole('link', { name: 'Empresa Demo SAS', exact: true }).click();
-      await expect(page.getByText('Acción recomendada ahora', { exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Siguiente paso' })).toBeVisible();
       const clickToShellMs = Date.now() - startedAt;
       page.off('request', onRequest);
       page.off('response', onResponse);
@@ -1571,7 +1593,7 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await setAuthSession(page);
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
 
-    await page.getByRole('button', { name: 'Coordinar visita de instalación' }).first().click();
+    await page.getByRole('button', { name: 'Agendar ahora' }).click();
 
     await expect(page).toHaveURL(
       /\/dashboard\/scheduling\/agenda\?source=pending-visits&visitRequestId=vr-crm-001/,
@@ -1595,14 +1617,17 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await setAuthSession(page);
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
 
-    await expect(page.getByRole('heading', { name: 'Consentimientos (Ley 1581)' })).toBeVisible();
-    await page.getByRole('button', { name: 'Registrar autorización' }).first().click();
+    const panel = await openAuthorizations(page);
+    await panel.getByRole('button', { name: 'Registrar autorización' }).first().click();
     const channel = page.getByRole('combobox', {
       name: 'Medio por el que la persona otorgó la autorización',
     });
     await channel.click();
     await page.getByRole('option', { name: 'Teléfono', exact: true }).click();
-    await page.getByRole('button', { name: 'Registrar autorización' }).last().click();
+    await page
+      .getByRole('dialog', { name: 'Registrar autorización' })
+      .getByRole('button', { name: 'Registrar autorización' })
+      .click();
 
     await expect
       .poll(() => mocks.getCapturedConsentPayload())
@@ -1649,16 +1674,16 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     });
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
 
-    await expect(page.getByRole('heading', { name: 'Consentimientos (Ley 1581)' })).toBeVisible();
+    const panel = await openAuthorizations(page);
     // El texto vigente se lee en el diálogo de registro, antes de capturar (1e16ac4d).
-    await page.getByRole('button', { name: 'Registrar autorización' }).first().click();
+    await panel.getByRole('button', { name: 'Registrar autorización' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Registrar autorización' });
     await expect(dialog.getByRole('heading', { name: 'Autorización de prueba' })).toBeVisible();
     await page
       .getByRole('combobox', { name: 'Medio por el que la persona otorgó la autorización' })
       .click();
     await page.getByRole('option', { name: 'Teléfono', exact: true }).click();
-    await page.getByRole('button', { name: 'Registrar autorización' }).last().click();
+    await dialog.getByRole('button', { name: 'Registrar autorización' }).click();
 
     await expect.poll(mocks.getCapturedConsentPayload).toMatchObject({
       consentType: 'DATA_TREATMENT',
@@ -1669,7 +1694,7 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
   });
 
   test('CRM oculta PII en listados y mantiene detalle operativo', async ({ page }) => {
-    await setupCrmMocks(page);
+    await setupCrmMocks(page, { revokedConsent: true });
     await setAuthSession(page);
     await page.goto('/dashboard/crm/expedientes');
     await page.waitForLoadState('networkidle');
@@ -1683,22 +1708,19 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
       '1012345678',
     );
     await page.getByRole('tab', { name: 'Vista general' }).click();
-    await expect(
-      page.getByText(/consentimiento de tratamiento de datos fue revocado/i),
-    ).toBeVisible();
+    await expect(page.getByText('Autorizaciones: se revocó tratamiento de datos')).toBeVisible();
   });
 
   test('CRM refleja el hardening visual cuando el consentimiento ya fue revocado', async ({
     page,
   }) => {
-    await setupCrmMocks(page);
+    await setupCrmMocks(page, { revokedConsent: true });
     await setAuthSession(page);
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
     await page.waitForLoadState('networkidle');
 
-    await expect(
-      page.getByText(/consentimiento de tratamiento de datos fue revocado/i),
-    ).toBeVisible();
+    await expect(page.getByText('Autorizaciones: se revocó tratamiento de datos')).toBeVisible();
+    await expect(page.getByText('Tratamiento de datos: Revocada')).toBeVisible();
     await expect(page.getByText(/datos protegidos y consentimientos/i)).toHaveCount(0);
   });
 
@@ -1848,7 +1870,7 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     Object.assign(mockExpediente, original);
   });
 
-  test('permite navegar entre bandejas y ver banner de conversión en detalle', async ({ page }) => {
+  test('permite navegar entre bandejas y llegar al suscriptor convertido', async ({ page }) => {
     await setupCrmMocks(page);
     await setAuthSession(page);
     await page.goto('/dashboard/crm/expedientes');
@@ -1866,8 +1888,9 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     // Abrir detalle del expediente convertido
     await page.getByRole('link', { name: 'Empresa convertida SAS', exact: true }).click();
 
-    // Banner de conversión visible
-    await expect(page.getByText('Esta oportunidad ya fue convertida a suscriptor.')).toBeVisible();
+    // La conversión se lee en «Datos del caso», sin aviso propio.
+    await expect(page.getByRole('heading', { name: 'Datos del caso' })).toBeVisible();
+    await expect(page.getByText('Esta oportunidad ya fue convertida a suscriptor.')).toHaveCount(0);
 
     // CTA hacia el suscriptor
     await expect(page.getByRole('link', { name: 'Ir al suscriptor' })).toBeVisible();

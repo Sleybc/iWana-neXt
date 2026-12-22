@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Panel,
@@ -25,24 +25,19 @@ import {
   type Tone,
 } from '@iwana/ui';
 import { Plus, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
-import {
-  AccessPermissionKey,
-  ConsentChannel,
-  type DataAuthorizationView,
-  type LegalText,
-} from '@iwana/shared';
-import {
-  crmApi,
-  subscribersApi,
-  type ConsentRecordItem,
-  type CreateConsentDto,
-} from '@/lib/api-client';
+import { AccessPermissionKey, ConsentChannel, type LegalText } from '@iwana/shared';
+import { crmApi, type ConsentRecordItem, type CreateConsentDto } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { getSafeCrmErrorMessage } from './crm-error-message';
 import { ApiError, privacyApi } from '@/lib/api-client';
 import { LegalTextContent } from '@/components/privacy/LegalTextContent';
 import { LegalTextReferences } from '@/components/privacy/LegalTextReferences';
 import { useEnabledPurposes } from '@/components/privacy/use-enabled-purposes';
+import {
+  findExpedienteConsent,
+  useExpedienteAuthorizations,
+  type Authorizations,
+} from './useExpedienteAuthorizations';
 
 const CONSENT_TYPE_OPTIONS = [
   { value: 'DATA_TREATMENT', label: 'Tratamiento de datos' },
@@ -151,133 +146,94 @@ interface ConsentsPanelProps {
   expedienteId: string;
   subscriberId?: string | null;
   canReadSubscriberAuthorizations?: boolean;
+  /** Consultas compartidas con la ficha; sin ellas el panel hace las suyas. */
+  authorizations?: Authorizations;
+  /** Dentro del panel lateral: sin tarjeta ni título propios. */
+  embedded?: boolean;
 }
 
 export function ConsentsPanel({
   expedienteId,
   subscriberId,
   canReadSubscriberAuthorizations = false,
+  authorizations,
+  embedded = false,
 }: ConsentsPanelProps) {
+  const own = useExpedienteAuthorizations({
+    expedienteId,
+    subscriberId,
+    canReadSubscriberAuthorizations,
+    enabled: !authorizations,
+  });
+  const data = authorizations ?? own;
   if (subscriberId) {
-    return (
-      <SubscriberConsentsPanel
-        key={`${subscriberId}:${canReadSubscriberAuthorizations}`}
-        subscriberId={subscriberId}
-        canRead={canReadSubscriberAuthorizations}
-      />
-    );
+    return <SubscriberConsentsPanel subscriberId={subscriberId} data={data} embedded={embedded} />;
   }
-  return <ExpedienteConsentsPanel expedienteId={expedienteId} />;
+  return <ExpedienteConsentsPanel expedienteId={expedienteId} data={data} embedded={embedded} />;
 }
 
-const SUBSCRIBER_CONSENT_PURPOSES = [
-  { key: 'TRATAMIENTO_CONTRACTUAL', label: 'Tratamiento contractual' },
-  { key: 'CONTACTO_COMERCIAL', label: 'Contacto comercial' },
-] as const;
+function ConsentsFrame({
+  embedded,
+  description,
+  children,
+}: {
+  embedded: boolean;
+  description: string;
+  children: ReactNode;
+}) {
+  return embedded ? (
+    <>{children}</>
+  ) : (
+    <Panel title="Consentimientos (Ley 1581)" description={description}>
+      {children}
+    </Panel>
+  );
+}
 
 function SubscriberConsentsPanel({
   subscriberId,
-  canRead,
+  data,
+  embedded,
 }: {
   subscriberId: string;
-  canRead: boolean;
+  data: Authorizations;
+  embedded: boolean;
 }) {
-  const [authorizations, setAuthorizations] = useState<DataAuthorizationView[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [restricted, setRestricted] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!canRead) return;
-    let active = true;
-    void subscribersApi.get360(subscriberId).then(
-      (data) => {
-        if (!active) return;
-        if (
-          data.privacyDetailsRestricted ||
-          data.subscriber.privacyRestricted ||
-          data.subscriber.anonymizedAt
-        ) {
-          setRestricted(true);
-          return;
-        }
-        setAuthorizations(data.habeasData);
-      },
-      (failure: unknown) => {
-        if (!active) return;
-        if (failure instanceof ApiError && failure.status === 403) setRestricted(true);
-        else setFailed(true);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [attempt, canRead, subscriberId]);
-
   return (
-    <Panel
-      title="Consentimientos (Ley 1581)"
-      description="Autorizaciones del suscriptor vinculado."
-    >
-      {!canRead || restricted ? (
+    <ConsentsFrame embedded={embedded} description="Autorizaciones del suscriptor vinculado.">
+      {data.state === 'restricted' ? (
         <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Autorizaciones restringidas para tu perfil.
         </p>
-      ) : failed ? (
+      ) : data.state === 'error' ? (
         <Alert
           variant="error"
           action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setFailed(false);
-                setAttempt((value) => value + 1);
-              }}
-            >
+            <Button type="button" variant="secondary" size="sm" onClick={() => void data.reload()}>
               Reintentar
             </Button>
           }
         >
           <AlertTitle>No fue posible cargar las autorizaciones del suscriptor.</AlertTitle>
         </Alert>
-      ) : authorizations === null ? (
+      ) : data.state === 'loading' ? (
         <p role="status" className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
           Cargando autorizaciones
         </p>
       ) : (
         <>
           <ul aria-label="Autorizaciones por finalidad" className="divide-y divide-line-subtle">
-            {SUBSCRIBER_CONSENT_PURPOSES.map(({ key, label }) => {
-              // La API de privacidad devuelve primero el evento más reciente de cada finalidad.
-              const current = authorizations.find((item) => item.purpose === key);
-              const status =
-                current?.kind === 'REVOCATION'
-                  ? 'Retirada'
-                  : current?.granted
-                    ? current.kind === 'LEGACY_IMPORT'
-                      ? 'Autorización importada'
-                      : 'Autorización vigente'
-                    : current
-                      ? 'No autorizada'
-                      : 'Sin registro';
-              return (
-                <li
-                  key={key}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
-                >
-                  <span>{label}</span>
-                  <Badge
-                    variant={
-                      current?.granted && current.kind !== 'REVOCATION' ? 'success' : 'neutral'
-                    }
-                  >
-                    {status}
-                  </Badge>
-                </li>
-              );
-            })}
+            {data.items.map((item) => (
+              <li
+                key={item.purpose}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+              >
+                <span>{item.label}</span>
+                <Badge variant={item.status === 'valid' ? 'success' : 'neutral'}>
+                  {item.statusLabel}
+                </Badge>
+              </li>
+            ))}
           </ul>
           <Button variant="link" asChild>
             <Link
@@ -288,19 +244,27 @@ function SubscriberConsentsPanel({
           </Button>
         </>
       )}
-    </Panel>
+    </ConsentsFrame>
   );
 }
 
-function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
+function ExpedienteConsentsPanel({
+  expedienteId,
+  data,
+  embedded,
+}: {
+  expedienteId: string;
+  data: Authorizations;
+  embedded: boolean;
+}) {
   const { hasPermission } = usePermissions();
   const canManageConsents = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE);
   const canRevokeConsents = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE);
   const purposes = useEnabledPurposes();
   const [textError, setTextError] = useState(false);
   const [textRetry, setTextRetry] = useState(0);
-  const [consents, setConsents] = useState<ConsentRecordItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { consents, reload } = data;
+  const loading = data.state === 'loading';
   const [revoking, setRevoking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -332,24 +296,6 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
     };
   }, [textRetry]);
 
-  const loadConsents = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      setSuccessMessage(null);
-      const response = await crmApi.listConsents(expedienteId);
-      setConsents(response.data);
-    } catch {
-      setError('No fue posible cargar los consentimientos.');
-    } finally {
-      setLoading(false);
-    }
-  }, [expedienteId]);
-
-  useEffect(() => {
-    void loadConsents();
-  }, [loadConsents]);
-
   const handleCreateConsent = async () => {
     if (!authorizationText || !channel) return;
 
@@ -367,7 +313,7 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
       await crmApi.createConsent(expedienteId, payload);
       setShowForm(false);
       setChannel('');
-      await loadConsents();
+      await reload();
       setSuccessMessage('La autorización quedó registrada.');
     } catch (err) {
       setError(getSafeCrmErrorMessage(err, 'No fue posible registrar la autorización.'));
@@ -386,7 +332,7 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
         consentId,
         reason?.trim() || 'Revocación solicitada desde el portal',
       );
-      await loadConsents();
+      await reload();
       setSuccessMessage('Consentimiento revocado correctamente.');
     } catch (err) {
       setError(getSafeCrmErrorMessage(err, 'No fue posible revocar el consentimiento.'));
@@ -396,19 +342,18 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
   };
 
   const consentTypes = ['DATA_TREATMENT', 'COMMERCIAL_CONTACT', 'OPERATIONAL_CONTACT'];
-  const legacyConsentTypeMap: Record<string, string> = {
-    DATA_TREATMENT: 'TRATAMIENTO_DATOS',
-    COMMERCIAL_CONTACT: 'CONTACTO_COMERCIAL',
-    OPERATIONAL_CONTACT: 'CONTACTO_OPERATIVO',
-  };
   const consentsByType = consentTypes.reduce(
     (acc, type) => {
-      const legacyType = legacyConsentTypeMap[type] ?? type;
-      acc[type] = consents.find((c) => c.consentType === type || c.consentType === legacyType);
+      acc[type] = findExpedienteConsent(consents, type);
       return acc;
     },
     {} as Record<string, ConsentRecordItem | undefined>,
   );
+  const loadError =
+    data.state === 'error' || data.state === 'restricted'
+      ? 'No fue posible cargar los consentimientos.'
+      : null;
+  const visibleError = showForm ? null : (error ?? loadError);
 
   const canRegister = !authorizationTextLoading && Boolean(authorizationText);
   const authorizationTone = (consent: ConsentRecordItem | undefined): Tone => {
@@ -424,15 +369,15 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
   };
 
   return (
-    <Panel
-      title="Consentimientos (Ley 1581)"
+    <ConsentsFrame
+      embedded={embedded}
       description="Autorizaciones de tratamiento de datos y contacto."
     >
       <div className="space-y-3">
         {/* Con el diálogo abierto, el error se muestra dentro de él. */}
         <FormStatus
-          status={error && !showForm ? 'error' : successMessage ? 'success' : 'idle'}
-          message={(showForm ? null : error) ?? successMessage ?? undefined}
+          status={visibleError ? 'error' : successMessage ? 'success' : 'idle'}
+          message={visibleError ?? successMessage ?? undefined}
         />
 
         {!authorizationTextLoading && !authorizationText ? (
@@ -680,6 +625,6 @@ function ExpedienteConsentsPanel({ expedienteId }: { expedienteId: string }) {
           </DialogContent>
         </Dialog>
       </div>
-    </Panel>
+    </ConsentsFrame>
   );
 }

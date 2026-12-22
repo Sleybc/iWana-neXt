@@ -22,33 +22,22 @@ jest.mock('next/link', () => ({
 }));
 
 describe('ExpedienteConversionBanner', () => {
-  it('E5: con el suscriptor activo conserva el aviso vigente y el acceso a su ficha', () => {
-    render(
-      <ExpedienteConversionBanner
-        status="INSTALACION_AGENDADA"
-        subscriberSummary={{ id: 'sub-1', status: 'ACTIVE', fullName: 'Laura Pérez' }}
-      />,
-    );
-    expect(
-      screen.getByText('Esta oportunidad ya fue convertida a suscriptor.'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('La operación posterior se gestiona desde Suscriptores.'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ir al suscriptor' })).toHaveAttribute(
-      'href',
-      '/dashboard/crm/subscribers/sub-1',
-    );
-    expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
+  it.each(['INSTALACION_AGENDADA', 'CLIENTE_ACTIVO'] as const)(
+    'E5 retirado: en %s con el suscriptor activo no hay aviso',
+    (status) => {
+      const { container } = render(
+        <ExpedienteConversionBanner
+          status={status}
+          subscriberSummary={{ id: 'sub-1', status: 'ACTIVE', fullName: 'Laura Pérez' }}
+        />,
+      );
+      expect(container).toBeEmptyDOMElement();
+    },
+  );
 
-  it('E5: sin resumen del suscriptor muestra el aviso sin acceso', () => {
-    render(<ExpedienteConversionBanner status="CLIENTE_ACTIVO" />);
-    expect(
-      screen.getByText('Esta oportunidad ya fue convertida a suscriptor.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Ir al suscriptor' })).not.toBeInTheDocument();
+  it('E5 retirado: sin resumen del suscriptor tampoco hay aviso', () => {
+    const { container } = render(<ExpedienteConversionBanner status="CLIENTE_ACTIVO" />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('returns null for non-converted statuses', () => {
@@ -65,7 +54,7 @@ describe('ExpedienteConversionBanner', () => {
     [
       'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
       'crm.expediente.ready-for-installation',
-      'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Consentimientos y vuelve a intentarlo.',
+      'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones y vuelve a intentarlo.',
     ],
     [
       'PRIVACY_LEGAL_TEXT_NOT_PUBLISHED',
@@ -174,61 +163,18 @@ describe('ExpedienteConversionBanner', () => {
     const nothing = prospect({ fiscalMissing: [], contactMissing: false });
     const noAccess = 'Pide a quien administra suscriptores que los complete.';
 
-    it('UX1 · E2: lista una fila y un enlace por faltante, cada uno con su pestaña', () => {
-      render(
-        <ExpedienteConversionBanner
-          status="LISTO_PARA_INSTALACION"
-          subscriberSummary={everything}
-        />,
-      );
+    it.each(['LISTO_PARA_INSTALACION', 'INSTALACION_AGENDADA'] as const)(
+      'E2 y E3 retirados: en %s el prospecto no abre un aviso',
+      (status) => {
+        const { container, rerender } = render(
+          <ExpedienteConversionBanner status={status} subscriberSummary={everything} />,
+        );
+        expect(container).toBeEmptyDOMElement();
 
-      expect(screen.getByText('El suscriptor aún no está activo')).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'Se activa solo cuando termina la instalación. Para que no se detenga, completa estos datos en su ficha:',
-        ),
-      ).toBeInTheDocument();
-      const links: [string, string][] = [
-        ['Responsabilidad de IVA — ficha del suscriptor, pestaña Tributario', 'tributario'],
-        ['Responsabilidades del RUT — ficha del suscriptor, pestaña Tributario', 'tributario'],
-        ['Dígito de verificación del NIT — ficha del suscriptor, pestaña Datos', 'datos'],
-        ['Representante legal — ficha del suscriptor, pestaña Datos', 'datos'],
-        ['Teléfono o correo de contacto — ficha del suscriptor, pestaña Datos', 'datos'],
-      ];
-      for (const [name, tab] of links) {
-        expect(screen.getByRole('link', { name })).toHaveAttribute('href', `${base}?tab=${tab}`);
-      }
-      expect(screen.getAllByRole('listitem')).toHaveLength(5);
-      expect(screen.getByRole('link', { name: 'Ir al suscriptor' })).toHaveAttribute('href', base);
-      expect(screen.queryByText(noAccess)).not.toBeInTheDocument();
-    });
-
-    it('E2: solo lista los datos que faltan', () => {
-      render(
-        <ExpedienteConversionBanner
-          status="INSTALACION_AGENDADA"
-          subscriberSummary={prospect({
-            fiscalMissing: ['VAT_RESPONSIBILITY'],
-            contactMissing: false,
-          })}
-        />,
-      );
-      expect(screen.getAllByRole('listitem')).toHaveLength(1);
-      expect(screen.getByRole('link', { name: /Responsabilidad de IVA/ })).toBeInTheDocument();
-    });
-
-    it('UX2 · E3: prospecto sin faltantes dice que no le falta ningún dato', () => {
-      render(
-        <ExpedienteConversionBanner status="LISTO_PARA_INSTALACION" subscriberSummary={nothing} />,
-      );
-
-      expect(screen.getByText('El suscriptor aún no está activo')).toBeInTheDocument();
-      expect(
-        screen.getByText('No le falta ningún dato. Se activa solo cuando termina la instalación.'),
-      ).toBeInTheDocument();
-      expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Ir al suscriptor' })).toHaveAttribute('href', base);
-    });
+        rerender(<ExpedienteConversionBanner status={status} subscriberSummary={nothing} />);
+        expect(container).toBeEmptyDOMElement();
+      },
+    );
 
     it.each([
       'NUEVO_POTENCIAL',
@@ -253,9 +199,16 @@ describe('ExpedienteConversionBanner', () => {
         screen.getByText('Completa estos datos en su ficha y se activará solo:'),
       ).toBeInTheDocument();
       expect(screen.getAllByRole('listitem')).toHaveLength(5);
-      expect(
-        screen.queryByText('Esta oportunidad ya fue convertida a suscriptor.'),
-      ).not.toBeInTheDocument();
+      const links: [string, string][] = [
+        ['Responsabilidad de IVA — ficha del suscriptor, pestaña Tributario', 'tributario'],
+        ['Responsabilidades del RUT — ficha del suscriptor, pestaña Tributario', 'tributario'],
+        ['Dígito de verificación del NIT — ficha del suscriptor, pestaña Datos', 'datos'],
+        ['Representante legal — ficha del suscriptor, pestaña Datos', 'datos'],
+        ['Teléfono o correo de contacto — ficha del suscriptor, pestaña Datos', 'datos'],
+      ];
+      for (const [name, tab] of links) {
+        expect(screen.getByRole('link', { name })).toHaveAttribute('href', `${base}?tab=${tab}`);
+      }
       expect(screen.getByRole('link', { name: 'Ir al suscriptor' })).toHaveAttribute('href', base);
     });
 
@@ -267,29 +220,15 @@ describe('ExpedienteConversionBanner', () => {
       expect(screen.getByRole('link', { name: 'Ir al suscriptor' })).toBeInTheDocument();
     });
 
-    it('UX2 · E5: con el suscriptor activo, «Cliente activo» conserva el aviso de conversión', () => {
-      render(
-        <ExpedienteConversionBanner
-          status="CLIENTE_ACTIVO"
-          subscriberSummary={{ id: 'sub-9', status: 'ACTIVE', fullName: 'Laura Pérez' }}
-        />,
-      );
-      expect(
-        screen.getByText('Esta oportunidad ya fue convertida a suscriptor.'),
-      ).toBeInTheDocument();
-      expect(screen.queryByText('El suscriptor aún no está activo')).not.toBeInTheDocument();
-    });
-
     it('UX5 · E6: sin acceso a Suscriptores la lista va como texto, sin enlaces ni botón', () => {
       render(
         <ExpedienteConversionBanner
-          status="LISTO_PARA_INSTALACION"
+          status="CLIENTE_ACTIVO"
           subscriberSummary={everything}
           canOpenSubscriber={false}
         />,
       );
 
-      expect(screen.getByText('El suscriptor aún no está activo')).toBeInTheDocument();
       expect(screen.getAllByRole('listitem')).toHaveLength(5);
       expect(
         screen.getByText('Responsabilidad de IVA — ficha del suscriptor, pestaña Tributario'),
@@ -297,31 +236,6 @@ describe('ExpedienteConversionBanner', () => {
       expect(screen.queryByRole('link')).not.toBeInTheDocument();
       expect(screen.queryByRole('button')).not.toBeInTheDocument();
       expect(screen.getByText(noAccess)).toBeInTheDocument();
-    });
-
-    it('UX5 · E6: en E3 y E5 sin acceso no hay enlace ni línea de petición', () => {
-      const { rerender } = render(
-        <ExpedienteConversionBanner
-          status="LISTO_PARA_INSTALACION"
-          subscriberSummary={nothing}
-          canOpenSubscriber={false}
-        />,
-      );
-      expect(screen.queryByRole('link')).not.toBeInTheDocument();
-      expect(screen.queryByText(noAccess)).not.toBeInTheDocument();
-
-      rerender(
-        <ExpedienteConversionBanner
-          status="INSTALACION_AGENDADA"
-          subscriberSummary={{ id: 'sub-9', status: 'ACTIVE', fullName: 'Laura Pérez' }}
-          canOpenSubscriber={false}
-        />,
-      );
-      expect(
-        screen.getByText('Esta oportunidad ya fue convertida a suscriptor.'),
-      ).toBeInTheDocument();
-      expect(screen.queryByRole('link')).not.toBeInTheDocument();
-      expect(screen.queryByText(noAccess)).not.toBeInTheDocument();
     });
 
     it('E6: en E4 sin pendientes y sin acceso pide que lo revise quien administra suscriptores', () => {
@@ -338,32 +252,16 @@ describe('ExpedienteConversionBanner', () => {
       expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 
-    it('accesibilidad: los avisos del suscriptor son role="status" y ninguno es role="alert"', () => {
-      const { rerender } = render(
-        <ExpedienteConversionBanner
-          status="LISTO_PARA_INSTALACION"
-          subscriberSummary={everything}
-        />,
-      );
-      expect(screen.getByRole('status')).toHaveTextContent('El suscriptor aún no está activo');
+    it('accesibilidad: el aviso del suscriptor es role="status" y no role="alert"', () => {
+      render(<ExpedienteConversionBanner status="CLIENTE_ACTIVO" subscriberSummary={everything} />);
+      expect(screen.getByRole('status')).toHaveTextContent('el suscriptor sigue sin activar');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       // El título no estructura la página.
       expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-
-      rerender(
-        <ExpedienteConversionBanner status="CLIENTE_ACTIVO" subscriberSummary={everything} />,
-      );
-      expect(screen.getByRole('status')).toHaveTextContent('el suscriptor sigue sin activar');
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('UX11: no muestra claves internas ni la insignia del estado del suscriptor', () => {
-      render(
-        <ExpedienteConversionBanner
-          status="LISTO_PARA_INSTALACION"
-          subscriberSummary={everything}
-        />,
-      );
+      render(<ExpedienteConversionBanner status="CLIENTE_ACTIVO" subscriberSummary={everything} />);
       expect(
         screen.queryByText(/PROSPECT|SUBSCRIBER_|VAT_RESPONSIBILITY|CONTACT/),
       ).not.toBeInTheDocument();
@@ -387,9 +285,9 @@ describe('ExpedienteConversionBanner', () => {
       ['SUBSCRIBER_FISCAL_DATA_INCOMPLETE', {}],
       ['SUBSCRIBER_CONTACT_REQUIRED', {}],
     ])(
-      'UX4 · E8: %s %j se trata como aviso del suscriptor, sin reintento ni «conversión pendiente»',
+      'UX4 · E8 con pendientes: %s %j no abre aviso ni «conversión pendiente»; va a «Pendientes»',
       (errorCode, extra) => {
-        render(
+        const { container } = render(
           <ExpedienteConversionBanner
             status="INSTALACION_AGENDADA"
             subscriberSummary={withPending}
@@ -404,23 +302,7 @@ describe('ExpedienteConversionBanner', () => {
           />,
         );
 
-        expect(screen.getByText('El suscriptor aún no está activo')).toBeInTheDocument();
-        expect(screen.queryByText('Hay una conversión pendiente')).not.toBeInTheDocument();
-        expect(
-          screen.queryByRole('button', { name: 'Reintentar conversión' }),
-        ).not.toBeInTheDocument();
-        expect(
-          screen.queryByText('Pide a un administrador que reintente la conversión.'),
-        ).not.toBeInTheDocument();
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-        expect(screen.getByRole('link', { name: /Representante legal/ })).toHaveAttribute(
-          'href',
-          `${base}?tab=datos`,
-        );
-        expect(screen.getByRole('link', { name: /Teléfono o correo de contacto/ })).toHaveAttribute(
-          'href',
-          `${base}?tab=datos`,
-        );
+        expect(container).toBeEmptyDOMElement();
       },
     );
 
@@ -441,8 +323,8 @@ describe('ExpedienteConversionBanner', () => {
       ).toBeInTheDocument();
     });
 
-    it('E8: un error inesperado con datos faltantes en el suscriptor se trata como aviso del suscriptor', () => {
-      render(
+    it('E8: un error inesperado con datos faltantes en el suscriptor tampoco es un fallo propio', () => {
+      const { container } = render(
         <ExpedienteConversionBanner
           status="INSTALACION_AGENDADA"
           subscriberSummary={withPending}
@@ -455,12 +337,7 @@ describe('ExpedienteConversionBanner', () => {
           onRetryConversion={jest.fn()}
         />,
       );
-      expect(screen.getByText('El suscriptor aún no está activo')).toBeInTheDocument();
-      expect(screen.queryByText('Hay una conversión pendiente')).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: 'Reintentar conversión' }),
-      ).not.toBeInTheDocument();
-      expect(screen.getByRole('link', { name: /Representante legal/ })).toBeInTheDocument();
+      expect(container).toBeEmptyDOMElement();
     });
 
     it.each([
@@ -544,9 +421,9 @@ describe('ExpedienteConversionBanner', () => {
     );
 
     it.each(['SUBSCRIBER_FISCAL_DATA_INCOMPLETE', 'SUBSCRIBER_CONTACT_REQUIRED'])(
-      'C5: %s con el suscriptor activo muestra E5 y no un aviso de fallo',
+      'C5: %s con el suscriptor activo no muestra aviso de fallo ni reintento',
       (errorCode) => {
-        render(
+        const { container } = render(
           <ExpedienteConversionBanner
             status="CLIENTE_ACTIVO"
             subscriberSummary={{ id: 'sub-9', status: 'ACTIVE', fullName: 'Laura Pérez' }}
@@ -555,11 +432,7 @@ describe('ExpedienteConversionBanner', () => {
             onRetryConversion={jest.fn()}
           />,
         );
-        expect(
-          screen.getByText('Esta oportunidad ya fue convertida a suscriptor.'),
-        ).toBeInTheDocument();
-        expect(screen.queryByText('Hay una conversión pendiente')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Reintentar conversión' })).toBeNull();
+        expect(container).toBeEmptyDOMElement();
       },
     );
 
@@ -600,50 +473,23 @@ describe('ExpedienteConversionBanner', () => {
       ).toBeInTheDocument();
     });
 
-    it('C2: con pendientes no ofrece reintento', () => {
-      render(
+    it.each([
+      ['con pendientes', { fiscalMissing: [], contactMissing: true }],
+      ['sin informar (undefined)', undefined],
+      ['sin informar (null)', null],
+    ] as const)('C2/C4: %s no hay aviso ni reintento', (_label, requirements) => {
+      const { container } = render(
         <ExpedienteConversionBanner
           status="INSTALACION_AGENDADA"
-          subscriberSummary={prospect({ fiscalMissing: [], contactMissing: true })}
+          subscriberSummary={prospect(
+            requirements && { ...requirements, fiscalMissing: [...requirements.fiscalMissing] },
+          )}
           conversionFailure={subscriberFailure}
           canRetryConversion
           onRetryConversion={jest.fn()}
         />,
       );
-      expect(screen.queryByRole('button', { name: 'Reintentar conversión' })).toBeNull();
-      expect(screen.getByRole('listitem')).toBeInTheDocument();
-    });
-
-    it.each([
-      ['undefined', undefined],
-      ['null', null],
-    ])('C4: con activationRequirements %s no afirma que no falte ningún dato', (_label, value) => {
-      const { rerender } = render(
-        <ExpedienteConversionBanner
-          status="INSTALACION_AGENDADA"
-          subscriberSummary={prospect(value)}
-        />,
-      );
-      expect(screen.queryByText(/No le falta ningún dato/)).not.toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'Abre la ficha del suscriptor para revisarlo. Se activa solo cuando termina la instalación.',
-        ),
-      ).toBeInTheDocument();
-
-      rerender(
-        <ExpedienteConversionBanner
-          status="INSTALACION_AGENDADA"
-          subscriberSummary={prospect(value)}
-          canOpenSubscriber={false}
-        />,
-      );
-      expect(screen.queryByText(/No le falta ningún dato/)).not.toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'Pide a quien administra suscriptores que lo revise. Se activa solo cuando termina la instalación.',
-        ),
-      ).toBeInTheDocument();
+      expect(container).toBeEmptyDOMElement();
     });
   });
 });

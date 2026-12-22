@@ -26,6 +26,8 @@ export interface KeyFactsPanelProps {
   facts: React.ReactNode;
   /** Nombre accesible único del panel. */
   title?: string;
+  /** Nivel del encabezado del panel; `3` por defecto. */
+  headingLevel?: 2 | 3;
   className?: string;
 }
 
@@ -33,8 +35,10 @@ export function KeyFactsPanel({
   children,
   facts,
   title = 'Datos clave',
+  headingLevel = 3,
   className,
 }: KeyFactsPanelProps) {
+  const Heading = `h${headingLevel}` as 'h2' | 'h3';
   const titleId = React.useId();
   const bodyId = React.useId();
   const gridRef = React.useRef<HTMLDivElement>(null);
@@ -101,7 +105,10 @@ export function KeyFactsPanel({
           scrollable && interactiveFocusClassName,
         )}
       >
-        <h3 id={titleId} className="text-base font-semibold text-iwana-primary dark:text-white/90">
+        <Heading
+          id={titleId}
+          className="text-base font-semibold text-iwana-primary dark:text-white/90"
+        >
           {desktop ? (
             <span className="block border-b border-line-subtle px-5 py-4">{title}</span>
           ) : (
@@ -122,7 +129,7 @@ export function KeyFactsPanel({
               />
             </button>
           )}
-        </h3>
+        </Heading>
         <div
           id={bodyId}
           data-open={desktop ? undefined : open}

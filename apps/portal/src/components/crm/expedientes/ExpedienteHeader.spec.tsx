@@ -22,7 +22,6 @@ jest.mock('next/link', () => ({
 const baseProps = {
   fullName: 'dato reservado',
   status: 'NUEVO_POTENCIAL' as const,
-  overallProgress: 50,
 };
 
 describe('ExpedienteHeader privacy states', () => {
@@ -31,7 +30,7 @@ describe('ExpedienteHeader privacy states', () => {
       <ExpedienteHeader
         {...baseProps}
         privacyRestricted
-        subtitle="Información de prueba"
+        createdAt="2026-06-01T10:00:00.000Z"
         createdBy="Usuario de prueba"
       />,
     );
@@ -39,7 +38,7 @@ describe('ExpedienteHeader privacy states', () => {
     expect(screen.getByRole('heading', { name: 'Datos bloqueados' })).toBeInTheDocument();
     expect(screen.queryByText('dato reservado')).not.toBeInTheDocument();
     expect(screen.queryByText('Usuario de prueba')).not.toBeInTheDocument();
-    expect(screen.queryByText('Información de prueba')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Creada el/u)).not.toBeInTheDocument();
   });
 
   it('muestra la insignia de anonimización y enlaza solo con privacy.read', () => {
@@ -62,5 +61,22 @@ describe('ExpedienteHeader privacy states', () => {
       screen.queryByRole('link', { name: /Ver solicitud de privacidad/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByText(/Titular anonimizado/)).toBeInTheDocument();
+  });
+
+  it('dice quién la creó y cuándo, sin el nombre cuando no se conoce, y sin medidor de avance', () => {
+    const { rerender } = render(
+      <ExpedienteHeader
+        {...baseProps}
+        createdAt="2026-06-01T10:00:00.000Z"
+        createdBy="Usuario de prueba"
+        actions={<button type="button">Cambiar etapa</button>}
+      />,
+    );
+    expect(screen.getByText(/^Creada el .+ por Usuario de prueba$/u)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cambiar etapa' })).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+    rerender(<ExpedienteHeader {...baseProps} createdAt="2026-06-01T10:00:00.000Z" />);
+    expect(screen.getByText(/^Creada el [^p]+$/u)).toBeInTheDocument();
   });
 });

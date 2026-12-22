@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { AccessPermissionKey } from '@iwana/shared';
 import * as conversionBanner from '@/components/crm/expedientes/ExpedienteConversionBanner';
 import ExpedienteDetailPage from './page';
-import { ApiError, crmApi, privacyApi, usersApi } from '@/lib/api-client';
+import { ApiError, crmApi, privacyApi, subscribersApi, usersApi } from '@/lib/api-client';
 import { EMPTY_LIST_META } from '@/lib/list-meta';
 import { createCrmVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
 import { invalidateExpedienteTimelineCache } from '@/components/crm/expedientes/expediente-detail-cache';
@@ -38,28 +38,25 @@ jest.mock('@/components/scheduling/visit-request-origin-orchestration', () => ({
   }),
 }));
 
+const NO_FIELD_WORK = {
+  kind: 'none',
+  visitRequestId: null,
+  scheduleEventId: null,
+  activeEventStatus: null,
+  scheduledStartAt: null,
+  assignedUserId: null,
+  href: null,
+};
+let mockFieldWork: Record<string, unknown> = NO_FIELD_WORK;
+const mockLoadFieldWork = jest.fn();
+
 jest.mock('@/components/crm/expedientes/useCrmInstallationFieldWork', () => ({
   useCrmInstallationFieldWork: () => ({
-    fieldWork: {
-      kind: 'none',
-      visitRequestId: null,
-      scheduleEventId: null,
-      activeEventStatus: null,
-      scheduledStartAt: null,
-      assignedUserId: null,
-      href: null,
-    },
+    fieldWork: mockFieldWork,
     isLoading: false,
+    isResolved: true,
     error: null,
-    load: jest.fn().mockResolvedValue({
-      kind: 'none',
-      visitRequestId: null,
-      scheduleEventId: null,
-      activeEventStatus: null,
-      scheduledStartAt: null,
-      assignedUserId: null,
-      href: null,
-    }),
+    load: mockLoadFieldWork,
   }),
 }));
 
@@ -85,10 +82,17 @@ jest.mock('@/components/crm/expedientes/ExpedienteHeader', () => ({
   ExpedienteHeader: ({
     fullName,
     privacyRestricted,
+    actions,
   }: {
     fullName?: string;
     privacyRestricted?: boolean;
-  }) => <div>{privacyRestricted ? null : (fullName ?? 'Header expediente')}</div>,
+    actions?: React.ReactNode;
+  }) => (
+    <>
+      <div>{privacyRestricted ? null : (fullName ?? 'Header expediente')}</div>
+      {actions}
+    </>
+  ),
 }));
 
 jest.mock('@/components/crm/expedientes/expediente-detail-cache', () => ({
@@ -158,29 +162,21 @@ jest.mock('@/components/crm/expedientes/ExpedienteTabsContainer', () => {
 
   return {
     ExpedienteTabsContainer: ({
-      defaultTab,
+      value,
       tabs,
       onTabChange,
     }: {
-      defaultTab: string;
+      value: string;
       tabs: Array<{ id: string; label: string; content: React.ReactNode }>;
       onTabChange?: (tabId: string) => void | Promise<void>;
     }) => {
-      const [activeTab, setActiveTab] = React.useState(defaultTab);
-      const currentTab = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
+      const currentTab = tabs.find((tab) => tab.id === value) ?? tabs[0];
 
       return (
         <div>
           <div>
             {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  void onTabChange?.(tab.id);
-                }}
-              >
+              <button key={tab.id} type="button" onClick={() => void onTabChange?.(tab.id)}>
                 {tab.label}
               </button>
             ))}
@@ -220,6 +216,7 @@ jest.mock('@/lib/api-client', () => ({
     createConsent: jest.fn(),
     revokeConsent: jest.fn(),
   },
+  subscribersApi: { get360: jest.fn() },
   privacyApi: {
     getCurrentLegalText: jest.fn(),
     listPurposes: jest.fn(),
@@ -425,6 +422,28 @@ function buildExpedienteBootstrapResponse(
 // Conjunto vacío = permisos sin resolver: los grupos de campos no se restringen (subscriber-field-access).
 const NO_RESOLVED_PERMISSIONS = new Set<string>();
 
+function currentStage(): string {
+  return (
+    within(screen.getByRole('list', { name: 'Etapas de la oportunidad' }))
+      .getByText('(actual)')
+      .closest('li')?.textContent ?? ''
+  );
+}
+
+async function openStageDialog() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Cambiar etapa' }));
+  return screen.findByRole('dialog', { name: 'Cambiar etapa' });
+}
+
+async function chooseStage(name: string) {
+  fireEvent.click(screen.getByLabelText('Nueva etapa'));
+  fireEvent.click(await screen.findByRole('option', { name }));
+}
+
+function applyStageChange() {
+  fireEvent.click(screen.getByRole('button', { name: 'Aplicar cambio' }));
+}
+
 describe('ExpedienteDetailPage', () => {
   beforeEach(() => {
     // KeyFactsPanel decide su ubicación en el DOM con matchMedia (breakpoint lg).
@@ -444,6 +463,8 @@ describe('ExpedienteDetailPage', () => {
     jest.clearAllMocks();
     currentExpedienteId = 'exp-1';
     currentUserRole = 'SALES';
+    mockFieldWork = NO_FIELD_WORK;
+    mockLoadFieldWork.mockImplementation(() => Promise.resolve(mockFieldWork));
     mockUsePermissions.mockReturnValue({
       status: 'ready',
       effectivePermissions: NO_RESOLVED_PERMISSIONS,
@@ -477,6 +498,11 @@ describe('ExpedienteDetailPage', () => {
       eventName: 'crm.expediente.ready-for-installation',
     });
     crmApiMock.listConsents.mockResolvedValue({ data: [] });
+    jest.mocked(subscribersApi.get360).mockResolvedValue({
+      privacyDetailsRestricted: false,
+      subscriber: { privacyRestricted: false, anonymizedAt: null },
+      habeasData: [],
+    } as unknown as Awaited<ReturnType<typeof subscribersApi.get360>>);
     jest.mocked(privacyApi.listPurposes).mockResolvedValue([
       { purpose: 'TRATAMIENTO_CONTRACTUAL', enabled: true },
       { purpose: 'CONTACTO_COMERCIAL', enabled: true },
@@ -501,21 +527,50 @@ describe('ExpedienteDetailPage', () => {
     usersApiMock.searchForPicker.mockResolvedValue({ data: [], total: 0 });
   });
 
-  it('renderiza la acción recomendada con bloqueantes y recomendados', async () => {
+  it('muestra «Siguiente paso» y «Pendientes» sin duplicar datos ni exponer la dirección', async () => {
     render(<ExpedienteDetailPage />);
 
-    await waitFor(() => {
-      expect(screen.getByText('Acción recomendada ahora')).toBeInTheDocument();
-    });
-
-    expect(screen.getByTestId('expediente-consents-panel')).toBeInTheDocument();
-    expect(screen.getByText(/Avanzar a Precalificado/i)).toBeInTheDocument();
-    expect(screen.getByText(/Bloqueantes para avanzar: 1/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Contacto: Teléfono primario/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Recomendado para cerrar mejor: 1 pendiente/i)).toBeInTheDocument();
-    expect(screen.getByText('Ubicación registrada')).toBeInTheDocument();
-    expect(screen.getByText('La dirección exacta se consulta en Gestión.')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Pasar a Precalificado' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ya cumple para pasar a Precalificado.')).toBeInTheDocument();
+    expect(screen.getByText('Contacto: falta teléfono primario')).toBeInTheDocument();
+    expect(screen.getByText('Bloquea avanzar')).toBeInTheDocument();
+    expect(screen.getByText('Viabilidad técnica: falta resultado cobertura')).toBeInTheDocument();
+    expect(screen.getByText('Recomendado', { selector: 'span *, span' })).toBeInTheDocument();
+    expect(screen.queryByText('Ubicación registrada')).not.toBeInTheDocument();
+    expect(screen.queryByText('Acciones de estado')).not.toBeInTheDocument();
+    expect(screen.queryByText('Estado actual')).not.toBeInTheDocument();
     expect(screen.queryByText('Calle 1')).not.toBeInTheDocument();
+
+    // El panel de autorizaciones solo existe al abrirlo.
+    expect(screen.queryByTestId('expediente-consents-panel')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver autorizaciones' }));
+    expect(await screen.findByRole('dialog', { name: 'Autorizaciones' })).toContainElement(
+      screen.getByTestId('expediente-consents-panel'),
+    );
+  });
+
+  it('«Completar Contacto» abre Gestión sin perder la ficha', async () => {
+    render(<ExpedienteDetailPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Completar Contacto' }));
+
+    expect(await screen.findByText('Contenido gestión')).toBeInTheDocument();
+    expect(crmApiMock.getExpediente).toHaveBeenCalledTimes(1);
+  });
+
+  it('cerrar «Cambiar etapa» devuelve el foco al botón y no cambia nada', async () => {
+    render(<ExpedienteDetailPage />);
+    await openStageDialog();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Cambiar etapa' })).toHaveFocus(),
+    );
+    expect(crmApiMock.transitionExpedienteStatus).not.toHaveBeenCalled();
   });
 
   it('muestra el copy exacto de R8 cuando no hay autorización de tratamiento', async () => {
@@ -537,8 +592,8 @@ describe('ExpedienteDetailPage', () => {
 
     render(<ExpedienteDetailPage />);
 
-    await screen.findByRole('button', { name: 'Aplicar transición' });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+    await openStageDialog();
+    applyStageChange();
 
     await waitFor(() => expect(crmApiMock.transitionExpedienteStatus).toHaveBeenCalled());
     expect(crmApiMock.transitionExpedienteStatus).toHaveBeenCalledWith('exp-1', {
@@ -546,7 +601,7 @@ describe('ExpedienteDetailPage', () => {
     });
     expect(
       await screen.findByText(
-        'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Consentimientos.',
+        'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.',
       ),
     ).toBeInTheDocument();
   });
@@ -588,12 +643,11 @@ describe('ExpedienteDetailPage', () => {
     );
     expect(
       screen.queryByText(
-        'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Consentimientos y vuelve a intentarlo.',
+        'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones y vuelve a intentarlo.',
       ),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByText('Esta oportunidad ya fue convertida a suscriptor.'),
-    ).toBeInTheDocument();
+    expect(screen.queryByText('Hay una conversión pendiente')).not.toBeInTheDocument();
+    expect(currentStage()).toContain('Instalación agendada');
   });
 
   it.each(['SALES', 'SUPPORT', 'TECHNICIAN'])(
@@ -837,9 +891,7 @@ describe('ExpedienteDetailPage', () => {
   it('define bootstrap como contrato inicial y no carga historiales al abrir el detalle', async () => {
     render(<ExpedienteDetailPage />);
 
-    await waitFor(() => {
-      expect(screen.getByText('Acción recomendada ahora')).toBeInTheDocument();
-    });
+    await screen.findByRole('button', { name: 'Pasar a Precalificado' });
 
     expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledWith('exp-1');
     expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledTimes(1);
@@ -867,21 +919,23 @@ describe('ExpedienteDetailPage', () => {
   });
 
   it('conserva dataConsentRevoked desde bootstrap sin cargar el detalle pesado', async () => {
+    // Sin la consulta de autorizaciones, la revocación solo se conoce por el bootstrap.
+    crmApiMock.listConsents.mockRejectedValue(new Error('respuesta interna'));
     crmApiMock.getExpedienteBootstrap.mockResolvedValue(
       buildExpedienteBootstrapResponse({}, { dataConsentRevoked: true }),
     );
 
     render(<ExpedienteDetailPage />);
 
-    await waitFor(() => {
-      expect(
-        screen.getByText('El consentimiento de tratamiento de datos fue revocado.'),
-      ).toBeInTheDocument();
-    });
+    expect(
+      await screen.findByText('Autorizaciones: se revocó tratamiento de datos'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('respuesta interna')).not.toBeInTheDocument();
     expect(crmApiMock.getExpediente).not.toHaveBeenCalled();
   });
 
   it('conserva el consentimiento del bootstrap cuando el detalle legacy no lo trae', async () => {
+    crmApiMock.listConsents.mockRejectedValue(new Error('respuesta interna'));
     crmApiMock.getExpedienteBootstrap.mockResolvedValue(
       buildExpedienteBootstrapResponse({}, { dataConsentRevoked: true }),
     );
@@ -893,16 +947,10 @@ describe('ExpedienteDetailPage', () => {
 
     render(<ExpedienteDetailPage />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Gestión' })).toBeInTheDocument(),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Gestión' }));
-
-    await waitFor(() => expect(screen.getByText('Contenido gestión')).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+    await screen.findByText('Contenido gestión');
     fireEvent.click(screen.getByRole('button', { name: 'Vista general' }));
-    expect(
-      screen.getByText('El consentimiento de tratamiento de datos fue revocado.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Autorizaciones: se revocó tratamiento de datos')).toBeInTheDocument();
   });
 
   it('abre Seguimiento usando el bootstrap sin solicitar el detalle legacy', async () => {
@@ -930,7 +978,7 @@ describe('ExpedienteDetailPage', () => {
       expect(screen.getByRole('button', { name: 'Seguimiento' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Acción recomendada ahora')).toBeInTheDocument();
+    expect(screen.getByText('Siguiente paso')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Gestión' }));
     await waitFor(() => {
@@ -994,17 +1042,14 @@ describe('ExpedienteDetailPage', () => {
 
     render(<ExpedienteDetailPage />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Aplicar sugerencia' })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar sugerencia' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pasar a Precalificado' }));
 
     await waitFor(() => {
       expect(
         screen.getByText('No fue posible actualizar la información de la oportunidad.'),
       ).toBeInTheDocument();
     });
-    expect(screen.queryByText('Transición aplicada correctamente.')).not.toBeInTheDocument();
+    expect(screen.queryByText('La etapa cambió a Precalificado.')).not.toBeInTheDocument();
   });
 
   it('al volver a la pestaña relee una sola vez y pinta la etapa y el aviso de instalación', async () => {
@@ -1025,7 +1070,8 @@ describe('ExpedienteDetailPage', () => {
       );
 
     render(<ExpedienteDetailPage />);
-    await screen.findByText('Instalación agendada', { selector: 'span' });
+    await screen.findByRole('list', { name: 'Etapas de la oportunidad' });
+    expect(currentStage()).toContain('Instalación agendada');
 
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -1033,7 +1079,7 @@ describe('ExpedienteDetailPage', () => {
     });
 
     expect(await screen.findByText('La instalación quedó pendiente')).toBeInTheDocument();
-    expect(screen.getByText('Listo para instalación', { selector: 'span' })).toBeInTheDocument();
+    expect(currentStage()).toContain('Listo para instalación');
     expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledTimes(2);
   });
 
@@ -1047,7 +1093,8 @@ describe('ExpedienteDetailPage', () => {
       );
 
     render(<ExpedienteDetailPage />);
-    fireEvent.change(await screen.findByLabelText('Motivo (opcional)'), {
+    await openStageDialog();
+    fireEvent.change(screen.getByLabelText('Motivo (opcional)'), {
       target: { value: 'Contexto del destino anterior' },
     });
 
@@ -1055,7 +1102,9 @@ describe('ExpedienteDetailPage', () => {
       window.dispatchEvent(new Event('focus'));
     });
 
-    await screen.findByText('Listo para instalación', { selector: 'span' });
+    await screen.findByText(
+      'Etapa actual: Listo para instalación. El cambio queda en el historial.',
+    );
     expect(screen.getByLabelText('Motivo (opcional)')).toHaveValue('');
   });
 
@@ -1124,24 +1173,28 @@ describe('ExpedienteDetailPage', () => {
       }
       return new Promise((resolve) => refreshResolvers.push(resolve));
     });
-    crmApiMock.transitionExpedienteStatus.mockResolvedValue({ data: {}, transitionWarning: null });
+    const responsibleNamed = (name: string) =>
+      buildExpedienteBootstrapResponse({
+        responsibility: {
+          currentResponsibleUserId: 'user-2',
+          currentResponsible: { name, role: 'SALES' },
+        },
+      });
 
     render(<ExpedienteDetailPage />);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Aplicar sugerencia' })).toBeInTheDocument(),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar sugerencia' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar sugerencia' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Guardar sección' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar sección' }));
     await waitFor(() => expect(refreshResolvers).toHaveLength(2));
 
     await act(async () => {
-      refreshResolvers[0]?.(buildExpedienteBootstrapResponse({}, { fullName: 'Respuesta vieja' }));
+      refreshResolvers[0]?.(responsibleNamed('Respuesta vieja'));
     });
     expect(screen.queryByText('Respuesta vieja')).not.toBeInTheDocument();
 
     await act(async () => {
-      refreshResolvers[1]?.(buildExpedienteBootstrapResponse({}, { fullName: 'Respuesta nueva' }));
+      refreshResolvers[1]?.(responsibleNamed('Respuesta nueva'));
     });
     await waitFor(() => expect(screen.getByText('Respuesta nueva')).toBeInTheDocument());
   });
@@ -1176,25 +1229,22 @@ describe('ExpedienteDetailPage', () => {
     expect(crmApiMock.getExpediente).toHaveBeenCalledTimes(2);
   });
 
-  it('aplica la sugerencia de transición', async () => {
+  it('aplica la etapa propuesta una sola vez aunque se pulse dos veces', async () => {
     render(<ExpedienteDetailPage />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Aplicar sugerencia' })).toBeInTheDocument();
-    });
+    const advance = await screen.findByRole('button', { name: 'Pasar a Precalificado' });
+    fireEvent.click(advance);
+    fireEvent.click(advance);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar sugerencia' }));
-
-    await waitFor(() => {
-      expect(crmApiMock.transitionExpedienteStatus).toHaveBeenCalledWith(
-        'exp-1',
-        expect.objectContaining({ targetStatus: 'PRECALIFICADO' }),
-      );
+    await screen.findByText('La etapa cambió a Precalificado.');
+    expect(crmApiMock.transitionExpedienteStatus).toHaveBeenCalledTimes(1);
+    expect(crmApiMock.transitionExpedienteStatus).toHaveBeenCalledWith('exp-1', {
+      targetStatus: 'PRECALIFICADO',
     });
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
   });
 
-  it('sin crm.expedientes.transition no ofrece cambiar el estado ni aplicar la sugerencia', async () => {
+  it('sin crm.expedientes.transition no ofrece cambiar la etapa ni avanzar', async () => {
     mockUsePermissions.mockReturnValue({
       status: 'ready',
       effectivePermissions: NO_RESOLVED_PERMISSIONS,
@@ -1204,12 +1254,10 @@ describe('ExpedienteDetailPage', () => {
     render(<ExpedienteDetailPage />);
 
     expect(
-      await screen.findByText(
-        'Tu perfil no permite cambiar el estado comercial de la oportunidad.',
-      ),
+      await screen.findByText('Tu perfil no permite cambiar la etapa de la oportunidad.'),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Aplicar sugerencia' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Aplicar transición' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pasar a/u })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cambiar etapa' })).not.toBeInTheDocument();
   });
 
   describe('cierre excepcional a «Cliente activo» (R3, CA4)', () => {
@@ -1251,8 +1299,9 @@ describe('ExpedienteDetailPage', () => {
 
     async function openCloseDialog() {
       render(<ExpedienteDetailPage />);
-      await waitFor(() => expect(screen.getByLabelText('Nuevo estado')).toBeInTheDocument());
-      fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+      await openStageDialog();
+      await chooseStage('Cliente activo');
+      applyStageChange();
       return screen.findByRole('dialog', { name: 'Cerrar como cliente activo' });
     }
 
@@ -1266,14 +1315,15 @@ describe('ExpedienteDetailPage', () => {
 
     // El «Select» del sistema es un combobox: sus opciones existen al abrir la lista.
     async function openStatusOptions() {
-      const select = await screen.findByLabelText('Nuevo estado');
+      await openStageDialog();
+      const select = screen.getByLabelText('Nueva etapa');
       fireEvent.click(select);
       const listbox = await screen.findByRole('listbox');
       return { select, listbox };
     }
 
     it.each(['LISTO_PARA_INSTALACION', 'INSTALACION_AGENDADA'])(
-      'UX6: sin el permiso, «Cliente activo» no se ofrece ni se sugiere y se ve la ayuda en %s',
+      'UX6: sin el permiso, «Cliente activo» no se ofrece y se ve la ayuda en %s',
       async (status) => {
         mockBootstrap({}, status);
         render(<ExpedienteDetailPage />);
@@ -1300,13 +1350,13 @@ describe('ExpedienteDetailPage', () => {
       ).not.toBeInTheDocument();
     });
 
-    it('con el permiso la opción está en la lista, sin ayuda, y es la etapa sugerida tras agendar', async () => {
+    it('con el permiso la opción está en la lista, sin ayuda, y nunca viene preseleccionada', async () => {
       mockBootstrap({ canCloseByException: true });
       render(<ExpedienteDetailPage />);
 
       const { select, listbox } = await openStatusOptions();
       expect(within(listbox).getByRole('option', { name: 'Cliente activo' })).toBeInTheDocument();
-      expect(select).toHaveTextContent('Cliente activo');
+      expect(select).not.toHaveTextContent('Cliente activo');
       expect(
         screen.queryByText('El cierre como cliente activo ocurre solo al terminar la instalación.'),
       ).not.toBeInTheDocument();
@@ -1315,52 +1365,50 @@ describe('ExpedienteDetailPage', () => {
     it('al volver con otra etapa recalcula el destino en vez de heredar «Cliente activo»', async () => {
       mockBootstrap({ canCloseByException: true });
       render(<ExpedienteDetailPage />);
-      const select = await screen.findByLabelText('Nuevo estado');
-      expect(select).toHaveTextContent('Cliente activo');
+      await openStageDialog();
+      await chooseStage('Cliente activo');
 
       mockBootstrap({ canCloseByException: true }, 'LISTO_PARA_INSTALACION');
       await act(async () => {
         window.dispatchEvent(new Event('focus'));
       });
 
-      expect(screen.getByLabelText('Nuevo estado')).toHaveTextContent('Instalación agendada');
+      expect(screen.getByLabelText('Nueva etapa')).toHaveTextContent('Instalación agendada');
     });
 
-    it('UX6: sin el permiso no ofrece aplicar la sugerencia «Cliente activo»; con él abre el diálogo', async () => {
-      const recommendation = {
-        currentStatus: 'INSTALACION_AGENDADA',
-        suggestedStatus: 'CLIENTE_ACTIVO',
-        recommendationReason: 'Todo listo.',
-        blockingRequirements: [],
-        informationalRequirements: [],
-      };
-      mockBootstrap({ pipelineRecommendation: recommendation });
-      const { unmount } = render(<ExpedienteDetailPage />);
-      await screen.findByLabelText('Nuevo estado');
-      expect(screen.queryByRole('button', { name: 'Aplicar sugerencia' })).not.toBeInTheDocument();
-      unmount();
+    it.each([false, true])(
+      'UX6: «Cliente activo» nunca se propone como siguiente paso (permiso de cierre: %s)',
+      async (canCloseByException) => {
+        mockBootstrap({
+          canCloseByException,
+          pipelineRecommendation: {
+            currentStatus: 'INSTALACION_AGENDADA',
+            suggestedStatus: 'CLIENTE_ACTIVO',
+            recommendationReason: 'Todo listo.',
+            blockingRequirements: [],
+            informationalRequirements: [],
+          },
+        });
+        render(<ExpedienteDetailPage />);
 
-      mockBootstrap({ pipelineRecommendation: recommendation, canCloseByException: true });
-      render(<ExpedienteDetailPage />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Aplicar sugerencia' }));
+        await screen.findByRole('button', { name: 'Cambiar etapa' });
+        expect(screen.queryByRole('button', { name: /^Pasar a/u })).not.toBeInTheDocument();
+      },
+    );
 
-      expect(
-        await screen.findByRole('dialog', { name: 'Cerrar como cliente activo' }),
-      ).toBeInTheDocument();
-      expect(crmApiMock.transitionExpedienteStatus).not.toHaveBeenCalled();
-    });
-
-    it('UX7: elegir «Cliente activo» no abre el diálogo; «Aplicar transición» sí, y oculta el motivo opcional', async () => {
+    it('UX7: elegir «Cliente activo» no abre el diálogo; «Aplicar cambio» sí, y oculta el motivo opcional', async () => {
       mockBootstrap({ canCloseByException: true }, 'LISTO_PARA_INSTALACION');
       render(<ExpedienteDetailPage />);
 
-      fireEvent.click(await screen.findByLabelText('Nuevo estado'));
+      await openStageDialog();
       expect(screen.getByLabelText('Motivo (opcional)')).toBeInTheDocument();
-      fireEvent.click(await screen.findByRole('option', { name: 'Cliente activo' }));
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await chooseStage('Cliente activo');
+      expect(
+        screen.queryByRole('dialog', { name: 'Cerrar como cliente activo' }),
+      ).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Motivo (opcional)')).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+      applyStageChange();
 
       const dialog = await screen.findByRole('dialog', { name: 'Cerrar como cliente activo' });
       expect(dialog).toHaveTextContent(
@@ -1377,9 +1425,9 @@ describe('ExpedienteDetailPage', () => {
         mockBootstrap({}, 'LISTO_PARA_INSTALACION');
         crmApiMock.transitionExpedienteStatus.mockRejectedValue(error);
         render(<ExpedienteDetailPage />);
-        fireEvent.click(await screen.findByLabelText('Nuevo estado'));
-        fireEvent.click(await screen.findByRole('option', { name: 'Descartado' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+        await openStageDialog();
+        await chooseStage('Descartado');
+        applyStageChange();
       }
 
       it('409 EXPEDIENTE_DISCARD_VISIT_ACTIVE: explica el bloqueo con texto propio', async () => {
@@ -1390,7 +1438,7 @@ describe('ExpedienteDetailPage', () => {
           'Tiene una visita de instalación vigente. Cancélala primero en Programación; si la orden de trabajo aún no tiene cita, anúlala en Operaciones.',
         );
         expect(screen.queryByText('mensaje crudo')).not.toBeInTheDocument();
-        expect(screen.queryByText('No fue posible completar la acción')).not.toBeInTheDocument();
+        expect(screen.queryByText('No fue posible cambiar la etapa')).not.toBeInTheDocument();
       });
 
       it('el aviso se anuncia como alerta y desaparece al reintentar con la visita ya cancelada', async () => {
@@ -1404,7 +1452,7 @@ describe('ExpedienteDetailPage', () => {
           data: {},
           transitionWarning: null,
         });
-        fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+        applyStageChange();
 
         await waitFor(() =>
           expect(
@@ -1417,14 +1465,14 @@ describe('ExpedienteDetailPage', () => {
       it('un 409 con otro código no muestra el aviso de visita', async () => {
         await discardWith(new ApiError(409, 'OTRO_CONFLICTO', 'conflicto'));
 
-        expect(await screen.findByText('No fue posible completar la acción')).toBeInTheDocument();
+        expect(await screen.findByText('No fue posible cambiar la etapa')).toBeInTheDocument();
         expect(screen.queryByText('No se puede descartar la oportunidad')).not.toBeInTheDocument();
       });
 
       it('409 EXPEDIENTE_CHANGED no muestra ese aviso', async () => {
         await discardWith(new ApiError(409, 'EXPEDIENTE_CHANGED', 'cambió'));
 
-        expect(await screen.findByText('No fue posible completar la acción')).toBeInTheDocument();
+        expect(await screen.findByText('No fue posible cambiar la etapa')).toBeInTheDocument();
         expect(screen.queryByText('No se puede descartar la oportunidad')).not.toBeInTheDocument();
       });
     });
@@ -1467,7 +1515,7 @@ describe('ExpedienteDetailPage', () => {
       expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
     });
 
-    it('éxito (§5-bis.2): el foco vuelve a «Aplicar transición» al cerrarse el diálogo', async () => {
+    it('éxito: el foco vuelve a «Cambiar etapa» al cerrarse el diálogo', async () => {
       mockBootstrap({ canCloseByException: true });
       await openCloseDialog();
 
@@ -1476,7 +1524,7 @@ describe('ExpedienteDetailPage', () => {
 
       await screen.findByText('La oportunidad quedó como cliente activo.');
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Aplicar transición' })).toHaveFocus(),
+        expect(screen.getByRole('button', { name: 'Cambiar etapa' })).toHaveFocus(),
       );
     });
 
@@ -1498,7 +1546,7 @@ describe('ExpedienteDetailPage', () => {
       const note = screen.getByText(
         'Soportes documentales pendientes. Faltan soportes por cargar en la oportunidad.',
       );
-      expect(success.closest('[role="status"], [role="alert"], div')).toContainElement(note);
+      expect(success.closest('[role="status"], [role="alert"]')).toContainElement(note);
     });
 
     describe('reactivar una oportunidad descartada que estaba como cliente activo (C1)', () => {
@@ -1745,7 +1793,7 @@ describe('ExpedienteDetailPage', () => {
       ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
       ['Cancelar', () => fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))],
     ])(
-      'UX10: cerrar con %s devuelve el foco a «Aplicar transición» y no cambia la etapa',
+      'UX10: cerrar con %s devuelve el foco a «Cambiar etapa» y no cambia la etapa',
       async (_name, close) => {
         mockBootstrap({ canCloseByException: true });
         await openCloseDialog();
@@ -1754,7 +1802,7 @@ describe('ExpedienteDetailPage', () => {
 
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         await waitFor(() =>
-          expect(screen.getByRole('button', { name: 'Aplicar transición' })).toHaveFocus(),
+          expect(screen.getByRole('button', { name: 'Cambiar etapa' })).toHaveFocus(),
         );
         expect(crmApiMock.transitionExpedienteStatus).not.toHaveBeenCalled();
       },
@@ -1775,47 +1823,54 @@ describe('ExpedienteDetailPage', () => {
     });
   });
 
-  describe('aviso del suscriptor en el detalle', () => {
+  describe('suscriptor sin activar en el detalle', () => {
     const PROSPECT = {
       id: 'subscriber-pending',
       status: 'PROSPECT',
       fullName: 'Juan Perez',
       activationRequirements: { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: true },
     };
+    const CONTACT_ROW = 'Teléfono o correo de contacto — ficha del suscriptor, pestaña Datos';
 
-    it('UX1: en «Listo para instalación» con prospecto muestra la lista con enlaces a la ficha', async () => {
+    // Sin otros faltantes: las filas del suscriptor quedan entre las visibles.
+    function mockProspect(status: string, overrides: Record<string, unknown> = {}) {
+      const completeness = { ...buildExpedienteResponse().completeness, missingRequirements: [] };
+      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+        buildExpedienteBootstrapResponse(
+          {
+            subscriberSummary: PROSPECT,
+            completeness,
+            pipelineRecommendation: null,
+            ...overrides,
+          },
+          { status },
+        ),
+      );
+    }
+
+    it('UX1: en «Listo para instalación» con prospecto lista lo que falta con enlaces a la ficha', async () => {
       mockUsePermissions.mockReturnValue({
         status: 'ready',
         effectivePermissions: NO_RESOLVED_PERMISSIONS,
         hasPermission: () => true,
       });
-      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
-        buildExpedienteBootstrapResponse(
-          { subscriberSummary: PROSPECT },
-          { status: 'LISTO_PARA_INSTALACION' },
-        ),
-      );
+      mockProspect('LISTO_PARA_INSTALACION');
       render(<ExpedienteDetailPage />);
 
-      expect(await screen.findByText('El suscriptor aún no está activo')).toBeInTheDocument();
-      expect(
-        screen.getByRole('link', {
-          name: 'Teléfono o correo de contacto — ficha del suscriptor, pestaña Datos',
-        }),
-      ).toHaveAttribute('href', '/dashboard/crm/subscribers/subscriber-pending?tab=datos');
+      expect(await screen.findByText(CONTACT_ROW)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: new RegExp(CONTACT_ROW, 'u') })).toHaveAttribute(
+        'href',
+        '/dashboard/crm/subscribers/subscriber-pending?tab=datos',
+      );
       expect(screen.getByRole('link', { name: 'Ir al suscriptor' })).toBeInTheDocument();
+      expect(screen.queryByText('El suscriptor aún no está activo')).not.toBeInTheDocument();
     });
 
-    it('UX5: sin crm.subscribers.read la lista va como texto, sin enlaces ni botón', async () => {
-      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
-        buildExpedienteBootstrapResponse(
-          { subscriberSummary: PROSPECT },
-          { status: 'LISTO_PARA_INSTALACION' },
-        ),
-      );
+    it('UX5: sin crm.subscribers.read las filas van como texto, sin enlaces ni botón', async () => {
+      mockProspect('LISTO_PARA_INSTALACION');
       render(<ExpedienteDetailPage />);
 
-      expect(await screen.findByText('El suscriptor aún no está activo')).toBeInTheDocument();
+      expect(await screen.findByText(CONTACT_ROW)).toBeInTheDocument();
       expect(
         screen.getByText('Pide a quien administra suscriptores que los complete.'),
       ).toBeInTheDocument();
@@ -1823,13 +1878,8 @@ describe('ExpedienteDetailPage', () => {
       expect(screen.queryByRole('link', { name: /ficha del suscriptor/ })).not.toBeInTheDocument();
     });
 
-    it('UX3: «Cliente activo» con prospecto avisa que el suscriptor sigue sin activar', async () => {
-      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
-        buildExpedienteBootstrapResponse(
-          { subscriberSummary: PROSPECT },
-          { status: 'CLIENTE_ACTIVO' },
-        ),
-      );
+    it('UX3: «Cliente activo» con prospecto avisa y no muestra «Siguiente paso»', async () => {
+      mockProspect('CLIENTE_ACTIVO');
       render(<ExpedienteDetailPage />);
 
       expect(
@@ -1837,31 +1887,23 @@ describe('ExpedienteDetailPage', () => {
           'La oportunidad está cerrada, pero el suscriptor sigue sin activar',
         ),
       ).toBeInTheDocument();
-      expect(
-        screen.queryByText('Esta oportunidad ya fue convertida a suscriptor.'),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Siguiente paso')).not.toBeInTheDocument();
     });
 
-    it('UX4: un fallo por datos del suscriptor no muestra «Reintentar conversión»', async () => {
-      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
-        buildExpedienteBootstrapResponse(
-          {
-            subscriberSummary: PROSPECT,
-            conversionFailure: {
-              eventName: 'crm.expediente.activated',
-              errorCode: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE',
-              attempts: 1,
-              lastFailedAt: '2026-10-15T12:00:00.000Z',
-              missing: ['VAT_RESPONSIBILITY'],
-              causeInSubscriber: true,
-            },
-          },
-          { status: 'INSTALACION_AGENDADA' },
-        ),
-      );
+    it('UX4: un fallo por datos del suscriptor va a «Pendientes», sin «Reintentar conversión»', async () => {
+      mockProspect('INSTALACION_AGENDADA', {
+        conversionFailure: {
+          eventName: 'crm.expediente.activated',
+          errorCode: 'SUBSCRIBER_FISCAL_DATA_INCOMPLETE',
+          attempts: 1,
+          lastFailedAt: '2026-10-15T12:00:00.000Z',
+          missing: ['VAT_RESPONSIBILITY'],
+          causeInSubscriber: true,
+        },
+      });
       render(<ExpedienteDetailPage />);
 
-      expect(await screen.findByText('El suscriptor aún no está activo')).toBeInTheDocument();
+      expect(await screen.findByText(CONTACT_ROW)).toBeInTheDocument();
       expect(screen.queryByText('Hay una conversión pendiente')).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: 'Reintentar conversión' }),
@@ -2114,7 +2156,7 @@ describe('ExpedienteDetailPage', () => {
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
   });
 
-  it('consolida readiness y acción recomendada sin card separado de coordinación', async () => {
+  it('ofrece coordinar la visita desde «Siguiente paso», sin tarjeta aparte', async () => {
     const readyWithPending = {
       ...buildExpedienteResponse().completeness,
       overall: 80,
@@ -2162,20 +2204,12 @@ describe('ExpedienteDetailPage', () => {
 
     render(<ExpedienteDetailPage />);
 
-    await waitFor(() => {
-      expect(screen.getByText('Pendientes principales')).toBeInTheDocument();
-      expect(screen.getByText('Acción recomendada ahora')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Agendar ahora' })).toBeInTheDocument();
-    });
-
+    expect(await screen.findByRole('button', { name: 'Agendar ahora' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enviar a pendientes' })).toBeInTheDocument();
+    expect(screen.getByText('Coordina la visita de instalación.')).toBeInTheDocument();
     expect(screen.queryByText('Coordinación de visita')).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Coordinar visita de instalación' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Enviar a pendientes' })).toBeInTheDocument();
-    expect(
-      // Los recomendados se nombran en la acción recomendada (antes, en un panel aparte).
-      screen.getByText(/Recomendado para cerrar mejor: 1 pendiente\(s\):/i),
+      screen.getByText('Soportes documentales: falta copia de documento de identidad'),
     ).toBeInTheDocument();
   });
 
@@ -2204,8 +2238,10 @@ describe('ExpedienteDetailPage', () => {
     );
     render(<ExpedienteDetailPage />);
 
-    expect(await screen.findByText('Soportes documentales: 100%')).toBeInTheDocument();
-    expect(screen.queryByText(/Recomendado para cerrar mejor:/i)).not.toBeInTheDocument();
+    expect(await screen.findByText('1 de 1 secciones completas')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Ver detalle'));
+    expect(screen.getByText('Soportes documentales: 100%')).toBeInTheDocument();
+    expect(screen.queryByText(/Soportes documentales: falta/u)).not.toBeInTheDocument();
   });
 
   it('coordina una instalación desde Agendar ahora y abre la agenda', async () => {
@@ -2275,19 +2311,196 @@ describe('ExpedienteDetailPage', () => {
     });
   });
 
-  it('deshabilita la coordinación en Acciones de estado cuando el expediente aún no está listo', async () => {
+  it('en «Listo» sin cumplir pide completar datos y no ofrece coordinar', async () => {
+    crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+      buildExpedienteBootstrapResponse({}, { status: 'LISTO_PARA_INSTALACION' }),
+    );
     render(<ExpedienteDetailPage />);
 
-    const coordinateButton = await screen.findByRole('button', {
-      name: 'Coordinar visita de instalación',
-    });
-
-    expect(coordinateButton).toBeDisabled();
+    expect(
+      await screen.findByText('Completa los datos antes de coordinar la visita.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Completar datos' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Agendar ahora' })).not.toBeInTheDocument();
     expect(createCrmVisitRequestAndRouteMock).not.toHaveBeenCalled();
   });
 
-  it('evita solicitudes duplicadas mientras la coordinación desde Acciones de estado está en curso', async () => {
+  describe('«Instalación agendada» elegida a mano sin ticket ni orden vinculados', () => {
+    const missingRefs = () =>
+      Object.assign(new ApiError(400, 'INVALID_STATUS_TRANSITION', 'transición inválida'), {
+        details: { missingFields: ['Ticket vinculado', 'Orden de trabajo vinculada'] },
+      });
+
+    async function applyScheduled(status: string) {
+      const completeness = {
+        ...buildExpedienteResponse().completeness,
+        overall: 90,
+        installationReadiness: {
+          status: 'READY_COMPLETE',
+          canTransition: true,
+          title: 'Listo para instalación',
+          message: 'La instalación puede coordinarse.',
+        },
+      };
+      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+        buildExpedienteBootstrapResponse({ completeness }, { status }),
+      );
+      crmApiMock.transitionExpedienteStatus.mockRejectedValue(missingRefs());
+      render(<ExpedienteDetailPage />);
+      await openStageDialog();
+      if (status !== 'LISTO_PARA_INSTALACION') await chooseStage('Instalación agendada');
+      applyStageChange();
+    }
+
+    it('sin poder coordinar, explica los faltantes y el diálogo sigue abierto', async () => {
+      await applyScheduled('EN_COTIZACION');
+
+      expect(await screen.findByText(/Faltantes: Ticket vinculado/u)).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Cambiar etapa' })).toBeInTheDocument();
+      expect(createCrmVisitRequestAndRouteMock).not.toHaveBeenCalled();
+    });
+
+    it('si coordinar falla, lo dice en el diálogo', async () => {
+      createCrmVisitRequestAndRouteMock.mockRejectedValue(new Error('respuesta interna'));
+      await applyScheduled('LISTO_PARA_INSTALACION');
+
+      const dialog = await screen.findByRole('dialog', { name: 'Cambiar etapa' });
+      expect(
+        await within(dialog).findByText(/No fue posible coordinar la visita de instalación/u),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('respuesta interna')).not.toBeInTheDocument();
+    });
+
+    it('cuando se puede, coordina la visita y cierra el diálogo', async () => {
+      createCrmVisitRequestAndRouteMock.mockResolvedValue({
+        visitRequest: { id: 'vr-001' } as never,
+        href: '/dashboard/scheduling/agenda?visitRequestId=vr-001',
+      });
+      await applyScheduled('LISTO_PARA_INSTALACION');
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/dashboard/scheduling/agenda?visitRequestId=vr-001'),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+  });
+
+  describe('coordinación y relectura de la visita', () => {
+    function mockReady(permissions: AccessPermissionKey[] = []) {
+      mockUsePermissions.mockReturnValue({
+        status: 'ready',
+        effectivePermissions: NO_RESOLVED_PERMISSIONS,
+        hasPermission: (permission: AccessPermissionKey) => permissions.includes(permission),
+      });
+      const completeness = {
+        ...buildExpedienteResponse().completeness,
+        overall: 90,
+        installationReadiness: {
+          status: 'READY_COMPLETE',
+          canTransition: true,
+          title: 'Listo para instalación',
+          message: 'La instalación puede coordinarse.',
+        },
+      };
+      crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+        buildExpedienteBootstrapResponse({ completeness }, { status: 'LISTO_PARA_INSTALACION' }),
+      );
+      crmApiMock.getExpediente.mockResolvedValue(
+        buildExpedienteResponse({
+          data: buildExpediente({ status: 'LISTO_PARA_INSTALACION', neighborhood: 'Centro' }),
+        }),
+      );
+      createCrmVisitRequestAndRouteMock.mockResolvedValue({
+        visitRequest: { id: 'vr-001' } as never,
+        href: '/dashboard/scheduling/destino',
+      });
+    }
+
+    it('«Enviar a pendientes» crea la solicitud para la bandeja y navega', async () => {
+      mockReady();
+      render(<ExpedienteDetailPage />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Enviar a pendientes' }));
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard/scheduling/destino'));
+      expect(createCrmVisitRequestAndRouteMock).toHaveBeenCalledWith(
+        expect.objectContaining({ nextAction: 'send-to-pending' }),
+      );
+    });
+
+    it('«Coordinar otra visita» envía el motivo como visita adicional, con el sector', async () => {
+      mockReady([AccessPermissionKey.WFM_SCHEDULE_READ]);
+      mockFieldWork = { ...NO_FIELD_WORK, kind: 'pending_inbox', href: '/pendientes/1' };
+      render(<ExpedienteDetailPage />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Coordinar otra visita' }));
+      fireEvent.change(screen.getByLabelText('Motivo de la segunda visita'), {
+        target: { value: 'Segunda revisión' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Agendar de todas formas' }));
+
+      await waitFor(() =>
+        expect(createCrmVisitRequestAndRouteMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            isAdditional: true,
+            additionalReason: 'Segunda revisión',
+            sector: 'Centro',
+          }),
+        ),
+      );
+    });
+
+    it('al recuperar el foco vuelve a consultar la visita', async () => {
+      mockReady([AccessPermissionKey.WFM_SCHEDULE_READ]);
+      render(<ExpedienteDetailPage />);
+      await screen.findByRole('button', { name: 'Agendar ahora' });
+      expect(mockLoadFieldWork).not.toHaveBeenCalled();
+
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+
+      expect(mockLoadFieldWork).toHaveBeenCalledWith(true);
+    });
+  });
+
+  it('anonimizada: sin «Cambiar etapa», acciones ni «Pendientes»', async () => {
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      effectivePermissions: NO_RESOLVED_PERMISSIONS,
+      hasPermission: () => true,
+    });
+    crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+      buildExpedienteBootstrapResponse({}, { anonymizedAt: '2026-08-01T10:00:00.000Z' }),
+    );
+    render(<ExpedienteDetailPage />);
+
+    expect(await screen.findByText(/fueron anonimizados/u)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cambiar etapa' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {
+        name: /^(Pasar a|Agendar|Enviar a|Completar|Ver datos|Reactivar|Registrar)/u,
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Pendientes' })).not.toBeInTheDocument();
+  });
+
+  it('datos bloqueados: sin «Cambiar etapa», recorrido, columna ni pestañas', async () => {
+    crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+      buildExpedienteBootstrapResponse({}, { privacyRestricted: true }),
+    );
+    render(<ExpedienteDetailPage />);
+
+    expect(await screen.findByText('Datos bloqueados')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cambiar etapa' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('list', { name: 'Etapas de la oportunidad' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Datos del caso')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vista general' })).not.toBeInTheDocument();
+  });
+
+  it('evita solicitudes duplicadas mientras la coordinación está en curso', async () => {
     let resolveVisitRequest:
       | ((result: Awaited<ReturnType<typeof createCrmVisitRequestAndRoute>>) => void)
       | undefined;
@@ -2333,15 +2546,14 @@ describe('ExpedienteDetailPage', () => {
 
     render(<ExpedienteDetailPage />);
 
-    const coordinateButton = await screen.findByRole('button', {
-      name: 'Coordinar visita de instalación',
-    });
+    const coordinateButton = await screen.findByRole('button', { name: 'Agendar ahora' });
     fireEvent.click(coordinateButton);
 
     await waitFor(() => {
       expect(createCrmVisitRequestAndRouteMock).toHaveBeenCalledTimes(1);
     });
-    expect(coordinateButton).toBeDisabled();
+    // Envío en curso: el botón del sistema bloquea el clic sin perder el foco (§3.1).
+    expect(coordinateButton).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.click(coordinateButton);
     expect(createCrmVisitRequestAndRouteMock).toHaveBeenCalledTimes(1);

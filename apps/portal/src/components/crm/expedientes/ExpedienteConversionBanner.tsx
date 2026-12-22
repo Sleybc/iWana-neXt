@@ -12,7 +12,6 @@ import {
   SubscriberPendingList,
 } from './SubscriberPendingList';
 
-const CONVERTED_STATUSES: ExpedienteStatus[] = ['INSTALACION_AGENDADA', 'CLIENTE_ACTIVO'];
 // Con una API anterior no llega `causeInSubscriber`: los dos códigos de datos del suscriptor lo implican.
 const SUBSCRIBER_CAUSE_CODES = ['SUBSCRIBER_FISCAL_DATA_INCOMPLETE', 'SUBSCRIBER_CONTACT_REQUIRED'];
 const REQUEST_REVIEW_LINE = 'Pide a quien administra suscriptores que lo revise.';
@@ -22,7 +21,7 @@ export function getExpedienteConversionFailureMessage(
 ): string {
   switch (failure.errorCode) {
     case 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED':
-      return 'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Consentimientos y vuelve a intentarlo.';
+      return 'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones y vuelve a intentarlo.';
     case 'PRIVACY_LEGAL_TEXT_NOT_PUBLISHED':
       return 'No se creó el suscriptor: la empresa no tiene publicado el texto de autorización. Pide a quien administra la privacidad que lo publique.';
     case 'SUBSCRIBER_STRATUM_INVALID':
@@ -37,8 +36,9 @@ function isCauseInSubscriber(failure: ExpedienteConversionFailure): boolean {
 }
 
 /**
- * Un solo aviso del suscriptor (spec MOD05 §5-bis): el fallo propio de la conversión es el único
- * que reintenta; lo que vive en el suscriptor se informa y lleva a su ficha, sin bloquear.
+ * Avisos de la conversión (spec MOD05 ficha §1): fallo propio (E7, el único que reintenta junto con
+ * E8), activación pendiente sin datos que faltan (E8) y oportunidad cerrada con el suscriptor sin
+ * activar (E4). Los demás pendientes del suscriptor viven en «Pendientes» y «Siguiente paso».
  */
 export function ExpedienteConversionBanner({
   status,
@@ -102,72 +102,49 @@ export function ExpedienteConversionBanner({
     </Button>
   ) : undefined;
 
-  if (subscriberSummary?.status === 'PROSPECT') {
-    const closed = status === 'CLIENTE_ACTIVO';
-    if (!closed && !INSTALLATION_STATUSES.includes(status)) {
-      return null;
-    }
-    const requirements = subscriberSummary.activationRequirements;
-    const rows = buildSubscriberPendingRows(requirements);
+  if (subscriberSummary?.status !== 'PROSPECT') {
+    return null;
+  }
+  const closed = status === 'CLIENTE_ACTIVO';
+  if (!closed && !INSTALLATION_STATUSES.includes(status)) {
+    return null;
+  }
+  const requirements = subscriberSummary.activationRequirements;
+  const rows = buildSubscriberPendingRows(requirements);
 
-    // Con la causa en el suscriptor y nada por completar, solo queda reintentar la activación.
-    if (conversionFailure && requirements && rows.length === 0) {
-      return (
-        <Alert variant="primary" live="off" role="status" action={retryButton ?? goToSubscriber}>
-          <AlertTitle as="p">El suscriptor aún no está activo</AlertTitle>
-          <AlertDescription>
-            Ya no le falta ningún dato, pero la activación no se completó. Vuelve a intentarlo.
-          </AlertDescription>
-          {retryNotes}
-        </Alert>
-      );
-    }
-
-    let intro: string;
-    if (rows.length > 0) {
-      intro = closed
-        ? 'Completa estos datos en su ficha y se activará solo:'
-        : 'Se activa solo cuando termina la instalación. Para que no se detenga, completa estos datos en su ficha:';
-    } else if (closed) {
-      intro = canOpenSubscriber
-        ? 'Abre la ficha del suscriptor para revisarlo.'
-        : REQUEST_REVIEW_LINE;
-    } else if (!requirements) {
-      // La API no informó los pendientes: no se afirma que no falte nada.
-      intro = `${canOpenSubscriber ? 'Abre la ficha del suscriptor para revisarlo.' : REQUEST_REVIEW_LINE} Se activa solo cuando termina la instalación.`;
-    } else {
-      intro = 'No le falta ningún dato. Se activa solo cuando termina la instalación.';
-    }
-
+  // Con la causa en el suscriptor y nada por completar, solo queda reintentar la activación.
+  if (conversionFailure && requirements && rows.length === 0) {
     return (
-      <Alert
-        variant={closed ? 'warning' : 'primary'}
-        live="off"
-        role="status"
-        action={goToSubscriber}
-      >
-        <AlertTitle as="p">
-          {closed
-            ? 'La oportunidad está cerrada, pero el suscriptor sigue sin activar'
-            : 'El suscriptor aún no está activo'}
-        </AlertTitle>
-        <AlertDescription>{intro}</AlertDescription>
-        {rows.length > 0 ? <SubscriberPendingList rows={rows} subscriberId={subscriberId} /> : null}
-        {rows.length > 0 && !canOpenSubscriber ? (
-          <AlertDescription>{REQUEST_COMPLETION_LINE}</AlertDescription>
-        ) : null}
+      <Alert variant="primary" live="off" role="status" action={retryButton ?? goToSubscriber}>
+        <AlertTitle as="p">El suscriptor aún no está activo</AlertTitle>
+        <AlertDescription>
+          Ya no le falta ningún dato, pero la activación no se completó. Vuelve a intentarlo.
+        </AlertDescription>
+        {retryNotes}
       </Alert>
     );
   }
 
-  if (!CONVERTED_STATUSES.includes(status)) {
+  if (!closed) {
     return null;
   }
 
   return (
-    <Alert variant="primary" live="off" role="status" action={goToSubscriber}>
-      <AlertTitle as="p">Esta oportunidad ya fue convertida a suscriptor.</AlertTitle>
-      <AlertDescription>La operación posterior se gestiona desde Suscriptores.</AlertDescription>
+    <Alert variant="warning" live="off" role="status" action={goToSubscriber}>
+      <AlertTitle as="p">
+        La oportunidad está cerrada, pero el suscriptor sigue sin activar
+      </AlertTitle>
+      <AlertDescription>
+        {rows.length > 0
+          ? 'Completa estos datos en su ficha y se activará solo:'
+          : canOpenSubscriber
+            ? 'Abre la ficha del suscriptor para revisarlo.'
+            : REQUEST_REVIEW_LINE}
+      </AlertDescription>
+      {rows.length > 0 ? <SubscriberPendingList rows={rows} subscriberId={subscriberId} /> : null}
+      {rows.length > 0 && !canOpenSubscriber ? (
+        <AlertDescription>{REQUEST_COMPLETION_LINE}</AlertDescription>
+      ) : null}
     </Alert>
   );
 }

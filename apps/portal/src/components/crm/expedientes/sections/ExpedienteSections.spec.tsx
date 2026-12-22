@@ -145,6 +145,43 @@ describe('ExpedienteSections', () => {
       />,
     );
 
+  it.each(['contact', 'legal_consent', 'document_support'] as const)(
+    'al pedir la sección %s enfoca su encabezado y avisa',
+    async (section) => {
+      const onSectionFocused = jest.fn();
+      render(
+        <ExpedienteSections
+          expediente={expediente}
+          completeness={completeness}
+          draftValues={{}}
+          onDraftChange={jest.fn()}
+          onSaveSection={jest.fn()}
+          onCandidateTechnologyToggle={jest.fn()}
+          lockedSections={new Set()}
+          onUnlockIdentification={jest.fn()}
+          savingSection={null}
+          actionMessage={null}
+          actionMessageTone="info"
+          onDocumentSupportSaved={jest.fn()}
+          focusSection={section}
+          onSectionFocused={onSectionFocused}
+        />,
+      );
+
+      await waitFor(() => expect(onSectionFocused).toHaveBeenCalled());
+      if (section === 'contact') {
+        expect(document.activeElement?.closest('[data-expediente-section]')).toHaveAttribute(
+          'data-expediente-section',
+          'contact',
+        );
+        expect(document.activeElement?.tagName).toBe('H3');
+      } else {
+        expect(document.activeElement).toHaveAttribute('id', `section-header-${section}`);
+        expect(document.activeElement).toHaveAttribute('aria-expanded', 'true');
+      }
+    },
+  );
+
   it('sin crm.expedientes.supports.read no muestra la sección de soportes documentales', () => {
     mockGranted.delete('crm.expedientes.supports.read');
     renderSections();

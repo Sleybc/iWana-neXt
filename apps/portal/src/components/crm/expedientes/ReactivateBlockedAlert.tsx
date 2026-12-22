@@ -41,7 +41,7 @@ export function ReactivateBlockedAlert({
 }) {
   if (blocked.kind === 'forbidden') {
     return (
-      <Alert variant="error" className="mt-4">
+      <Alert variant="error">
         <AlertTitle as="p">No se puede reactivar esta oportunidad</AlertTitle>
         <AlertDescription>
           {RETURNS_TO_ACTIVE} Para hacerlo necesitas el permiso «Cerrar oportunidades como cliente
@@ -58,7 +58,6 @@ export function ReactivateBlockedAlert({
   return (
     <Alert
       variant="error"
-      className="mt-4"
       action={
         subscriberId && rows.length === 0 ? (
           <Button asChild size="sm" variant="secondary">

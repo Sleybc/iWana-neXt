@@ -7,12 +7,11 @@ import { provisionTenantAdminAccess } from '../../scripts/lib/tenant-admin-recov
 import { allowDisposableTenantSetup, rethrowAfterCleanup } from './helpers/disposable-tenant';
 import { syntheticCcDocument } from './helpers/synthetic-document';
 
-/** «Estado actual» es un campo de «Datos del caso» con su insignia (1e16ac4d), no una frase. */
+/** La etapa vigente es el paso actual del recorrido de la cabecera. */
 function currentStatusValue(page: Page) {
   return page
-    .getByRole('term')
-    .filter({ hasText: /^Estado actual$/u })
-    .locator('xpath=following-sibling::dd[1]');
+    .getByRole('list', { name: 'Etapas de la oportunidad' })
+    .locator('[aria-current="step"]');
 }
 
 type PgResult = { rowCount: number | null; rows: Array<Record<string, unknown>> };
@@ -541,8 +540,9 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
     // INVALID_STATUS_TRANSITION y se confirma que no cambió su estado.
     await page.goto(`/dashboard/crm/expedientes/${noContact.id}`);
     await expect(page.getByRole('heading', { name: noContact.fullName })).toBeVisible();
-    await chooseOption(page, 'Nuevo estado', 'Cliente activo');
-    await page.getByRole('button', { name: 'Aplicar transición' }).click();
+    await page.getByRole('button', { name: 'Cambiar etapa' }).click();
+    await chooseOption(page, 'Nueva etapa', 'Cliente activo');
+    await page.getByRole('button', { name: 'Aplicar cambio' }).click();
     const { dialog: incompleteDialog, response: incompleteRejection } =
       await submitCloseAsActiveClient(page, noContact.id);
     expect(incompleteRejection.status()).toBe(400);
@@ -561,7 +561,7 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
       { headers: apiHeaders(tenantAdminToken!, TENANT_SLUG) },
     );
     expect(unchangedExpediente.status).toBe('LISTO_PARA_INSTALACION');
-    await expect(currentStatusValue(page)).toHaveText('Listo para instalación');
+    await expect(currentStatusValue(page)).toContainText('Listo para instalación');
     await assertNoPlaceholderOrRawEnum(page);
 
     // Agregar contacto al suscriptor realmente convertido sin canales y
@@ -624,8 +624,9 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
 
     await page.goto(`/dashboard/crm/expedientes/${legacy.id}`);
     await expect(page.getByRole('heading', { name: legacy.fullName })).toBeVisible();
-    await chooseOption(page, 'Nuevo estado', 'Cliente activo');
-    await page.getByRole('button', { name: 'Aplicar transición' }).click();
+    await page.getByRole('button', { name: 'Cambiar etapa' }).click();
+    await chooseOption(page, 'Nueva etapa', 'Cliente activo');
+    await page.getByRole('button', { name: 'Aplicar cambio' }).click();
     const { dialog: contactDialog, response: expedienteRejection } =
       await submitCloseAsActiveClient(page, legacy.id);
     expect(expedienteRejection.status()).toBe(422);
@@ -689,14 +690,15 @@ test.describe('MOD05 E3 — contacto pendiente contra Portal y API reales', () =
 
     await page.goto(`/dashboard/crm/expedientes/${legacy.id}`);
     await expect(page.getByRole('heading', { name: legacy.fullName })).toBeVisible();
-    await chooseOption(page, 'Nuevo estado', 'Cliente activo');
-    await page.getByRole('button', { name: 'Aplicar transición' }).click();
+    await page.getByRole('button', { name: 'Cambiar etapa' }).click();
+    await chooseOption(page, 'Nueva etapa', 'Cliente activo');
+    await page.getByRole('button', { name: 'Aplicar cambio' }).click();
     const { response: expedienteActivation } = await submitCloseAsActiveClient(page, legacy.id);
     expect(expedienteActivation.status()).toBe(200);
     // Este caso no tiene soportes: la API responde con su aviso y este reemplaza al mensaje de éxito.
     // El mensaje de éxito lo cubre `[id]/page.spec.tsx` (UX9); aquí basta con que el diálogo cierre.
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(currentStatusValue(page)).toHaveText('Activo');
+    await expect(currentStatusValue(page)).toContainText('Activo');
     const finalLegacyExpediente = await expectJson<{ status: string }>(
       api!,
       `/crm/expedientes/${legacy.id}`,
