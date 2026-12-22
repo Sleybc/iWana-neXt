@@ -133,7 +133,7 @@ Pedida por el CTO tras la prueba real. Commits `0871fe9a` y `44d8aec2`.
 | El detalle de la oportunidad no se actualizaba solo | Se relee al volver a la pestaña, sin pisar borradores |
 | La reconciliación esperaba `COMPLETED` para una orden no ejecutada | Espera `CANCELLED` (ADR-077; fila corregida en ADR-068) |
 
-Decisión de AI-EM-ARCH, reversible: con la visita en pendientes el técnico puede iniciar la orden y la cita vuelve a su horario anterior, sin comprobar choques. Alternativa: impedir el inicio (regla nueva en MOD11). Enmienda de ADR-076 D7 por la ampliación aditiva del puerto: **pendiente de aprobación del CTO**.
+Decisión de AI-EM-ARCH, reversible: con la visita en pendientes el técnico puede iniciar la orden y la cita vuelve a su horario anterior, sin comprobar choques. Alternativa: impedir el inicio (regla nueva en MOD11). Enmienda de ADR-076 D7 por la ampliación aditiva del puerto: aprobada por el CTO el 2026-12-22, junto con esta decisión.
 
 Revisiones sobre el árbol de `44d8aec2`: `sec-eng` aprobado, sin críticos, altos ni medios; `boundary-reviewer` GO tras un NO-GO (B1, B2 cerrados); `test-change-reviewer` sin expectativas relajadas.
 

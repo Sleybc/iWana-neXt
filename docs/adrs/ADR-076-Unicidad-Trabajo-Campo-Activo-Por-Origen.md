@@ -183,8 +183,8 @@ corrigen antes que cualquier otra capa:
 - Se amplia `ExecutionOrderSchedulingPort` con la operacion de cancelacion desde
   agenda. **Aprobado por el CTO el 2026-08-04** como cambio de contrato entre MOD09 y
   MOD11 bajo ADR-047 y ADR-068.
-  - Enmienda 2026-12-22 (boundary-reviewer M4, propuesta de AI-EM-ARCH, **pendiente de
-    aprobación del CTO**): implementar «conservar el mismo `scheduleEventId`» exigió ampliar
+  - Enmienda 2026-12-22 (boundary-reviewer M4, propuesta de AI-EM-ARCH, **aprobada por el
+    CTO el 2026-12-22**): implementar «conservar el mismo `scheduleEventId`» exigió ampliar
     también la reagenda del puerto, de forma aditiva y sin métodos nuevos:
     `RescheduleExecutionOrderInput.details?` (dirección, municipio, sector, resumen e
     instrucciones corregidos en pendientes) y `checkOnly?` (bloquea y valida sin escribir).
