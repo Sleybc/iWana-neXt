@@ -26,7 +26,7 @@ import {
   unwrap,
 } from './helpers/cierre-venta-live';
 import { seedPortalSession } from './helpers/portal-session';
-import { syntheticCcDocument } from './helpers/synthetic-document';
+import { syntheticCcDocument, withoutDigits } from './helpers/synthetic-document';
 
 // Ola 5 (QA) · spec 2026-11-11 Cierre de venta (CA-1..CA-14, D7), ADR-109.
 // Corre contra API y worker reales en el tenant de desarrollo de MOD11/MOD13
@@ -281,7 +281,7 @@ test.describe('MOD05 · Cierre de venta con contrato firmado en la OT (live)', (
         serviceAddress: 'Dirección de prueba ' + suffix,
         municipality: 'Bogotá',
         sector: 'Sector de pruebas',
-        workSummary: 'Instalación sintética cierre de venta ' + suffix,
+        workSummary: 'Instalación sintética cierre de venta ' + withoutDigits(suffix),
         subscriberId,
       },
     );

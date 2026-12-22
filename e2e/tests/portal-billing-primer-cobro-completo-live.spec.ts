@@ -53,7 +53,7 @@ import {
   rethrowAfterCleanup,
 } from './helpers/disposable-tenant';
 import { chooseSelectOption } from './helpers/select-option';
-import { syntheticCcDocument } from './helpers/synthetic-document';
+import { syntheticCcDocument, withoutDigits } from './helpers/synthetic-document';
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = '/api/v1';
@@ -783,7 +783,7 @@ async function prepareInstallationOrder(input: {
         serviceAddress: `Dirección sintética ${RUN_ID}`,
         municipality: 'Bogotá',
         sector: 'Sector de pruebas',
-        workSummary: `Instalación sintética primer cobro ${input.tag} ${RUN_ID}`,
+        workSummary: `Instalación sintética primer cobro ${input.tag} ${withoutDigits(RUN_ID)}`,
         subscriberId: input.subscriberId,
       },
     },

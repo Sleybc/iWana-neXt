@@ -23,7 +23,7 @@ import {
   type Session,
 } from './helpers/cierre-venta-live';
 import { seedPortalSession } from './helpers/portal-session';
-import { syntheticCcDocument } from './helpers/synthetic-document';
+import { syntheticCcDocument, withoutDigits } from './helpers/synthetic-document';
 
 // QA · spec 2026-11-11 Cierre de venta fase 2 (contrato automático e instalación), CA-1 a CA-6.
 // API y worker reales del `pnpm dev` en el tenant de desarrollo (`E2E_TENANT_SLUG`); datos
@@ -324,7 +324,7 @@ test.describe('MOD05 · Cierre de venta fase 2: contrato automático e instalaci
         serviceAddress: 'Dirección de prueba ' + suffix,
         municipality: 'Bogotá',
         sector: 'Sector de pruebas',
-        workSummary: 'Instalación sintética cierre de venta fase 2 ' + suffix,
+        workSummary: 'Instalación sintética cierre de venta fase 2 ' + withoutDigits(suffix),
         subscriberId,
       },
     );

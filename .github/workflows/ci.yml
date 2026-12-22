@@ -1155,13 +1155,13 @@ jobs:
           if (
             !b5 ||
             b5.status !== 'passed' ||
-            b5Assertions.length !== 19 ||
-            b5Passed !== 19 ||
+            b5Assertions.length !== 20 ||
+            b5Passed !== 20 ||
             b5Failed !== 0 ||
             b5Pending !== 0 ||
             b5Todo !== 0
           ) {
-            errors.push('B5 debe aparecer ejecutada con exactamente 19/19 tests aprobados y 0 omitidos.');
+            errors.push('B5 debe aparecer ejecutada con exactamente 20/20 tests aprobados y 0 omitidos.');
           }
 
           const k2Spec = 'apps/api/src/cli/reencrypt-aes.pii.postgres.integration.spec.ts';
@@ -1205,7 +1205,7 @@ jobs:
           const omittedCount = missingFromReport.size + completelySkipped.size;
           const omittedLabel = omittedCount === 1 ? 'omisión declarada' : 'omisiones declaradas';
           console.log(
-            `Gate de omisiones de integración API: PASS (${discovered.size} specs; ${omittedCount} ${omittedLabel}; B5 19/19; K2 5/5)`,
+            `Gate de omisiones de integración API: PASS (${discovered.size} specs; ${omittedCount} ${omittedLabel}; B5 20/20; K2 5/5)`,
           );
           API_INTEGRATION_GATE
           gate_status=$?

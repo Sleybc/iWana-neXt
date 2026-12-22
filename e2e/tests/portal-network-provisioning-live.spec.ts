@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { seedPortalSession } from './helpers/portal-session';
-import { syntheticCcDocument } from './helpers/synthetic-document';
+import { syntheticCcDocument, withoutDigits } from './helpers/synthetic-document';
 
 const API_BASE = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_PREFIX = API_BASE + '/api/v1';
@@ -299,7 +299,7 @@ async function createOrder(
       serviceAddress: 'Dirección de prueba ' + suffix,
       municipality: 'Bogotá',
       sector: 'Sector de pruebas',
-      workSummary: 'Instalación sintética MOD13 ' + suffix,
+      workSummary: 'Instalación sintética MOD13 ' + withoutDigits(suffix),
       subscriberId,
     },
   );
