@@ -95,6 +95,13 @@ export function getCommercialActivationDetailLabel(
   return null;
 }
 
+/** Causa visible de una activación comercial pendiente; sin causa, «En proceso». */
+export function getCommercialActivationPendingLabel(
+  activation: { detail: CommercialActivationBlockReason | null } | null,
+): string {
+  return getCommercialActivationDetailLabel(activation?.detail ?? null) ?? 'En proceso';
+}
+
 export function formatNetworkDate(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);

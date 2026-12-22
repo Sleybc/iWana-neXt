@@ -55,6 +55,7 @@ import {
 import { ApiError, networkApi } from '@/lib/api-client';
 import {
   formatNetworkDate,
+  getCommercialActivationPendingLabel,
   getControlMethodProductLabel,
   getProvisioningErrorMessage,
   getProvisioningStatusLabel,
@@ -66,16 +67,19 @@ const QUEUES: readonly ProvisioningInboxQueue[] = [
   'IN_EXECUTION',
   'FAILED',
   'CLOSED_UNPROVISIONED',
+  'COMMERCIAL_PENDING',
 ];
 const QUEUE_LABELS: Record<ProvisioningInboxQueue, string> = {
   IN_EXECUTION: 'En ejecución',
   FAILED: 'Sin aprovisionar',
   CLOSED_UNPROVISIONED: 'Cerradas sin aprovisionar',
+  COMMERCIAL_PENDING: 'Activación comercial pendiente',
 };
 const EMPTY_LABELS: Record<ProvisioningInboxQueue, string> = {
   IN_EXECUTION: 'No hay instalaciones en ejecución pendientes.',
   FAILED: 'No hay servicios sin aprovisionar.',
   CLOSED_UNPROVISIONED: 'No hay instalaciones cerradas pendientes.',
+  COMMERCIAL_PENDING: 'No hay activaciones comerciales pendientes.',
 };
 const LIMIT = 20;
 const CATALOG_LIMIT = 100;
@@ -239,13 +243,18 @@ export function NetworkProvisioningInboxClient() {
                       <TableHead>Dirección IP</TableHead>
                       <TableHead>Actualización</TableHead>
                       {queue === 'CLOSED_UNPROVISIONED' ? <TableHead>Cierre</TableHead> : null}
+                      {queue === 'COMMERCIAL_PENDING' ? (
+                        <TableHead>Activación comercial</TableHead>
+                      ) : null}
                       <TableHead>Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {loading && rows.length === 0 ? (
                       <TableSkeletonRows
-                        columns={queue === 'CLOSED_UNPROVISIONED' ? 9 : 8}
+                        columns={
+                          queue === 'CLOSED_UNPROVISIONED' || queue === 'COMMERCIAL_PENDING' ? 9 : 8
+                        }
                         rows={3}
                       />
                     ) : (
@@ -272,6 +281,11 @@ export function NetworkProvisioningInboxClient() {
                           <TableCell>{formatNetworkDate(row.updatedAt)}</TableCell>
                           {queue === 'CLOSED_UNPROVISIONED' ? (
                             <TableCell>{formatNetworkDate(row.closedAt)}</TableCell>
+                          ) : null}
+                          {queue === 'COMMERCIAL_PENDING' ? (
+                            <TableCell>
+                              {getCommercialActivationPendingLabel(row.commercialActivation)}
+                            </TableCell>
                           ) : null}
                           <TableCell>
                             <div className="flex flex-wrap items-center gap-2">

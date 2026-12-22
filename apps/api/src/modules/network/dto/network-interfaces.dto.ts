@@ -9,6 +9,7 @@ import { Allow, IsInt, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
   CONTROL_METHODS,
+  COMMERCIAL_ACTIVATION_BLOCK_REASONS,
   COMMERCIAL_ACTIVATION_STATUSES,
   NETWORK_ERROR_CODES,
   NETWORK_GLOBAL_ERROR_CODES,
@@ -292,9 +293,9 @@ export class CommercialActivationResponseDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    enum: ['CONTACT_REQUIRED', 'FISCAL_INCOMPLETE', 'NO_EXPEDIENTE', null],
+    enum: [...COMMERCIAL_ACTIVATION_BLOCK_REASONS, null],
   })
-  detail!: 'CONTACT_REQUIRED' | 'FISCAL_INCOMPLETE' | 'NO_EXPEDIENTE' | null;
+  detail!: (typeof COMMERCIAL_ACTIVATION_BLOCK_REASONS)[number] | null;
 }
 
 @ApiSchema({ name: 'ServiceProvisioningDto' })
@@ -440,8 +441,10 @@ export class ServiceProvisioningResponseDto {
 
 @ApiSchema({ name: 'ProvisioningInboxRowDto' })
 export class ProvisioningInboxRowResponseDto {
-  @ApiProperty({ enum: ['IN_EXECUTION', 'FAILED', 'CLOSED_UNPROVISIONED'] })
-  queue!: 'IN_EXECUTION' | 'FAILED' | 'CLOSED_UNPROVISIONED';
+  @ApiProperty({
+    enum: ['IN_EXECUTION', 'FAILED', 'CLOSED_UNPROVISIONED', 'COMMERCIAL_PENDING'],
+  })
+  queue!: 'IN_EXECUTION' | 'FAILED' | 'CLOSED_UNPROVISIONED' | 'COMMERCIAL_PENDING';
 
   @ApiProperty({ format: 'uuid' })
   executionOrderId!: string;
@@ -476,6 +479,9 @@ export class ProvisioningInboxRowResponseDto {
 
   @ApiProperty({ type: String, enum: ['CLOSED_WITHOUT_CERTIFICATION', null], nullable: true })
   failureReason!: 'CLOSED_WITHOUT_CERTIFICATION' | null;
+
+  @ApiProperty({ type: CommercialActivationResponseDto, nullable: true })
+  commercialActivation!: CommercialActivationResponseDto | null;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   closedAt!: string | null;

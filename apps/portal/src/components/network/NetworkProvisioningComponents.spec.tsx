@@ -81,6 +81,7 @@ const inboxRow = {
   provisioningStatus: null,
   ip: null,
   failureReason: 'CLOSED_WITHOUT_CERTIFICATION',
+  commercialActivation: null,
   closedAt: '2026-10-21T12:00:00.000Z',
   updatedAt: '2026-10-21T12:00:00.000Z',
 } as ProvisioningInboxRowDto;
@@ -210,11 +211,49 @@ describe('network provisioning portal surfaces', () => {
     render(<NetworkProvisioningInboxClient />);
 
     const tablist = await screen.findByRole('tablist', { name: 'Listas de aprovisionamiento' });
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(3);
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(4);
     expect(
       screen.getByRole('tab', { name: 'Cerradas sin aprovisionar', selected: true }),
     ).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'En ejecución', selected: false })).toBeInTheDocument();
+  });
+
+  it('muestra la causa de la activación comercial pendiente sin enums crudos', async () => {
+    mockSearchParams = new URLSearchParams('queue=COMMERCIAL_PENDING');
+    const pending = (id: string, detail: 'FISCAL_INCOMPLETE' | null) =>
+      ({
+        ...inboxRow,
+        queue: 'COMMERCIAL_PENDING',
+        executionOrderId: id,
+        executionOrderNumber: `OT-${id}`,
+        failureReason: null,
+        commercialActivation: { status: detail ? 'BLOCKED' : 'PENDING', detail },
+      }) as ProvisioningInboxRowDto;
+    jest.spyOn(networkApi, 'listProvisioningInbox').mockResolvedValue({
+      data: [pending('1', 'FISCAL_INCOMPLETE'), pending('2', null)],
+      meta: emptyPageListMeta({ page: 1, total: 2, totalPages: 1 }, 20),
+    });
+    render(<NetworkProvisioningInboxClient />);
+
+    const fiscal = (await screen.findByText('OT-1')).closest('tr') as HTMLElement;
+    expect(within(fiscal).getByText('Faltan datos fiscales')).toBeInTheDocument();
+    const process = screen.getByText('OT-2').closest('tr') as HTMLElement;
+    expect(within(process).getByText('En proceso')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Activación comercial' })).toBeInTheDocument();
+    expect(screen.queryByText('FISCAL_INCOMPLETE')).not.toBeInTheDocument();
+  });
+
+  it('muestra el estado vacío de la lista de activación comercial pendiente', async () => {
+    mockSearchParams = new URLSearchParams('queue=COMMERCIAL_PENDING');
+    jest.spyOn(networkApi, 'listProvisioningInbox').mockResolvedValue({
+      data: [],
+      meta: emptyPageListMeta({ page: 1, total: 0, totalPages: 0 }, 20),
+    });
+    render(<NetworkProvisioningInboxClient />);
+
+    expect(
+      await screen.findByText('No hay activaciones comerciales pendientes.'),
+    ).toBeInTheDocument();
   });
 
   it('presenta el servicio técnico y la activación comercial sin exponer identificadores internos', async () => {

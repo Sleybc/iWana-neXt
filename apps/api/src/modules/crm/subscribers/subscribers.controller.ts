@@ -74,6 +74,7 @@ import {
 import { SkipAudit } from '../../audit/decorators/skip-audit.decorator';
 import { ZodBodyValidationPipe } from '../pipes/zod-body-validation.pipe';
 import { SubscribersService } from './subscribers.service';
+import { evaluateActivationRequirements } from './subscriber-activation-requirements';
 import { hasRealContact } from './subscriber-contact.util';
 import { evaluateSubscriberFiscalCompleteness } from './subscriber-fiscal-completeness.service';
 import { CreateSubscriberDto, CreateSubscriberSchema } from './dto/create-subscriber.dto';
@@ -448,19 +449,24 @@ export class SubscribersController {
   private async listItems(
     subscribers: Parameters<typeof projectSubscriberForList>[0][],
     access: SubscriberProjectionAccess,
+    withActivationRequirements = false,
   ) {
     const pendingSignature = await this.pendingSignatureFor(subscribers);
     const tags = await this.tagsFor(
       subscribers,
       access.granted.has(AccessPermissionKey.CRM_SUBSCRIBERS_LIST),
     );
-    return subscribers.map((subscriber) =>
-      this.withTagsAndSignature(
+    return subscribers.map((subscriber) => {
+      const item = this.withTagsAndSignature(
         tags,
         projectSubscriberForList(subscriber, access),
         pendingSignature,
-      ),
-    );
+      );
+      // Se calcula con la fila ya cargada (sin consulta extra); el titular restringido no la lleva.
+      return withActivationRequirements && !item.privacyRestricted && !item.anonymizedAt
+        ? { ...item, activationRequirements: evaluateActivationRequirements(subscriber) }
+        : item;
+    });
   }
 
   /**
@@ -550,6 +556,7 @@ export class SubscribersController {
   @ApiQuery({ name: 'contactPending', required: false, type: Boolean })
   @ApiQuery({ name: 'fiscalIncomplete', required: false, type: Boolean })
   @ApiQuery({ name: 'withoutLiveServices', required: false, type: Boolean })
+  @ApiQuery({ name: 'pendingActivation', required: false, type: Boolean })
   @ApiQuery({ name: 'tagId', required: false, type: String, format: 'uuid' })
   async findAll(
     @CurrentUser() user: JwtPayload,
@@ -567,6 +574,8 @@ export class SubscribersController {
     @Query('fiscalIncomplete', new ParseBoolPipe({ optional: true })) fiscalIncomplete?: boolean,
     @Query('withoutLiveServices', new ParseBoolPipe({ optional: true }))
     withoutLiveServices?: boolean,
+    @Query('pendingActivation', new ParseBoolPipe({ optional: true }))
+    pendingActivation?: boolean,
     @Query('tagId', new ParseUUIDPipe({ optional: true })) tagId?: string,
   ) {
     const filters = {
@@ -581,6 +590,7 @@ export class SubscribersController {
       contactPending,
       fiscalIncomplete,
       withoutLiveServices,
+      pendingActivation,
       tagId: tagId ?? undefined,
     };
 
@@ -604,7 +614,7 @@ export class SubscribersController {
     );
 
     return {
-      data: await this.listItems(result.data, access),
+      data: await this.listItems(result.data, access, pendingActivation === true),
       total: result.total,
       meta: result.meta,
     };
@@ -625,6 +635,7 @@ export class SubscribersController {
         'contactPending',
         'fiscalIncomplete',
         'withoutLiveServices',
+        'pendingActivation',
       ],
       properties: {
         active: { type: 'integer', minimum: 0 },
@@ -632,6 +643,7 @@ export class SubscribersController {
         contactPending: { type: 'integer', minimum: 0 },
         fiscalIncomplete: { type: 'integer', minimum: 0 },
         withoutLiveServices: { type: 'integer', minimum: 0 },
+        pendingActivation: { type: 'integer', minimum: 0 },
       },
     },
   })
@@ -738,6 +750,7 @@ export class SubscribersController {
   @ApiQuery({ name: 'contactPending', required: false, type: Boolean })
   @ApiQuery({ name: 'fiscalIncomplete', required: false, type: Boolean })
   @ApiQuery({ name: 'withoutLiveServices', required: false, type: Boolean })
+  @ApiQuery({ name: 'pendingActivation', required: false, type: Boolean })
   @ApiQuery({ name: 'tagId', required: false, type: String, format: 'uuid' })
   async search(
     @Body(new ZodBodyValidationPipe(SearchSubscribersSchema)) body: SearchSubscribersInput,
@@ -756,6 +769,8 @@ export class SubscribersController {
     @Query('fiscalIncomplete', new ParseBoolPipe({ optional: true })) fiscalIncomplete?: boolean,
     @Query('withoutLiveServices', new ParseBoolPipe({ optional: true }))
     withoutLiveServices?: boolean,
+    @Query('pendingActivation', new ParseBoolPipe({ optional: true }))
+    pendingActivation?: boolean,
     @Query('tagId', new ParseUUIDPipe({ optional: true })) tagId?: string,
   ): Promise<{
     data: Array<SubscriberListItem | SubscriberLookupItem>;
@@ -775,6 +790,7 @@ export class SubscribersController {
       contactPending,
       fiscalIncomplete,
       withoutLiveServices,
+      pendingActivation,
       tagId: tagId ?? undefined,
     };
     const canLookup = access.granted.has(AccessPermissionKey.CRM_SUBSCRIBERS_LOOKUP);
@@ -810,7 +826,7 @@ export class SubscribersController {
         this.documentAccess(access),
       );
       return {
-        data: await this.listItems(result.data, access),
+        data: await this.listItems(result.data, access, pendingActivation === true),
         total: result.total,
         meta: result.meta,
         ...(identifierMatches ? { identifierMatches } : {}),

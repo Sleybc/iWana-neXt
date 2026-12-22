@@ -231,6 +231,7 @@ async function setupMocks(page: Page) {
             contactPending: 0,
             fiscalIncomplete: 0,
             withoutLiveServices: 0,
+            pendingActivation: 0,
           },
         },
       });

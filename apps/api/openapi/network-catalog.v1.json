@@ -5065,7 +5065,7 @@
             "required": true,
             "in": "query",
             "schema": {
-              "enum": ["IN_EXECUTION", "FAILED", "CLOSED_UNPROVISIONED"],
+              "enum": ["IN_EXECUTION", "FAILED", "CLOSED_UNPROVISIONED", "COMMERCIAL_PENDING"],
               "type": "string"
             }
           }
@@ -7106,12 +7106,33 @@
         },
         "required": ["id", "name"]
       },
+      "CommercialActivationDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["NOT_APPLICABLE", "PENDING", "DONE", "BLOCKED"]
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "NO_EXPEDIENTE",
+              "CONTACT_REQUIRED",
+              "FISCAL_INCOMPLETE",
+              "CONTRACT_UNSIGNED",
+              null
+            ]
+          }
+        },
+        "required": ["status", "detail"]
+      },
       "ProvisioningInboxRowDto": {
         "type": "object",
         "properties": {
           "queue": {
             "type": "string",
-            "enum": ["IN_EXECUTION", "FAILED", "CLOSED_UNPROVISIONED"]
+            "enum": ["IN_EXECUTION", "FAILED", "CLOSED_UNPROVISIONED", "COMMERCIAL_PENDING"]
           },
           "executionOrderId": {
             "type": "string",
@@ -7170,6 +7191,14 @@
             "enum": ["CLOSED_WITHOUT_CERTIFICATION", null],
             "nullable": true
           },
+          "commercialActivation": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommercialActivationDto"
+              }
+            ]
+          },
           "closedAt": {
             "type": "string",
             "format": "date-time",
@@ -7192,6 +7221,7 @@
           "provisioningStatus",
           "ip",
           "failureReason",
+          "commercialActivation",
           "closedAt",
           "updatedAt"
         ]
@@ -7365,21 +7395,6 @@
           }
         },
         "required": ["serialNumber", "macAddress"]
-      },
-      "CommercialActivationDto": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": ["NOT_APPLICABLE", "PENDING", "DONE", "BLOCKED"]
-          },
-          "detail": {
-            "type": "string",
-            "nullable": true,
-            "enum": ["CONTACT_REQUIRED", "FISCAL_INCOMPLETE", "NO_EXPEDIENTE", null]
-          }
-        },
-        "required": ["status", "detail"]
       },
       "SimpleQueueControlParamsDto": {
         "type": "object",

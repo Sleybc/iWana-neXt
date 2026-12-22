@@ -65,7 +65,8 @@ ADR-027 dice en su decisión que la transición «no se revierte» si falla la a
 
 - Desde «Listo para instalación», la oportunidad muestra el acceso a su suscriptor y los datos que faltan para activarlo, sin bloquear el avance.
 - Suscriptores tiene una bandeja «Por activar» con los prospectos que tienen una oportunidad en instalación o un pendiente de activación. No cuentan para el cupo de uso (ADR-114 no cambia).
-- La bandeja de aprovisionamiento muestra «Activación comercial pendiente» con su causa, como exige ADR-027.
+- La bandeja de aprovisionamiento muestra «Activación comercial pendiente» con su causa, como exige ADR-027. Es una cola propia (`COMMERCIAL_PENDING`): las demás excluyen los servicios ya activados.
+- «Por activar» lista solo suscriptores en prospecto. Uno ya activo con un pendiente comercial se ve en la lista general y en la cola de red, no en esta bandeja (decisión de AI-EM-ARCH, 2026-12-21).
 
 ### R5. Avisos en el lugar correcto
 

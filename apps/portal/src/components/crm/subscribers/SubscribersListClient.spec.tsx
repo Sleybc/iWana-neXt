@@ -532,6 +532,117 @@ describe('SubscribersListClient ADR-065', () => {
     expect(within(row).queryByText('ACTIVE')).not.toBeInTheDocument();
   });
 
+  it('en la cola «Por activar» dice qué falta en cada fila y tiene estado vacío propio', async () => {
+    searchParamsMock = new URLSearchParams('queue=pendingActivation');
+    queueCountsMock.mockResolvedValue({
+      active: 8,
+      suspended: 2,
+      contactPending: 1,
+      fiscalIncomplete: 3,
+      withoutLiveServices: 4,
+      pendingActivation: 3,
+    });
+    const withRequirements = (
+      id: string,
+      firstName: string,
+      activationRequirements: { fiscalMissing: string[]; contactMissing: boolean },
+    ) => subscriberFixture(id, { firstName, lastName: 'Pérez' }, { activationRequirements });
+    listMock.mockResolvedValue({
+      data: [
+        withRequirements('sub-a', 'Ana', {
+          fiscalMissing: ['VAT_RESPONSIBILITY'],
+          contactMissing: true,
+        }),
+        withRequirements('sub-b', 'Beto', { fiscalMissing: [], contactMissing: false }),
+      ],
+      total: 2,
+      meta: pageMeta({ page: 1, total: 2, totalPages: 1 }),
+    });
+
+    const { unmount } = render(<SubscribersListClient />);
+
+    const rowA = await screen.findByRole('row', { name: /Ana Pérez/ });
+    expect(
+      within(rowA).getByText('Faltan datos fiscales · Falta teléfono o correo de contacto'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('row', { name: /Beto Pérez/ })).getByText('Sin datos pendientes'),
+    ).toBeInTheDocument();
+    expect(listMock).toHaveBeenCalledWith(expect.objectContaining({ pendingActivation: true }));
+    expect(screen.getByRole('button', { name: 'Por activar, 3 suscriptores' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    unmount();
+
+    listMock.mockResolvedValue({
+      data: [],
+      total: 0,
+      meta: pageMeta({ page: 1, total: 0, totalPages: 0 }),
+    });
+    const { unmount: unmount2 } = render(<SubscribersListClient />);
+    expect(await screen.findByText('No hay suscriptores por activar.')).toBeInTheDocument();
+    unmount2();
+
+    searchParamsMock = new URLSearchParams('queue=pendingActivation&personType=NATURAL');
+    render(<SubscribersListClient />);
+    expect(await screen.findByText('No se encontraron resultados')).toBeInTheDocument();
+    expect(screen.queryByText('No hay suscriptores por activar.')).not.toBeInTheDocument();
+  });
+
+  it('en «Por activar» una fila sin requisitos (titular restringido) no afirma pendientes ni su ausencia', async () => {
+    searchParamsMock = new URLSearchParams('queue=pendingActivation');
+    listMock.mockResolvedValue({
+      data: [
+        subscriberFixture('sub-restricted', { firstName: 'Carla', lastName: 'Pérez' }),
+        subscriberFixture(
+          'sub-ok',
+          { firstName: 'Beto', lastName: 'Pérez' },
+          { activationRequirements: { fiscalMissing: [], contactMissing: true } },
+        ),
+      ],
+      total: 2,
+      meta: pageMeta({ page: 1, total: 2, totalPages: 1 }),
+    });
+
+    render(<SubscribersListClient />);
+
+    const restricted = await screen.findByRole('row', { name: /Carla Pérez/ });
+    expect(within(restricted).queryByText(/Faltan datos|Falta teléfono|Sin pendientes/)).toBeNull();
+    expect(
+      within(screen.getByRole('row', { name: /Beto Pérez/ })).getByText(
+        'Falta teléfono o correo de contacto',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('«Por activar» viaja junto con la búsqueda y los demás filtros en una sola consulta', async () => {
+    searchParamsMock = new URLSearchParams('queue=pendingActivation&personType=NATURAL&stratum=3');
+    listMock.mockResolvedValue({
+      data: [],
+      total: 0,
+      meta: pageMeta({ page: 1, total: 0, totalPages: 0 }),
+    });
+
+    render(<SubscribersListClient />);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar suscriptor' }), {
+      target: { value: 'Ana' },
+    });
+
+    await waitFor(() =>
+      expect(listMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pendingActivation: true,
+          search: 'Ana',
+          personType: 'NATURAL',
+          stratum: 3,
+        }),
+      ),
+    );
+    // La cola no fuerza un estado: ese filtro lo decide la lista, no el chip.
+    expect(listMock).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'ACTIVE' }));
+  });
+
   it('redacta los campos personales en filas con acceso bloqueado', async () => {
     listMock.mockResolvedValue({
       data: [

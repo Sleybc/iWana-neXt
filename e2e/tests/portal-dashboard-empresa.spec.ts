@@ -560,6 +560,7 @@ async function setupDashboardMocks(page: Page, options: MockOptions = {}) {
         contactPending: 0,
         fiscalIncomplete: 0,
         withoutLiveServices: 0,
+        pendingActivation: 0,
       });
       return;
     }

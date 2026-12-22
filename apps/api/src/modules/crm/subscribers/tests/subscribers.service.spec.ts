@@ -25,6 +25,8 @@ import { hashDocumentNumber } from '../../../../common/crypto/hash-document.util
 import { encryptAes256Gcm } from '../../../../common/crypto/aes-gcm.util';
 import { hashEmail } from '../../../../common/crypto/hash-email.util';
 import { hmacPii } from '../../../../common/crypto/pii-hash-key.util';
+import { LISTED_SUBSCRIBER_SCOPE_SQL } from '@iwana/db';
+import { PENDING_ACTIVATION_SCOPE_SQL } from '../subscriber-queue-predicates';
 import { SubscribersService } from '../subscribers.service';
 import { VatTreatmentService } from '../vat-treatment.service';
 import { SubscriberStatusTransitionService } from '../subscriber-status-transition.service';
@@ -979,6 +981,36 @@ describe('SubscribersService', () => {
       expectListedScope(query.andWhere.mock.calls.map(([sql]) => String(sql)).find(isListedScope));
     });
 
+    it('con pendingActivation sustituye el alcance general por el de «Por activar» y excluye anonimizados', async () => {
+      const query = {
+        addSelect: jest.fn().mockReturnThis(),
+        leftJoin: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getRawAndEntities: jest.fn().mockResolvedValue({ entities: [], raw: [] }),
+        clone: jest.fn().mockReturnValue({ getCount: jest.fn().mockResolvedValue(0) }),
+      };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({ manager: { createQueryBuilder: () => query } }),
+      );
+
+      await service.findAll({ pendingActivation: true });
+
+      const conditions = query.andWhere.mock.calls.map(([sql]) => String(sql));
+      expect(conditions).toContain(PENDING_ACTIVATION_SCOPE_SQL);
+      expect(conditions).not.toContain(LISTED_SUBSCRIBER_SCOPE_SQL);
+      expect(conditions).toContain('s.anonymizedAt IS NULL');
+
+      query.andWhere.mockClear();
+      await service.findAll({});
+      const general = query.andWhere.mock.calls.map(([sql]) => String(sql));
+      expect(general).toContain(LISTED_SUBSCRIBER_SCOPE_SQL);
+      expect(general).not.toContain(PENDING_ACTIVATION_SCOPE_SQL);
+    });
+
     it('la búsqueda exacta usa el mismo alcance', async () => {
       const chainable = mockSearchResults([]);
       const conditions: string[] = [];
@@ -1080,16 +1112,19 @@ describe('SubscribersService', () => {
   });
 
   describe('getQueueCounts', () => {
-    it('obtiene los cinco conteos en una consulta global que excluye anonimizados', async () => {
-      const query = jest.fn().mockResolvedValue([
-        {
-          active: '4',
-          suspended: '3',
-          contact_pending: '2',
-          fiscal_incomplete: '1',
-          without_live_services: '5',
-        },
-      ]);
+    it('obtiene los conteos globales que excluyen anonimizados y el de «Por activar» aparte', async () => {
+      const query = jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            active: '4',
+            suspended: '3',
+            contact_pending: '2',
+            fiscal_incomplete: '1',
+            without_live_services: '5',
+          },
+        ])
+        .mockResolvedValueOnce([{ total: 6 }]);
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
         callback({ query }),
       );
@@ -1100,8 +1135,14 @@ describe('SubscribersService', () => {
         contactPending: 2,
         fiscalIncomplete: 1,
         withoutLiveServices: 5,
+        pendingActivation: 6,
       });
-      expect(query).toHaveBeenCalledTimes(1);
+      expect(query).toHaveBeenCalledTimes(2);
+      // Los conteos existentes siguen sobre el alcance general: «Por activar» no entra en ellos.
+      expect(String(query.mock.calls[0]?.[0])).not.toContain('pending_expediente');
+      expect(String(query.mock.calls[1]?.[0])).toContain('pending_expediente');
+      expect(String(query.mock.calls[1]?.[0])).toContain('s.anonymized_at IS NULL');
+      expect(query.mock.calls[1]?.[1]).toEqual(['tenant-001']);
       expect(query.mock.calls[0]?.[0]).toContain('COUNT(*) FILTER');
       expect(query.mock.calls[0]?.[0]).toContain('s.anonymized_at IS NULL');
       expectListedScope(String(query.mock.calls[0]?.[0]));
@@ -2925,6 +2966,7 @@ describe('SubscribersService', () => {
         contactPending: 0,
         fiscalIncomplete: 0,
         withoutLiveServices: 0,
+        pendingActivation: 0,
       });
       expect(query).toHaveBeenCalledWith(expect.stringContaining('s.tenant_id = $1'), [
         'tenant-001',

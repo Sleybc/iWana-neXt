@@ -8,6 +8,7 @@ const counts: SubscriberQueueCounts = {
   contactPending: 3,
   fiscalIncomplete: 4,
   withoutLiveServices: 5,
+  pendingActivation: 6,
 };
 
 describe('SubscriberQueueChips', () => {
@@ -53,6 +54,7 @@ describe('SubscriberQueueChips', () => {
     expect(
       screen.getByRole('button', { name: 'Sin servicios vigentes, 5 suscriptores' }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Por activar, 6 suscriptores' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Suspendidos, 0 suscriptores' }));
     expect(onSelect).toHaveBeenCalledWith('suspended');

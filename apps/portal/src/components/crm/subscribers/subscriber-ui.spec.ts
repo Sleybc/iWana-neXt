@@ -2,6 +2,7 @@ import {
   CONTRACT_STATUS_META,
   SUBSCRIBER_STATUS_META,
   formatLocationLabel,
+  formatSubscriberActivationPending,
   formatSubscriberLocation,
 } from './subscriber-ui';
 
@@ -44,5 +45,29 @@ describe('formatContractAlias', () => {
     expect(formatContractAlias('EL_COLEGIO CR 2 2 02')).toBe('El Colegio Cr 2 2 02');
     expect(formatContractAlias('  casa__ÁLVARO  ')).toBe('Casa Álvaro');
     expect(formatContractAlias(null)).toBe('');
+  });
+});
+
+describe('formatSubscriberActivationPending', () => {
+  const row = (activationRequirements?: {
+    fiscalMissing: string[];
+    contactMissing: boolean;
+  }): Parameters<typeof formatSubscriberActivationPending>[0] =>
+    ({ ...(activationRequirements ? { activationRequirements } : {}) }) as never;
+
+  it('no afirma nada si la fila no trae los requisitos (titular restringido o lista general)', () => {
+    expect(formatSubscriberActivationPending(row())).toBeNull();
+  });
+
+  it.each([
+    [{ fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: false }, 'Faltan datos fiscales'],
+    [{ fiscalMissing: [], contactMissing: true }, 'Falta teléfono o correo de contacto'],
+    [
+      { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: true },
+      'Faltan datos fiscales · Falta teléfono o correo de contacto',
+    ],
+    [{ fiscalMissing: [], contactMissing: false }, 'Sin datos pendientes'],
+  ])('dice qué falta con palabras del usuario para %j', (requirements, expected) => {
+    expect(formatSubscriberActivationPending(row(requirements))).toBe(expected);
   });
 });

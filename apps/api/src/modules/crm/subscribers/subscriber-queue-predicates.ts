@@ -1,3 +1,6 @@
+import { ExpedienteStatus, SubscriberStatus } from '@iwana/shared';
+import { LISTED_SUBSCRIBER_SCOPE_SQL } from '@iwana/db';
+
 /** Comparte las reglas SQL de lista y conteos para que ambos lados del chip coincidan. */
 export const CONTACT_PENDING_SQL = '(s.email_encrypted IS NULL AND s.phone_encrypted IS NULL)';
 
@@ -50,5 +53,41 @@ export const FISCAL_INCOMPLETE_SQL = `(
         OR s.legal_representative_party_id IS NULL
       )
     )
+  )
+)`;
+
+const quoted = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
+
+/**
+ * Alcance de la bandeja «Por activar» (MOD05, R4): prospecto fuera de {@link LISTED_SUBSCRIBER_SCOPE_SQL}
+ * cuya oportunidad está en instalación, ya en «Cliente activo» (el suscriptor no activó) o con un
+ * fallo de conversión sin resolver. Es disjunto del alcance general: no cambia la lista, los
+ * conteos ni el cupo de uso (ADR-114). Requiere el alias `s` sobre `subscribers`.
+ */
+// atajo: `status::text` y los EXISTS no usan índice; aceptable con pocos prospectos, índice parcial si crece.
+export const PENDING_ACTIVATION_SCOPE_SQL = `(
+  s.status::text IN (${quoted([SubscriberStatus.LEAD, SubscriberStatus.PROSPECT])})
+  AND NOT ${LISTED_SUBSCRIBER_SCOPE_SQL}
+  AND EXISTS (
+    SELECT 1
+      FROM expediente_records pending_expediente
+     WHERE pending_expediente.id = s.expediente_id
+       AND pending_expediente.tenant_id = s.tenant_id
+       AND pending_expediente.deleted_at IS NULL
+       AND pending_expediente.status::text <> '${ExpedienteStatus.DESCARTADO}'
+       AND (
+         pending_expediente.status::text IN (${quoted([
+           ExpedienteStatus.LISTO_PARA_INSTALACION,
+           ExpedienteStatus.INSTALACION_AGENDADA,
+           ExpedienteStatus.CLIENTE_ACTIVO,
+         ])})
+         OR EXISTS (
+           SELECT 1
+             FROM crm_conversion_failures pending_failure
+            WHERE pending_failure.expediente_id = pending_expediente.id
+              AND pending_failure.tenant_id = pending_expediente.tenant_id
+              AND pending_failure.resolved_at IS NULL
+         )
+       )
   )
 )`;

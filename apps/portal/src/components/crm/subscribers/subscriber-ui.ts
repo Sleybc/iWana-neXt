@@ -14,6 +14,7 @@ import {
   isRestrictedValue,
   RESTRICTED_BY_PERMISSIONS_LABEL,
 } from '@/components/scheduling/visit-request-field-access';
+import { getCommercialActivationDetailLabel } from '@/components/network/network-provisioning-labels';
 import { DOCUMENT_RESTRICTED_LABEL, showsRestrictedDocument } from './subscriber-document-access';
 
 const LOCATION_CONNECTORS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'o', 'u']);
@@ -282,6 +283,19 @@ export function formatRestrictableLocation(
   if (anonymizedAt) return 'Anonimizado';
   if (privacyRestricted) return 'Datos bloqueados';
   return isRestrictedValue(value, addressAllowed) ? RESTRICTED_BY_PERMISSIONS_LABEL : '';
+}
+
+/** Qué falta para activar (cola «Por activar»); null si la fila no trae los requisitos. */
+export function formatSubscriberActivationPending(subscriber: SubscriberListItem): string | null {
+  const requirements = subscriber.activationRequirements;
+  if (!requirements) return null;
+  const missing = [
+    requirements.fiscalMissing.length > 0
+      ? getCommercialActivationDetailLabel('FISCAL_INCOMPLETE')
+      : null,
+    requirements.contactMissing ? getCommercialActivationDetailLabel('CONTACT_REQUIRED') : null,
+  ].filter((label): label is string => label !== null);
+  return missing.length > 0 ? missing.join(' · ') : 'Sin datos pendientes';
 }
 
 export function formatSubscriberPrimaryService(subscriber: SubscriberListItem): {

@@ -139,6 +139,8 @@ export const SubscriberQueueCountsSchema = z
     contactPending: z.number().int().min(0),
     fiscalIncomplete: z.number().int().min(0),
     withoutLiveServices: z.number().int().min(0),
+    /** Prospectos con oportunidad en instalación o pendiente de activar; fuera del resto de conteos. */
+    pendingActivation: z.number().int().min(0),
   })
   .strict();
 
@@ -150,6 +152,8 @@ export const SubscriberListFiltersSchema = z
     contactPending: z.boolean().optional(),
     fiscalIncomplete: z.boolean().optional(),
     withoutLiveServices: z.boolean().optional(),
+    /** Bandeja «Por activar»: reemplaza el alcance de la lista, no se suma a él. */
+    pendingActivation: z.boolean().optional(),
     /** Etiqueta manual (ADR-110 D8): solo suscriptores que la tienen asignada. */
     tagId: z.string().guid().optional(),
   })
@@ -215,6 +219,14 @@ export interface SubscriberListItem {
    * lista, la búsqueda y el detalle; otras respuestas pueden omitirlo.
    */
   pendingSignature?: boolean;
+  /**
+   * Qué falta para activar al suscriptor. Solo lo emite la lista con `pendingActivation=true`
+   * (bandeja «Por activar»); en una fila con datos restringidos se omite.
+   */
+  activationRequirements?: {
+    fiscalMissing: SubscriberFiscalMissingField[];
+    contactMissing: boolean;
+  };
   /**
    * Etiquetas manuales vigentes (ADR-110 D8), ordenadas por nombre. Opcional: lo emiten
    * la lista, la búsqueda, el detalle y la ficha 360°; otras respuestas pueden omitirlo.

@@ -125,6 +125,7 @@ describe('subscriber shared schemas · MOD05 B1', () => {
         contactPending: 3,
         fiscalIncomplete: 4,
         withoutLiveServices: 5,
+        pendingActivation: 6,
       }),
     ).toEqual({
       active: 1,
@@ -132,6 +133,7 @@ describe('subscriber shared schemas · MOD05 B1', () => {
       contactPending: 3,
       fiscalIncomplete: 4,
       withoutLiveServices: 5,
+      pendingActivation: 6,
     });
     expect(
       SubscriberQueueCountsSchema.safeParse({
@@ -140,21 +142,24 @@ describe('subscriber shared schemas · MOD05 B1', () => {
         contactPending: 3,
         fiscalIncomplete: 4,
         withoutLiveServices: 5,
+        pendingActivation: 6,
       }).success,
     ).toBe(false);
   });
 
-  it('tipa los tres filtros de cola como booleanos opcionales', () => {
+  it('tipa los filtros de cola como booleanos opcionales', () => {
     expect(
       SubscriberListFiltersSchema.parse({
         contactPending: true,
         fiscalIncomplete: false,
         withoutLiveServices: true,
+        pendingActivation: true,
       }),
     ).toEqual({
       contactPending: true,
       fiscalIncomplete: false,
       withoutLiveServices: true,
+      pendingActivation: true,
     });
     expect(SubscriberListFiltersSchema.safeParse({ contactPending: 'true' }).success).toBe(false);
     expect(SubscriberListFiltersSchema.parse({})).toEqual({});

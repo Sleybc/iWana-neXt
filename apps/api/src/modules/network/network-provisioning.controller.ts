@@ -110,7 +110,7 @@ function forbiddenResponse() {
 
 const InboxQuerySchema = z
   .object({
-    queue: z.enum(['IN_EXECUTION', 'FAILED', 'CLOSED_UNPROVISIONED']),
+    queue: z.enum(['IN_EXECUTION', 'FAILED', 'CLOSED_UNPROVISIONED', 'COMMERCIAL_PENDING']),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
   })
@@ -357,7 +357,7 @@ export class NetworkProvisioningController {
   @ApiQuery({
     name: 'queue',
     required: true,
-    enum: ['IN_EXECUTION', 'FAILED', 'CLOSED_UNPROVISIONED'],
+    enum: ['IN_EXECUTION', 'FAILED', 'CLOSED_UNPROVISIONED', 'COMMERCIAL_PENDING'],
   })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number, maximum: 100 })

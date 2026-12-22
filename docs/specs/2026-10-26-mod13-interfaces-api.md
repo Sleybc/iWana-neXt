@@ -1,7 +1,7 @@
 ﻿# MOD13 — Propuesta de API para interfaces y registro asistido de IPv4
 
-**Versión:** 1.16 (re-sync semántica congelada en G4)<br />
-**Estado:** G4 v1.12/v1.13/v1.15 permanecen congelaciones históricas. G4 v1.16 queda PASS/frozen tras revisión contract-drift independiente; mantiene 35 operaciones/29 paths y registra gateway confirmado independiente de la IP fuente si es utilizable en el CIDR. SHA-256 `f38785c9a6615b69b28510cc64b8afed04a9ec15e6ab1f5db2e4b417f329ae70`. `ipProtection` sigue `PENDING` hasta CA-R12/rollback. Véase el [informe vivo](../informes/INFORME-MOD13-ROUTERS-ANALISIS-v1.0.md) §8.5. La opción B y ADR-101 v1.1 constan aprobados por CTO (2026-10-26).<br />
+**Versión:** 1.17 (v1.16 más el pendiente comercial de la bandeja, §14.13)<br />
+**Estado:** Contrato vigente v1.17 (§14.13, contract-drift PASS 2026-12-21, SHA-256 `a398268901bd96f4f394ce481298f70100d9e7c9edbcbc1d1f972072c9a46bc5`). G4 v1.12/v1.13/v1.15 permanecen congelaciones históricas. G4 v1.16 queda PASS/frozen tras revisión contract-drift independiente; mantiene 35 operaciones/29 paths y registra gateway confirmado independiente de la IP fuente si es utilizable en el CIDR. SHA-256 `f38785c9a6615b69b28510cc64b8afed04a9ec15e6ab1f5db2e4b417f329ae70`. `ipProtection` sigue `PENDING` hasta CA-R12/rollback. Véase el [informe vivo](../informes/INFORME-MOD13-ROUTERS-ANALISIS-v1.0.md) §8.5. La opción B y ADR-101 v1.1 constan aprobados por CTO (2026-10-26).<br />
 **Fecha:** 2026-10-27<br />
 **Autor:** AI-SR-FULL<br />
 **Modo:** contrato funcional O0-B; contrato runtime G4 v1.16 congelado
@@ -754,3 +754,16 @@ Registro histórico de v1.1, supersedido donde difiera de §§13.4–13.5. D-23 
 - **Regla de gateway:** en `IP_PREFIX`, la IP con prefijo propone contexto y un gateway inicial; se puede confirmar otro gateway utilizable dentro del CIDR. `NETWORK_CONFIRMATION_MISMATCH` queda para un CIDR que no corresponde a la dirección fuente. Prefijos fuente o confirmados fuera de `/16`–`/30` responden `NETWORK_PREFIX_NOT_ASSIGNABLE`.
 - **Errores reales del catálogo:** el validador runtime compartido emite `VALIDATION_ERROR` para gateway/rango fuera de regla; `EXCLUDED_IP_OUTSIDE_BLOCK` permanece específico. `GATEWAY_INVALID` y `ASSIGNABLE_RANGE_INVALID` se conservan en el enum global pero no se anuncian para legacy, alta asistida ni PATCH, que no los emiten. Las respuestas legacy no cambiaron.
 - **Revisión/freeze G4:** contract-drift-reviewer PASS; target v1.16, copia activa y sidecar verificados con SHA-256 `f38785c9a6615b69b28510cc64b8afed04a9ec15e6ab1f5db2e4b417f329ae70`. El snapshot runtime contiene 35 operaciones/29 paths con paridad de parámetros, filtros, UUID, cuerpos y errores. v1.15 conserva su SHA congelado `e2c8b5f35e550bc1b80808cf79fa30203666248f60fd66428bf5578ce53616d4`.
+
+### 14.13 Contrato v1.17 — 2026-12-21
+
+La v1.16 conserva su SHA. Frente a ella no es solo aditiva: retira la extensión `x-required-roles` (segunda fila); lo demás agrega. Regulariza tres ediciones de la copia activa hechas sin subir versión y agrega el pendiente comercial de la bandeja ([spec de cierre de oportunidad](2026-12-21-mod05-cierre-de-oportunidad.md) R4).
+
+| Cambio | Origen |
+| --- | --- |
+| `billingCycleMissing` (booleano opcional) | `e99e19a6` |
+| Se retiran los `x-required-roles`; el permiso es la única autoridad | `f2fc611d` (ADR-120 ola 2) |
+| La lectura de la orden de ejecución admite `operations.execution_orders.read_assigned` y proyecta `TechnicianProvisioningViewDto` | `7773b197` (ADR-120 ola 4) |
+| `ProvisioningInboxRowDto.commercialActivation` (obligatorio, admite `null`); cola `COMMERCIAL_PENDING`; `CONTRACT_UNSIGNED` en `CommercialActivationDto.detail` | MOD05 Cierre de oportunidad, ola 2 |
+
+Target v1.17, copia activa y sidecar con SHA-256 `a398268901bd96f4f394ce481298f70100d9e7c9edbcbc1d1f972072c9a46bc5`. `network.openapi-contract.spec.ts` afirma desde esta versión que la copia activa coincide con el target y el sidecar de `info.version`.

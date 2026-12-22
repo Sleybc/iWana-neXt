@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -169,17 +170,30 @@ function operations(document: OpenApiDocument): Array<{ path: string; method: Me
 
 describe('MOD13 target OpenAPI contract', () => {
   it('distinguishes the target contract from the active runtime snapshot', () => {
-    expect(contract.info.version).toBe('1.16');
+    expect(contract.info.version).toBe('1.17');
     expect(contract['x-contract-kind']).toBe('TARGET');
     expect(contract['x-contract-status']).toBe('FROZEN_BY_G4_RESYNC');
     expect(contract['x-runtime-parity-status']).toBe('VERIFIED_O2_M_RUNTIME_PARITY');
     expect(contract['x-contract-source']).toBe(
-      'docs/specs/2026-10-26-mod13-interfaces-api.md v1.16 + re-sync runtime G4 v1.16',
+      'docs/specs/2026-10-26-mod13-interfaces-api.md v1.17 + re-sync runtime G4 v1.17',
     );
     expect(contract.info.description).toContain('congelado por G4');
     expect(contract.info.description).toContain('ninguna x-required-roles');
     expect(contract.info.description).not.toContain('Cada operación declara roles permitidos');
     expect(operations(contract)).toHaveLength(35);
+  });
+
+  it('mantiene la copia activa idéntica a la versión vigente y a su sidecar SHA-256', () => {
+    const openapiDir = resolve(__dirname, '../../../openapi');
+    const versioned = readFileSync(
+      resolve(openapiDir, `network-catalog.contract.v${contract.info.version}.json`),
+    );
+    const sidecar = readFileSync(
+      resolve(openapiDir, `network-catalog.contract.v${contract.info.version}.sha256`),
+      'utf8',
+    );
+    expect(readFileSync(contractPath).equals(versioned)).toBe(true);
+    expect(sidecar.split(/\s+/u)[0]).toBe(createHash('sha256').update(versioned).digest('hex'));
   });
 
   it('models Nest and coded validation bodies without changing runtime behavior', () => {
@@ -1127,9 +1141,10 @@ describe('MOD13 target OpenAPI contract', () => {
       'BLOCKED',
     ]);
     expect(commercialActivation.properties?.detail?.enum).toEqual([
+      'NO_EXPEDIENTE',
       'CONTACT_REQUIRED',
       'FISCAL_INCOMPLETE',
-      'NO_EXPEDIENTE',
+      'CONTRACT_UNSIGNED',
       null,
     ]);
     expect(
@@ -1152,13 +1167,16 @@ describe('MOD13 target OpenAPI contract', () => {
       'provisioningStatus',
       'ip',
       'failureReason',
+      'commercialActivation',
       'closedAt',
       'updatedAt',
     ]);
+    expect(inboxRow?.properties?.commercialActivation?.nullable).toBe(true);
     expect(inboxRow?.properties?.queue?.enum).toEqual([
       'IN_EXECUTION',
       'FAILED',
       'CLOSED_UNPROVISIONED',
+      'COMMERCIAL_PENDING',
     ]);
     expect(inboxRow?.properties?.executionOrderStatus?.enum).toEqual([
       'CREATED',

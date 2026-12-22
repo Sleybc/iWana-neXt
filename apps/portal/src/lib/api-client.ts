@@ -6383,6 +6383,7 @@ export interface ListSubscribersParams {
   stratum?: number;
   contactPending?: boolean;
   fiscalIncomplete?: boolean;
+  pendingActivation?: boolean;
   withoutLiveServices?: boolean;
   /** ADR-110 D8 — etiqueta manual del catálogo (uuid). */
   tagId?: string;
@@ -7396,6 +7397,9 @@ export const subscribersApi = {
     }
     if (params?.fiscalIncomplete !== undefined) {
       searchParams.set('fiscalIncomplete', String(params.fiscalIncomplete));
+    }
+    if (params?.pendingActivation !== undefined) {
+      searchParams.set('pendingActivation', String(params.pendingActivation));
     }
     if (params?.withoutLiveServices !== undefined) {
       searchParams.set('withoutLiveServices', String(params.withoutLiveServices));

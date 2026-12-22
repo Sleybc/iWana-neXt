@@ -139,4 +139,34 @@ describe('SubscriberMobileCard', () => {
     expect(screen.getByRole('heading', { name: 'Anonimizado' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Llamar|WhatsApp/ })).toBeNull();
   });
+
+  it('«Por activar» dice qué falta en la tarjeta y no afirma nada sin requisitos', () => {
+    const { rerender } = render(
+      <ul>
+        <SubscriberMobileCard
+          subscriber={subscriberFixture({
+            activationRequirements: { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: true },
+          })}
+          index={0}
+          countryPrefix="+57"
+          onOpen={jest.fn()}
+        />
+      </ul>,
+    );
+    expect(
+      screen.getByText('Faltan datos fiscales · Falta teléfono o correo de contacto'),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ul>
+        <SubscriberMobileCard
+          subscriber={subscriberFixture({ privacyRestricted: true })}
+          index={0}
+          countryPrefix="+57"
+          onOpen={jest.fn()}
+        />
+      </ul>,
+    );
+    expect(screen.queryByText(/Faltan datos fiscales|Falta teléfono|Sin pendientes/)).toBeNull();
+  });
 });

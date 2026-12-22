@@ -40,7 +40,7 @@ import {
   ServiceProvisioning,
   TenantContext,
 } from '@iwana/db';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { buildPageMeta } from '../../common/pagination';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
@@ -954,14 +954,27 @@ export class ServiceProvisioningService {
     const limit = Math.min(100, Math.max(1, Math.trunc(input.limit)));
     const offset = (page - 1) * limit;
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      if (input.queue === 'FAILED') {
+      if (input.queue === 'FAILED' || input.queue === 'COMMERCIAL_PENDING') {
+        // Mismo criterio que `listPendingActivation`: PENDING, o BLOCKED por datos del suscriptor.
+        // atajo: recorre service_provisionings sin índice sobre commercial_activation_status; índice parcial si la tabla crece.
+        const activated = { tenantId, activatedAt: Not(IsNull()), status: Not('RELEASED') };
         const [rows, total] = await qr.manager.findAndCount(ServiceProvisioning, {
-          where: { tenantId, status: 'FAILED' },
-          order: { updatedAt: 'DESC' },
+          where:
+            input.queue === 'FAILED'
+              ? { tenantId, status: 'FAILED' }
+              : [
+                  { ...activated, commercialActivationStatus: 'PENDING' },
+                  {
+                    ...activated,
+                    commercialActivationStatus: 'BLOCKED',
+                    commercialActivationDetail: In(['CONTACT_REQUIRED', 'FISCAL_INCOMPLETE']),
+                  },
+                ],
+          order: { updatedAt: 'DESC', id: 'DESC' },
           skip: offset,
           take: limit,
         });
-        const snapshots = await this.executionOrderReadPort.getExecutionSnapshots(
+        const found = await this.executionOrderReadPort.getExecutionSnapshots(
           rows.map((service) => service.executionOrderId),
         );
         const serviceByOrder = new Map<string, ServiceProvisioning>();
@@ -970,6 +983,12 @@ export class ServiceProvisioningService {
             serviceByOrder.set(service.executionOrderId, service);
           }
         }
+        // El puerto de WFM no ordena: se respeta el orden de la página (updatedAt DESC, id DESC).
+        const snapshotById = new Map(found.map((snapshot) => [snapshot.id, snapshot]));
+        const snapshots = [
+          ...[...serviceByOrder.keys()].flatMap((id) => snapshotById.get(id) ?? []),
+          ...found.filter((snapshot) => !serviceByOrder.has(snapshot.id)),
+        ];
         return { snapshots, total, serviceByOrder };
       }
       const statuses =
@@ -1044,6 +1063,13 @@ export class ServiceProvisioningService {
           service?.failureReason === 'CLOSED_WITHOUT_CERTIFICATION'
             ? 'CLOSED_WITHOUT_CERTIFICATION'
             : null,
+        commercialActivation: service
+          ? {
+              status:
+                service.commercialActivationStatus as ServiceProvisioningDto['commercialActivation']['status'],
+              detail: this.activationDetail(service.commercialActivationDetail),
+            }
+          : null,
         closedAt: snapshot.closedAt,
         updatedAt:
           service?.updatedAt.toISOString() ?? snapshot.closedAt ?? new Date(0).toISOString(),

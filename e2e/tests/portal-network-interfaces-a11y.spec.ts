@@ -180,6 +180,7 @@ const closedInboxRow: ProvisioningInboxRowDto = {
   provisioningStatus: null,
   ip: null,
   failureReason: 'CLOSED_WITHOUT_CERTIFICATION',
+  commercialActivation: null,
   closedAt: NOW,
   updatedAt: NOW,
 };

@@ -279,6 +279,7 @@ describe('SubscribersController', () => {
       contactPending: 3,
       fiscalIncomplete: 4,
       withoutLiveServices: 5,
+      pendingActivation: 6,
     });
     subscribersServiceMock.findById.mockResolvedValue(mockSubscriber);
 
@@ -478,7 +479,12 @@ describe('SubscribersController', () => {
         | { parameters?: Array<{ name: string; in: string }> }
         | undefined;
       expect(listOperation?.parameters?.map(({ name }) => name)).toEqual(
-        expect.arrayContaining(['contactPending', 'fiscalIncomplete', 'withoutLiveServices']),
+        expect.arrayContaining([
+          'contactPending',
+          'fiscalIncomplete',
+          'withoutLiveServices',
+          'pendingActivation',
+        ]),
       );
       const queueSchema = document.paths['/crm/subscribers/queue-counts']?.get?.responses?.[
         '200'
@@ -490,6 +496,7 @@ describe('SubscribersController', () => {
           contactPending: expect.objectContaining({ type: 'integer' }),
           fiscalIncomplete: expect.objectContaining({ type: 'integer' }),
           withoutLiveServices: expect.objectContaining({ type: 'integer' }),
+          pendingActivation: expect.objectContaining({ type: 'integer' }),
         }),
       );
     } finally {
@@ -639,6 +646,85 @@ describe('SubscribersController', () => {
       expect(result.total).toBe(1);
     });
 
+    it('con pendingActivation pasa el alcance al servicio y trae qué falta por fila', async () => {
+      const meta = { page: 1, limit: 20, total: 2 };
+      subscribersServiceMock.findAll.mockResolvedValue({
+        data: [
+          { ...mockSubscriber, emailEncrypted: null, phoneEncrypted: null },
+          { ...mockSubscriber, id: 'sub-002', vatResponsibility: null },
+        ],
+        total: 2,
+        meta,
+      });
+
+      const result = await controller.findAll(
+        mockUser,
+        access(),
+        undefined, // status
+        undefined, // personType
+        undefined, // customerSegment
+        undefined, // stratum
+        undefined, // page
+        undefined, // limit
+        undefined, // sortBy
+        undefined, // sortDir
+        undefined, // contactPending
+        undefined, // fiscalIncomplete
+        undefined, // withoutLiveServices
+        true, // pendingActivation
+      );
+
+      expect(subscribersServiceMock.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({ pendingActivation: true }),
+      );
+      expect(result.data.map((item) => item.activationRequirements)).toEqual([
+        { fiscalMissing: [], contactMissing: true },
+        { fiscalMissing: ['VAT_RESPONSIBILITY'], contactMissing: false },
+      ]);
+    });
+
+    it('sin pendingActivation la fila no lleva activationRequirements', async () => {
+      subscribersServiceMock.findAll.mockResolvedValue({
+        data: [mockSubscriber],
+        total: 1,
+        meta: { page: 1, limit: 20, total: 1 },
+      });
+
+      const result = await controller.findAll(mockUser, access());
+
+      expect(result.data[0]).not.toHaveProperty('activationRequirements');
+    });
+
+    it('con pendingActivation omite activationRequirements en el titular con datos restringidos', async () => {
+      subscribersServiceMock.findAll.mockResolvedValue({
+        data: [
+          { ...mockSubscriber, privacyMarks: ['DATOS_BLOQUEADOS'] },
+          { ...mockSubscriber, id: 'sub-anon', anonymizedAt: new Date() },
+        ],
+        total: 1,
+        meta: { page: 1, limit: 20, total: 1 },
+      });
+
+      const result = await controller.findAll(
+        mockUser,
+        access(),
+        undefined, // status
+        undefined, // personType
+        undefined, // customerSegment
+        undefined, // stratum
+        undefined, // page
+        undefined, // limit
+        undefined, // sortBy
+        undefined, // sortDir
+        undefined, // contactPending
+        undefined, // fiscalIncomplete
+        undefined, // withoutLiveServices
+        true, // pendingActivation
+      );
+
+      for (const item of result.data) expect(item).not.toHaveProperty('activationRequirements');
+    });
+
     it('lista suscriptores sin filtros', async () => {
       subscribersServiceMock.findAll.mockResolvedValue({
         data: [mockSubscriber],
@@ -786,6 +872,7 @@ describe('SubscribersController', () => {
       contactPending: 3,
       fiscalIncomplete: 4,
       withoutLiveServices: 5,
+      pendingActivation: 6,
     });
     expect(subscribersServiceMock.getQueueCounts).toHaveBeenCalledTimes(1);
     expect(Reflect.getMetadata('permissions', controller.getQueueCounts as object)).toEqual([
@@ -884,6 +971,64 @@ describe('SubscribersController', () => {
       const auditEntry = JSON.stringify(auditServiceMock.log.mock.calls.at(-1)?.[0]);
       expect(auditEntry).toContain('(aplicado)');
       expect(auditEntry).not.toContain('Ana Privada');
+    });
+
+    it('con búsqueda de texto y pendingActivation conserva el alcance y trae qué falta por fila', async () => {
+      subscribersServiceMock.findAll.mockResolvedValue({
+        data: [{ ...mockSubscriber, emailEncrypted: null, phoneEncrypted: null }],
+        total: 1,
+        meta: { page: 1, limit: 20, total: 1 },
+      });
+      const user = { ...mockUser, role: UserRole.ADMIN } as JwtPayload;
+
+      const result = await controller.search(
+        { search: 'Ana' },
+        user,
+        access(),
+        undefined, // status
+        undefined, // personType
+        undefined, // customerSegment
+        undefined, // stratum
+        undefined, // page
+        undefined, // limit
+        undefined, // sortBy
+        undefined, // sortDir
+        true, // contactPending
+        undefined, // fiscalIncomplete
+        undefined, // withoutLiveServices
+        true, // pendingActivation
+      );
+
+      expect(subscribersServiceMock.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({ search: 'Ana', pendingActivation: true, contactPending: true }),
+      );
+      expect(result.data[0]).toHaveProperty('activationRequirements', {
+        fiscalMissing: [],
+        contactMissing: true,
+      });
+    });
+
+    it('con pendingActivation y sin texto exige búsqueda libre: no abre la búsqueda exacta', async () => {
+      await expect(
+        controller.search(
+          { documentNumber: '12345678' },
+          mockUser,
+          access(),
+          undefined, // status
+          undefined, // personType
+          undefined, // customerSegment
+          undefined, // stratum
+          undefined, // page
+          undefined, // limit
+          undefined, // sortBy
+          undefined, // sortDir
+          undefined, // contactPending
+          undefined, // fiscalIncomplete
+          undefined, // withoutLiveServices
+          true, // pendingActivation
+        ),
+      ).rejects.toThrow('Los filtros y la paginación solo se admiten con búsqueda libre');
+      expect(subscribersServiceMock.findAll).not.toHaveBeenCalled();
     });
   });
 

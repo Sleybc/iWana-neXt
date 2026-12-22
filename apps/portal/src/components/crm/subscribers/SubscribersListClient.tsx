@@ -64,6 +64,7 @@ import {
   formatSubscriberDate,
   formatSubscriberName,
   formatSubscriberListIdentityDetails,
+  formatSubscriberActivationPending,
   formatSubscriberPrimaryService,
 } from './subscriber-ui';
 import { useSubscriberFieldAccess } from './subscriber-field-access';
@@ -341,6 +342,7 @@ function SubscribersListClientInner() {
     if (stratumFilter) params.stratum = Number(stratumFilter);
     if (tagFilter) params.tagId = tagFilter;
     if (queueSlug === 'contactPending') params.contactPending = true;
+    if (queueSlug === 'pendingActivation') params.pendingActivation = true;
     if (queueSlug === 'fiscalIncomplete') params.fiscalIncomplete = true;
     if (queueSlug === 'withoutLiveServices') params.withoutLiveServices = true;
     // El BE ignora sortBy fuera de sortableFields (Ola 2 deuda: hoy []).
@@ -497,15 +499,15 @@ function SubscribersListClientInner() {
     }
   }, [page]);
 
-  const hasActiveFilters = Boolean(
+  const hasFiltersBesideQueue = Boolean(
     searchDraft.trim() ||
-    queueSlug ||
     statusFilter ||
     personTypeFilter ||
     segmentFilter ||
     stratumFilter ||
     tagFilter,
   );
+  const hasActiveFilters = hasFiltersBesideQueue || Boolean(queueSlug);
 
   const pageCount = meta.totalPages ?? (meta.total > 0 ? 1 : 0);
   const effectivePage = meta.page ?? page;
@@ -873,11 +875,19 @@ function SubscribersListClientInner() {
             <EmptyState
               variant="embedded"
               icon={<CircleDashed />}
-              title={hasActiveFilters ? 'No se encontraron resultados' : 'Aún no hay suscriptores'}
+              title={
+                queueSlug === 'pendingActivation' && !hasFiltersBesideQueue
+                  ? 'Nada por activar'
+                  : hasActiveFilters
+                    ? 'No se encontraron resultados'
+                    : 'Aún no hay suscriptores'
+              }
               message={
-                hasActiveFilters
-                  ? 'Ajusta la búsqueda o limpia los filtros para ver otros suscriptores.'
-                  : 'Los suscriptores aparecen después de su primera activación.'
+                queueSlug === 'pendingActivation' && !hasFiltersBesideQueue
+                  ? 'No hay suscriptores por activar.'
+                  : hasActiveFilters
+                    ? 'Ajusta la búsqueda o limpia los filtros para ver otros suscriptores.'
+                    : 'Los suscriptores aparecen después de su primera activación.'
               }
             />
           ) : null}
@@ -908,6 +918,7 @@ function SubscribersListClientInner() {
                         documentRestricted: !fieldAccess.documentList,
                       });
                       const service = formatSubscriberPrimaryService(subscriber);
+                      const activationPending = formatSubscriberActivationPending(subscriber);
 
                       return (
                         <TableRow
@@ -959,6 +970,9 @@ function SubscribersListClientInner() {
                           </TableCell>
                           <TableCell>
                             <p className="font-medium">{service.title}</p>
+                            {activationPending ? (
+                              <p className="mt-1 text-sm font-medium">{activationPending}</p>
+                            ) : null}
                             {service.details ? (
                               <p className="mt-1 text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
                                 {service.details}

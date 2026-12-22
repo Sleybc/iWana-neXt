@@ -256,7 +256,12 @@ export interface TechnicianProvisioningViewDto {
   updatedAt: string | null;
 }
 
-export type ProvisioningInboxQueue = 'IN_EXECUTION' | 'FAILED' | 'CLOSED_UNPROVISIONED';
+/** `COMMERCIAL_PENDING`: servicio activado cuya activación comercial espera datos del suscriptor. */
+export type ProvisioningInboxQueue =
+  | 'IN_EXECUTION'
+  | 'FAILED'
+  | 'CLOSED_UNPROVISIONED'
+  | 'COMMERCIAL_PENDING';
 
 export interface ProvisioningInboxRowDto {
   queue: ProvisioningInboxQueue;
@@ -270,6 +275,8 @@ export interface ProvisioningInboxRowDto {
   provisioningStatus: ServiceProvisioningStatus | null;
   ip: string | null;
   failureReason: 'CLOSED_WITHOUT_CERTIFICATION' | null;
+  /** Activación comercial del aprovisionamiento de la fila; `null` si la orden aún no lo tiene. */
+  commercialActivation: ServiceProvisioningDto['commercialActivation'] | null;
   closedAt: string | null;
   updatedAt: string;
 }

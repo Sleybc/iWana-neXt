@@ -600,6 +600,7 @@ describeWithDb('Contacto pendiente de subscriber — PostgreSQL real', () => {
       TenantContext.run(context(), () => subscribersService.findAll({ contactPending: true })),
       TenantContext.run(context(), () => subscribersService.findAll({ fiscalIncomplete: true })),
       TenantContext.run(context(), () => subscribersService.findAll({ withoutLiveServices: true })),
+      TenantContext.run(context(), () => subscribersService.findAll({ pendingActivation: true })),
     ]);
     expect({
       active: filteredQueues[0].total,
@@ -607,6 +608,7 @@ describeWithDb('Contacto pendiente de subscriber — PostgreSQL real', () => {
       contactPending: filteredQueues[2].total,
       fiscalIncomplete: filteredQueues[3].total,
       withoutLiveServices: filteredQueues[4].total,
+      pendingActivation: filteredQueues[5].total,
     }).toEqual(after);
     const nonAnonymized = fixture.filter((row) => !row.anonymized);
     const expectedFiscalIncomplete = nonAnonymized.filter(

@@ -2885,7 +2885,7 @@
             "required": true,
             "in": "query",
             "schema": {
-              "enum": ["IN_EXECUTION", "FAILED", "CLOSED_UNPROVISIONED"],
+              "enum": ["IN_EXECUTION", "FAILED", "CLOSED_UNPROVISIONED", "COMMERCIAL_PENDING"],
               "type": "string"
             }
           }
@@ -5419,8 +5419,8 @@
   },
   "info": {
     "title": "iWana neXt API — contrato MOD13",
-    "description": "Contrato de re-sync runtime MOD13 v1.16 congelado por G4, aditivo a la congelación histórica v1.15. Conserva las 35 operaciones/29 paths y corrige la semántica documentada de IP_PREFIX: confirmedGateway puede diferir de la IP fuente si es utilizable dentro del CIDR. Desde ADR-120 ola 2 (D-6) cada operación declara x-required-permissions y ninguna x-required-roles: el permiso es la única autoridad. Su 404 RESOURCE_NOT_FOUND es uniforme para orden inexistente o fuera de ámbito. Cada x-error-codes limita el enum del body al status de esa operación; las respuestas 401 usan UnauthorizedResponseDto. Las respuestas 400 pueden incluir el body estándar de Nest para pipes class-validator/ParseUUIDPipe y el body NetworkErrorDto para códigos de dominio. Cada respuesta 2xx documenta su schema JSON salvo declaración explícita de ausencia de body. x-conditional-permissions documenta el permiso adicional para leer candidatas INTERFACE_ADDRESS.",
-    "version": "1.16"
+    "description": "Contrato de re-sync runtime MOD13 v1.17 congelado por G4, aditivo a la v1.16 y a la congelación histórica v1.15. Conserva las 35 operaciones/29 paths y corrige la semántica documentada de IP_PREFIX: confirmedGateway puede diferir de la IP fuente si es utilizable dentro del CIDR. Desde ADR-120 ola 2 (D-6) cada operación declara x-required-permissions y ninguna x-required-roles: el permiso es la única autoridad. Su 404 RESOURCE_NOT_FOUND es uniforme para orden inexistente o fuera de ámbito. Cada x-error-codes limita el enum del body al status de esa operación; las respuestas 401 usan UnauthorizedResponseDto. Las respuestas 400 pueden incluir el body estándar de Nest para pipes class-validator/ParseUUIDPipe y el body NetworkErrorDto para códigos de dominio. Cada respuesta 2xx documenta su schema JSON salvo declaración explícita de ausencia de body. x-conditional-permissions documenta el permiso adicional para leer candidatas INTERFACE_ADDRESS.",
+    "version": "1.17"
   },
   "tags": [
     {
@@ -7738,7 +7738,7 @@
         "properties": {
           "queue": {
             "type": "string",
-            "enum": ["IN_EXECUTION", "FAILED", "CLOSED_UNPROVISIONED"]
+            "enum": ["IN_EXECUTION", "FAILED", "CLOSED_UNPROVISIONED", "COMMERCIAL_PENDING"]
           },
           "executionOrderId": {
             "type": "string",
@@ -7797,6 +7797,14 @@
             "enum": ["CLOSED_WITHOUT_CERTIFICATION", null],
             "nullable": true
           },
+          "commercialActivation": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommercialActivationDto"
+              }
+            ]
+          },
           "closedAt": {
             "type": "string",
             "format": "date-time",
@@ -7819,6 +7827,7 @@
           "provisioningStatus",
           "ip",
           "failureReason",
+          "commercialActivation",
           "closedAt",
           "updatedAt"
         ]
@@ -8243,7 +8252,13 @@
           "detail": {
             "type": "string",
             "nullable": true,
-            "enum": ["CONTACT_REQUIRED", "FISCAL_INCOMPLETE", "NO_EXPEDIENTE", null]
+            "enum": [
+              "NO_EXPEDIENTE",
+              "CONTACT_REQUIRED",
+              "FISCAL_INCOMPLETE",
+              "CONTRACT_UNSIGNED",
+              null
+            ]
           }
         },
         "required": ["status", "detail"]
@@ -8296,5 +8311,5 @@
   "x-contract-kind": "TARGET",
   "x-contract-status": "FROZEN_BY_G4_RESYNC",
   "x-runtime-parity-status": "VERIFIED_O2_M_RUNTIME_PARITY",
-  "x-contract-source": "docs/specs/2026-10-26-mod13-interfaces-api.md v1.16 + re-sync runtime G4 v1.16"
+  "x-contract-source": "docs/specs/2026-10-26-mod13-interfaces-api.md v1.17 + re-sync runtime G4 v1.17"
 }

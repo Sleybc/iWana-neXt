@@ -74,6 +74,7 @@ import {
   CONTACT_PENDING_SQL,
   FISCAL_INCOMPLETE_SQL,
   HAS_LIVE_SERVICES_SQL,
+  PENDING_ACTIVATION_SCOPE_SQL,
 } from './subscriber-queue-predicates';
 import { VatTreatmentService } from './vat-treatment.service';
 import { SubscriberStatusTransitionService } from './subscriber-status-transition.service';
@@ -803,6 +804,8 @@ export class SubscribersService implements CrmSubscriberReadPort {
     contactPending?: boolean | undefined;
     fiscalIncomplete?: boolean | undefined;
     withoutLiveServices?: boolean | undefined;
+    /** Bandeja «Por activar»: sustituye el alcance de la lista por {@link PENDING_ACTIVATION_SCOPE_SQL}. */
+    pendingActivation?: boolean | undefined;
     tagId?: string | undefined;
     excludeBlocked?: boolean | undefined;
     canSeeBlocked?: boolean | undefined;
@@ -829,7 +832,12 @@ export class SubscribersService implements CrmSubscriberReadPort {
         addPrimaryServiceProjection(query);
 
         query.andWhere('s.tenantId = :tenantId', { tenantId });
-        query.andWhere(LISTED_SUBSCRIBER_SCOPE_SQL);
+        if (filters.pendingActivation) {
+          // Mismo criterio que el conteo: el titular anonimizado no entra en la bandeja.
+          query.andWhere(PENDING_ACTIVATION_SCOPE_SQL).andWhere('s.anonymizedAt IS NULL');
+        } else {
+          query.andWhere(LISTED_SUBSCRIBER_SCOPE_SQL);
+        }
 
         if (filters.status) {
           query.andWhere('s.status = :status', { status: filters.status });
@@ -995,12 +1003,23 @@ export class SubscribersService implements CrmSubscriberReadPort {
         without_live_services: string | number;
       }>;
       const counts = rows[0];
+      // Alcance aparte: la bandeja «Por activar» no entra en los conteos de arriba.
+      const pending = (await qr.query(
+        `SELECT count(*)::int AS total
+           FROM subscribers s
+          WHERE s.tenant_id = $1
+            AND s.deleted_at IS NULL
+            AND s.anonymized_at IS NULL
+            AND ${PENDING_ACTIVATION_SCOPE_SQL}`,
+        [tenantId],
+      )) as Array<{ total: number | string }>;
       return SubscriberQueueCountsSchema.parse({
         active: Number(counts?.active ?? 0),
         suspended: Number(counts?.suspended ?? 0),
         contactPending: Number(counts?.contact_pending ?? 0),
         fiscalIncomplete: Number(counts?.fiscal_incomplete ?? 0),
         withoutLiveServices: Number(counts?.without_live_services ?? 0),
+        pendingActivation: Number(pending?.[0]?.total ?? 0),
       });
     });
   }

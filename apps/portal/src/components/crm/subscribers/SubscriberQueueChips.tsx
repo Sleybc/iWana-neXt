@@ -8,6 +8,7 @@ export const SUBSCRIBER_QUEUE_OPTIONS = [
   { value: 'active', label: 'Activos', countKey: 'active' },
   { value: 'suspended', label: 'Suspendidos', countKey: 'suspended' },
   { value: 'contactPending', label: 'Contacto pendiente', countKey: 'contactPending' },
+  { value: 'pendingActivation', label: 'Por activar', countKey: 'pendingActivation' },
   { value: 'fiscalIncomplete', label: 'Datos fiscales incompletos', countKey: 'fiscalIncomplete' },
   {
     value: 'withoutLiveServices',

@@ -1,6 +1,6 @@
 import { titularAnonymizedConflict } from '../crm/subscribers/guards/titular-anonymized-conflict';
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, In, IsNull, Not } from 'typeorm';
 import {
   IpAssignment,
   Ipv4Network,
@@ -1275,7 +1275,7 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
 
     expect(manager.findAndCount).toHaveBeenCalledWith(ServiceProvisioning, {
       where: { tenantId: 'tenant-001', status: 'FAILED' },
-      order: { updatedAt: 'DESC' },
+      order: { updatedAt: 'DESC', id: 'DESC' },
       skip: 0,
       take: 1,
     });
@@ -1315,6 +1315,111 @@ describe('ServiceProvisioningService uncovered lifecycle branches', () => {
       totalPages: 2,
       hasMore: true,
     });
+  });
+
+  it('listInbox COMMERCIAL_PENDING lista servicios activados con activación comercial pendiente y su causa', async () => {
+    const row = reserveRow({
+      id: 'provisioning-pending',
+      executionOrderId: 'eo-pending',
+      status: 'ACTIVE',
+      activatedAt: new Date('2026-12-20T10:00:00.000Z'),
+      commercialActivationStatus: 'BLOCKED',
+      commercialActivationDetail: 'FISCAL_INCOMPLETE',
+    });
+    const { service, manager, executionOrderReadPort } = createService({
+      executionOrderReadPort: {
+        getExecutionSnapshots: jest
+          .fn()
+          .mockResolvedValue([order('technician-001', { id: 'eo-pending' })]),
+      },
+    });
+    manager.findAndCount.mockResolvedValue([[row as never], 1]);
+    manager.find.mockResolvedValue([]);
+
+    const result = await service.listInbox(
+      { queue: 'COMMERCIAL_PENDING', page: 1, limit: 20 },
+      actor,
+    );
+
+    const activated = {
+      tenantId: 'tenant-001',
+      activatedAt: Not(IsNull()),
+      status: Not('RELEASED'),
+    };
+    expect(manager.findAndCount).toHaveBeenCalledWith(ServiceProvisioning, {
+      where: [
+        { ...activated, commercialActivationStatus: 'PENDING' },
+        {
+          ...activated,
+          commercialActivationStatus: 'BLOCKED',
+          commercialActivationDetail: In(['CONTACT_REQUIRED', 'FISCAL_INCOMPLETE']),
+        },
+      ],
+      order: { updatedAt: 'DESC', id: 'DESC' },
+      skip: 0,
+      take: 20,
+    });
+    expect(executionOrderReadPort.getExecutionSnapshots).toHaveBeenCalledWith(['eo-pending']);
+    expect(result.data).toEqual([
+      expect.objectContaining({
+        queue: 'COMMERCIAL_PENDING',
+        serviceProvisioningId: 'provisioning-pending',
+        provisioningStatus: 'ACTIVE',
+        commercialActivation: { status: 'BLOCKED', detail: 'FISCAL_INCOMPLETE' },
+      }),
+    ]);
+  });
+
+  it('listInbox FAILED y COMMERCIAL_PENDING conservan el orden de la página aunque el puerto devuelva los snapshots desordenados', async () => {
+    for (const queue of ['FAILED', 'COMMERCIAL_PENDING'] as const) {
+      const rows = ['eo-c', 'eo-a', 'eo-b'].map((executionOrderId, index) =>
+        reserveRow({ id: `provisioning-${index}`, executionOrderId, status: 'FAILED' }),
+      );
+      const { service, manager } = createService({
+        executionOrderReadPort: {
+          getExecutionSnapshots: jest
+            .fn()
+            .mockResolvedValue(
+              ['eo-a', 'eo-b', 'eo-c'].map((id) => order(null, { id, executionOrderNumber: id })),
+            ),
+        },
+      });
+      manager.findAndCount.mockResolvedValue([rows as never[], 3]);
+      manager.find.mockResolvedValue([]);
+
+      const result = await service.listInbox({ queue, page: 1, limit: 20 }, actor);
+
+      expect(result.data.map((row) => row.executionOrderId)).toEqual(['eo-c', 'eo-a', 'eo-b']);
+    }
+  });
+
+  it('listInbox proyecta commercialActivation por fila y null cuando la orden no tiene servicio', async () => {
+    const row = reserveRow({
+      id: 'provisioning-unsigned',
+      executionOrderId: 'eo-unsigned',
+      status: 'FAILED',
+      commercialActivationStatus: 'BLOCKED',
+      commercialActivationDetail: 'CONTRACT_UNSIGNED',
+    });
+    const { service, manager } = createService({
+      executionOrderReadPort: {
+        getExecutionSnapshots: jest
+          .fn()
+          .mockResolvedValue([
+            order(null, { id: 'eo-unsigned' }),
+            order(null, { id: 'eo-without-service' }),
+          ]),
+      },
+    });
+    manager.findAndCount.mockResolvedValue([[row as never], 2]);
+    manager.find.mockResolvedValue([]);
+
+    const result = await service.listInbox({ queue: 'FAILED', page: 1, limit: 20 }, actor);
+
+    expect(result.data.map((item) => item.commercialActivation)).toEqual([
+      { status: 'BLOCKED', detail: 'CONTRACT_UNSIGNED' },
+      null,
+    ]);
   });
 
   it('listInbox IN_EXECUTION excluye órdenes ya aprovisionadas y proyecta filas encontradas', async () => {

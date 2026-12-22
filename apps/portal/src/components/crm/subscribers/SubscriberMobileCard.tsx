@@ -8,6 +8,7 @@ import { privacyDisplayValue } from '@/components/privacy/privacy-display';
 import { SubscriberContactActions } from './SubscriberContactActions';
 import { RestrictedByRole, useSubscriberFieldAccess } from './subscriber-field-access';
 import {
+  formatSubscriberActivationPending,
   formatSubscriberListIdentityDetails,
   formatSubscriberName,
   formatSubscriberPrimaryService,
@@ -43,6 +44,7 @@ export function SubscriberMobileCard({
     documentRestricted: !fieldAccess.documentList,
   });
   const service = formatSubscriberPrimaryService(subscriber);
+  const activationPending = formatSubscriberActivationPending(subscriber);
 
   function openSummary() {
     const trigger = summaryButtonRef.current;
@@ -94,6 +96,9 @@ export function SubscriberMobileCard({
                   </span>
                 ) : null}
               </span>
+              {activationPending ? (
+                <span className="break-words text-sm font-medium">{activationPending}</span>
+              ) : null}
             </span>
           </ListRow>
 
