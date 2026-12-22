@@ -2,6 +2,14 @@
 
 Generado por `pnpm release` desde packages/shared/src/release/release-notes.json; no editar a mano.
 
+## v0.1.5 — 2026-12-22
+
+- Una oportunidad se cierra sola cuando el suscriptor queda activo, y su etapa sigue a la visita de instalación: pasa a Instalación agendada al agendarla y vuelve a Listo para instalación si la visita no se realiza.
+- Suscriptores muestra los prospectos que faltan por activar y qué les falta.
+- Al cerrar una orden de trabajo puedes elegir No ejecutada, con su causa, una nota y la foto del intento. Si algo impide el cierre, el aviso aparece junto al botón y dice qué falta.
+- En Programación puedes cancelar una visita, y Mover a pendientes conserva la misma visita y su orden de trabajo para cuando la vuelvas a agendar.
+- El detalle de una oportunidad se actualiza solo al volver a la pestaña, y Viabilidad técnica señala los campos que faltan.
+
 ## v0.1.4 — 2026-12-21
 
 - El ingreso al portal y a la consola tiene un diseño nuevo, más claro y con textos más cortos. Las pantallas para recuperar tu contraseña y verificar tu cuenta usan el mismo estilo.
