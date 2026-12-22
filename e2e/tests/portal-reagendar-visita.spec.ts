@@ -422,6 +422,7 @@ test.describe('Flujo feliz', () => {
       'Ver detalle',
       'Reagendar',
       'Mover a pendientes',
+      'Cancelar visita',
     ]);
     await capture(page, 'menu-mas-acciones');
     // Escape cierra el menú y devuelve el foco al «⋯».
