@@ -4,8 +4,16 @@
 // (`selectedExecutionOrder` null): antes el botón quedaba inerte porque el
 // único origen del id era la OT seleccionada.
 import { act, renderHook } from '@testing-library/react';
-import { ExecutionOrderItemAction, InventoryDisposition } from '@iwana/shared';
+import {
+  ExecutionOrderItemAction,
+  ExecutionOrderResult,
+  InventoryDisposition,
+} from '@iwana/shared';
 import { useExecutionOrderConsole } from './use-execution-order-console';
+import {
+  NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY,
+  useExecutionOrderCloseForm,
+} from './use-execution-order-close-form';
 import { ApiError, inventoryApi, tasksApi } from '@/lib/api-client';
 
 function futureEvidenceExpiry(): string {
@@ -37,6 +45,7 @@ jest.mock('@/lib/api-client', () => ({
       getEvidenceAsset: jest.fn(),
       registerEvidence: jest.fn(),
       registerItemUsage: jest.fn(),
+      close: jest.fn(),
     },
   },
 }));
@@ -384,5 +393,93 @@ describe('useExecutionOrderConsole — reintento de apertura (OLA 4.1)', () => {
       undefined,
       'stable-row-key',
     );
+  });
+});
+
+describe('cierre «No ejecutada» — versión de la orden al enviar', () => {
+  const close = () => jest.mocked(tasksApi.executionOrders.close);
+  const photo = { name: 'fachada.jpg', type: 'image/jpeg', size: 10, lastModified: 1 } as File;
+
+  async function setup(requiresEvidence: boolean) {
+    let version = 7;
+    jest
+      .mocked(tasksApi.executionOrders.get)
+      .mockImplementation(async () => ({ id: 'eo-close', version }) as never);
+    jest.mocked(tasksApi.executionOrders.uploadEvidenceAsset).mockReset().mockResolvedValue({
+      intentId: 'intent',
+      mediaAssetId: 'asset',
+      status: 'PENDING_ANALYSIS',
+      expiresAt: futureEvidenceExpiry(),
+    });
+    jest.mocked(tasksApi.executionOrders.getEvidenceAsset).mockReset().mockResolvedValue({
+      intentId: 'intent',
+      mediaAssetId: 'asset',
+      status: 'AVAILABLE',
+      expiresAt: futureEvidenceExpiry(),
+    });
+    jest
+      .mocked(tasksApi.executionOrders.registerEvidence)
+      .mockReset()
+      .mockImplementation(async () => {
+        version += 1;
+        return {} as never;
+      });
+    close()
+      .mockReset()
+      .mockResolvedValue({} as never);
+
+    const hook = renderHook(() => {
+      const console = useExecutionOrderConsole();
+      const form = useExecutionOrderCloseForm({
+        orderId: console.selectedExecutionOrder?.id,
+        itemUsage: [],
+        template: null,
+        evidence: [],
+        nonRealizationCauses: [{ id: 'cause-1', code: 'CAUSA', requiresEvidence } as never],
+        onUploadNonRealizationEvidence: (file) =>
+          console.handleUploadEvidence(file, NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY, {
+            evidenceType: 'PHOTO',
+          }),
+        onCloseOrder: console.handleCloseExecutionOrder,
+      });
+      return { console, form };
+    });
+    await act(async () => {
+      await hook.result.current.console.openExecutionOrder('eo-close');
+    });
+    act(() => {
+      const { form } = hook.result.current;
+      form.setCloseResult(ExecutionOrderResult.NOT_EXECUTED);
+      form.setSelectedNonRealizationCauseId('cause-1');
+      form.setCloseSummary('Sin acceso');
+      if (requiresEvidence) form.setNonRealizationEvidenceFile(photo);
+    });
+    return hook;
+  }
+
+  const confirm = (hook: Awaited<ReturnType<typeof setup>>) =>
+    act(async () => {
+      await hook.result.current.form.handleCloseConfirm();
+    });
+
+  it('con foto, envía el cierre con la versión posterior al registro y no la vuelve a subir', async () => {
+    const hook = await setup(true);
+    close().mockRejectedValueOnce(new ApiError(422, 'OTRA_CAUSA', 'Rechazado'));
+
+    await confirm(hook);
+    await confirm(hook);
+
+    expect(tasksApi.executionOrders.uploadEvidenceAsset).toHaveBeenCalledTimes(1);
+    expect(tasksApi.executionOrders.registerEvidence).toHaveBeenCalledTimes(1);
+    expect(close().mock.calls.map((call) => call[2])).toEqual([8, 8]);
+  });
+
+  it('sin foto, envía el cierre con la versión vigente', async () => {
+    const hook = await setup(false);
+
+    await confirm(hook);
+
+    expect(tasksApi.executionOrders.uploadEvidenceAsset).not.toHaveBeenCalled();
+    expect(close()).toHaveBeenCalledWith('eo-close', expect.anything(), 7);
   });
 });

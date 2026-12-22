@@ -298,10 +298,17 @@ export function useExecutionOrderConsoleAdapter() {
     [custody],
   );
 
+  // Detalle releído tras la última escritura: el cierre encadena foto y cierre en el mismo
+  // manejador, cuyo `selectedExecutionOrder` es todavía el del render anterior.
+  const refreshedOrderRef = useRef<ExecutionOrderDetailResponse | null>(null);
+
   const refreshExecutionOrder = useExecutionOrderRefresh({
     openExecutionOrder,
     selectedExecutionOrder,
-    setDetail: setSelectedExecutionOrder,
+    setDetail: (detail) => {
+      refreshedOrderRef.current = detail;
+      setSelectedExecutionOrder(detail);
+    },
     setActivities: setExecutionOrderActivities,
     setActivitiesMeta: setExecutionOrderActivitiesMeta,
     setItemUsage: setExecutionOrderItemUsage,
@@ -718,7 +725,12 @@ export function useExecutionOrderConsoleAdapter() {
     const context = beginExecutionOrderMutation();
     if (!context) return;
     try {
-      await tasksApi.executionOrders.close(context.order.id, payload, context.order.version);
+      const refreshed = refreshedOrderRef.current;
+      const version =
+        refreshed?.id === context.order.id && refreshed.version > context.order.version
+          ? refreshed.version
+          : context.order.version;
+      await tasksApi.executionOrders.close(context.order.id, payload, version);
       await refreshExecutionOrder(context.order.id, 'close');
       if (isCurrentExecutionOrderMutation(context)) {
         setExecutionOrderSuccess('El cierre fue registrado.');

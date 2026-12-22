@@ -94,6 +94,8 @@ export function useExecutionOrderCloseForm({
   const [nonRealizationNote, setNonRealizationNote] = useState('');
   const [nonRealizationEvidenceFile, setNonRealizationEvidenceFile] = useState<File | null>(null);
   const nonRealizationEvidenceRef = useRef<HTMLInputElement>(null);
+  // Foto ya registrada en la OT: si el cierre falla, el reintento no la vuelve a subir.
+  const registeredPhotoRef = useRef<{ orderId: typeof orderId; file: File } | null>(null);
 
   // El borrador pertenece a una orden: al cambiar de OT (o cerrar el drawer) no se arrastra.
   useEffect(() => {
@@ -198,10 +200,13 @@ export function useExecutionOrderCloseForm({
       isNotExecuted &&
       nonRealizationRequiresEvidence &&
       nonRealizationEvidenceFile &&
-      onUploadNonRealizationEvidence
+      onUploadNonRealizationEvidence &&
+      (registeredPhotoRef.current?.orderId !== orderId ||
+        registeredPhotoRef.current?.file !== nonRealizationEvidenceFile)
     ) {
       const registered = await onUploadNonRealizationEvidence(nonRealizationEvidenceFile);
       if (registered === false) return;
+      registeredPhotoRef.current = { orderId, file: nonRealizationEvidenceFile };
     }
     const payload: CloseExecutionOrderDto = {
       result: closeResult,
@@ -239,6 +244,7 @@ export function useExecutionOrderCloseForm({
     nonRealizationRequiresEvidence,
     nonRealizationEvidenceFile,
     onUploadNonRealizationEvidence,
+    orderId,
   ]);
 
   return {
