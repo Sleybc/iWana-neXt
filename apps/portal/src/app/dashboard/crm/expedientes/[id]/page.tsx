@@ -118,11 +118,13 @@ import {
   canScheduleInstallation,
   hasMissingOperationalRefsForInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
+import { DiscardBlockedAlert } from '@/components/crm/expedientes/DiscardBlockedAlert';
 import { ExpedienteSchedulingActions } from '@/components/crm/expedientes/ExpedienteSchedulingActions';
 import { useCrmInstallationFieldWork } from '@/components/crm/expedientes/useCrmInstallationFieldWork';
 import { useCrmVisitRequestAction } from '@/components/crm/expedientes/useCrmVisitRequestAction';
 import {
   formatMissingFieldsMessage,
+  isDiscardVisitActiveError,
   getSafeCrmErrorMessage,
   readMissingFields,
 } from '@/components/crm/expedientes/crm-error-message';
@@ -284,6 +286,7 @@ export default function ExpedienteDetailPage() {
   const [actionMessageTone, setActionMessageTone] = useState<'success' | 'error' | 'info'>('info');
   // Aviso que acompaña a un mensaje de éxito; solo se muestra mientras ese mensaje siga vigente.
   const [actionNote, setActionNote] = useState<{ forMessage: string; text: string } | null>(null);
+  const [discardBlocked, setDiscardBlocked] = useState(false);
   const [reactivateBlocked, setReactivateBlocked] = useState<ReactivateBlocked | null>(null);
   const [lockedSections, setLockedSections] = useState<Set<SectionId>>(new Set());
   const [currentAttribution, setCurrentAttribution] =
@@ -994,6 +997,7 @@ export default function ExpedienteDetailPage() {
 
     try {
       setActionMessage(null);
+      setDiscardBlocked(false);
 
       // No hay secciones con campos requeridos pre-transición que deban auto-persistirse.
       // Billing e instalación ya no son secciones del expediente.
@@ -1017,6 +1021,10 @@ export default function ExpedienteDetailPage() {
         setActionMessage('Transición aplicada correctamente.');
       }
     } catch (err) {
+      if (targetStatus === 'DESCARTADO' && isDiscardVisitActiveError(err)) {
+        setDiscardBlocked(true);
+        return;
+      }
       setActionMessageTone('error');
       if (
         targetStatus === 'LISTO_PARA_INSTALACION' &&
@@ -1170,6 +1178,7 @@ export default function ExpedienteDetailPage() {
           ) : null}
         </Alert>
       )}
+      {discardBlocked ? <DiscardBlockedAlert /> : null}
       {coordinationError && (
         <Alert variant="error">
           <AlertTitle>No fue posible coordinar la visita</AlertTitle>

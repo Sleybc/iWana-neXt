@@ -1285,6 +1285,63 @@ describe('ExpedienteDetailPage', () => {
       expect(crmApiMock.transitionExpedienteStatus).not.toHaveBeenCalled();
     });
 
+    describe('descartar con una visita de instalación vigente (R6)', () => {
+      async function discardWith(error: unknown) {
+        mockBootstrap({}, 'LISTO_PARA_INSTALACION');
+        crmApiMock.transitionExpedienteStatus.mockRejectedValue(error);
+        render(<ExpedienteDetailPage />);
+        fireEvent.click(await screen.findByLabelText('Nuevo estado'));
+        fireEvent.click(await screen.findByRole('option', { name: 'Descartado' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+      }
+
+      it('409 EXPEDIENTE_DISCARD_VISIT_ACTIVE: explica el bloqueo con texto propio', async () => {
+        await discardWith(new ApiError(409, 'EXPEDIENTE_DISCARD_VISIT_ACTIVE', 'mensaje crudo'));
+
+        const title = await screen.findByText('No se puede descartar la oportunidad');
+        expect(title.parentElement).toHaveTextContent(
+          'Tiene una visita de instalación vigente. Cancélala primero en Programación; si la orden de trabajo aún no tiene cita, anúlala en Operaciones.',
+        );
+        expect(screen.queryByText('mensaje crudo')).not.toBeInTheDocument();
+        expect(screen.queryByText('No fue posible completar la acción')).not.toBeInTheDocument();
+      });
+
+      it('el aviso se anuncia como alerta y desaparece al reintentar con la visita ya cancelada', async () => {
+        await discardWith(new ApiError(409, 'EXPEDIENTE_DISCARD_VISIT_ACTIVE', 'mensaje crudo'));
+        const alert = (await screen.findByText('No se puede descartar la oportunidad')).closest(
+          '[role="alert"]',
+        );
+        expect(alert).not.toBeNull();
+
+        crmApiMock.transitionExpedienteStatus.mockResolvedValue({
+          data: {},
+          transitionWarning: null,
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Aplicar transición' }));
+
+        await waitFor(() =>
+          expect(
+            screen.queryByText('No se puede descartar la oportunidad'),
+          ).not.toBeInTheDocument(),
+        );
+        expect(crmApiMock.transitionExpedienteStatus).toHaveBeenCalledTimes(2);
+      });
+
+      it('un 409 con otro código no muestra el aviso de visita', async () => {
+        await discardWith(new ApiError(409, 'OTRO_CONFLICTO', 'conflicto'));
+
+        expect(await screen.findByText('No fue posible completar la acción')).toBeInTheDocument();
+        expect(screen.queryByText('No se puede descartar la oportunidad')).not.toBeInTheDocument();
+      });
+
+      it('409 EXPEDIENTE_CHANGED no muestra ese aviso', async () => {
+        await discardWith(new ApiError(409, 'EXPEDIENTE_CHANGED', 'cambió'));
+
+        expect(await screen.findByText('No fue posible completar la acción')).toBeInTheDocument();
+        expect(screen.queryByText('No se puede descartar la oportunidad')).not.toBeInTheDocument();
+      });
+    });
+
     it.each(['', '   '])(
       'UX8: enviar sin motivo (%j) no llama a la API, muestra el error y enfoca el campo',
       async (text) => {

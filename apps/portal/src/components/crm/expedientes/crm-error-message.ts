@@ -34,3 +34,12 @@ export function formatMissingFieldsMessage(missing: string[]): string {
   const extra = missing.length > 3 ? ` y ${missing.length - 3} más` : '';
   return `No es posible avanzar al estado seleccionado. Faltantes: ${preview}${extra}.`;
 }
+
+/** La API rechaza descartar con una visita de instalación vigente; comparte el 409 con `EXPEDIENTE_CHANGED`, se distingue por `code`. */
+export function isDiscardVisitActiveError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === 'EXPEDIENTE_DISCARD_VISIT_ACTIVE'
+  );
+}

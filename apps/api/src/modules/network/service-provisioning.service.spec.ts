@@ -65,6 +65,7 @@ function createService(overrides?: {
     listProvisioningEvidence: jest.fn().mockResolvedValue([]),
     listInstallationOrders: jest.fn(),
     hasOpenWithdrawalOrders: jest.fn(),
+    hasOpenInstallationOrderForExpediente: jest.fn(),
     ...overrides?.executionOrderReadPort,
   };
   const manager = {

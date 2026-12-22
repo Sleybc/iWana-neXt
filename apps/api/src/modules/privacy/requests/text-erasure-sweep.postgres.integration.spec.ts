@@ -347,6 +347,10 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
       } as never,
       { emitAsync: jest.fn().mockResolvedValue([]) } as never,
       { findByExpedienteId: jest.fn().mockResolvedValue(null) } as never,
+      undefined,
+      undefined,
+      undefined,
+      { getInstallationVisitState: async () => ({ state: 'NONE' }) },
     );
     ticketsService = new TicketsService(
       dataSource,

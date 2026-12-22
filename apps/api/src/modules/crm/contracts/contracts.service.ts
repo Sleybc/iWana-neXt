@@ -2168,6 +2168,31 @@ export class ContractsService {
     });
   }
 
+  /**
+   * Borradores del prospecto de una oportunidad descartada: el automático, por
+   * `source_expediente_id`; el manual no guarda ese vínculo y se busca por el titular. Solo en
+   * `PROSPECT`, el mismo estado que cancela `cancelProspectFromExpediente`.
+   */
+  async removeDraftsOfExpediente(expedienteId: string, actorId: string): Promise<void> {
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const drafts = (await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      qr.query(
+        `SELECT c.id::text AS id
+           FROM contracts c
+           JOIN subscribers s ON s.id = c.subscriber_id AND s.tenant_id = c.tenant_id
+          WHERE c.tenant_id = $1
+            AND c.status::text = $3
+            AND c.deleted_at IS NULL
+            AND s.deleted_at IS NULL
+            AND s.status::text = $4
+            AND (c.source_expediente_id = $2::uuid
+                 OR (c.source_expediente_id IS NULL AND s.expediente_id = $2::uuid))`,
+        [tenantId, expedienteId, ContractStatus.DRAFT, SubscriberStatus.PROSPECT],
+      ),
+    )) as Array<{ id: string }>;
+    for (const { id } of drafts) await this.remove(id, actorId);
+  }
+
   // ── Helpers privados ────────────────────────────────────────────────────────
 
   private async requireContractualAuthorization(

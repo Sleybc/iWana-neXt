@@ -110,6 +110,12 @@ export interface ExecutionOrderReadPort {
   /** Indica si el suscriptor tiene una OT de retiro abierta en su tenant actual. */
   hasOpenWithdrawalOrders(subscriberId: string): Promise<boolean>;
 
+  /**
+   * Indica si la oportunidad tiene una OT de instalación abierta de origen CRM, con cita o sin
+   * ella (ADR-091 D5).
+   */
+  hasOpenInstallationOrderForExpediente(expedienteId: string): Promise<boolean>;
+
   getExecutionSnapshot(executionOrderId: string): Promise<ExecutionSnapshot | null>;
   getExecutionReference(executionOrderId: string): Promise<ExecutionOrderReference | null>;
   getExecutionSnapshots(executionOrderIds: string[]): Promise<ExecutionSnapshot[]>;

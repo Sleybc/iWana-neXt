@@ -152,6 +152,10 @@ export class ContractAutoCreationService implements ContractAutoCreationPort {
     return result.outcome;
   }
 
+  async removeDraftForExpediente(expedienteId: string, actorId: string): Promise<void> {
+    await this.contractsService.removeDraftsOfExpediente(expedienteId, actorId);
+  }
+
   /** Correo al responsable comercial de la oportunidad; un fallo no revierte el aviso. */
   private async notifyOwner(
     subscriberId: string,

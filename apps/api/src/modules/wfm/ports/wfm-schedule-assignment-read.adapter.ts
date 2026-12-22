@@ -5,7 +5,8 @@ import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { ScheduleEventStatus } from '@iwana/shared';
 import { WfmScheduleAssignmentReadPort } from './wfm-schedule-assignment-read.port';
 
-const ACTIVE_STATUSES: readonly string[] = [
+/** Evento de agenda vigente. `DRAFT` y `EXPIRED` no cuentan. */
+export const ACTIVE_SCHEDULE_EVENT_STATUSES: readonly string[] = [
   ScheduleEventStatus.SCHEDULED,
   ScheduleEventStatus.RESCHEDULED,
   ScheduleEventStatus.EN_ROUTE,
@@ -43,7 +44,14 @@ export class WfmScheduleAssignmentReadAdapter extends WfmScheduleAssignmentReadP
             AND se.scheduled_start_at <= now() + make_interval(hours => $6::int)
             AND se.scheduled_end_at >= now() - make_interval(hours => $6::int)
           LIMIT 1`,
-        [tenantId, userId, [...ACTIVE_STATUSES], subscriberId, expedienteId, windowHours],
+        [
+          tenantId,
+          userId,
+          [...ACTIVE_SCHEDULE_EVENT_STATUSES],
+          subscriberId,
+          expedienteId,
+          windowHours,
+        ],
       ),
     )) as unknown[];
     return rows.length > 0;

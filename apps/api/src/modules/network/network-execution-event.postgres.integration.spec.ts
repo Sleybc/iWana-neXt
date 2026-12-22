@@ -743,6 +743,7 @@ describeWithServices(
         listProvisioningEvidence: jest.fn(),
         listInstallationOrders: jest.fn(),
         hasOpenWithdrawalOrders: jest.fn(),
+        hasOpenInstallationOrderForExpediente: jest.fn(),
       };
       const actor: JwtPayload = {
         sub: actorId,

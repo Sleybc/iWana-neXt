@@ -1,6 +1,6 @@
 import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
-import { ExecutionOrderStatus, WfmWorkType } from '@iwana/shared';
+import { ExecutionOrderStatus, WfmWorkType, WorkOrderSourceContext } from '@iwana/shared';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 
 jest.mock('@iwana/db', () => ({
@@ -9,7 +9,7 @@ jest.mock('@iwana/db', () => ({
   runInTenantSchema: jest.fn(),
 }));
 
-describe('ExecutionOrdersService.hasOpenWithdrawalOrders', () => {
+describe('ExecutionOrdersService: lecturas de OT abiertas', () => {
   const dataSource = {} as DataSource;
   const query = jest.fn();
   const service = new ExecutionOrdersService(dataSource);
@@ -56,5 +56,30 @@ describe('ExecutionOrdersService.hasOpenWithdrawalOrders', () => {
 
   it('devuelve false cuando no existe una OT que cumpla todos los filtros', async () => {
     await expect(service.hasOpenWithdrawalOrders('subscriber-id')).resolves.toBe(false);
+  });
+
+  it('busca la OT de instalación abierta por su origen CRM, con cita o sin ella', async () => {
+    query.mockResolvedValue([{ id: 'order-id' }]);
+
+    await expect(service.hasOpenInstallationOrderForExpediente('exp-id')).resolves.toBe(true);
+
+    expect(runTenantSchema).toHaveBeenCalledWith(dataSource, 'tenant_a', expect.any(Function));
+    const [sql, parameters] = query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('tenant_id = $1');
+    expect(sql).toContain('is_annulled = FALSE');
+    expect(sql).not.toContain('schedule_event_id');
+    expect(parameters).toEqual([
+      'tenant-a',
+      WorkOrderSourceContext.CRM,
+      'exp-id',
+      WfmWorkType.INSTALLATION,
+      [
+        ExecutionOrderStatus.CREATED,
+        ExecutionOrderStatus.ASSIGNED,
+        ExecutionOrderStatus.EN_ROUTE,
+        ExecutionOrderStatus.IN_PROGRESS,
+        ExecutionOrderStatus.BLOCKED,
+      ],
+    ]);
   });
 });

@@ -62,6 +62,8 @@ describeWithDb('ExecutionOrderReadPort — PostgreSQL real', () => {
       workType?: 'RETIREMENT' | 'INSTALLATION' | 'SUPPORT';
       status?: string;
       isAnnulled?: boolean;
+      originContext?: string;
+      originRefId?: string;
     },
   ): Promise<void> => {
     const isAnnulled = values.isAnnulled ?? false;
@@ -70,9 +72,9 @@ describeWithDb('ExecutionOrderReadPort — PostgreSQL real', () => {
     await dataSource.query(
       `INSERT INTO "${schema}".execution_orders
         (id, tenant_id, execution_order_number, origin_context, customer_display_label,
-         work_summary, subscriber_id, work_type, status, is_annulled)
-       VALUES ($1, $2, $3, 'MANUAL', 'Cliente sintético', 'Trabajo sintético', $4,
-               $5::"${schema}".wfm_work_type, $6::"${schema}".execution_order_status, $7)`,
+         work_summary, subscriber_id, work_type, status, is_annulled, origin_ref_id)
+       VALUES ($1, $2, $3, $8, 'Cliente sintético', 'Trabajo sintético', $4,
+               $5::"${schema}".wfm_work_type, $6::"${schema}".execution_order_status, $7, $9)`,
       [
         randomUUID(),
         tenant,
@@ -81,6 +83,8 @@ describeWithDb('ExecutionOrderReadPort — PostgreSQL real', () => {
         values.workType ?? 'RETIREMENT',
         values.status ?? (isAnnulled ? 'CANCELLED' : 'CREATED'),
         isAnnulled,
+        values.originContext ?? 'MANUAL',
+        values.originRefId ?? null,
       ],
     );
   };
@@ -146,6 +150,33 @@ describeWithDb('ExecutionOrderReadPort — PostgreSQL real', () => {
       await expect(service.hasOpenWithdrawalOrders(annulledSubscriberId)).resolves.toBe(false);
       await expect(service.hasOpenWithdrawalOrders(otherWorkSubscriberId)).resolves.toBe(false);
     });
+  });
+
+  it('OT de instalación de una oportunidad: solo abierta, de origen CRM y de esa oportunidad', async () => {
+    const installation = async (values: Partial<Parameters<typeof insertOrder>[2]>) => {
+      const expedienteId = randomUUID();
+      await insertOrder(schemaName, tenantId, {
+        subscriberId: randomUUID(),
+        workType: 'INSTALLATION',
+        originContext: 'CRM',
+        originRefId: expedienteId,
+        ...values,
+      });
+      return TenantContext.run(context(tenantId, schemaName), () =>
+        service.hasOpenInstallationOrderForExpediente(expedienteId),
+      );
+    };
+
+    for (const status of ['CREATED', 'ASSIGNED', 'EN_ROUTE', 'IN_PROGRESS', 'BLOCKED']) {
+      await expect(installation({ status })).resolves.toBe(true);
+    }
+    for (const status of ['COMPLETED', 'NOT_EXECUTED', 'CANCELLED']) {
+      await expect(installation({ status })).resolves.toBe(false);
+    }
+    await expect(installation({ isAnnulled: true })).resolves.toBe(false);
+    await expect(installation({ workType: 'SUPPORT' })).resolves.toBe(false);
+    await expect(installation({ originContext: 'TASKS' })).resolves.toBe(false);
+    await expect(installation({ originRefId: randomUUID() })).resolves.toBe(false);
   });
 
   it('no cuenta una orden de otro suscriptor', async () => {

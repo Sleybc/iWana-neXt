@@ -409,6 +409,11 @@ export class ExpedientesController {
   @SkipAudit()
   @ApiOperation({ summary: 'Transición de estado del pipeline' })
   @ApiResponse({
+    status: 409,
+    description:
+      'EXPEDIENTE_DISCARD_VISIT_ACTIVE: no se descarta con una visita de instalación vigente; primero se cancela en Programación. EXPEDIENTE_CHANGED: la oportunidad cambió mientras se procesaba.',
+  })
+  @ApiResponse({
     status: 403,
     description:
       'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN: pasar a CLIENTE_ACTIVO exige además crm.expedientes.close_exception.',
@@ -477,7 +482,11 @@ export class ExpedientesController {
   @GuardBlockedTitular()
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION)
   @SkipAudit()
-  @ApiOperation({ summary: 'Reactivar expediente descartado' })
+  @ApiOperation({
+    summary: 'Reactivar expediente descartado',
+    description:
+      'Vuelve a la etapa previa al descarte. Si era INSTALACION_AGENDADA y ya no hay visita de instalación vigente, vuelve a LISTO_PARA_INSTALACION.',
+  })
   @ApiResponse({
     status: 403,
     description:

@@ -64,6 +64,7 @@ import {
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { titularAnonymizedConflict } from '../subscribers/guards/titular-anonymized-conflict';
 import { CrmActorReadPort } from '../ports/crm-actor-read.port';
+import { WfmInstallationVisitReadPort } from '../../wfm/ports/wfm-installation-visit-read.port';
 import { CrmExpedienteDisplayNameReadPort } from '../ports/crm-expediente-display-name-read.port';
 import {
   EXPEDIENTE_ACTIVATED_EVENT,
@@ -307,6 +308,9 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     @Optional()
     @Inject(IPrivacyPurposeReadPort)
     private readonly privacyPurposeReadPort?: IPrivacyPurposeReadPort,
+    // Opcional para los specs que construyen el servicio a mano; descartar y reactivar fallan cerrado sin él.
+    @Optional()
+    private readonly installationVisits?: WfmInstallationVisitReadPort,
   ) {
     const keys = loadPiiAesGcmKeyPair(this.configService);
     this.encryptionKey = keys.activeKey;
@@ -1226,6 +1230,10 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       await this.assertSubscriberReadyForClose(id);
     }
 
+    if (toStatus === ExpedienteStatus.DESCARTADO) {
+      await this.assertNoActiveInstallationVisit(id);
+    }
+
     const closeException =
       options.closeException === true && toStatus === ExpedienteStatus.CLIENTE_ACTIVO;
     const reason = closeException ? this.sanitizePlainText(dto.reason ?? '') : (dto.reason ?? null);
@@ -1416,10 +1424,17 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       }
       await this.assertSubscriberReadyForClose(id);
     }
+    // El descarte exige que no haya visita y anula el contrato: sin una visita nueva, «Instalación
+    // agendada» sería una etapa falsa.
+    const restoredStatus =
+      previousStatus === ExpedienteStatus.INSTALACION_AGENDADA &&
+      !(await this.hasActiveInstallationVisit(id))
+        ? ExpedienteStatus.LISTO_PARA_INSTALACION
+        : previousStatus;
     const actorName = await this.resolveActorName(schemaName, actorUserId);
     const statusChangeActorId = this.resolveStatusChangeActorId(actorUserId, entity.createdBy);
     const changedAt = new Date();
-    entity.status = previousStatus;
+    entity.status = restoredStatus;
     entity.previousStatus = ExpedienteStatus.DESCARTADO;
     entity.statusChangedAt = changedAt;
     entity.discardReason = null;
@@ -1432,7 +1447,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
           message: 'El expediente cambió. Actualiza la ficha e inténtalo de nuevo.',
         });
       }
-      current.status = previousStatus;
+      current.status = restoredStatus;
       current.previousStatus = ExpedienteStatus.DESCARTADO;
       current.statusChangedAt = changedAt;
       current.discardReason = null;
@@ -1445,7 +1460,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       tenantId,
       expedienteId: id,
       fromStatus: ExpedienteStatus.DESCARTADO,
-      toStatus: previousStatus,
+      toStatus: restoredStatus,
       changedAt,
       changedBy: statusChangeActorId,
       actorName,
@@ -1460,25 +1475,28 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       entityType: 'ExpedienteRecord',
       entityId: id,
       userId: actorUserId,
-      newValue: { action: 'reactivate', previousStatus },
+      newValue: { action: 'reactivate', previousStatus, restoredStatus },
     });
 
-    const restoredEvent = this.pipelineEventForStatus(
-      previousStatus,
-      tenantId,
-      schemaName,
-      TenantContext.getOrThrow().tenantSlug,
-      id,
-      actorUserId,
-      entity.discardReason,
-    );
-    if (restoredEvent) {
-      await this.emitPipelineEventSafely(
-        restoredEvent.eventName,
-        restoredEvent.payload,
+    // Con una visita agendada mientras estaba descartada, el prospecto y su contrato en borrador
+    // también se recuperan, por el mismo evento idempotente de «Listo para instalación».
+    const eventStatuses =
+      restoredStatus === ExpedienteStatus.INSTALACION_AGENDADA
+        ? [ExpedienteStatus.LISTO_PARA_INSTALACION, restoredStatus]
+        : [restoredStatus];
+    for (const status of eventStatuses) {
+      const event = this.pipelineEventForStatus(
+        status,
+        tenantId,
+        schemaName,
+        TenantContext.getOrThrow().tenantSlug,
         id,
         actorUserId,
+        entity.discardReason,
       );
+      if (event) {
+        await this.emitPipelineEventSafely(event.eventName, event.payload, id, actorUserId);
+      }
     }
 
     return this.findById(id);
@@ -1502,8 +1520,12 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         newValue: { eventName, resolved, errorCode },
       });
     const expediente = await this.findById(expedienteId);
+    // En «Instalación agendada» lo reintentable es la conversión: su propio evento no tiene
+    // consumidores y nunca deja un fallo pendiente.
     const event = this.pipelineEventForStatus(
-      expediente.status,
+      expediente.status === ExpedienteStatus.INSTALACION_AGENDADA
+        ? ExpedienteStatus.LISTO_PARA_INSTALACION
+        : expediente.status,
       tenantId,
       schemaName,
       tenantSlug,
@@ -3538,6 +3560,25 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         missing,
       });
     }
+  }
+
+  /** R6: la visita se cancela en su módulo antes de descartar; CRM no la cancela por su cuenta. */
+  private async assertNoActiveInstallationVisit(expedienteId: string): Promise<void> {
+    if (await this.hasActiveInstallationVisit(expedienteId)) {
+      throw new ConflictException({
+        code: 'EXPEDIENTE_DISCARD_VISIT_ACTIVE',
+        message:
+          'No se puede descartar la oportunidad: tiene una visita de instalación vigente. Cancélala primero en Programación; si la orden de trabajo aún no tiene cita, anúlala en Operaciones.',
+      });
+    }
+  }
+
+  private async hasActiveInstallationVisit(expedienteId: string): Promise<boolean> {
+    if (!this.installationVisits) {
+      throw new ServiceUnavailableException('La consulta de visitas no está disponible.');
+    }
+    const { state } = await this.installationVisits.getInstallationVisitState(expedienteId);
+    return state === 'ACTIVE';
   }
 
   private calculatePipelineProgress(completeness: { overall: number }): number {

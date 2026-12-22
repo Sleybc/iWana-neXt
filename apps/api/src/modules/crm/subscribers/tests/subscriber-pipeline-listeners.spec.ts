@@ -1,6 +1,7 @@
 import { SubscriberActivationListener } from '../listeners/subscriber-activation.listener';
 import { SubscriberCancellationListener } from '../listeners/subscriber-cancellation.listener';
 import { SubscriberCreationService } from '../subscriber-creation.service';
+import { ContractAutoCreationPort } from '../../ports/contract-auto-creation.port';
 
 describe('Subscriber pipeline listeners', () => {
   beforeEach(() => {
@@ -91,12 +92,66 @@ describe('Subscriber pipeline listeners', () => {
     expect(eventEmitter.emit).not.toHaveBeenCalled();
   });
 
+  const contractPort = { removeDraftForExpediente: jest.fn() };
+  const moduleRef = { get: jest.fn() };
+  beforeEach(() => {
+    contractPort.removeDraftForExpediente.mockReset().mockResolvedValue(undefined);
+    moduleRef.get.mockReset().mockReturnValue(contractPort);
+  });
+
+  it('R6: anula el contrato en borrador a nombre de quien descarta, antes de cancelar al prospecto', async () => {
+    const order: string[] = [];
+    contractPort.removeDraftForExpediente.mockImplementation(async () => {
+      order.push('contrato');
+    });
+    const subscribersService = {
+      cancelProspectFromExpediente: jest.fn(async () => {
+        order.push('prospecto');
+        return null;
+      }),
+    };
+
+    await new SubscriberCancellationListener(
+      subscribersService as never,
+      moduleRef as never,
+    ).handle({
+      tenantId: 'tenant-1',
+      schemaName: 'tenant_iwana',
+      expedienteId: 'exp-2',
+      actorUserId: 'actor-2',
+      reason: null,
+    });
+
+    expect(moduleRef.get).toHaveBeenCalledWith(ContractAutoCreationPort, { strict: false });
+    expect(contractPort.removeDraftForExpediente).toHaveBeenCalledWith('exp-2', 'actor-2');
+    expect(order).toEqual(['contrato', 'prospecto']);
+  });
+
+  it('R6: si la anulación falla, propaga el error y no cancela al prospecto (reintentable completo)', async () => {
+    contractPort.removeDraftForExpediente.mockRejectedValue(new Error('fallo transitorio'));
+    const subscribersService = { cancelProspectFromExpediente: jest.fn() };
+
+    await expect(
+      new SubscriberCancellationListener(subscribersService as never, moduleRef as never).handle({
+        tenantId: 'tenant-1',
+        schemaName: 'tenant_iwana',
+        expedienteId: 'exp-2',
+        actorUserId: 'actor-2',
+        reason: null,
+      }),
+    ).rejects.toThrow('fallo transitorio');
+    expect(subscribersService.cancelProspectFromExpediente).not.toHaveBeenCalled();
+  });
+
   it('cancela prospecto desde expediente descartado usando el contrato actual del evento', async () => {
     const subscribersService = {
       cancelProspectFromExpediente: jest.fn().mockResolvedValue({ id: 'sub-2' }),
     };
 
-    const listener = new SubscriberCancellationListener(subscribersService as never);
+    const listener = new SubscriberCancellationListener(
+      subscribersService as never,
+      moduleRef as never,
+    );
 
     await listener.handle({
       tenantId: 'tenant-1',
@@ -117,7 +172,10 @@ describe('Subscriber pipeline listeners', () => {
     const subscribersService = {
       cancelProspectFromExpediente: jest.fn().mockResolvedValue(null),
     };
-    const listener = new SubscriberCancellationListener(subscribersService as never);
+    const listener = new SubscriberCancellationListener(
+      subscribersService as never,
+      moduleRef as never,
+    );
 
     await expect(
       listener.handle({

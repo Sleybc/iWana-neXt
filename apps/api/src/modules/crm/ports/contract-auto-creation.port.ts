@@ -19,4 +19,10 @@ export abstract class ContractAutoCreationPort {
   abstract retryPendingForSubscriber(
     request: ContractAutoCreationRequest,
   ): Promise<'CREATED' | 'EXISTING' | 'MISSING_DATA' | 'SKIPPED'>;
+  /**
+   * Descarte de la oportunidad (spec MOD05 cierre, R6): borra lógicamente el contrato en borrador
+   * de su prospecto, con auditoría a nombre de `actorId`. Idempotente; no toca un contrato en otro
+   * estado ni el de un suscriptor que ya no es prospecto.
+   */
+  abstract removeDraftForExpediente(expedienteId: string, actorId: string): Promise<void>;
 }

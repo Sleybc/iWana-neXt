@@ -190,8 +190,8 @@ export function isFieldExecutor(permissions: ReadonlySet<string>): boolean {
 
 const EXECUTION_ORDER_LIST_DEFAULT_LIMIT = 20;
 
-/** Estados que mantienen abierta una OT de retiro para el aviso de MOD05. */
-const OPEN_WITHDRAWAL_ORDER_STATUSES: readonly ExecutionOrderStatus[] = [
+/** Estados que mantienen abierta una OT para las lecturas de MOD05 y MOD09. */
+const OPEN_ORDER_STATUSES: readonly ExecutionOrderStatus[] = [
   ExecutionOrderStatus.CREATED,
   ExecutionOrderStatus.ASSIGNED,
   ExecutionOrderStatus.EN_ROUTE,
@@ -452,7 +452,35 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
             AND status = ANY($4::execution_order_status[])
             AND is_annulled = FALSE
           LIMIT 1`,
-        [tenantId, subscriberId, WfmWorkType.RETIREMENT, OPEN_WITHDRAWAL_ORDER_STATUSES],
+        [tenantId, subscriberId, WfmWorkType.RETIREMENT, OPEN_ORDER_STATUSES],
+      )) as unknown[];
+
+      return rows.length > 0;
+    });
+  }
+
+  async hasOpenInstallationOrderForExpediente(expedienteId: string): Promise<boolean> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      // `origin_ref_id` es texto libre: se compara en la forma canónica del uuid.
+      const rows = (await qr.query(
+        `SELECT 1
+           FROM execution_orders
+          WHERE tenant_id = $1
+            AND origin_context = $2
+            AND lower(btrim(origin_ref_id)) = lower($3)
+            AND work_type = $4::wfm_work_type
+            AND status = ANY($5::execution_order_status[])
+            AND is_annulled = FALSE
+          LIMIT 1`,
+        [
+          tenantId,
+          WorkOrderSourceContext.CRM,
+          expedienteId,
+          WfmWorkType.INSTALLATION,
+          OPEN_ORDER_STATUSES,
+        ],
       )) as unknown[];
 
       return rows.length > 0;

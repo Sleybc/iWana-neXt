@@ -1,8 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -26,6 +28,7 @@ import { CrmActorReadPort } from '../../ports/crm-actor-read.port';
 import { SubscribersService } from '../../subscribers/subscribers.service';
 import { IPrivacyLegalTextReadPort } from '../../../privacy/ports/privacy-legal-text-read.port';
 import { IPrivacyPurposeReadPort } from '../../../privacy/ports/privacy-purpose-read.port';
+import { WfmInstallationVisitReadPort } from '../../../wfm/ports/wfm-installation-visit-read.port';
 import { UpdateSectionDto, ExpedienteSection } from '../dto/update-section.dto';
 import { hashDocumentNumber } from '../../../../common/crypto/hash-document.util';
 import { hmacPii } from '../../../../common/crypto/pii-hash-key.util';
@@ -119,8 +122,11 @@ describe('ExpedienteService', () => {
     enabledPurposes: jest.fn().mockResolvedValue(['TRATAMIENTO_CONTRACTUAL', 'CONTACTO_COMERCIAL']),
   };
 
+  const installationVisitsMock = { getInstallationVisitState: jest.fn() };
+
   beforeEach(async () => {
     jest.clearAllMocks();
+    installationVisitsMock.getInstallationVisitState.mockResolvedValue({ state: 'NONE' });
     mockRunInTenantSchema.mockReset();
     subscribersServiceMock.findSummaryByExpedienteId.mockReset();
     // calculateBatch default: retorna mapa básico para findAll
@@ -167,6 +173,7 @@ describe('ExpedienteService', () => {
         { provide: SubscribersService, useValue: subscribersServiceMock },
         { provide: IPrivacyLegalTextReadPort, useValue: privacyLegalTextReadPortMock },
         { provide: IPrivacyPurposeReadPort, useValue: privacyPurposeReadPortMock },
+        { provide: WfmInstallationVisitReadPort, useValue: installationVisitsMock },
       ],
     }).compile();
 
@@ -1832,6 +1839,66 @@ describe('ExpedienteService', () => {
     );
   });
 
+  describe('R6: descarte con visita de instalación', () => {
+    function arrangeDiscard() {
+      const expediente = buildExpediente({
+        id: 'exp-discard-visit',
+        status: ExpedienteStatus.INSTALACION_AGENDADA,
+      });
+      jest.spyOn(service, 'findById').mockResolvedValue(expediente);
+      // La fila bloqueada es otra lectura: conserva el estado que había antes de la transición.
+      const locked = { ...expediente };
+      const save = jest.fn();
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: { findOne: jest.fn().mockResolvedValue(locked), save, update: jest.fn() },
+        }),
+      );
+      return { expediente, save };
+    }
+    const discard = { targetStatus: ExpedienteStatus.DESCARTADO, reason: 'Motivo sintético' };
+
+    it('con visita vigente responde 409 y no guarda ni emite el descarte', async () => {
+      const { expediente, save } = arrangeDiscard();
+      installationVisitsMock.getInstallationVisitState.mockResolvedValue({ state: 'ACTIVE' });
+
+      await expect(
+        service.transitionStatus(expediente.id, discard, 'user-1'),
+      ).rejects.toMatchObject({
+        constructor: ConflictException,
+        response: {
+          code: 'EXPEDIENTE_DISCARD_VISIT_ACTIVE',
+          message: expect.stringContaining('Programación'),
+        },
+      });
+      expect(installationVisitsMock.getInstallationVisitState).toHaveBeenCalledWith(expediente.id);
+      expect(expediente.status).toBe(ExpedienteStatus.INSTALACION_AGENDADA);
+      expect(save).not.toHaveBeenCalled();
+      expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+    });
+
+    it('sin el puerto de visitas falla cerrado con 503 y no guarda', async () => {
+      const { expediente, save } = arrangeDiscard();
+      Object.assign(service, { installationVisits: undefined });
+
+      await expect(
+        service.transitionStatus(expediente.id, discard, 'user-1'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('otros destinos no consultan la visita', async () => {
+      const { expediente } = arrangeDiscard();
+
+      await service.transitionStatus(
+        expediente.id,
+        { targetStatus: ExpedienteStatus.EN_COTIZACION },
+        'user-1',
+      );
+      expect(installationVisitsMock.getInstallationVisitState).not.toHaveBeenCalled();
+    });
+  });
+
   it('rechaza CLIENTE_ACTIVO sin contacto del subscriber antes de guardar el expediente', async () => {
     const expediente = buildExpediente({
       id: 'exp-contact-pending',
@@ -2170,13 +2237,138 @@ describe('ExpedienteService', () => {
 
       it('otro estado previo no exige el permiso ni las guardas del cierre', async () => {
         const { expediente } = arrangeDiscarded('exp-reactivate-other');
+        expediente.previousStatus = ExpedienteStatus.EN_COTIZACION;
+
+        await service.reactivate(expediente.id, 'user-1');
+
+        expect(expediente.status).toBe(ExpedienteStatus.EN_COTIZACION);
+        expect(subscribersServiceMock.findByExpedienteId).not.toHaveBeenCalled();
+        expect(installationVisitsMock.getInstallationVisitState).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        {
+          state: 'NONE',
+          restored: ExpedienteStatus.LISTO_PARA_INSTALACION,
+          events: ['crm.expediente.ready-for-installation'],
+        },
+        {
+          state: 'ACTIVE',
+          restored: ExpedienteStatus.INSTALACION_AGENDADA,
+          events: [
+            'crm.expediente.ready-for-installation',
+            'crm.expediente.installation-scheduled',
+          ],
+        },
+      ])(
+        'R1: desde INSTALACION_AGENDADA con visita $state vuelve a $restored y recupera el contrato',
+        async ({ state, restored, events }) => {
+          const { expediente } = arrangeDiscarded('exp-reactivate-scheduled');
+          expediente.previousStatus = ExpedienteStatus.INSTALACION_AGENDADA;
+          installationVisitsMock.getInstallationVisitState.mockResolvedValue({ state });
+
+          await service.reactivate(expediente.id, 'user-1');
+
+          expect(expediente.status).toBe(restored);
+          expect(eventEmitterMock.emitAsync.mock.calls.map(([name]) => name)).toEqual(events);
+        },
+      );
+
+      // Estos casos recuperan la cobertura que el ajuste de «otro estado previo» dejó de dar a
+      // INSTALACION_AGENDADA: la regla nueva no la convierte en un cierre.
+      it('R6: desde INSTALACION_AGENDADA no exige el permiso del cierre', async () => {
+        const { expediente } = arrangeDiscarded('exp-reactivate-scheduled-no-close');
         expediente.previousStatus = ExpedienteStatus.INSTALACION_AGENDADA;
+        installationVisitsMock.getInstallationVisitState.mockResolvedValue({ state: 'ACTIVE' });
 
         await service.reactivate(expediente.id, 'user-1');
 
         expect(expediente.status).toBe(ExpedienteStatus.INSTALACION_AGENDADA);
-        expect(subscribersServiceMock.findByExpedienteId).not.toHaveBeenCalled();
+        expect(installationVisitsMock.getInstallationVisitState).toHaveBeenCalledWith(
+          expediente.id,
+        );
       });
+
+      it('R6: sin el puerto de visitas, reactivar desde INSTALACION_AGENDADA falla cerrado con 503 y no guarda', async () => {
+        const { expediente, save } = arrangeDiscarded('exp-reactivate-no-port');
+        expediente.previousStatus = ExpedienteStatus.INSTALACION_AGENDADA;
+        Object.assign(service, { installationVisits: undefined });
+
+        await expect(service.reactivate(expediente.id, 'user-1')).rejects.toBeInstanceOf(
+          ServiceUnavailableException,
+        );
+        expect(expediente.status).toBe(ExpedienteStatus.DESCARTADO);
+        expect(save).not.toHaveBeenCalled();
+        expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+      });
+
+      it('R6: sin el puerto, reactivar desde otra etapa no lo necesita', async () => {
+        const { expediente } = arrangeDiscarded('exp-reactivate-no-port-other');
+        expediente.previousStatus = ExpedienteStatus.EN_COTIZACION;
+        Object.assign(service, { installationVisits: undefined });
+
+        await service.reactivate(expediente.id, 'user-1');
+
+        expect(expediente.status).toBe(ExpedienteStatus.EN_COTIZACION);
+      });
+    });
+  });
+
+  describe('R6: descarte, casos límite', () => {
+    function arrange(status: ExpedienteStatus) {
+      const expediente = buildExpediente({ id: 'exp-discard-edge', status });
+      jest.spyOn(service, 'findById').mockResolvedValue(expediente);
+      // La fila bloqueada conserva el estado previo a la transición, como en la base.
+      const locked = { ...expediente };
+      const save = jest.fn();
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            findOne: jest.fn().mockResolvedValue(locked),
+            save,
+            update: jest.fn(),
+          },
+        }),
+      );
+      return { expediente, save };
+    }
+    const discard = { targetStatus: ExpedienteStatus.DESCARTADO, reason: 'Motivo sintético' };
+
+    it.each([ExpedienteStatus.LISTO_PARA_INSTALACION, ExpedienteStatus.EN_COTIZACION])(
+      'con visita vigente también se rechaza el descarte desde %s',
+      async (from) => {
+        const { expediente, save } = arrange(from);
+        installationVisitsMock.getInstallationVisitState.mockResolvedValue({ state: 'ACTIVE' });
+
+        await expect(
+          service.transitionStatus(expediente.id, discard, 'user-1'),
+        ).rejects.toMatchObject({ response: { code: 'EXPEDIENTE_DISCARD_VISIT_ACTIVE' } });
+        expect(save).not.toHaveBeenCalled();
+        expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+      },
+    );
+
+    it('sin visita descarta y emite el evento de descarte una sola vez', async () => {
+      const { expediente } = arrange(ExpedienteStatus.INSTALACION_AGENDADA);
+
+      await service.transitionStatus(expediente.id, discard, 'user-1');
+
+      expect(eventEmitterMock.emitAsync.mock.calls.map(([name]) => name)).toEqual([
+        'crm.expediente.discarded',
+      ]);
+    });
+
+    it('descartar una oportunidad ya descartada no consulta la visita ni repite el evento', async () => {
+      const { expediente, save } = arrange(ExpedienteStatus.DESCARTADO);
+      installationVisitsMock.getInstallationVisitState.mockResolvedValue({ state: 'ACTIVE' });
+
+      await expect(service.transitionStatus(expediente.id, discard, 'user-1')).resolves.toBe(
+        expediente,
+      );
+
+      expect(installationVisitsMock.getInstallationVisitState).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+      expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
     });
   });
 
@@ -4727,6 +4919,35 @@ describe('ExpedienteService', () => {
         eventName: 'crm.expediente.activated',
       });
       expect(update).toHaveBeenCalledTimes(1);
+    });
+
+    it('R1: en INSTALACION_AGENDADA reintenta el evento de LISTO_PARA_INSTALACION, el que deja fallos pendientes', async () => {
+      const { query } = arrangeTenantRunner();
+      jest.spyOn(service, 'findById').mockResolvedValue(
+        buildExpediente({
+          id: 'exp-scheduled-pending',
+          status: ExpedienteStatus.INSTALACION_AGENDADA,
+        }),
+      );
+      eventEmitterMock.emitAsync.mockResolvedValue([]);
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue(null);
+
+      await expect(
+        service.retryConversionEvent('exp-scheduled-pending', 'user-1'),
+      ).resolves.toEqual({
+        retried: true,
+        resolved: false,
+        eventName: 'crm.expediente.ready-for-installation',
+      });
+      expect(eventEmitterMock.emitAsync.mock.calls.map(([name]) => name)).toEqual([
+        'crm.expediente.ready-for-installation',
+      ]);
+      expect(query).toHaveBeenCalledWith(expect.stringContaining('crm_conversion_failures'), [
+        'ten-1',
+        'exp-scheduled-pending',
+        'crm.expediente.ready-for-installation',
+        'CONVERSION_FAILED',
+      ]);
     });
   });
 

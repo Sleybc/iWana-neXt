@@ -1,6 +1,6 @@
 # INFORME — MOD05 Cierre de oportunidad
 
-**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Estado:** Fase en curso (olas 1 y 2 en G6 local y en el estable; ola 3 pendiente) · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Estado:** Fase en curso (olas 1, 2 y parte 3A-1 en G6 local y en el estable; etapa por señal de visita pendiente de decisión) · **Emitido por:** AI-EM-ARCH
 **Definición:** [spec](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) · [plan](../plans/2026-12-21-mod05-cierre-de-oportunidad.md) · [ADR-027, enmienda 2026-12-21](../adrs/ADR-027-Conversion-Expediente-Subscriber-Two-Stage.md)
 
 ## 1. Antecedente
@@ -56,7 +56,32 @@ Contrato de red v1.17 ([spec MOD13 §14.13](../specs/2026-10-26-mod13-interfaces
 
 Revisiones: `boundary-reviewer` GO; `contract-drift-reviewer` PASS; `sr-qa` trazabilidad CA5 y CA6 con Postgres real.
 
+## 3-ter. Ola 3, parte 3A-1 — Descarte ordenado
+
+Factibilidad (3F): solo la cancelación de la visita deja hoy una señal durable; agendar y reagendar no emiten nada. Que la etapa siga a la visita exige una cola firmada nueva y un cambio en `@iwana/shared`: pendiente de decisión del dueño. Esta parte no los necesita.
+
+| Antes | Después |
+| --- | --- |
+| Se podía descartar con una visita de instalación vigente | 409 `EXPEDIENTE_DISCARD_VISIT_ACTIVE`: cita agendada, reagendada, en camino o en curso, u orden de instalación abierta sin cita (CA8). CRM lo lee por `WfmInstallationVisitReadPort`; la orden, por el puerto de MOD11 |
+| El contrato en borrador sobrevivía al descarte | Se anula (borrado lógico con auditoría) si el suscriptor sigue en prospecto, antes de cancelarlo; un fallo queda como pendiente reintentable |
+| Reactivar restauraba «Instalación agendada» sin visita ni contrato | Vuelve a «Listo para instalación» y recrea prospecto y contrato; con visita vigente conserva la etapa |
+
+| Gate (2026-12-22, árbol sobre `a72fd021`) | Resultado |
+| --- | --- |
+| Typecheck y lint de `@iwana/{api,portal}` | Limpios |
+| Unitarias, suites/tests/omitidas (ola 2 → 3A-1) | api 773/11602/11 → 774/11625/11 · portal 547/7129/1 → 547/7133/1 (zonas horarias =) · shared y db sin cambios, no corridas |
+| Integración con Postgres | descarte, puerto de órdenes, barrido de borrado y reintento de activación: 4 suites, 45 tests |
+| Arquitectura y arranque | `*.arch.spec.ts` y `app.module.boot.spec.ts` en verde (afirma el cableado del puerto de visitas) |
+| Checks del `prepush` | `prepush --quick` 11/11 y checks sueltos sobre el árbol: verde |
+
+Revisiones: `boundary-reviewer` GO; `sr-qa` trazabilidad CA8/CA9, ninguna prueba debilitada, 19 pruebas agregadas; ningún E2E descarta ni reactiva.
+
 ## 4. Atajos y deuda
+
+- Descartar comprueba la visita fuera de la transacción: una visita agendada en ese instante no se detecta (CRM no bloquea filas de WFM).
+- Una cita vencida con la orden aún abierta sigue bloqueando el descarte; el barrido de vencidas no emite señal.
+- Si el titular queda bloqueado entre el descarte y su reintento, el prospecto no se cancela hasta levantar el bloqueo.
+- El borrador de un suscriptor ya activo sobrevive al descarte y se reutiliza al reactivar; sin prueba propia.
 
 - La cola `COMMERCIAL_PENDING` recorre `service_provisionings` sin índice propio y el conteo «Por activar» compara `status::text`; índice parcial si el volumen crece (`// atajo:` en el código).
 - La fila de la bandeja de aprovisionamiento no enlaza a la ficha del suscriptor (el contrato no trae el identificador).

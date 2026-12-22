@@ -174,6 +174,8 @@ Cada uno de estos errores sustituye al mensaje equivalente que hoy se muestra en
 
 ### 5-bis.5 Dependencias y decisiones abiertas
 
+- **Ola 3, factibilidad (2026-12-22):** el descarte rechazado y la anulación del borrador no exigen cola (hechos). «Visita vigente» = cita de instalación en agendada, reagendada, en camino o en curso, u orden de instalación abierta sin cita; borrador y vencida no cuentan. Reactivar desde «Instalación agendada» sin visita vuelve a «Listo para instalación». Que la etapa siga a la visita (R6, primera viñeta) exige una cola firmada y un cambio en `@iwana/shared`: pendiente del dueño.
+
 - **1A:** el resumen del suscriptor del detalle debe traer los faltantes fiscales y si falta contacto, y el permiso nuevo debe llegar al portal por el catálogo de accesos. Sin ellos 1B no puede mostrar E2 ni E4.
 - **Decisión de AI-EM-ARCH (2026-12-21, informada al dueño):** E8 retira «Reintentar conversión» mientras haya pendientes por completar y lo conserva cuando no queda ninguno. Un error inesperado con pendientes del suscriptor es E8.
 - **Decisiones de AI-EM-ARCH tras las revisiones (2026-12-21):** un suscriptor ya activo no exige la guarda fiscal para cerrar la oportunidad; el cierre por reintento se atribuye a quien guardó los datos; reactivar hacia «Cliente activo» exige el permiso de cierre excepcional; el motivo del cierre excepcional se guarda en la misma transacción.

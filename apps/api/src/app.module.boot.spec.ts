@@ -52,6 +52,8 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './app.module';
 import { REDIS_CLIENT } from './modules/redis/redis.module';
 import { TicketsService } from './modules/assurance/services/tickets.service';
+import { ContractAutoCreationPort } from './modules/crm/ports/contract-auto-creation.port';
+import { ExpedienteService } from './modules/crm/expedientes/expediente.service';
 import { PortalSearchProviderRegistry } from './modules/search/portal/portal-search-provider.registry';
 
 describe('AppModule boot', () => {
@@ -112,6 +114,17 @@ describe('AppModule boot', () => {
     >;
     expect(tickets['assigneeNamesPort']).toBeDefined();
     expect(tickets['executionOrderReadPort']).toBeDefined();
+    // Spec MOD05 cierre de oportunidad, R6: sin el puerto de visitas, descartar y reactivar
+    // fallan cerrados con 503 en producción sin que ninguna prueba de lógica lo note; y el
+    // oyente del descarte busca el puerto de contratos por ModuleRef.
+    const expedientes = moduleRef.get(ExpedienteService, { strict: false }) as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(expedientes['installationVisits']).toBeDefined();
+    expect(
+      typeof moduleRef.get(ContractAutoCreationPort, { strict: false }).removeDraftForExpediente,
+    ).toBe('function');
     // ADR-119 D3: cada módulo dueño registra su proveedor; si uno falta del grafo, el grupo
     // desaparece de la búsqueda del portal sin error.
     const portalSearch = moduleRef.get(PortalSearchProviderRegistry, { strict: false });

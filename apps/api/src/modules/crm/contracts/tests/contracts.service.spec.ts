@@ -2789,6 +2789,57 @@ describe('ContractsService', () => {
 
       await expect(service.remove('ctr-1')).rejects.toThrow(BadRequestException);
     });
+
+    it('R6: al descartar la oportunidad borra cada borrador con remove, a nombre del actor', async () => {
+      mockRunInTenantSchema.mockResolvedValueOnce([{ id: 'ctr-1' }, { id: 'ctr-2' }]);
+      const remove = jest.spyOn(service, 'remove').mockResolvedValue(undefined);
+
+      await service.removeDraftsOfExpediente('exp-1', 'actor-1');
+
+      expect(remove.mock.calls).toEqual([
+        ['ctr-1', 'actor-1'],
+        ['ctr-2', 'actor-1'],
+      ]);
+    });
+
+    it('R6: sin borradores no borra nada', async () => {
+      mockRunInTenantSchema.mockResolvedValueOnce([]);
+      const remove = jest.spyOn(service, 'remove').mockResolvedValue(undefined);
+
+      await service.removeDraftsOfExpediente('exp-1', 'actor-1');
+
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('R6: la búsqueda se limita al tenant y a borradores vivos de un prospecto, en ambas ramas', async () => {
+      mockContractQuery.mockClear();
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
+        callback({ manager: {} } as never),
+      );
+
+      await service.removeDraftsOfExpediente('exp-1', 'actor-1');
+
+      const [sql, params] = mockContractQuery.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('c.tenant_id = $1');
+      expect(sql).toContain('c.deleted_at IS NULL');
+      expect(sql).toContain('c.status::text = $3');
+      expect(sql.replace(/\s+/g, ' ')).toContain(
+        'AND s.status::text = $4 AND (c.source_expediente_id = $2::uuid OR',
+      );
+      expect(params.slice(1)).toEqual(['exp-1', ContractStatus.DRAFT, 'PROSPECT']);
+    });
+
+    it('R6: si un borrado falla, el error sube para que el descarte quede reintentable', async () => {
+      mockRunInTenantSchema.mockResolvedValueOnce([{ id: 'ctr-1' }, { id: 'ctr-2' }]);
+      const remove = jest
+        .spyOn(service, 'remove')
+        .mockRejectedValueOnce(new Error('fallo transitorio'));
+
+      await expect(service.removeDraftsOfExpediente('exp-1', 'actor-1')).rejects.toThrow(
+        'fallo transitorio',
+      );
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ── update ────────────────────────────────────────────────────────────────
