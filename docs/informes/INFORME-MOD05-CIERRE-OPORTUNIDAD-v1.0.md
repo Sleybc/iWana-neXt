@@ -118,19 +118,34 @@ Revisiones del 2026-12-22 sobre `ea83cd61..33a87840`: `sec-eng` aprobado con con
 
 Gates sobre `33a87840` (`gate-verifier`, GO para G6 local): api 776 suites / 11686 pasan + 11 omitidas (línea base 11684); portal 548 / 7159 + 1 (línea base 7138; zonas 119 / 2048); integración Postgres 2 suites / 50, sin omitidas; typecheck y lint de ambos sin errores; sin migraciones, dependencias ni variables nuevas. Sin medir: cobertura, E2E y G6.5.
 
+## 3-sexies. Ola 4 — Deuda del cierre «No ejecutada» y visitas en pendientes (2026-12-22)
+
+Pedida por el CTO tras la prueba real. Commits `0871fe9a` y `44d8aec2`.
+
+| Antes | Después |
+| --- | --- |
+| El servidor aceptaba cerrar «No ejecutada» con cualquier causa, sin foto y desde cualquier estado (H-1) | `close()` exige orden en progreso, causa activa del catálogo (puerto MOD09 → MOD11, ADR-099) y foto de imagen cuando la causa la pide |
+| Desde oficina no se podía cancelar una visita | «Cancelar visita» en Programación (spec §5-bis.6); se rechaza si está en camino, en curso o vencida |
+| «Mover a pendientes» fallaba siempre (400) y, corregido el portal, duplicaba o dejaba huérfanas cita y orden | ADR-076 D7: la cita sale de la agenda, la orden sigue abierta y al agendar se reactivan las mismas; si la orden se inicia o cierra en campo, la cita vuelve a la agenda |
+| Cancelar desde Programación podía pisar un cierre en campo simultáneo | La orden se bloquea siempre antes de cancelarla (prueba de carrera en Postgres) |
+| Resolver un ticket con la visita en pendientes dejaba orden y cita abiertas | Cancela cita, orden de agenda y orden; 409 si la orden está en curso |
+| Una solicitud se cancelaba o rechazaba desde cualquier estado | Solo desde estados pendientes; no cambia de cliente si ya tiene orden |
+| El detalle de la oportunidad no se actualizaba solo | Se relee al volver a la pestaña, sin pisar borradores |
+| La reconciliación esperaba `COMPLETED` para una orden no ejecutada | Espera `CANCELLED` (ADR-077; fila corregida en ADR-068) |
+
+Decisión de AI-EM-ARCH, reversible: con la visita en pendientes el técnico puede iniciar la orden y la cita vuelve a su horario anterior, sin comprobar choques. Alternativa: impedir el inicio (regla nueva en MOD11). Enmienda de ADR-076 D7 por la ampliación aditiva del puerto: **pendiente de aprobación del CTO**.
+
+Revisiones sobre el árbol de `44d8aec2`: `sec-eng` aprobado, sin críticos, altos ni medios; `boundary-reviewer` GO tras un NO-GO (B1, B2 cerrados); `test-change-reviewer` sin expectativas relajadas.
+
+Gates (`gate-verifier`, GO para G6 local): api 778 suites / 11768 pasan + 11 omitidas (línea base 776 / 11686); portal 548 / 7203 + 1 (línea base 7159; zonas 119 / 2087); worker 33 / 379; integración Postgres API 38 suites / 438 + 1 suite omitida esperada, worker 1 / 8; typecheck de cinco paquetes y lint sin errores. Sin migraciones, variables ni dependencias nuevas.
+
 ## 4. Atajos y deuda
 
-- **H-1 (media, `sec-eng`, para la fase siguiente):** `close()` no valida la causa de «No ejecutada» contra el catálogo, no exige la foto ni el estado `IN_PROGRESS`; hoy lo controla solo el portal. Corrección: puerto tipado MOD09 → MOD11 y clave de evidencia en `@iwana/shared`. Hasta entonces la causa y la foto no son prueba fiable.
-- Bajas de `sec-eng`: `reasonCode` sin `noColombianPII` (H-3); la nota del intento se recorta a 4000 caracteres sin aviso (H-4); ventana corta en que el cierre adopta la versión releída sin mostrar un cambio ajeno (H-2).
-- Falta un caso de prueba del portal con técnico `read_assigned` + `execute` que reciba las causas.
-- Desde oficina no hay acción para cancelar una visita, y «Mover a pendientes» envía la petición sin la intención que la API exige. El retroceso solo lo dispara el técnico asignado cerrando la orden como «No ejecutada». Requiere definición.
-- El servidor no valida que la causa de «No ejecutada» sea del catálogo ni exige la evidencia (ADR-099 D2, pendiente); la foto se registra con la clave `NON_REALIZATION_EVIDENCE`, que ninguna plantilla ni reporte reconoce.
-- La causa que elige el técnico no llega a la agenda (`ExecutionOrderClosedV1` no la lleva); la reconciliación espera la visita en `COMPLETED` para una orden no ejecutada y el worker la deja en `CANCELLED` (posible divergencia falsa, sin reproducir).
-- Si el cierre falla después de registrar la foto, la foto queda en la orden; un fallo de esa subida aún se muestra arriba del detalle.
+- La causa que elige el técnico no llega a la agenda (`ExecutionOrderClosedV1` no la lleva). Opción recomendada, sin implementar: puerto síncrono MOD11 → MOD09 dentro de `close()`.
+- Si el cierre falla después de registrar la foto, la foto queda en la orden.
 
 - No hay conciliador de avisos perdidos: si el consumidor agota sus 8 intentos, la etapa se corrige con el siguiente evento de esa visita o con la llamada del portal al agendar; un retroceso perdido no se recupera solo.
 - Una visita creada en Programación sin orden de origen CRM no avisa a CRM; anular una orden con cita no cierra la cita. En ambos casos la etapa no retrocede.
-- El detalle de la oportunidad no se refresca solo: la etapa movida por la señal (5 a 15 s) se ve al recargar.
 - Con el titular en datos bloqueados o la empresa suspendida, el sistema igual mueve la etapa (igual que el cierre de MOD13). Pendiente de `regulatory-reviewer`.
 - Un intento fallido sin causa de catálogo cancela la orden y se muestra como «Visita cancelada.».
 - Los cambios automáticos anteriores al despliegue conservan como autor a quien creó la oportunidad.
@@ -150,10 +165,18 @@ Gates sobre `33a87840` (`gate-verifier`, GO para G6 local): api 776 suites / 116
 - El cierre automático del listener de MOD13 se atribuye en el historial al creador de la oportunidad y su auditoría con actor `network-worker` no se registra (previo a la fase).
 - Quien edita los datos de un suscriptor provoca su activación sin `crm.subscribers.status_manage` cuando el servicio ya está aprovisionado (definido por R2).
 
+- Resolver un ticket con la visita aún en la agenda solo cancela la solicitud: cita y orden siguen abiertas, y cancelar luego esa visita reabre la solicitud. Previo; requiere definición (ADR-076 D6 solo habla de solicitud pendiente).
+- Visita vencida con la orden en curso: la revisión con decisión aún puede cancelar esa orden. Requiere definición.
+- Al resolver un ticket solo se mira su solicitud más reciente, y esa cancelación no deja asiento de auditoría propio (`sec-eng` B-4, B-5).
+- Orden cerrada «No ejecutada» y aún sin proyectar: agendar en ese intervalo crea la cita nueva sin revisión de causa.
+- `tasks` lee `schedule_events` por SQL directo en la reconciliación (previo): excepción escrita o puerto.
+- `followUp.reasonCode` no se valida contra el catálogo; el enum de errores del OpenAPI publicado no lista los códigos nuevos (cambio versionado por autorizar).
+- En el «Resumen de Programación», tras cancelar una visita el foco no vuelve a un encabezado.
+
 ## 5. No verificado y riesgo
 
 - `network-execution-event.wiring.postgres.integration.spec.ts` falla en local por un privilegio del rol en la base `test`; pasó en CI sobre `d19eb154` (run 50855295628), anterior a la fase; no corrido sobre la fase. Pendiente de CI, junto con G6.5 y la cobertura porcentual.
 - Pantalla en navegador, WCAG del diálogo y E2E de los avisos de prospecto con API real.
-- Portal y API de la ola deben desplegarse juntos.
+- API, worker y portal de la ola 4 deben desplegarse juntos. Nada de la ola 4 se probó en navegador ni contra la API real; cobertura sin medir.
 - **Cierre de fase (2026-12-22):** la prueba real del retroceso pasó (§3-quinquies). Quedan `pnpm release patch`, el push del tren y G6.5. El aviso «La instalación quedó pendiente» y el paso a «Instalación agendada» por la señal no tienen confirmación visual registrada.
 - El ensayo CA-11 marca un falso negativo en C7 (`scripts/ca11/ensayo-ca11.mjs` lee `docker logs --since` sin `--tail`); se corrige en otra sesión.
