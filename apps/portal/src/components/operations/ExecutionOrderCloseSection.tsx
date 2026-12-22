@@ -86,7 +86,7 @@ export function ExecutionOrderCloseSection({
         Cierre
       </h3>
 
-      {closureGateError ? (
+      {closureGateError && !form.isNotExecuted ? (
         <Alert
           variant="error"
           icon={<AlertCircle />}
@@ -172,6 +172,9 @@ export function ExecutionOrderCloseSection({
                 form.setSelectedNonRealizationCauseId('');
                 form.setNonRealizationNote('');
                 form.setNonRealizationEvidenceFile(null);
+              } else {
+                form.setCustomerAcceptanceArtifactId('');
+                form.setCustomerAcceptanceMethod('');
               }
             }}
           />
@@ -273,52 +276,54 @@ export function ExecutionOrderCloseSection({
             requiredIndicator
           />
 
-          <fieldset className="space-y-3 rounded-xl border border-dashed border-line p-3">
-            <legend className="px-1 text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
-              Aceptación del cliente{' '}
-              {form.customerAcceptanceRequired ? '(obligatoria)' : '(opcional)'}
-            </legend>
-            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              Selecciona una firma del cliente disponible y validada en esta orden.
-            </p>
-            <Select
-              id="eo-customer-acceptance-artifact"
-              label="Referencia de evidencia"
-              value={form.customerAcceptanceArtifactId}
-              options={form.customerAcceptanceEvidenceOptions}
-              placeholder="Selecciona una firma disponible"
-              disabled={isSubmitting || form.customerAcceptanceEvidenceOptions.length === 0}
-              required={form.customerAcceptanceRequired}
-              {...(form.customerAcceptanceEvidenceOptions.length === 0
-                ? {
-                    helperText:
-                      'No hay una firma de cliente disponible y validada. Carga la evidencia de firma del cliente antes de cerrar.',
-                  }
-                : {})}
-              onChange={(event) => form.setCustomerAcceptanceArtifactId(event.target.value)}
-            />
-            <Select
-              id="eo-customer-acceptance-method"
-              label="Forma de aceptación"
-              value={form.customerAcceptanceMethod}
-              placeholder="Selecciona una forma"
-              options={form.customerAcceptanceMethodOptions}
-              disabled={isSubmitting}
-              onChange={(event) =>
-                form.setCustomerAcceptanceMethod(
-                  event.target.value as typeof form.customerAcceptanceMethod,
-                )
-              }
-            />
-            {form.customerAcceptanceIncomplete && (
-              <p className={cn('text-xs', toneTextVariants({ tone: 'warning' }))} role="alert">
-                Completa la referencia y la forma de aceptación para enviarlas.
+          {!form.isNotExecuted && (
+            <fieldset className="space-y-3 rounded-xl border border-dashed border-line p-3">
+              <legend className="px-1 text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                Aceptación del cliente{' '}
+                {form.customerAcceptanceRequired ? '(obligatoria)' : '(opcional)'}
+              </legend>
+              <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
+                Selecciona una firma del cliente disponible y validada en esta orden.
               </p>
-            )}
-          </fieldset>
+              <Select
+                id="eo-customer-acceptance-artifact"
+                label="Referencia de evidencia"
+                value={form.customerAcceptanceArtifactId}
+                options={form.customerAcceptanceEvidenceOptions}
+                placeholder="Selecciona una firma disponible"
+                disabled={isSubmitting || form.customerAcceptanceEvidenceOptions.length === 0}
+                required={form.customerAcceptanceRequired}
+                {...(form.customerAcceptanceEvidenceOptions.length === 0
+                  ? {
+                      helperText:
+                        'No hay una firma de cliente disponible y validada. Carga la evidencia de firma del cliente antes de cerrar.',
+                    }
+                  : {})}
+                onChange={(event) => form.setCustomerAcceptanceArtifactId(event.target.value)}
+              />
+              <Select
+                id="eo-customer-acceptance-method"
+                label="Forma de aceptación"
+                value={form.customerAcceptanceMethod}
+                placeholder="Selecciona una forma"
+                options={form.customerAcceptanceMethodOptions}
+                disabled={isSubmitting}
+                onChange={(event) =>
+                  form.setCustomerAcceptanceMethod(
+                    event.target.value as typeof form.customerAcceptanceMethod,
+                  )
+                }
+              />
+              {form.customerAcceptanceIncomplete && (
+                <p className={cn('text-xs', toneTextVariants({ tone: 'warning' }))} role="alert">
+                  Completa la referencia y la forma de aceptación para enviarlas.
+                </p>
+              )}
+            </fieldset>
+          )}
 
-          {/* Requisitos incompletos */}
-          {template && !completion.isComplete && (
+          {/* Requisitos incompletos: una visita no ejecutada no cumple la plantilla. */}
+          {!form.isNotExecuted && template && !completion.isComplete && (
             <Alert variant="warning" icon={<AlertTriangle />} live="polite">
               <AlertTitle>Requisitos pendientes</AlertTitle>
               <AlertDescription>{`Aún faltan requisitos de la plantilla. Progreso actual: ${completion.label}`}</AlertDescription>

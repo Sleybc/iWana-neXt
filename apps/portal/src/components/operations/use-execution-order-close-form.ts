@@ -32,6 +32,8 @@ function closureRequiresCustomerAcceptance(
   itemUsage: ExecutionOrderItemUsage[],
   template: ExecutionOrderTemplateVersion | null,
 ): boolean {
+  // La API no exige aceptación ni requisitos de plantilla a una visita no ejecutada.
+  if (result === ExecutionOrderResult.NOT_EXECUTED) return false;
   const resultImpliesInstallation = [
     ExecutionOrderResult.EXECUTED,
     ExecutionOrderResult.EXECUTED_WITH_OBSERVATIONS,

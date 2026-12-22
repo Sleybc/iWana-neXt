@@ -137,7 +137,8 @@ export function ExecutionOrderMomentContainer(props: ExecutionOrderDrawerProps) 
     closeForm.closeResult !== ExecutionOrderResult.NOT_EXECUTED;
   const moment = order ? getExecutionOrderMoment(order.status) : null;
   // Solo en progreso: en pre-inicio y bloqueada se omite; en terminal no existe (R0 §3).
-  const showClosureBar = !!order && !isLoading && !forbidden && moment === 'in-progress';
+  const showClosureBar =
+    !!order && !isLoading && !forbidden && moment === 'in-progress' && !closeForm.isNotExecuted;
   const provisioningKey = provisioningLineKey(
     template?.requirements ?? order?.template?.requirements,
   );

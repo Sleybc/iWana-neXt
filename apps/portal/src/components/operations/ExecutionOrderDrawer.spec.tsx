@@ -1589,6 +1589,39 @@ describe('ExecutionOrderDrawer', () => {
         await waitFor(() => expect(onUploadNonRealizationEvidence).toHaveBeenCalledTimes(1));
         expect(onCloseOrder).not.toHaveBeenCalled();
       });
+
+      it('no exige ni avisa los requisitos de la plantilla y permite confirmar el cierre', async () => {
+        const onCloseOrder = jest.fn().mockResolvedValue(undefined);
+        const incomplete = {
+          order: detailFactory({
+            status: ExecutionOrderStatus.IN_PROGRESS,
+            completion: { progress: 0, completed: 0, total: 5 },
+          }),
+          template: customerAcceptanceTemplateFactory(),
+        };
+        const warning = /Aún faltan requisitos de la plantilla/;
+        await fillAndConfirm({ ...incomplete, onCloseOrder }, false);
+
+        expect(screen.queryByText(warning)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Ir al cierre' })).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('combobox', { name: 'Referencia de evidencia' }),
+        ).not.toBeInTheDocument();
+        await waitFor(() => expect(onCloseOrder).toHaveBeenCalledTimes(1));
+        expect(onCloseOrder.mock.calls[0][0]).not.toHaveProperty('customerAcceptance');
+      });
+
+      it('con «Ejecutada» y requisitos incompletos conserva el aviso', () => {
+        renderDrawer({
+          order: detailFactory({
+            status: ExecutionOrderStatus.IN_PROGRESS,
+            completion: { progress: 0, completed: 0, total: 5 },
+          }),
+          nonRealizationCauses: causes,
+        });
+
+        expect(screen.getByText(/Aún faltan requisitos de la plantilla/)).toBeInTheDocument();
+      });
     });
 
     it('shows missing requirements from closure gate', () => {
