@@ -703,6 +703,46 @@ export function getCandidateTechnologiesFromDraft(values: DraftValues): string[]
     .filter(Boolean);
 }
 
+const TECHNICAL_REQUIRED_FIELDS: Record<string, readonly string[]> = {
+  VIABLE: [
+    'candidateTechnologies',
+    'availableTechnology',
+    'technicalConfidence',
+    'evaluationSource',
+  ],
+  VALIDATION_REQUIRED: [
+    'candidateTechnologies',
+    'technicalConfidence',
+    'evaluationSource',
+    'technicalObservations',
+  ],
+  NOT_VIABLE: ['evaluationSource', 'technicalObservations'],
+};
+
+/** Campos de viabilidad técnica que el resultado elegido exige y siguen vacíos. */
+export function getTechnicalFeasibilityMissingFields(values: DraftValues): string[] {
+  const required = TECHNICAL_REQUIRED_FIELDS[values.feasibility?.trim() ?? ''] ?? [];
+  return required.filter((field) =>
+    field === 'candidateTechnologies'
+      ? getCandidateTechnologiesFromDraft(values).length === 0
+      : !values[field]?.trim(),
+  );
+}
+
+/** «Para guardar como X falta: A y B.»; null si no falta nada. */
+export function getTechnicalFeasibilityMissingMessage(values: DraftValues): string | null {
+  const missing = getTechnicalFeasibilityMissingFields(values).map(
+    (field) => FIELD_LABELS[field] ?? field,
+  );
+  if (missing.length === 0) return null;
+  const result = TECHNICAL_VIABILITY_RESULT_OPTIONS.find(
+    (option) => option.value === values.feasibility?.trim(),
+  )?.label;
+  const list =
+    missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} y ${missing.at(-1)}`;
+  return `Para guardar como ${result} ${missing.length === 1 ? 'falta' : 'faltan'}: ${list}.`;
+}
+
 export function calculateSectionCompletion(fields: readonly string[], values: DraftValues): number {
   if (fields.length === 0) {
     return 0;

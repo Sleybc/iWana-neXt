@@ -112,6 +112,8 @@ import {
   getDirtySections,
   getSectionEditableFields,
   getCandidateTechnologiesFromDraft,
+  getTechnicalFeasibilityMissingFields,
+  getTechnicalFeasibilityMissingMessage,
   getMunicipiosByDepartamento,
 } from '@/components/crm/expedientes/sections/constants';
 import {
@@ -283,6 +285,7 @@ export default function ExpedienteDetailPage() {
     useState<ExpedienteOperationalMetadata | null>(null);
   const [transitionTarget, setTransitionTarget] = useState<ExpedienteStatus | ''>('');
   const [transitionReason, setTransitionReason] = useState('');
+  const [technicalInvalidFields, setTechnicalInvalidFields] = useState<string[]>([]);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionMessageTone, setActionMessageTone] = useState<'success' | 'error' | 'info'>('info');
   // Aviso que acompaña a un mensaje de éxito; solo se muestra mientras ese mensaje siga vigente.
@@ -764,45 +767,14 @@ export default function ExpedienteDetailPage() {
         return;
       }
 
-      if (technicalPayload.feasibility === 'VIABLE') {
-        if (
-          technicalPayload.candidateTechnologies.length === 0 ||
-          !technicalPayload.availableTechnology ||
-          !technicalPayload.technicalConfidence ||
-          !technicalPayload.evaluationSource
-        ) {
-          setActionMessageTone('error');
-          setActionMessage(
-            'Para Viable debes registrar opciones viables, opción principal recomendada, nivel de certeza y fuente de evaluación.',
-          );
-          return;
-        }
+      const missingMessage = getTechnicalFeasibilityMissingMessage(draftValues);
+      if (missingMessage) {
+        setTechnicalInvalidFields(getTechnicalFeasibilityMissingFields(draftValues));
+        setActionMessageTone('error');
+        setActionMessage(missingMessage);
+        return;
       }
-
-      if (technicalPayload.feasibility === 'VALIDATION_REQUIRED') {
-        if (
-          technicalPayload.candidateTechnologies.length === 0 ||
-          !technicalPayload.technicalConfidence ||
-          !technicalPayload.evaluationSource ||
-          !technicalPayload.technicalObservations
-        ) {
-          setActionMessageTone('error');
-          setActionMessage(
-            'Para Validación técnica requerida debes registrar opciones viables, nivel de certeza, fuente y observación técnica.',
-          );
-          return;
-        }
-      }
-
-      if (technicalPayload.feasibility === 'NOT_VIABLE') {
-        if (!technicalPayload.evaluationSource || !technicalPayload.technicalObservations) {
-          setActionMessageTone('error');
-          setActionMessage(
-            'Para No viable debes registrar fuente de evaluación y observación técnica.',
-          );
-          return;
-        }
-      }
+      setTechnicalInvalidFields([]);
 
       try {
         setSavingSection(section);
@@ -1501,6 +1473,7 @@ export default function ExpedienteDetailPage() {
       dirtySections={dirtySections}
       onDiscardSection={handleDiscardSection}
       onCandidateTechnologyToggle={handleCandidateTechnologyToggle}
+      technicalInvalidFields={technicalInvalidFields}
       lockedSections={lockedSections}
       onUnlockIdentification={() => {
         setLockedSections((prev) => {

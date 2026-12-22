@@ -14,7 +14,7 @@ import {
   Textarea,
   cn,
 } from '@iwana/ui';
-import { MapPin, Star } from 'lucide-react';
+import { CircleAlert, MapPin, Star } from 'lucide-react';
 import {
   EMPTY_VALUE,
   EVALUATION_SOURCE_OPTIONS,
@@ -24,6 +24,7 @@ import {
   TECHNICAL_VIABILITY_RESULT_OPTIONS,
   TECHNOLOGY_OPTION_OPTIONS,
   getCandidateTechnologiesFromDraft,
+  getTechnicalFeasibilityMissingFields,
 } from './constants';
 import type { DraftValues } from './types';
 import 'leaflet/dist/leaflet.css';
@@ -39,6 +40,8 @@ interface TechnicalFeasibilitySectionProps {
   onCandidateTechnologyToggle: (technology: string, checked: boolean) => void;
   saving: boolean;
   onSave: () => void;
+  /** Campos que el último intento de guardar halló vacíos; la marca se quita al corregirlos. */
+  invalidFields?: readonly string[];
 }
 
 export function TechnicalFeasibilitySection({
@@ -47,6 +50,7 @@ export function TechnicalFeasibilitySection({
   draftValues,
   onChange,
   onCandidateTechnologyToggle,
+  invalidFields = [],
 }: TechnicalFeasibilitySectionProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<ReturnType<LeafletModule['map']> | null>(null);
@@ -55,6 +59,23 @@ export function TechnicalFeasibilitySection({
   const mapReadyRef = useRef(false);
   const [mapState, setMapState] = useState<MapState>('idle');
   const [mapAttempt, setMapAttempt] = useState(0);
+
+  const stillMissing = new Set(getTechnicalFeasibilityMissingFields(draftValues));
+  const isInvalid = (field: string) => invalidFields.includes(field) && stillMissing.has(field);
+  // Un borrador solo con el resultado elegido devuelve todos los campos que ese resultado exige.
+  const isRequired = (field: string) =>
+    getTechnicalFeasibilityMissingFields({ feasibility: draftValues.feasibility ?? '' }).includes(
+      field,
+    );
+  const fieldState = (field: string, message: string) => ({
+    requiredIndicator: isRequired(field),
+    'aria-required': isRequired(field) || undefined,
+    ...(isInvalid(field) ? { error: message } : {}),
+  });
+  const candidatesInvalid = isInvalid('candidateTechnologies') || isInvalid('availableTechnology');
+  const candidatesError = isInvalid('candidateTechnologies')
+    ? 'Selecciona al menos una opción viable.'
+    : 'Marca la opción principal recomendada con la estrella.';
 
   const selectedTechnologies = getCandidateTechnologiesFromDraft(draftValues);
   const selectedTechnologySet = new Set(selectedTechnologies);
@@ -279,6 +300,7 @@ export function TechnicalFeasibilitySection({
           onChange={(event) => onChange('technicalConfidence', event.target.value)}
           placeholder="Selecciona nivel"
           options={TECHNICAL_CONFIDENCE_OPTIONS.map(({ value, label }) => ({ value, label }))}
+          {...fieldState('technicalConfidence', 'Selecciona el nivel de certeza.')}
         />
         <Select
           id="technical-evaluationSource"
@@ -287,6 +309,7 @@ export function TechnicalFeasibilitySection({
           onChange={(event) => onChange('evaluationSource', event.target.value)}
           placeholder="Selecciona fuente"
           options={EVALUATION_SOURCE_OPTIONS.map(({ value, label }) => ({ value, label }))}
+          {...fieldState('evaluationSource', 'Selecciona la fuente de evaluación.')}
         />
       </div>
 
@@ -377,6 +400,11 @@ export function TechnicalFeasibilitySection({
           <div className="min-w-0">
             <p className="text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300">
               {FIELD_LABELS.candidateTechnologies}
+              {isRequired('candidateTechnologies') ? (
+                <span aria-hidden="true" className="ml-0.5 text-error-700 dark:text-error-400">
+                  *
+                </span>
+              ) : null}
             </p>
             <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
               <span>Selecciona las alternativas viables y marca la opción recomendada con</span>
@@ -396,7 +424,11 @@ export function TechnicalFeasibilitySection({
           </div>
         </div>
 
-        <fieldset className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <fieldset
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+          aria-invalid={candidatesInvalid || undefined}
+          aria-describedby={candidatesInvalid ? 'technical-candidates-error' : undefined}
+        >
           <legend className="sr-only">Opciones de conexión técnica</legend>
           {TECHNOLOGY_OPTION_OPTIONS.map((option) => {
             const isChecked = selectedTechnologySet.has(option.value);
@@ -442,6 +474,15 @@ export function TechnicalFeasibilitySection({
             );
           })}
         </fieldset>
+        {candidatesInvalid ? (
+          <p
+            id="technical-candidates-error"
+            className="flex items-center gap-1 text-xs text-error-700 dark:text-error-400"
+          >
+            <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+            {candidatesError}
+          </p>
+        ) : null}
       </div>
 
       {/* ── Contexto de cobertura (condicional) ──────────────────────────── */}
@@ -463,6 +504,7 @@ export function TechnicalFeasibilitySection({
         onChange={(event) => onChange('technicalObservations', event.target.value)}
         rows={3}
         placeholder={FIELD_PLACEHOLDERS.technicalObservations}
+        {...fieldState('technicalObservations', 'Describe la justificación técnica.')}
         {...(draftValues.feasibility === 'VALIDATION_REQUIRED' ||
         draftValues.feasibility === 'NOT_VIABLE'
           ? {

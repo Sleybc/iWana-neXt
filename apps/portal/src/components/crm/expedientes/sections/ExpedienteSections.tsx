@@ -56,6 +56,7 @@ interface ExpedienteSectionsProps {
   dirtySections?: ReadonlySet<SectionId>;
   onDiscardSection?: (section: SectionId) => void;
   onCandidateTechnologyToggle: (technology: string, checked: boolean) => void;
+  technicalInvalidFields?: readonly string[];
   lockedSections: Set<SectionId>;
   onUnlockIdentification: () => void;
   savingSection: SectionId | null;
@@ -74,6 +75,7 @@ export function ExpedienteSections({
   dirtySections,
   onDiscardSection,
   onCandidateTechnologyToggle,
+  technicalInvalidFields,
   lockedSections,
   onUnlockIdentification,
   savingSection,
@@ -216,6 +218,7 @@ export function ExpedienteSections({
             draftValues={draftValues}
             onChange={onDraftChange}
             onCandidateTechnologyToggle={onCandidateTechnologyToggle}
+            invalidFields={technicalInvalidFields ?? []}
             saving={savingSection === 'technical_feasibility'}
             onSave={() => onSaveSection('technical_feasibility')}
           />

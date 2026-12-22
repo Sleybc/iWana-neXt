@@ -192,9 +192,52 @@ describe('TechnicalFeasibilitySection', () => {
     renderSection({ feasibility: 'NOT_VIABLE' });
 
     expect(screen.getByLabelText('Resultado de cobertura')).toBeInTheDocument();
-    expect(screen.getByLabelText('Justificación técnica')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Justificación técnica/)).toBeInTheDocument();
     expect(
       screen.getByPlaceholderText('Explica brevemente la razón de la decisión técnica.'),
     ).toBeInTheDocument();
+  });
+
+  it('marca los campos faltantes y quita la marca al corregirlos', () => {
+    const props = {
+      onChange: jest.fn(),
+      onCandidateTechnologyToggle: jest.fn(),
+      saving: false,
+      onSave: jest.fn(),
+      invalidFields: ['candidateTechnologies', 'technicalObservations'],
+    };
+    const { rerender } = render(
+      <TechnicalFeasibilitySection
+        {...props}
+        draftValues={{ feasibility: 'VALIDATION_REQUIRED' }}
+      />,
+    );
+
+    expect(screen.getByText('Selecciona al menos una opción viable.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Justificación técnica/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('group')).toHaveAttribute(
+      'aria-describedby',
+      'technical-candidates-error',
+    );
+
+    rerender(
+      <TechnicalFeasibilitySection
+        {...props}
+        draftValues={{
+          feasibility: 'VALIDATION_REQUIRED',
+          candidateTechnologies: 'FIBER',
+          technicalObservations: 'Revisar poste',
+        }}
+      />,
+    );
+
+    expect(screen.queryByText('Selecciona al menos una opción viable.')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Justificación técnica/)).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('indica como obligatorios los campos que exige el resultado elegido', () => {
+    renderSection({ feasibility: 'NOT_VIABLE' });
+
+    expect(screen.getByLabelText(/Justificación técnica/)).toHaveAttribute('aria-required', 'true');
   });
 });

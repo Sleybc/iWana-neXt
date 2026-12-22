@@ -1,5 +1,7 @@
 import type { ExpedienteRecord } from '@/lib/api-client';
 import {
+  getTechnicalFeasibilityMissingFields,
+  getTechnicalFeasibilityMissingMessage,
   getDirtySections,
   applyIdentificationDerivedDefaults,
   buildDraftValues,
@@ -242,5 +244,46 @@ describe('getDirtySections', () => {
 
   it('trata vacío y ausente como el mismo valor', () => {
     expect([...getDirtySections({ altContactName: '' }, {})]).toEqual([]);
+  });
+});
+
+describe('viabilidad técnica: campos faltantes', () => {
+  it('Viable pide opciones, principal, certeza y fuente', () => {
+    expect(getTechnicalFeasibilityMissingFields({ feasibility: 'VIABLE' })).toEqual([
+      'candidateTechnologies',
+      'availableTechnology',
+      'technicalConfidence',
+      'evaluationSource',
+    ]);
+  });
+
+  it('Validación técnica requerida nombra solo lo que falta', () => {
+    const values = {
+      feasibility: 'VALIDATION_REQUIRED',
+      candidateTechnologies: 'FIBER',
+      technicalConfidence: 'HIGH',
+      evaluationSource: 'DESK',
+    };
+    expect(getTechnicalFeasibilityMissingFields(values)).toEqual(['technicalObservations']);
+    expect(getTechnicalFeasibilityMissingMessage(values)).toBe(
+      'Para guardar como Validación técnica requerida falta: Justificación técnica.',
+    );
+  });
+
+  it('No viable lista varios faltantes con «y»', () => {
+    expect(getTechnicalFeasibilityMissingMessage({ feasibility: 'NOT_VIABLE' })).toBe(
+      'Para guardar como No viable faltan: Fuente de evaluación y Justificación técnica.',
+    );
+  });
+
+  it('sin faltantes o sin resultado devuelve vacío y null', () => {
+    const complete = {
+      feasibility: 'NOT_VIABLE',
+      evaluationSource: 'DESK',
+      technicalObservations: ' Sin red ',
+    };
+    expect(getTechnicalFeasibilityMissingFields(complete)).toEqual([]);
+    expect(getTechnicalFeasibilityMissingMessage(complete)).toBeNull();
+    expect(getTechnicalFeasibilityMissingFields({})).toEqual([]);
   });
 });
