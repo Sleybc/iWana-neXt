@@ -11,6 +11,8 @@ export function getSafeCrmErrorMessage(error: unknown, fallback: string): string
     case 'FORBIDDEN':
     case 'INSUFFICIENT_PERMISSIONS':
       return 'No tienes permisos para completar esta acción.';
+    case 'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED':
+      return 'Para pasar a Instalación agendada, primero agenda la visita de instalación en Programación.';
     case 'NOT_FOUND':
       return 'La oportunidad ya no está disponible.';
     default:

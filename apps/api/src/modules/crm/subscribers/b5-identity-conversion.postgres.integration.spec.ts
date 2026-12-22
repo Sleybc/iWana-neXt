@@ -618,7 +618,8 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
     expect(await countRows('party')).toBe(partyCountBefore + 1);
   });
 
-  it('reactiva hasta ACTIVE el subscriber cancelado del mismo expediente y audita el motivo fijo', async () => {
+  /** Oportunidad descartada desde «Cliente activo» con su suscriptor cancelado sin activar. */
+  async function arrangeDiscardedClose(documentNumber: string) {
     const auditService = makeAuditService();
     const subscribersService = makeSubscribersService(auditService);
     const eventEmitter = new EventEmitter2();
@@ -636,7 +637,7 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
           personType: PersonType.NATURAL,
           customerSegment: CustomerSegment.RESIDENTIAL,
           documentType: DocumentType.CC,
-          documentNumber: '2468135',
+          documentNumber,
           firstName: 'Persona B5',
           lastName: 'Reactivada',
           stratum: 2,
@@ -660,8 +661,17 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
         actorId,
       ),
     );
+    return { expedienteService, subscribersService, expediente, subscriber };
+  }
 
-    await TenantContext.run(context(), () => expedienteService.reactivate(expediente.id, actorId));
+  it('reactiva hasta ACTIVE el subscriber cancelado del mismo expediente y audita el motivo fijo', async () => {
+    const { expedienteService, subscribersService, expediente, subscriber } =
+      await arrangeDiscardedClose('2468135');
+
+    // Volver a «Cliente activo» es un cierre: exige crm.expedientes.close_exception (R3).
+    await TenantContext.run(context(), () =>
+      expedienteService.reactivate(expediente.id, actorId, { canCloseByException: true }),
+    );
 
     const persisted = await TenantContext.run(context(), () =>
       subscribersService.findById(subscriber.id),
@@ -684,6 +694,35 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
       ),
     )) as Array<{ new_value: unknown }>;
     expect(JSON.stringify(auditRows)).toContain('EXPEDIENTE_REACTIVATED');
+  });
+
+  it('sin el permiso del cierre excepcional la reactivación responde 403 y no cambia nada', async () => {
+    const { expedienteService, expediente, subscriber } = await arrangeDiscardedClose('2468136');
+    const snapshot = () =>
+      runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query(
+          `SELECT e.status::text AS expediente, e.previous_status::text AS previous,
+                  s.status::text AS subscriber, s.activated_at,
+                  (SELECT count(*)::int FROM status_changes c WHERE c.expediente_id = e.id) AS history,
+                  (SELECT count(*)::int FROM audit_logs a
+                    WHERE a.entity_id IN (e.id::text, s.id::text)) AS audits
+             FROM expediente_records e JOIN subscribers s ON s.id = $2 WHERE e.id = $1`,
+          [expediente.id, subscriber.id],
+        ),
+      );
+    const before = await snapshot();
+    expect(before).toEqual([
+      expect.objectContaining({ expediente: 'DESCARTADO', subscriber: 'CANCELLED' }),
+    ]);
+
+    await expect(
+      TenantContext.run(context(), () => expedienteService.reactivate(expediente.id, actorId)),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN' },
+    });
+
+    expect(await snapshot()).toEqual(before);
   });
 
   it('no restaura un suscriptor que ya estuvo ACTIVE según activatedAt', async () => {

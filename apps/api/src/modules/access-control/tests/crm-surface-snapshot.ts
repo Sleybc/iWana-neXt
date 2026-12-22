@@ -199,6 +199,8 @@ function sentinelBootstrap(): Record<string, unknown> {
       lastFailedAt: AT,
       causeInSubscriber: true,
     },
+    // R6: motivo de plantilla fija del retroceso por la visita, nunca texto libre.
+    installationVisitNotice: { reason: 's:installationVisitNotice', occurredAt: AT },
   };
 }
 

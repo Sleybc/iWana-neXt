@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { ExpedienteStatus } from '@iwana/shared';
+import { WfmInstallationVisitReadPort } from '../../wfm/ports/wfm-installation-visit-read.port';
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { type MissingRequirement } from './expediente-section-completeness.types';
 import { ExpedienteRecord } from './entities/expediente-record.entity';
@@ -28,6 +29,7 @@ export class StatusTransitionService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly completenessCalculator: CompletenessCalculator,
+    private readonly installationVisits: WfmInstallationVisitReadPort,
   ) {}
 
   /**
@@ -142,7 +144,10 @@ export class StatusTransitionService {
     return { valid: true };
   }
 
-  private validateInstalacionAgenda(expediente: ExpedienteRecord): TransitionValidationResult {
+  /** R6: la etapa la decide la visita. Los vínculos van primero: el portal coordina con ese 400. */
+  private async validateInstalacionAgenda(
+    expediente: ExpedienteRecord,
+  ): Promise<TransitionValidationResult> {
     const missing: string[] = [];
 
     if (!expediente.ticketId) missing.push('Ticket vinculado');
@@ -150,6 +155,14 @@ export class StatusTransitionService {
 
     if (missing.length > 0) {
       return { valid: false, missingFields: missing };
+    }
+    const { state } = await this.installationVisits.getInstallationVisitState(expediente.id);
+    if (state !== 'ACTIVE') {
+      throw new ConflictException({
+        code: 'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED',
+        message:
+          'Para pasar a Instalación agendada la oportunidad debe tener una visita de instalación agendada en Programación.',
+      });
     }
     return { valid: true };
   }

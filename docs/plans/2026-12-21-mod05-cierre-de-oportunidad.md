@@ -39,6 +39,11 @@ Cada ola cierra con commits locales y despliegue al estable; el push sale por tr
 - **3F (factibilidad, sin código):** cómo llega a CRM la señal de MOD11 de visita agendada, cancelada o no realizada (H11) sin acceso cruzado a tablas, y si el contrato en borrador puede anularse sin efecto en facturación. Entrega la opción elegida y su costo; si exige cola o migración nueva, vuelve a AI-EM-ARCH antes de 3A.
 - **3A:** la API mueve la etapa según la señal (H5); rechazo del descarte con visita vigente leyendo por el puerto de WFM (H14); anulación del contrato en borrador al descartar (H12).
 - **3B:** el portal deja de disparar la transición al agendar; el detalle muestra la causa de la visita no realizada.
+- **Adenda de AI-EM-ARCH (2026-12-22, Protocolo §3bis regla 1; cola y cambio en `@iwana/shared` aprobados por el dueño):**
+  - **Contrato operativo MOD11 v1.9**, fuente `packages/shared/src/contracts/operations/execution-orders.ts`. Aditivo, solo eventos: MOD11 produce por outbox `VisitScheduledV1` (`eventId` de agenda, `windowStartAt`, `windowEndAt`) al crear la OT con cita y al enlazar una existente, y `VisitWindowChangedV1` (más `executionOrderId`) al reagendar. Sin PII. HTTP sin cambio; el ETag pasa de prefijo `1.8` a `1.9` e `If-Match` sigue siendo el número de versión. Dueño de los tipos: enmienda 2026-12-22 de ADR-068.
+  - **Cola nueva `crm-installation-visit-events`**, contrato `packages/shared/src/contracts/crm/installation-visit-event.contract.ts` (audiencia `crm-installation-visit`, firma con `INTERNAL_QUEUE_SIGNING_KEY`): solo OT de instalación de origen CRM.
+  - **Tracks afectados:** SR-BACKEND (MOD05, MOD11, worker) y SR-QA. FE-PLATFORM solo consume `installationVisitNotice`.
+  - **3B cambia:** el portal conserva su llamada al agendar como segundo disparador (cubre un aviso perdido y la visita sin orden de origen CRM); la API la acepta solo si hay visita vigente. El portal muestra la causa.
 - **Criterios:** CA7, CA8, CA9.
 
 ## Dispatch de agentes y skills

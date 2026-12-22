@@ -401,6 +401,7 @@ describe('ExpedientesController', () => {
       responsibility: { assigneeName: 'Responsable sintético' },
       subscriberSummary: { fullName: 'Suscriptor sintético' },
       conversionFailure: { errorCode: 'SAFE_CODE' },
+      installationVisitNotice: { reason: 'Visita cancelada.', occurredAt: new Date() },
     });
 
     const result = await controller.getBootstrap('exp-1', { sub: 'actor-1' } as never, [
@@ -423,6 +424,7 @@ describe('ExpedientesController', () => {
       responsibility: null,
       subscriberSummary: null,
       conversionFailure: null,
+      installationVisitNotice: null,
     });
   });
 

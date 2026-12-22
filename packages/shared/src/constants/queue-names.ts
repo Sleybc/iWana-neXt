@@ -45,6 +45,9 @@ export const NETWORK_EXECUTION_EVENTS_QUEUE = 'network-execution-events';
 /** Cierre firmado de OT de instalación para MOD14 (consumo al contrato, spec 2026-11-13 A). */
 export const BILLING_INSTALLATION_EVENTS_QUEUE = 'billing-installation-events';
 
+/** Visita de instalación agendada, reagendada o terminada, firmada para CRM (spec MOD05 2026-12-21, R6). */
+export const CRM_INSTALLATION_VISIT_EVENTS_QUEUE = 'crm-installation-visit-events';
+
 /** Cola de conciliación periódica de aprovisionamientos de red. */
 export const NETWORK_PROVISIONING_RECONCILE_QUEUE = 'network-provisioning-reconcile';
 
@@ -86,6 +89,7 @@ export const WORKER_QUEUE_NAMES = [
   OPERATIONS_EXECUTION_DLQ,
   NETWORK_EXECUTION_EVENTS_QUEUE,
   BILLING_INSTALLATION_EVENTS_QUEUE,
+  CRM_INSTALLATION_VISIT_EVENTS_QUEUE,
   // Las tres colas literales tienen su constante en el procesador del worker;
   // `apps/worker/src/worker-queues.ts` exige en compilación que coincidan.
   'evidence-orphan-detection',

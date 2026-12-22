@@ -17,6 +17,7 @@ import { CrmPortalSearchModule } from './portal-search/crm-portal-search.module'
 import { NetworkCommercialStatusModule } from '../network/network-commercial-status.module';
 import { ContractPendingSignatureReadModule } from './pending-signature/contract-pending-signature-read.module';
 import { ContractPendingSignatureAlertsModule } from './pending-signature/contract-pending-signature-alerts.module';
+import { InstallationStageSyncModule } from './installation-stage/installation-stage-sync.module';
 import { ServiceProvisioningActivationListener } from './subscribers/listeners/service-provisioning-activation.listener';
 
 class TenantExecutionPolicyReadAdapter extends ExecutionPolicyReadPort {
@@ -56,6 +57,7 @@ class TenantExecutionPolicyReadAdapter extends ExecutionPolicyReadPort {
     NetworkCommercialStatusModule,
     ContractPendingSignatureReadModule,
     ContractPendingSignatureAlertsModule,
+    InstallationStageSyncModule,
   ],
   providers: [
     { provide: CoverageReadPort, useClass: TenantCoverageReadAdapter },

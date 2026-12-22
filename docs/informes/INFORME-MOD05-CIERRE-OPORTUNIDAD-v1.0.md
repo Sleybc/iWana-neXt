@@ -1,6 +1,6 @@
 # INFORME — MOD05 Cierre de oportunidad
 
-**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Estado:** Fase en curso (olas 1, 2 y parte 3A-1 en G6 local y en el estable; etapa por señal de visita pendiente de decisión) · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Estado:** Fase en curso (olas 1, 2 y 3 en G6 local y en el estable; G6.5 pendiente del push) · **Emitido por:** AI-EM-ARCH
 **Definición:** [spec](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) · [plan](../plans/2026-12-21-mod05-cierre-de-oportunidad.md) · [ADR-027, enmienda 2026-12-21](../adrs/ADR-027-Conversion-Expediente-Subscriber-Two-Stage.md)
 
 ## 1. Antecedente
@@ -58,7 +58,7 @@ Revisiones: `boundary-reviewer` GO; `contract-drift-reviewer` PASS; `sr-qa` traz
 
 ## 3-ter. Ola 3, parte 3A-1 — Descarte ordenado
 
-Factibilidad (3F): solo la cancelación de la visita deja hoy una señal durable; agendar y reagendar no emiten nada. Que la etapa siga a la visita exige una cola firmada nueva y un cambio en `@iwana/shared`: pendiente de decisión del dueño. Esta parte no los necesita.
+Factibilidad (3F): solo la cancelación de la visita deja hoy una señal durable; agendar y reagendar no emiten nada. Que la etapa siga a la visita exige una cola firmada nueva y un cambio en `@iwana/shared` (ver 3-quater). Esta parte no los necesita.
 
 | Antes | Después |
 | --- | --- |
@@ -76,7 +76,38 @@ Factibilidad (3F): solo la cancelación de la visita deja hoy una señal durable
 
 Revisiones: `boundary-reviewer` GO; `sr-qa` trazabilidad CA8/CA9, ninguna prueba debilitada, 19 pruebas agregadas; ningún E2E descarta ni reactiva.
 
+## 3-quater. Ola 3, señal de visita — La etapa sigue a la visita
+
+Aprobado por el dueño el 2026-12-22: cola nueva y cambio en `@iwana/shared`. Contrato operativo v1.9 (adenda en el plan; enmienda de ADR-068).
+
+| Antes | Después |
+| --- | --- |
+| Agendar y reagendar no dejaban señal; solo el portal movía la etapa | MOD11 emite `VisitScheduledV1` y `VisitWindowChangedV1` por su outbox; el worker avisa a CRM por la cola firmada `crm-installation-visit-events` (solo instalación de origen CRM, sin texto libre) |
+| La etapa no retrocedía si la visita se cancelaba o no se realizaba | La API relee la visita y devuelve la oportunidad a «Listo para instalación» con motivo de plantilla; el detalle lo muestra (`installationVisitNotice`) |
+| El portal podía marcar «Instalación agendada» sin visita | 409 `EXPEDIENTE_INSTALLATION_VISIT_REQUIRED`; el portal conserva su llamada como segundo disparador y no muestra error si la API ya movió la etapa |
+| Los cambios automáticos quedaban a nombre de quien creó la oportunidad y sin auditoría | Autor «Sistema» en historial y auditoría, también en el cierre de MOD13 y en el suscriptor |
+
+Hallado en esta ola: `b5-identity-conversion.postgres.integration.spec.ts` estaba en rojo desde `80f797a1` (reactivaba hacia «Cliente activo» sin el permiso de cierre excepcional; los gates de la ola 1 no corrieron esa integración). Corregida, con el caso contrario.
+
+| Gate (2026-12-22, árbol sobre `f5bcfe98`) | Resultado |
+| --- | --- |
+| Typecheck y lint de shared, api, worker, portal y web | Limpios |
+| Unitarias, suites/tests/omitidas (3A-1 → señal) | api 774/11625/11 → 776/11695/11 · portal 547/7133/1 → 548/7138/1 (zonas horarias 2029 → 2032) · shared 80/1057/0 → 81/1069/0 · worker 33/379/0 y web 54/505/0 (primera línea base) |
+| Integración con Postgres | 8 suites, 106 tests, incluidos los 14 casos de CA9 «la etapa sigue a la visita»; con Redis local, `network-execution-event` 5/5 |
+| Arquitectura, contratos y `prepush` | En verde; contrato de red v1.17 intacto |
+
+Revisiones: `boundary-reviewer` GO; `sec-eng` aprobado con condiciones, corregidas; `contract-drift-reviewer` PASS en código y adendas registradas; `test-change-reviewer` sin regresión. La primera corrida de gates fue NO-GO por un log que rompía `log-error-safety`; corregido y suite de api repetida.
+
 ## 4. Atajos y deuda
+
+- No hay conciliador de avisos perdidos: si el consumidor agota sus 8 intentos, la etapa se corrige con el siguiente evento de esa visita o con la llamada del portal al agendar; un retroceso perdido no se recupera solo.
+- Una visita creada en Programación sin orden de origen CRM no avisa a CRM; anular una orden con cita no cierra la cita. En ambos casos la etapa no retrocede.
+- El detalle de la oportunidad no se refresca solo: la etapa movida por la señal (5 a 15 s) se ve al recargar.
+- Con el titular en datos bloqueados o la empresa suspendida, el sistema igual mueve la etapa (igual que el cierre de MOD13). Pendiente de `regulatory-reviewer`.
+- Un intento fallido sin causa de catálogo cancela la orden y se muestra como «Visita cancelada.».
+- Los cambios automáticos anteriores al despliegue conservan como autor a quien creó la oportunidad.
+- Sin índice en `schedule_events (tenant_id, execution_order_id)`; la consulta de la última orden por origen no usa el índice único.
+- E2E sugeridos y no escritos: aviso en el detalle, rechazo al elegir la etapa sin visita, agendar con 409 sin advertencia.
 
 - Descartar comprueba la visita fuera de la transacción: una visita agendada en ese instante no se detecta (CRM no bloquea filas de WFM).
 - Una cita vencida con la orden aún abierta sigue bloqueando el descarte; el barrido de vencidas no emite señal.

@@ -369,6 +369,7 @@ export const PLATFORM_UI_COPY = {
       'schedule-events-sweep': 'Revisión de la agenda',
       'network-execution-events': 'Eventos de red',
       'billing-installation-events': 'Cobros de instalación',
+      'crm-installation-visit-events': 'Visitas de instalación',
       'crm-contract-pdf': 'Documentos de contrato',
       'crm-contract-media-sweep': 'Limpieza de archivos de contratos',
       'evidence-analysis': 'Análisis de evidencias',

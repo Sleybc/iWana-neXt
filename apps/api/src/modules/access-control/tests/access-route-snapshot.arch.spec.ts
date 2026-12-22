@@ -165,9 +165,10 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
   const CIERRE_EXCEPCIONAL =
     /^crmSurfaces\[(ADMIN\]\.expedienteBootstrap :: \+data\.canCloseByException=true|(AUDITOR|SALES|SUPPORT)\]\.expedienteBootstrap :: \+data\.canCloseByException=false)$/u;
   // El bootstrap simulado suma un prospecto con requisitos de activación y un fallo de activación
-  // con la causa en el suscriptor (SEC-05): campos sin dato del titular, iguales para las cuatro.
+  // con la causa en el suscriptor (SEC-05), y el aviso de la visita no realizada (R6): campos sin
+  // dato del titular, iguales para las cuatro.
   const CIERRE_SENTINELA =
-    /^crmSurfaces\[(ADMIN|AUDITOR|SALES|SUPPORT)\]\.expedienteBootstrap :: \+data\.(conversionFailure\.(attempts|causeInSubscriber=true|errorCode|eventName|lastFailedAt)|subscriberSummary\.activationRequirements\.(contactMissing=true|fiscalMissing\[\]))$/u;
+    /^crmSurfaces\[(ADMIN|AUDITOR|SALES|SUPPORT)\]\.expedienteBootstrap :: \+data\.(conversionFailure\.(attempts|causeInSubscriber=true|errorCode|eventName|lastFailedAt)|installationVisitNotice\.(occurredAt|reason)|subscriberSummary\.activationRequirements\.(contactMissing=true|fiscalMissing\[\]))$/u;
   const routeDiffs = (
     suffix: string,
     family: 'ola3' | 'ola4' | 'ola5' | 'ola6' | 'ola7' | 'ola8',

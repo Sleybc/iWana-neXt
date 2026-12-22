@@ -119,6 +119,7 @@ import {
   hasMissingOperationalRefsForInstallation,
 } from '@/components/crm/expedientes/expediente-scheduling';
 import { DiscardBlockedAlert } from '@/components/crm/expedientes/DiscardBlockedAlert';
+import { InstallationVisitNotice } from '@/components/crm/expedientes/InstallationVisitNotice';
 import { ExpedienteSchedulingActions } from '@/components/crm/expedientes/ExpedienteSchedulingActions';
 import { useCrmInstallationFieldWork } from '@/components/crm/expedientes/useCrmInstallationFieldWork';
 import { useCrmVisitRequestAction } from '@/components/crm/expedientes/useCrmVisitRequestAction';
@@ -287,6 +288,8 @@ export default function ExpedienteDetailPage() {
   // Aviso que acompaña a un mensaje de éxito; solo se muestra mientras ese mensaje siga vigente.
   const [actionNote, setActionNote] = useState<{ forMessage: string; text: string } | null>(null);
   const [discardBlocked, setDiscardBlocked] = useState(false);
+  const [installationVisitNotice, setInstallationVisitNotice] =
+    useState<ExpedienteDetailBootstrap['installationVisitNotice']>(null);
   const [reactivateBlocked, setReactivateBlocked] = useState<ReactivateBlocked | null>(null);
   const [lockedSections, setLockedSections] = useState<Set<SectionId>>(new Set());
   const [currentAttribution, setCurrentAttribution] =
@@ -388,6 +391,7 @@ export default function ExpedienteDetailPage() {
     setSubscriberSummary(bootstrap.subscriberSummary);
     setConversionFailure(bootstrap.conversionFailure);
     setCanCloseByException(bootstrap.canCloseByException ?? false);
+    setInstallationVisitNotice(bootstrap.installationVisitNotice ?? null);
     setTransitionTarget((current) =>
       current && current !== bootstrap.expediente.status
         ? current
@@ -1179,6 +1183,9 @@ export default function ExpedienteDetailPage() {
         </Alert>
       )}
       {discardBlocked ? <DiscardBlockedAlert /> : null}
+      {installationVisitNotice && expediente.status === 'LISTO_PARA_INSTALACION' ? (
+        <InstallationVisitNotice notice={installationVisitNotice} />
+      ) : null}
       {coordinationError && (
         <Alert variant="error">
           <AlertTitle>No fue posible coordinar la visita</AlertTitle>

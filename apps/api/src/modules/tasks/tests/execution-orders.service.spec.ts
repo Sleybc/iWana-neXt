@@ -1,6 +1,6 @@
 import { DataSource } from 'typeorm';
 import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
-import { runInTenantSchema } from '@iwana/db';
+import { ExecutionOrder, ExecutionOrderOutboxEvent, runInTenantSchema } from '@iwana/db';
 import {
   AccessPermissionKey,
   ExecutionOrderItemAction,
@@ -53,6 +53,10 @@ describe('ExecutionOrdersService', () => {
   let service: ExecutionOrdersService;
   let inventoryService: jest.Mocked<ExecutionOrderInventoryService>;
   let mockRunInTenantSchema: jest.MockedFunction<typeof runInTenantSchema>;
+
+  /** Payload de cada guardado de una entidad con el manager de la transacción de WFM. */
+  const savedOf = (manager: { save: jest.Mock }, entity: unknown) =>
+    manager.save.mock.calls.filter(([target]) => target === entity).map(([, row]) => row);
 
   beforeEach(() => {
     inventoryService = {
@@ -119,6 +123,55 @@ describe('ExecutionOrdersService', () => {
     expect(result.taskId).toBe('task-uuid');
     expect(result.ticketId).toBe('ticket-uuid');
     expect(result.subscriberId).toBe('sub-uuid');
+    // Aviso durable de la cita (spec MOD05 2026-12-21, R6): solo identificadores y tiempos.
+    expect(savedOf(manager, ExecutionOrderOutboxEvent)).toEqual([
+      expect.objectContaining({
+        tenantId: 'tenant-001',
+        aggregateId: 'eo-001',
+        aggregateVersion: 1,
+        eventType: 'VisitScheduledV1',
+        publishedAt: null,
+        payload: {
+          eventId: '22222222-2222-4222-8222-222222222222',
+          windowStartAt: '2026-06-24T14:00:00.000Z',
+          windowEndAt: '2026-06-24T16:00:00.000Z',
+        },
+      }),
+    ]);
+  });
+
+  it('una OT despachada sin cita no avisa una visita agendada (ADR-091 D5)', async () => {
+    const manager = {
+      findOne: jest.fn().mockResolvedValue(null),
+      query: jest.fn().mockResolvedValue([]),
+      createQueryBuilder: jest.fn().mockReturnValue({
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue(null),
+      }),
+      create: jest.fn((_entity, payload) => payload),
+      save: jest.fn().mockImplementation(async (_entity, payload) => ({ id: 'eo-1', ...payload })),
+    };
+
+    await service.createFromSchedulingWithManager(
+      manager as never,
+      'tenant-001',
+      {
+        scheduleEventId: null,
+        originContext: 'CRM',
+        originRefId: '44444444-4444-4444-8444-444444444444',
+        customerDisplayLabel: 'Cliente de prueba',
+        workType: WfmWorkType.INSTALLATION,
+        workSummary: 'Instalación',
+        plannedWindowStartAt: null,
+        plannedWindowEndAt: null,
+      },
+      actor,
+    );
+
+    expect(savedOf(manager, ExecutionOrder)).toHaveLength(1);
+    expect(savedOf(manager, ExecutionOrderOutboxEvent)).toHaveLength(0);
   });
 
   describe('linkFromSchedulingWithManager', () => {
@@ -176,12 +229,25 @@ describe('ExecutionOrdersService', () => {
       });
       expect(order.plannedWindowStartAt).toEqual(new Date(input.plannedWindowStartAt));
       expect(order.plannedWindowEndAt).toEqual(new Date(input.plannedWindowEndAt));
-      expect(manager.save).toHaveBeenCalledTimes(2);
+      expect(manager.save).toHaveBeenCalledTimes(3);
       expect(manager.save.mock.calls[1]?.[1]).toMatchObject({
         fromStatus: ExecutionOrderStatus.CREATED,
         toStatus: ExecutionOrderStatus.ASSIGNED,
         changedBy: actor.sub,
       });
+      expect(savedOf(manager, ExecutionOrderOutboxEvent)).toEqual([
+        expect.objectContaining({
+          tenantId,
+          aggregateId: input.executionOrderId,
+          aggregateVersion: 3,
+          eventType: 'VisitScheduledV1',
+          payload: {
+            eventId: input.scheduleEventId,
+            windowStartAt: input.plannedWindowStartAt,
+            windowEndAt: input.plannedWindowEndAt,
+          },
+        }),
+      ]);
     });
 
     it('rechaza una OT ya vinculada en vez de cambiar su evento en silencio', async () => {
@@ -267,6 +333,7 @@ describe('ExecutionOrdersService', () => {
         };
         const manager = {
           findOne: jest.fn().mockResolvedValue(order),
+          create: jest.fn((_entity: unknown, payload: unknown) => payload),
           save: jest.fn().mockImplementation(async (_entity, payload) => payload),
         };
 
@@ -279,7 +346,9 @@ describe('ExecutionOrdersService', () => {
 
         expect(result).toEqual({ id: input.executionOrderId, status });
         expect(order.scheduleEventId).toBe(input.scheduleEventId);
-        expect(manager.save).toHaveBeenCalledTimes(1);
+        expect(savedOf(manager, ExecutionOrder)).toHaveLength(1);
+        expect(savedOf(manager, ExecutionOrderOutboxEvent)).toHaveLength(1);
+        expect(manager.save).toHaveBeenCalledTimes(2);
       },
     );
 
@@ -321,6 +390,7 @@ describe('ExecutionOrdersService', () => {
       };
       const manager = {
         findOne: jest.fn().mockResolvedValue(order),
+        create: jest.fn((_entity: unknown, payload: unknown) => payload),
         save: jest.fn().mockImplementation(async (_entity, payload) => payload),
       };
 
@@ -340,7 +410,22 @@ describe('ExecutionOrdersService', () => {
       expect(order.plannedWindowEndAt).toEqual(new Date('2030-01-02T11:00:00.000Z'));
       expect(order.version).toBe(5);
       expect(order.updatedByUserId).toBe(actor.sub);
-      expect(manager.save).toHaveBeenCalledTimes(1);
+      expect(savedOf(manager, ExecutionOrderOutboxEvent)).toEqual([
+        expect.objectContaining({
+          tenantId,
+          aggregateId: 'eo-001',
+          aggregateVersion: 5,
+          eventType: 'VisitWindowChangedV1',
+          payload: {
+            executionOrderId: 'eo-001',
+            eventId: 'event-001',
+            windowStartAt: '2030-01-02T10:00:00.000Z',
+            windowEndAt: '2030-01-02T11:00:00.000Z',
+          },
+        }),
+      ]);
+      expect(savedOf(manager, ExecutionOrder)).toHaveLength(1);
+      expect(manager.save).toHaveBeenCalledTimes(2);
     });
 
     it('rechaza explícitamente reagendar una OT sin schedule_event_id', async () => {
@@ -2480,7 +2565,8 @@ describe('ExecutionOrdersService', () => {
 
         expect(order.templateVersionId).toBeNull();
         expect(order.templateRequirementsSnapshot).toBeNull();
-        expect(manager.save).toHaveBeenCalledTimes(1);
+        expect(savedOf(manager, ExecutionOrder)).toHaveLength(1);
+        expect(manager.save).toHaveBeenCalledTimes(2);
         expect(getActiveVersionForWorkType).toHaveBeenCalledWith(manager, WfmWorkType.INSTALLATION);
       });
     });

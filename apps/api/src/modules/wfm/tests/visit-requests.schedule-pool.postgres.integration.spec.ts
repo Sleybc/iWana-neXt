@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import {
   AuditLog,
   ExecutionOrder,
+  ExecutionOrderOutboxEvent,
   ExecutionOrderStatusTransition,
   ExecutionOrderTemplate,
   ExecutionOrderTemplateRequirement,
@@ -227,6 +228,7 @@ describeWithDb('WFM — una conexión por petición con el pool real (PostgreSQL
         ContactAttempt,
         CoverageCheck,
         ExecutionOrder,
+        ExecutionOrderOutboxEvent,
         ExecutionOrderTemplate,
         ExecutionOrderTemplateRequirement,
         ExecutionOrderStatusTransition,

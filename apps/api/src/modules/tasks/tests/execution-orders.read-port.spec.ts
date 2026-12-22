@@ -82,4 +82,33 @@ describe('ExecutionOrdersService: lecturas de OT abiertas', () => {
       ],
     ]);
   });
+
+  it('la última OT de instalación de la oportunidad no proyecta notas ni motivos', async () => {
+    await expect(service.findLatestInstallationOrderForExpediente('exp-id')).resolves.toBeNull();
+    const order = {
+      id: 'order-id',
+      status: ExecutionOrderStatus.CANCELLED,
+      nonRealizationCauseId: null,
+    };
+    query.mockResolvedValue([order]);
+
+    await expect(service.findLatestInstallationOrderForExpediente('exp-id')).resolves.toEqual(
+      order,
+    );
+
+    const [sql, parameters] = query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('eo.tenant_id = $1');
+    expect(sql).toContain('t.tenant_id = eo.tenant_id');
+    expect(sql).toContain('ORDER BY eo.created_at DESC');
+    // El motivo del asiento solo sale si es el uuid de una causa.
+    expect(sql).toContain('CASE WHEN t.reason ~* $6 THEN lower(t.reason) END');
+    expect(sql).not.toMatch(/close_notes|failure_reason/u);
+    expect(parameters.slice(0, 5)).toEqual([
+      'tenant-a',
+      WorkOrderSourceContext.CRM,
+      'exp-id',
+      WfmWorkType.INSTALLATION,
+      ExecutionOrderStatus.NOT_EXECUTED,
+    ]);
+  });
 });

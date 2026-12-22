@@ -322,6 +322,7 @@ export class ExpedientesController {
           responsibility: null,
           subscriberSummary: null,
           conversionFailure: null,
+          installationVisitNotice: null,
         },
       };
     }
@@ -411,7 +412,7 @@ export class ExpedientesController {
   @ApiResponse({
     status: 409,
     description:
-      'EXPEDIENTE_DISCARD_VISIT_ACTIVE: no se descarta con una visita de instalación vigente; primero se cancela en Programación. EXPEDIENTE_CHANGED: la oportunidad cambió mientras se procesaba.',
+      'EXPEDIENTE_DISCARD_VISIT_ACTIVE: no se descarta con una visita de instalación vigente; primero se cancela en Programación. EXPEDIENTE_INSTALLATION_VISIT_REQUIRED: pasar a INSTALACION_AGENDADA exige una visita de instalación vigente en Programación. EXPEDIENTE_CHANGED: la oportunidad cambió mientras se procesaba.',
   })
   @ApiResponse({
     status: 403,

@@ -19,8 +19,8 @@
  *
  * Mantienen la suya, a propósito:
  * - Las colas de OT (operations-execution-events, -relay, -dlq, inventory-execution-requests,
- *   network-execution-events, billing-installation-events): 24 h o 30 días según el origen, más
- *   el `clean` periódico del relay.
+ *   network-execution-events, billing-installation-events, crm-installation-visit-events): 24 h o
+ *   30 días según el origen, más el `clean` periódico del relay.
  * - El re-render firmado de crm-contract-pdf (`removeOnFail: true`): el llamador espera con
  *   `waitUntilFinished` y un fallido retenido con su `jobId` determinista bloquearía el reintento.
  */

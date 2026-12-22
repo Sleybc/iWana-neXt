@@ -8,9 +8,27 @@ export interface InstallationVisitState {
 }
 
 /**
+ * Cómo terminó la última visita de instalación de la oportunidad. La causa sale solo del catálogo
+ * de no realización (ADR-077): nunca notas, motivos escritos a mano ni códigos libres de la OT.
+ */
+export interface InstallationVisitOutcome {
+  result: 'EXECUTED' | 'NOT_PERFORMED' | 'CANCELLED';
+  causeCode: string | null;
+  causeLabel: string | null;
+}
+
+export interface InstallationVisitProgress extends InstallationVisitState {
+  /** `null` con una visita vigente o si la oportunidad nunca tuvo OT de instalación. */
+  lastOutcome: InstallationVisitOutcome | null;
+}
+
+/**
  * Puerto de lectura de WFM para CRM (spec MOD05 cierre de oportunidad, R6): estado de la visita de
  * instalación de una oportunidad. Lee `schedule_events`; la OT la lee MOD11 por su propio puerto.
  */
 export abstract class WfmInstallationVisitReadPort {
   abstract getInstallationVisitState(expedienteId: string): Promise<InstallationVisitState>;
+
+  /** Estado de la visita y, si no hay una vigente, su último desenlace (ola 3). */
+  abstract getInstallationVisitProgress(expedienteId: string): Promise<InstallationVisitProgress>;
 }

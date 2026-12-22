@@ -191,7 +191,8 @@ describe('Superficies de CRM por categoría (ola 5, D-3)', () => {
   // Cierre de oportunidad (ADR-027, enmienda 2026-12-21): revisados sin grupo y calificados por
   // ruta, para que un campo futuro con la misma hoja en otra superficie no pase por revisado.
   // Son la marca del permiso propio del usuario, nombres de campos fiscales faltantes, banderas
-  // de estado y el fallo técnico de la etapa 2. `contactMissing` es «contacto pendiente», no el
+  // de estado, el fallo técnico de la etapa 2 y la fecha del retroceso por la visita (su motivo es
+  // una plantilla fija y `reason` ya está revisado). `contactMissing` es «contacto pendiente», no el
   // contacto. Queda revisado sin grupo (no está en CRM_FIELD_GROUPS); su análogo `contactPending`
   // (mismo `hasRealContact`) es NONE en la proyección del suscriptor. No sigue a `hasLocation`
   // (ADDRESS), que es un dato del expediente.
@@ -202,6 +203,7 @@ describe('Superficies de CRM por categoría (ola 5, D-3)', () => {
     'expedienteBootstrap.data.conversionFailure.errorCode',
     'expedienteBootstrap.data.conversionFailure.eventName',
     'expedienteBootstrap.data.conversionFailure.lastFailedAt',
+    'expedienteBootstrap.data.installationVisitNotice.occurredAt',
     'expedienteBootstrap.data.subscriberSummary.activationRequirements.contactMissing',
     'expedienteBootstrap.data.subscriberSummary.activationRequirements.fiscalMissing',
   ];

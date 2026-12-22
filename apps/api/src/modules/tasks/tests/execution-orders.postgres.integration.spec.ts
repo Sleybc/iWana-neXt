@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import {
   dataSourceOptions,
   ExecutionOrder,
+  ExecutionOrderOutboxEvent,
   ExecutionOrderTemplate,
   ExecutionOrderTemplateRequirement,
   ExecutionOrderTemplateVersion,
@@ -66,6 +67,7 @@ describeWithDb('Execution Orders — concurrencia PostgreSQL real R2.3', () => {
       ...dataSourceOptions,
       entities: [
         ExecutionOrder,
+        ExecutionOrderOutboxEvent,
         ExecutionOrderTemplate,
         ExecutionOrderTemplateVersion,
         ExecutionOrderTemplateRequirement,
@@ -100,6 +102,10 @@ describeWithDb('Execution Orders — concurrencia PostgreSQL real R2.3', () => {
         async () => {
           await runInTenantSchema(dataSource, schemaName, async (queryRunner) => {
             if (createdOrderIds.length > 0) {
+              await queryRunner.query(
+                'DELETE FROM execution_order_outbox_events WHERE aggregate_id = ANY($1::uuid[])',
+                [createdOrderIds],
+              );
               await queryRunner.manager.delete(ExecutionOrder, createdOrderIds);
             }
             if (createdTemplateIds.length > 0) {
@@ -141,6 +147,18 @@ describeWithDb('Execution Orders — concurrencia PostgreSQL real R2.3', () => {
         ),
     )) as Array<{ id: string }>;
     expect(rows).toHaveLength(1);
+
+    const events = (await TenantContext.run(
+      { tenantId, schemaName, tenantSlug: integrationTenantSlug! },
+      () =>
+        runInTenantSchema(dataSource, schemaName, (queryRunner) =>
+          queryRunner.query(
+            'SELECT event_type FROM execution_order_outbox_events WHERE aggregate_id = $1',
+            [rows[0]!.id],
+          ),
+        ),
+    )) as Array<{ event_type: string }>;
+    expect(events).toEqual([{ event_type: 'VisitScheduledV1' }]);
   });
 
   it('Promise.all genera versiones 1/2 y consecutivos de OT sin colisión', async () => {

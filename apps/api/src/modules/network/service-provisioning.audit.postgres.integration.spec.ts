@@ -85,6 +85,7 @@ describeWithDb('MOD13 B2: auditoría y rollback de provisioning — PostgreSQL r
     listInstallationOrders: jest.fn(),
     hasOpenWithdrawalOrders: jest.fn(),
     hasOpenInstallationOrderForExpediente: jest.fn(),
+    findLatestInstallationOrderForExpediente: jest.fn(),
   };
   const subscriberServiceContextReadPort = {
     assertWritableReferences: jest.fn().mockResolvedValue(undefined),

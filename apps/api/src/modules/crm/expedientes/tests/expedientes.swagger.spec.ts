@@ -70,6 +70,7 @@ describe('ExpedientesController Swagger', () => {
     const status = (paths['/crm/expedientes/{id}/status'] as OpenApiRecord).patch as OpenApiRecord;
     const conflict = (status.responses as OpenApiRecord)['409'] as OpenApiRecord;
     expect(conflict.description).toContain('EXPEDIENTE_DISCARD_VISIT_ACTIVE');
+    expect(conflict.description).toContain('EXPEDIENTE_INSTALLATION_VISIT_REQUIRED');
     expect(limitParameter?.schema).toEqual(expect.objectContaining({ maximum: 50 }));
     expect(pageParameter?.description).toContain('page × limit');
     expect(limitParameter?.description).toContain('500');

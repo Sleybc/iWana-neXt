@@ -23,9 +23,6 @@ import { activationBlockReason } from '../subscribers/subscriber-activation-requ
 import { ExpedienteService } from './expediente.service';
 import { EXPEDIENTE_ACTIVATED_EVENT } from './events/expediente-pipeline.events';
 
-/** Actor de la etapa 2 automática; el mismo del listener de MOD13. */
-export const ACTIVATION_SYSTEM_ACTOR = 'network-worker';
-
 type RetryOutcome =
   | 'NOTHING_PENDING'
   | 'DATA_MISSING'

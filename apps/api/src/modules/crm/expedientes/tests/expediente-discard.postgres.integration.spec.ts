@@ -1,19 +1,43 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import { AuditLog, dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
 import {
+  AuditLog,
+  dataSourceOptions,
+  ExecutionOrderActivity,
+  ExecutionOrderOutboxEvent,
+  ExecutionOrderStatusTransition,
+  NonRealizationCause,
+  PlatformUser,
+  runInTenantSchema,
+  ScheduleEvent,
+  ScheduleRescheduleLog,
+  TenantContext,
+  User,
+  VisitRequest,
+  WorkOrder,
+  WorkOrderTask,
+} from '@iwana/db';
+import {
+  canonicalizeCrmInstallationVisitEvent,
   ConsentStatus,
   ConsentType,
+  CRM_INSTALLATION_VISIT_JOB_NAME,
+  type CrmInstallationVisitEvent,
   ExpedienteStatus,
   NetworkType,
   SubscriberStatus,
+  TenantStatus,
+  UserRole,
   VatConcept,
   VatResponsibility,
+  WfmWorkType,
+  WorkOrderPriority,
+  WorkOrderSourceContext,
 } from '@iwana/shared';
 import { encryptAes256Gcm, parseEncryptionKeyHex } from '../../../../common/crypto/aes-gcm.util';
 import { AuditService } from '../../../audit/audit.service';
@@ -33,6 +57,13 @@ import { CommercialCatalogReadAdapter } from '../../../commercial/ports/commerci
 import { CatalogItem } from '../../../commercial/entities/catalog-item.entity';
 import { WfmInstallationVisitReadModule } from '../../../wfm/wfm-installation-visit-read.module';
 import { WfmInstallationVisitReadPort } from '../../../wfm/ports/wfm-installation-visit-read.port';
+import { ScheduleConflictService } from '../../../wfm/services/schedule-conflict.service';
+import { ScheduleEventsService } from '../../../wfm/services/schedule-events.service';
+import { WorkOrdersService } from '../../../wfm/services/work-orders.service';
+import { EXECUTION_ORDER_SCHEDULING_PORT } from '../../../tasks/ports/execution-order-scheduling.port';
+import type { JwtPayload } from '../../../auth/interfaces/jwt-payload.interface';
+import { InstallationStageSyncService } from '../../installation-stage/installation-stage-sync.service';
+import { InstallationVisitEventsProcessor } from '../../installation-stage/installation-visit-events.processor';
 import { ContractAutoCreationPort } from '../../ports/contract-auto-creation.port';
 import { ContractAutoCreationService } from '../../contracts/contract-auto-creation.service';
 import { ContractsService } from '../../contracts/contracts.service';
@@ -51,7 +82,9 @@ import { ConsentRecord } from '../entities/consent-record-v2.entity';
 import { CoverageCheck } from '../entities/coverage-check.entity';
 import { StatusChange } from '../entities/status-change.entity';
 import { CrmConversionFailure } from '../entities/crm-conversion-failure.entity';
+import { CrmActorReadAdapter } from '../crm-actor-read.adapter';
 import { ExpedienteService } from '../expediente.service';
+import { StatusTransitionService } from '../status-transition.service';
 import {
   applyTenantMigrationsInOrder,
   createTenantDataSource,
@@ -66,10 +99,12 @@ const tenantSlug = `mod05-descarte-${randomUUID().slice(0, 8)}`;
 const actorId = '00000000-0000-4000-8000-0000000000d1';
 // Quien descarta no es quien creó la oportunidad: la anulación queda a su nombre.
 const discarderId = '00000000-0000-4000-8000-0000000000d2';
+const systemActorId = '00000000-0000-0000-0000-000000000000';
 const planId = '7d3f6b1e-2c4a-4e8b-9f10-5a6b7c8d9e05';
 const encryptionKeyHex = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const hashKeyHex = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 const encryptionKey = parseEncryptionKeyHex(encryptionKeyHex);
+const signingKey = Buffer.alloc(32, 7);
 const testConfig = {
   getOrThrow: (key: string) => {
     if (key === 'MFA_ENCRYPTION_KEY') return encryptionKeyHex;
@@ -82,15 +117,18 @@ const testConfig = {
 /**
  * Spec MOD05 cierre de oportunidad, R6 y CA8: descarte con visita vigente y anulación del contrato
  * en borrador. El puerto de visitas se resuelve de su módulo real (WFM → MOD11), así que el cableado
- * de inyección también queda probado; solo se simulan el catálogo comercial y el correo.
+ * de inyección también queda probado; solo se simulan el catálogo comercial y el correo. CA9: la
+ * etapa sigue a la visita con las mismas piezas, la agenda real y su outbox.
  */
-describeWithDb('Descarte de la oportunidad — PostgreSQL real', () => {
+describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreSQL real', () => {
   let moduleRef: TestingModule | undefined;
   let dataSource: DataSource;
   let tenantDataSource: DataSource | undefined;
   let subscribersService: SubscribersService;
   let expedienteService: ExpedienteService;
   let autoCreation: ContractAutoCreationService;
+  let scheduleEvents: ScheduleEventsService;
+  let visitEvents: InstallationVisitEventsProcessor;
 
   const inTenant = <T>(fn: () => Promise<T>) =>
     TenantContext.run({ tenantId, schemaName, tenantSlug }, fn);
@@ -102,8 +140,13 @@ describeWithDb('Descarte de la oportunidad — PostgreSQL real', () => {
     );
   const discard = (id: string) => transition(id, ExpedienteStatus.DESCARTADO, discarderId);
 
-  /** Oportunidad en «Instalación agendada» con prospecto y contrato automático en borrador. */
-  async function arrange(): Promise<{ expedienteId: string; subscriberId: string }> {
+  /**
+   * Oportunidad con prospecto y contrato automático en borrador, en «Instalación agendada» o, sin
+   * `scheduled`, en «Listo para instalación».
+   */
+  async function arrange(
+    scheduled = true,
+  ): Promise<{ expedienteId: string; subscriberId: string }> {
     const expediente = Object.assign(new ExpedienteRecord(), {
       id: randomUUID(),
       tenantId,
@@ -161,7 +204,7 @@ describeWithDb('Descarte de la oportunidad — PostgreSQL real', () => {
         actorId,
       ),
     );
-    await transition(expediente.id, ExpedienteStatus.INSTALACION_AGENDADA);
+    if (scheduled) await transition(expediente.id, ExpedienteStatus.INSTALACION_AGENDADA);
     const created = await contractsOf(expediente.id);
     expect(created).toEqual([{ status: 'DRAFT', deleted: false, id: expect.any(String) }]);
     return { expedienteId: expediente.id, subscriberId: subscriber!.id };
@@ -224,7 +267,18 @@ describeWithDb('Descarte de la oportunidad — PostgreSQL real', () => {
           ...dataSourceOptions,
           autoLoadEntities: true,
           entities: [
+            ScheduleEvent,
+            ScheduleRescheduleLog,
+            VisitRequest,
+            WorkOrder,
+            WorkOrderTask,
+            NonRealizationCause,
+            ExecutionOrderActivity,
+            ExecutionOrderOutboxEvent,
+            ExecutionOrderStatusTransition,
             AuditLog,
+            User,
+            PlatformUser,
             Party,
             PartyContact,
             PartyRole,
@@ -367,13 +421,53 @@ describeWithDb('Descarte de la oportunidad — PostgreSQL real', () => {
       testConfig,
       auditService,
       { calculate: jest.fn().mockResolvedValue({ overall: 100 }) } as never,
-      { findById: jest.fn().mockResolvedValue({ name: 'Actor descarte' }) } as never,
+      Object.assign(new CrmActorReadAdapter(dataSource), {
+        findById: async () => ({ id: actorId, name: 'Actor descarte', role: null }),
+      }),
       eventEmitter,
       subscribersService,
       new LegalTextsService(dataSource, auditService),
       undefined,
       undefined,
       moduleRef.get(WfmInstallationVisitReadPort, { strict: false }),
+    );
+
+    scheduleEvents = new ScheduleEventsService(
+      dataSource,
+      { getTimezone: async () => 'UTC' } as never,
+      {
+        resolve: async () => ({ status: 'OPEN', startTime: '00:00', endTime: '23:59' }),
+        resolveWithManager: async () => ({ status: 'OPEN', startTime: '00:00', endTime: '23:59' }),
+      } as never,
+      new ScheduleConflictService(dataSource),
+      new WorkOrdersService(dataSource),
+      { findExpedienteId: async () => null } as never,
+      auditService,
+      moduleRef.get(EXECUTION_ORDER_SCHEDULING_PORT, { strict: false }),
+      {
+        findAccountStateWithManager: async () => ({
+          status: 'ACTIVE',
+          role: 'TECHNICIAN',
+          deletedAt: null,
+        }),
+      } as never,
+    );
+    visitEvents = new InstallationVisitEventsProcessor(
+      {
+        get: (key: string) =>
+          key === 'INTERNAL_QUEUE_SIGNING_KEY' ? signingKey.toString('base64') : undefined,
+      } as never,
+      {
+        findTenantLifecycleById: async (id: string) =>
+          id === tenantId
+            ? { id, slug: tenantSlug, schemaName, status: TenantStatus.ACTIVE, deletedAt: null }
+            : null,
+      } as never,
+      new InstallationStageSyncService(
+        dataSource,
+        moduleRef.get(WfmInstallationVisitReadPort, { strict: false }),
+        expedienteService,
+      ),
     );
   }, 180_000);
 
@@ -693,4 +787,408 @@ describeWithDb('Descarte de la oportunidad — PostgreSQL real', () => {
       contracts: [{ deleted: true }, { status: 'DRAFT', deleted: false }],
     });
   }, 60_000);
+
+  describe('CA9: la etapa sigue a la visita de instalación', () => {
+    const dispatcher: JwtPayload = {
+      sub: actorId,
+      email: 'agenda@example.invalid',
+      role: UserRole.NOC,
+      tenantId,
+      schemaName,
+      jti: '00000000-0000-4000-8000-0000000000d3',
+      type: 'tenant',
+    };
+    const deliver = (event: CrmInstallationVisitEvent) =>
+      visitEvents.process({
+        name: CRM_INSTALLATION_VISIT_JOB_NAME,
+        data: {
+          tenantId,
+          envelope: event,
+          signature: createHmac('sha256', signingKey)
+            .update(canonicalizeCrmInstallationVisitEvent(tenantId, event))
+            .digest('hex'),
+        },
+      } as never);
+    /** Avisos que el worker reenviaría a CRM: lo que MOD11 dejó en su outbox, en orden. */
+    const outbox = (expedienteId: string) =>
+      query<Array<Omit<CrmInstallationVisitEvent, 'occurredAt'> & { occurredAt: Date }>>(
+        `SELECT o.event_id::text AS "eventId", o.event_type AS "eventType",
+                o.aggregate_id::text AS "executionOrderId", eo.origin_ref_id AS "expedienteId",
+                o.aggregate_version AS "aggregateVersion", o.occurred_at AS "occurredAt"
+           FROM execution_order_outbox_events o JOIN execution_orders eo ON eo.id = o.aggregate_id
+          WHERE eo.origin_ref_id = $1 AND eo.origin_context = 'CRM'
+          ORDER BY eo.created_at, o.aggregate_version`,
+        [expedienteId],
+      ).then((rows) =>
+        rows.map(
+          (row): CrmInstallationVisitEvent => ({
+            ...row,
+            occurredAt: row.occurredAt.toISOString(),
+          }),
+        ),
+      );
+    const deliverLast = async (expedienteId: string) =>
+      deliver((await outbox(expedienteId)).at(-1)!);
+    const historyOf = (expedienteId: string) =>
+      query<Array<{ from: string; to: string; reason: string }>>(
+        `SELECT from_status::text AS "from", to_status::text AS "to", reason FROM status_changes
+          WHERE expediente_id = $1 ORDER BY changed_at`,
+        [expedienteId],
+      );
+    const visitHistory = async (expedienteId: string) => (await historyOf(expedienteId)).slice(1);
+    const scheduled = {
+      from: 'LISTO_PARA_INSTALACION',
+      to: 'INSTALACION_AGENDADA',
+      reason: 'Visita de instalación agendada.',
+    };
+    const returned = (reason: string) => ({
+      from: 'INSTALACION_AGENDADA',
+      to: 'LISTO_PARA_INSTALACION',
+      reason,
+    });
+
+    let day = 2;
+    function window() {
+      day += 1;
+      const start = new Date();
+      start.setUTCDate(start.getUTCDate() + day);
+      start.setUTCHours(15, 0, 0, 0);
+      return {
+        scheduledStartAt: start.toISOString(),
+        scheduledEndAt: new Date(start.getTime() + 3_600_000).toISOString(),
+      };
+    }
+    const schedule = (expedienteId: string) =>
+      inTenant(() =>
+        scheduleEvents.create(
+          {
+            type: WfmWorkType.INSTALLATION,
+            title: 'Visita sintética',
+            ...window(),
+            assignedUserId: actorId,
+            expedienteId,
+            workOrder: {
+              type: WfmWorkType.INSTALLATION,
+              priority: WorkOrderPriority.NORMAL,
+              sourceContext: WorkOrderSourceContext.CRM,
+              sourceRef: expedienteId,
+              summary: 'Instalación sintética',
+            },
+          },
+          dispatcher,
+        ),
+      );
+    const cancelVisit = (eventId: string) =>
+      inTenant(() => scheduleEvents.cancel(eventId, dispatcher));
+    async function insertCause(label: string): Promise<string> {
+      const [cause] = await query<Array<{ id: string }>>(
+        `INSERT INTO non_realization_causes (tenant_id, code, label, category)
+         VALUES ($1, $2, $3, 'CUSTOMER') RETURNING id::text AS id`,
+        [tenantId, `CAUSA-${randomUUID().slice(0, 8)}`, label],
+      );
+      return cause!.id;
+    }
+    async function failVisit(eventId: string, expedienteId: string, causeId: string | null) {
+      await query(
+        `INSERT INTO visit_requests
+           (tenant_id, status, origin_context, origin_ref, work_type, priority, title,
+            expediente_id, schedule_event_id, requested_by_user_id)
+         VALUES ($1, 'SCHEDULED', 'CRM', $2::text, 'INSTALLATION', 'NORMAL', 'Solicitud sintética',
+                 $2::uuid, $3, $4)`,
+        [tenantId, expedienteId, eventId, actorId],
+      );
+      await inTenant(() =>
+        scheduleEvents.moveToPending(
+          eventId,
+          {
+            intent: 'FAILED_ATTEMPT',
+            failureCause: 'CUSTOMER',
+            failureReason: 'Texto libre que no sale de la agenda',
+            nonRealizationCauseId: causeId,
+          },
+          dispatcher,
+        ),
+      );
+    }
+    /** Cierre en campo ya proyectado en la agenda por el worker, con su aviso. */
+    async function closeOrder(
+      event: ScheduleEvent,
+      expedienteId: string,
+      status: 'NOT_EXECUTED' | 'COMPLETED',
+      reason: string,
+    ): Promise<CrmInstallationVisitEvent> {
+      const orderId = event.executionOrderId!;
+      await query('UPDATE execution_orders SET status = $2, version = version + 1 WHERE id = $1', [
+        orderId,
+        status,
+      ]);
+      await query(
+        `INSERT INTO execution_order_status_transitions
+           (tenant_id, execution_order_id, from_status, to_status, changed_at, changed_by, reason)
+         VALUES ($1, $2, 'IN_PROGRESS', $3, now(), $4, $5)`,
+        [tenantId, orderId, status, actorId, reason],
+      );
+      await query('UPDATE schedule_events SET status = $2 WHERE id = $1', [
+        event.id,
+        status === 'COMPLETED' ? 'COMPLETED' : 'CANCELLED',
+      ]);
+      return {
+        eventId: randomUUID(),
+        eventType: 'ExecutionOrderClosedV1',
+        executionOrderId: orderId,
+        expedienteId,
+        aggregateVersion: 9,
+        occurredAt: new Date().toISOString(),
+      };
+    }
+
+    it('agendar, cancelar y volver a agendar mueven la etapa sin duplicar suscriptor ni contrato', async () => {
+      const { expedienteId } = await arrange(false);
+      const before = await state(expedienteId);
+
+      const first = await schedule(expedienteId);
+      await expect(deliverLast(expedienteId)).resolves.toBe('SCHEDULED');
+      expect((await state(expedienteId)).expediente).toBe('INSTALACION_AGENDADA');
+
+      await inTenant(async () => {
+        const current = await scheduleEvents.getById(first.id, dispatcher, []);
+        await scheduleEvents.reschedule(
+          first.id,
+          {
+            ...window(),
+            reason: 'Cambio sintético',
+            expectedUpdatedAt: current.updatedAt.toISOString(),
+          },
+          dispatcher,
+        );
+      });
+      await expect(deliverLast(expedienteId)).resolves.toBe('NO_CHANGE');
+
+      await cancelVisit(first.id);
+      await expect(deliverLast(expedienteId)).resolves.toBe('RETURNED');
+      expect(await state(expedienteId)).toEqual(before);
+      // El retroceso queda a nombre del sistema, legible en la línea de tiempo y en la auditoría.
+      const timeline = await inTenant(() =>
+        expedienteService.getTimelinePage(expedienteId, 1, 20, 'pipeline'),
+      );
+      expect(timeline.data.events[0]).toMatchObject({
+        toStatus: 'LISTO_PARA_INSTALACION',
+        actor: { userId: systemActorId, name: 'Sistema', role: null },
+      });
+      expect(
+        await query(
+          `SELECT user_id::text AS "userId", new_value->>'toStatus' AS "to",
+                  new_value->>'systemActor' AS "systemActor"
+             FROM audit_logs
+            WHERE entity_type = 'ExpedienteRecord' AND entity_id = $1 AND new_value ? 'toStatus'
+            ORDER BY created_at`,
+          [expedienteId],
+        ),
+      ).toEqual([
+        { userId: actorId, to: 'LISTO_PARA_INSTALACION', systemActor: null },
+        { userId: null, to: 'INSTALACION_AGENDADA', systemActor: 'installation-stage-sync' },
+        { userId: null, to: 'LISTO_PARA_INSTALACION', systemActor: 'installation-stage-sync' },
+      ]);
+      const [subscribers] = await query<Array<{ total: number }>>(
+        'SELECT count(*)::int AS total FROM subscribers WHERE expediente_id = $1',
+        [expedienteId],
+      );
+      expect(subscribers!.total).toBe(1);
+
+      await schedule(expedienteId);
+      await expect(deliverLast(expedienteId)).resolves.toBe('SCHEDULED');
+
+      expect((await outbox(expedienteId)).map((event) => event.eventType)).toEqual([
+        'VisitScheduledV1',
+        'VisitWindowChangedV1',
+        'ExecutionOrderCancelledV1',
+        'VisitScheduledV1',
+      ]);
+      expect(await visitHistory(expedienteId)).toEqual([
+        scheduled,
+        returned('Visita cancelada.'),
+        scheduled,
+      ]);
+      expect(
+        await query(
+          `SELECT changed_by::text AS "changedBy" FROM status_changes
+            WHERE expediente_id = $1 ORDER BY changed_at`,
+          [expedienteId],
+        ),
+      ).toEqual(
+        [actorId, systemActorId, systemActorId, systemActorId].map((changedBy) => ({ changedBy })),
+      );
+      expect(
+        await query(
+          'SELECT 1 FROM crm_conversion_failures WHERE expediente_id = $1 AND resolved_at IS NULL',
+          [expedienteId],
+        ),
+      ).toEqual([]);
+    }, 60_000);
+
+    it('un intento fallido con causa de catálogo devuelve la etapa con su etiqueta y sin el texto libre', async () => {
+      const { expedienteId } = await arrange();
+      const event = await schedule(expedienteId);
+      await failVisit(event.id, expedienteId, await insertCause('Cliente ausente'));
+
+      await expect(deliverLast(expedienteId)).resolves.toBe('RETURNED');
+      expect((await historyOf(expedienteId)).at(-1)).toEqual(
+        returned('Instalación no realizada: Cliente ausente.'),
+      );
+    }, 60_000);
+
+    it('un cierre en campo como no ejecutada toma la causa elegida del catálogo', async () => {
+      const { expedienteId } = await arrange();
+      const causeId = await insertCause('Acometida no disponible');
+      const closed = await closeOrder(
+        await schedule(expedienteId),
+        expedienteId,
+        'NOT_EXECUTED',
+        causeId.toUpperCase(),
+      );
+      await expect(deliver(closed)).resolves.toBe('RETURNED');
+      expect((await historyOf(expedienteId)).at(-1)).toEqual(
+        returned('Instalación no realizada: Acometida no disponible.'),
+      );
+    }, 60_000);
+
+    it('un motivo de cierre en texto libre nunca llega al historial', async () => {
+      const { expedienteId } = await arrange();
+      const closed = await closeOrder(
+        await schedule(expedienteId),
+        expedienteId,
+        'NOT_EXECUTED',
+        'Texto libre sintético',
+      );
+      await expect(deliver(closed)).resolves.toBe('RETURNED');
+      expect((await historyOf(expedienteId)).at(-1)).toEqual(returned('Instalación no realizada.'));
+    }, 60_000);
+
+    it('una instalación ejecutada no mueve la etapa: la cierra la activación del servicio', async () => {
+      const { expedienteId } = await arrange();
+      const closed = await closeOrder(
+        await schedule(expedienteId),
+        expedienteId,
+        'COMPLETED',
+        'EXECUTED',
+      );
+      await expect(deliver(closed)).resolves.toBe('NO_CHANGE');
+      expect((await state(expedienteId)).expediente).toBe('INSTALACION_AGENDADA');
+    }, 60_000);
+
+    it('avisos desordenados y repetidos convergen al estado real sin duplicar historial', async () => {
+      const { expedienteId } = await arrange(false);
+      const first = await schedule(expedienteId);
+      await cancelVisit(first.id);
+      await schedule(expedienteId);
+      const events = await outbox(expedienteId);
+      expect(events).toHaveLength(3);
+
+      // La cancelación llega después de la visita nueva, y todo se entrega dos veces.
+      for (const event of [events[2]!, events[1]!, events[0]!, ...events]) await deliver(event);
+
+      expect((await state(expedienteId)).expediente).toBe('INSTALACION_AGENDADA');
+      expect(await visitHistory(expedienteId)).toEqual([scheduled]);
+    }, 60_000);
+
+    it('avisos simultáneos dejan un solo cambio de etapa', async () => {
+      const { expedienteId } = await arrange(false);
+      await schedule(expedienteId);
+      const [event] = await outbox(expedienteId);
+      await Promise.all([deliver(event!), deliver(event!), deliver(event!)]);
+      expect(await visitHistory(expedienteId)).toEqual([scheduled]);
+    }, 60_000);
+
+    it('una visita agendada mientras se aplica la cancelación deja la etapa agendada', async () => {
+      const { expedienteId } = await arrange();
+      await cancelVisit((await schedule(expedienteId)).id);
+      const port = moduleRef!.get(WfmInstallationVisitReadPort, { strict: false });
+      let raced = false;
+      const slow = new InstallationStageSyncService(
+        dataSource,
+        {
+          getInstallationVisitProgress: async (id: string) => {
+            const seen = await port.getInstallationVisitProgress(id);
+            if (!raced) {
+              raced = true;
+              // La visita nueva y su aviso caben entre la lectura y el cambio de etapa.
+              await schedule(expedienteId);
+              await expect(deliverLast(expedienteId)).resolves.toBe('NO_CHANGE');
+            }
+            return seen;
+          },
+        } as never,
+        expedienteService,
+      );
+
+      await expect(inTenant(() => slow.sync(expedienteId))).resolves.toBe('SCHEDULED');
+
+      expect((await state(expedienteId)).expediente).toBe('INSTALACION_AGENDADA');
+      expect((await visitHistory(expedienteId)).slice(-2)).toEqual([
+        returned('Visita cancelada.'),
+        scheduled,
+      ]);
+    }, 60_000);
+
+    it('la ruta de usuario solo pasa a «Instalación agendada» con una visita vigente', async () => {
+      const { expedienteId } = await arrange(false);
+      await query(
+        'UPDATE expediente_records SET ticket_id = $2, work_order_id = $3 WHERE id = $1',
+        [expedienteId, randomUUID(), randomUUID()],
+      );
+      const route = new StatusTransitionService(
+        dataSource,
+        {} as never,
+        moduleRef!.get(WfmInstallationVisitReadPort, { strict: false }),
+      );
+      const validate = () =>
+        inTenant(() =>
+          route.validateTransition(expedienteId, ExpedienteStatus.INSTALACION_AGENDADA),
+        );
+      const required = { response: { code: 'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED' } };
+
+      await expect(validate()).rejects.toMatchObject(required);
+      const event = await schedule(expedienteId);
+      await expect(validate()).resolves.toEqual({ valid: true });
+      await cancelVisit(event.id);
+      await expect(validate()).rejects.toMatchObject(required);
+    }, 60_000);
+
+    it.each(['portal y luego aviso', 'aviso y luego portal', 'a la vez'])(
+      'convive con el portal: %s dejan un solo cambio de etapa',
+      async (order) => {
+        const { expedienteId } = await arrange(false);
+        await schedule(expedienteId);
+        const portal = () => transition(expedienteId, ExpedienteStatus.INSTALACION_AGENDADA);
+        const signal = () => deliverLast(expedienteId);
+
+        if (order === 'a la vez') await Promise.all([portal(), signal()]);
+        else if (order.startsWith('portal')) await portal().then(signal);
+        else await signal().then(portal);
+
+        expect((await state(expedienteId)).expediente).toBe('INSTALACION_AGENDADA');
+        expect(await visitHistory(expedienteId)).toHaveLength(1);
+      },
+      60_000,
+    );
+
+    it.each(['CLIENTE_ACTIVO', 'DESCARTADO'])(
+      'una oportunidad en %s no se mueve al agendar ni al cancelar',
+      async (status) => {
+        const { expedienteId } = await arrange();
+        await query('UPDATE expediente_records SET status = $2 WHERE id = $1', [
+          expedienteId,
+          status,
+        ]);
+        const before = await historyOf(expedienteId);
+        const event = await schedule(expedienteId);
+        await expect(deliverLast(expedienteId)).resolves.toBe('NO_CHANGE');
+        await cancelVisit(event.id);
+        await expect(deliverLast(expedienteId)).resolves.toBe('NO_CHANGE');
+        expect((await state(expedienteId)).expediente).toBe(status);
+        expect(await historyOf(expedienteId)).toEqual(before);
+      },
+      60_000,
+    );
+  });
 });

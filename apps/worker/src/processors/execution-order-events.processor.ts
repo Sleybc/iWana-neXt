@@ -16,6 +16,12 @@ import {
   BillingInstallationClosedEventSchema,
   SignedBillingInstallationClosedEventSchema,
   canonicalizeBillingInstallationClosedEvent,
+  CRM_INSTALLATION_VISIT_EVENTS_QUEUE,
+  CRM_INSTALLATION_VISIT_EVENT_TYPES,
+  CRM_INSTALLATION_VISIT_JOB_NAME,
+  CrmInstallationVisitEventSchema,
+  SignedCrmInstallationVisitEventSchema,
+  canonicalizeCrmInstallationVisitEvent,
   InventoryConsumptionReversalRequestedV1EnvelopeSchema,
   InventoryConsumptionRequestedV2EnvelopeSchema,
   InventoryReversalConfirmedV1Schema,
@@ -30,6 +36,7 @@ import {
   type OperationalEventEnvelopeV1,
   type OperationalEventTypeV1,
   type NetworkExecutionEvent,
+  type SignedCrmInstallationVisitEvent,
 } from '@iwana/shared';
 
 interface ExecutionEventJob {
@@ -65,6 +72,9 @@ const INVENTORY_EVENTS_BYPASSING_AGGREGATE_VERSION: ReadonlySet<OperationalEvent
   'InventoryReversalConfirmedV1',
   'InventoryReversalRejectedV1',
 ]);
+const CRM_INSTALLATION_VISIT_EVENTS: ReadonlySet<OperationalEventTypeV1> = new Set(
+  CRM_INSTALLATION_VISIT_EVENT_TYPES,
+);
 // Solo los eventos de estado fijan la marca de agua de versión. Los de inventario
 // llevan la versión de su solicitud (rescan y respuestas de MOD12), no la del estado,
 // así que se deduplican en un consumidor propio que el filtro de orden no lee.
@@ -186,6 +196,9 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
     @Optional()
     @InjectQueue(BILLING_INSTALLATION_EVENTS_QUEUE)
     private readonly billingInstallationEventsQueue?: Queue,
+    @Optional()
+    @InjectQueue(CRM_INSTALLATION_VISIT_EVENTS_QUEUE)
+    private readonly crmInstallationVisitEventsQueue?: Queue,
   ) {
     super();
     this.pool = new Pool({
@@ -376,7 +389,11 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
         ? INVENTORY_PROJECTION_CONSUMER
         : OPERATION_PROJECTION_CONSUMER;
       if (!bypassAggregateVersion && envelope.aggregateVersion <= latestVersion) {
+        // CRM relee el estado, así que un aviso repetido o tardío no le hace daño; en cambio, aquí
+        // cae el reintento de un evento ya proyectado cuyo encolado a CRM falló tras el COMMIT.
+        const crmVisitEvent = await this.buildSignedCrmVisitEvent(client, tenantId, envelope);
         await client.query('COMMIT');
+        await this.enqueueCrmVisitEvent(crmVisitEvent);
         this.logger.debug(
           `[execution-events] skip out-of-order event_id=${envelope.eventId} ` +
             `version=${envelope.aggregateVersion} latest=${latestVersion}`,
@@ -547,7 +564,10 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
         [tenantId, inboxConsumer, envelope.eventId],
       );
 
+      const crmVisitEvent = await this.buildSignedCrmVisitEvent(client, tenantId, envelope);
       await client.query('COMMIT');
+      // Tras el COMMIT: CRM lee la agenda que esta transacción acaba de proyectar.
+      await this.enqueueCrmVisitEvent(crmVisitEvent);
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       this.logger.warn(
@@ -662,6 +682,90 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
     });
     await this.billingInstallationEventsQueue.add(BILLING_INSTALLATION_CLOSED_JOB_NAME, signed, {
       jobId: billingEvent.eventId,
+      attempts: 8,
+      backoff: { type: 'exponential', delay: 1000 },
+      removeOnComplete: true,
+      removeOnFail: { age: SOURCE_JOB_RETENTION_SECONDS },
+    });
+  }
+
+  /** Aviso firmado para CRM, o `null` si el evento no es de una instalación de origen CRM (R6). */
+  private async buildSignedCrmVisitEvent(
+    client: PoolClient,
+    tenantId: string,
+    event: OperationalEventEnvelopeV1,
+  ): Promise<SignedCrmInstallationVisitEvent | null> {
+    if (!CRM_INSTALLATION_VISIT_EVENTS.has(event.eventType)) return null;
+    if (!this.crmInstallationVisitEventsQueue) {
+      this.logger.error(
+        `Cola ${CRM_INSTALLATION_VISIT_EVENTS_QUEUE} no configurada: CRM no recibe el cambio de ` +
+          `la visita (evento ${event.eventId}).`,
+      );
+      return null;
+    }
+    const orders = await client.query<{ origin_ref_id: string | null }>(
+      `SELECT origin_ref_id FROM execution_orders
+       WHERE id = $1 AND tenant_id = $2
+         AND work_type = 'INSTALLATION' AND origin_context = 'CRM'`,
+      [event.aggregateId, tenantId],
+    );
+    const order = orders.rows[0];
+    if (!order) return null;
+    // `origin_ref_id` es texto libre: se lleva a la forma canónica del uuid.
+    const expedienteId = safeUuid(order.origin_ref_id?.trim().toLowerCase());
+    if (!expedienteId) {
+      this.logger.warn(
+        `[execution-events] crm_visit_event_skipped reason=origin_ref_not_uuid ` +
+          `event=${event.eventId} ot=${event.aggregateId}`,
+      );
+      return null;
+    }
+    try {
+      return this.signCrmVisitEvent(tenantId, event, expedienteId);
+    } catch (error) {
+      // Mismo criterio que M5: la etapa de CRM es una proyección ajena y armar su aviso no puede
+      // tumbar la de MOD11. Reintentar tampoco corrige una validación ni una clave.
+      this.logger.error(
+        `[execution-events] crm_visit_event_not_built event=${event.eventId} ` +
+          `ot=${event.aggregateId} type=${event.eventType} ${summarizeErrorForLog(error)}`,
+      );
+      return null;
+    }
+  }
+
+  private signCrmVisitEvent(
+    tenantId: string,
+    event: OperationalEventEnvelopeV1,
+    expedienteId: string,
+  ): SignedCrmInstallationVisitEvent {
+    const visitEvent = CrmInstallationVisitEventSchema.parse({
+      eventId: event.eventId,
+      eventType: event.eventType,
+      executionOrderId: event.aggregateId,
+      expedienteId,
+      aggregateVersion: event.aggregateVersion,
+      occurredAt: event.occurredAt,
+    });
+    const activeKey = this.configValue('INTERNAL_QUEUE_SIGNING_KEY');
+    const secret = Buffer.from(activeKey, 'base64');
+    if (secret.byteLength < 32 || secret.toString('base64') !== activeKey) {
+      throw new UnrecoverableError('INTERNAL_QUEUE_SIGNING_KEY inválida.');
+    }
+    return SignedCrmInstallationVisitEventSchema.parse({
+      tenantId,
+      envelope: visitEvent,
+      signature: createHmac('sha256', secret)
+        .update(canonicalizeCrmInstallationVisitEvent(tenantId, visitEvent))
+        .digest('hex'),
+    });
+  }
+
+  private async enqueueCrmVisitEvent(
+    signed: SignedCrmInstallationVisitEvent | null,
+  ): Promise<void> {
+    if (!signed) return;
+    await this.crmInstallationVisitEventsQueue?.add(CRM_INSTALLATION_VISIT_JOB_NAME, signed, {
+      jobId: signed.envelope.eventId,
       attempts: 8,
       backoff: { type: 'exponential', delay: 1000 },
       removeOnComplete: true,

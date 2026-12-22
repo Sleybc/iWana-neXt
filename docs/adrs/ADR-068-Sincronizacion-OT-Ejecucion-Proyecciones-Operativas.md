@@ -162,6 +162,15 @@ Persistencia minima exigida:
 
 [ESCALACION AL CTO] Este ADR modifica el patron de integracion entre bounded contexts y la politica de seguridad/idempotencia de operaciones sensibles. Ningun agente puede implementar Fase 01 o posteriores hasta registrar su aprobacion y congelar el contrato correspondiente.
 
+## Enmienda 2026-12-22 — `VisitScheduledV1` y `VisitWindowChangedV1` salen por el outbox de MOD11
+
+Aprobada por el dueño del producto el 2026-12-22 (fase «MOD05 Cierre de oportunidad», [spec](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) §5-bis.5).
+
+- **Qué cambia en «Eventos mínimos»:** el hecho sigue naciendo en la agenda (MOD09), pero la OT se crea, enlaza y reagenda de forma síncrona en la transacción de la agenda, no por coreografía. Por eso ambos eventos se escriben en el outbox de MOD11 dentro de esa transacción, con `aggregateId` = OT y `aggregateVersion` = versión de la OT tras el cambio. Mismo precedente que `VisitResourceChangedV1` (ADR-090).
+- **Efecto:** ya no significan «crear la OT»; avisan que la visita de una OT existente quedó agendada o cambió de ventana. Si algún día se implementa la creación de la OT por evento, usará un tipo nuevo.
+- **Consumidores:** la proyección operativa los acusa sin efecto; red y facturación no los reciben; CRM recibe un aviso firmado por la cola `crm-installation-visit-events`, solo para OT de instalación de origen CRM.
+- **Versión:** contrato operativo v1.9 (`packages/shared/src/contracts/operations/execution-orders.ts`), solo eventos; HTTP sin cambio.
+
 ## Referencias
 
 - `AGENTS.md`

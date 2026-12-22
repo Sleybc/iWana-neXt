@@ -12,10 +12,10 @@ import { ServiceProvisioningActivatedEvent } from '../../../network/events/servi
 import { NetworkActivationListenerError } from '../../../network/events/network-activation-listener.error';
 import { activationBlockReason } from '../subscriber-activation-requirements';
 import {
-  ACTIVATION_SYSTEM_ACTOR,
   closeExpedienteForActivation,
   recordActivatedCommercialStatus,
 } from '../../expedientes/expediente-activation-retry.service';
+import { ACTIVATION_SYSTEM_ACTOR } from '../../expedientes/crm-system-actor';
 import { ContractPendingSignatureService } from '../../pending-signature/contract-pending-signature.service';
 
 @Injectable()

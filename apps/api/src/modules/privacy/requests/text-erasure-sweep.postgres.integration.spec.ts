@@ -350,7 +350,10 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
       undefined,
       undefined,
       undefined,
-      { getInstallationVisitState: async () => ({ state: 'NONE' }) },
+      {
+        getInstallationVisitState: async () => ({ state: 'NONE' }),
+        getInstallationVisitProgress: async () => ({ state: 'NONE', lastOutcome: null }),
+      },
     );
     ticketsService = new TicketsService(
       dataSource,

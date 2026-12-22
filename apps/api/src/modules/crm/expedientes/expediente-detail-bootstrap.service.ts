@@ -1,8 +1,13 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { AuditLog, runInTenantSchema, TenantContext } from '@iwana/db';
-import { AuditAction, SUBSCRIBER_FISCAL_DATA_INCOMPLETE, SubscriberStatus } from '@iwana/shared';
-import { DataSource, IsNull } from 'typeorm';
+import {
+  AuditAction,
+  ExpedienteStatus,
+  SUBSCRIBER_FISCAL_DATA_INCOMPLETE,
+  SubscriberStatus,
+} from '@iwana/shared';
+import { DataSource, IsNull, type EntityManager } from 'typeorm';
 import {
   CrmActorReadPort,
   CrmAttributionReadPort,
@@ -12,6 +17,8 @@ import {
 } from '../ports';
 import { ExpedienteRecord } from './entities/expediente-record.entity';
 import { CrmConversionFailure } from './entities/crm-conversion-failure.entity';
+import { StatusChange } from './entities/status-change.entity';
+import { CRM_SYSTEM_ACTOR_ID } from './crm-system-actor';
 import {
   type CompletenessCalculationContext,
   CompletenessCalculator,
@@ -24,6 +31,7 @@ import {
   type ExpedienteDetailBootstrap,
   type ExpedienteDetailOperationalMetadata,
   type ExpedienteDetailProjection,
+  type InstallationVisitNotice,
   type SubscriberSummary,
 } from './dto/expediente-detail-bootstrap.dto';
 import type { ExpedienteSensitiveFieldPresence } from './expediente-section-completeness.types';
@@ -117,6 +125,7 @@ export class ExpedienteDetailBootstrapService {
       expediente,
       sensitiveFieldPresence,
       conversionFailure: pendingFailure,
+      installationVisitNotice,
     } = await this.loadContextProjection(id, schemaName);
 
     const relatedContextPromise = this.completenessCalculator.loadRelatedContext(id, schemaName);
@@ -160,6 +169,7 @@ export class ExpedienteDetailBootstrapService {
       responsibility,
       subscriberSummary,
       conversionFailure,
+      installationVisitNotice,
     };
 
     // Solo registra dimensiones operativas; nunca persiste la proyección ni valores PII.
@@ -187,6 +197,7 @@ export class ExpedienteDetailBootstrapService {
     expediente: ExpedienteRecord;
     sensitiveFieldPresence: ExpedienteSensitiveFieldPresence;
     conversionFailure: ConversionFailureSummary | null;
+    installationVisitNotice: InstallationVisitNotice | null;
   }> {
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const query = qr.manager
@@ -317,6 +328,7 @@ export class ExpedienteDetailBootstrapService {
       return expediente
         ? {
             expediente,
+            installationVisitNotice: await this.findInstallationVisitNotice(qr.manager, expediente),
             conversionFailure: pendingFailure
               ? {
                   eventName: pendingFailure.eventName,
@@ -371,6 +383,31 @@ export class ExpedienteDetailBootstrapService {
     }
 
     return result;
+  }
+
+  /** Solo si el último cambio de etapa fue el retroceso automático por la visita (R6). */
+  private async findInstallationVisitNotice(
+    manager: EntityManager,
+    expediente: ExpedienteRecord,
+  ): Promise<InstallationVisitNotice | null> {
+    if (
+      expediente.status !== ExpedienteStatus.LISTO_PARA_INSTALACION ||
+      expediente.previousStatus !== ExpedienteStatus.INSTALACION_AGENDADA
+    ) {
+      return null;
+    }
+    const last = await manager.findOne(StatusChange, {
+      where: { expedienteId: expediente.id },
+      select: ['id', 'fromStatus', 'toStatus', 'reason', 'changedAt', 'changedBy'],
+      order: { changedAt: 'DESC' },
+    });
+    // Se reconoce por su autor: una persona puede escribir el mismo motivo a mano.
+    return last?.changedBy === CRM_SYSTEM_ACTOR_ID &&
+      last.fromStatus === ExpedienteStatus.INSTALACION_AGENDADA &&
+      last.toStatus === ExpedienteStatus.LISTO_PARA_INSTALACION &&
+      last.reason
+      ? { reason: last.reason, occurredAt: last.changedAt }
+      : null;
   }
 
   private async buildOperationalMetadata(

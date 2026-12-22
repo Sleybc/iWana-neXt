@@ -28,6 +28,14 @@ export interface ExecutionOrderReference {
   assignedTechnicianId: string | null;
 }
 
+/** Orden de instalación de una oportunidad, sin notas ni motivos libres. */
+export interface ExpedienteInstallationOrder {
+  id: string;
+  status: ExecutionOrderStatus;
+  /** Causa del catálogo de WFM elegida al cerrar como no ejecutada; nunca un motivo de texto. */
+  nonRealizationCauseId: string | null;
+}
+
 export interface InstallationOrdersQuery {
   group: 'IN_PROGRESS' | 'CLOSED_EXECUTED';
   excludeIds: string[];
@@ -115,6 +123,11 @@ export interface ExecutionOrderReadPort {
    * ella (ADR-091 D5).
    */
   hasOpenInstallationOrderForExpediente(expedienteId: string): Promise<boolean>;
+
+  /** La OT de instalación de origen CRM más reciente de la oportunidad, también si fue anulada. */
+  findLatestInstallationOrderForExpediente(
+    expedienteId: string,
+  ): Promise<ExpedienteInstallationOrder | null>;
 
   getExecutionSnapshot(executionOrderId: string): Promise<ExecutionSnapshot | null>;
   getExecutionReference(executionOrderId: string): Promise<ExecutionOrderReference | null>;

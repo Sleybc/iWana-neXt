@@ -66,6 +66,7 @@ function createService(overrides?: {
     listInstallationOrders: jest.fn(),
     hasOpenWithdrawalOrders: jest.fn(),
     hasOpenInstallationOrderForExpediente: jest.fn(),
+    findLatestInstallationOrderForExpediente: jest.fn(),
     ...overrides?.executionOrderReadPort,
   };
   const manager = {

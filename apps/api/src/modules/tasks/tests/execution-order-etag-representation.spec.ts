@@ -117,7 +117,7 @@ describe('ETag de la OT identifica la representación (paso 5)', () => {
     // MOD11 E2: el contrato shared pasa a v1.3 (schedule nulable). La constante
     // sigue la regla de su propio comentario: versionar el contrato invalida
     // toda caché HTTP existente.
-    expect(EXECUTION_ORDER_CONTRACT_VERSION).toBe('1.8');
+    expect(EXECUTION_ORDER_CONTRACT_VERSION).toBe('1.9');
     expect(buildExecutionOrderETag(7)).toBe(`"${EXECUTION_ORDER_CONTRACT_VERSION}-7"`);
   });
 
@@ -148,7 +148,7 @@ describe('ETag de la OT identifica la representación (paso 5)', () => {
     // partes derivadas cambian sin subir `version`, 2026-11-19).
     expect(setHeader).toHaveBeenCalledWith(
       'ETag',
-      expect.stringMatching(/^"1\.8-4-[0-9a-f]{16}"$/u),
+      expect.stringMatching(/^"1\.9-4-[0-9a-f]{16}"$/u),
     );
     expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-cache');
   });
@@ -185,7 +185,7 @@ describe('ETag de la OT identifica la representación (paso 5)', () => {
       version: 5,
       status: ExecutionOrderStatus.IN_PROGRESS,
     });
-    expect(setHeader).toHaveBeenCalledWith('ETag', '"1.8-5"');
+    expect(setHeader).toHaveBeenCalledWith('ETag', '"1.9-5"');
   });
 
   it('las vistas de plantillas conservan el ETag heredado (otro dominio de representación)', async () => {
@@ -305,7 +305,7 @@ describe('If-Match mal formado da error de formato, no conflicto (paso 7)', () =
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) => fn({ manager } as never));
   }
 
-  it.each([['"1.8-7"'], ['W/"1.8-7"'], ['1.8-7']])(
+  it.each([['"1.9-7"'], ['W/"1.9-7"'], ['1.9-7']])(
     'el ETag completo %s como If-Match ⇒ 400 VALIDATION_ERROR',
     async (ifMatch) => {
       const service = new ExecutionOrdersService({} as DataSource);

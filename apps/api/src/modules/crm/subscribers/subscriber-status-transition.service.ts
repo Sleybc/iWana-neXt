@@ -14,6 +14,7 @@ import { Subscriber } from './entities/subscriber.entity';
 import { hasRealContact } from './subscriber-contact.util';
 import { SubscriberFiscalCompletenessService } from './subscriber-fiscal-completeness.service';
 import { titularAnonymizedConflict } from './guards/titular-anonymized-conflict';
+import { isCrmSystemActor } from '../expedientes/crm-system-actor';
 import { EXPEDIENTE_ACTIVATED_EVENT } from '../expedientes/events/expediente-pipeline.events';
 
 /**
@@ -217,17 +218,19 @@ export class SubscriberStatusTransitionService {
     });
     const { fromStatus } = transition;
     if (!transition.changed) return { fromStatus, toStatus: targetStatus, reason };
+    const systemActor = isCrmSystemActor(actorId);
 
     // GSEC-01: audit manual mínimo (handler con @SkipAudit). Sin PII.
     await this.auditService.log({
       action: AuditAction.UPDATE,
       entityType: 'Subscriber',
       entityId: subscriberId,
-      userId: actorId,
+      userId: systemActor ? null : actorId,
       newValue: {
         fromStatus,
         toStatus: targetStatus,
         reasonProvided: Boolean(reason?.trim()),
+        ...(systemActor ? { systemActor: actorId } : {}),
       },
     });
 
@@ -293,16 +296,18 @@ export class SubscriberStatusTransitionService {
       };
     }
 
+    const systemActor = isCrmSystemActor(actorId);
     await this.auditService.log({
       action: AuditAction.UPDATE,
       entityType: 'Subscriber',
       entityId: subscriberId,
-      userId: actorId,
+      userId: systemActor ? null : actorId,
       newValue: {
         fromStatus: SubscriberStatus.CANCELLED,
         toStatus: SubscriberStatus.PROSPECT,
         reason: 'EXPEDIENTE_REACTIVATED',
         expedienteId,
+        ...(systemActor ? { systemActor: actorId } : {}),
       },
     });
     this.logger.log(

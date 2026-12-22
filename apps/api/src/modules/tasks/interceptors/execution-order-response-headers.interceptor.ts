@@ -21,7 +21,8 @@ import { Observable, tap } from 'rxjs';
 // nuevos (QA2). Regla: debe coincidir con «fuente de verdad del contrato vX.Y»
 // de packages/shared/src/contracts/operations/execution-orders.ts; lo vigila
 // execution-order-etag-representation.spec.ts.
-export const EXECUTION_ORDER_CONTRACT_VERSION = '1.8';
+// v1.9 (2026-12-21): solo eventos (VisitScheduledV1 y VisitWindowChangedV1 ya se producen).
+export const EXECUTION_ORDER_CONTRACT_VERSION = '1.9';
 
 /**
  * Compone el ETag de una representación de OT: `"<contrato>-<versión>"`.

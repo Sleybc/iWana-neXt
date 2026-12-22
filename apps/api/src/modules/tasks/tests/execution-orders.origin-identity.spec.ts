@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { runInTenantSchema } from '@iwana/db';
+import { ExecutionOrder, runInTenantSchema } from '@iwana/db';
 import { ExecutionOrderStatus, UserRole, WfmWorkType } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { ExecutionOrderInventoryService } from '../services/execution-order-inventory.service';
@@ -106,6 +106,10 @@ describe('ExecutionOrdersService — identidad por origen (E1)', () => {
     return manager;
   };
 
+  /** OT guardadas; el aviso de agenda del outbox (spec MOD05 2026-12-21, R6) va aparte. */
+  const savedOrders = (manager: ReturnType<typeof buildManager>) =>
+    manager.save.mock.calls.filter(([entity]) => entity === ExecutionOrder);
+
   const buildService = () =>
     new ExecutionOrdersService({} as DataSource, {} as unknown as ExecutionOrderInventoryService);
 
@@ -176,7 +180,8 @@ describe('ExecutionOrdersService — identidad por origen (E1)', () => {
       String(call[1]?.[0] ?? '').startsWith('execution-order-origin:'),
     );
     expect(originLocks).toHaveLength(0);
-    expect(manager.save).toHaveBeenCalledTimes(1);
+    expect(savedOrders(manager)).toHaveLength(1);
+    expect(manager.save).toHaveBeenCalledTimes(2);
   });
 
   it('CA-02: origin_ref vacío tras trim se trata como nulo (no amplía la excepción, la respeta)', async () => {
@@ -191,7 +196,8 @@ describe('ExecutionOrdersService — identidad por origen (E1)', () => {
     )) as unknown as Record<string, unknown>;
 
     expect(result['originRefId']).toBeNull();
-    expect(manager.save).toHaveBeenCalledTimes(1);
+    expect(savedOrders(manager)).toHaveLength(1);
+    expect(manager.save).toHaveBeenCalledTimes(2);
   });
 
   it('CA-02: origin_ref se normaliza con trim antes de comparar y de persistir', async () => {
@@ -281,7 +287,9 @@ describe('ExecutionOrdersService — identidad por origen (E1)', () => {
     const firstCheck = eventLog.indexOf('check:origin');
     const firstLock = eventLog.findIndex((entry) => entry.includes(originLockKey));
     expect(firstLock).toBeLessThan(firstCheck);
-    expect(managerA.save).toHaveBeenCalledTimes(1);
-    expect(managerB.save).toHaveBeenCalledTimes(1);
+    expect(savedOrders(managerA)).toHaveLength(1);
+    expect(savedOrders(managerB)).toHaveLength(1);
+    expect(managerA.save).toHaveBeenCalledTimes(2);
+    expect(managerB.save).toHaveBeenCalledTimes(2);
   });
 });

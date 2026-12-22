@@ -97,6 +97,7 @@ import {
   LinkInstallationOperationalRefsDto,
   LinkInstallationOperationalRefsSchema,
 } from './dto/link-installation-operational-refs.dto';
+import { CRM_SYSTEM_ACTOR_ID, CRM_SYSTEM_ACTOR_NAME, isCrmSystemActor } from './crm-system-actor';
 import { OperationalResponsibilityHistory } from '../responsibilities/entities/operational-responsibility-history.entity';
 import { SalesAttribution } from '../attributions/entities/sales-attribution.entity';
 import {
@@ -162,6 +163,13 @@ interface AuditTimelineRow {
   section: string | null;
   actorName: string | null;
   createdAt: Date;
+}
+
+function expedienteChangedConflict(): ConflictException {
+  return new ConflictException({
+    code: 'EXPEDIENTE_CHANGED',
+    message: 'El expediente cambió. Actualiza la ficha e inténtalo de nuevo.',
+  });
 }
 
 function hasActorIdentity(actor: ExpedienteTimelineActor | null | undefined): boolean {
@@ -1208,8 +1216,12 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     id: string,
     dto: TransitionStatusDto,
     actorUserId: string,
-    // Cierre manual a CLIENTE_ACTIVO desde la ficha: excepción con motivo (ADR-027, enmienda 2026-12-21).
-    options: { closeException?: boolean } = {},
+    options: {
+      /** Cierre manual a CLIENTE_ACTIVO desde la ficha: excepción con motivo (ADR-027, enmienda 2026-12-21). */
+      closeException?: boolean;
+      /** Etapa sobre la que decidió el llamador; si ya es otra, `EXPEDIENTE_CHANGED`. */
+      expectedStatus?: ExpedienteStatus;
+    } = {},
   ): Promise<ExpedienteRecord> {
     const { schemaName, tenantId, tenantSlug } = TenantContext.getOrThrow();
     await runInTenantSchema(this.dataSource, schemaName, (qr) =>
@@ -1219,11 +1231,20 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
 
     const fromStatus = entity.status;
     const toStatus = dto.targetStatus;
-    const actorName = await this.resolveActorName(schemaName, actorUserId);
-    const statusChangeActorId = this.resolveStatusChangeActorId(actorUserId, entity.createdBy);
+    const systemActor = isCrmSystemActor(actorUserId);
+    const actorName = systemActor
+      ? CRM_SYSTEM_ACTOR_NAME
+      : await this.resolveActorName(schemaName, actorUserId);
+    const statusChangeActorId = systemActor
+      ? CRM_SYSTEM_ACTOR_ID
+      : this.resolveStatusChangeActorId(actorUserId, entity.createdBy);
 
     if (fromStatus === toStatus) {
       return entity;
+    }
+
+    if (options.expectedStatus && fromStatus !== options.expectedStatus) {
+      throw expedienteChangedConflict();
     }
 
     if (toStatus === ExpedienteStatus.CLIENTE_ACTIVO) {
@@ -1309,14 +1330,17 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       entity.discardReason = dto.reason;
     }
 
-    await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+    const alreadyMoved = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const current = await this.lockExpedienteForMutation(qr, id);
-      if (current.status !== fromStatus) {
-        throw new ConflictException({
-          code: 'EXPEDIENTE_CHANGED',
-          message: 'El expediente cambió. Actualiza la ficha e inténtalo de nuevo.',
-        });
+      // El portal y el aviso de la agenda llevan a la vez a «Instalación agendada»: el segundo la
+      // encuentra hecha y no repite historial ni eventos.
+      if (
+        toStatus === ExpedienteStatus.INSTALACION_AGENDADA &&
+        (current.status as ExpedienteStatus) === toStatus
+      ) {
+        return true;
       }
+      if (current.status !== fromStatus) throw expedienteChangedConflict();
       current.previousStatus = fromStatus;
       current.status = toStatus;
       current.statusChangedAt = now;
@@ -1333,7 +1357,9 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         if (!statusChangeActorId) throw new Error('Cierre excepcional sin actor persistible.');
         await this.saveStatusChange(qr, { ...statusChange, changedBy: statusChangeActorId });
       }
+      return false;
     });
+    if (alreadyMoved === true) return this.findById(id);
 
     if (!closeException) {
       await this.persistStatusChangeSafely({
@@ -1350,12 +1376,14 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       action: AuditAction.UPDATE,
       entityType: 'ExpedienteRecord',
       entityId: id,
-      userId: actorUserId,
+      // Un proceso no es un usuario: la auditoría lo muestra como «Sistema» y guarda cuál fue.
+      userId: systemActor ? null : actorUserId,
       newValue: {
         fromStatus,
         toStatus,
         reasonProvided: Boolean(reason?.trim()),
         ...(closeException ? { closeException: true } : {}),
+        ...(systemActor ? { systemActor: actorUserId } : {}),
       },
     });
 
@@ -1441,12 +1469,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
 
     await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const current = await this.lockExpedienteForMutation(qr, id);
-      if (current.status !== ExpedienteStatus.DESCARTADO) {
-        throw new ConflictException({
-          code: 'EXPEDIENTE_CHANGED',
-          message: 'El expediente cambió. Actualiza la ficha e inténtalo de nuevo.',
-        });
-      }
+      if (current.status !== ExpedienteStatus.DESCARTADO) throw expedienteChangedConflict();
       current.status = restoredStatus;
       current.previousStatus = ExpedienteStatus.DESCARTADO;
       current.statusChangedAt = changedAt;

@@ -1,5 +1,5 @@
 import { WorkOrderSourceContext } from '@iwana/shared';
-import type { WfmScheduleEvent, WfmWorkOrder } from '@/lib/api-client';
+import { ApiError, type WfmScheduleEvent, type WfmWorkOrder } from '@/lib/api-client';
 import { hasScheduleEventCoordinates, parseOptionalCoordinate } from './scheduling-ui';
 
 interface SyncExpedienteAfterScheduleEventArgs {
@@ -78,10 +78,23 @@ export async function syncExpedienteAfterScheduleEvent({
     return false;
   }
 
-  await transitionExpedienteStatus(expedienteContextId, {
-    targetStatus: 'INSTALACION_AGENDADA',
-    reason: 'Instalación agendada desde Programación.',
-  });
+  try {
+    await transitionExpedienteStatus(expedienteContextId, {
+      targetStatus: 'INSTALACION_AGENDADA',
+      reason: 'Instalación agendada desde Programación.',
+    });
+  } catch (error) {
+    // La API mueve la etapa por su cuenta al agendar: estos 409 no son un fallo del flujo.
+    if (
+      error instanceof ApiError &&
+      error.status === 409 &&
+      (error.code === 'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED' ||
+        error.code === 'EXPEDIENTE_CHANGED')
+    ) {
+      return false;
+    }
+    throw error;
+  }
 
   return true;
 }

@@ -73,6 +73,12 @@ export interface ConversionFailureSummary {
   causeInSubscriber: boolean;
 }
 
+/** Por qué la oportunidad volvió a «Listo para instalación» (R6): plantilla fija del sistema. */
+export interface InstallationVisitNotice {
+  reason: string;
+  occurredAt: Date;
+}
+
 export interface ExpedienteDetailBootstrap {
   expediente: ExpedienteDetailProjection;
   completeness: CompletenessResult;
@@ -82,6 +88,7 @@ export interface ExpedienteDetailBootstrap {
   responsibility: ResponsibilitySnapshot | null;
   subscriberSummary: SubscriberSummary | null;
   conversionFailure: ConversionFailureSummary | null;
+  installationVisitNotice: InstallationVisitNotice | null;
   /** R3: el usuario puede pasar la oportunidad a «Cliente activo» a mano (lo fija el controlador). */
   canCloseByException?: boolean;
 }
@@ -351,6 +358,19 @@ export class ConversionFailureSummaryDto implements ConversionFailureSummary {
   causeInSubscriber!: boolean;
 }
 
+export class InstallationVisitNoticeDto implements InstallationVisitNotice {
+  @ApiProperty({
+    type: String,
+    description:
+      '«Instalación no realizada: {causa del catálogo}.», «Instalación no realizada.» sin causa, o «Visita cancelada.»',
+    example: 'Instalación no realizada: Cliente ausente.',
+  })
+  reason!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  occurredAt!: Date;
+}
+
 export class ExpedienteDetailBootstrapDataDto {
   @ApiProperty({ type: ExpedienteDetailProjectionDto })
   expediente!: ExpedienteDetailProjection;
@@ -375,6 +395,14 @@ export class ExpedienteDetailBootstrapDataDto {
 
   @ApiProperty({ type: ConversionFailureSummaryDto, nullable: true })
   conversionFailure!: ConversionFailureSummary | null;
+
+  @ApiProperty({
+    type: InstallationVisitNoticeDto,
+    nullable: true,
+    description:
+      'Por qué la oportunidad volvió a «Listo para instalación»: solo si su último cambio de etapa fue ese retroceso automático y sigue en ella; si no, null.',
+  })
+  installationVisitNotice!: InstallationVisitNotice | null;
 
   @ApiProperty({
     type: Boolean,

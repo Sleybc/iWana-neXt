@@ -2146,6 +2146,62 @@ describe('ExpedienteService', () => {
       expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
     });
 
+    it('el cierre de MOD13 queda a nombre del sistema en el historial y en la auditoría', async () => {
+      const { expediente, savedStatusChanges } = arrange('exp-close-system');
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue(readySubscriber);
+      crmActorReadPortMock.findById.mockClear();
+
+      await service.transitionStatus(
+        expediente.id,
+        { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
+        'network-worker',
+      );
+
+      expect(savedStatusChanges).toEqual([
+        expect.objectContaining({
+          changedBy: '00000000-0000-0000-0000-000000000000',
+          actorName: 'Sistema',
+        }),
+      ]);
+      expect(crmActorReadPortMock.findById).not.toHaveBeenCalled();
+      expect(auditServiceMock.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entityType: 'ExpedienteRecord',
+          userId: null,
+          newValue: {
+            fromStatus: ExpedienteStatus.INSTALACION_AGENDADA,
+            toStatus: ExpedienteStatus.CLIENTE_ACTIVO,
+            reasonProvided: false,
+            systemActor: 'network-worker',
+          },
+        }),
+      );
+    });
+
+    it('la tolerancia a «ya movida» no cubre el cierre: con la fila ya cerrada responde EXPEDIENTE_CHANGED', async () => {
+      const { expediente, save } = arrange('exp-close-already');
+      subscribersServiceMock.findByExpedienteId.mockResolvedValue(readySubscriber);
+      jest.spyOn(service, 'findById').mockResolvedValue(expediente);
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            save,
+            findOne: async () => ({ ...expediente, status: ExpedienteStatus.CLIENTE_ACTIVO }),
+          },
+        }),
+      );
+
+      await expect(
+        service.transitionStatus(
+          expediente.id,
+          { targetStatus: ExpedienteStatus.CLIENTE_ACTIVO },
+          'network-worker',
+        ),
+      ).rejects.toMatchObject({ response: { code: 'EXPEDIENTE_CHANGED' } });
+      expect(save).not.toHaveBeenCalled();
+      expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+    });
+
     it('F1: un suscriptor ya activo sin datos fiscales no frena el cierre', async () => {
       const { expediente } = arrange('exp-close-active-subscriber');
       subscribersServiceMock.findByExpedienteId.mockResolvedValue({
@@ -2311,6 +2367,66 @@ describe('ExpedienteService', () => {
 
         expect(expediente.status).toBe(ExpedienteStatus.EN_COTIZACION);
       });
+    });
+  });
+
+  describe('R6: la etapa sigue a la visita', () => {
+    function arrange(seen: ExpedienteStatus, locked: ExpedienteStatus) {
+      const expediente = buildExpediente({ id: 'exp-visit-sync', status: seen });
+      jest.spyOn(service, 'findById').mockResolvedValue(expediente);
+      const save = jest.fn();
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            findOne: jest.fn().mockResolvedValue({ ...expediente, status: locked }),
+            save,
+            create: jest.fn((_entity: unknown, value: unknown) => value),
+            update: jest.fn(),
+          },
+        }),
+      );
+      return { expediente, save };
+    }
+    const schedule = { targetStatus: ExpedienteStatus.INSTALACION_AGENDADA, reason: 'Agendada' };
+
+    it('si otro proceso ya la agendó, termina sin historial, auditoría ni evento', async () => {
+      const { expediente, save } = arrange(
+        ExpedienteStatus.LISTO_PARA_INSTALACION,
+        ExpedienteStatus.INSTALACION_AGENDADA,
+      );
+      auditServiceMock.log.mockClear();
+
+      await expect(service.transitionStatus(expediente.id, schedule, 'user-1')).resolves.toBe(
+        expediente,
+      );
+
+      expect(save).not.toHaveBeenCalled();
+      expect(auditServiceMock.log).not.toHaveBeenCalled();
+      expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+    });
+
+    it('si otro proceso la llevó a otra etapa, responde EXPEDIENTE_CHANGED', async () => {
+      const { expediente, save } = arrange(
+        ExpedienteStatus.LISTO_PARA_INSTALACION,
+        ExpedienteStatus.DESCARTADO,
+      );
+      await expect(
+        service.transitionStatus(expediente.id, schedule, 'user-1'),
+      ).rejects.toMatchObject({ response: { code: 'EXPEDIENTE_CHANGED' } });
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('con expectedStatus no mueve una etapa distinta de la que se evaluó', async () => {
+      const { expediente, save } = arrange(
+        ExpedienteStatus.CLIENTE_ACTIVO,
+        ExpedienteStatus.CLIENTE_ACTIVO,
+      );
+      await expect(
+        service.transitionStatus(expediente.id, schedule, 'installation-stage-sync', {
+          expectedStatus: ExpedienteStatus.LISTO_PARA_INSTALACION,
+        }),
+      ).rejects.toMatchObject({ response: { code: 'EXPEDIENTE_CHANGED' } });
+      expect(save).not.toHaveBeenCalled();
     });
   });
 

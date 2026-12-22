@@ -173,13 +173,13 @@ export async function linkInstallationAfterCreate(
   }
 
   try {
-    await syncExpedienteAfterScheduleEvent({
+    const synced = await syncExpedienteAfterScheduleEvent({
       expedienteContextId: expedienteId,
       payloadExpedienteId: expedienteId,
       transitionExpedienteStatus: crmApi.transitionExpedienteStatus,
     });
     return {
-      feedbackSuffix: ' El expediente quedó marcado como instalación agendada.',
+      feedbackSuffix: synced ? ' El expediente quedó marcado como instalación agendada.' : '',
       warning: null,
     };
   } catch (transitionError) {

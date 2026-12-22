@@ -486,6 +486,40 @@ describe('SubscriberStatusTransitionService', () => {
       },
     );
 
+    it.each(['network-worker', 'installation-stage-sync'])(
+      'un cambio automático de %s se audita como sistema con el nombre del proceso',
+      async (actorId) => {
+        const prospect = buildSubscriber({ status: SubscriberStatus.PROSPECT, activatedAt: null });
+        const cancelled = buildSubscriber({
+          status: SubscriberStatus.CANCELLED,
+          expedienteId: 'exp-1',
+          activatedAt: null,
+        });
+        for (const subscriber of [prospect, cancelled]) {
+          mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
+            callback({
+              manager: {
+                findOne: async () => subscriber,
+                update: jest.fn().mockResolvedValue({ affected: 1 }),
+              },
+              query: jest.fn(),
+            }),
+          );
+        }
+
+        await service.transition(prospect.id, SubscriberStatus.ACTIVE, null, actorId);
+        await service.reactivateFromExpediente(cancelled.id, 'exp-1', actorId);
+
+        const system = {
+          userId: null,
+          newValue: expect.objectContaining({ systemActor: actorId }),
+        };
+        expect(auditService.log).toHaveBeenCalledTimes(2);
+        expect(auditService.log).toHaveBeenNthCalledWith(1, expect.objectContaining(system));
+        expect(auditService.log).toHaveBeenNthCalledWith(2, expect.objectContaining(system));
+      },
+    );
+
     it('no toca fallos de conversión al suspender un suscriptor con expediente', async () => {
       const subscriber = buildSubscriber({
         status: SubscriberStatus.ACTIVE,

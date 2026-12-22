@@ -6246,6 +6246,8 @@ export interface ExpedienteDetailBootstrap {
   conversionFailure: ExpedienteConversionFailure | null;
   /** `true` si el usuario puede pasar la oportunidad a «Cliente activo» a mano (R3). */
   canCloseByException?: boolean;
+  /** Motivo por el que el sistema devolvió la oportunidad a «Listo para instalación» por su visita. */
+  installationVisitNotice?: { reason: string; occurredAt: string } | null;
 }
 
 export interface ExpedienteRecord {

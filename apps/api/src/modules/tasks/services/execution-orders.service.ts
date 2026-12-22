@@ -36,6 +36,7 @@ import {
   WfmWorkType,
   WorkOrderSourceContext,
   AccessPermissionKey,
+  OperationalEventEnvelopeV1,
   OperationalEventTypeV1,
   type DispatchExecutionOrderReceipt,
   type ExecutionOrderAllowedAction,
@@ -113,6 +114,7 @@ import type {
   ExecutionOrderReference,
   ExecutionOrderTicketLookup,
   ExecutionSnapshot,
+  ExpedienteInstallationOrder,
   InstallationOrdersQuery,
   LinkExecutionOrderToTicketInput,
   LinkExecutionOrderToTicketResult,
@@ -484,6 +486,44 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       )) as unknown[];
 
       return rows.length > 0;
+    });
+  }
+
+  async findLatestInstallationOrderForExpediente(
+    expedienteId: string,
+  ): Promise<ExpedienteInstallationOrder | null> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const rows = (await qr.query(
+        // El cierre guarda la causa elegida en el motivo del asiento; solo sale si es un uuid.
+        `SELECT eo.id, eo.status,
+                (SELECT CASE WHEN t.reason ~* $6 THEN lower(t.reason) END
+                   FROM execution_order_status_transitions t
+                  WHERE t.tenant_id = eo.tenant_id
+                    AND t.execution_order_id = eo.id
+                    AND eo.status::text = $5
+                    AND t.to_status::text = $5
+                  ORDER BY t.changed_at DESC, t.id DESC
+                  LIMIT 1) AS "nonRealizationCauseId"
+           FROM execution_orders eo
+          WHERE eo.tenant_id = $1
+            AND eo.origin_context = $2
+            AND lower(btrim(eo.origin_ref_id)) = lower($3)
+            AND eo.work_type = $4::wfm_work_type
+          ORDER BY eo.created_at DESC, eo.id DESC
+          LIMIT 1`,
+        [
+          tenantId,
+          WorkOrderSourceContext.CRM,
+          expedienteId,
+          WfmWorkType.INSTALLATION,
+          ExecutionOrderStatus.NOT_EXECUTED,
+          UUID_PATTERN.source,
+        ],
+      )) as ExpedienteInstallationOrder[];
+
+      return rows[0] ?? null;
     });
   }
 
@@ -1633,8 +1673,9 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       updatedByUserId: actor.sub,
     });
 
+    let saved: ExecutionOrder;
     try {
-      return await manager.save(ExecutionOrder, entity);
+      saved = await manager.save(ExecutionOrder, entity);
     } catch (error) {
       // Safety net: el índice único de BD detectó una carrera residual (o una
       // escritura directa que evadió la guarda). Con el advisory lock esto no
@@ -1649,6 +1690,49 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       }
       throw error;
     }
+
+    // Sin cita (despacho, ADR-091 D5) no hay visita agendada que informar.
+    if (input.scheduleEventId && input.plannedWindowStartAt && input.plannedWindowEndAt) {
+      await this.appendSchedulingEvent(manager, saved, 'VisitScheduledV1', {
+        eventId: input.scheduleEventId,
+        windowStartAt: new Date(input.plannedWindowStartAt).toISOString(),
+        windowEndAt: new Date(input.plannedWindowEndAt).toISOString(),
+      });
+    }
+    return saved;
+  }
+
+  /**
+   * Hecho de la agenda sobre la OT, insertado en la transacción de WFM. Este camino no tiene
+   * contexto de comando, así que escribe el outbox directo (mismos campos que `appendOutbox`).
+   */
+  private async appendSchedulingEvent<
+    T extends 'VisitScheduledV1' | 'VisitWindowChangedV1' | 'ExecutionOrderCancelledV1',
+  >(
+    manager: EntityManager,
+    order: Pick<ExecutionOrder, 'id' | 'tenantId' | 'version'>,
+    eventType: T,
+    payload: Extract<OperationalEventEnvelopeV1, { eventType: T }>['payload'],
+    occurredAt = new Date(),
+  ): Promise<void> {
+    await manager.save(
+      ExecutionOrderOutboxEvent,
+      manager.create(ExecutionOrderOutboxEvent, {
+        eventId: randomUUID(),
+        tenantId: order.tenantId,
+        aggregateId: order.id,
+        aggregateVersion: order.version ?? 1,
+        eventType,
+        payload,
+        correlationId: randomUUID(),
+        attemptCount: 0,
+        occurredAt,
+        availableAt: occurredAt,
+        leaseUntil: null,
+        publishedAt: null,
+        lastError: null,
+      }),
+    );
   }
 
   /**
@@ -1788,6 +1872,12 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       });
     }
 
+    await this.appendSchedulingEvent(manager, saved, 'VisitScheduledV1', {
+      eventId: input.scheduleEventId,
+      windowStartAt: order.plannedWindowStartAt.toISOString(),
+      windowEndAt: order.plannedWindowEndAt.toISOString(),
+    });
+
     return { id: saved.id, status: saved.status };
   }
 
@@ -1871,6 +1961,12 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         reason: 'Responsable cambiado al reagendar la visita.',
       });
     }
+    await this.appendSchedulingEvent(manager, saved, 'VisitWindowChangedV1', {
+      executionOrderId: saved.id,
+      eventId: input.scheduleEventId,
+      windowStartAt: order.plannedWindowStartAt.toISOString(),
+      windowEndAt: order.plannedWindowEndAt.toISOString(),
+    });
     return { id: saved.id, status: saved.status };
   }
 
@@ -1933,30 +2029,13 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       reason,
     });
 
-    // MOD11 T2 (CA-13): la cancelación emite hecho de dominio. Este camino
-    // corre dentro de la transacción de WFM sin contexto de comando, así que
-    // el outbox se inserta directo (mismos campos que `appendOutbox`): la
-    // alternativa sería no emitir, que es el defecto que se cierra.
-    await manager.save(
-      ExecutionOrderOutboxEvent,
-      manager.create(ExecutionOrderOutboxEvent, {
-        eventId: randomUUID(),
-        tenantId,
-        aggregateId: order.id,
-        aggregateVersion: saved.version,
-        eventType: 'ExecutionOrderCancelledV1',
-        payload: {
-          executionOrderId: order.id,
-          reason: reason.slice(0, 255),
-        },
-        correlationId: randomUUID(),
-        attemptCount: 0,
-        occurredAt: now,
-        availableAt: now,
-        leaseUntil: null,
-        publishedAt: null,
-        lastError: null,
-      }),
+    // MOD11 T2 (CA-13): la cancelación emite hecho de dominio; no emitir es el defecto que se cierra.
+    await this.appendSchedulingEvent(
+      manager,
+      saved,
+      'ExecutionOrderCancelledV1',
+      { executionOrderId: order.id, reason: reason.slice(0, 255) },
+      now,
     );
 
     this.logger.log(

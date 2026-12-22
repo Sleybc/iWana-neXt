@@ -16,7 +16,7 @@ import { z } from 'zod';
  * - ADR-068: Sincronización de OT de ejecución y proyecciones operativas.
  * - Spec API: docs/specs/2026-07-27-mod09-mod11-ot-instalacion-contrato-api.md
  *
- * Este archivo es la fuente de verdad del contrato v1.8. Los DTOs del controlador
+ * Este archivo es la fuente de verdad del contrato v1.9. Los DTOs del controlador
  * y el OpenAPI máquina-legible se derivan de aquí. No modificar sin versionar.
  *
  * Historial:
@@ -57,6 +57,10 @@ import { z } from 'zod';
  *   al permiso de Programación: `schedule.eventId` sigue viajando como hasta
  *   ahora, sin esa condición (M-3). `site.label` pasa a `string | null`: es el
  *   municipio y ya no cae al nombre del cliente (H-1, decisión del usuario).
+ * - v1.9 (2026-12-21, MOD05 cierre de oportunidad, spec 2026-12-21 R6): MOD11 empieza a
+ *   producir `VisitScheduledV1` (la OT nace o se vincula con una cita) y
+ *   `VisitWindowChangedV1` (reagendamiento), con `aggregateId` = OT. Los tipos ya existían
+ *   sin productor: ningún campo cambia.
  */
 
 /** Acciones que el servidor puede ofrecer a la UI según política; no reemplazan la autorización. */
@@ -529,7 +533,10 @@ interface EventPayloadBase {
   intentId?: string;
 }
 
-/** Agenda es owner de este evento; todavía no existe OT, por eso no lleva executionOrderId. */
+/**
+ * La visita quedó agendada. No repite la OT en el payload: va en `aggregateId` del sobre (v1.9).
+ * `eventId` es el evento de agenda.
+ */
 export interface VisitScheduledV1 {
   eventId: string;
   windowStartAt: string;

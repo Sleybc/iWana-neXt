@@ -1,7 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ExpedienteStatus } from '@iwana/shared';
+import { WfmInstallationVisitReadPort } from '../../../wfm/ports/wfm-installation-visit-read.port';
 import { CompletenessCalculator } from '../completeness-calculator.service';
 import { ExpedienteRecord } from '../entities/expediente-record.entity';
 import { StatusTransitionService } from '../status-transition.service';
@@ -28,8 +29,11 @@ describe('StatusTransitionService', () => {
     calculate: jest.fn(),
   };
 
+  const getInstallationVisitState = jest.fn();
+
   beforeEach(async () => {
     jest.clearAllMocks();
+    getInstallationVisitState.mockResolvedValue({ state: 'ACTIVE' });
     mockTenantContextGetOrThrow.mockReturnValue({ schemaName: 'tenant_test' });
 
     const module: TestingModule = await Test.createTestingModule({
@@ -37,6 +41,7 @@ describe('StatusTransitionService', () => {
         StatusTransitionService,
         { provide: DataSource, useValue: {} },
         { provide: CompletenessCalculator, useValue: completenessCalculatorMock },
+        { provide: WfmInstallationVisitReadPort, useValue: { getInstallationVisitState } },
       ],
     }).compile();
 
@@ -133,6 +138,7 @@ describe('StatusTransitionService', () => {
     await expect(
       service.validateTransition('exp-listo-agenda', ExpedienteStatus.INSTALACION_AGENDADA),
     ).resolves.toEqual({ valid: true });
+    expect(getInstallationVisitState).toHaveBeenCalledTimes(1);
 
     mockExpediente(buildExpediente());
     await expect(
@@ -142,6 +148,36 @@ describe('StatusTransitionService', () => {
     await expect(
       service.validateTransition('exp-regreso-nuevo', ExpedienteStatus.NUEVO_POTENCIAL),
     ).resolves.toEqual({ valid: true });
+  });
+
+  it('R6: con vínculos pero sin visita vigente rechaza agendar con código propio', async () => {
+    getInstallationVisitState.mockResolvedValue({ state: 'NONE' });
+    mockExpediente(
+      buildExpediente({
+        id: 'exp-sin-visita',
+        ticketId: 'ticket-sintetico',
+        workOrderId: 'ot-sintetica',
+      }),
+    );
+    await expect(
+      service.validateTransition('exp-sin-visita', ExpedienteStatus.INSTALACION_AGENDADA),
+    ).rejects.toMatchObject({
+      constructor: ConflictException,
+      response: {
+        code: 'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED',
+        message:
+          'Para pasar a Instalación agendada la oportunidad debe tener una visita de instalación agendada en Programación.',
+      },
+    });
+    expect(getInstallationVisitState).toHaveBeenCalledWith('exp-sin-visita');
+  });
+
+  it('R6: si el aviso ya la agendó, el portal no necesita comprobar la visita', async () => {
+    mockExpediente(buildExpediente({ status: ExpedienteStatus.INSTALACION_AGENDADA }));
+    await expect(
+      service.validateTransition('exp-agendado', ExpedienteStatus.INSTALACION_AGENDADA),
+    ).resolves.toEqual({ valid: true });
+    expect(getInstallationVisitState).not.toHaveBeenCalled();
   });
 
   it('acepta correo como contacto mínimo, rechaza ubicación parcial y permite preparación completa', async () => {

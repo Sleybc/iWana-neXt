@@ -1,6 +1,6 @@
 import type { DataSource, QueryRunner } from 'typeorm';
 import { runInTenantSchema } from '@iwana/db';
-import { ScheduleEventStatus, WfmWorkType } from '@iwana/shared';
+import { ExecutionOrderStatus, ScheduleEventStatus, WfmWorkType } from '@iwana/shared';
 import { WfmInstallationVisitReadAdapter } from './wfm-installation-visit-read.adapter';
 
 jest.mock('@iwana/db', () => ({
@@ -16,7 +16,10 @@ const EXPEDIENTE_ID = '33333333-3333-4333-8333-333333333333';
 describe('WfmInstallationVisitReadAdapter', () => {
   const runMock = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
   const query = jest.fn();
-  const orders = { hasOpenInstallationOrderForExpediente: jest.fn() };
+  const orders = {
+    hasOpenInstallationOrderForExpediente: jest.fn(),
+    findLatestInstallationOrderForExpediente: jest.fn(),
+  };
   const adapter = new WfmInstallationVisitReadAdapter({} as DataSource, orders);
 
   beforeEach(() => {
@@ -24,6 +27,7 @@ describe('WfmInstallationVisitReadAdapter', () => {
     runMock.mockImplementation(async (_ds, _schema, fn) => fn({ query } as unknown as QueryRunner));
     query.mockReset().mockResolvedValue([]);
     orders.hasOpenInstallationOrderForExpediente.mockReset().mockResolvedValue(false);
+    orders.findLatestInstallationOrderForExpediente.mockReset().mockResolvedValue(null);
   });
 
   it('ACTIVE con un evento de agenda de instalación vigente de la oportunidad', async () => {
@@ -63,6 +67,72 @@ describe('WfmInstallationVisitReadAdapter', () => {
   it('NONE sin evento vigente ni OT abierta', async () => {
     await expect(adapter.getInstallationVisitState(EXPEDIENTE_ID)).resolves.toEqual({
       state: 'NONE',
+    });
+  });
+
+  describe('getInstallationVisitProgress', () => {
+    it('con una visita vigente no informa el desenlace de una anterior', async () => {
+      orders.hasOpenInstallationOrderForExpediente.mockResolvedValue(true);
+
+      await expect(adapter.getInstallationVisitProgress(EXPEDIENTE_ID)).resolves.toEqual({
+        state: 'ACTIVE',
+        lastOutcome: null,
+      });
+      expect(orders.findLatestInstallationOrderForExpediente).not.toHaveBeenCalled();
+    });
+
+    it('sin ninguna OT de instalación no hay desenlace', async () => {
+      await expect(adapter.getInstallationVisitProgress(EXPEDIENTE_ID)).resolves.toEqual({
+        state: 'NONE',
+        lastOutcome: null,
+      });
+    });
+
+    it.each([
+      [ExecutionOrderStatus.COMPLETED, 'EXECUTED'],
+      [ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS, 'EXECUTED'],
+      [ExecutionOrderStatus.NOT_EXECUTED, 'NOT_PERFORMED'],
+      [ExecutionOrderStatus.CANCELLED, 'CANCELLED'],
+    ])(
+      'una OT %s termina como %s, sin causa si el catálogo no la tiene',
+      async (status, result) => {
+        orders.findLatestInstallationOrderForExpediente.mockResolvedValue({
+          id: 'ot-1',
+          status,
+          nonRealizationCauseId: null,
+        });
+
+        await expect(adapter.getInstallationVisitProgress(EXPEDIENTE_ID)).resolves.toEqual({
+          state: 'NONE',
+          lastOutcome: { result, causeCode: null, causeLabel: null },
+        });
+      },
+    );
+
+    it('toma la causa del catálogo del evento retirado, con la revisada por delante', async () => {
+      orders.findLatestInstallationOrderForExpediente.mockResolvedValue({
+        id: 'ot-1',
+        status: ExecutionOrderStatus.CANCELLED,
+        nonRealizationCauseId: 'causa-de-cierre',
+      });
+      query
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ code: 'CUSTOMER_ABSENT', label: 'Cliente ausente' }]);
+
+      await expect(adapter.getInstallationVisitProgress(EXPEDIENTE_ID)).resolves.toEqual({
+        state: 'NONE',
+        lastOutcome: {
+          result: 'CANCELLED',
+          causeCode: 'CUSTOMER_ABSENT',
+          causeLabel: 'Cliente ausente',
+        },
+      });
+
+      const [sql, params] = query.mock.calls[1];
+      expect(sql).toContain('COALESCE(se.reviewed_cause_id, se.non_realization_cause_id)');
+      expect(sql).not.toContain('deleted_at');
+      expect(sql).not.toMatch(/failure_reason|cancellation_reason|close_notes|reason_code/u);
+      expect(params).toEqual(['tenant-001', 'ot-1', 'causa-de-cierre']);
     });
   });
 });

@@ -8,6 +8,8 @@ import {
   runInTenantSchema,
   ServiceProvisioning,
   TenantContext,
+  PlatformUser,
+  User,
 } from '@iwana/db';
 import {
   ConsentStatus,
@@ -53,6 +55,7 @@ import { ConsentRecord } from '../entities/consent-record-v2.entity';
 import { CoverageCheck } from '../entities/coverage-check.entity';
 import { StatusChange } from '../entities/status-change.entity';
 import { CrmConversionFailure } from '../entities/crm-conversion-failure.entity';
+import { CrmActorReadAdapter } from '../crm-actor-read.adapter';
 import { ExpedienteService } from '../expediente.service';
 import { ExpedienteActivationRetryService } from '../expediente-activation-retry.service';
 import {
@@ -221,6 +224,8 @@ describeWithDb('Cierre de oportunidad sin cierres a medias — PostgreSQL real',
       ...dataSourceOptions,
       entities: [
         AuditLog,
+        User,
+        PlatformUser,
         Party,
         PartyContact,
         PartyRole,
@@ -309,7 +314,9 @@ describeWithDb('Cierre de oportunidad sin cierres a medias — PostgreSQL real',
       testConfig,
       auditService,
       { calculate: jest.fn().mockResolvedValue({ overall: 100 }) } as never,
-      { findById: jest.fn().mockResolvedValue({ name: 'Actor cierre' }) } as never,
+      Object.assign(new CrmActorReadAdapter(dataSource), {
+        findById: async () => ({ id: actorId, name: 'Actor cierre', role: null }),
+      }),
       eventEmitter,
       subscribersService,
       new LegalTextsService(dataSource, auditService),
@@ -498,6 +505,57 @@ describeWithDb('Cierre de oportunidad sin cierres a medias — PostgreSQL real',
       failures: [],
       closes: 1,
     });
+    // El cierre automático es del sistema: visible en la línea de tiempo y con fila de auditoría.
+    const timeline = await inTenant(() =>
+      expedienteService.getTimelinePage(expedienteId, 1, 20, 'pipeline'),
+    );
+    expect(timeline.data.events).toEqual([
+      expect.objectContaining({
+        toStatus: ExpedienteStatus.CLIENTE_ACTIVO,
+        actor: { userId: '00000000-0000-0000-0000-000000000000', name: 'Sistema', role: null },
+      }),
+    ]);
+    expect(
+      await query(
+        `SELECT user_id, new_value->>'systemActor' AS "systemActor" FROM audit_logs
+          WHERE entity_type = 'ExpedienteRecord' AND entity_id = $1
+            AND new_value->>'toStatus' = 'CLIENTE_ACTIVO'`,
+        [expedienteId],
+      ),
+    ).toEqual([{ user_id: null, systemActor: 'network-worker' }]);
+  }, 60_000);
+
+  it('el cierre de MOD13 que activa al prospecto deja auditado al suscriptor a nombre del sistema', async () => {
+    const { expedienteId, subscriberId } = await arrangeProspect();
+    await inTenant(() =>
+      subscribersService.update(
+        subscriberId,
+        { email: 'cierre-mod13@example.test', vatResponsibility: VatResponsibility.NO_RESPONSABLE },
+        actorId,
+      ),
+    );
+    const event = await insertActivatedService(subscriberId, expedienteId);
+
+    await inTenant(() => listener.handle(event));
+
+    expect(await state(expedienteId, event.serviceProvisioningId)).toMatchObject({
+      expediente: ExpedienteStatus.CLIENTE_ACTIVO,
+      subscriber: SubscriberStatus.ACTIVE,
+    });
+    expect(
+      await query(
+        `SELECT entity_type, user_id, new_value->>'systemActor' AS "systemActor" FROM audit_logs
+          WHERE entity_id IN ($1, $2) AND new_value->>'toStatus' IN ('CLIENTE_ACTIVO', 'ACTIVE')
+          ORDER BY entity_type`,
+        [expedienteId, subscriberId],
+      ),
+    ).toEqual(
+      ['ExpedienteRecord', 'Subscriber'].map((entity_type) => ({
+        entity_type,
+        user_id: null,
+        systemActor: 'network-worker',
+      })),
+    );
   }, 60_000);
 
   it('nunca reintenta con la oportunidad descartada', async () => {

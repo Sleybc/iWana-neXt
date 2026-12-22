@@ -10,6 +10,7 @@ import {
 import { PipelineRecommendationService } from '../pipeline-recommendation.service';
 import { ExpedienteRecord } from '../entities/expediente-record.entity';
 import { CrmConversionFailure } from '../entities/crm-conversion-failure.entity';
+import { StatusChange } from '../entities/status-change.entity';
 import { CrmActorReadPort } from '../../ports/crm-actor-read.port';
 import { CrmAttributionReadPort } from '../../ports/crm-attribution-read.port';
 import { CrmResponsibilityReadPort } from '../../ports/crm-responsibility-read.port';
@@ -310,6 +311,7 @@ describe('ExpedienteDetailBootstrapService', () => {
         'conversionFailure',
         'currentAttribution',
         'expediente',
+        'installationVisitNotice',
         'operationalMetadata',
         'pipelineRecommendation',
         'responsibility',
@@ -398,6 +400,66 @@ describe('ExpedienteDetailBootstrapService', () => {
       conversionFailure: unknown;
     };
     expect(resolved.conversionFailure).toBeNull();
+  });
+
+  describe('aviso de la visita no realizada (R6)', () => {
+    const changedAt = new Date('2026-12-21T15:00:00.000Z');
+    const back = {
+      fromStatus: ExpedienteStatus.INSTALACION_AGENDADA,
+      toStatus: ExpedienteStatus.LISTO_PARA_INSTALACION,
+      reason: 'Instalación no realizada: Cliente ausente.',
+      changedAt,
+      changedBy: '00000000-0000-0000-0000-000000000000',
+    };
+    const ready = {
+      status: ExpedienteStatus.LISTO_PARA_INSTALACION,
+      previousStatus: ExpedienteStatus.INSTALACION_AGENDADA,
+    };
+    async function noticeFor(expediente: object, last: object | null) {
+      const findOne = jest.fn(async (entity: unknown) => (entity === StatusChange ? last : null));
+      mockRunInTenantSchema.mockImplementation(async (_dataSource, _schemaName, callback) =>
+        callback({
+          manager: {
+            createQueryBuilder: jest
+              .fn()
+              .mockReturnValue(buildProjectionQuery({ ...buildExpediente(), ...expediente })),
+            find: jest.fn().mockResolvedValue([]),
+            findOne,
+          },
+        } as never),
+      );
+      const result = await service.getDetailBootstrap('exp-1', 'actor-1');
+      return {
+        notice: result.installationVisitNotice,
+        readHistory: findOne.mock.calls.some(([entity]) => entity === StatusChange),
+      };
+    }
+
+    it.each([
+      'Instalación no realizada: Cliente ausente.',
+      'Instalación no realizada.',
+      'Visita cancelada.',
+    ])('expone el motivo del retroceso automático «%s»', async (reason) => {
+      const { notice } = await noticeFor(ready, { ...back, reason });
+      expect(notice).toEqual({ reason, occurredAt: changedAt });
+    });
+
+    it.each([
+      [
+        'retroceso manual con el mismo texto que escribe el sistema',
+        { ...back, changedBy: '6e2eb956-c266-4c14-b00d-0eea857f66cc' },
+      ],
+      ['sin motivo', { ...back, reason: null }],
+      ['otro cambio más reciente', { ...back, fromStatus: ExpedienteStatus.EN_COTIZACION }],
+      ['sin historial', null],
+    ])('no lo expone: %s', async (_name, last) => {
+      expect((await noticeFor(ready, last)).notice).toBeNull();
+    });
+
+    it('en otra etapa no lee el historial', async () => {
+      const result = await noticeFor({ ...ready, status: ExpedienteStatus.DESCARTADO }, back);
+      expect(result).toEqual({ notice: null, readHistory: false });
+    });
   });
 
   describe('pendientes de activación del suscriptor (ADR-027, enmienda 2026-12-21, R4 y R5)', () => {
