@@ -1,6 +1,6 @@
 # INFORME — MOD05 Cierre de oportunidad
 
-**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Última actualización:** 2026-12-22 · **Estado:** Fase en curso (olas 1, 2 y 3 en G6 local y en el estable; G6.5 pendiente del push) · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Última actualización:** 2026-12-22 · **Estado:** Fase en cierre (olas 1 a 4 en G6 local y en el estable; G6.5 pendiente del push) · **Emitido por:** AI-EM-ARCH
 **Definición:** [spec](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) · [plan](../plans/2026-12-21-mod05-cierre-de-oportunidad.md) · [ADR-027, enmienda 2026-12-21](../adrs/ADR-027-Conversion-Expediente-Subscriber-Two-Stage.md)
 
 ## 1. Antecedente
@@ -162,7 +162,6 @@ Gates (`gate-verifier`, GO para G6 local): api 778 suites / 11768 pasan + 11 omi
 - «Por activar» lista solo prospectos; un suscriptor activo con pendiente comercial se ve en la lista general y en la cola de red.
 
 - `INSTALLATION_STATUSES` del portal es una lista fija de dos etapas; se revisa si cambia el pipeline (ola 3).
-- El cierre automático del listener de MOD13 se atribuye en el historial al creador de la oportunidad y su auditoría con actor `network-worker` no se registra (previo a la fase).
 - Quien edita los datos de un suscriptor provoca su activación sin `crm.subscribers.status_manage` cuando el servicio ya está aprovisionado (definido por R2).
 
 - Resolver un ticket con la visita aún en la agenda solo cancela la solicitud: cita y orden siguen abiertas, y cancelar luego esa visita reabre la solicitud. Previo; requiere definición (ADR-076 D6 solo habla de solicitud pendiente).

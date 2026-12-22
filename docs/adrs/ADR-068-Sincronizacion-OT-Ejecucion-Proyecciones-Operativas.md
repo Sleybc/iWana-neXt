@@ -171,6 +171,10 @@ Aprobada por el CTO (dueño del producto) el 2026-12-22; ratificación confirmad
 - **Consumidores:** la proyección operativa los acusa sin efecto; red y facturación no los reciben; CRM recibe un aviso firmado por la cola `crm-installation-visit-events`, solo para OT de instalación de origen CRM.
 - **Versión:** contrato operativo v1.9 (`packages/shared/src/contracts/operations/execution-orders.ts`), solo eventos; HTTP sin cambio.
 
+## Corrección 2026-12-22 — fila «No ejecutada» de la convergencia
+
+La fila de convergencia de una orden no ejecutada espera la visita en `CANCELLED`, no en `COMPLETED`: alinea este ADR con ADR-077 (aprobado el 2026-08-05) y con lo que el worker ya proyectaba. No es una decisión nueva; la registró AI-EM-ARCH en la ola 4 de «MOD05 Cierre de oportunidad», pedida por el CTO.
+
 ## Referencias
 
 - `AGENTS.md`

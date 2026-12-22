@@ -218,6 +218,7 @@ Al enviar: `busy`, «Volver», Escape y × deshabilitados, un solo envío. Foco 
 | 400 (visita ya cerrada) | «La visita ya está cerrada. Actualiza la agenda para ver su estado.» |
 | 409 `EXECUTION_ORDER_EVENT_MISMATCH` | «La orden de trabajo cambió mientras tanto. Actualiza la agenda y vuelve a intentarlo.» |
 | 409 `EXECUTION_ORDER_IN_EXECUTION` | «La visita ya está en curso y no se puede cancelar.» |
+| 409 `SCHEDULE_EVENT_EXPIRED` | «La visita está vencida y no se puede cancelar aquí. Decide qué hacer con ella en «Visitas sin realizar».», con enlace a esa pantalla y sin reintento |
 | 404 | «La visita ya no está disponible.» |
 | 403 | «Tu perfil no permite cancelar visitas.» |
 | Otro | «No fue posible cancelar la visita. Vuelve a intentarlo.» |
@@ -233,7 +234,7 @@ En 400, 404 y 409 el pie deja solo «Volver» y al cerrar se recarga la agenda.
 5. Cada error de la tabla muestra su texto, sin «OT», estados en mayúsculas ni códigos, y conserva el diálogo abierto.
 6. Textos en español y sentence case; el botón destructivo se llama «Cancelar visita» y el de salida «Volver», nunca «Cancelar».
 
-**Limitaciones de la API (no se resuelven aquí).** No recibe motivo: la orden queda con «Cancelado desde agenda» y la oportunidad con «Visita cancelada.». Desde 4A-bis rechaza con 409 las visitas en camino o en curso y las órdenes en curso o bloqueadas; aún permite cancelar una visita vencida, y la orden de trabajo de agenda se cancela sin validar su estado. No usa la causa del catálogo ni cuenta intento.
+**Limitaciones de la API (no se resuelven aquí).** No recibe motivo: la orden queda con «Cancelado desde agenda» y la oportunidad con «Visita cancelada.». Desde la ola 4 rechaza con 409 las visitas en camino, en curso o vencidas y las órdenes en curso o bloqueadas, y no pisa una orden de trabajo de agenda ya terminada. No usa la causa del catálogo ni cuenta intento.
 
 ## 6. Criterios de aceptación
 

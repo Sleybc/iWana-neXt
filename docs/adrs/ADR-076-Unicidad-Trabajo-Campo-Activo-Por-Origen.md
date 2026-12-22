@@ -302,7 +302,7 @@ Motivo:
 - Introduce restriccion de base diferida sobre `schedule_events` con migracion de
   limpieza previa.
 
-**Estado de aprobacion:** **aprobado por el CTO el 2026-08-05** en su totalidad.
+**Estado de aprobacion:** **aprobado por el CTO el 2026-08-05** en su totalidad. Enmienda de D7 aprobada por el CTO el 2026-12-22.
 
 El 2026-08-04 el CTO ya habia fijado el eje de unicidad por unidad de origen (D1) y
 autorizado la ampliacion del puerto de ordenes de ejecucion (D7). La aprobacion del
