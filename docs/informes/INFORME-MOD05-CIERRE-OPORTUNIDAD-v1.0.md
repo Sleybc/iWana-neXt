@@ -98,7 +98,35 @@ Hallado en esta ola: `b5-identity-conversion.postgres.integration.spec.ts` estab
 
 Revisiones: `boundary-reviewer` GO; `sec-eng` aprobado con condiciones, corregidas; `contract-drift-reviewer` PASS en código y adendas registradas; `test-change-reviewer` sin regresión. La primera corrida de gates fue NO-GO por un log que rompía `log-error-safety`; corregido y suite de api repetida.
 
+## 3-quinquies. Prueba real en el estable y correcciones (2026-12-22)
+
+El CTO probó el retroceso en el estable: cerró la orden de instalación como «No ejecutada» y la oportunidad volvió a «Listo para instalación». Para llegar a esa prueba hubo que corregir defectos anteriores a la fase:
+
+| Commit | Antes | Después |
+| --- | --- | --- |
+| `4df08a7e` | Viabilidad técnica rechazaba el guardado enumerando todos los requisitos | Nombra solo los campos que faltan, los marca y señala los obligatorios |
+| `5fa62c8c` | «No ejecutada» nunca aparecía: catálogo de causas vacío (siembra sin llamador), lista no entregada al cierre, nota y foto sin enviar | El catálogo se siembra al listarlo; lo lee quien lee la agenda o las órdenes; el cierre envía causa, nota y foto |
+| `98b60c5b` | Con «No ejecutada» el portal avisaba de la plantilla y podía exigir la firma del cliente | No evalúa plantilla ni aceptación, igual que la API |
+| `3778b4f6` | Los rechazos del cierre salían lejos del botón y `CLOSURE_GATE_INCOMPLETE` decía siempre «aprovisionamiento» | Salen en la sección de cierre y nombran lo que falta |
+| `33a87840` | Subir la foto cambiaba la versión y el cierre daba 409 | El cierre usa la versión releída; la foto no se sube dos veces |
+
+Evidencia repetida por el orquestador: API 22 suites / 399 pruebas (wfm y access-control tocados); portal `components/operations` 56 / 993 y `expedientes/sections` 7 / 73; typecheck de ambos limpio. Integración Postgres (3 suites / 68, con el caso de lecturas simultáneas) corrida por `sr-backend`. Estable: API `5fa62c8c`, portal `33a87840`, worker y web `17d108c7`; respaldo previo en `/var/backups/iwana/release-5fa62c8c/`.
+
+Decisión de AI-EM-ARCH: `GET /wfm/non-realization-causes` entra en la lista cerrada de `@AnyOfPermissions` (agenda, órdenes o órdenes asignadas), porque el técnico que cierra debe leer el catálogo (ADR-077). Ninguna categoría con plantilla por defecto gana acceso.
+
+Revisiones del 2026-12-22 sobre `ea83cd61..33a87840`: `sec-eng` aprobado con condiciones, sin críticos ni altos (H-1 media, abajo); `test-change-reviewer` sin regresión ni control aflojado; `boundary-reviewer` GO.
+
+Gates sobre `33a87840` (`gate-verifier`, GO para G6 local): api 776 suites / 11686 pasan + 11 omitidas (línea base 11684); portal 548 / 7159 + 1 (línea base 7138; zonas 119 / 2048); integración Postgres 2 suites / 50, sin omitidas; typecheck y lint de ambos sin errores; sin migraciones, dependencias ni variables nuevas. Sin medir: cobertura, E2E y G6.5.
+
 ## 4. Atajos y deuda
+
+- **H-1 (media, `sec-eng`, para la fase siguiente):** `close()` no valida la causa de «No ejecutada» contra el catálogo, no exige la foto ni el estado `IN_PROGRESS`; hoy lo controla solo el portal. Corrección: puerto tipado MOD09 → MOD11 y clave de evidencia en `@iwana/shared`. Hasta entonces la causa y la foto no son prueba fiable.
+- Bajas de `sec-eng`: `reasonCode` sin `noColombianPII` (H-3); la nota del intento se recorta a 4000 caracteres sin aviso (H-4); ventana corta en que el cierre adopta la versión releída sin mostrar un cambio ajeno (H-2).
+- Falta un caso de prueba del portal con técnico `read_assigned` + `execute` que reciba las causas.
+- Desde oficina no hay acción para cancelar una visita, y «Mover a pendientes» envía la petición sin la intención que la API exige. El retroceso solo lo dispara el técnico asignado cerrando la orden como «No ejecutada». Requiere definición.
+- El servidor no valida que la causa de «No ejecutada» sea del catálogo ni exige la evidencia (ADR-099 D2, pendiente); la foto se registra con la clave `NON_REALIZATION_EVIDENCE`, que ninguna plantilla ni reporte reconoce.
+- La causa que elige el técnico no llega a la agenda (`ExecutionOrderClosedV1` no la lleva); la reconciliación espera la visita en `COMPLETED` para una orden no ejecutada y el worker la deja en `CANCELLED` (posible divergencia falsa, sin reproducir).
+- Si el cierre falla después de registrar la foto, la foto queda en la orden; un fallo de esa subida aún se muestra arriba del detalle.
 
 - No hay conciliador de avisos perdidos: si el consumidor agota sus 8 intentos, la etapa se corrige con el siguiente evento de esa visita o con la llamada del portal al agendar; un retroceso perdido no se recupera solo.
 - Una visita creada en Programación sin orden de origen CRM no avisa a CRM; anular una orden con cita no cierra la cita. En ambos casos la etapa no retrocede.
@@ -127,5 +155,5 @@ Revisiones: `boundary-reviewer` GO; `sec-eng` aprobado con condiciones, corregid
 - `network-execution-event.wiring.postgres.integration.spec.ts` falla en local por un privilegio del rol en la base `test`; pasó en CI sobre `d19eb154` (run 50855295628), anterior a la fase; no corrido sobre la fase. Pendiente de CI, junto con G6.5 y la cobertura porcentual.
 - Pantalla en navegador, WCAG del diálogo y E2E de los avisos de prospecto con API real.
 - Portal y API de la ola deben desplegarse juntos.
-- **Cierre de fase en espera (2026-12-22):** el CTO pidió probar una visita real en el estable antes de publicar. Quedan `pnpm release patch`, el push del tren y G6.5.
+- **Cierre de fase (2026-12-22):** la prueba real del retroceso pasó (§3-quinquies). Quedan `pnpm release patch`, el push del tren y G6.5. El aviso «La instalación quedó pendiente» y el paso a «Instalación agendada» por la señal no tienen confirmación visual registrada.
 - El ensayo CA-11 marca un falso negativo en C7 (`scripts/ca11/ensayo-ca11.mjs` lee `docker logs --since` sin `--tail`); se corrige en otra sesión.
