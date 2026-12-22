@@ -190,6 +190,27 @@ describe('SubscriberVisitsSection', () => {
     expect(rows[0]).toHaveFocus();
   });
 
+  it('una solicitud devuelta a pendientes que conserva su cita no enlaza a la agenda', async () => {
+    (wfmApi.visitRequests.list as jest.Mock).mockResolvedValue({
+      items: [
+        visitRequest({
+          id: 'visit-moved',
+          status: VisitRequestStatus.READY_TO_SCHEDULE,
+          scheduleEventId: 'event-retired',
+        }),
+      ],
+    });
+    (wfmApi.events.list as jest.Mock).mockResolvedValue({ data: [] });
+    render(<SubscriberVisitsSection subscriber={subscriber} canRead />);
+    const list = await screen.findByRole('list', { name: 'Visitas vinculadas' });
+    fireEvent.click(within(list).getByRole('button'));
+
+    expect(await screen.findByRole('link', { name: 'Abrir en Agendamiento' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('visitRequestId=visit-moved'),
+    );
+  });
+
   // 03:00 UTC del 23-oct: en Bogotá todavía es el 22 (22:00) y en Madrid ya es el 23 (05:00).
   const REQUESTED_WINDOW = '2026-10-23T03:00:00.000Z';
 

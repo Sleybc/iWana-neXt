@@ -18,7 +18,7 @@ import {
   buildPendingVisitInboxHref,
   buildPendingVisitSchedulingHref,
 } from './pending-visit-scheduling-handoff';
-import { isTerminalVisitRequestStatus } from './pending-visits-ui';
+import { getScheduledEventId, isTerminalVisitRequestStatus } from './pending-visits-ui';
 import { toLocalDateValue } from './schedule-event-time';
 import {
   getWfmWorkTypeLabel,
@@ -141,7 +141,7 @@ function deriveCrmInstallationFieldWork(
     return {
       kind: 'pending_inbox',
       visitRequestId: pendingVisitRequest.id,
-      scheduleEventId: pendingVisitRequest.scheduleEventId ?? null,
+      scheduleEventId: getScheduledEventId(pendingVisitRequest),
       activeEventStatus: null,
       scheduledStartAt: null,
       assignedUserId: null,

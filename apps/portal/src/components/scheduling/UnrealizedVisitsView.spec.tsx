@@ -347,6 +347,43 @@ describe('UnrealizedVisitsView', () => {
       return screen.findByRole('dialog');
     }
 
+    it('avisa que cerrar el caso también cancela la orden de trabajo', async () => {
+      const dialog = await openCloseCaseDialog();
+
+      expect(dialog).toHaveTextContent('Si tiene orden de trabajo, también se cancela.');
+    });
+
+    it.each([
+      ['revisión de causa', 2],
+      ['intentos agotados', 3],
+    ])('un 409 al cancelar (%s) recarga la lista', async (path, retryCount) => {
+      const { ApiError, wfmApi } = jest.requireMock('@/lib/api-client');
+      wfmApi.visitRequests.cancel.mockRejectedValueOnce(
+        new ApiError(409, 'La solicitud ya no está en pendientes y no se puede cancelar.'),
+      );
+      listVisitRequestsMock.mockResolvedValue({
+        items: [buildVisitRequest({ retryCount, nonRealizationCauseId: 'cause-1' })],
+        meta: { total: 1, page: 1, limit: 100, totalPages: 1 },
+      });
+      if (path === 'intentos agotados') {
+        // El diálogo de intentos agotados se abre al pedir reagendar.
+        render(<UnrealizedVisitsView />);
+        fireEvent.click(await screen.findByRole('button', { name: /Reagendar Soporte en sitio/i }));
+        fireEvent.click(await screen.findByRole('radio', { name: /Cerrar el caso/i }));
+      } else {
+        await openCloseCaseDialog();
+      }
+      fireEvent.change(screen.getByLabelText('Motivo del cierre'), {
+        target: { value: 'El cliente desistió' },
+      });
+      listVisitRequestsMock.mockClear();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Confirmar/ }));
+
+      expect(await screen.findByText(/ya no está en pendientes/)).toBeInTheDocument();
+      await waitFor(() => expect(listVisitRequestsMock).toHaveBeenCalled());
+    });
+
     it('con el motivo escrito, el velo no lo cierra y conserva el texto', async () => {
       await openCloseCaseDialog();
       fireEvent.change(screen.getByLabelText('Motivo del cierre'), {

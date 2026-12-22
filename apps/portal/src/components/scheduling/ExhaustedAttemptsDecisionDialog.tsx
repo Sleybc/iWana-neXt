@@ -97,7 +97,8 @@ export function ExhaustedAttemptsDecisionDialog({
                   {
                     value: 'CLOSE_CASE',
                     title: 'Cerrar el caso',
-                    description: 'Cierra la solicitud. Debes indicar el motivo.',
+                    description:
+                      'Cierra la solicitud. Debes indicar el motivo. Si tiene orden de trabajo, también se cancela.',
                   },
                 ]}
               />

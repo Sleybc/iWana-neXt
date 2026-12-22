@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
+import Link from 'next/link';
 import { CalendarClock, CircleAlert } from 'lucide-react';
 import {
   Alert,
@@ -23,6 +24,8 @@ export interface CancelVisitError {
   message: string;
   /** La agenda quedó desactualizada: solo se puede volver y al cerrar se recarga. */
   stale: boolean;
+  /** La visita venció: se decide en «Visitas sin realizar». */
+  expired?: boolean;
 }
 
 /** Textos de la spec MOD05 §5-bis.6; el mensaje técnico de la API nunca se muestra. */
@@ -31,6 +34,14 @@ export function mapCancelVisitError(error: unknown): CancelVisitError {
   const code = error instanceof ApiError ? error.code : null;
   const stale = status === 400 || status === 404 || status === 409;
   let message = 'No fue posible cancelar la visita. Vuelve a intentarlo.';
+  if (status === 409 && code === 'SCHEDULE_EVENT_EXPIRED') {
+    return {
+      message:
+        'La visita está vencida y no se puede cancelar aquí. Decide qué hacer con ella en «Visitas sin realizar».',
+      stale,
+      expired: true,
+    };
+  }
   if (status === 409 && code === 'TERMINAL_EXECUTION_ORDER') {
     message = 'La orden de trabajo ya está cerrada. Actualiza la agenda para ver su estado.';
   } else if (status === 409 && code === 'EXECUTION_ORDER_IN_EXECUTION') {
@@ -117,7 +128,16 @@ export function CancelVisitDialog({
               {error ? (
                 <Alert variant="error" icon={<CircleAlert />} live="polite">
                   <AlertTitle>No fue posible cancelar la visita</AlertTitle>
-                  <AlertDescription>{error.message}</AlertDescription>
+                  <AlertDescription>
+                    {error.message}
+                    {error.expired ? (
+                      <Button asChild variant="link" size="sm">
+                        <Link href="/dashboard/scheduling/unrealized-visits">
+                          Visitas sin realizar
+                        </Link>
+                      </Button>
+                    ) : null}
+                  </AlertDescription>
                 </Alert>
               ) : null}
             </DialogBody>

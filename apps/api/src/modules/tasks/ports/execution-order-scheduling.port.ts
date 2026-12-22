@@ -22,6 +22,17 @@ export interface RescheduleExecutionOrderInput {
   plannedWindowEndAt: string;
   /** Responsable nuevo; ausente = no cambia. Se cambia en la misma transacción que la visita. */
   assignedTechnicianId?: string;
+  /** Datos corregidos mientras la visita estaba en pendientes; ausente = no cambian. */
+  details?: {
+    serviceAddress: string | null;
+    municipality: string | null;
+    sector: string | null;
+    workSummary?: string;
+    /** `null` borra las instrucciones. */
+    workInstructions?: string | null;
+  };
+  /** Solo comprueba, con la fila bloqueada, que la orden admite cambiar su cita; no escribe. */
+  checkOnly?: boolean;
 }
 
 export interface CancelExecutionOrderFromScheduleOptions {
@@ -63,7 +74,7 @@ export interface ExecutionOrderSchedulingPort {
     executionOrderId: string,
     scheduleEventId: string,
     reason: string,
-    actor: JwtPayload,
+    actor: Pick<JwtPayload, 'sub'>,
     options?: CancelExecutionOrderFromScheduleOptions,
   ): Promise<{ id: string; status: string }>;
 }

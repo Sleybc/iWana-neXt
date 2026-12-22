@@ -219,6 +219,41 @@ describe('Deuda ADR-120 D2: solicitudes de visita (B-06, B-08, B-11, B-14)', () 
     });
   });
 
+  describe('cancelar y rechazar solo desde pendientes', () => {
+    it.each(
+      Object.values(VisitRequestStatus).flatMap((status) =>
+        (['cancelar', 'rechazar'] as const).map((action) => [action, status] as const),
+      ),
+    )('%s una solicitud %s', async (action, status) => {
+      withStored(stored({ status }));
+      const run = () =>
+        action === 'cancelar'
+          ? service.cancelVisitRequest('vr-1', { cancelReason: 'x' }, actor, COMPANY)
+          : service.rejectVisitRequest('vr-1', { rejectReason: 'x' }, actor, COMPANY);
+      const target =
+        action === 'cancelar' ? VisitRequestStatus.CANCELLED : VisitRequestStatus.REJECTED;
+      const pending: VisitRequestStatus[] = [
+        VisitRequestStatus.PENDING,
+        VisitRequestStatus.NEEDS_CONTEXT,
+        VisitRequestStatus.READY_TO_SCHEDULE,
+        VisitRequestStatus.REQUIRES_RESCHEDULE,
+      ];
+
+      if (pending.includes(status) || status === target) {
+        await expect(run()).resolves.toMatchObject({ status: target });
+        return;
+      }
+      await expect(run()).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'VISIT_REQUEST_NOT_PENDING',
+          message: `La solicitud ya no está en pendientes y no se puede ${action}.`,
+        },
+      });
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('B-08: auditoría de escrituras sin datos del suscriptor', () => {
     const lastAudit = () => audit.logWithin.mock.calls.at(-1)?.[0] as Record<string, unknown>;
     const noPii = (entry: Record<string, unknown>) => {

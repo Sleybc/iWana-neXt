@@ -451,6 +451,25 @@ describe('MOD09 agenda §3 G · visita con evento de agenda (CA-9)', () => {
       `/dashboard/scheduling/agenda?eventId=${EVENT_ID}`,
     );
   });
+
+  it('una solicitud en pendientes con cita retirada enlaza a la bandeja, no a la agenda', () => {
+    const EVENT_ID = '9f6e1a7c-5b8d-4c0e-8f3a-4e5f60718293';
+    const { dialog } = renderDrawer({
+      ticket: makeTicket({
+        activeVisit: {
+          ...makeTicket().activeVisit!,
+          status: VisitRequestStatus.READY_TO_SCHEDULE,
+          scheduleEventId: EVENT_ID,
+        },
+      }),
+    });
+    const field = card(dialog, 'Visita y orden de trabajo');
+    const href = within(field)
+      .getByRole('link', { name: 'Ver la visita técnica' })
+      .getAttribute('href');
+    expect(href).toContain(VISIT_ID);
+    expect(href).not.toContain(EVENT_ID);
+  });
 });
 
 describe('P2b · L visita y orden de trabajo', () => {

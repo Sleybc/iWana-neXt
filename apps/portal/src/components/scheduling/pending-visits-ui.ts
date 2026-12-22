@@ -190,6 +190,19 @@ export const ACTIONABLE_VISIT_REQUEST_STATUSES = new Set<VisitRequestStatus>([
   VisitRequestStatus.REQUIRES_RESCHEDULE,
 ]);
 
+/**
+ * Evento de la cita vigente. Una solicitud devuelta a pendientes conserva `scheduleEventId`
+ * con la cita retirada de la agenda (ADR-076 D7): no cuenta como agendada ni se enlaza.
+ */
+export function getScheduledEventId(request: {
+  status: VisitRequestStatus;
+  scheduleEventId?: string | null;
+}): string | null {
+  return ACTIONABLE_VISIT_REQUEST_STATUSES.has(request.status)
+    ? null
+    : (request.scheduleEventId ?? null);
+}
+
 export function isTerminalVisitRequestStatus(status: VisitRequestStatus): boolean {
   return TERMINAL_VISIT_REQUEST_STATUSES.has(status);
 }

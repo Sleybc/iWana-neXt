@@ -1252,6 +1252,22 @@ describe('SchedulingClient', () => {
         }
       },
     );
+
+    it('CA5: ante una visita vencida enlaza a «Visitas sin realizar» sin ofrecer reintento', async () => {
+      wfmApiMock.events.remove.mockRejectedValue(
+        new ApiError(409, 'SCHEDULE_EVENT_EXPIRED', 'Error técnico'),
+      );
+      const { dialog } = await openDialogFromDetail();
+      confirm(dialog);
+      expect(
+        await within(dialog).findByText(/La visita está vencida y no se puede cancelar aquí\./),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByRole('link', { name: 'Visitas sin realizar' })).toHaveAttribute(
+        'href',
+        '/dashboard/scheduling/unrealized-visits',
+      );
+      expect(within(dialog).queryByRole('button', { name: 'Cancelar visita' })).toBeNull();
+    });
   });
 
   it('carga la OT vinculada desde executionOrderId al abrir el detalle de Agenda', async () => {

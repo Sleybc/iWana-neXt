@@ -599,6 +599,26 @@ describe('ExecutionOrdersService', () => {
       expect(order.assignedTechnicianId).toBe('ABCDEF00-0000-4000-8000-000000000000');
     });
 
+    it('checkOnly comprueba con la fila bloqueada y no escribe ni emite', async () => {
+      const order = buildOrder();
+      const manager = buildManager(order);
+
+      await expect(
+        service.rescheduleFromSchedulingWithManager(
+          manager as never,
+          tenantId,
+          { ...input, checkOnly: true },
+          actor,
+        ),
+      ).resolves.toEqual({ id: 'eo-001', status: ExecutionOrderStatus.ASSIGNED });
+
+      expect(manager.findOne.mock.calls[0][1]).toMatchObject({
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(order).toEqual(buildOrder());
+    });
+
     it('rechaza cambiar de persona una orden asignada a una cuadrilla', async () => {
       const order = buildOrder({ assignedTechnicianId: null, assignedCrewId: 'crew-1' });
       const manager = buildManager(order);
@@ -658,6 +678,7 @@ describe('ExecutionOrdersService', () => {
       expect(result).toEqual({ id: executionOrderId, status: ExecutionOrderStatus.CANCELLED });
       expect(manager.findOne).toHaveBeenCalledWith(expect.any(Function), {
         where: { id: executionOrderId, tenantId },
+        lock: { mode: 'pessimistic_write' },
       });
       expect(manager.save).toHaveBeenCalled();
       const savedPayload = (manager.save as jest.Mock).mock.calls[0][1];
@@ -810,6 +831,10 @@ describe('ExecutionOrdersService', () => {
           await expect(cancelWith(manager, { acceptAlreadyUnperformed: true })).resolves.toEqual({
             id: executionOrderId,
             status,
+          });
+          // La tolerancia se decide con la fila bloqueada, no con una lectura que puede quedar vieja.
+          expect(manager.findOne.mock.calls[0][1]).toMatchObject({
+            lock: { mode: 'pessimistic_write' },
           });
           expect(manager.save).not.toHaveBeenCalled();
         },

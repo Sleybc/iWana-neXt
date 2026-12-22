@@ -9,11 +9,18 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
-import { runInTenantSchema, ScheduleEvent, TenantContext, VisitRequest } from '@iwana/db';
+import {
+  runInTenantSchema,
+  ScheduleEvent,
+  ScheduleRescheduleLog,
+  TenantContext,
+  VisitRequest,
+} from '@iwana/db';
 import {
   AccessPermissionKey,
   addCivilDays,
   AuditAction,
+  RESCHEDULE_VISIT_ERROR_CODE,
   ScheduleEventStatus,
   UserStatus,
   VisitRequestStatus,
@@ -54,12 +61,20 @@ import {
   getLocalDateString,
   isScheduleRangeWithinOperatingWindow,
 } from './installation-schedule-window';
+import { nullableUuid } from './nullable-uuid';
 import { OperatingWindowResolverService } from './operating-window-resolver.service';
+import {
+  assertExecutionOrderPort,
+  cancelParkedEvent,
+  findParkedEvent,
+  lockLinkedEvent,
+  scheduleEventAuditSnapshot,
+} from './parked-visit';
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { lockScheduleAssignee } from './schedule-assignee-lock';
 import { assertSchedulableAssignee, isSchedulableAssignee } from './schedulable-assignee';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
-import { WorkOrdersService } from './work-orders.service';
+import { reassignOpenWorkOrder, WorkOrdersService } from './work-orders.service';
 import { seesAllDispatch, type WfmActorPermissions } from './wfm-actor-permissions';
 import { CrmExpedienteDisplayNameReadPort } from '../../crm/ports/crm-expediente-display-name-read.port';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
@@ -81,6 +96,32 @@ const TERMINAL_VISIT_REQUEST_STATUSES = new Set<VisitRequestStatus>([
   VisitRequestStatus.REJECTED,
   VisitRequestStatus.EXPIRED,
 ]);
+
+/** Estados de la bandeja de pendientes: los únicos desde los que se cancela o rechaza una solicitud. */
+const PENDING_VISIT_REQUEST_STATUSES = new Set<VisitRequestStatus>([
+  VisitRequestStatus.PENDING,
+  VisitRequestStatus.NEEDS_CONTEXT,
+  VisitRequestStatus.READY_TO_SCHEDULE,
+  VisitRequestStatus.REQUIRES_RESCHEDULE,
+]);
+
+/** Referencias que la orden de trabajo ya copió al crearse: con visita en pendientes no cambian. */
+const LINKED_REFERENCE_FIELDS = ['subscriberId', 'expedienteId', 'ticketId', 'contractId'] as const;
+
+/** Datos de la cita que se escriben en la visita al agendarla. */
+type ParkedVisitAppointment = Pick<
+  ScheduleEvent,
+  | 'scheduledStartAt'
+  | 'scheduledEndAt'
+  | 'assignedUserId'
+  | 'organizationSiteId'
+  | 'description'
+  | 'address'
+  | 'municipality'
+  | 'sector'
+  | 'latitude'
+  | 'longitude'
+>;
 
 /** Estados terminales de ScheduleEvent (ADR-076 D2; alineados al portal + EXPIRED). */
 const TERMINAL_SCHEDULE_EVENT_STATUSES = new Set<ScheduleEventStatus>([
@@ -638,6 +679,21 @@ export class VisitRequestsService {
       const hasField = (field: keyof UpdateVisitRequestContextInput): boolean =>
         validated[field] !== undefined;
 
+      const changesReferences = LINKED_REFERENCE_FIELDS.some(
+        (field) =>
+          hasField(field) && nullableUuid(validated[field]) !== nullableUuid(visitRequest[field]),
+      );
+      if (
+        changesReferences &&
+        (await findParkedEvent(qr.manager, tenantId, visitRequest.scheduleEventId))
+      ) {
+        throw new ConflictException({
+          code: 'VISIT_REQUEST_REFERENCES_LOCKED',
+          message:
+            'La visita ya tiene una orden de trabajo: no se puede cambiar su cliente, oportunidad, ticket ni contrato.',
+        });
+      }
+
       const organizationSiteId = hasField('organizationSiteId')
         ? (validated.organizationSiteId ?? null)
         : (visitRequest.organizationSiteId ?? null);
@@ -820,6 +876,11 @@ export class VisitRequestsService {
     const timezone = await this.tenantSettingsReadPort.getTimezone(tenantId);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      // Orden único de bloqueos: persona de destino → visita → solicitud → orden. La persona va antes
+      // del choque: dos agendamientos a la misma persona se esperan.
+      await lockScheduleAssignee(qr.manager, tenantId, validated.assignedUserId);
+      await lockLinkedEvent(qr.manager, tenantId, id);
+
       // F3.2: SELECT ... FOR UPDATE — bloqueo pesimista sobre la VisitRequest.
       // Previene que dos schedulers concurrentes agenden la misma solicitud.
       const visitRequest = await qr.manager.findOne(VisitRequest, {
@@ -896,6 +957,13 @@ export class VisitRequestsService {
             cancelledAt: new Date(),
             cancelledByUserId: actor.sub,
           };
+          await this.cancelParkedVisit(
+            qr.manager,
+            tenantId,
+            visitRequest,
+            'Caso cerrado tras el límite de intentos',
+            actor,
+          );
           await qr.manager.update(VisitRequest, { id, tenantId }, closeUpdates);
           return this.enrichVisitRequest(
             { ...visitRequest, ...closeUpdates } as VisitRequest,
@@ -904,9 +972,6 @@ export class VisitRequestsService {
         }
         // FORCE_RESCHEDULE → continúa el agendamiento
       }
-
-      // Persona de destino antes del choque: dos agendamientos a la misma persona se esperan.
-      await lockScheduleAssignee(qr.manager, tenantId, validated.assignedUserId);
 
       await this.assertEligibleOperationalAssignee(qr.manager, validated.assignedUserId);
 
@@ -939,11 +1004,7 @@ export class VisitRequestsService {
 
       const resolvedExpedienteId = this.resolveCrmExpedienteId(visitRequest);
 
-      const scheduleEvent = qr.manager.create(ScheduleEvent, {
-        tenantId,
-        type: visitRequest.workType,
-        status: ScheduleEventStatus.SCHEDULED,
-        title: visitRequest.title,
+      const appointment: ParkedVisitAppointment = {
         description: visitRequest.description ?? null,
         scheduledStartAt: startAt,
         scheduledEndAt: endAt,
@@ -960,22 +1021,50 @@ export class VisitRequestsService {
           visitRequest.longitude !== null && visitRequest.longitude !== undefined
             ? String(visitRequest.longitude)
             : null,
-        expedienteId: resolvedExpedienteId,
-        subscriberId: visitRequest.subscriberId ?? null,
-        ticketId: visitRequest.ticketId ?? null,
-        contractId: visitRequest.contractId ?? null,
-        workOrderId: null,
-        executionOrderId: null,
-        createdBy: actor.sub,
-        updatedBy: actor.sub,
-      });
+      };
 
-      const savedEvent = await qr.manager.save(ScheduleEvent, scheduleEvent);
+      const parkedEvent = await findParkedEvent(qr.manager, tenantId, visitRequest.scheduleEventId);
+      // ADR-076 D7: volver a agendar conserva la misma visita y su orden de trabajo.
+      let savedEvent = parkedEvent
+        ? await this.reactivateParkedEvent(
+            qr.manager,
+            tenantId,
+            parkedEvent,
+            appointment,
+            validated,
+            actor,
+          )
+        : null;
+      if (!savedEvent) {
+        // Con su orden anulada, cancelada o no ejecutada, la visita anterior se cierra y se crea otra.
+        await this.cancelParkedVisit(
+          qr.manager,
+          tenantId,
+          visitRequest,
+          'Visita reemplazada al agendar desde pendientes',
+          actor,
+        );
+        savedEvent = await qr.manager.save(
+          ScheduleEvent,
+          qr.manager.create(ScheduleEvent, {
+            ...appointment,
+            status: ScheduleEventStatus.SCHEDULED,
+            tenantId,
+            type: visitRequest.workType,
+            title: visitRequest.title,
+            expedienteId: resolvedExpedienteId,
+            subscriberId: visitRequest.subscriberId ?? null,
+            ticketId: visitRequest.ticketId ?? null,
+            contractId: visitRequest.contractId ?? null,
+            workOrderId: null,
+            executionOrderId: null,
+            createdBy: actor.sub,
+            updatedBy: actor.sub,
+          }),
+        );
+      }
 
-      let workOrderId: string | null = null;
-      let executionOrderId: string | null = null;
-
-      if (validated.createWorkOrder !== false) {
+      if (validated.createWorkOrder !== false && !savedEvent.workOrderId) {
         const workOrderInput: CreateWorkOrderEmbeddedInput = {
           type: visitRequest.workType,
           priority: visitRequest.priority,
@@ -994,11 +1083,10 @@ export class VisitRequestsService {
           savedEvent.id,
         );
 
-        workOrderId = workOrder.id;
         savedEvent.workOrderId = workOrder.id;
       }
 
-      if (this.executionOrdersService) {
+      if (this.executionOrdersService && !savedEvent.executionOrderId) {
         const customerDisplayLabel =
           (await this.resolveCustomerDisplayName(visitRequest, qr.manager)) ??
           visitRequest.originLabel ??
@@ -1034,7 +1122,6 @@ export class VisitRequestsService {
         );
 
         if (executionOrder?.id) {
-          executionOrderId = executionOrder.id;
           savedEvent.executionOrderId = executionOrder.id;
         }
       }
@@ -1048,8 +1135,8 @@ export class VisitRequestsService {
       const updates: Partial<VisitRequest> = {
         status: VisitRequestStatus.SCHEDULED,
         scheduleEventId: savedEvent.id,
-        workOrderId,
-        executionOrderId,
+        workOrderId: savedEvent.workOrderId ?? null,
+        executionOrderId: savedEvent.executionOrderId ?? null,
         organizationSiteId,
         scheduledByUserId: actor.sub,
         scheduledAt: new Date(),
@@ -1062,6 +1149,124 @@ export class VisitRequestsService {
       await qr.manager.update(VisitRequest, { id, tenantId }, updates);
       return this.enrichVisitRequest({ ...visitRequest, ...updates } as VisitRequest, qr.manager);
     });
+  }
+
+  /**
+   * Reactiva la visita en pendientes con la cita nueva; sus órdenes cambian en la misma transacción.
+   * Devuelve `null`, sin haber escrito nada, si su orden de trabajo ya está cerrada o anulada.
+   */
+  private async reactivateParkedEvent(
+    manager: EntityManager,
+    tenantId: string,
+    parked: ScheduleEvent,
+    appointment: ParkedVisitAppointment,
+    input: ScheduleVisitRequestInput,
+    actor: JwtPayload,
+  ): Promise<ScheduleEvent | null> {
+    if (parked.executionOrderId) {
+      try {
+        await assertExecutionOrderPort(
+          this.executionOrdersService,
+        ).rescheduleFromSchedulingWithManager(
+          manager,
+          tenantId,
+          {
+            executionOrderId: parked.executionOrderId,
+            scheduleEventId: parked.id,
+            plannedWindowStartAt: appointment.scheduledStartAt.toISOString(),
+            plannedWindowEndAt: appointment.scheduledEndAt.toISOString(),
+            assignedTechnicianId: appointment.assignedUserId,
+            details: {
+              serviceAddress: appointment.address,
+              municipality: appointment.municipality,
+              sector: appointment.sector,
+              ...(input.workOrderSummary ? { workSummary: input.workOrderSummary } : {}),
+              // Sin notas nuevas, la descripción corregida (o borrada) en pendientes manda.
+              ...(input.workOrderNotes || appointment.description !== parked.description
+                ? { workInstructions: input.workOrderNotes || appointment.description }
+                : {}),
+            },
+          },
+          actor,
+        );
+      } catch (error) {
+        if (this.isClosedExecutionOrderRejection(error)) return null;
+        throw error;
+      }
+      // Después de la orden: con ella cerrada se crea otra visita y la sede sí puede cambiar.
+      if (
+        nullableUuid(appointment.organizationSiteId) !== nullableUuid(parked.organizationSiteId)
+      ) {
+        throw new ConflictException({
+          code: RESCHEDULE_VISIT_ERROR_CODE.EXECUTION_ORDER_SITE_MISMATCH,
+          message: 'La sede de una visita con orden de trabajo no se puede cambiar.',
+        });
+      }
+    }
+    await manager.save(
+      ScheduleRescheduleLog,
+      manager.create(ScheduleRescheduleLog, {
+        tenantId,
+        scheduleEventId: parked.id,
+        fromStartAt: parked.scheduledStartAt,
+        fromEndAt: parked.scheduledEndAt,
+        toStartAt: appointment.scheduledStartAt,
+        toEndAt: appointment.scheduledEndAt,
+        fromAssignedUserId: parked.assignedUserId,
+        toAssignedUserId: appointment.assignedUserId,
+        reason: 'Agendada de nuevo desde pendientes',
+        notes: null,
+        changedBy: actor.sub,
+      }),
+    );
+    await reassignOpenWorkOrder(manager, tenantId, parked.workOrderId, appointment.assignedUserId);
+    const before = scheduleEventAuditSnapshot(parked);
+    const fields = (Object.keys(appointment) as Array<keyof ParkedVisitAppointment>).filter(
+      (field) => String(parked[field] ?? '') !== String(appointment[field] ?? ''),
+    );
+    const saved = await manager.save(
+      ScheduleEvent,
+      Object.assign(parked, appointment, { deletedAt: null, updatedBy: actor.sub }),
+    );
+    await this.auditService.logWithin(
+      {
+        action: AuditAction.UPDATE,
+        entityType: 'ScheduleEvent',
+        entityId: parked.id,
+        userId: actor.sub,
+        oldValue: before,
+        // Solo los nombres de los campos: los valores pueden ser datos del suscriptor.
+        newValue: { ...scheduleEventAuditSnapshot(saved), fields },
+      },
+      manager,
+    );
+    return saved;
+  }
+
+  private isClosedExecutionOrderRejection(error: unknown): boolean {
+    if (!(error instanceof ConflictException)) return false;
+    const { code } = error.getResponse() as { code?: string };
+    return code === 'TERMINAL_EXECUTION_ORDER' || code === 'EXECUTION_ORDER_ANNULLED';
+  }
+
+  /** Cierra la visita en pendientes de una solicitud que no se va a volver a agendar con ella. */
+  private async cancelParkedVisit(
+    manager: EntityManager,
+    tenantId: string,
+    visitRequest: VisitRequest,
+    reason: string,
+    actor: JwtPayload,
+  ): Promise<void> {
+    const parked = await findParkedEvent(manager, tenantId, visitRequest.scheduleEventId);
+    if (!parked) return;
+    await cancelParkedEvent(
+      { audit: this.auditService, executionOrders: this.executionOrdersService },
+      manager,
+      tenantId,
+      parked,
+      reason,
+      actor,
+    );
   }
 
   private async assertInstallationScheduleWindow(
@@ -1109,6 +1314,14 @@ export class VisitRequestsService {
     }
   }
 
+  private assertPendingVisitRequest(visitRequest: VisitRequest, action: string): void {
+    if (PENDING_VISIT_REQUEST_STATUSES.has(visitRequest.status)) return;
+    throw new ConflictException({
+      code: 'VISIT_REQUEST_NOT_PENDING',
+      message: `La solicitud ya no está en pendientes y no se puede ${action}.`,
+    });
+  }
+
   async cancelVisitRequest(
     id: string,
     input: CancelVisitRequestInput,
@@ -1119,8 +1332,10 @@ export class VisitRequestsService {
     const validated = CancelVisitRequestSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await lockLinkedEvent(qr.manager, tenantId, id);
       const visitRequest = await qr.manager.findOne(VisitRequest, {
         where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!visitRequest) {
@@ -1133,13 +1348,7 @@ export class VisitRequestsService {
         return this.enrichVisitRequest(visitRequest, qr.manager);
       }
 
-      if (visitRequest.status === VisitRequestStatus.SCHEDULED) {
-        throw new BadRequestException('La solicitud ya fue agendada y no puede cancelarse aqui');
-      }
-
-      if (visitRequest.status === VisitRequestStatus.REJECTED) {
-        throw new BadRequestException('La solicitud ya fue rechazada');
-      }
+      this.assertPendingVisitRequest(visitRequest, 'cancelar');
 
       const updates: Partial<VisitRequest> = {
         status: VisitRequestStatus.CANCELLED,
@@ -1148,6 +1357,13 @@ export class VisitRequestsService {
         cancelledByUserId: actor.sub,
       };
 
+      await this.cancelParkedVisit(
+        qr.manager,
+        tenantId,
+        visitRequest,
+        'Solicitud de visita cancelada desde pendientes',
+        actor,
+      );
       await qr.manager.update(VisitRequest, { id, tenantId }, updates);
       await this.auditWrite(
         qr.manager,
@@ -1175,8 +1391,10 @@ export class VisitRequestsService {
     const validated = RejectVisitRequestSchema.parse(input);
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await lockLinkedEvent(qr.manager, tenantId, id);
       const visitRequest = await qr.manager.findOne(VisitRequest, {
         where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!visitRequest) {
@@ -1192,9 +1410,7 @@ export class VisitRequestsService {
         );
       }
 
-      if (visitRequest.status === VisitRequestStatus.SCHEDULED) {
-        throw new BadRequestException('La solicitud ya fue agendada y no puede rechazarse');
-      }
+      this.assertPendingVisitRequest(visitRequest, 'rechazar');
 
       const updates: Partial<VisitRequest> = {
         status: VisitRequestStatus.REJECTED,
@@ -1203,6 +1419,13 @@ export class VisitRequestsService {
         cancelledByUserId: actor.sub,
       };
 
+      await this.cancelParkedVisit(
+        qr.manager,
+        tenantId,
+        visitRequest,
+        'Solicitud de visita rechazada desde pendientes',
+        actor,
+      );
       await qr.manager.update(VisitRequest, { id, tenantId }, updates);
       await this.auditWrite(
         qr.manager,
@@ -1534,12 +1757,25 @@ export class VisitRequestsService {
       if (expedienteLookupId) {
         const activeEvent = await manager
           .createQueryBuilder(ScheduleEvent, 'se')
+          .withDeleted()
           .where('se.tenant_id = :tenantId', { tenantId })
           .andWhere('se.expediente_id = :expedienteId', {
             expedienteId: expedienteLookupId,
           })
           .andWhere('se.type = :workType', { workType })
-          .andWhere('se.deleted_at IS NULL')
+          // En pendientes (ADR-076 D7) está borrada, pero su orden sigue abierta.
+          .andWhere(
+            `(se.deleted_at IS NULL OR (se.status = :parkedStatus AND EXISTS (
+               SELECT 1 FROM visit_requests parked
+                WHERE parked.schedule_event_id = se.id
+                  AND parked.tenant_id = se.tenant_id
+                  AND parked.deleted_at IS NULL
+                  AND parked.status IN (:...pendingStatuses))))`,
+            {
+              parkedStatus: ScheduleEventStatus.SCHEDULED,
+              pendingStatuses: [...PENDING_VISIT_REQUEST_STATUSES],
+            },
+          )
           .andWhere('se.status NOT IN (:...terminalStatuses)', {
             terminalStatuses: Array.from(TERMINAL_SCHEDULE_EVENT_STATUSES),
           })

@@ -150,7 +150,7 @@ function reviewActionDescription(action: ReviewAction): string {
     return 'Confirma o ajusta la causa y devuelve el trabajo a la bandeja para despacho.';
   }
   if (action === 'CLOSE_CASE') {
-    return 'Confirma la causa y cierra la solicitud. Debes dejar una nota con el motivo.';
+    return 'Confirma la causa y cierra la solicitud. Debes dejar una nota con el motivo. Si tiene orden de trabajo, también se cancela.';
   }
   return 'Cambia la causa autoritativa. Se conserva lo que reportó el técnico.';
 }
@@ -379,6 +379,8 @@ function UnrealizedVisitsContent() {
       await loadItems();
     } catch (submitError) {
       setReviewError(mapLoadError(submitError));
+      // 409: la fila cambió en el servidor.
+      if (submitError instanceof ApiError && submitError.status === 409) void loadItems();
     } finally {
       setIsSubmittingReview(false);
     }
@@ -756,6 +758,7 @@ function UnrealizedVisitsContent() {
             setFeedback('Decisión registrada: confirma la causa para reagendar de todas formas.');
           } catch (decisionError) {
             setExhaustedDecisionError(mapLoadError(decisionError));
+            if (decisionError instanceof ApiError && decisionError.status === 409) void loadItems();
           } finally {
             setIsExhaustedDecisionSubmitting(false);
           }

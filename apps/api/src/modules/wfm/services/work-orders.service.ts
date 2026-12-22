@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
+import { DataSource, EntityManager, In, Not, QueryFailedError } from 'typeorm';
 import { TenantContext, runInTenantSchema, WorkOrder, WorkOrderTask } from '@iwana/db';
 import {
   WorkOrderStatus,
@@ -36,6 +36,40 @@ import {
 const TERMINAL_WO_STATUSES: WorkOrderStatus[] = [WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED];
 
 const WORK_ORDER_CODE_RETRY_LIMIT = 3;
+
+/** Cancela la work order de una visita retirada; una ya terminada conserva su cierre. */
+export async function cancelOpenWorkOrder(
+  manager: EntityManager,
+  tenantId: string,
+  workOrderId: string,
+  actorUserId: string,
+): Promise<void> {
+  await manager.update(
+    WorkOrder,
+    { id: workOrderId, tenantId, status: Not(In(TERMINAL_WO_STATUSES)) },
+    {
+      scheduledEventId: null,
+      status: WorkOrderStatus.CANCELLED,
+      closedBy: actorUserId,
+      closedAt: new Date(),
+    },
+  );
+}
+
+/** La work order abierta sigue a la persona de su visita; una terminada conserva a quien la hizo. */
+export async function reassignOpenWorkOrder(
+  manager: EntityManager,
+  tenantId: string,
+  workOrderId: string | null | undefined,
+  assignedUserId: string,
+): Promise<void> {
+  if (!workOrderId) return;
+  await manager.update(
+    WorkOrder,
+    { id: workOrderId, tenantId, status: Not(In(TERMINAL_WO_STATUSES)) },
+    { assignedUserId },
+  );
+}
 
 type UniqueConstraintDriverError = {
   code?: string;

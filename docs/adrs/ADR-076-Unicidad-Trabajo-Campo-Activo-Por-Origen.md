@@ -183,6 +183,16 @@ corrigen antes que cualquier otra capa:
 - Se amplia `ExecutionOrderSchedulingPort` con la operacion de cancelacion desde
   agenda. **Aprobado por el CTO el 2026-08-04** como cambio de contrato entre MOD09 y
   MOD11 bajo ADR-047 y ADR-068.
+  - Enmienda 2026-12-22 (boundary-reviewer M4, propuesta de AI-EM-ARCH, **pendiente de
+    aprobación del CTO**): implementar «conservar el mismo `scheduleEventId`» exigió ampliar
+    también la reagenda del puerto, de forma aditiva y sin métodos nuevos:
+    `RescheduleExecutionOrderInput.details?` (dirección, municipio, sector, resumen e
+    instrucciones corregidos en pendientes) y `checkOnly?` (bloquea y valida sin escribir).
+    `cancelFromSchedulingWithManager` bloquea siempre la fila de la orden, y el contrato
+    WFM → MOD11 `ScheduleEventTitularLinks` gana `removed`. Mientras la visita está en
+    pendientes, la cita queda con borrado lógico; si la orden se inicia o se cierra en
+    campo, la proyección la devuelve a la agenda. Detalle en el
+    [informe](../informes/INFORME-MOD05-CIERRE-OPORTUNIDAD-v1.0.md).
 
 ---
 

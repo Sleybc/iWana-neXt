@@ -101,6 +101,7 @@ jest.mock('@/lib/api-client', () => {
         updateContext: jest.fn(),
         recommend: jest.fn(),
         schedule: jest.fn(),
+        cancel: jest.fn(),
       },
       events: {
         list: jest.fn(),
@@ -133,6 +134,7 @@ const { assuranceApi, crmApi, usersApi, wfmApi } = jest.requireMock('@/lib/api-c
       updateContext: jest.Mock;
       recommend: jest.Mock;
       schedule: jest.Mock;
+      cancel: jest.Mock;
     };
     events: {
       list: jest.Mock;
@@ -928,5 +930,33 @@ describe('PendingVisitRequestsView', () => {
       await screen.findByText(/quedó agendada correctamente/);
       expect(wfmApi.visitRequests.schedule).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('un 409 al cerrar el caso recarga la bandeja', async () => {
+    const { ApiError } = jest.requireMock('@/lib/api-client') as {
+      ApiError: new (status: number, code: string, message: string) => Error;
+    };
+    const message = 'La solicitud ya no está en pendientes y no se puede cancelar.';
+    wfmApi.visitRequests.list.mockResolvedValue({
+      items: [
+        buildVisitRequest({ expedienteId: null, retryCount: 3, status: 'REQUIRES_RESCHEDULE' }),
+      ],
+      meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+    });
+    wfmApi.visitRequests.cancel.mockRejectedValueOnce(
+      new ApiError(409, 'VISIT_REQUEST_NOT_PENDING', message),
+    );
+
+    render(<PendingVisitRequestsView />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /Decidir/ }))[0]!);
+    fireEvent.click(await screen.findByLabelText(/Cerrar el caso/i));
+    fireEvent.change(screen.getByLabelText('Motivo del cierre'), {
+      target: { value: 'El cliente desistió' },
+    });
+    wfmApi.visitRequests.list.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar decisión' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await waitFor(() => expect(wfmApi.visitRequests.list).toHaveBeenCalled());
   });
 });

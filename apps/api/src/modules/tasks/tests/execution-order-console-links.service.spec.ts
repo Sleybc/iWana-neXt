@@ -10,6 +10,7 @@ import type {
   CrmTicketPartySnapshot,
 } from '../../crm/ports/crm-subscriber-read.port';
 import { permissionsFor } from '../../access-control/tests/role-permissions';
+import type { WfmScheduleEventTitularReadPort } from '../../wfm/ports/wfm-schedule-event-titular-read.port';
 import type { AssuranceTicketReferenceReadPort } from '../../assurance/ports/assurance-ticket-reference-read.port';
 
 jest.mock('@iwana/db', () => ({
@@ -50,11 +51,13 @@ describe('ExecutionOrderConsoleLinksService (contrato v1.8, CA-9/CA-10)', () => 
   let granted: readonly string[] = ALL;
   const resolveTicketParties = jest.fn();
   const findTicketReference = jest.fn();
+  const findLinks = jest.fn();
   const build = () =>
     new ExecutionOrderConsoleLinksService(
       {} as DataSource,
       { resolveTicketParties } as unknown as CrmSubscriberReadPort,
       { findTicketReference } as unknown as AssuranceTicketReferenceReadPort,
+      { findLinks } as unknown as WfmScheduleEventTitularReadPort,
     );
   const permissions = () => new Set<string>(granted);
 
@@ -68,6 +71,7 @@ describe('ExecutionOrderConsoleLinksService (contrato v1.8, CA-9/CA-10)', () => 
     granted = ALL;
     resolveTicketParties.mockResolvedValue([snapshot('AVAILABLE')]);
     findTicketReference.mockResolvedValue({ id: TICKET_ID, number: 'TCK-20261118-001' });
+    findLinks.mockResolvedValue(new Map([[EVENT_ID, { removed: false }]]));
   });
 
   it('con los tres permisos emite los tres enlaces y el cliente sin teléfono ni documento', async () => {
@@ -140,6 +144,17 @@ describe('ExecutionOrderConsoleLinksService (contrato v1.8, CA-9/CA-10)', () => 
     expect(links.subscriber).not.toBeNull();
   });
 
+  it('una visita retirada de la agenda o inexistente no tiene enlace, y su fallo no rompe el resto', async () => {
+    findLinks.mockResolvedValueOnce(new Map([[EVENT_ID, { removed: true }]]));
+    expect((await build().resolve(order, permissions())).visit).toBeNull();
+    findLinks.mockResolvedValueOnce(new Map());
+    expect((await build().resolve(order, permissions())).visit).toBeNull();
+    findLinks.mockRejectedValueOnce(new Error('boom'));
+    const links = await build().resolve(order, permissions());
+    expect(links.visit).toBeNull();
+    expect(links.subscriber).not.toBeNull();
+  });
+
   it('sin ningún permiso no abre transacción y los tres son null', async () => {
     granted = [];
     expect(await build().resolve(order, permissions())).toEqual({
@@ -200,12 +215,12 @@ describe('ExecutionOrderConsoleLinksService (contrato v1.8, CA-9/CA-10)', () => 
     expect(findTicketReference).not.toHaveBeenCalled();
   });
 
-  it('H-3: si la transacción no abre, el detalle no falla y suscriptor y ticket son null', async () => {
+  it('H-3: si la transacción no abre, el detalle no falla y los tres enlaces son null', async () => {
     (runInTenantSchema as jest.Mock).mockRejectedValueOnce(new Error('pool timeout'));
     expect(await build().resolve(order, permissions())).toEqual({
       subscriber: null,
       sourceTicket: null,
-      visit: { scheduleEventId: EVENT_ID },
+      visit: null,
     });
   });
 });

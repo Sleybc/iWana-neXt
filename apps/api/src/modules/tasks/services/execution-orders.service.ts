@@ -1933,6 +1933,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         message: 'La orden de trabajo no pertenece al evento de agenda indicado.',
       });
     }
+    if (input.checkOnly) return { id: order.id, status: order.status };
 
     const changesTechnician =
       input.assignedTechnicianId !== undefined &&
@@ -1954,12 +1955,14 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       // Como al asignar: quien llega no estaba en ruta ni había confirmado nada.
       order.status = ExecutionOrderStatus.ASSIGNED;
     }
+    if (input.details) Object.assign(order, input.details);
     order.version = expectedVersion + 1;
     order.updatedByUserId = actor.sub;
 
     const saved = await this.persistOrderOptimistically(manager, order, expectedVersion, {
       scheduling: true,
       ...(changesTechnician ? { assignment: true } : {}),
+      ...(input.details ? { details: true } : {}),
     });
     if (changesTechnician) {
       // Mismo asiento que deja `assign`: el cambio de responsable queda en el historial de la OT.
@@ -1994,13 +1997,13 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     executionOrderId: string,
     scheduleEventId: string,
     reason: string,
-    actor: JwtPayload,
+    actor: Pick<JwtPayload, 'sub'>,
     options: CancelExecutionOrderFromScheduleOptions = {},
   ): Promise<{ id: string; status: string }> {
     const order = await manager.findOne(ExecutionOrder, {
       where: { id: executionOrderId, tenantId },
-      // Sin bloqueo, el inicio en campo podría confirmarse entre esta lectura y la escritura.
-      ...(options.rejectInExecution ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+      // Sin bloqueo, el inicio o el cierre en campo podría confirmarse entre esta lectura y la escritura.
+      lock: { mode: 'pessimistic_write' },
     });
 
     if (!order) {
@@ -3198,7 +3201,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
 
       // ── Validación del asset contra Media/Assets ─────────────────────────
       // Verificar que el asset existe y está AVAILABLE
-      let assetStatus: { status: string };
+      let assetStatus: { status: string; mimeType: string };
       try {
         assetStatus = await port.getAssetStatus(input.mediaAssetId, schemaName);
       } catch (err: unknown) {
@@ -3212,6 +3215,14 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
         throw new ConflictException({
           code: 'EVIDENCE_ASSET_NOT_AVAILABLE',
           message: `El asset no está disponible (estado: ${assetStatus.status}). Solo assets en estado AVAILABLE pueden registrarse como evidencia.`,
+        });
+      }
+
+      // Media ya contrastó este tipo con el contenido real del archivo al subirlo.
+      if (input.evidenceType === 'PHOTO' && !assetStatus.mimeType?.startsWith('image/')) {
+        throw new BadRequestException({
+          code: 'EVIDENCE_PHOTO_NOT_IMAGE',
+          message: 'La evidencia de tipo foto debe ser una imagen.',
         });
       }
 
@@ -4827,6 +4838,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       assignment?: boolean;
       annulment?: boolean;
       scheduling?: boolean;
+      details?: boolean;
     },
   ): Promise<ExecutionOrder> {
     if (typeof manager.createQueryBuilder !== 'function') {
@@ -4866,6 +4878,15 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
               scheduleEventId: order.scheduleEventId,
               plannedWindowStartAt: order.plannedWindowStartAt,
               plannedWindowEndAt: order.plannedWindowEndAt,
+            }
+          : {}),
+        ...(options?.details === true
+          ? {
+              serviceAddress: order.serviceAddress,
+              municipality: order.municipality,
+              sector: order.sector,
+              workSummary: order.workSummary,
+              workInstructions: order.workInstructions,
             }
           : {}),
       })

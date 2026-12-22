@@ -17,7 +17,6 @@ import {
   ScheduleEvent,
   ScheduleRescheduleLog,
   VisitRequest,
-  WorkOrder,
 } from '@iwana/db';
 import {
   AuditAction,
@@ -29,7 +28,6 @@ import {
   VisitRequestStatus,
   WfmWorkType,
   WorkOrderSourceContext,
-  WorkOrderStatus,
   type ListResponse,
 } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -61,11 +59,17 @@ import {
 } from './installation-schedule-window';
 import { OperatingWindowResolverService } from './operating-window-resolver.service';
 import { findInstallationWindowViolation } from './installation-window-violation';
+import { nullableUuid } from './nullable-uuid';
+import { assertExecutionOrderPort, scheduleEventAuditSnapshot } from './parked-visit';
 import { lockScheduleAssignee } from './schedule-assignee-lock';
 import { ScheduleConflictService } from './schedule-conflict.service';
 import { assertSchedulableAssignee } from './schedulable-assignee';
 import { assertScheduleStartNotInPast } from './schedule-past-guard';
-import { WorkOrdersService } from './work-orders.service';
+import {
+  cancelOpenWorkOrder,
+  reassignOpenWorkOrder,
+  WorkOrdersService,
+} from './work-orders.service';
 import {
   managesAllDispatch,
   seesAllDispatch,
@@ -82,6 +86,21 @@ const TERMINAL_STATUSES: ScheduleEventStatus[] = [
   ScheduleEventStatus.NO_SHOW,
 ];
 
+/** Vencidas o cerradas como no realizadas: las únicas cuya causa revisa el coordinador (ADR-077). */
+const UNPERFORMED_STATUSES = new Set<ScheduleEventStatus>([
+  ScheduleEventStatus.EXPIRED,
+  ScheduleEventStatus.CANCELLED,
+  ScheduleEventStatus.NO_SHOW,
+]);
+
+/** Solicitudes cerradas: mover su visita a pendientes no las reabre. */
+const CLOSED_VISIT_REQUEST_STATUSES = new Set<VisitRequestStatus>([
+  VisitRequestStatus.CLOSED,
+  VisitRequestStatus.CANCELLED,
+  VisitRequestStatus.REJECTED,
+  VisitRequestStatus.EXPIRED,
+]);
+
 const MOVE_TO_PENDING_ALLOWED_STATUSES = new Set<ScheduleEventStatus>([
   ScheduleEventStatus.DRAFT,
   ScheduleEventStatus.SCHEDULED,
@@ -93,9 +112,6 @@ const RESCHEDULE_HISTORY_LIMIT = 200;
 
 /** Duracion minima del evento: 15 minutos en milisegundos. */
 const MIN_DURATION_MS = 15 * 60 * 1000;
-
-const nullableUuid = (value: string | null | undefined): string | null =>
-  value === undefined || value === null ? null : value.toLowerCase();
 
 /**
  * `executionOrderId` es la clave natural del acto E3: repetir el mismo vínculo
@@ -340,18 +356,6 @@ export class ScheduleEventsService {
     });
   }
 
-  /** Estado del evento sin dirección, coordenadas ni referencias al suscriptor, para la auditoría. */
-  private auditSnapshot(event: ScheduleEvent): Record<string, unknown> {
-    return {
-      type: event.type,
-      status: event.status,
-      assignedUserId: event.assignedUserId,
-      organizationSiteId: event.organizationSiteId ?? null,
-      scheduledStartAt: event.scheduledStartAt,
-      scheduledEndAt: event.scheduledEndAt,
-    };
-  }
-
   /** Auditoría dentro de la transacción de la escritura: si falla, la escritura se revierte. */
   private auditWrite(
     manager: EntityManager,
@@ -463,7 +467,7 @@ export class ScheduleEventsService {
           AuditAction.CREATE,
           created.id,
           null,
-          this.auditSnapshot(created),
+          scheduleEventAuditSnapshot(created),
         );
         return created;
       };
@@ -729,6 +733,9 @@ export class ScheduleEventsService {
 
       await qr.manager.update(ScheduleEvent, { id, tenantId }, updates);
       const updated = { ...event, ...updates } as ScheduleEvent;
+      if (nullableUuid(assignedUid) !== nullableUuid(event.assignedUserId)) {
+        await reassignOpenWorkOrder(qr.manager, tenantId, event.workOrderId, assignedUid);
+      }
       // La orden vinculada cambia de ventana y persona junto con la visita, o ninguna.
       const movesOrder =
         event.executionOrderId !== null &&
@@ -753,13 +760,20 @@ export class ScheduleEventsService {
           actor,
         );
       }
-      await this.auditWrite(qr.manager, actor, AuditAction.UPDATE, id, this.auditSnapshot(event), {
-        ...this.auditSnapshot(updated),
-        // Solo los nombres de los campos enviados: los valores pueden ser datos del suscriptor.
-        fields: Object.keys(validated).filter(
-          (field) => validated[field as keyof UpdateScheduleEventInput] !== undefined,
-        ),
-      });
+      await this.auditWrite(
+        qr.manager,
+        actor,
+        AuditAction.UPDATE,
+        id,
+        scheduleEventAuditSnapshot(event),
+        {
+          ...scheduleEventAuditSnapshot(updated),
+          // Solo los nombres de los campos enviados: los valores pueden ser datos del suscriptor.
+          fields: Object.keys(validated).filter(
+            (field) => validated[field as keyof UpdateScheduleEventInput] !== undefined,
+          ),
+        },
+      );
       return updated;
     });
   }
@@ -994,6 +1008,9 @@ export class ScheduleEventsService {
         ...(changesAssignee ? { assignedUserId: destination } : {}),
       };
       await manager.update(ScheduleEvent, { id, tenantId }, updates);
+      if (changesAssignee) {
+        await reassignOpenWorkOrder(manager, tenantId, event.workOrderId, destination);
+      }
 
       if (event.executionOrderId) {
         await this.assertExecutionOrderPort().rescheduleFromSchedulingWithManager(
@@ -1022,7 +1039,8 @@ export class ScheduleEventsService {
    * Devuelve un evento de agenda a la bandeja pendiente o lo cierra como intento fallido.
    *
    * Dos caminos distintos (ADR-076 D7, ADR-077 D6):
-   * - REPROGRAM: cambio de cita sin desplazamiento. Conserva evento, OT y EO.
+   * - REPROGRAM: cambio de cita sin desplazamiento. Retira el evento de la agenda (borrado lógico)
+   *   y lo deja vinculado a la solicitud con su OT y su EO: agendarla otra vez lo reactiva.
    * - FAILED_ATTEMPT: hubo intento real. Cierra evento en terminal (NO_SHOW/CANCELLED),
    *   cierra OT/EO, incrementa retry_count si la causa es del cliente.
    */
@@ -1041,7 +1059,11 @@ export class ScheduleEventsService {
     }
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const event = await qr.manager.findOne(ScheduleEvent, { where: { id, tenantId } });
+      // Orden único de bloqueos: visita → orden.
+      const event = await qr.manager.findOne(ScheduleEvent, {
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
 
       if (!event) {
         throw new NotFoundException(`Evento ${id} no encontrado`);
@@ -1063,19 +1085,61 @@ export class ScheduleEventsService {
         );
       }
 
+      if (CLOSED_VISIT_REQUEST_STATUSES.has(visitRequest.status)) {
+        throw new ConflictException({
+          code: 'VISIT_REQUEST_CLOSED',
+          message: 'La solicitud de esta visita ya está cerrada y no puede volver a pendientes.',
+        });
+      }
+
       // ─── REPROGRAMACIÓN PLANIFICADA ────────────────────────────────────────
       if (validated.intent === 'REPROGRAM') {
-        // Conservar el evento (no soft-delete), volver a SCHEDULED.
-        // El evento se reagendará con su nuevo horario mediante reschedule().
+        // Con la orden en curso, bloqueada o cerrada se rechaza y no cambia nada.
+        const executionOrderId = event.executionOrderId ?? visitRequest.executionOrderId;
+        if (executionOrderId) {
+          await this.assertExecutionOrderPort().rescheduleFromSchedulingWithManager(
+            qr.manager,
+            tenantId,
+            {
+              executionOrderId,
+              scheduleEventId: id,
+              plannedWindowStartAt: event.scheduledStartAt.toISOString(),
+              plannedWindowEndAt: event.scheduledEndAt.toISOString(),
+              checkOnly: true,
+            },
+            actor,
+          );
+        }
+
+        // Sale de la agenda sin perder el vínculo: `scheduleVisitRequest` reactiva este mismo evento.
         await qr.manager.update(
           ScheduleEvent,
           { id, tenantId },
           { status: ScheduleEventStatus.SCHEDULED, updatedBy: actor.sub },
         );
+        await qr.manager.softDelete(ScheduleEvent, { id, tenantId });
+        await this.auditWrite(
+          qr.manager,
+          actor,
+          AuditAction.UPDATE,
+          id,
+          scheduleEventAuditSnapshot(event),
+          {
+            ...scheduleEventAuditSnapshot(event),
+            status: ScheduleEventStatus.SCHEDULED,
+            movedToPending: true,
+          },
+        );
 
         const visitRequestUpdates: Partial<VisitRequest> = {
           status: VisitRequestStatus.READY_TO_SCHEDULE,
-          scheduleEventId: null,
+          // Lo corregido en la agenda manda: de aquí se vuelve a agendar.
+          description: event.description,
+          address: event.address,
+          municipality: event.municipality,
+          sector: event.sector,
+          latitude: event.latitude === null ? null : Number(event.latitude),
+          longitude: event.longitude === null ? null : Number(event.longitude),
           workOrderId: visitRequest.workOrderId ?? event.workOrderId ?? null,
           executionOrderId: visitRequest.executionOrderId ?? event.executionOrderId ?? null,
           scheduledByUserId: null,
@@ -1133,16 +1197,7 @@ export class ScheduleEventsService {
       // 2. Cancelar WorkOrder asociada
       const woId = visitRequest.workOrderId ?? event.workOrderId;
       if (woId) {
-        await qr.manager.update(
-          WorkOrder,
-          { id: woId, tenantId },
-          {
-            scheduledEventId: null,
-            status: WorkOrderStatus.CANCELLED,
-            closedBy: actor.sub,
-            closedAt: new Date(),
-          },
-        );
+        await cancelOpenWorkOrder(qr.manager, tenantId, woId, actor.sub);
       }
 
       // 3. Cancelar ExecutionOrder asociada
@@ -1237,10 +1292,18 @@ export class ScheduleEventsService {
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const event = await qr.manager.findOne(ScheduleEvent, {
         where: { id: eventId, tenantId },
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!event) {
         throw new NotFoundException(`Evento ${eventId} no encontrado`);
+      }
+
+      if (!UNPERFORMED_STATUSES.has(event.status)) {
+        throw new ConflictException({
+          code: 'SCHEDULE_EVENT_NOT_UNPERFORMED',
+          message: 'Solo se puede revisar la causa de una visita vencida o que no se realizó.',
+        });
       }
 
       const cause = await qr.manager.findOne(NonRealizationCause, {
@@ -1357,16 +1420,7 @@ export class ScheduleEventsService {
     // Cerrar OT / EO asociadas al intento vencido o no realizado
     const woId = visitRequest.workOrderId ?? event.workOrderId;
     if (woId) {
-      await manager.update(
-        WorkOrder,
-        { id: woId, tenantId },
-        {
-          scheduledEventId: null,
-          status: WorkOrderStatus.CANCELLED,
-          closedBy: actor.sub,
-          closedAt: new Date(),
-        },
-      );
+      await cancelOpenWorkOrder(manager, tenantId, woId, actor.sub);
     }
 
     const eoId = visitRequest.executionOrderId ?? event.executionOrderId;
@@ -1496,7 +1550,7 @@ export class ScheduleEventsService {
    * - ExecutionOrder asociada → cancelada via MOD11 port
    * - VisitRequest vinculada → READY_TO_SCHEDULE (reprogramable)
    *
-   * Con la visita o su orden en curso se rechaza (409) y no cambia nada.
+   * Con la visita vencida, o ella o su orden en curso, se rechaza (409) y no cambia nada.
    */
   async cancel(id: string, actor: JwtPayload): Promise<void> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
@@ -1516,6 +1570,15 @@ export class ScheduleEventsService {
         throw new BadRequestException('La visita ya está cerrada y no se puede cancelar.');
       }
 
+      // ADR-077 D7: la vencida exige la decisión de una persona sobre su causa y su destino.
+      if (event.status === ScheduleEventStatus.EXPIRED) {
+        throw new ConflictException({
+          code: 'SCHEDULE_EVENT_EXPIRED',
+          message:
+            'La visita está vencida y no se puede cancelar aquí. Decide qué hacer con ella en «Visitas sin realizar».',
+        });
+      }
+
       if (
         event.status === ScheduleEventStatus.EN_ROUTE ||
         event.status === ScheduleEventStatus.IN_PROGRESS
@@ -1533,16 +1596,7 @@ export class ScheduleEventsService {
 
       // 2. Cancelar WorkOrder
       if (event.workOrderId) {
-        await qr.manager.update(
-          WorkOrder,
-          { id: event.workOrderId, tenantId },
-          {
-            scheduledEventId: null,
-            status: WorkOrderStatus.CANCELLED,
-            closedBy: actor.sub,
-            closedAt: new Date(),
-          },
-        );
+        await cancelOpenWorkOrder(qr.manager, tenantId, event.workOrderId, actor.sub);
       }
 
       // 3. Cancelar ExecutionOrder via port MOD11
@@ -1571,7 +1625,7 @@ export class ScheduleEventsService {
         actor,
         AuditAction.DELETE,
         id,
-        this.auditSnapshot(event),
+        scheduleEventAuditSnapshot(event),
         null,
       );
 
@@ -1598,12 +1652,6 @@ export class ScheduleEventsService {
    * Lanza error descriptivo si MOD11 no está importado.
    */
   private assertExecutionOrderPort(): ExecutionOrderSchedulingPort {
-    if (!this.executionOrdersService) {
-      throw new Error(
-        'EXECUTION_ORDER_SCHEDULING_PORT no está disponible. ' +
-          'Asegúrate de que el módulo Tasks (MOD11) esté importado en WfmModule.',
-      );
-    }
-    return this.executionOrdersService;
+    return assertExecutionOrderPort(this.executionOrdersService);
   }
 }

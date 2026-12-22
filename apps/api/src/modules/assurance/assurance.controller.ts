@@ -248,6 +248,11 @@ export class AssuranceController {
     assigned: AccessPermissionKey.ASSURANCE_TICKETS_MANAGE_ASSIGNED,
   })
   @ApiOperation({ summary: 'Transicionar estado del ticket' })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description:
+      'Al resolver o cerrar con una visita en pendientes: EXECUTION_ORDER_IN_EXECUTION (su orden de trabajo está en curso o bloqueada) o TERMINAL_EXECUTION_ORDER (ya se ejecutó). El ticket no cambia.',
+  })
   transitionTicketStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(TransitionTicketSchema)) dto: TransitionTicketDto,

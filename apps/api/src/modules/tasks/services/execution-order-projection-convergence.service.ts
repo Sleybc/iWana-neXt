@@ -92,6 +92,18 @@ function scheduleMatches(actual: string | null, expected: string | null): boolea
   return actual === expected || (expected === 'SCHEDULED' && actual === 'RESCHEDULED');
 }
 
+/** En pendientes (ADR-076 D7) la solicitud espera otra fecha con la visita retirada y la orden abierta. */
+function visitMatches(
+  actual: string | null,
+  expected: string | null,
+  scheduleRemoved: boolean,
+): boolean {
+  return (
+    actual === expected ||
+    (scheduleRemoved && expected === 'SCHEDULED' && actual === 'READY_TO_SCHEDULE')
+  );
+}
+
 @Injectable()
 export class ExecutionOrderProjectionConvergenceService {
   private readonly logger = new Logger(ExecutionOrderProjectionConvergenceService.name);
@@ -319,11 +331,11 @@ export class ExecutionOrderProjectionConvergenceService {
       // siguen comparándose debajo.
       const schedule = order[0]!.schedule_event_id
         ? ((await qr.query(
-            `SELECT status FROM schedule_events
+            `SELECT status, deleted_at IS NOT NULL AS removed FROM schedule_events
              WHERE execution_order_id = $1 AND tenant_id = $2
              LIMIT 1`,
             [executionOrderId, tenantId],
-          )) as Array<{ status: string }>)
+          )) as Array<{ status: string; removed: boolean }>)
         : [];
 
       // Proyección VisitRequest
@@ -363,7 +375,7 @@ export class ExecutionOrderProjectionConvergenceService {
       const hasDiscrepancy =
         (order[0]!.schedule_event_id !== null &&
           !scheduleMatches(schedule[0]?.status ?? null, expectedSchedule)) ||
-        (visit[0]?.status ?? null) !== expectedVisit ||
+        !visitMatches(visit[0]?.status ?? null, expectedVisit, schedule[0]?.removed ?? false) ||
         taskStatus !== expectedTask;
 
       if (hasDiscrepancy) {
@@ -514,11 +526,12 @@ export class ExecutionOrderProjectionConvergenceService {
               eo.result::text AS execution_order_result,
               eo.schedule_event_id AS schedule_event_id,
               schedule.status AS schedule_status,
+              schedule.deleted_at IS NOT NULL AS schedule_removed,
               visit.status AS visit_status,
               task.status AS task_status
        FROM execution_orders eo
        LEFT JOIN LATERAL (
-         SELECT status FROM schedule_events
+         SELECT status, deleted_at FROM schedule_events
          WHERE execution_order_id = eo.id AND tenant_id = eo.tenant_id
          ORDER BY created_at DESC LIMIT 1
        ) schedule ON TRUE
@@ -536,6 +549,7 @@ export class ExecutionOrderProjectionConvergenceService {
       execution_order_result: string | null;
       schedule_event_id: string | null;
       schedule_status: string | null;
+      schedule_removed: boolean;
       visit_status: string | null;
       task_status: string | null;
     }>;
@@ -549,7 +563,8 @@ export class ExecutionOrderProjectionConvergenceService {
         row.schedule_event_id !== null &&
         !scheduleMatches(row.schedule_status, expected.expectedSchedule);
       const otherProjectionDiffers =
-        row.visit_status !== expected.expectedVisit || row.task_status !== expected.expectedTask;
+        !visitMatches(row.visit_status, expected.expectedVisit, row.schedule_removed) ||
+        row.task_status !== expected.expectedTask;
       return count + (scheduleDiffers || otherProjectionDiffers ? 1 : 0);
     }, 0);
   }

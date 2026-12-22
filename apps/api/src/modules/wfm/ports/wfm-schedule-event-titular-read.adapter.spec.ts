@@ -20,6 +20,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   contract_id: null,
   expediente_id: null,
   ticket_id: null,
+  removed: false,
   ...overrides,
 });
 
@@ -47,7 +48,9 @@ describe('WfmScheduleEventTitularReadAdapter', () => {
     expect(query).toHaveBeenCalledTimes(1);
     const [sql, params] = query.mock.calls[0];
     expect(sql).toContain('tenant_id = $1');
-    expect(sql).not.toMatch(/deleted_at/u);
+    // Los borrados se marcan, no se filtran.
+    expect(sql).toContain('deleted_at IS NOT NULL AS removed');
+    expect(sql).not.toMatch(/WHERE[\s\S]*deleted_at/u);
     expect(params).toEqual(['tenant-001', [EVENT_A, EVENT_B]]);
   });
 
@@ -70,15 +73,17 @@ describe('WfmScheduleEventTitularReadAdapter', () => {
         { type: 'EXPEDIENTE', id: EXPEDIENTE_ID },
       ],
       ticketId: 'ticket-fixture-1',
+      removed: false,
     });
   });
 
   it('un evento sin enlaces aparece con referencias vacías; un ticket en blanco es ausente', async () => {
-    query.mockResolvedValue([row({ ticket_id: '   ' })]);
+    query.mockResolvedValue([row({ ticket_id: '   ', removed: true })]);
 
     expect((await adapter.findLinks([EVENT_A], qr)).get(EVENT_A)).toEqual({
       references: [],
       ticketId: null,
+      removed: true,
     });
   });
 

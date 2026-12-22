@@ -665,7 +665,7 @@ export default function ExpedienteDetailPage() {
   const lastReturnRefreshRef = useRef(0);
 
   // La etapa puede cambiar desde otra pestaña (agendar o cerrar la visita): se relee al volver.
-  // No toca el borrador ni sube la generación, así no cancela ni pisa una acción en curso.
+  // No toca el borrador de datos ni sube la generación, así no cancela ni pisa una acción en curso.
   useEffect(() => {
     const refreshOnReturn = async () => {
       if (document.visibilityState !== 'visible' || !initialLoadDone.current) return;
@@ -683,6 +683,7 @@ export default function ExpedienteDetailPage() {
           markTimelineMutation();
           // El destino preseleccionado era de la etapa anterior: se recalcula como al cargar.
           setTransitionTarget('');
+          setTransitionReason('');
         }
         applyBootstrap(bootstrap);
         if (detail) applyDetailExpediente(detail, false);

@@ -397,7 +397,7 @@ describeWithDb('Assurance detalle del ticket — PostgreSQL real, adaptadores re
       crmPort,
       { isSaturdayBusinessDay: async () => false } as never,
       {} as never,
-      new FieldServiceWorkAdapter(),
+      new FieldServiceWorkAdapter({} as never),
       executionOrders,
     );
   }, 480_000);

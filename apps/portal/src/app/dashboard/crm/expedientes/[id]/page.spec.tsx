@@ -1037,6 +1037,28 @@ describe('ExpedienteDetailPage', () => {
     expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledTimes(2);
   });
 
+  it('al volver con otra etapa descarta el motivo escrito para el destino anterior', async () => {
+    crmApiMock.getExpedienteBootstrap
+      .mockResolvedValueOnce(
+        buildExpedienteBootstrapResponse({}, { status: 'INSTALACION_AGENDADA' }),
+      )
+      .mockResolvedValue(
+        buildExpedienteBootstrapResponse({}, { status: 'LISTO_PARA_INSTALACION' }),
+      );
+
+    render(<ExpedienteDetailPage />);
+    fireEvent.change(await screen.findByLabelText('Motivo (opcional)'), {
+      target: { value: 'Contexto del destino anterior' },
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    await screen.findByText('Listo para instalación', { selector: 'span' });
+    expect(screen.getByLabelText('Motivo (opcional)')).toHaveValue('');
+  });
+
   it('al volver a la pestaña no pierde lo escrito sin guardar', async () => {
     render(<ExpedienteDetailPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));

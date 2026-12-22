@@ -117,6 +117,23 @@ describe('TasksModule — Boundaries (P0-3)', () => {
     expect(provisioningReadModuleSource).not.toContain('NetworkModule');
   });
 
+  it('TasksModule importa el módulo estrecho de causas de WFM, sin importar WfmModule', () => {
+    const tasksModuleSource = readFileSync(join(__dirname, '../tasks.module.ts'), 'utf8');
+    const causeReadModuleSource = readFileSync(
+      join(__dirname, '../../wfm/wfm-non-realization-cause-read.module.ts'),
+      'utf8',
+    );
+
+    // El puerto es `@Optional`: sin este módulo todo cierre «No ejecutada» respondería 503.
+    const importsBlock = tasksModuleSource.match(/\bimports:\s*\[([\s\S]*?)\n {2}\]/)?.[1] ?? '';
+    expect(importsBlock).toMatch(/^\s*WfmNonRealizationCauseReadModule,$/m);
+    expect(importsBlock).not.toMatch(/\bWfmModule\b/);
+    expect(tasksModuleSource).not.toMatch(/wfm\/wfm\.module/);
+    expect(causeReadModuleSource).toMatch(/provide:\s*NON_REALIZATION_CAUSE_READ_PORT/);
+    expect(causeReadModuleSource).toMatch(/exports:\s*\[[^\]]*NON_REALIZATION_CAUSE_READ_PORT/s);
+    expect(causeReadModuleSource).not.toMatch(/from ['"][^'"]*\/wfm\.module['"]/);
+  });
+
   it('NetworkModule no exporta servicios de aplicación ni el puerto propiedad de Tasks', () => {
     const networkModuleSource = readFileSync(
       join(__dirname, '../../network/network.module.ts'),

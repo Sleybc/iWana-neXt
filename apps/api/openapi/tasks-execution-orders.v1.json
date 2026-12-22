@@ -544,7 +544,12 @@
             "additionalProperties": false,
             "required": ["reasonCode"],
             "properties": {
-              "reasonCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "reasonCode": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "No admite datos personales."
+              },
               "dueAt": { "type": "string", "format": "date-time" }
             }
           },

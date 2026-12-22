@@ -507,6 +507,8 @@ function PendingVisitRequestsContent() {
       );
     } catch (decisionError) {
       setExhaustedDecisionError(mapPendingVisitError(decisionError));
+      // 409: la solicitud ya cambió en el servidor.
+      if (decisionError instanceof ApiError && decisionError.status === 409) void loadInbox();
     } finally {
       setIsExhaustedDecisionSubmitting(false);
     }

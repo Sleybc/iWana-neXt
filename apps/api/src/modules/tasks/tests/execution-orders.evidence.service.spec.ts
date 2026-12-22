@@ -1183,6 +1183,33 @@ describe('ExecutionOrdersService — Evidence', () => {
       );
     });
 
+    it('rechaza una evidencia de tipo foto cuyo archivo no es una imagen, sin guardar nada', async () => {
+      const manager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(mockOrder())
+          .mockResolvedValueOnce(currentUploadIntent()),
+        save: jest.fn(),
+        create: jest.fn((_entity, payload) => payload),
+      };
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
+        fn({ manager } as never),
+      );
+      evidenceAssetPort.getAssetStatus.mockResolvedValue({
+        status: 'AVAILABLE',
+        mimeType: 'application/pdf',
+        sizeBytes: 1024,
+        checksumSha256: 'a'.repeat(64),
+        uploadedAt: new Date().toISOString(),
+      });
+
+      await expect(
+        service.registerEvidence(ORDER_UUID, { ...evidenceInput, evidenceType: 'PHOTO' }, actor),
+      ).rejects.toMatchObject({ status: 400, response: { code: 'EVIDENCE_PHOTO_NOT_IMAGE' } });
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(evidenceAssetPort.claimAsset).not.toHaveBeenCalled();
+    });
+
     it('recorre upload, análisis y registro usando el estado real de Media', async () => {
       const asset = new MediaAsset();
       asset.tenantSchema = 'tenant_001';

@@ -11,6 +11,7 @@ import {
 import { TenantContext, runInTenantSchema, summarizeErrorForLog } from '@iwana/db';
 import { CrmSubscriberReadPort } from '../../crm/ports/crm-subscriber-read.port';
 import { AssuranceTicketReferenceReadPort } from '../../assurance/ports/assurance-ticket-reference-read.port';
+import { WfmScheduleEventTitularReadPort } from '../../wfm/ports/wfm-schedule-event-titular-read.port';
 
 /** Datos de la OT que la consola necesita para sus enlaces; todos son columnas propias de MOD11. */
 export interface ExecutionOrderConsoleLinkSource {
@@ -35,7 +36,7 @@ const NO_LINKS: ExecutionOrderConsoleLinks = { subscriber: null, sourceTicket: n
  * - suscriptor: `crm.subscribers.read` y titular AVAILABLE según CRM (bloqueo y
  *   supresión los decide CRM, sin excepción por permiso);
  * - ticket: `assurance.tickets.read` o `read_assigned` y ticket existente en el tenant;
- * - visita: `wfm.schedule.read` y evento de agenda en la OT.
+ * - visita: `wfm.schedule.read` y evento de la OT que siga en la agenda según WFM.
  * Cada lectura ajena va por el puerto público del módulo dueño, con el `qr` de
  * una sola transacción y en su propio SAVEPOINT: un fallo anula solo su enlace
  * (fail-closed) y nunca convierte el detalle en error.
@@ -48,6 +49,7 @@ export class ExecutionOrderConsoleLinksService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @Optional() private readonly crmSubscriberReadPort?: CrmSubscriberReadPort,
     @Optional() private readonly ticketReferenceReadPort?: AssuranceTicketReferenceReadPort,
+    @Optional() private readonly scheduleEventReadPort?: WfmScheduleEventTitularReadPort,
   ) {}
 
   /**
@@ -58,11 +60,10 @@ export class ExecutionOrderConsoleLinksService {
     order: ExecutionOrderConsoleLinkSource,
     permissions: ReadonlySet<string>,
   ): Promise<ExecutionOrderConsoleLinks> {
-    const visit: ExecutionOrderVisitLink | null =
-      order.scheduleEventId && permissions.has(AccessPermissionKey.WFM_SCHEDULE_READ)
-        ? { scheduleEventId: order.scheduleEventId }
-        : null;
-
+    const wantsVisit =
+      Boolean(order.scheduleEventId) &&
+      Boolean(this.scheduleEventReadPort) &&
+      permissions.has(AccessPermissionKey.WFM_SCHEDULE_READ);
     const wantsSubscriber =
       Boolean(order.subscriberId) &&
       Boolean(this.crmSubscriberReadPort) &&
@@ -73,29 +74,34 @@ export class ExecutionOrderConsoleLinksService {
       // SR4-03: el enlace al ticket de origen se ve con cualquiera de las dos lecturas.
       (permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_READ) ||
         permissions.has(AccessPermissionKey.ASSURANCE_TICKETS_READ_ASSIGNED));
-    if (!wantsSubscriber && !wantsTicket) {
-      return { subscriber: null, sourceTicket: null, visit };
-    }
+    if (!wantsSubscriber && !wantsTicket && !wantsVisit) return NO_LINKS;
 
     try {
       const { schemaName } = TenantContext.getOrThrow();
-      const { subscriber, sourceTicket } = await runInTenantSchema(
-        this.dataSource,
-        schemaName,
-        async (qr) => ({
-          subscriber: wantsSubscriber ? await this.resolveSubscriber(order, qr) : null,
-          sourceTicket: wantsTicket ? await this.resolveTicket(order.ticketId!, qr) : null,
-        }),
-      );
-      return { subscriber, sourceTicket, visit };
+      return await runInTenantSchema(this.dataSource, schemaName, async (qr) => ({
+        subscriber: wantsSubscriber ? await this.resolveSubscriber(order, qr) : null,
+        sourceTicket: wantsTicket ? await this.resolveTicket(order.ticketId!, qr) : null,
+        visit: wantsVisit ? await this.resolveVisit(order.scheduleEventId!, qr) : null,
+      }));
     } catch (error) {
       // Fallo al abrir o cerrar la transacción: los enlaces son enriquecimiento,
       // nunca convierten el detalle en error (fail-closed).
       this.logger.warn(
         `Transacción de enlaces de la OT no disponible (fail-closed): ${summarizeErrorForLog(error)}`,
       );
-      return { subscriber: null, sourceTicket: null, visit };
+      return NO_LINKS;
     }
+  }
+
+  private async resolveVisit(
+    scheduleEventId: string,
+    qr: QueryRunner,
+  ): Promise<ExecutionOrderVisitLink | null> {
+    const events = await this.inSavepoint(qr, 'eo_console_visit', () =>
+      this.scheduleEventReadPort!.findLinks([scheduleEventId], qr),
+    );
+    const event = events?.get(scheduleEventId);
+    return event && !event.removed ? { scheduleEventId } : null;
   }
 
   private async resolveSubscriber(

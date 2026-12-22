@@ -577,6 +577,10 @@ describe('ExecutionOrderEventsProcessor', () => {
       // N4: la heredada Reagendada sí pasa a En curso; las visitas cerradas siguen excluidas.
       expect(scheduleUpdate).not.toContain('RESCHEDULED');
       expect(scheduleUpdate).toContain("NOT IN ('COMPLETED', 'CANCELLED', 'NO_SHOW')");
+      // ADR-076 D7: si la visita estaba en pendientes, vuelve a la agenda en el mismo UPDATE.
+      expect(scheduleUpdate).toContain(
+        "deleted_at = CASE WHEN status = 'SCHEDULED' THEN NULL ELSE deleted_at END",
+      );
 
       const visitUpdate = queries.find(
         (q: string) => q.includes('UPDATE visit_requests') && q.includes('IN_EXECUTION'),

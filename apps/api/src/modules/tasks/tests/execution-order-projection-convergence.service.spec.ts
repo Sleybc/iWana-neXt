@@ -147,6 +147,37 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
       expect(telemetry.reconciliationDiscrepancies).toBe(0);
     });
 
+    it.each([
+      ['en pendientes', true, 'READY_TO_SCHEDULE', 0],
+      ['en la agenda con la solicitud suelta', false, 'READY_TO_SCHEDULE', 1],
+      ['en pendientes con la solicitud ya en curso', true, 'IN_EXECUTION', 1],
+    ])(
+      'con la orden asignada y la visita %s cuenta %s/%s → %i discrepancias (ADR-076 D7)',
+      async (_name, scheduleRemoved, visitStatus, expected) => {
+        dataSource.query.mockResolvedValueOnce([
+          { id: 't0000000-0000-4000-8000-000000000001', schema_name: 'tenant_test001' },
+        ]);
+        queryRunner.query
+          .mockResolvedValueOnce([{ pending_count: '0', oldest_age_seconds: null, dlq_size: '0' }])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              execution_order_status: 'ASSIGNED',
+              execution_order_result: null,
+              schedule_event_id: 'event-001',
+              schedule_status: 'SCHEDULED',
+              schedule_removed: scheduleRemoved,
+              visit_status: visitStatus,
+              task_status: 'SCHEDULED',
+            },
+          ]);
+
+        const telemetry = await service.getPlatformRelayTelemetry();
+
+        expect(telemetry.reconciliationDiscrepancies).toBe(expected);
+      },
+    );
+
     it('no cuenta como discrepancia una proyección de agenda no aplicable a una OT sin evento', async () => {
       dataSource.query.mockResolvedValueOnce([
         { id: 't0000000-0000-4000-8000-000000000001', schema_name: 'tenant_test001' },
@@ -279,6 +310,26 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
       expect(result.hasDiscrepancy).toBe(false);
       expect(result.expectedScheduleStatus).toBe('SCHEDULED');
     });
+
+    it.each([
+      [true, 'READY_TO_SCHEDULE', false],
+      [false, 'READY_TO_SCHEDULE', true],
+      [true, 'IN_EXECUTION', true],
+    ])(
+      'orden asignada, visita retirada = %s y solicitud %s: discrepancia = %s (ADR-076 D7)',
+      async (removed, visitStatus, hasDiscrepancy) => {
+        queryRunner.query
+          .mockResolvedValueOnce([
+            { id: 'eo-001', status: 'ASSIGNED', result: null, schedule_event_id: 'event-001' },
+          ])
+          .mockResolvedValueOnce([{ status: 'SCHEDULED', removed }])
+          .mockResolvedValueOnce([{ status: visitStatus }])
+          .mockResolvedValueOnce([{ task_id: 'task-001' }])
+          .mockResolvedValueOnce([{ status: 'SCHEDULED' }]);
+
+        expect((await service.reconcileOrder('eo-001')).hasDiscrepancy).toBe(hasDiscrepancy);
+      },
+    );
 
     it('RESCHEDULED no encubre una discrepancia real: una orden en curso la sigue marcando', async () => {
       queryRunner.query

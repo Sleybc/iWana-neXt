@@ -80,6 +80,12 @@ const CRM_INSTALLATION_VISIT_EVENTS: ReadonlySet<OperationalEventTypeV1> = new S
 // así que se deduplican en un consumidor propio que el filtro de orden no lee.
 const OPERATION_PROJECTION_CONSUMER = 'mod11-operation-projection';
 const INVENTORY_PROJECTION_CONSUMER = 'mod11-inventory-projection';
+/**
+ * Una visita en pendientes (ADR-076 D7) está borrada lógicamente en `SCHEDULED`: si su orden avanza en
+ * campo, vuelve a la agenda. Una cancelada o fallida, borrada en su estado final, no reaparece.
+ */
+const RESTORE_PARKED_EVENT =
+  "deleted_at = CASE WHEN status = 'SCHEDULED' THEN NULL ELSE deleted_at END";
 const DLQ_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const SOURCE_JOB_RETENTION_SECONDS = 24 * 60 * 60;
 
@@ -899,7 +905,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
       // ScheduleEvent → IN_PROGRESS (vía execution_order_id FK lógica)
       await client.query(
         `UPDATE schedule_events
-         SET status = 'IN_PROGRESS', updated_at = NOW()
+         SET status = 'IN_PROGRESS', updated_at = NOW(), ${RESTORE_PARKED_EVENT}
          WHERE tenant_id = $1
            AND execution_order_id = $2
            AND status NOT IN ('COMPLETED', 'CANCELLED', 'NO_SHOW')`,
@@ -938,7 +944,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
       // ScheduleEvent → IN_PROGRESS sin cambiar estado (ya lo está; la alerta es UX)
       await client.query(
         `UPDATE schedule_events
-         SET updated_at = NOW()
+         SET updated_at = NOW(), ${RESTORE_PARKED_EVENT}
          WHERE tenant_id = $1 AND execution_order_id = $2`,
         [tenantId, payload.executionOrderId],
       );
@@ -1006,7 +1012,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
       // ScheduleEvent
       await client.query(
         `UPDATE schedule_events
-         SET status = $3, updated_at = NOW()
+         SET status = $3, updated_at = NOW(), ${RESTORE_PARKED_EVENT}
          WHERE tenant_id = $1
            AND execution_order_id = $2
            AND status NOT IN ('COMPLETED', 'CANCELLED')`,
@@ -1047,7 +1053,7 @@ export class ExecutionOrderEventsProcessor extends WorkerHost {
       // ScheduleEvent → COMPLETED
       await client.query(
         `UPDATE schedule_events
-         SET status = 'COMPLETED', updated_at = NOW()
+         SET status = 'COMPLETED', updated_at = NOW(), ${RESTORE_PARKED_EVENT}
          WHERE tenant_id = $1
            AND execution_order_id = $2
            AND status NOT IN ('COMPLETED', 'CANCELLED')`,

@@ -5,6 +5,8 @@ import type { TitularWriteReference } from '../../crm/ports/titular-write-refere
 export interface ScheduleEventTitularLinks {
   references: TitularWriteReference[];
   ticketId: string | null;
+  /** Fuera de la agenda (borrado lógico): cancelada o devuelta a pendientes. */
+  removed: boolean;
 }
 
 /**

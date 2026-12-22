@@ -16,6 +16,7 @@ interface ScheduleEventRow {
   contract_id: string | null;
   expediente_id: string | null;
   ticket_id: string | null;
+  removed: boolean;
 }
 
 @Injectable()
@@ -30,7 +31,8 @@ export class WfmScheduleEventTitularReadAdapter extends WfmScheduleEventTitularR
     // Sin filtrar `deleted_at`: un evento borrado sigue ligando la orden a su titular.
     const rows = (await qr.query(
       `SELECT id::text AS id, subscriber_id::text AS subscriber_id, contract_id::text AS contract_id,
-              expediente_id::text AS expediente_id, ticket_id
+              expediente_id::text AS expediente_id, ticket_id,
+              deleted_at IS NOT NULL AS removed
          FROM schedule_events
         WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
       [tenantId, valid],
@@ -44,7 +46,7 @@ export class WfmScheduleEventTitularReadAdapter extends WfmScheduleEventTitularR
         ];
         // Un ticket en blanco es un ticket ausente, igual que en las solicitudes de visita.
         const ticketId = row.ticket_id && normalizeReference(row.ticket_id) ? row.ticket_id : null;
-        return [row.id, { references, ticketId }];
+        return [row.id, { references, ticketId, removed: row.removed }];
       }),
     );
   }

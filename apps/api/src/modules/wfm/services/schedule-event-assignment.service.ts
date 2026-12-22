@@ -17,9 +17,11 @@ import {
 import { WfmTenantSettingsReadPort } from '../ports/wfm-tenant-settings-read.port';
 import { findInstallationWindowViolation } from './installation-window-violation';
 import { OperatingWindowResolverService } from './operating-window-resolver.service';
+import { isParkedEvent, scheduleEventAuditSnapshot } from './parked-visit';
 import { lockScheduleAssignee } from './schedule-assignee-lock';
 import { assertSchedulableAssignee } from './schedulable-assignee';
 import { ScheduleConflictService } from './schedule-conflict.service';
+import { reassignOpenWorkOrder } from './work-orders.service';
 
 /** Visitas que ocupan al responsable: las que se mueven junto con su orden. */
 const MOVABLE_STATUSES = new Set<ScheduleEventStatus>([
@@ -29,16 +31,6 @@ const MOVABLE_STATUSES = new Set<ScheduleEventStatus>([
   ScheduleEventStatus.EN_ROUTE,
   ScheduleEventStatus.IN_PROGRESS,
 ]);
-
-/** Estado de la visita sin dirección ni datos del suscriptor, para la auditoría. */
-const snapshot = (event: ScheduleEvent): Record<string, unknown> => ({
-  type: event.type,
-  status: event.status,
-  assignedUserId: event.assignedUserId,
-  organizationSiteId: event.organizationSiteId ?? null,
-  scheduledStartAt: event.scheduledStartAt,
-  scheduledEndAt: event.scheduledEndAt,
-});
 
 /**
  * Adaptador del puerto MOD11→MOD09 de asignación. Sin `WfmModule`: lo cablea un módulo fino para
@@ -79,10 +71,12 @@ export class ScheduleEventAssignmentService extends WfmEventAssignmentPort {
     if (!input.scheduleEventId) return;
     const event = await manager.findOne(ScheduleEvent, {
       where: { id: input.scheduleEventId, tenantId },
+      withDeleted: true,
       lock: { mode: 'pessimistic_write' },
     });
-    // Visita borrada: no hay nada que mover.
-    if (!event) return;
+    const parked = event !== null && isParkedEvent(event);
+    // Visita borrada: no hay nada que mover, salvo la que está en pendientes (ADR-076 D7).
+    if (!event || (event.deletedAt && !parked)) return;
     if (event.executionOrderId !== input.executionOrderId) {
       throw new ConflictException({
         code: 'EXECUTION_ORDER_EVENT_MISMATCH',
@@ -96,6 +90,36 @@ export class ScheduleEventAssignmentService extends WfmEventAssignmentPort {
 
     await ensureEligible();
 
+    // En pendientes no ocupa la agenda: el horario se comprueba al agendarla de nuevo.
+    if (!parked) await this.assertSlotAvailable(manager, tenantId, event, input);
+
+    const before = scheduleEventAuditSnapshot(event);
+    await manager.update(
+      ScheduleEvent,
+      { id: event.id, tenantId },
+      { assignedUserId: input.assigneeUserId, updatedBy: actor.sub },
+    );
+    await reassignOpenWorkOrder(manager, tenantId, event.workOrderId, input.assigneeUserId);
+    await this.auditService.logWithin(
+      {
+        action: AuditAction.UPDATE,
+        entityType: 'ScheduleEvent',
+        entityId: event.id,
+        userId: actor.sub,
+        oldValue: before,
+        newValue: { ...before, assignedUserId: input.assigneeUserId, fields: ['assignedUserId'] },
+      },
+      manager,
+    );
+  }
+
+  /** Horario operativo (instalaciones) y agenda de la nueva persona. */
+  private async assertSlotAvailable(
+    manager: EntityManager,
+    tenantId: string,
+    event: ScheduleEvent,
+    input: ReassignLinkedEventInput,
+  ): Promise<void> {
     if (event.type === WfmWorkType.INSTALLATION) {
       if (input.timezone === null) {
         throw new ServiceUnavailableException({
@@ -137,23 +161,5 @@ export class ScheduleEventAssignmentService extends WfmEventAssignmentPort {
         message: 'La persona asignada ya tiene un evento activo en ese rango horario',
       });
     }
-
-    const before = snapshot(event);
-    await manager.update(
-      ScheduleEvent,
-      { id: event.id, tenantId },
-      { assignedUserId: input.assigneeUserId, updatedBy: actor.sub },
-    );
-    await this.auditService.logWithin(
-      {
-        action: AuditAction.UPDATE,
-        entityType: 'ScheduleEvent',
-        entityId: event.id,
-        userId: actor.sub,
-        oldValue: before,
-        newValue: { ...before, assignedUserId: input.assigneeUserId, fields: ['assignedUserId'] },
-      },
-      manager,
-    );
   }
 }

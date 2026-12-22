@@ -214,4 +214,124 @@ describe('Visita reagendada y worker (PostgreSQL real)', () => {
     expect(await statusOf(rescheduled)).toBe('IN_PROGRESS');
     expect(await statusOf(closed)).toBe('COMPLETED');
   });
+
+  describe('visita en pendientes (ADR-076 D7) cuya orden avanza en campo', () => {
+    const project = async (
+      method:
+        | 'applyExecutionOrderStarted'
+        | 'applyExecutionOrderBlocked'
+        | 'applyExecutionOrderClosed'
+        | 'applyExecutionOrderFollowUp',
+      executionOrderId: string,
+      result?: string,
+    ) => {
+      type Projection = (
+        c: PoolClient,
+        tenant: string,
+        event: { payload: { executionOrderId: string; result?: string } },
+        scheduleEventId: string | null,
+      ) => Promise<void>;
+      await client.query('BEGIN');
+      try {
+        await client.query(`SET LOCAL search_path TO "${schemaName}"`);
+        await (orders as unknown as Record<typeof method, Projection>)[method](
+          client,
+          tenantId,
+          { payload: { executionOrderId, ...(result ? { result } : {}) } },
+          randomUUID(),
+        );
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+    };
+    const insertRemoved = async (status: string, orderId: string) => {
+      const id = await insertEvent(status, orderId, '2 hours');
+      await pool.query(
+        `UPDATE "${schemaName}".schedule_events SET deleted_at = NOW() WHERE id = $1`,
+        [id],
+      );
+      await pool.query(
+        `INSERT INTO "${schemaName}".visit_requests
+          (id, tenant_id, status, origin_context, work_type, priority, title, requested_by_user_id,
+           schedule_event_id, execution_order_id)
+         VALUES (gen_random_uuid(), $1, 'READY_TO_SCHEDULE', 'CRM', 'SUPPORT', 'NORMAL',
+                 'Visita sintética', $2, $3, $4)`,
+        [tenantId, userId, id, orderId],
+      );
+      return id;
+    };
+    const stateOf = async (id: string) =>
+      (
+        await pool.query(
+          `SELECT se.status::text AS event, se.deleted_at IS NOT NULL AS removed,
+                  vr.status::text AS request, se.scheduled_start_at AS start
+             FROM "${schemaName}".schedule_events se
+             JOIN "${schemaName}".visit_requests vr ON vr.schedule_event_id = se.id
+            WHERE se.id = $1`,
+          [id],
+        )
+      ).rows[0] as { event: string; removed: boolean; request: string; start: Date };
+
+    it('el inicio la devuelve a la agenda con su horario, y el cierre sigue su curso', async () => {
+      const orderId = randomUUID();
+      const id = await insertRemoved('SCHEDULED', orderId);
+      const { start } = await stateOf(id);
+
+      await project('applyExecutionOrderStarted', orderId);
+      expect(await stateOf(id)).toEqual({
+        event: 'IN_PROGRESS',
+        removed: false,
+        request: 'IN_EXECUTION',
+        start,
+      });
+
+      await project('applyExecutionOrderClosed', orderId, 'EXECUTED');
+      expect(await stateOf(id)).toMatchObject({
+        event: 'COMPLETED',
+        removed: false,
+        request: 'CLOSED',
+      });
+    });
+
+    it.each<[string, Parameters<typeof project>[0], string | undefined, string, string]>([
+      [
+        'no ejecutada',
+        'applyExecutionOrderClosed',
+        'NOT_EXECUTED',
+        'CANCELLED',
+        'REQUIRES_RESCHEDULE',
+      ],
+      [
+        'con seguimiento',
+        'applyExecutionOrderFollowUp',
+        undefined,
+        'COMPLETED',
+        'REQUIRES_RESCHEDULE',
+      ],
+      ['bloqueada', 'applyExecutionOrderBlocked', undefined, 'SCHEDULED', 'IN_EXECUTION'],
+    ])(
+      'si solo llega la proyección de una orden %s, también vuelve a la agenda',
+      async (_name, method, result, event, request) => {
+        const orderId = randomUUID();
+        const id = await insertRemoved('SCHEDULED', orderId);
+
+        await project(method, orderId, result);
+
+        expect(await stateOf(id)).toMatchObject({ event, removed: false, request });
+      },
+    );
+
+    it('una visita cancelada o fallida, ya retirada, no reaparece', async () => {
+      for (const status of ['CANCELLED', 'NO_SHOW']) {
+        const orderId = randomUUID();
+        const id = await insertRemoved(status, orderId);
+
+        await project('applyExecutionOrderClosed', orderId, 'NOT_EXECUTED');
+
+        expect((await stateOf(id)).removed).toBe(true);
+      }
+    });
+  });
 });

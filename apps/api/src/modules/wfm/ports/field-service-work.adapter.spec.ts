@@ -1,6 +1,12 @@
 import type { EntityManager } from 'typeorm';
-import { VisitRequest } from '@iwana/db';
-import { TICKET_ACTIVE_VISIT_STATUSES, VisitRequestStatus } from '@iwana/shared';
+import { ScheduleEvent, VisitRequest } from '@iwana/db';
+import {
+  ScheduleEventStatus,
+  TICKET_ACTIVE_VISIT_STATUSES,
+  VisitRequestStatus,
+} from '@iwana/shared';
+import type { AuditService } from '../../audit/audit.service';
+import type { ExecutionOrderSchedulingPort } from '../../tasks/ports/execution-order-scheduling.port';
 import { FieldServiceWorkAdapter } from './field-service-work.adapter';
 
 const TENANT_ID = 'tenant-001';
@@ -13,14 +19,20 @@ type ManagerDouble = { query: jest.Mock; findOne: jest.Mock; update: jest.Mock }
 describe('FieldServiceWorkAdapter', () => {
   let manager: ManagerDouble;
   let adapter: FieldServiceWorkAdapter;
+  const logWithin = jest.fn();
+  const executionOrders = { cancelFromSchedulingWithManager: jest.fn() };
 
   beforeEach(() => {
+    jest.clearAllMocks();
     manager = {
       query: jest.fn().mockResolvedValue([]),
       findOne: jest.fn().mockResolvedValue(null),
       update: jest.fn().mockResolvedValue(undefined),
     };
-    adapter = new FieldServiceWorkAdapter();
+    adapter = new FieldServiceWorkAdapter(
+      { logWithin } as unknown as AuditService,
+      executionOrders as unknown as ExecutionOrderSchedulingPort,
+    );
   });
 
   const asManager = (): EntityManager => manager as unknown as EntityManager;
@@ -32,6 +44,8 @@ describe('FieldServiceWorkAdapter', () => {
       const [sql, params] = manager.query.mock.calls[0];
       expect(sql).toContain('vr.tenant_id = $1::uuid');
       expect(sql).toContain('vr.deleted_at IS NULL');
+      // Una visita en pendientes conserva el vínculo a su cita retirada: no se informa.
+      expect(sql).toContain('se.id::text AS schedule_event_id');
       expect(params).toEqual([TENANT_ID, 'ticket-fixture-1', TICKET_ACTIVE_VISIT_STATUSES]);
     });
 
@@ -136,6 +150,7 @@ describe('FieldServiceWorkAdapter', () => {
         'ticket-b',
       ]);
 
+      expect(manager.query.mock.calls[0][0]).toContain('se.id::text AS schedule_event_id');
       expect(manager.query.mock.calls[0][1]).toEqual([
         TENANT_ID,
         ['ticket-a', 'ticket-b'],
@@ -194,6 +209,7 @@ describe('FieldServiceWorkAdapter', () => {
       expect(result).toEqual({ cancelled: true, visitRequestId: REQUEST_ID });
       expect(manager.findOne).toHaveBeenCalledWith(VisitRequest, {
         where: { tenantId: TENANT_ID, ticketId: 'ticket-fixture-1' },
+        order: { createdAt: 'DESC', id: 'DESC' },
       });
       expect(manager.update).toHaveBeenCalledWith(
         VisitRequest,
@@ -205,6 +221,35 @@ describe('FieldServiceWorkAdapter', () => {
           cancelledByUserId: ACTOR_ID,
         },
       );
+    });
+
+    it('sin el puerto de MOD11 falla antes de dejar abierta la orden de una visita en pendientes', async () => {
+      adapter = new FieldServiceWorkAdapter({ logWithin } as unknown as AuditService);
+      manager.findOne.mockImplementation(async (entity: unknown) =>
+        entity === ScheduleEvent
+          ? {
+              id: EVENT_ID,
+              status: ScheduleEventStatus.SCHEDULED,
+              deletedAt: new Date(),
+              executionOrderId: 'eo-1',
+            }
+          : {
+              id: REQUEST_ID,
+              status: VisitRequestStatus.READY_TO_SCHEDULE,
+              scheduleEventId: EVENT_ID,
+            },
+      );
+
+      await expect(
+        adapter.cancelActiveForTicket(
+          asManager(),
+          TENANT_ID,
+          'ticket-fixture-1',
+          'Resuelto',
+          ACTOR_ID,
+        ),
+      ).rejects.toThrow(/EXECUTION_ORDER_SCHEDULING_PORT no está disponible/);
+      expect(manager.update).not.toHaveBeenCalled();
     });
   });
 });

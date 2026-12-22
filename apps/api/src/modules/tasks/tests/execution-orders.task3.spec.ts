@@ -780,7 +780,10 @@ describe('ExecutionOrdersService — guarda de registro pre-inicio (remediación
 
       it(`registerEvidence tiene éxito en ${status} sin emitir eventos`, async () => {
         const { manager, order, persisted } = buildManager(status);
-        evidenceAssetPort.getAssetStatus.mockResolvedValue({ status: 'AVAILABLE' } as never);
+        evidenceAssetPort.getAssetStatus.mockResolvedValue({
+          status: 'AVAILABLE',
+          mimeType: 'image/jpeg',
+        } as never);
         evidenceAssetPort.claimAsset.mockResolvedValue(undefined as never);
         mockRunInTenantSchema.mockImplementation(async (_ds, _schema, fn) =>
           fn({ manager } as never),

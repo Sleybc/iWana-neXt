@@ -148,7 +148,9 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       new ClosureGateEvaluatorService(),
       // Media ya analizó el archivo: `registerEvidence` solo acepta assets AVAILABLE.
       {
-        getAssetStatus: jest.fn().mockResolvedValue({ status: 'AVAILABLE' }),
+        getAssetStatus: jest
+          .fn()
+          .mockResolvedValue({ status: 'AVAILABLE', mimeType: 'image/jpeg' }),
         claimAsset: jest.fn().mockResolvedValue(undefined),
       } as never,
       undefined,

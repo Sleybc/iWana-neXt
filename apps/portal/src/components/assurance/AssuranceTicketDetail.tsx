@@ -79,7 +79,10 @@ import {
   EXECUTION_ORDER_RESULT_LABELS,
   EXECUTION_ORDER_STATUS_LABELS,
 } from '@/components/operations/operations-labels';
-import { getVisitRequestStatusLabel } from '@/components/scheduling/pending-visits-ui';
+import {
+  getScheduledEventId,
+  getVisitRequestStatusLabel,
+} from '@/components/scheduling/pending-visits-ui';
 import {
   ASSURANCE_EMPTY_QUEUE_LABEL,
   ASSURANCE_QUEUE_OPTIONS,
@@ -1156,7 +1159,7 @@ export function AssuranceTicketDetail({
                             href={getTicketVisitHref(
                               visit.id,
                               hasPermission,
-                              visit.scheduleEventId,
+                              getScheduledEventId(visit),
                             )}
                             label="Ver la visita técnica"
                           />

@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import type { DataSource, QueryRunner } from 'typeorm';
+import { In, Not, type DataSource, type QueryRunner } from 'typeorm';
 import { runInTenantSchema, ScheduleEvent, VisitRequest, WorkOrder } from '@iwana/db';
 import {
   NonRealizationCauseCategory,
@@ -352,6 +352,29 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
       expect(manager.update).not.toHaveBeenCalled();
     });
 
+    it.each(
+      [
+        VisitRequestStatus.CLOSED,
+        VisitRequestStatus.CANCELLED,
+        VisitRequestStatus.REJECTED,
+        VisitRequestStatus.EXPIRED,
+      ].flatMap((status) => [
+        [status, { intent: 'REPROGRAM' as const }] as const,
+        [status, { intent: 'FAILED_ATTEMPT' as const, failureCause: 'CUSTOMER' as const }] as const,
+      ]),
+    )('con la solicitud %s no la reabre (%o)', async (status, input) => {
+      manager.findOne
+        .mockResolvedValueOnce(buildEvent())
+        .mockResolvedValueOnce(buildVisitRequest({ status }));
+
+      await expect(service.moveToPending(EVENT_ID, input, actor)).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'VISIT_REQUEST_CLOSED' },
+      });
+      expect(manager.update).not.toHaveBeenCalled();
+      expect(manager.softDelete).not.toHaveBeenCalled();
+    });
+
     it('intento fallido por causa del cliente: NO_SHOW, suma un intento y pausa el SLA con la causa de la taxonomía', async () => {
       const sla: SlaStub = {
         evaluateSlaAction: jest.fn().mockReturnValue({ action: 'PAUSE', reason: 'cliente' }),
@@ -439,7 +462,11 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
       );
       expect(manager.update).toHaveBeenCalledWith(
         WorkOrder,
-        { id: 'wo-1', tenantId: 'tenant-001' },
+        {
+          id: 'wo-1',
+          tenantId: 'tenant-001',
+          status: Not(In([WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED])),
+        },
         expect.objectContaining({ status: WorkOrderStatus.CANCELLED, closedBy: USER_ID }),
       );
       expect(manager.query).not.toHaveBeenCalled();
@@ -490,7 +517,9 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     });
 
     it('una causa inexistente en el tenant se rechaza con 400 y no escribe', async () => {
-      manager.findOne.mockResolvedValueOnce(buildEvent()).mockResolvedValueOnce(null);
+      manager.findOne
+        .mockResolvedValueOnce(buildEvent({ status: ScheduleEventStatus.NO_SHOW }))
+        .mockResolvedValueOnce(null);
 
       await expect(
         service.reviewNonRealizationCause(EVENT_ID, { nonRealizationCauseId: CAUSE_ID }, actor),
@@ -512,7 +541,12 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     it('reclasificar de no-cliente a cliente suma un intento y conserva la causa del técnico', async () => {
       sla.computeReclassificationRetryDelta.mockReturnValue(1);
       manager.findOne
-        .mockResolvedValueOnce(buildEvent({ nonRealizationCauseId: PREVIOUS_CAUSE_ID }))
+        .mockResolvedValueOnce(
+          buildEvent({
+            status: ScheduleEventStatus.NO_SHOW,
+            nonRealizationCauseId: PREVIOUS_CAUSE_ID,
+          }),
+        )
         .mockResolvedValueOnce(buildCause())
         .mockResolvedValueOnce(
           buildCause({ id: PREVIOUS_CAUSE_ID, category: NonRealizationCauseCategory.OPERATIONAL }),
@@ -548,7 +582,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     it('sin decisión y con una causa que pausa el SLA, pausa la solicitud solo si no estaba pausada', async () => {
       sla.evaluateSlaAction.mockReturnValue({ action: 'PAUSE', reason: 'cliente' });
       manager.findOne
-        .mockResolvedValueOnce(buildEvent())
+        .mockResolvedValueOnce(buildEvent({ status: ScheduleEventStatus.NO_SHOW }))
         .mockResolvedValueOnce(buildCause())
         .mockResolvedValueOnce(buildVisitRequest());
 
@@ -564,7 +598,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     it('si el SLA ya estaba pausado no vuelve a pausarlo', async () => {
       sla.evaluateSlaAction.mockReturnValue({ action: 'PAUSE', reason: 'cliente' });
       manager.findOne
-        .mockResolvedValueOnce(buildEvent())
+        .mockResolvedValueOnce(buildEvent({ status: ScheduleEventStatus.NO_SHOW }))
         .mockResolvedValueOnce(buildCause())
         .mockResolvedValueOnce(
           buildVisitRequest({ slaPausedAt: new Date('2026-05-31T10:00:00Z') }),
@@ -578,6 +612,33 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
         expect.anything(),
       );
     });
+
+    it.each([
+      [ScheduleEventStatus.SCHEDULED, 'CLOSE_CASE' as const],
+      [ScheduleEventStatus.COMPLETED, 'CLOSE_CASE' as const],
+      [ScheduleEventStatus.SCHEDULED, undefined],
+      [ScheduleEventStatus.COMPLETED, undefined],
+    ])(
+      'rechaza revisar la causa de una visita %s con decisión %s y no escribe',
+      async (status, decision) => {
+        manager.findOne.mockResolvedValueOnce(buildEvent({ status }));
+
+        await expect(
+          service.reviewNonRealizationCause(
+            EVENT_ID,
+            { nonRealizationCauseId: CAUSE_ID, ...(decision ? { decision } : {}) },
+            actor,
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'SCHEDULE_EVENT_NOT_UNPERFORMED' },
+        });
+        expect(manager.findOne.mock.calls[0]![1]).toMatchObject({
+          lock: { mode: 'pessimistic_write' },
+        });
+        expect(manager.update).not.toHaveBeenCalled();
+      },
+    );
 
     it('decisión CLOSE_CASE: cancela la OT y la orden de ejecución con la causa en el motivo y cierra la solicitud', async () => {
       manager.findOne
@@ -595,7 +656,11 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
 
       expect(manager.update).toHaveBeenCalledWith(
         WorkOrder,
-        { id: 'wo-1', tenantId: 'tenant-001' },
+        {
+          id: 'wo-1',
+          tenantId: 'tenant-001',
+          status: Not(In([WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED])),
+        },
         expect.objectContaining({ status: WorkOrderStatus.CANCELLED }),
       );
       expect(eoPort.cancelFromSchedulingWithManager).toHaveBeenCalledWith(

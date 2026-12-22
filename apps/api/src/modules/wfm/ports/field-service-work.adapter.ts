@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { VisitRequest } from '@iwana/db';
 import {
@@ -11,6 +11,12 @@ import {
   CancelActiveForTicketResult,
   type TicketActiveVisitSnapshot,
 } from '../../assurance/ports/field-service-work.port';
+import { AuditService } from '../../audit/audit.service';
+import {
+  EXECUTION_ORDER_SCHEDULING_PORT,
+  ExecutionOrderSchedulingPort,
+} from '../../tasks/ports/execution-order-scheduling.port';
+import { cancelParkedEvent, findParkedEvent, lockLinkedEvent } from '../services/parked-visit';
 
 /**
  * Lista positiva del contrato compartido: un estado nuevo del enum no aparece como visita
@@ -58,6 +64,15 @@ function toActiveVisitSnapshot(row: ActiveVisitRow): TicketActiveVisitSnapshot {
  */
 @Injectable()
 export class FieldServiceWorkAdapter extends FieldServiceWorkPort {
+  constructor(
+    private readonly auditService: AuditService,
+    @Optional()
+    @Inject(EXECUTION_ORDER_SCHEDULING_PORT)
+    private readonly executionOrders?: ExecutionOrderSchedulingPort,
+  ) {
+    super();
+  }
+
   async findActiveForTicket(
     manager: EntityManager,
     tenantId: string,
@@ -65,7 +80,7 @@ export class FieldServiceWorkAdapter extends FieldServiceWorkPort {
   ): Promise<TicketActiveVisitSnapshot | null> {
     const rows = (await manager.query(
       `SELECT vr.id::text AS id, vr.status, vr.requested_window_start_at,
-              vr.requested_window_end_at, vr.schedule_event_id::text AS schedule_event_id,
+              vr.requested_window_end_at, se.id::text AS schedule_event_id,
               se.scheduled_start_at, se.scheduled_end_at
          FROM visit_requests vr
          LEFT JOIN schedule_events se
@@ -95,7 +110,7 @@ export class FieldServiceWorkAdapter extends FieldServiceWorkPort {
     const rows = (await manager.query(
       `SELECT DISTINCT ON (vr.ticket_id)
               vr.ticket_id, vr.id::text AS id, vr.status, vr.requested_window_start_at,
-              vr.requested_window_end_at, vr.schedule_event_id::text AS schedule_event_id,
+              vr.requested_window_end_at, se.id::text AS schedule_event_id,
               se.scheduled_start_at, se.scheduled_end_at
          FROM visit_requests vr
          LEFT JOIN schedule_events se
@@ -120,11 +135,21 @@ export class FieldServiceWorkAdapter extends FieldServiceWorkPort {
     reason: string,
     actorUserId: string,
   ): Promise<CancelActiveForTicketResult> {
-    // Buscar VisitRequest activa (no terminal) asociada al ticket
-    const visitRequest = await manager.findOne(VisitRequest, {
+    // La más reciente: un ticket puede conservar solicitudes anteriores ya cerradas.
+    const latest = await manager.findOne(VisitRequest, {
       where: { tenantId, ticketId },
+      order: { createdAt: 'DESC', id: 'DESC' },
     });
+    if (!latest) {
+      return { cancelled: false, visitRequestId: null };
+    }
 
+    // Orden único de bloqueos (visita → solicitud); el estado se decide con las filas bloqueadas.
+    await lockLinkedEvent(manager, tenantId, latest.id);
+    const visitRequest = await manager.findOne(VisitRequest, {
+      where: { id: latest.id, tenantId },
+      lock: { mode: 'pessimistic_write' },
+    });
     if (!visitRequest) {
       return { cancelled: false, visitRequestId: null };
     }
@@ -142,7 +167,19 @@ export class FieldServiceWorkAdapter extends FieldServiceWorkPort {
     }
 
     // Si la visita ya está agendada (SCHEDULED), cancelar con advertencia
-    // pero aun así proceder (el ticket se resolvió, la visita sobra)
+    // pero aun así proceder (el ticket se resolvió, la visita sobra).
+    // En pendientes (ADR-076 D7) nadie más vería la visita ni su orden: se cancelan con ella.
+    const parked = await findParkedEvent(manager, tenantId, visitRequest.scheduleEventId);
+    if (parked) {
+      await cancelParkedEvent(
+        { audit: this.auditService, executionOrders: this.executionOrders },
+        manager,
+        tenantId,
+        parked,
+        reason,
+        { sub: actorUserId },
+      );
+    }
     await manager.update(
       VisitRequest,
       { id: visitRequest.id, tenantId },

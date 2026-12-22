@@ -332,6 +332,11 @@ export class WfmController {
     description:
       'Sin wfm.visit_requests.manage de empresa ni de la sede actual y la nueva, u origen distinto de CRM sin wfm.dispatch.read de empresa.',
   })
+  @ApiResponse({
+    status: 409,
+    description:
+      'VISIT_REQUEST_REFERENCES_LOCKED (la visita en pendientes ya tiene orden de trabajo y no cambia de cliente, oportunidad, ticket ni contrato), o la sede cambió entre la lectura y la escritura.',
+  })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
   async updateVisitRequestContext(
@@ -395,6 +400,11 @@ export class WfmController {
   @HttpCode(HttpStatus.OK)
   @Permissions(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE)
   @ApiOperation({ summary: 'Cancelar una solicitud de visita' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'VISIT_REQUEST_NOT_PENDING (ya agendada, en curso o cerrada), EXECUTION_ORDER_IN_EXECUTION o TERMINAL_EXECUTION_ORDER.',
+  })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
   async cancelVisitRequest(
@@ -414,6 +424,11 @@ export class WfmController {
   @HttpCode(HttpStatus.OK)
   @Permissions(AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE)
   @ApiOperation({ summary: 'Rechazar una solicitud de visita' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'VISIT_REQUEST_NOT_PENDING (ya agendada, en curso o cerrada), EXECUTION_ORDER_IN_EXECUTION o TERMINAL_EXECUTION_ORDER.',
+  })
   // La auditoría de la escritura la emite el servicio, sin el motivo.
   @SkipAudit()
   async rejectVisitRequest(
@@ -541,6 +556,11 @@ export class WfmController {
   @ApiOperation({
     summary: 'Retirar un evento de agenda y devolver su solicitud vinculada a pendiente',
   })
+  @ApiResponse({
+    status: 409,
+    description:
+      'VISIT_REQUEST_CLOSED (la solicitud ya está cancelada, rechazada, vencida o cerrada), EXECUTION_ORDER_IN_EXECUTION, TERMINAL_EXECUTION_ORDER o EXECUTION_ORDER_ANNULLED.',
+  })
   @ApiParam({ name: 'id', format: 'uuid' })
   async moveEventToPending(
     @Param('id', ParseUUIDPipe) id: string,
@@ -630,7 +650,7 @@ export class WfmController {
   @ApiResponse({
     status: 409,
     description:
-      'EXECUTION_ORDER_IN_EXECUTION (visita en camino o en curso, u orden en curso o bloqueada), TERMINAL_EXECUTION_ORDER o EXECUTION_ORDER_EVENT_MISMATCH.',
+      'SCHEDULE_EVENT_EXPIRED (visita vencida: se decide en «Visitas sin realizar»), EXECUTION_ORDER_IN_EXECUTION (visita en camino o en curso, u orden en curso o bloqueada), TERMINAL_EXECUTION_ORDER o EXECUTION_ORDER_EVENT_MISMATCH.',
   })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
@@ -790,6 +810,11 @@ export class WfmController {
     summary: 'Revisar/reclasificar la causa de no realización de un evento (coordinador)',
     description:
       'Persiste la causa autoritativa y notes del coordinador. Para eventos EXPIRED exige decision RESCHEDULE|CLOSE_CASE (ADR-077 D7).',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'SCHEDULE_EVENT_NOT_UNPERFORMED: la visita no está vencida ni cerrada como no realizada.',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
   async reviewNonRealizationCause(

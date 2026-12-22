@@ -14,6 +14,7 @@ import {
   OrganizationBusinessHoursException,
   OrganizationCompanyBusinessHours,
   resolveMigrationDbCredentials,
+  runInTenantSchema,
   ScheduleEvent,
   ScheduleRescheduleLog,
   TenantContext,
@@ -57,6 +58,8 @@ import {
   DEFAULT_NON_REALIZATION_CAUSES,
   NonRealizationCausesService,
 } from '../services/non-realization-causes.service';
+import { FieldServiceWorkAdapter } from '../ports/field-service-work.adapter';
+import { WfmInstallationVisitReadAdapter } from '../ports/wfm-installation-visit-read.adapter';
 import { OperatingWindowResolverService } from '../services/operating-window-resolver.service';
 import { ScheduleConflictService } from '../services/schedule-conflict.service';
 import { ScheduleEventAssignmentService } from '../services/schedule-event-assignment.service';
@@ -83,6 +86,7 @@ const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
 describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (PostgreSQL real)', () => {
   let dataSource: DataSource;
   let visitRequests: VisitRequestsService;
+  let ticketVisits: FieldServiceWorkAdapter;
   let scheduleEvents: ScheduleEventsService;
   let executionOrders: ExecutionOrdersService;
   const expedienteId = randomUUID();
@@ -99,14 +103,14 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
   const inTenant = <T>(operation: () => Promise<T>) =>
     TenantContext.run({ tenantId, schemaName, tenantSlug: 'wfm-flow-it' }, operation);
 
-  const insertVisitRequest = async () => {
+  const insertVisitRequest = async (originRef: string | null = null) => {
     const id = randomUUID();
     await dataSource.query(
       `INSERT INTO ${q('visit_requests')}
         (id, tenant_id, status, origin_context, origin_label, work_type, priority, title, address,
-         municipality, expediente_id, requested_by_user_id)
+         municipality, expediente_id, requested_by_user_id, origin_ref)
        VALUES ($1, $2, $3, $4, 'Oportunidad sintética', $5, $6, 'Soporte sintético',
-               'Dirección sintética', 'Soacha', $7, $8)`,
+               'Dirección sintética', 'Soacha', $7, $8, $9)`,
       [
         id,
         tenantId,
@@ -116,6 +120,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
         WorkOrderPriority.NORMAL,
         expedienteId,
         actor.sub,
+        originRef,
       ],
     );
     return id;
@@ -364,6 +369,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
       none,
       executionOrders,
     );
+    ticketVisits = new FieldServiceWorkAdapter(audit, executionOrders);
     scheduleEvents = new ScheduleEventsService(
       dataSource,
       tenantSettings,
@@ -1002,8 +1008,8 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
 
   describe('cancelar la visita y revisar su causa con la orden avanzada', () => {
     /** Visita nacida de una solicitud, con su orden de trabajo de agenda y su orden de ejecución. */
-    const scheduledFromRequest = async () => {
-      const requestId = await insertVisitRequest();
+    const scheduledFromRequest = async (originRef: string | null = null) => {
+      const requestId = await insertVisitRequest(originRef);
       const person = await insertPerson();
       const day = nextDay();
       await inTenant(() =>
@@ -1015,7 +1021,7 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
         ),
       );
       const request = await requestRow(requestId);
-      return { requestId, eventId: request['schedule_event_id'] as string };
+      return { requestId, person, day, eventId: request['schedule_event_id'] as string };
     };
     const requestRow = async (id: string) =>
       (
@@ -1029,6 +1035,19 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
           Record<string, unknown>
         >
       )[0];
+    /** Espera a que otra sesión quede bloqueada; Postgres solo muestra el inicio de la consulta. */
+    const untilWaitingFor = async (fragment: string) => {
+      for (let tries = 0; tries < 100; tries += 1) {
+        const [waiting] = (await dataSource.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE $1`,
+          [`%${fragment}%`],
+        )) as Array<{ n: number }>;
+        if (waiting!.n > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error(`Ninguna sesión quedó esperando ${fragment}.`);
+    };
     const snapshot = async (requestId: string, eventId: string) => {
       const event = await eventRow(eventId);
       return {
@@ -1106,6 +1125,618 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
         expect((await eventRow(eventId))['reviewed_cause_id']).toBe(cause!.id);
       },
     );
+
+    describe('mover a pendientes para cambiar la cita (ADR-076 D7)', () => {
+      const toPending = (eventId: string) =>
+        inTenant(() => scheduleEvents.moveToPending(eventId, { intent: 'REPROGRAM' }, actor));
+      const scheduleAgain = (requestId: string, person: string, day: string, hour: number) =>
+        inTenant(() =>
+          visitRequests.scheduleVisitRequest(
+            requestId,
+            { assignedUserId: person, ...range(day, hour) },
+            actor,
+            permissions,
+          ),
+        );
+      const ordersOfRequest = async (requestId: string) =>
+        (await dataSource.query(
+          `SELECT * FROM ${q('execution_orders')} WHERE visit_request_id = $1`,
+          [requestId],
+        )) as Array<Record<string, unknown>>;
+
+      const visitAudits = async (eventId: string) =>
+        (await dataSource.query(
+          `SELECT action, new_value FROM ${q('audit_logs')}
+            WHERE entity_type = 'ScheduleEvent' AND entity_id = $1 ORDER BY created_at`,
+          [eventId],
+        )) as Array<Record<string, unknown>>;
+      /** La visita en pendientes y todo lo suyo quedan cerrados, con asiento de la visita. */
+      const expectParkedClosed = async (requestId: string, eventId: string, status: string) => {
+        const after = await snapshot(requestId, eventId);
+        expect(after.request['status']).toBe(status);
+        expect(after.event['status']).toBe(ScheduleEventStatus.CANCELLED);
+        expect(after.event['deleted_at']).not.toBeNull();
+        expect(after.order['status']).toBe(ExecutionOrderStatus.CANCELLED);
+        expect(after.workOrder!['status']).toBe('CANCELLED');
+        expect((await visitAudits(eventId)).at(-1)).toMatchObject({
+          action: 'UPDATE',
+          new_value: { status: 'CANCELLED', fields: ['status'] },
+        });
+      };
+
+      it.each([
+        ['con', () => randomUUID() as string | null],
+        ['sin', () => null],
+      ])(
+        '%s referencia de origen: al agendar otra vez conserva la misma cita y la misma orden',
+        async (_name, originRef) => {
+          const { requestId, eventId } = await scheduledFromRequest(originRef());
+          const before = await snapshot(requestId, eventId);
+          const [next, day] = [await insertPerson(), nextDay()];
+
+          await toPending(eventId);
+          await scheduleAgain(requestId, next, day, 14);
+
+          const after = await snapshot(requestId, eventId);
+          expect(await ordersOfRequest(requestId)).toHaveLength(1);
+          expect(after.request).toMatchObject({
+            status: VisitRequestStatus.SCHEDULED,
+            schedule_event_id: eventId,
+            execution_order_id: before.order['id'],
+            work_order_id: before.event['work_order_id'],
+          });
+          expect(after.event).toMatchObject({
+            status: ScheduleEventStatus.SCHEDULED,
+            deleted_at: null,
+            assigned_user_id: next,
+            execution_order_id: before.order['id'],
+          });
+          expect(after.workOrder!['assigned_user_id']).toBe(next);
+          expect(iso(after.event['scheduled_start_at'])).toBe(range(day, 14).scheduledStartAt);
+          expect(after.order).toMatchObject({
+            id: before.order['id'],
+            status: ExecutionOrderStatus.ASSIGNED,
+            assigned_technician_id: next,
+          });
+          expect(iso(after.order['planned_window_start_at'])).toBe(range(day, 14).scheduledStartAt);
+          expect(await logsOf(eventId)).toHaveLength(1);
+          // Asiento de la visita al reactivarla: nombres de campos, sin direcciones.
+          const audited = (await visitAudits(eventId)).at(-1)!;
+          expect(audited['action']).toBe('UPDATE');
+          expect((audited['new_value'] as { fields: string[] }).fields).toEqual(
+            expect.arrayContaining(['scheduledStartAt', 'scheduledEndAt', 'assignedUserId']),
+          );
+          expect(JSON.stringify(audited)).not.toContain('Dirección');
+        },
+      );
+
+      it('en pendientes la cita sale de la agenda y libera el hueco; la orden queda igual', async () => {
+        const { requestId, eventId, person, day } = await scheduledFromRequest(randomUUID());
+        const before = await snapshot(requestId, eventId);
+
+        await toPending(eventId);
+
+        const parked = await snapshot(requestId, eventId);
+        expect(parked.event).toMatchObject({
+          status: ScheduleEventStatus.SCHEDULED,
+          deleted_at: expect.any(Date),
+        });
+        expect(parked.request).toMatchObject({
+          status: VisitRequestStatus.READY_TO_SCHEDULE,
+          schedule_event_id: eventId,
+          execution_order_id: before.order['id'],
+          work_order_id: before.event['work_order_id'],
+          scheduled_at: null,
+        });
+        expect(parked.order).toEqual(before.order);
+        expect(parked.workOrder).toEqual(before.workOrder);
+        await expect(newEvent(person, day, 9)).resolves.toBeDefined();
+      });
+
+      it('reasignar la orden en pendientes lleva consigo la cita retirada y su work order', async () => {
+        const { requestId, eventId, day } = await scheduledFromRequest();
+        await toPending(eventId);
+        const next = await insertPerson();
+        // Un cruce en el horario anterior no impide reasignar: la cita no ocupa la agenda.
+        await newEvent(next, day, 9);
+
+        await inTenant(async () =>
+          executionOrders.assign(
+            (await orderOf(eventId))['id'] as string,
+            { assigneeType: 'TECHNICIAN', assigneeId: next },
+            actor,
+          ),
+        );
+
+        const after = await snapshot(requestId, eventId);
+        expect(after.order['assigned_technician_id']).toBe(next);
+        expect(after.event).toMatchObject({
+          assigned_user_id: next,
+          status: ScheduleEventStatus.SCHEDULED,
+          deleted_at: expect.any(Date),
+        });
+        expect(after.workOrder!['assigned_user_id']).toBe(next);
+        expect(after.request['status']).toBe(VisitRequestStatus.READY_TO_SCHEDULE);
+      });
+
+      it('una solicitud nueva del mismo expediente con otra referencia choca con la visita en pendientes', async () => {
+        const otherExpediente = randomUUID();
+        const { requestId, eventId, person } = await scheduledFromRequest();
+        for (const [table, id] of [
+          ['schedule_events', eventId],
+          ['visit_requests', requestId],
+        ]) {
+          await dataSource.query(`UPDATE ${q(table!)} SET expediente_id = $2 WHERE id = $1`, [
+            id,
+            otherExpediente,
+          ]);
+        }
+        const create = () =>
+          inTenant(() =>
+            visitRequests.createVisitRequest(
+              {
+                originContext: WorkOrderSourceContext.CRM,
+                originRef: `OP-${randomUUID()}`,
+                expedienteId: otherExpediente,
+                workType: WfmWorkType.SUPPORT,
+                title: 'Solicitud sintética',
+              } as never,
+              actor,
+              [...permissions, AccessPermissionKey.WFM_SCHEDULE_MANAGE],
+            ),
+          );
+        await toPending(eventId);
+
+        expect(await rejectionOf(create)).toMatchObject({
+          error: 'DUPLICATE_ACTIVE_WORK',
+          activeVisitRequestId: requestId,
+          activeScheduleEventId: eventId,
+        });
+
+        // La misma visita se puede agendar, y con la solicitud cancelada ya no bloquea.
+        await scheduleAgain(requestId, person, nextDay(), 10);
+        await toPending(eventId);
+        await inTenant(() =>
+          visitRequests.cancelVisitRequest(
+            requestId,
+            { cancelReason: 'Motivo sintético' },
+            actor,
+            permissions,
+          ),
+        );
+        await expect(create()).resolves.toBeDefined();
+      });
+
+      it('con la solicitud ya cancelada no se mueve la visita a pendientes ni cambia nada', async () => {
+        const { requestId, eventId } = await scheduledFromRequest();
+        await dataSource.query(
+          `UPDATE ${q('visit_requests')} SET status = 'CANCELLED' WHERE id = $1`,
+          [requestId],
+        );
+        const before = await snapshot(requestId, eventId);
+
+        expect((await rejectionOf(() => toPending(eventId))).code).toBe('VISIT_REQUEST_CLOSED');
+        expect(await snapshot(requestId, eventId)).toEqual(before);
+      });
+
+      it('para CRM la instalación sigue vigente mientras está en pendientes', async () => {
+        const { eventId } = await scheduledFromRequest(expedienteId);
+        // El tipo se cambia aquí para no depender de la franja de instalaciones.
+        for (const [table, column, type] of [
+          ['schedule_events', 'id', 'type'],
+          ['execution_orders', 'schedule_event_id', 'work_type'],
+        ]) {
+          await dataSource.query(
+            `UPDATE ${q(table!)} SET ${type} = 'INSTALLATION' WHERE ${column} = $1`,
+            [eventId],
+          );
+        }
+        const crmVisits = new WfmInstallationVisitReadAdapter(dataSource, executionOrders);
+
+        await toPending(eventId);
+
+        await expect(
+          inTenant(() => crmVisits.getInstallationVisitProgress(expedienteId)),
+        ).resolves.toEqual({ state: 'ACTIVE', lastOutcome: null });
+      });
+
+      it('la dirección corregida en pendientes llega a la cita y a la orden', async () => {
+        const { requestId, eventId, person } = await scheduledFromRequest();
+        await toPending(eventId);
+        await dataSource.query(
+          `UPDATE ${q('visit_requests')} SET address = 'Dirección sintética corregida' WHERE id = $1`,
+          [requestId],
+        );
+        await dataSource.query(
+          `UPDATE ${q('schedule_events')} SET description = 'Instrucción anterior' WHERE id = $1`,
+          [eventId],
+        );
+        await dataSource.query(
+          `UPDATE ${q('execution_orders')} SET work_instructions = 'Instrucción anterior'
+            WHERE schedule_event_id = $1`,
+          [eventId],
+        );
+
+        await scheduleAgain(requestId, person, nextDay(), 10);
+
+        const after = await snapshot(requestId, eventId);
+        expect(after.event['address']).toBe('Dirección sintética corregida');
+        expect(after.order).toMatchObject({
+          service_address: 'Dirección sintética corregida',
+          work_summary: 'Soporte sintético',
+          // La descripción se borró en pendientes: la orden no conserva la instrucción anterior.
+          work_instructions: null,
+        });
+      });
+
+      it('agendar otra vez en otra sede se rechaza y no cambia nada', async () => {
+        const { requestId, eventId, person } = await scheduledFromRequest();
+        await toPending(eventId);
+        await dataSource.query(
+          `UPDATE ${q('execution_orders')} SET organization_site_id = $2 WHERE schedule_event_id = $1`,
+          [eventId, randomUUID()],
+        );
+        await dataSource.query(
+          `UPDATE ${q('schedule_events')} SET organization_site_id = $2 WHERE id = $1`,
+          [eventId, randomUUID()],
+        );
+        const before = await snapshot(requestId, eventId);
+
+        const rejection = await rejectionOf(() => scheduleAgain(requestId, person, nextDay(), 10));
+
+        expect(rejection.code).toBe(E.EXECUTION_ORDER_SITE_MISMATCH);
+        expect(await snapshot(requestId, eventId)).toEqual(before);
+      });
+
+      it.each(['IN_PROGRESS', 'BLOCKED'])(
+        'con la orden en %s no se puede mover a pendientes ni agendar otra vez',
+        async (status) => {
+          const setOrder = (eventId: string, value: string) =>
+            dataSource.query(
+              `UPDATE ${q('execution_orders')} SET status = $2 WHERE schedule_event_id = $1`,
+              [eventId, value],
+            );
+          const { requestId, eventId, person } = await scheduledFromRequest();
+          await setOrder(eventId, status);
+          const before = await snapshot(requestId, eventId);
+          expect((await rejectionOf(() => toPending(eventId))).code).toBe(
+            'EXECUTION_ORDER_IN_EXECUTION',
+          );
+          expect(await snapshot(requestId, eventId)).toEqual(before);
+
+          // Y si el técnico la inicia cuando ya estaba en pendientes.
+          await setOrder(eventId, 'ASSIGNED');
+          await toPending(eventId);
+          await setOrder(eventId, status);
+          const parked = await snapshot(requestId, eventId);
+          const again = await rejectionOf(() => scheduleAgain(requestId, person, nextDay(), 10));
+          expect(again.code).toBe('EXECUTION_ORDER_IN_EXECUTION');
+          expect(await snapshot(requestId, eventId)).toEqual(parked);
+        },
+      );
+
+      it.each([
+        [
+          'cancelar',
+          VisitRequestStatus.CANCELLED,
+          (id: string) =>
+            visitRequests.cancelVisitRequest(
+              id,
+              { cancelReason: 'Motivo sintético' },
+              actor,
+              permissions,
+            ),
+        ],
+        [
+          'rechazar',
+          VisitRequestStatus.REJECTED,
+          (id: string) =>
+            visitRequests.rejectVisitRequest(
+              id,
+              { rejectReason: 'Motivo sintético' },
+              actor,
+              permissions,
+            ),
+        ],
+      ])(
+        '%s la solicitud en pendientes cierra también su cita y sus órdenes',
+        async (_n, status, close) => {
+          const { requestId, eventId } = await scheduledFromRequest(randomUUID());
+          await toPending(eventId);
+
+          await inTenant(() => close(requestId));
+
+          await expectParkedClosed(requestId, eventId, status);
+        },
+      );
+
+      it('cerrar el caso por límite de intentos cierra también la cita en pendientes y sus órdenes', async () => {
+        const { requestId, eventId, person } = await scheduledFromRequest();
+        await toPending(eventId);
+        await dataSource.query(`UPDATE ${q('visit_requests')} SET retry_count = 3 WHERE id = $1`, [
+          requestId,
+        ]);
+
+        await inTenant(() =>
+          visitRequests.scheduleVisitRequest(
+            requestId,
+            {
+              assignedUserId: person,
+              ...range(nextDay(), 10),
+              attemptDecision: 'CLOSE_CASE',
+              closeReason: 'Motivo sintético',
+            },
+            actor,
+            permissions,
+          ),
+        );
+
+        await expectParkedClosed(requestId, eventId, VisitRequestStatus.CANCELLED);
+      });
+
+      describe('resolver el ticket con la visita en pendientes', () => {
+        const parkedOfTicket = async () => {
+          const ticketId = randomUUID();
+          // Una solicitud anterior del mismo ticket, ya cerrada, no oculta la vigente.
+          const previous = await insertVisitRequest();
+          await dataSource.query(
+            `UPDATE ${q('visit_requests')}
+                SET ticket_id = $2, status = 'CANCELLED', created_at = now() - interval '1 day'
+              WHERE id = $1`,
+            [previous, ticketId],
+          );
+          const visit = await scheduledFromRequest();
+          await toPending(visit.eventId);
+          await dataSource.query(`UPDATE ${q('visit_requests')} SET ticket_id = $2 WHERE id = $1`, [
+            visit.requestId,
+            ticketId,
+          ]);
+          return { ...visit, ticketId };
+        };
+        const resolveTicket = (ticketId: string) =>
+          inTenant(() =>
+            runInTenantSchema(dataSource, schemaName, (qr) =>
+              ticketVisits.cancelActiveForTicket(
+                qr.manager,
+                tenantId,
+                ticketId,
+                'Ticket resuelto por canal remoto',
+                actor.sub,
+              ),
+            ),
+          );
+
+        it('cancela la cita, la work order y la orden junto con la solicitud', async () => {
+          const { requestId, eventId, ticketId } = await parkedOfTicket();
+
+          await expect(resolveTicket(ticketId)).resolves.toEqual({
+            cancelled: true,
+            visitRequestId: requestId,
+          });
+
+          await expectParkedClosed(requestId, eventId, VisitRequestStatus.CANCELLED);
+        });
+
+        it('con la orden en curso se rechaza y no cambia nada', async () => {
+          const { requestId, eventId, ticketId } = await parkedOfTicket();
+          await dataSource.query(
+            `UPDATE ${q('execution_orders')} SET status = 'IN_PROGRESS' WHERE schedule_event_id = $1`,
+            [eventId],
+          );
+          const before = await snapshot(requestId, eventId);
+
+          expect((await rejectionOf(() => resolveTicket(ticketId))).code).toBe(
+            'EXECUTION_ORDER_IN_EXECUTION',
+          );
+          expect(await snapshot(requestId, eventId)).toEqual(before);
+        });
+      });
+
+      describe('con la orden cerrada mientras la cita está en pendientes', () => {
+        it.each([
+          ['anulada', "status = 'CANCELLED', is_annulled = TRUE"],
+          ['cancelada', "status = 'CANCELLED'"],
+          ['no ejecutada', "status = 'NOT_EXECUTED'"],
+        ])(
+          'orden %s: agendar cierra la cita anterior y crea cita y orden nuevas',
+          async (_name, change) => {
+            const { requestId, eventId, person } = await scheduledFromRequest(randomUUID());
+            await toPending(eventId);
+            await dataSource.query(
+              `UPDATE ${q('execution_orders')} SET ${change} WHERE schedule_event_id = $1`,
+              [eventId],
+            );
+            const old = await snapshot(requestId, eventId);
+
+            await scheduleAgain(requestId, person, nextDay(), 10);
+
+            const request = await requestRow(requestId);
+            expect(request['status']).toBe(VisitRequestStatus.SCHEDULED);
+            expect(request['schedule_event_id']).not.toBe(eventId);
+            const fresh = await snapshot(requestId, request['schedule_event_id'] as string);
+            expect(fresh.event).toMatchObject({ status: 'SCHEDULED', deleted_at: null });
+            expect(fresh.order).toMatchObject({
+              id: request['execution_order_id'],
+              status: 'ASSIGNED',
+            });
+            expect(fresh.order['id']).not.toBe(old.order['id']);
+            const closed = await snapshot(requestId, eventId);
+            expect(closed.event['status']).toBe(ScheduleEventStatus.CANCELLED);
+            expect(closed.event['deleted_at']).not.toBeNull();
+            expect(closed.order).toEqual(old.order);
+            expect(closed.workOrder!['status']).toBe('CANCELLED');
+          },
+        );
+
+        it('orden ya ejecutada: agendar se rechaza hasta que la proyección cierre la solicitud', async () => {
+          const { requestId, eventId, person } = await scheduledFromRequest();
+          await toPending(eventId);
+          await dataSource.query(
+            `UPDATE ${q('execution_orders')} SET status = 'COMPLETED' WHERE schedule_event_id = $1`,
+            [eventId],
+          );
+          const before = await snapshot(requestId, eventId);
+
+          const rejection = await rejectionOf(() =>
+            scheduleAgain(requestId, person, nextDay(), 10),
+          );
+
+          expect(rejection.code).toBe('TERMINAL_EXECUTION_ORDER');
+          expect(await snapshot(requestId, eventId)).toEqual(before);
+        });
+      });
+
+      it.each(['subscriberId', 'expedienteId', 'ticketId', 'contractId'] as const)(
+        'en pendientes no se puede cambiar %s; reenviar el mismo valor y corregir lo demás sí',
+        async (field) => {
+          const { requestId, eventId } = await scheduledFromRequest();
+          const manage = [...permissions, AccessPermissionKey.WFM_VISIT_REQUESTS_MANAGE];
+          const update = (input: Record<string, unknown>) =>
+            inTenant(() =>
+              visitRequests.updateVisitRequestContext(requestId, input as never, actor, manage),
+            );
+          await toPending(eventId);
+          const before = await snapshot(requestId, eventId);
+
+          const rejection = await rejectionOf(() => update({ [field]: randomUUID() }));
+
+          expect(rejection.code).toBe('VISIT_REQUEST_REFERENCES_LOCKED');
+          expect(await snapshot(requestId, eventId)).toEqual(before);
+          await expect(
+            update({ expedienteId, address: 'Dirección sintética corregida' }),
+          ).resolves.toBeDefined();
+        },
+      );
+
+      it('cancelar la solicitud a la vez que la proyección del inicio no se interbloquea', async () => {
+        const { requestId, eventId } = await scheduledFromRequest();
+        await toPending(eventId);
+        // Los mismos dos pasos y en el mismo orden que el worker: visita y luego solicitud.
+        const projection = dataSource.createQueryRunner();
+        await projection.connect();
+        try {
+          await projection.startTransaction();
+          await projection.query(
+            `UPDATE ${q('schedule_events')} SET status = 'IN_PROGRESS', deleted_at = NULL WHERE id = $1`,
+            [eventId],
+          );
+          const cancelling = rejectionOf(() =>
+            inTenant(() =>
+              visitRequests.cancelVisitRequest(
+                requestId,
+                { cancelReason: 'Motivo sintético' },
+                actor,
+                permissions,
+              ),
+            ),
+          );
+          await untilWaitingFor('schedule_events');
+          await projection.query(
+            `UPDATE ${q('visit_requests')} SET status = 'IN_EXECUTION' WHERE id = $1`,
+            [requestId],
+          );
+          await projection.commitTransaction();
+
+          expect((await cancelling).code).toBe('VISIT_REQUEST_NOT_PENDING');
+        } finally {
+          if (projection.isTransactionActive) await projection.rollbackTransaction();
+          await projection.release();
+        }
+        expect((await eventRow(eventId))['status']).toBe(ScheduleEventStatus.IN_PROGRESS);
+      });
+    });
+
+    it('reagendar, editar y asignar a otra persona llevan consigo la work order abierta', async () => {
+      const { eventId, day } = await scheduledFromRequest();
+      const assigneeOfWorkOrder = async () =>
+        (await workOrderRow((await eventRow(eventId))['work_order_id']))!['assigned_user_id'];
+      const [first, second, third] = [
+        await insertPerson(),
+        await insertPerson(),
+        await insertPerson(),
+      ];
+
+      await doReschedule(
+        eventId,
+        await rescheduleBody(eventId, day, 14, { assignedUserId: first }),
+      );
+      expect(await assigneeOfWorkOrder()).toBe(first);
+      await inTenant(() => scheduleEvents.update(eventId, { assignedUserId: second }, actor));
+      expect(await assigneeOfWorkOrder()).toBe(second);
+      await inTenant(async () =>
+        executionOrders.assign(
+          (await orderOf(eventId))['id'] as string,
+          { assigneeType: 'TECHNICIAN', assigneeId: third },
+          actor,
+        ),
+      );
+      expect(await assigneeOfWorkOrder()).toBe(third);
+    });
+
+    it('cancelar no pisa el cierre de una orden de agenda ya terminada', async () => {
+      const { requestId, eventId } = await scheduledFromRequest();
+      const { event } = await snapshot(requestId, eventId);
+      await dataSource.query(
+        `UPDATE ${q('work_orders')}
+            SET status = 'DONE', closed_by = $2, closed_at = '2026-01-01T10:00:00Z' WHERE id = $1`,
+        [event['work_order_id'], randomUUID()],
+      );
+      const closed = await workOrderRow(event['work_order_id']);
+
+      await inTenant(() => scheduleEvents.cancel(eventId, actor));
+
+      expect((await eventRow(eventId))['status']).toBe(ScheduleEventStatus.CANCELLED);
+      expect(await workOrderRow(event['work_order_id'])).toEqual(closed);
+    });
+
+    it('cancelar una visita vencida se rechaza y no cambia nada (ADR-077 D7)', async () => {
+      const { requestId, eventId } = await scheduledFromRequest();
+      await dataSource.query(
+        `UPDATE ${q('schedule_events')} SET status = 'EXPIRED' WHERE id = $1`,
+        [eventId],
+      );
+      const before = await snapshot(requestId, eventId);
+
+      const rejection = await rejectionOf(() =>
+        inTenant(() => scheduleEvents.cancel(eventId, actor)),
+      );
+
+      expect(rejection.code).toBe('SCHEDULE_EVENT_EXPIRED');
+      expect(await snapshot(requestId, eventId)).toEqual(before);
+    });
+
+    it('un cierre en campo sin confirmar no queda pisado por un intento fallido simultáneo', async () => {
+      const { eventId } = await scheduledFromRequest();
+      const field = dataSource.createQueryRunner();
+      await field.connect();
+      try {
+        await field.startTransaction();
+        await field.query(
+          `UPDATE ${q('execution_orders')}
+              SET status = 'COMPLETED', version = version + 1 WHERE schedule_event_id = $1`,
+          [eventId],
+        );
+        const attempt = rejectionOf(() =>
+          inTenant(() =>
+            scheduleEvents.moveToPending(
+              eventId,
+              { intent: 'FAILED_ATTEMPT', failureCause: 'OPERATIONAL' },
+              actor,
+            ),
+          ),
+        );
+        // Confirma el cierre cuando el intento ya espera la fila de la orden.
+        await untilWaitingFor('"ExecutionOrder"');
+        await field.commitTransaction();
+
+        expect((await attempt).code).toBe('TERMINAL_EXECUTION_ORDER');
+      } finally {
+        if (field.isTransactionActive) await field.rollbackTransaction();
+        await field.release();
+      }
+      expect((await orderOf(eventId))['status']).toBe('COMPLETED');
+      expect((await eventRow(eventId))['status']).toBe(ScheduleEventStatus.SCHEDULED);
+    });
   });
 
   describe('cancelar cruzado con reagendar, editar y asignar (orden de bloqueos visita → orden)', () => {

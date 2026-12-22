@@ -70,6 +70,7 @@ function buildManager(overrides: Record<string, jest.Mock> = {}) {
 
 function buildDuplicateQb(getOne: jest.Mock) {
   return {
+    withDeleted: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),

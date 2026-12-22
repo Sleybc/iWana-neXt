@@ -17,6 +17,7 @@ import { SubscribersService } from '../../crm/subscribers/subscribers.service';
 import { PartyPrivacyMarkEntity } from '../../privacy/entities/party-privacy-mark.entity';
 import { PrivacyMarksAdapter } from '../../privacy/marks/privacy-marks.adapter';
 import { AssuranceTicketReferenceReadAdapter } from '../../assurance/ports/assurance-ticket-reference-read.adapter';
+import { WfmScheduleEventTitularReadAdapter } from '../../wfm/ports/wfm-schedule-event-titular-read.adapter';
 import {
   ExecutionOrderConsoleLinksService,
   type ExecutionOrderConsoleLinkSource,
@@ -114,6 +115,19 @@ describeWithDb('MOD11 enlaces de la consola — PostgreSQL real, adaptadores rea
                'Dirección sintética', $6)`,
       [row.id, owner, row.partyId ?? null, row.anonymized ?? false, row.firstName, actorId],
     );
+  }
+
+  async function insertVisit(removed: boolean, owner = tenantId): Promise<string> {
+    const id = randomUUID();
+    await admin.query(
+      `INSERT INTO ${q}.schedule_events
+         (id, tenant_id, type, status, title, scheduled_start_at, scheduled_end_at,
+          assigned_user_id, created_by, deleted_at)
+       VALUES ($1, $2, 'SUPPORT', 'SCHEDULED', 'Visita sintética', now(), now() + interval '1 hour',
+               $3, $3, CASE WHEN $4 THEN now() END)`,
+      [id, owner, actorId, removed],
+    );
+    return id;
   }
 
   async function insertTicket(schemaQ: string, owner: string, id: string, number: string) {
@@ -232,6 +246,7 @@ describeWithDb('MOD11 enlaces de la consola — PostgreSQL real, adaptadores rea
       single,
       crmPort,
       new AssuranceTicketReferenceReadAdapter(),
+      new WfmScheduleEventTitularReadAdapter(),
     );
   }, 480_000);
 
@@ -261,7 +276,7 @@ describeWithDb('MOD11 enlaces de la consola — PostgreSQL real, adaptadores rea
   }, 120_000);
 
   it('titular normal y ticket propio: nombre de CRM, dirección de la OT y número del ticket', async () => {
-    const eventId = randomUUID();
+    const eventId = await insertVisit(false);
     const links = await resolve({
       subscriberId: ids.plainSubscriber,
       ticketId: ids.ticket,
@@ -291,6 +306,13 @@ describeWithDb('MOD11 enlaces de la consola — PostgreSQL real, adaptadores rea
       expect(JSON.stringify(links)).not.toMatch(/Bruno|Carla|Dirección de servicio/);
     },
   );
+
+  it('una visita retirada de la agenda, o de otro tenant en el mismo schema, no tiene enlace', async () => {
+    expect((await resolve({ scheduleEventId: await insertVisit(true) })).visit).toBeNull();
+    expect(
+      (await resolve({ scheduleEventId: await insertVisit(false, otherTenantId) })).visit,
+    ).toBeNull();
+  });
 
   it('CA-11: fila del mismo schema con otro tenant_id no cruza', async () => {
     const links = await resolve({

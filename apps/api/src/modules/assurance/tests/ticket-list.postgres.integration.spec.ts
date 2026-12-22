@@ -246,7 +246,7 @@ describeWithDb('Assurance listado de tickets paso 2 — PostgreSQL real', () => 
       } as unknown as CrmSubscriberReadPort,
       { isSaturdayBusinessDay: async () => false } as never,
       {} as never,
-      new FieldServiceWorkAdapter(),
+      new FieldServiceWorkAdapter({} as never),
       executionOrders,
       new AssuranceAssigneeNamesAdapter(),
     );

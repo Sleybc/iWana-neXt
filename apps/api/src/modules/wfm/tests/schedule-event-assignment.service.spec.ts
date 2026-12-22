@@ -1,5 +1,5 @@
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
-import { ScheduleEvent } from '@iwana/db';
+import { ScheduleEvent, WorkOrder } from '@iwana/db';
 import { ScheduleEventStatus, WfmWorkType } from '@iwana/shared';
 import type { UsersService } from '../../users/users.service';
 import type { AuditService } from '../../audit/audit.service';
@@ -204,6 +204,42 @@ describe('ScheduleEventAssignmentService.reassignLinkedEventWithManager', () => 
     manager.findOne.mockResolvedValue(null);
 
     await expect(run()).resolves.toBeUndefined();
+    expect(manager.update).not.toHaveBeenCalled();
+  });
+
+  it('en pendientes cambia de persona sin comprobar horario ni agenda, que se comprueban al agendarla', async () => {
+    manager.findOne.mockResolvedValue(
+      buildEvent({ type: WfmWorkType.INSTALLATION, deletedAt: new Date(), workOrderId: 'wo-1' }),
+    );
+
+    await run();
+
+    expect(manager.findOne).toHaveBeenCalledWith(
+      ScheduleEvent,
+      expect.objectContaining({ withDeleted: true }),
+    );
+    expect(manager.update).toHaveBeenCalledWith(
+      ScheduleEvent,
+      { id: EVENT_ID, tenantId: TENANT },
+      { assignedUserId: NEW_ID, updatedBy: OLD_ID },
+    );
+    expect(manager.update).toHaveBeenCalledWith(
+      WorkOrder,
+      expect.objectContaining({ id: 'wo-1', tenantId: TENANT }),
+      { assignedUserId: NEW_ID },
+    );
+    expect(windows.resolveWithManager).not.toHaveBeenCalled();
+    expect(conflicts.findConflictWithManager).not.toHaveBeenCalled();
+    expect(audit.logWithin).toHaveBeenCalledTimes(1);
+  });
+
+  it('una visita borrada que no está en pendientes no se toca', async () => {
+    manager.findOne.mockResolvedValue(
+      buildEvent({ status: ScheduleEventStatus.IN_PROGRESS, deletedAt: new Date() }),
+    );
+
+    await run();
+
     expect(manager.update).not.toHaveBeenCalled();
   });
 

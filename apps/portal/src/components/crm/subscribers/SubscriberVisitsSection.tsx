@@ -32,6 +32,7 @@ import {
 import {
   getVisitRequestStatusLabel,
   getVisitRequestStatusVariant,
+  getScheduledEventId,
 } from '@/components/scheduling/pending-visits-ui';
 import { buildPendingVisitSchedulingHref } from '@/components/scheduling/pending-visit-scheduling-handoff';
 
@@ -238,7 +239,7 @@ function buildAgendamientoHref(entry: VisitEntry, timeZone: string | null): stri
   return buildVisitAgendaHref(
     {
       visitRequestId: request?.id ?? null,
-      scheduleEventId: request ? (request.scheduleEventId ?? null) : (entry.event?.id ?? null),
+      scheduleEventId: request ? getScheduledEventId(request) : (entry.event?.id ?? null),
       date: entry.date,
     },
     timeZone,

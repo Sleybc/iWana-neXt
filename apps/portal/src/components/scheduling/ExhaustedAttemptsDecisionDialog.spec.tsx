@@ -100,6 +100,19 @@ describe('ExhaustedAttemptsDecisionDialog', () => {
     });
   });
 
+  it('avisa que cerrar el caso también cancela la orden de trabajo', () => {
+    render(
+      <ExhaustedAttemptsDecisionDialog
+        open
+        visitRequest={buildVisitRequest()}
+        onOpenChange={jest.fn()}
+        onConfirm={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Si tiene orden de trabajo, también se cancela\./)).toBeInTheDocument();
+  });
+
   it('permite forzar el reagendamiento sin motivo', async () => {
     const onConfirm = jest.fn();
 

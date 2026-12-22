@@ -123,6 +123,9 @@ jest.mock('@/lib/api-client', () => ({
       // plantilla queda reservado a la gestión (roles ADMIN/NOC/SUPPORT).
       listTemplateVersions: jest.fn(),
       close: jest.fn(),
+      uploadEvidenceAsset: jest.fn(),
+      getEvidenceAsset: jest.fn(),
+      registerEvidence: jest.fn(),
     },
     create: jest.fn(),
   },
@@ -538,6 +541,42 @@ describe('ExecutionOrdersClient', () => {
       expect(await screen.findByText(message)).toBeInTheDocument();
       expect(screen.getByText('No se pudo cerrar la orden')).toBeInTheDocument();
       await waitFor(() => expect(wfmApi.nonRealizationCauses.list).toHaveBeenCalledTimes(loads));
+    });
+
+    it('una foto que no es imagen se explica en la alerta de cierre y no cierra', async () => {
+      const message = 'La evidencia de tipo foto debe ser una imagen.';
+      jest
+        .mocked(wfmApi.nonRealizationCauses.list)
+        .mockResolvedValue([{ ...cause, requiresEvidence: true }]);
+      jest.mocked(tasksApi.executionOrders.close).mockClear();
+      jest.mocked(tasksApi.executionOrders.uploadEvidenceAsset).mockResolvedValue({
+        mediaAssetId: 'asset-1',
+        expiresAt: '2999-01-01T00:00:00.000Z',
+      } as never);
+      jest
+        .mocked(tasksApi.executionOrders.getEvidenceAsset)
+        .mockResolvedValue({ status: 'AVAILABLE' } as never);
+      jest.mocked(tasksApi.executionOrders.registerEvidence).mockRejectedValueOnce(
+        Object.assign(Object.create(ApiError.prototype), {
+          status: 400,
+          code: 'EVIDENCE_PHOTO_NOT_IMAGE',
+          message,
+        }),
+      );
+      await openClosableOrder();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('option', { name: 'No ejecutada' }));
+      await user.click(screen.getByText('El cliente no estaba'));
+      const input = screen.getByLabelText('Evidencia de intento fallido');
+      expect(input).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+      await user.upload(input, new File(['x'], 'sitio.jpg', { type: 'image/jpeg' }));
+      await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
+      await user.click(screen.getByRole('button', { name: 'Cerrar OT' }));
+      await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.getByText('No se pudo cerrar la orden')).toBeInTheDocument();
+      expect(tasksApi.executionOrders.close).not.toHaveBeenCalled();
     });
 
     it('no pide el catálogo a quien no puede cerrar órdenes', async () => {

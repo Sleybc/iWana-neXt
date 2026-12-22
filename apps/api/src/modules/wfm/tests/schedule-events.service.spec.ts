@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, In, Not } from 'typeorm';
 import { TenantContext, runInTenantSchema } from '@iwana/db';
 import {
   AccessPermissionKey,
@@ -957,6 +957,11 @@ describe('ScheduleEventsService', () => {
       workOrderId: 'wo-200',
       executionOrderId: 'eo-200',
       status: ScheduleEventStatus.SCHEDULED,
+      scheduledStartAt: new Date('2026-06-02T14:00:00Z'),
+      scheduledEndAt: new Date('2026-06-02T15:00:00Z'),
+      address: 'Dirección sintética corregida',
+      latitude: '4.6',
+      longitude: null,
     };
     const baseVisitRequest = {
       id: 'vr-200',
@@ -970,18 +975,20 @@ describe('ScheduleEventsService', () => {
       scheduledAt: new Date('2026-06-01T08:00:00Z'),
     };
 
-    it('REPROGRAM: conserva evento, vuelve a SCHEDULED, no cancela OT ni EO', async () => {
+    it('REPROGRAM: retira el evento de la agenda, conserva su vínculo y no cancela OT ni EO (ADR-076 D7)', async () => {
       const updateMock = jest.fn().mockResolvedValue({ affected: 1 });
+      const softDeleteMock = jest.fn().mockResolvedValue({ affected: 1 });
+      const findOneMock = jest
+        .fn()
+        .mockResolvedValueOnce({ ...baseEvent })
+        .mockResolvedValueOnce({ ...baseVisitRequest });
 
       mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) => {
         const mockQr = {
           manager: {
-            findOne: jest
-              .fn()
-              .mockResolvedValueOnce({ ...baseEvent })
-              .mockResolvedValueOnce({ ...baseVisitRequest }),
+            findOne: findOneMock,
             update: updateMock,
-            softDelete: jest.fn(),
+            softDelete: softDeleteMock,
             query: jest.fn(),
           },
         };
@@ -994,32 +1001,53 @@ describe('ScheduleEventsService', () => {
         adminActor as any,
       );
 
-      // Evento: status → SCHEDULED, sin soft-delete
+      expect(findOneMock.mock.calls[0][1]).toMatchObject({ lock: { mode: 'pessimistic_write' } });
+      // La orden solo se comprueba: sigue abierta y sin cambios.
+      expect(mockExecutionOrdersService.rescheduleFromSchedulingWithManager).toHaveBeenCalledWith(
+        expect.anything(),
+        'tenant-001',
+        expect.objectContaining({
+          executionOrderId: 'eo-200',
+          scheduleEventId: 'evt-200',
+          checkOnly: true,
+        }),
+        adminActor,
+      );
+      expect(mockExecutionOrdersService.cancelFromSchedulingWithManager).not.toHaveBeenCalled();
+      expect(updateMock).toHaveBeenCalledTimes(2);
+      // Evento: SCHEDULED y fuera de la agenda (borrado lógico)
+      expect(softDeleteMock).toHaveBeenCalledWith(expect.any(Function), {
+        id: 'evt-200',
+        tenantId: 'tenant-001',
+      });
       expect(updateMock).toHaveBeenNthCalledWith(
         1,
         expect.any(Function),
         { id: 'evt-200', tenantId: 'tenant-001' },
         expect.objectContaining({ status: ScheduleEventStatus.SCHEDULED }),
       );
-      // VisitRequest: READY_TO_SCHEDULE, conserva workOrderId/executionOrderId
+      // VisitRequest: READY_TO_SCHEDULE, conserva evento, OT y EO
       expect(updateMock).toHaveBeenNthCalledWith(
         2,
         expect.any(Function),
         { id: 'vr-200', tenantId: 'tenant-001' },
         expect.objectContaining({
           status: VisitRequestStatus.READY_TO_SCHEDULE,
-          scheduleEventId: null,
           workOrderId: 'wo-200',
           executionOrderId: 'eo-200',
           scheduledByUserId: null,
           scheduledAt: null,
+          address: 'Dirección sintética corregida',
+          latitude: 4.6,
+          longitude: null,
         }),
       );
+      expect(updateMock.mock.calls[1][2]).not.toHaveProperty('scheduleEventId');
       expect(result).toEqual(
         expect.objectContaining({
           id: 'vr-200',
           status: VisitRequestStatus.READY_TO_SCHEDULE,
-          scheduleEventId: null,
+          scheduleEventId: 'evt-200',
           workOrderId: 'wo-200',
         }),
       );
@@ -1062,7 +1090,11 @@ describe('ScheduleEventsService', () => {
       // WorkOrder → CANCELLED
       expect(updateMock).toHaveBeenCalledWith(
         expect.any(Function),
-        { id: 'wo-200', tenantId: 'tenant-001' },
+        {
+          id: 'wo-200',
+          tenantId: 'tenant-001',
+          status: Not(In([WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED])),
+        },
         expect.objectContaining({
           status: WorkOrderStatus.CANCELLED,
           scheduledEventId: null,
@@ -1220,7 +1252,11 @@ describe('ScheduleEventsService', () => {
       // WorkOrder → CANCELLED
       expect(updateMock).toHaveBeenCalledWith(
         expect.any(Function),
-        { id: 'wo-cancel', tenantId: 'tenant-001' },
+        {
+          id: 'wo-cancel',
+          tenantId: 'tenant-001',
+          status: Not(In([WorkOrderStatus.DONE, WorkOrderStatus.CANCELLED])),
+        },
         expect.objectContaining({
           status: WorkOrderStatus.CANCELLED,
           scheduledEventId: null,
@@ -1288,6 +1324,31 @@ describe('ScheduleEventsService', () => {
       await expect(service.cancel('evt-term', adminActor as any)).rejects.toThrow(
         'La visita ya está cerrada y no se puede cancelar.',
       );
+    });
+
+    it('rechaza cancelar una visita vencida y remite a «Visitas sin realizar» (ADR-077 D7)', async () => {
+      const updateMock = jest.fn();
+      mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, fn) =>
+        fn({
+          manager: {
+            findOne: jest.fn().mockResolvedValue({
+              id: 'evt-exp',
+              tenantId: 'tenant-001',
+              status: ScheduleEventStatus.EXPIRED,
+            }),
+            update: updateMock,
+          },
+        } as any),
+      );
+
+      await expect(service.cancel('evt-exp', adminActor as any)).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'SCHEDULE_EVENT_EXPIRED',
+          message: expect.stringContaining('«Visitas sin realizar»'),
+        },
+      });
+      expect(updateMock).not.toHaveBeenCalled();
     });
 
     it('should cancel event without linked visit request gracefully', async () => {
