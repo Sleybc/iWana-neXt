@@ -921,6 +921,7 @@ describe('SchedulingClient', () => {
 
     await waitFor(() => {
       expect(wfmApiMock.events.moveToPending).toHaveBeenCalledWith('evt-1', {
+        intent: 'REPROGRAM',
         reason: 'Cliente pidió una nueva ventana.',
       });
     });
@@ -1026,6 +1027,231 @@ describe('SchedulingClient', () => {
         await screen.findByText('No pudimos cargar el historial de reagendamientos.'),
       ).toBeInTheDocument();
     });
+  });
+
+  describe('cancelar una visita (spec MOD05 §5-bis.6)', () => {
+    const page = (data: unknown[]) => ({
+      data,
+      meta: { total: data.length, page: 1, limit: 100, totalPages: 1, hasMore: false },
+    });
+    const setup = (overrides: Record<string, unknown> = {}, view?: 'list') => {
+      const event = { ...buildEventForVisibleDay(1), ...overrides };
+      wfmApiMock.events.list.mockResolvedValue(page([event]));
+      wfmApiMock.events.get.mockResolvedValue(event);
+      if (view) searchParamsMock = new URLSearchParams({ view });
+      render(
+        <>
+          <SchedulingClient surface="agenda" />
+          <ToastRegion />
+        </>,
+      );
+      return event;
+    };
+    const openDetail = async (overrides: Record<string, unknown> = {}) => {
+      const event = setup(overrides);
+      fireEvent.click(await screen.findByRole('button', { name: new RegExp(`, ${event.title},`) }));
+      await screen.findByText('Siguiente acción');
+      return event;
+    };
+    const openMenu = async (overrides: Record<string, unknown> = {}) => {
+      const event = setup(overrides, 'list');
+      const trigger = await screen.findByRole('button', {
+        name: `Más acciones de ${event.title}`,
+      });
+      fireEvent.click(trigger);
+      return { event, trigger };
+    };
+    const action = () => screen.queryByRole('button', { name: 'Cancelar visita' });
+    const item = () => screen.queryByRole('menuitem', { name: 'Cancelar visita' });
+    const openDialogFromDetail = async () => {
+      const event = await openDetail();
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancelar visita' }));
+      return { event, dialog: await screen.findByRole('dialog', { name: 'Cancelar visita' }) };
+    };
+    const confirm = (dialog: HTMLElement) =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar visita' }));
+
+    it('CA1: con permiso aparece en el detalle, después de «Mover a pendientes»', async () => {
+      await openDetail();
+      const move = screen.getByRole('button', { name: 'Mover a pendientes' });
+      expect(move.compareDocumentPosition(action() as HTMLElement)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    });
+
+    it('CA1: con permiso es la última opción del menú de la lista', async () => {
+      await openMenu();
+      const items = await screen.findAllByRole('menuitem');
+      expect(items.at(-1)).toHaveTextContent('Cancelar visita');
+    });
+
+    it('CA1: sin permiso no está en el detalle', async () => {
+      wfmPermissionsTestState.override = new Set([
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ]);
+      await openDetail();
+      expect(action()).not.toBeInTheDocument();
+    });
+
+    it('CA1: sin permiso no está en el menú', async () => {
+      wfmPermissionsTestState.override = new Set([
+        AccessPermissionKey.WFM_SCHEDULE_READ,
+        AccessPermissionKey.WFM_DISPATCH_READ,
+      ]);
+      await openMenu();
+      await screen.findByRole('menuitem', { name: 'Ver detalle' });
+      expect(item()).not.toBeInTheDocument();
+    });
+
+    it.each([ScheduleEventStatus.EN_ROUTE, ScheduleEventStatus.IN_PROGRESS])(
+      'CA2: con la visita en %s no se ofrece y suma el texto de visita en curso',
+      async (status) => {
+        await openDetail({ status });
+        expect(action()).not.toBeInTheDocument();
+        expect(
+          screen.getByText('La visita ya está en curso y no se puede cancelar.'),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/No se puede reagendar mientras/)).toBeInTheDocument();
+      },
+    );
+
+    it.each([
+      [ScheduleEventStatus.COMPLETED, 'La visita está cerrada y solo puede consultarse.'],
+      [ScheduleEventStatus.EXPIRED, 'venció sin cierre'],
+    ])('CA2: con la visita en %s no se ofrece y se ve el texto vigente', async (status, text) => {
+      await openDetail({ status });
+      expect(action()).not.toBeInTheDocument();
+      expect(screen.getByText(new RegExp(text))).toBeInTheDocument();
+    });
+
+    it.each([
+      ['IN_PROGRESS', 'La visita ya está en curso y no se puede cancelar.'],
+      ['BLOCKED', 'La visita ya está en curso y no se puede cancelar.'],
+      ['COMPLETED', 'No se puede reagendar: la orden vinculada ya se cerró o se anuló.'],
+    ])('CA2: desde el menú, una orden en %s no abre el diálogo', async (status, text) => {
+      tasksApiMock.executionOrders.get.mockResolvedValue({ id: 'eo-1', status });
+      await openMenu({ executionOrderId: 'eo-1' });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancelar visita' }));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Cancelar visita' })).not.toBeInTheDocument();
+      expect(action()).not.toBeInTheDocument();
+    });
+
+    it('CA2: si no carga la orden vinculada no se ofrece ni abre el diálogo', async () => {
+      tasksApiMock.executionOrders.get.mockRejectedValue(new Error('caído'));
+      await openMenu({ executionOrderId: 'eo-1' });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancelar visita' }));
+      await screen.findByText('Siguiente acción');
+      expect(screen.queryByRole('dialog', { name: 'Cancelar visita' })).not.toBeInTheDocument();
+      expect(action()).not.toBeInTheDocument();
+    });
+
+    it('CA3 y CA6: enfoca «Volver»; al volver no llama a la API y regresa al botón del detalle', async () => {
+      const { dialog } = await openDialogFromDetail();
+      const back = within(dialog).getByRole('button', { name: 'Volver' });
+      await waitFor(() => expect(back).toHaveFocus());
+      expect(dialog).toHaveTextContent(
+        'La visita se quita de la agenda y esta acción no se puede deshacer.',
+      );
+      expect(within(dialog).queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
+      fireEvent.click(back);
+      await waitFor(() => expect(action()).toHaveFocus());
+      expect(wfmApiMock.events.remove).not.toHaveBeenCalled();
+    });
+
+    it('CA3: Escape desde el menú no llama a la API y devuelve el foco al «⋯»', async () => {
+      const { trigger } = await openMenu();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancelar visita' }));
+      await screen.findByRole('dialog', { name: 'Cancelar visita' });
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(trigger).toHaveFocus());
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(wfmApiMock.events.remove).not.toHaveBeenCalled();
+    });
+
+    it('CA4: envía una sola vez, cierra todo, avisa, recarga y enfoca el encabezado', async () => {
+      let resolve: () => void = () => undefined;
+      wfmApiMock.events.remove.mockReturnValue(
+        new Promise<void>((done) => {
+          resolve = done;
+        }),
+      );
+      const { event, dialog } = await openDialogFromDetail();
+      const loads = wfmApiMock.events.list.mock.calls.length;
+      const submit = within(dialog).getByRole('button', { name: 'Cancelar visita' });
+      fireEvent.click(submit);
+      fireEvent.click(submit);
+      expect(within(dialog).getByRole('button', { name: 'Volver' })).toBeDisabled();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(dialog).toBeInTheDocument();
+      await act(async () => resolve());
+
+      expect(wfmApiMock.events.remove).toHaveBeenCalledTimes(1);
+      expect(wfmApiMock.events.remove).toHaveBeenCalledWith(event.id);
+      expect(await screen.findByText('Visita cancelada')).toBeInTheDocument();
+      expect(screen.getByText(`${event.title} se quitó de la agenda.`)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Cancelar visita' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Siguiente acción')).not.toBeInTheDocument();
+      expect(wfmApiMock.events.list.mock.calls.length).toBeGreaterThan(loads);
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { level: 1, name: 'Agenda' })).toHaveFocus(),
+      );
+    });
+
+    it.each([
+      [
+        409,
+        'TERMINAL_EXECUTION_ORDER',
+        'La orden de trabajo ya está cerrada. Actualiza la agenda para ver su estado.',
+        true,
+      ],
+      [
+        400,
+        'BAD_REQUEST',
+        'La visita ya está cerrada. Actualiza la agenda para ver su estado.',
+        true,
+      ],
+      [
+        409,
+        'EXECUTION_ORDER_EVENT_MISMATCH',
+        'La orden de trabajo cambió mientras tanto. Actualiza la agenda y vuelve a intentarlo.',
+        true,
+      ],
+      [
+        409,
+        'EXECUTION_ORDER_IN_EXECUTION',
+        'La visita ya está en curso y no se puede cancelar.',
+        true,
+      ],
+      [404, 'NOT_FOUND', 'La visita ya no está disponible.', true],
+      [403, 'FORBIDDEN', 'Tu perfil no permite cancelar visitas.', false],
+      [500, 'INTERNAL', 'No fue posible cancelar la visita. Vuelve a intentarlo.', false],
+    ])(
+      'CA5: ante %s %s muestra su texto y conserva el diálogo',
+      async (status, code, text, stale) => {
+        wfmApiMock.events.remove.mockRejectedValue(new ApiError(status, code, 'Error técnico OT'));
+        const { dialog } = await openDialogFromDetail();
+        confirm(dialog);
+        expect(await within(dialog).findByText(text)).toBeInTheDocument();
+        expect(within(dialog).getByText('No fue posible cancelar la visita')).toBeInTheDocument();
+        expect(dialog).not.toHaveTextContent('Error técnico');
+        expect(within(dialog).queryAllByRole('button', { name: 'Cancelar visita' })).toHaveLength(
+          stale ? 0 : 1,
+        );
+
+        const loads = wfmApiMock.events.list.mock.calls.length;
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
+        await screen.findByText('Siguiente acción');
+        if (stale) {
+          await waitFor(() =>
+            expect(wfmApiMock.events.list.mock.calls.length).toBeGreaterThan(loads),
+          );
+        } else {
+          expect(wfmApiMock.events.list.mock.calls.length).toBe(loads);
+        }
+      },
+    );
   });
 
   it('carga la OT vinculada desde executionOrderId al abrir el detalle de Agenda', async () => {

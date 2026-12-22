@@ -1163,7 +1163,7 @@ describe('ExecutionOrdersService — ETag/If-Match concurrency (Task 3.2)', () =
 
     // Close ve la versión vieja y falla
     const manager2 = {
-      findOne: jest.fn().mockResolvedValue({ ...order }),
+      findOne: jest.fn().mockResolvedValue({ ...order, status: ExecutionOrderStatus.IN_PROGRESS }),
       createQueryBuilder: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),

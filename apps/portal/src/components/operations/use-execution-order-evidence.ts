@@ -48,6 +48,8 @@ export interface ExecutionOrderEvidenceUploadOptions {
   evidenceType?: ExecutionOrderEvidenceType;
   /** El slot la aborta al desmontarse o al cambiar de requisito. */
   signal?: AbortSignal;
+  /** Muestra los errores en otro sitio en vez del aviso general; `null` los limpia. */
+  onError?: (message: string | null) => void;
   /** Informa el desenlace sin cambiar la semántica booleana del manejador. */
   onOutcome?: (outcome: ExecutionOrderEvidenceOutcome) => void;
   /**
@@ -257,7 +259,7 @@ export function useExecutionOrderEvidence(adapter: ExecutionOrderEvidenceAdapter
         onOutcome?.(outcome);
         return outcome === 'registered';
       };
-      const { setExecutionOrderError } = latest.current;
+      const setExecutionOrderError = options?.onError ?? latest.current.setExecutionOrderError;
 
       if (!requirementKey.trim()) {
         setExecutionOrderError(
@@ -285,7 +287,8 @@ export function useExecutionOrderEvidence(adapter: ExecutionOrderEvidenceAdapter
 
       latest.current.setIsSubmittingExecutionOrder(true);
       latest.current.setIsAnalyzingEvidence(false);
-      setExecutionOrderError(null);
+      latest.current.setExecutionOrderError(null);
+      options?.onError?.(null);
       latest.current.setExecutionOrderSuccess(null);
       try {
         if (!receipt) {

@@ -50,6 +50,7 @@ import { TasksService } from './services/tasks.service';
 import { ExecutionOrdersPortalSearchProvider } from './execution-orders-portal-search.provider';
 import { WfmVisitRequestTitularReadModule } from '../wfm/wfm-visit-request-titular-read.module';
 import { WfmEventAssignmentModule } from '../wfm/wfm-event-assignment.module';
+import { WfmNonRealizationCauseReadModule } from '../wfm/wfm-non-realization-cause-read.module';
 import { TasksPrivacyModule } from './privacy/tasks-privacy.module';
 import { NetworkProvisioningReadModule } from '../network/network-provisioning-read.module';
 
@@ -64,6 +65,8 @@ import { NetworkProvisioningReadModule } from '../network/network-provisioning-r
     WfmVisitRequestTitularReadModule,
     // Asignar una OT mueve su visita vinculada por el puerto de agenda (módulo fino, sin ciclo).
     WfmEventAssignmentModule,
+    // El cierre «No ejecutada» valida la causa contra el catálogo de MOD09 (ADR-099 D2).
+    WfmNonRealizationCauseReadModule,
     UsersModule,
     AccessControlModule,
     MediaModule,

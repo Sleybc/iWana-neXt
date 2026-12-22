@@ -69,6 +69,8 @@ export interface ScheduleEventDrawerProps {
   onOpenChange: (open: boolean) => void;
   onOpenMoveToPending?: () => void;
   onOpenReschedule?: () => void;
+  /** «Cancelar visita»; la regla de cuándo se ofrece vive aquí. */
+  onOpenCancel?: () => void;
   rescheduleHistory?: RescheduleHistoryState | undefined;
   onRetryRescheduleHistory?: () => void;
   /** Para nombrar al responsable anterior y al nuevo en el historial. */
@@ -107,6 +109,7 @@ export function ScheduleEventDrawer({
   onOpenChange,
   onOpenMoveToPending,
   onOpenReschedule,
+  onOpenCancel,
   rescheduleHistory,
   onRetryRescheduleHistory,
   techniciansById,
@@ -125,6 +128,12 @@ export function ScheduleEventDrawer({
   const coordinatesLabel = event ? formatScheduleEventCoordinates(event) : null;
   const hasExecutionOrder = Boolean(event?.executionOrderId);
   const rescheduleBlock = event ? getRescheduleBlock(event, executionOrder) : null;
+  // Sin la orden cargada no se puede saber si está en curso: no se ofrece cancelar.
+  const canCancel = !rescheduleBlock && !(hasExecutionOrder && !executionOrder);
+  const cancelInCourse =
+    rescheduleBlock?.kind === 'enRoute' ||
+    rescheduleBlock?.kind === 'inProgress' ||
+    rescheduleBlock?.kind === 'orderInExecution';
   const nameOfUser = (userId: string) => {
     const user = techniciansById?.get(userId);
     return user ? getTechnicianDisplayName(user) : 'Responsable no disponible';
@@ -265,6 +274,16 @@ export function ScheduleEventDrawer({
                       Mover a pendientes
                     </Button>
                   ) : null}
+                  {onOpenCancel && canCancel ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      data-cancel-visit-trigger
+                      onClick={onOpenCancel}
+                    >
+                      Cancelar visita
+                    </Button>
+                  ) : null}
                 </>
               ) : undefined
             }
@@ -286,6 +305,11 @@ export function ScheduleEventDrawer({
                 'Elige una acción de coordinación para mantener la visita al día.'
               )}
             </p>
+            {canReschedule && onOpenCancel && cancelInCourse ? (
+              <p className="mt-2 text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
+                La visita ya está en curso y no se puede cancelar.
+              </p>
+            ) : null}
           </Panel>
 
           {/* ── Resumen de la orden de trabajo ── */}

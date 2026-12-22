@@ -656,6 +656,21 @@ describe('ExecutionOrdersController HTTP', () => {
         .expect(400);
     });
 
+    it('rechaza patrón de cédula en reasonCode de close, sin eco', async () => {
+      const response = await request(app.getHttpServer())
+        .post(`/api/v1/tasks/execution-orders/${ORDER_UUID}/close`)
+        .set('Authorization', 'Bearer tech-token')
+        .set('If-Match', '1')
+        .set('Idempotency-Key', 'close-pii-00002')
+        .send({
+          result: ExecutionOrderResult.NOT_EXECUTED,
+          reasonCode: 'CC 52123456',
+          summary: 'No se pudo ejecutar',
+        })
+        .expect(400);
+      expect(JSON.stringify(response.body)).not.toContain('52123456');
+    });
+
     it('permite descripción sin PII', async () => {
       await request(app.getHttpServer())
         .post(`/api/v1/tasks/execution-orders/${ORDER_UUID}/field-work`)

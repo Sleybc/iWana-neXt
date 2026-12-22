@@ -8,12 +8,10 @@ import {
   ExecutionOrderItemAction,
   ExecutionOrderResult,
   InventoryDisposition,
+  NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY,
 } from '@iwana/shared';
 import { useExecutionOrderConsole } from './use-execution-order-console';
-import {
-  NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY,
-  useExecutionOrderCloseForm,
-} from './use-execution-order-close-form';
+import { useExecutionOrderCloseForm } from './use-execution-order-close-form';
 import { ApiError, inventoryApi, tasksApi } from '@/lib/api-client';
 
 function futureEvidenceExpiry(): string {
@@ -400,11 +398,16 @@ describe('cierre «No ejecutada» — versión de la orden al enviar', () => {
   const close = () => jest.mocked(tasksApi.executionOrders.close);
   const photo = { name: 'fachada.jpg', type: 'image/jpeg', size: 10, lastModified: 1 } as File;
 
-  async function setup(requiresEvidence: boolean) {
+  async function setup(requiresEvidence: boolean, actionsAfterPhoto: string[] = ['CLOSE']) {
     let version = 7;
-    jest
-      .mocked(tasksApi.executionOrders.get)
-      .mockImplementation(async () => ({ id: 'eo-close', version }) as never);
+    jest.mocked(tasksApi.executionOrders.get).mockImplementation(
+      async () =>
+        ({
+          id: 'eo-close',
+          version,
+          allowedActions: version === 7 ? ['CLOSE'] : actionsAfterPhoto,
+        }) as never,
+    );
     jest.mocked(tasksApi.executionOrders.uploadEvidenceAsset).mockReset().mockResolvedValue({
       intentId: 'intent',
       mediaAssetId: 'asset',
@@ -439,6 +442,7 @@ describe('cierre «No ejecutada» — versión de la orden al enviar', () => {
         onUploadNonRealizationEvidence: (file) =>
           console.handleUploadEvidence(file, NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY, {
             evidenceType: 'PHOTO',
+            onError: console.reportCloseError,
           }),
         onCloseOrder: console.handleCloseExecutionOrder,
       });
@@ -472,6 +476,44 @@ describe('cierre «No ejecutada» — versión de la orden al enviar', () => {
     expect(tasksApi.executionOrders.uploadEvidenceAsset).toHaveBeenCalledTimes(1);
     expect(tasksApi.executionOrders.registerEvidence).toHaveBeenCalledTimes(1);
     expect(close().mock.calls.map((call) => call[2])).toEqual([8, 8]);
+  });
+
+  it('no cierra si la orden releída tras la foto ya no permite cerrar', async () => {
+    const hook = await setup(true, []);
+
+    await confirm(hook);
+
+    expect(tasksApi.executionOrders.registerEvidence).toHaveBeenCalledTimes(1);
+    expect(close()).not.toHaveBeenCalled();
+    expect(hook.result.current.console.executionOrderCloseError?.message).toBe(
+      'La orden cambió y ya no se puede cerrar. Revísala antes de continuar.',
+    );
+  });
+
+  it('el fallo de la foto se informa en el cierre y no en el aviso general', async () => {
+    const hook = await setup(true);
+    jest
+      .mocked(tasksApi.executionOrders.uploadEvidenceAsset)
+      .mockRejectedValueOnce(new ApiError(422, 'OTRA_CAUSA', 'Rechazado'));
+
+    await confirm(hook);
+
+    expect(close()).not.toHaveBeenCalled();
+    expect(hook.result.current.console.executionOrderCloseError?.message).toEqual(
+      expect.any(String),
+    );
+    expect(hook.result.current.console.executionOrderError).toBeNull();
+  });
+
+  it('no envía ni recorta notas que superan el máximo y dice cuánto sobra', async () => {
+    const hook = await setup(false);
+    act(() => hook.result.current.form.setNonRealizationNote('x'.repeat(4000)));
+
+    await confirm(hook);
+
+    // «Sin acceso» (10) + salto de línea (1) + 4000 de nota.
+    expect(hook.result.current.form.closeNotesExcess).toBe(11);
+    expect(close()).not.toHaveBeenCalled();
   });
 
   it('sin foto, envía el cierre con la versión vigente', async () => {

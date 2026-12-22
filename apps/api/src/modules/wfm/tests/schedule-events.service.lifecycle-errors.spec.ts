@@ -268,9 +268,31 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
     it('un evento terminal no puede cancelarse', async () => {
       manager.findOne.mockResolvedValue(buildEvent({ status: ScheduleEventStatus.COMPLETED }));
 
-      await expect(service.cancel(EVENT_ID, actor)).rejects.toThrow(/no puede cancelarse/);
+      await expect(service.cancel(EVENT_ID, actor)).rejects.toThrow(
+        'La visita ya está cerrada y no se puede cancelar.',
+      );
       expect(manager.softDelete).not.toHaveBeenCalled();
     });
+
+    it.each([ScheduleEventStatus.EN_ROUTE, ScheduleEventStatus.IN_PROGRESS])(
+      'una visita %s se rechaza con 409 y no toca nada',
+      async (status) => {
+        manager.findOne.mockResolvedValue(
+          buildEvent({ status, workOrderId: 'wo-1', executionOrderId: 'eo-1' }),
+        );
+
+        await expect(service.cancel(EVENT_ID, actor)).rejects.toMatchObject({
+          status: 409,
+          response: {
+            code: 'EXECUTION_ORDER_IN_EXECUTION',
+            message: 'La visita ya está en curso y no se puede cancelar.',
+          },
+        });
+        expect(manager.update).not.toHaveBeenCalled();
+        expect(manager.softDelete).not.toHaveBeenCalled();
+        expect(eoPort.cancelFromSchedulingWithManager).not.toHaveBeenCalled();
+      },
+    );
 
     it('bloquea la visita antes de cancelar la orden (orden visita → orden, igual que reagendar)', async () => {
       manager.findOne.mockResolvedValue(buildEvent({ executionOrderId: 'eo-1' }));
@@ -583,6 +605,7 @@ describe('ScheduleEventsService: errores y ciclo de vida', () => {
         EVENT_ID,
         expect.stringContaining('Cierre por decisión del coordinador'),
         actor,
+        { acceptAlreadyUnperformed: true },
       );
       expect(eoPort.cancelFromSchedulingWithManager.mock.calls[0][4]).toContain(
         '[CLIENTE_AUSENTE] Cliente ausente',

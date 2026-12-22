@@ -54,6 +54,7 @@ import {
   type ListExecutionOrdersResponse,
   type Page,
   EXECUTION_ORDER_QUEUES,
+  NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY,
   type ExecutionOrderQueueCounts,
 } from '@iwana/shared';
 import { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
@@ -106,6 +107,7 @@ import {
   type ExecutionOrderQueueContext,
 } from './execution-order-queues';
 import type {
+  CancelExecutionOrderFromScheduleOptions,
   LinkExecutionOrderToScheduleInput,
   RescheduleExecutionOrderInput,
 } from '../ports/execution-order-scheduling.port';
@@ -125,6 +127,10 @@ import {
   SERVICE_PROVISIONING_READ_PORT,
   type ServiceProvisioningReadPort,
 } from '../ports/service-provisioning-read.port';
+import {
+  NON_REALIZATION_CAUSE_READ_PORT,
+  type NonRealizationCauseReadPort,
+} from '../ports/non-realization-cause-read.port';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CUSTOMER_SIGNATURE_REQUIREMENT_KEY = 'CUSTOMER_SIGNATURE';
@@ -422,6 +428,10 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     @Optional()
     @Inject(WfmEventAssignmentPort)
     private readonly eventAssignment?: WfmEventAssignmentPort,
+    // Opcional por el mismo motivo; el cierre «No ejecutada» falla cerrado con 503 sin él.
+    @Optional()
+    @Inject(NON_REALIZATION_CAUSE_READ_PORT)
+    private readonly nonRealizationCauses?: NonRealizationCauseReadPort,
   ) {}
 
   async getById(id: string): Promise<ExecutionOrder> {
@@ -1985,13 +1995,16 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     scheduleEventId: string,
     reason: string,
     actor: JwtPayload,
+    options: CancelExecutionOrderFromScheduleOptions = {},
   ): Promise<{ id: string; status: string }> {
     const order = await manager.findOne(ExecutionOrder, {
       where: { id: executionOrderId, tenantId },
+      // Sin bloqueo, el inicio en campo podría confirmarse entre esta lectura y la escritura.
+      ...(options.rejectInExecution ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
 
     if (!order) {
-      throw new NotFoundException('OT de ejecución no encontrada');
+      throw new NotFoundException('La orden de trabajo de la visita no existe.');
     }
 
     // Integridad: el scheduleEventId debe coincidir con el que se pasa
@@ -2000,13 +2013,31 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     if (!order.scheduleEventId || order.scheduleEventId !== scheduleEventId) {
       throw new ConflictException({
         code: 'EXECUTION_ORDER_EVENT_MISMATCH',
-        message: 'La OT no pertenece al evento de agenda indicado; ¿fue reasignada mientras tanto?',
+        message: 'La orden de trabajo ya no pertenece a esta visita.',
       });
+    }
+
+    if (
+      options.acceptAlreadyUnperformed &&
+      (order.status === ExecutionOrderStatus.NOT_EXECUTED ||
+        order.status === ExecutionOrderStatus.CANCELLED)
+    ) {
+      return { id: order.id, status: order.status };
     }
 
     // MOD11 T2 (CA-12): la cancelación no reescribe un cierre. Sin esta
     // guarda, una OT COMPLETED podía pasar a CANCELLED pisando su resultado.
-    this.assertMutable(order);
+    this.assertMutable(order, 'La orden de trabajo ya está cerrada.');
+    if (
+      options.rejectInExecution &&
+      (order.status === ExecutionOrderStatus.IN_PROGRESS ||
+        order.status === ExecutionOrderStatus.BLOCKED)
+    ) {
+      throw new ConflictException({
+        code: 'EXECUTION_ORDER_IN_EXECUTION',
+        message: 'La orden de trabajo ya está en curso y la visita no se puede cancelar.',
+      });
+    }
 
     const fromStatus = order.status;
     const now = new Date();
@@ -2521,6 +2552,14 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       if (receipt?.replay) return order;
       this.assertVersion(order, context?.ifMatch);
       this.assertMutable(order);
+      // El mismo estado en que `computeAllowedActions` ofrece CLOSE.
+      if (order.status !== ExecutionOrderStatus.IN_PROGRESS) {
+        throw new ConflictException({
+          code: 'EXECUTION_ORDER_NOT_IN_PROGRESS',
+          message:
+            'Solo puedes cerrar una orden en progreso. Iníciala o desbloquéala antes de cerrarla.',
+        });
+      }
 
       if (validated.customerAcceptance?.artifactId) {
         if (validated.customerAcceptance.method !== 'SIGNATURE') {
@@ -2600,6 +2639,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       }
       let itemUsagesForEvaluation: ExecutionOrderItemUsage[] | undefined;
       if (validated.result === ExecutionOrderResult.NOT_EXECUTED) {
+        await this.assertNonRealizationCause(qr.manager, tenantId, id, validated.reasonCode ?? '');
         const persistedItemUsages = await qr.manager
           .createQueryBuilder(ExecutionOrderItemUsage, 'u')
           .where('u.execution_order_id = :executionOrderId', { executionOrderId: id })
@@ -4640,7 +4680,52 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     }
   }
 
-  private assertMutable(order: ExecutionOrder): void {
+  /** ADR-099 D2: la causa es del catálogo activo de la empresa y trae su foto si la exige. */
+  private async assertNonRealizationCause(
+    manager: EntityManager,
+    tenantId: string,
+    executionOrderId: string,
+    causeId: string,
+  ): Promise<void> {
+    if (!this.nonRealizationCauses) {
+      throw new ServiceUnavailableException({
+        code: 'CLOSURE_GATE_UNAVAILABLE',
+        message: 'El gate de cierre no está disponible temporalmente.',
+      });
+    }
+    const cause = UUID_PATTERN.test(causeId)
+      ? await this.nonRealizationCauses.findActiveWithManager(manager, tenantId, causeId)
+      : null;
+    if (!cause) {
+      throw new UnprocessableEntityException({
+        code: 'CLOSE_NOT_EXECUTED_REASON_INVALID',
+        message: 'La causa elegida no está disponible. Elige otra causa de la lista.',
+      });
+    }
+    if (!cause.requiresEvidence) return;
+
+    // Solo `registerEvidence` deja AVAILABLE, y lo hace en su propia transacción tras el análisis.
+    const photo = await manager.findOne(ExecutionOrderEvidence, {
+      where: {
+        tenantId,
+        executionOrderId,
+        evidenceType: 'PHOTO',
+        requirementKey: NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY,
+        assetStatus: 'AVAILABLE',
+      },
+    });
+    if (!photo) {
+      throw new UnprocessableEntityException({
+        code: 'CLOSE_NOT_EXECUTED_EVIDENCE_REQUIRED',
+        message: 'Esta causa exige una foto del intento. Agrégala a la orden antes de cerrarla.',
+      });
+    }
+  }
+
+  private assertMutable(
+    order: ExecutionOrder,
+    message = 'La OT está en un estado terminal.',
+  ): void {
     if (
       [
         ExecutionOrderStatus.COMPLETED,
@@ -4651,7 +4736,7 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
     ) {
       throw new ConflictException({
         code: 'TERMINAL_EXECUTION_ORDER',
-        message: 'La OT está en un estado terminal.',
+        message,
       });
     }
   }

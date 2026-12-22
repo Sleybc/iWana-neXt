@@ -313,6 +313,33 @@ describe('ExecutionOrderProjectionConvergenceService', () => {
       expect(result.hasDiscrepancy).toBe(false);
     });
 
+    it.each([
+      ['CANCELLED', false],
+      ['COMPLETED', true],
+    ])(
+      'OT no ejecutada con la visita en %s: discrepancia = %s (ADR-077)',
+      async (scheduleStatus, hasDiscrepancy) => {
+        queryRunner.query
+          .mockResolvedValueOnce([
+            {
+              id: 'eo-001',
+              status: 'NOT_EXECUTED',
+              result: 'NOT_EXECUTED',
+              schedule_event_id: 'event-001',
+            },
+          ])
+          .mockResolvedValueOnce([{ status: scheduleStatus }])
+          .mockResolvedValueOnce([{ status: 'REQUIRES_RESCHEDULE' }])
+          .mockResolvedValueOnce([{ task_id: 'task-001' }])
+          .mockResolvedValueOnce([{ status: 'READY' }]);
+
+        const result = await service.reconcileOrder('eo-001');
+
+        expect(result.expectedScheduleStatus).toBe('CANCELLED');
+        expect(result.hasDiscrepancy).toBe(hasDiscrepancy);
+      },
+    );
+
     it('OT pre-inicio (ASSIGNED) sin iniciar mantiene proyecciones SCHEDULED sin divergencia', async () => {
       // Sin auto-promoción por registro (remediación MOD11), la OT canónica
       // permanece en ASSIGNED mientras no ocurra start(); el reconciliador

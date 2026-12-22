@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   INestApplication,
   NotFoundException,
@@ -235,7 +236,7 @@ describe('WfmController HTTP', () => {
       providers: [
         {
           provide: NonRealizationCausesService,
-          useValue: { listActive: jest.fn().mockResolvedValue([]), seedDefaults: jest.fn() },
+          useValue: { listActive: jest.fn().mockResolvedValue([]) },
         },
         {
           provide: NonRealizationSlaService,
@@ -966,6 +967,28 @@ describe('WfmController HTTP', () => {
             });
           });
       });
+    });
+  });
+
+  describe('DELETE /api/v1/wfm/events/:id', () => {
+    it('entrega el código del rechazo cuando la visita ya está en curso', async () => {
+      scheduleEventsServiceMock.cancel.mockRejectedValueOnce(
+        new ConflictException({
+          code: 'EXECUTION_ORDER_IN_EXECUTION',
+          message: 'La visita ya está en curso y no se puede cancelar.',
+        }),
+      );
+
+      await request(app.getHttpServer())
+        .delete(`/api/v1/wfm/events/${EVENT_UUID}`)
+        .set('Authorization', 'Bearer admin-token')
+        .expect(409)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            code: 'EXECUTION_ORDER_IN_EXECUTION',
+            message: 'La visita ya está en curso y no se puede cancelar.',
+          });
+        });
     });
   });
 

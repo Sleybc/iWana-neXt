@@ -523,7 +523,12 @@
               "CANCELLED"
             ]
           },
-          "reasonCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "reasonCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Obligatorio con NOT_EXECUTED: id de una causa activa del catálogo de no realización. No admite datos personales."
+          },
           "summary": { "type": "string", "minLength": 1, "maxLength": 4000 },
           "customerAcceptance": {
             "type": "object",
@@ -1483,6 +1488,7 @@
         "tags": ["tasks-execution-orders"],
         "operationId": "closeExecutionOrder",
         "summary": "Cerrar OT de ejecución",
+        "description": "Exige la OT en IN_PROGRESS (409 EXECUTION_ORDER_NOT_IN_PROGRESS). Con result NOT_EXECUTED responde 422 CLOSE_NOT_EXECUTED_REASON_REQUIRED sin causa, CLOSE_NOT_EXECUTED_REASON_INVALID si la causa no existe, está inactiva o es de otra empresa, CLOSE_NOT_EXECUTED_EVIDENCE_REQUIRED si la causa exige una evidencia PHOTO con requirementKey NON_REALIZATION_EVIDENCE y no está registrada, y CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT si quedan equipos instalados sin revertir.",
         "x-required-permissions": { "allOf": ["operations.execution_orders.execute"] },
         "parameters": [
           { "$ref": "#/components/parameters/ExecutionOrderId" },

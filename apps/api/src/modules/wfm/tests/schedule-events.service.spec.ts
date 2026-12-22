@@ -1235,6 +1235,7 @@ describe('ScheduleEventsService', () => {
         'evt-cancel',
         'Cancelado desde agenda',
         adminActor,
+        { rejectInExecution: true },
       );
 
       // Evento → CANCELLED + soft-delete
@@ -1285,7 +1286,7 @@ describe('ScheduleEventsService', () => {
       });
 
       await expect(service.cancel('evt-term', adminActor as any)).rejects.toThrow(
-        'El evento esta en estado terminal',
+        'La visita ya está cerrada y no se puede cancelar.',
       );
     });
 
@@ -1537,6 +1538,7 @@ describe('ScheduleEventsService', () => {
         'evt-expired-001',
         expect.stringContaining('[CLI-AUSENTE]'),
         adminActor,
+        { acceptAlreadyUnperformed: true },
       );
       const reason = String(
         mockExecutionOrdersService.cancelFromSchedulingWithManager.mock.calls[0]?.[4] ?? '',

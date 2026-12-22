@@ -1384,6 +1384,8 @@ export class ScheduleEventsService {
         event.id,
         `${decisionLabel} tras visita no realizada / vencida — causa [${cause.code}] ${cause.label}`,
         actor,
+        // El cierre en campo «No ejecutada» ya dejó la orden cerrada: solo falta decidir el destino.
+        { acceptAlreadyUnperformed: true },
       );
     }
 
@@ -1493,6 +1495,8 @@ export class ScheduleEventsService {
    * - WorkOrder asociada → CANCELLED
    * - ExecutionOrder asociada → cancelada via MOD11 port
    * - VisitRequest vinculada → READY_TO_SCHEDULE (reprogramable)
+   *
+   * Con la visita o su orden en curso se rechaza (409) y no cambia nada.
    */
   async cancel(id: string, actor: JwtPayload): Promise<void> {
     const { tenantId, schemaName } = TenantContext.getOrThrow();
@@ -1505,13 +1509,21 @@ export class ScheduleEventsService {
       });
 
       if (!event) {
-        throw new NotFoundException(`Evento ${id} no encontrado`);
+        throw new NotFoundException('La visita no existe.');
       }
 
       if (TERMINAL_STATUSES.includes(event.status as ScheduleEventStatus)) {
-        throw new BadRequestException(
-          `El evento esta en estado terminal (${event.status}) y no puede cancelarse`,
-        );
+        throw new BadRequestException('La visita ya está cerrada y no se puede cancelar.');
+      }
+
+      if (
+        event.status === ScheduleEventStatus.EN_ROUTE ||
+        event.status === ScheduleEventStatus.IN_PROGRESS
+      ) {
+        throw new ConflictException({
+          code: RESCHEDULE_VISIT_ERROR_CODE.EXECUTION_ORDER_IN_EXECUTION,
+          message: 'La visita ya está en curso y no se puede cancelar.',
+        });
       }
 
       // 1. Buscar VisitRequest asociada
@@ -1543,6 +1555,7 @@ export class ScheduleEventsService {
           id,
           'Cancelado desde agenda',
           actor,
+          { rejectInExecution: true },
         );
       }
 

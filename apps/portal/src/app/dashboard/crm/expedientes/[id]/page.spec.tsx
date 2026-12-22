@@ -1007,6 +1007,57 @@ describe('ExpedienteDetailPage', () => {
     expect(screen.queryByText('Transición aplicada correctamente.')).not.toBeInTheDocument();
   });
 
+  it('al volver a la pestaña relee una sola vez y pinta la etapa y el aviso de instalación', async () => {
+    crmApiMock.getExpedienteBootstrap
+      .mockResolvedValueOnce(
+        buildExpedienteBootstrapResponse({}, { status: 'INSTALACION_AGENDADA' }),
+      )
+      .mockResolvedValue(
+        buildExpedienteBootstrapResponse(
+          {
+            installationVisitNotice: {
+              reason: 'La visita se canceló.',
+              occurredAt: '2026-10-15T12:00:00.000Z',
+            },
+          },
+          { status: 'LISTO_PARA_INSTALACION' },
+        ),
+      );
+
+    render(<ExpedienteDetailPage />);
+    await screen.findByText('Instalación agendada', { selector: 'span' });
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    expect(await screen.findByText('La instalación quedó pendiente')).toBeInTheDocument();
+    expect(screen.getByText('Listo para instalación', { selector: 'span' })).toBeInTheDocument();
+    expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledTimes(2);
+  });
+
+  it('al volver a la pestaña no pierde lo escrito sin guardar', async () => {
+    render(<ExpedienteDetailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Elegir estrato 4' }));
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(crmApiMock.getExpediente).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
+
+    await waitFor(() => {
+      expect(crmApiMock.updateExpedienteSection).toHaveBeenCalledWith(
+        'exp-1',
+        'location',
+        expect.objectContaining({ stratum: '4' }),
+      );
+    });
+  });
+
   it('descarta bootstrap obsoleto y limpia la vista al cambiar de expediente', async () => {
     const resolvers = new Map<
       string,
@@ -1237,6 +1288,20 @@ describe('ExpedienteDetailPage', () => {
       expect(
         screen.queryByText('El cierre como cliente activo ocurre solo al terminar la instalación.'),
       ).not.toBeInTheDocument();
+    });
+
+    it('al volver con otra etapa recalcula el destino en vez de heredar «Cliente activo»', async () => {
+      mockBootstrap({ canCloseByException: true });
+      render(<ExpedienteDetailPage />);
+      const select = await screen.findByLabelText('Nuevo estado');
+      expect(select).toHaveTextContent('Cliente activo');
+
+      mockBootstrap({ canCloseByException: true }, 'LISTO_PARA_INSTALACION');
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+
+      expect(screen.getByLabelText('Nuevo estado')).toHaveTextContent('Instalación agendada');
     });
 
     it('UX6: sin el permiso no ofrece aplicar la sugerencia «Cliente activo»; con él abre el diálogo', async () => {

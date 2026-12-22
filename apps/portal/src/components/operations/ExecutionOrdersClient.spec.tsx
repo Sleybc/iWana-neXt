@@ -49,6 +49,8 @@ jest.mock('next/navigation', () => ({
 // Sesión mutable: la verificación ADR-065 §15 exige dos usuarios de alcance
 // distinto (técnico vs supervisor) sobre el mismo cliente.
 let mockCurrentUser: { id: string; role: UserRole } = { id: 'user-123', role: UserRole.ADMIN };
+// Técnico de campo real: además de leer lo asignado, ejecuta.
+let mockTechnicianExecutes = false;
 
 jest.mock('@/components/auth/AuthProvider', () => ({
   // ctx-inestable-intencional: el valor depende de estado mutable que cambia por prueba.
@@ -62,7 +64,8 @@ jest.mock('@/components/access-control/permissions-context', () => ({
     status: 'ready',
     hasPermission: (permission: string) =>
       mockCurrentUser.role === 'TECHNICIAN'
-        ? permission === 'operations.execution_orders.read_assigned'
+        ? permission === 'operations.execution_orders.read_assigned' ||
+          (mockTechnicianExecutes && permission === 'operations.execution_orders.execute')
         : permission === 'operations.execution_orders.read' ||
           permission === 'operations.execution_orders.execute',
     hasAnyPermission: () => false,
@@ -119,6 +122,7 @@ jest.mock('@/lib/api-client', () => ({
       // El detalle debe bastar para operar la OT: el catálogo de versiones de
       // plantilla queda reservado a la gestión (roles ADMIN/NOC/SUPPORT).
       listTemplateVersions: jest.fn(),
+      close: jest.fn(),
     },
     create: jest.fn(),
   },
@@ -461,6 +465,7 @@ describe('ExecutionOrdersClient', () => {
     });
 
     afterEach(() => {
+      mockTechnicianExecutes = false;
       searchParamsMock = new URLSearchParams();
       jest.mocked(wfmApi.nonRealizationCauses.list).mockResolvedValue([]);
     });
@@ -485,6 +490,54 @@ describe('ExecutionOrdersClient', () => {
       expect(screen.getByRole('button', { name: 'Cerrar OT' })).toBeInTheDocument();
       expect(screen.queryByText('Causas no disponibles')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('el técnico que lee lo asignado y ejecuta recibe las causas y ve «No ejecutada»', async () => {
+      mockCurrentUser = { id: 'tech-1', role: UserRole.TECHNICIAN };
+      mockTechnicianExecutes = true;
+      jest.mocked(wfmApi.nonRealizationCauses.list).mockResolvedValue([cause]);
+
+      expect(await openClosableOrder()).toContain('No ejecutada');
+      expect(wfmApi.nonRealizationCauses.list).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        409,
+        'EXECUTION_ORDER_NOT_IN_PROGRESS',
+        'Solo puedes cerrar una orden en progreso. Iníciala o desbloquéala antes de cerrarla.',
+        1,
+      ],
+      [
+        422,
+        'CLOSE_NOT_EXECUTED_REASON_INVALID',
+        'La causa elegida no está disponible. Elige otra causa de la lista.',
+        2,
+      ],
+      [
+        422,
+        'CLOSE_NOT_EXECUTED_EVIDENCE_REQUIRED',
+        'Esta causa exige una foto del intento. Agrégala a la orden antes de cerrarla.',
+        1,
+      ],
+    ])('rechazo %i %s: muestra el texto del servidor', async (status, code, message, loads) => {
+      jest.mocked(wfmApi.nonRealizationCauses.list).mockResolvedValue([cause]);
+      jest
+        .mocked(tasksApi.executionOrders.close)
+        .mockRejectedValueOnce(
+          Object.assign(Object.create(ApiError.prototype), { status, code, message }),
+        );
+      await openClosableOrder();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('option', { name: 'No ejecutada' }));
+      await user.click(screen.getByText('El cliente no estaba'));
+      await user.type(screen.getByRole('textbox', { name: 'Resumen de cierre' }), 'Sin acceso');
+      await user.click(screen.getByRole('button', { name: 'Cerrar OT' }));
+      await user.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.getByText('No se pudo cerrar la orden')).toBeInTheDocument();
+      await waitFor(() => expect(wfmApi.nonRealizationCauses.list).toHaveBeenCalledTimes(loads));
     });
 
     it('no pide el catálogo a quien no puede cerrar órdenes', async () => {

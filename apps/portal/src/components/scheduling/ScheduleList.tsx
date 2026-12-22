@@ -51,6 +51,8 @@ interface ScheduleListProps {
   onReschedule?: (event: WfmScheduleEvent, trigger: HTMLElement | null) => void;
   /** «Mover a pendientes» del menú. */
   onMoveToPending?: (event: WfmScheduleEvent, trigger: HTMLElement | null) => void;
+  /** «Cancelar visita», última opción del menú. */
+  onCancelVisit?: (event: WfmScheduleEvent) => void;
 }
 
 const actionRequiredStatuses = new Set<ScheduleEventStatus>([
@@ -69,6 +71,7 @@ export function ScheduleList({
   canManage = false,
   onReschedule,
   onMoveToPending,
+  onCancelVisit,
 }: ScheduleListProps) {
   const timeZone = useAgendaTimeZone();
   const { address: addressAllowed } = useVisitRequestFieldAccess();
@@ -184,6 +187,7 @@ export function ScheduleList({
                         onSelectEvent={onSelectEvent}
                         onReschedule={onReschedule}
                         onMoveToPending={onMoveToPending}
+                        onCancelVisit={onCancelVisit}
                       />
                     </TableCell>
                   </TableRow>
@@ -211,17 +215,20 @@ function EventActionsMenu({
   onSelectEvent,
   onReschedule,
   onMoveToPending,
+  onCancelVisit,
 }: {
   event: WfmScheduleEvent;
   canManage: boolean;
   onSelectEvent: (event: WfmScheduleEvent) => void;
   onReschedule: ScheduleListProps['onReschedule'];
   onMoveToPending: ScheduleListProps['onMoveToPending'];
+  onCancelVisit: ScheduleListProps['onCancelVisit'];
 }) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   // Sin el orden vinculada (solo el detalle la trae) decide el servidor; aquí manda el estado.
   const canReschedule = canManage && onReschedule && !getRescheduleBlock(event);
   const canMove = canManage && onMoveToPending && !TERMINAL_STATUSES.has(event.status);
+  const canCancel = canManage && onCancelVisit && !getRescheduleBlock(event);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -253,6 +260,9 @@ function EventActionsMenu({
           <DropdownMenuItem onClick={() => onMoveToPending(event, triggerRef.current)}>
             Mover a pendientes
           </DropdownMenuItem>
+        ) : null}
+        {canCancel ? (
+          <DropdownMenuItem onClick={() => onCancelVisit(event)}>Cancelar visita</DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>

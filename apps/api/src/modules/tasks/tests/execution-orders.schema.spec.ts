@@ -303,6 +303,30 @@ describe('ExecutionOrders Schema Validation (P1-1)', () => {
       expect(result.reasonCode).toBe('ACCESS_DENIED');
     });
 
+    it.each([
+      ['reasonCode', { reasonCode: 'CC 1234567890' }],
+      ['followUp.reasonCode', { followUp: { reasonCode: 'CC 1234567890' } }],
+    ])('rechaza datos personales en %s', (_field, extra) => {
+      const result = CloseExecutionOrderSchema.safeParse({
+        result: ExecutionOrderResult.EXECUTED,
+        summary: 'Cierre de prueba',
+        ...extra,
+      });
+      expect(result.success).toBe(false);
+      expect(JSON.stringify(result.error?.issues)).not.toContain('1234567890');
+    });
+
+    it('acepta el id de una causa aunque sus dígitos coincidan con el patrón de cédula', () => {
+      const reasonCode = 'cc123456-1111-4111-8111-111111111111';
+      expect(
+        CloseExecutionOrderSchema.parse({
+          result: ExecutionOrderResult.NOT_EXECUTED,
+          reasonCode,
+          summary: 'No se pudo acceder al domicilio',
+        }).reasonCode,
+      ).toBe(reasonCode);
+    });
+
     it('acepta payload con customerAcceptance y followUp', () => {
       const result = CloseExecutionOrderSchema.parse({
         result: ExecutionOrderResult.EXECUTED,

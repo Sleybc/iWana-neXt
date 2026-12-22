@@ -556,7 +556,7 @@ export class ExecutionOrderProjectionConvergenceService {
 
   /**
    * Computa los estados esperados de las proyecciones según la matriz de
-   * convergencia de ADR-068.
+   * convergencia de ADR-068, con la visita no realizada según ADR-077.
    */
   private computeExpectedProjections(
     status: string,
@@ -607,7 +607,8 @@ export class ExecutionOrderProjectionConvergenceService {
 
       case 'NOT_EXECUTED':
         return {
-          expectedSchedule: 'COMPLETED',
+          // ADR-077: una visita no realizada nunca queda completada; el worker la cancela.
+          expectedSchedule: 'CANCELLED',
           expectedVisit: 'REQUIRES_RESCHEDULE',
           expectedTask: 'READY',
         };

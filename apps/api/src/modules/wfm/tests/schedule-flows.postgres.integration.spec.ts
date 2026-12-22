@@ -1000,6 +1000,114 @@ describeWithDb('WFM — reagendar, asignar y editar con orden vinculada (Postgre
     });
   });
 
+  describe('cancelar la visita y revisar su causa con la orden avanzada', () => {
+    /** Visita nacida de una solicitud, con su orden de trabajo de agenda y su orden de ejecución. */
+    const scheduledFromRequest = async () => {
+      const requestId = await insertVisitRequest();
+      const person = await insertPerson();
+      const day = nextDay();
+      await inTenant(() =>
+        visitRequests.scheduleVisitRequest(
+          requestId,
+          { assignedUserId: person, ...range(day, 9) },
+          actor,
+          permissions,
+        ),
+      );
+      const request = await requestRow(requestId);
+      return { requestId, eventId: request['schedule_event_id'] as string };
+    };
+    const requestRow = async (id: string) =>
+      (
+        (await dataSource.query(`SELECT * FROM ${q('visit_requests')} WHERE id = $1`, [
+          id,
+        ])) as Array<Record<string, unknown>>
+      )[0]!;
+    const workOrderRow = async (id: unknown) =>
+      (
+        (await dataSource.query(`SELECT * FROM ${q('work_orders')} WHERE id = $1`, [id])) as Array<
+          Record<string, unknown>
+        >
+      )[0];
+    const snapshot = async (requestId: string, eventId: string) => {
+      const event = await eventRow(eventId);
+      return {
+        event,
+        order: await orderOf(eventId),
+        workOrder: await workOrderRow(event['work_order_id']),
+        request: await requestRow(requestId),
+      };
+    };
+
+    it.each([
+      ['schedule_events', 'EN_ROUTE', 'EXECUTION_ORDER_IN_EXECUTION'],
+      ['schedule_events', 'IN_PROGRESS', 'EXECUTION_ORDER_IN_EXECUTION'],
+      ['execution_orders', 'IN_PROGRESS', 'EXECUTION_ORDER_IN_EXECUTION'],
+      ['execution_orders', 'BLOCKED', 'EXECUTION_ORDER_IN_EXECUTION'],
+      ['execution_orders', 'COMPLETED', 'TERMINAL_EXECUTION_ORDER'],
+    ])('con %s en %s, cancelar responde %s y no cambia nada', async (table, status, code) => {
+      const { requestId, eventId } = await scheduledFromRequest();
+      await dataSource.query(
+        `UPDATE ${q(table)} SET status = $2
+          WHERE ${table === 'schedule_events' ? 'id' : 'schedule_event_id'} = $1`,
+        [eventId, status],
+      );
+      const before = await snapshot(requestId, eventId);
+      expect(before.workOrder).toBeDefined();
+
+      const rejection = await rejectionOf(() =>
+        inTenant(() => scheduleEvents.cancel(eventId, actor)),
+      );
+
+      expect(rejection.code).toBe(code);
+      expect(rejection.message).not.toMatch(/\bOT\b|[A-Z]{3,}/);
+      expect(await snapshot(requestId, eventId)).toEqual(before);
+    });
+
+    it.each([
+      ['RESCHEDULE', VisitRequestStatus.REQUIRES_RESCHEDULE],
+      ['CLOSE_CASE', VisitRequestStatus.CANCELLED],
+    ] as const)(
+      'tras un cierre «No ejecutada», la decisión %s se aplica y la orden queda como se cerró',
+      async (decision, requestStatus) => {
+        const { requestId, eventId } = await scheduledFromRequest();
+        // Como lo deja el cierre en campo y su proyección en la agenda.
+        await dataSource.query(
+          `UPDATE ${q('execution_orders')} SET status = 'NOT_EXECUTED' WHERE schedule_event_id = $1`,
+          [eventId],
+        );
+        await dataSource.query(
+          `UPDATE ${q('schedule_events')} SET status = 'CANCELLED' WHERE id = $1`,
+          [eventId],
+        );
+        await dataSource.query(
+          `UPDATE ${q('visit_requests')} SET status = 'REQUIRES_RESCHEDULE' WHERE id = $1`,
+          [requestId],
+        );
+        const orderBefore = await orderOf(eventId);
+        const [cause] = await inTenant(() =>
+          new NonRealizationCausesService(dataSource).listActive(),
+        );
+
+        await inTenant(() =>
+          scheduleEvents.reviewNonRealizationCause(
+            eventId,
+            { nonRealizationCauseId: cause!.id, decision },
+            actor,
+          ),
+        );
+
+        expect(await orderOf(eventId)).toEqual(orderBefore);
+        expect(await requestRow(requestId)).toMatchObject({
+          status: requestStatus,
+          schedule_event_id: null,
+          execution_order_id: null,
+        });
+        expect((await eventRow(eventId))['reviewed_cause_id']).toBe(cause!.id);
+      },
+    );
+  });
+
   describe('cancelar cruzado con reagendar, editar y asignar (orden de bloqueos visita → orden)', () => {
     const noDeadlock = (results: PromiseSettledResult<unknown>[]) => {
       for (const result of results) {

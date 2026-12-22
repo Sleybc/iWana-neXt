@@ -64,6 +64,18 @@ const noColombianPII = (value: string, ctx: z.RefinementCtx) => {
 export const safeTextField = (max: number) =>
   z.string().trim().max(max).superRefine(noColombianPII);
 
+const UUID_VALUE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Código de causa sin PII. Un uuid se exceptúa: sus dígitos pueden coincidir con «CC 123456». */
+const reasonCodeField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .superRefine((value, ctx) => {
+    if (!UUID_VALUE.test(value)) noColombianPII(value, ctx);
+  });
+
 export const StartExecutionOrderSchema = z
   .object({
     note: safeTextField(2000).optional().nullable(),
@@ -187,7 +199,7 @@ export class ReverseExecutionOrderItemUsageDto {
 export const CloseExecutionOrderSchema = z
   .object({
     result: z.nativeEnum(ExecutionOrderResult),
-    reasonCode: z.string().trim().min(1).max(64).optional(),
+    reasonCode: reasonCodeField.optional(),
     summary: safeTextField(4000),
     closeNotes: safeTextField(4000).optional().nullable(),
     customerSignatureRef: z.string().trim().max(160).optional().nullable(),
@@ -199,7 +211,7 @@ export const CloseExecutionOrderSchema = z
       .optional(),
     followUp: z
       .object({
-        reasonCode: z.string().trim().min(1).max(64),
+        reasonCode: reasonCodeField,
         dueAt: z.string().datetime().optional(),
       })
       .optional(),
@@ -214,7 +226,9 @@ export class CloseExecutionOrderDto {
   result!: ExecutionOrderResult;
 
   @ApiPropertyOptional({
-    description: 'Causa obligatoria cuando el resultado es NOT_EXECUTED.',
+    description:
+      'Obligatorio cuando el resultado es NOT_EXECUTED: id de una causa activa del catálogo ' +
+      '`GET /wfm/non-realization-causes`. No admite datos personales.',
     maxLength: 64,
   })
   @Allow()

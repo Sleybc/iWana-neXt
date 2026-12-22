@@ -88,7 +88,7 @@ Los nombres definitivos, el envelope y los payloads discriminados se materializa
 | Bloqueada | `IN_PROGRESS` + alerta | `IN_EXECUTION` | `BLOCKED` |
 | Ejecutada / con observaciones | `COMPLETED` | `CLOSED` | `RESOLVED` |
 | Requiere seguimiento | `COMPLETED` | `REQUIRES_RESCHEDULE` | `PENDING_INTERNAL` |
-| No ejecutada | `COMPLETED` | `REQUIRES_RESCHEDULE` | `READY` |
+| No ejecutada | `CANCELLED` (ADR-077; antes `COMPLETED`) | `REQUIRES_RESCHEDULE` | `READY` |
 | Cancelada | `CANCELLED` | `CANCELLED` | `CANCELLED` |
 
 Agregar estados a `VisitRequestStatus` requiere migracion tenant versionada y reversible. Mientras la migracion no este aplicada, el adaptador de compatibilidad no puede presentar `SCHEDULED` como equivalente a “trabajo terminado”.

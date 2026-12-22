@@ -138,6 +138,9 @@ import {
 import type { SectionId, DraftValues } from '@/components/crm/expedientes/sections/types';
 import { getPortalUserRoleLabel } from '@/lib/user-labels';
 
+// `visibilitychange` y `focus` llegan juntos al volver a la pestaña.
+const RETURN_REFRESH_MIN_INTERVAL_MS = 5_000;
+
 function getInstallationFieldWorkCtaLabel(
   kind: 'scheduled' | 'in_progress' | 'pending_inbox' | 'none',
 ): string {
@@ -656,6 +659,52 @@ export default function ExpedienteDetailPage() {
 
     void loadExpediente();
   }, [id, loadExpediente, tenantScope]);
+
+  const statusRef = useRef(expediente?.status);
+  statusRef.current = expediente?.status;
+  const lastReturnRefreshRef = useRef(0);
+
+  // La etapa puede cambiar desde otra pestaña (agendar o cerrar la visita): se relee al volver.
+  // No toca el borrador ni sube la generación, así no cancela ni pisa una acción en curso.
+  useEffect(() => {
+    const refreshOnReturn = async () => {
+      if (document.visibilityState !== 'visible' || !initialLoadDone.current) return;
+      if (Date.now() - lastReturnRefreshRef.current < RETURN_REFRESH_MIN_INTERVAL_MS) return;
+      lastReturnRefreshRef.current = Date.now();
+      const generation = requestGenerationRef.current;
+
+      try {
+        const [bootstrap, detail] = await Promise.all([
+          loadBootstrapRequest(true),
+          detailExpedienteRef.current ? loadDetailRequest(true) : null,
+        ]);
+        if (requestGenerationRef.current !== generation) return;
+        if (statusRef.current !== bootstrap.expediente.status) {
+          markTimelineMutation();
+          // El destino preseleccionado era de la etapa anterior: se recalcula como al cargar.
+          setTransitionTarget('');
+        }
+        applyBootstrap(bootstrap);
+        if (detail) applyDetailExpediente(detail, false);
+      } catch {
+        // Relectura en segundo plano: se conserva lo que ya está en pantalla.
+      }
+    };
+    const handleReturn = () => void refreshOnReturn();
+
+    document.addEventListener('visibilitychange', handleReturn);
+    window.addEventListener('focus', handleReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', handleReturn);
+      window.removeEventListener('focus', handleReturn);
+    };
+  }, [
+    applyBootstrap,
+    applyDetailExpediente,
+    loadBootstrapRequest,
+    loadDetailRequest,
+    markTimelineMutation,
+  ]);
 
   useEffect(() => {
     if (!id || !canCoordinateInstallationVisit || detailExpediente) {

@@ -39,6 +39,16 @@ jest.mock('@iwana/db', () => ({
   ExecutionOrderEvidence: class ExecutionOrderEvidence {},
 }));
 
+const CAUSE_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+/** La causa es válida; sus rechazos se prueban en `execution-orders.close-not-executed.spec.ts`. */
+const withValidCause = (target: ExecutionOrdersService): ExecutionOrdersService => {
+  (target as unknown as { nonRealizationCauses: unknown }).nonRealizationCauses = {
+    findActiveWithManager: async () => ({ requiresEvidence: false }),
+  };
+  return target;
+};
+
 describe('ExecutionOrdersService', () => {
   const actor: JwtPayload = {
     sub: 'support-001',
@@ -71,7 +81,7 @@ describe('ExecutionOrdersService', () => {
       }),
     } as unknown as jest.Mocked<ExecutionOrderInventoryService>;
 
-    service = new ExecutionOrdersService({} as DataSource, inventoryService);
+    service = withValidCause(new ExecutionOrdersService({} as DataSource, inventoryService));
     mockRunInTenantSchema = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
     jest.clearAllMocks();
   });
@@ -683,7 +693,7 @@ describe('ExecutionOrdersService', () => {
           reason,
           actor,
         ),
-      ).rejects.toThrow('OT de ejecución no encontrada');
+      ).rejects.toThrow('La orden de trabajo de la visita no existe.');
       expect(manager.save).not.toHaveBeenCalled();
     });
 
@@ -709,7 +719,7 @@ describe('ExecutionOrdersService', () => {
           actor,
         ),
       ).rejects.toMatchObject({
-        message: expect.stringContaining('OT no pertenece'),
+        message: 'La orden de trabajo ya no pertenece a esta visita.',
       });
       expect(manager.save).not.toHaveBeenCalled();
     });
@@ -739,6 +749,88 @@ describe('ExecutionOrdersService', () => {
         response: expect.objectContaining({ code: 'EXECUTION_ORDER_EVENT_MISMATCH' }),
       });
       expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    describe('opciones de la agenda', () => {
+      const managerWith = (status: ExecutionOrderStatus) => ({
+        findOne: jest.fn().mockResolvedValue({
+          id: executionOrderId,
+          tenantId,
+          scheduleEventId,
+          status,
+          version: 2,
+        }),
+        create: jest.fn((_entity: unknown, payload: unknown) => ({ ...(payload as object) })),
+        save: jest.fn().mockImplementation(async (_entity, payload) => ({ ...payload })),
+      });
+      const cancelWith = (
+        manager: ReturnType<typeof managerWith>,
+        options?: { rejectInExecution?: boolean; acceptAlreadyUnperformed?: boolean },
+      ) =>
+        service.cancelFromSchedulingWithManager(
+          manager as never,
+          tenantId,
+          executionOrderId,
+          scheduleEventId,
+          reason,
+          actor,
+          options,
+        );
+
+      it.each([ExecutionOrderStatus.IN_PROGRESS, ExecutionOrderStatus.BLOCKED])(
+        'rejectInExecution: con la orden %s bloquea la fila, rechaza y no escribe',
+        async (status) => {
+          const manager = managerWith(status);
+
+          await expect(cancelWith(manager, { rejectInExecution: true })).rejects.toMatchObject({
+            response: {
+              code: 'EXECUTION_ORDER_IN_EXECUTION',
+              message: 'La orden de trabajo ya está en curso y la visita no se puede cancelar.',
+            },
+          });
+          expect(manager.findOne.mock.calls[0][1]).toMatchObject({
+            lock: { mode: 'pessimistic_write' },
+          });
+          expect(manager.save).not.toHaveBeenCalled();
+        },
+      );
+
+      it('sin opciones, una orden en curso se sigue cancelando (intento fallido y revisión)', async () => {
+        await expect(cancelWith(managerWith(ExecutionOrderStatus.IN_PROGRESS))).resolves.toEqual({
+          id: executionOrderId,
+          status: ExecutionOrderStatus.CANCELLED,
+        });
+      });
+
+      it.each([ExecutionOrderStatus.NOT_EXECUTED, ExecutionOrderStatus.CANCELLED])(
+        'acceptAlreadyUnperformed: una orden %s se deja igual, sin asiento ni evento',
+        async (status) => {
+          const manager = managerWith(status);
+
+          await expect(cancelWith(manager, { acceptAlreadyUnperformed: true })).resolves.toEqual({
+            id: executionOrderId,
+            status,
+          });
+          expect(manager.save).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        [ExecutionOrderStatus.COMPLETED, { acceptAlreadyUnperformed: true }],
+        [ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS, { acceptAlreadyUnperformed: true }],
+        [ExecutionOrderStatus.NOT_EXECUTED, { rejectInExecution: true }],
+        [ExecutionOrderStatus.NOT_EXECUTED, undefined],
+      ])('una orden %s con %j se rechaza por estar cerrada', async (status, options) => {
+        const manager = managerWith(status);
+
+        await expect(cancelWith(manager, options)).rejects.toMatchObject({
+          response: {
+            code: 'TERMINAL_EXECUTION_ORDER',
+            message: 'La orden de trabajo ya está cerrada.',
+          },
+        });
+        expect(manager.save).not.toHaveBeenCalled();
+      });
     });
 
     it('no requiere runInTenantSchema — usa el manager transaccional directamente', async () => {
@@ -1300,7 +1392,7 @@ describe('ExecutionOrdersService', () => {
           'eo-001',
           {
             result: ExecutionOrderResult.NOT_EXECUTED,
-            reasonCode: 'CUSTOMER_UNAVAILABLE',
+            reasonCode: CAUSE_ID,
             summary: 'Cierre con artefacto inválido',
             customerAcceptance: {
               artifactId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -1345,7 +1437,7 @@ describe('ExecutionOrdersService', () => {
           'eo-001',
           {
             result: ExecutionOrderResult.NOT_EXECUTED,
-            reasonCode: 'CUSTOMER_UNAVAILABLE',
+            reasonCode: CAUSE_ID,
             summary: 'Cierre con método no permitido',
             customerAcceptance: {
               artifactId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -1406,7 +1498,7 @@ describe('ExecutionOrdersService', () => {
       'eo-001',
       {
         result: ExecutionOrderResult.NOT_EXECUTED,
-        reasonCode: 'CUSTOMER_UNAVAILABLE',
+        reasonCode: CAUSE_ID,
         summary: 'Cierre con firma',
         customerAcceptance: {
           artifactId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -1494,10 +1586,8 @@ describe('ExecutionOrdersService', () => {
       permissions: ReadonlySet<string> | undefined,
     ) => {
       const tasksService = { transitionStatusWithManager: jest.fn().mockResolvedValue(undefined) };
-      service = new ExecutionOrdersService(
-        {} as DataSource,
-        inventoryService,
-        tasksService as never,
+      service = withValidCause(
+        new ExecutionOrdersService({} as DataSource, inventoryService, tasksService as never),
       );
       const manager = {
         findOne: jest.fn().mockResolvedValue({
@@ -1524,7 +1614,7 @@ describe('ExecutionOrdersService', () => {
         'eo-001',
         {
           result: ExecutionOrderResult.NOT_EXECUTED,
-          reasonCode: 'CUSTOMER_UNAVAILABLE',
+          reasonCode: CAUSE_ID,
           summary: 'No se pudo ejecutar. Reprogramar.',
           closeNotes: 'No se pudo ejecutar. Reprogramar.',
         },

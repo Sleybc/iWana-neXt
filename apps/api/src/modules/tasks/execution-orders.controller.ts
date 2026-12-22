@@ -23,7 +23,15 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+  ApiUnprocessableEntityResponse,
+} from '@nestjs/swagger';
 import {
   AccessPermissionKey,
   EXECUTION_ORDER_QUEUES,
@@ -535,6 +543,19 @@ export class ExecutionOrdersController {
   @Permissions(AccessPermissionKey.OPERATIONS_EXECUTION_ORDERS_EXECUTE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cerrar OT de ejecución' })
+  @ApiConflictResponse({
+    description:
+      'EXECUTION_ORDER_NOT_IN_PROGRESS: la orden no está en progreso. ' +
+      'TERMINAL_EXECUTION_ORDER: ya está cerrada. VERSION_CONFLICT: otro actor la modificó.',
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'CLOSURE_GATE_INCOMPLETE: faltan requisitos. Con result NOT_EXECUTED: ' +
+      'CLOSE_NOT_EXECUTED_REASON_REQUIRED (sin causa), CLOSE_NOT_EXECUTED_REASON_INVALID (causa ' +
+      'inexistente, inactiva o ajena), CLOSE_NOT_EXECUTED_EVIDENCE_REQUIRED (la causa exige una ' +
+      'evidencia PHOTO con requirementKey NON_REALIZATION_EVIDENCE) y ' +
+      'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT.',
+  })
   close(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(CloseExecutionOrderSchema)) dto: CloseExecutionOrderDto,

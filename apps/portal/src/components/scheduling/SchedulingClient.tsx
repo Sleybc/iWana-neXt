@@ -55,10 +55,12 @@ import { ScheduleEventDrawer } from './ScheduleEventDrawer';
 import type { RescheduleHistoryState } from './ScheduleEventDrawer';
 import { RescheduleVisitDialog } from './RescheduleVisitDialog';
 import type { RescheduleProposal } from './RescheduleVisitDialog';
-import { formatRescheduleDay } from './reschedule-visit-ui';
+import { formatRescheduleDay, getRescheduleBlock } from './reschedule-visit-ui';
 import { ScheduleList } from './ScheduleList';
 import { SchedulingToolbar } from './SchedulingToolbar';
 import { MoveEventToPendingDialog } from './MoveEventToPendingDialog';
+import { CancelVisitDialog, mapCancelVisitError } from './CancelVisitDialog';
+import type { CancelVisitError } from './CancelVisitDialog';
 import { ScheduleVisitRequestConfirmDialog } from './ScheduleVisitRequestConfirmDialog';
 import type {
   ManualSchedulePayload,
@@ -271,9 +273,19 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
     proposal: RescheduleProposal | null;
     restoreDrawer: boolean;
   } | null>(null);
+  // Cancelar visita (spec MOD05 §5-bis.6).
+  const [cancelTarget, setCancelTarget] = useState<{
+    event: WfmScheduleEvent;
+    restoreDrawer: boolean;
+  } | null>(null);
+  const [cancelError, setCancelError] = useState<CancelVisitError | null>(null);
+  const [isCancelSubmitting, setIsCancelSubmitting] = useState(false);
+  const cancelInFlightRef = useRef(false);
+  // Orden del último detalle cargado: el menú «⋯» la necesita antes de abrir el diálogo.
+  const loadedOrderRef = useRef<ExecutionOrderDetailResponse | null>(null);
   const [rescheduleHistory, setRescheduleHistory] = useState<RescheduleHistoryState | undefined>();
-  // Tras cancelar desde el detalle, el foco vuelve a su botón «Reagendar» cuando el detalle se pinta.
-  const focusRescheduleButtonRef = useRef(false);
+  // Al volver de un diálogo al detalle, el foco va al botón que lo abrió cuando se pinta.
+  const focusDrawerTriggerRef = useRef<string | null>(null);
   // Visita a enfocar cuando la agenda termine de recargar tras reagendar.
   const focusEventAfterLoadRef = useRef<string | null>(null);
 
@@ -577,6 +589,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
         );
         setSelectedEvent(enrichedEvent);
         setSelectedExecutionOrder(executionOrderDetail);
+        loadedOrderRef.current = executionOrderDetail;
         return enrichedEvent;
       } catch (detailError) {
         if (options?.fromLink && detailError instanceof ApiError && detailError.status === 404) {
@@ -1001,7 +1014,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       setRescheduleTarget(null);
       if (target?.restoreDrawer && selectedEventId) {
         setIsDrawerOpen(true);
-        focusRescheduleButtonRef.current = true;
+        focusDrawerTriggerRef.current = '[data-reschedule-trigger]';
       } else if (target) {
         // Devuelve el foco al bloque o al «⋯» desde el que se abrió.
         window.requestAnimationFrame(() =>
@@ -1086,18 +1099,19 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
   }, [rescheduleTarget]);
 
   useEffect(() => {
-    if (!focusRescheduleButtonRef.current || !isDrawerOpen) {
+    const selector = focusDrawerTriggerRef.current;
+    if (!selector || !isDrawerOpen) {
       return;
     }
     const frame = window.requestAnimationFrame(() => {
-      const button = document.querySelector<HTMLElement>('[data-reschedule-trigger]');
+      const button = document.querySelector<HTMLElement>(selector);
       if (button) {
-        focusRescheduleButtonRef.current = false;
+        focusDrawerTriggerRef.current = null;
         button.focus();
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [isDrawerOpen, selectedEvent, rescheduleTarget]);
+  }, [isDrawerOpen, selectedEvent, rescheduleTarget, cancelTarget]);
 
   // Tras reagendar, el foco va a la visita en su lugar nuevo cuando la agenda ya la pintó.
   useEffect(() => {
@@ -1111,6 +1125,70 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
       node.focus({ preventScroll: true });
     }
   }, [events, isLoading]);
+
+  const openCancel = (event: WfmScheduleEvent, restoreDrawer: boolean) => {
+    setCancelError(null);
+    setIsDrawerOpen(false);
+    setCancelTarget({ event, restoreDrawer });
+  };
+
+  const closeCancel = () => {
+    const target = cancelTarget;
+    const stale = cancelError?.stale ?? false;
+    setCancelTarget(null);
+    setCancelError(null);
+    if (!target) {
+      return;
+    }
+    if (target.restoreDrawer) {
+      if (stale) {
+        void loadData();
+        void loadEventDetails(target.event.id);
+      } else {
+        focusDrawerTriggerRef.current = '[data-cancel-visit-trigger]';
+        setIsDrawerOpen(true);
+      }
+      return;
+    }
+    void (stale ? loadData() : Promise.resolve()).then(() =>
+      window.requestAnimationFrame(() =>
+        (
+          document.querySelector<HTMLElement>(`[data-event-id="${target.event.id}"]`) ??
+          agendaHeadingRef.current
+        )?.focus({ preventScroll: true }),
+      ),
+    );
+  };
+
+  const submitCancel = async () => {
+    const target = cancelTarget;
+    if (!target || cancelInFlightRef.current) {
+      return;
+    }
+    cancelInFlightRef.current = true;
+    setCancelError(null);
+    setIsCancelSubmitting(true);
+    try {
+      await wfmApi.events.remove(target.event.id);
+      setCancelTarget(null);
+      setSelectedEventId(null);
+      setSelectedEvent(null);
+      setSelectedExecutionOrder(null);
+      clearEventLinkParam();
+      setFeedback(null);
+      toast({
+        title: 'Visita cancelada',
+        description: `${target.event.title} se quitó de la agenda.`,
+      });
+      await loadData();
+      window.requestAnimationFrame(() => agendaHeadingRef.current?.focus());
+    } catch (cancelVisitError) {
+      setCancelError(mapCancelVisitError(cancelVisitError));
+    } finally {
+      cancelInFlightRef.current = false;
+      setIsCancelSubmitting(false);
+    }
+  };
 
   const renderPendingDispatchPanel = (compactRail = false) => {
     if (!selectedPendingVisitRequest) {
@@ -1426,6 +1504,20 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
                           setIsMoveToPendingOpen(true);
                         });
                       }}
+                      onCancelVisit={(event) => {
+                        void loadEventDetails(event.id).then((detail) => {
+                          const order = loadedOrderRef.current;
+                          // Si no se puede, queda abierto el detalle, que dice por qué.
+                          if (
+                            !detail ||
+                            (detail.executionOrderId && !order) ||
+                            getRescheduleBlock(detail, order)
+                          ) {
+                            return;
+                          }
+                          openCancel(detail, false);
+                        });
+                      }}
                     />
                   ) : (
                     <ScheduleCalendar
@@ -1600,6 +1692,7 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
           setIsMoveToPendingOpen(true);
         }}
         canReschedule={canManage}
+        onOpenCancel={() => selectedEvent && openCancel(selectedEvent, true)}
         onOpenReschedule={() =>
           selectedEvent &&
           openReschedule(selectedEvent, {
@@ -1657,6 +1750,14 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
         onDismissed={() => closeReschedule(true)}
       />
 
+      <CancelVisitDialog
+        event={cancelTarget?.event ?? null}
+        error={cancelError}
+        isSubmitting={isCancelSubmitting}
+        onClose={closeCancel}
+        onConfirm={() => void submitCancel()}
+      />
+
       <MoveEventToPendingDialog
         open={isMoveToPendingOpen}
         event={selectedEvent}
@@ -1683,7 +1784,10 @@ function SchedulingClientContent({ surface }: Required<SchedulingClientProps>) {
           setExecutionOrderError(null);
           setIsMoveToPendingSubmitting(true);
           try {
-            await wfmApi.events.moveToPending(selectedEventId, reason ? { reason } : undefined);
+            await wfmApi.events.moveToPending(selectedEventId, {
+              intent: 'REPROGRAM',
+              ...(reason ? { reason } : {}),
+            });
             setFeedback(
               'El evento volvió a pendientes para reprocesar su nueva ventana de atención.',
             );

@@ -106,3 +106,16 @@ Sustituto por CI (skill `iwana-test-evidence`): jobs unitarios de la corrida [50
 | 5 | La prueba de integración de red ajustada en `82e1f29c` no se ha ejecutado | Se ejecuta en el gate de la ola 1 o en el CI del primer tren |
 
 No verificado: lo listado en la spec §9.
+
+## Adenda de AI-EM-ARCH (2026-12-22) — Ola 4: deuda del cierre «No ejecutada»
+
+Pedida por el CTO tras la prueba real ([informe](../informes/INFORME-MOD05-CIERRE-OPORTUNIDAD-v1.0.md) §3-quinquies y §4). Sin cambio de contrato de eventos ni migraciones.
+
+| Bloque | Agente | Skills obligatorias | Alcance |
+| --- | --- | --- | --- |
+| 4A | `sr-backend` (opus, alto) | `nestjs-expert`, `backend-security-coder`, `testing-patterns` | H-1: `close()` valida la causa contra el catálogo de MOD09 por puerto tipado, exige la foto cuando la causa la pide y el estado que ofrece `allowedActions`; H-3; reconciliación de la orden no ejecutada; clave de evidencia en `@iwana/shared`. Analiza, sin implementar, cómo llevar la causa a la agenda |
+| 4B | `fe-platform` | `frontend-dev-guidelines`, `system-vocabulary-review` | «Mover a pendientes» envía la intención; H-2, H-4; error de la foto en la sección de cierre; caso de prueba del técnico |
+| 4C | `fe-platform` | `frontend-dev-guidelines` | El detalle de la oportunidad se relee al volver a la pestaña |
+| 4D | `prod-ux` → `fe-platform` | `system-vocabulary-review`; apoyo `wcag-audit-patterns` | «Cancelar visita» desde Programación sobre `DELETE /wfm/events/:id`; depende de 4B |
+
+4A, 4B y 4C van en paralelo (archivos disjuntos); 4D después de 4B. Cierre: `sec-eng`, `boundary-reviewer`, `test-change-reviewer`, `gate-verifier`.

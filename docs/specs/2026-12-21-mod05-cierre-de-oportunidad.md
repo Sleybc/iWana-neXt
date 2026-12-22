@@ -182,6 +182,59 @@ Cada uno de estos errores sustituye al mensaje equivalente que hoy se muestra en
 - **Decisiones de AI-EM-ARCH tras las revisiones (2026-12-21):** un suscriptor ya activo no exige la guarda fiscal para cerrar la oportunidad; el cierre por reintento se atribuye a quien guardó los datos; reactivar hacia «Cliente activo» exige el permiso de cierre excepcional; el motivo del cierre excepcional se guarda en la misma transacción.
 - **Confirmado por 1B:** el contacto se completa en la pestaña «Datos» de la ficha del suscriptor (`?tab=datos`).
 
+### 5-bis.6 Cancelar visita desde Programación (2026-12-22)
+
+_Ola 4D (prod-ux). Sobre `DELETE /wfm/events/:id` (`wfmApi.events.remove`), sin cambios de API. Primitives ya usadas en la agenda (`Dialog`, `Button` con `variant="destructive"`, `Alert`, toast)._
+
+**Dónde y cuándo.** «Cancelar visita» está en el panel «Siguiente acción» del detalle (después de «Reagendar» y «Mover a pendientes») y en el menú «⋯» de la lista (última opción). Exige el permiso de gestión de despacho (`WFM_DISPATCH_MANAGE`, el `canManage` actual). Se ofrece con la visita en borrador, programada o reagendada y sin orden de trabajo en curso, bloqueada, cerrada ni anulada (misma regla de `getRescheduleBlock`, sin desincronizar ambas). La API no protege todos esos casos: la pantalla es la que decide.
+
+| Cuándo no se ofrece | Qué se dice (panel «Siguiente acción») |
+| --- | --- |
+| Sin el permiso | Nada |
+| En camino o en curso, u orden en curso o bloqueada | «La visita ya está en curso y no se puede cancelar.» |
+| Completada, cancelada o sin asistencia, u orden cerrada o anulada | El texto vigente de visita cerrada o de orden cerrada |
+| Vencida | El texto y enlace vigentes a «Visitas sin realizar», donde se cierra el caso con su causa |
+
+El texto del bloqueo por curso se suma al de reagendar, no lo reemplaza. Desde el menú, el estado de la orden solo se conoce al abrir: la pantalla carga el detalle (como «Mover a pendientes») y, si está bloqueada, no abre el diálogo y avisa con el texto de la tabla.
+
+**Diálogo** (`Dialog` `sm`, sin campo de motivo):
+
+| Elemento | Texto exacto |
+| --- | --- |
+| Título | «Cancelar visita» |
+| Descripción | «La visita se quita de la agenda y esta acción no se puede deshacer.» |
+| Cuerpo | Título y franja de la visita (bloque de «Mover a pendientes»), y la lista: «Si tiene orden de trabajo, también se cancela.» · «Si nació de una solicitud, la solicitud vuelve a pendientes para agendarla de nuevo.» · «Si es la instalación de una oportunidad, esta vuelve a «Listo para instalación».» |
+| Ayuda | «Si solo cambia la fecha o la hora, usa «Reagendar». Si aún no hay nueva fecha y quieres conservar la orden de trabajo, usa «Mover a pendientes».» |
+| Pie | «Volver» (secundario) · «Cancelar visita» (destructivo, `loading` al enviar) |
+
+Al enviar: `busy`, «Volver», Escape y × deshabilitados, un solo envío. Foco inicial en «Volver». Al cerrar sin cancelar, el foco vuelve al botón que lo abrió (o al «⋯» de la fila) y se reabre el detalle si venía de allí. Tras el éxito se cierran diálogo y detalle, se recarga la agenda (conservando filtros) y el foco va al encabezado de la agenda.
+
+**Mensajes.** El error va en un `Alert` `error` dentro del diálogo, con título «No fue posible cancelar la visita»; nunca se muestra el texto técnico de la API.
+
+| Caso | Texto exacto |
+| --- | --- |
+| Éxito (toast) | Título «Visita cancelada»; descripción «{título de la visita} se quitó de la agenda.» |
+| 409 `TERMINAL_EXECUTION_ORDER` | «La orden de trabajo ya está cerrada. Actualiza la agenda para ver su estado.» |
+| 400 (visita ya cerrada) | «La visita ya está cerrada. Actualiza la agenda para ver su estado.» |
+| 409 `EXECUTION_ORDER_EVENT_MISMATCH` | «La orden de trabajo cambió mientras tanto. Actualiza la agenda y vuelve a intentarlo.» |
+| 409 `EXECUTION_ORDER_IN_EXECUTION` | «La visita ya está en curso y no se puede cancelar.» |
+| 404 | «La visita ya no está disponible.» |
+| 403 | «Tu perfil no permite cancelar visitas.» |
+| Otro | «No fue posible cancelar la visita. Vuelve a intentarlo.» |
+
+En 400, 404 y 409 el pie deja solo «Volver» y al cerrar se recarga la agenda.
+
+**Criterios de aceptación.**
+
+1. Con permiso y visita programada, la acción aparece en detalle y menú; sin permiso, en ninguno.
+2. En curso, cerrada o vencida no se ofrece y se ve el texto de la tabla; desde el menú, una orden en curso o cerrada no abre el diálogo.
+3. Abrir y «Volver» (o Escape) no llama a la API y devuelve el foco al origen.
+4. Confirmar llama una sola vez a `events.remove`, cierra diálogo y detalle, muestra «Visita cancelada» y recarga la agenda.
+5. Cada error de la tabla muestra su texto, sin «OT», estados en mayúsculas ni códigos, y conserva el diálogo abierto.
+6. Textos en español y sentence case; el botón destructivo se llama «Cancelar visita» y el de salida «Volver», nunca «Cancelar».
+
+**Limitaciones de la API (no se resuelven aquí).** No recibe motivo: la orden queda con «Cancelado desde agenda» y la oportunidad con «Visita cancelada.». Desde 4A-bis rechaza con 409 las visitas en camino o en curso y las órdenes en curso o bloqueadas; aún permite cancelar una visita vencida, y la orden de trabajo de agenda se cancela sin validar su estado. No usa la causa del catálogo ni cuenta intento.
+
 ## 6. Criterios de aceptación
 
 1. Con datos fiscales incompletos, el cierre de la orden deja la oportunidad en «Instalación agendada», el aprovisionamiento en «Activación comercial pendiente» con causa, y ningún fallo de conversión nuevo.

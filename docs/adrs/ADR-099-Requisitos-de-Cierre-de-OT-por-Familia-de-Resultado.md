@@ -134,3 +134,7 @@ La razón determinante es que **el snapshot es inmutable** (ADR-088, Consecuenci
 **A2 — Filtrar solo `MATERIAL` en `NOT_EXECUTED`.** Es el parche mínimo, pero deja bloqueado el cierre por las dos fotos y el acta, que tampoco existen en una visita no realizada. No corrige el defecto.
 
 **A3 — Que MOD13 rodee el defecto probando solo la cancelación y la anulación.** Es lo que hizo V1-ci como medida temporal. No corrige MOD11 y deja `NOT_EXECUTED` sin probar.
+
+## Nota de cierre de pendientes (2026-12-22, AI-EM-ARCH)
+
+Los dos pendientes de «Consecuencias» y el riesgo R4 quedaron resueltos en la ola 4 de «MOD05 Cierre de oportunidad», pedida por el CTO, por la vía que este ADR previó (puerto MOD09 → MOD11): `close()` valida que `reasonCode` sea el id de una causa activa del catálogo y, si la causa tiene `requiresEvidence`, exige la foto registrada en la orden. `followUp.reasonCode` sigue llevando el código y no se valida contra el catálogo. Detalle en el [plan](../plans/2026-12-21-mod05-cierre-de-oportunidad.md) (adenda de la ola 4) y el [informe](../informes/INFORME-MOD05-CIERRE-OPORTUNIDAD-v1.0.md).

@@ -4204,8 +4204,8 @@ export type RescheduleWfmEventDto = RescheduleVisitRequest;
 
 export interface MoveWfmEventToPendingDto {
   reason?: string | null | undefined;
-  /** ADR-077 — discrimina reprogramación de intento fallido. */
-  intent?: 'REPROGRAM' | 'FAILED_ATTEMPT' | null | undefined;
+  /** ADR-077 — discrimina reprogramación de intento fallido. La API lo exige. */
+  intent: 'REPROGRAM' | 'FAILED_ATTEMPT';
   /** ADR-077 — motivo del fallo. */
   failureReason?: string | null | undefined;
   /** ADR-077 — clave de la causa de no realización. */
@@ -5071,10 +5071,10 @@ export const wfmApi = {
         tenantSlug,
       ),
 
-    moveToPending: (id: string, dto?: MoveWfmEventToPendingDto, tenantSlug?: string) =>
+    moveToPending: (id: string, dto: MoveWfmEventToPendingDto, tenantSlug?: string) =>
       request<WfmVisitRequest>(
         `/wfm/events/${id}/move-to-pending`,
-        { method: 'POST', body: JSON.stringify(dto ?? {}), returnFullResponse: true },
+        { method: 'POST', body: JSON.stringify(dto), returnFullResponse: true },
         tenantSlug,
       ),
 

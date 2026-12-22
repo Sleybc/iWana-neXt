@@ -23,7 +23,7 @@ import {
   AlertDescription,
   EmptyState,
 } from '@iwana/ui';
-import { AccessPermissionKey } from '@iwana/shared';
+import { AccessPermissionKey, NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY } from '@iwana/shared';
 import type { ExecutionOrderQueue, ExecutionOrderQueueCounts } from '@iwana/shared';
 import type { ExecutionOrderListItem, ListExecutionOrdersQuery } from '@/lib/api-client';
 import { tasksApi, wfmApi } from '@/lib/api-client';
@@ -38,7 +38,6 @@ import { mergeUrlSearchParams, withSearchParams } from '@/lib/merge-url-search-p
 import { ExecutionOrderDrawer } from './ExecutionOrderDrawer';
 import { ExecutionOrdersTable } from './ExecutionOrdersTable';
 import { ExecutionOrdersToolbar } from './ExecutionOrdersToolbar';
-import { NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY } from './use-execution-order-close-form';
 import { useExecutionOrderConsole } from './use-execution-order-console';
 import { mapOperationsError } from './execution-order-requirements';
 import { EXECUTION_ORDER_TO_SCHEDULE_LABEL } from './execution-order-window-copy';
@@ -133,19 +132,22 @@ function ExecutionOrdersInbox() {
   const [nonRealizationCauses, setNonRealizationCauses] = useState<NonRealizationCause[] | null>(
     null,
   );
-  useEffect(() => {
-    if (!canExecuteOrders) return;
-    let cancelled = false;
+  const loadNonRealizationCauses = useCallback(() => {
     wfmApi.nonRealizationCauses
       .list()
-      .then((causes) => {
-        if (!cancelled) setNonRealizationCauses(causes);
-      })
+      .then(setNonRealizationCauses)
       .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [canExecuteOrders]);
+  }, []);
+  useEffect(() => {
+    if (canExecuteOrders) loadNonRealizationCauses();
+  }, [canExecuteOrders, loadNonRealizationCauses]);
+  // El servidor rechazó la causa elegida: la lista se vuelve a pedir en cada rechazo.
+  const { executionOrderCloseError } = orderConsole;
+  useEffect(() => {
+    if (executionOrderCloseError?.code === 'CLOSE_NOT_EXECUTED_REASON_INVALID') {
+      loadNonRealizationCauses();
+    }
+  }, [executionOrderCloseError, loadNonRealizationCauses]);
 
   // ── Bandeja de OT (F5) ────────────────────────────────────────────────────
   const [orders, setOrders] = useState<ExecutionOrderListItem[]>([]);
@@ -643,6 +645,7 @@ function ExecutionOrdersInbox() {
         onUploadNonRealizationEvidence={(file) =>
           orderConsole.handleUploadEvidence(file, NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY, {
             evidenceType: 'PHOTO',
+            onError: orderConsole.reportCloseError,
           })
         }
         onCloseOrder={orderConsole.handleCloseExecutionOrder}

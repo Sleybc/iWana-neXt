@@ -24,6 +24,13 @@ export interface RescheduleExecutionOrderInput {
   assignedTechnicianId?: string;
 }
 
+export interface CancelExecutionOrderFromScheduleOptions {
+  /** Cancelar la visita: rechaza con `EXECUTION_ORDER_IN_EXECUTION` si la orden está en curso o bloqueada. */
+  rejectInExecution?: boolean;
+  /** Decisión del coordinador: una orden ya cerrada como no ejecutada o cancelada se deja igual. */
+  acceptAlreadyUnperformed?: boolean;
+}
+
 /** Puerto tipado MOD09→MOD11; MOD09 no importa servicios ni entidades de MOD11. */
 export interface ExecutionOrderSchedulingPort {
   createFromSchedulingWithManager(
@@ -57,5 +64,6 @@ export interface ExecutionOrderSchedulingPort {
     scheduleEventId: string,
     reason: string,
     actor: JwtPayload,
+    options?: CancelExecutionOrderFromScheduleOptions,
   ): Promise<{ id: string; status: string }>;
 }

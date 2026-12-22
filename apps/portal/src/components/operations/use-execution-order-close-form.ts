@@ -15,6 +15,9 @@ import { formatTaskDateTime } from './operations-labels';
 
 type CustomerAcceptanceMethod = NonNullable<CloseExecutionOrderDto['customerAcceptance']>['method'];
 
+/** Tope de las notas de cierre (resumen y nota juntos) que admite la API. */
+const CLOSE_NOTES_MAX_LENGTH = 4000;
+
 const EMPTY_EVIDENCE: ExecutionOrderEvidence[] = [];
 
 function templateRequiresCustomerAcceptance(
@@ -54,9 +57,6 @@ function isCustomerAcceptanceComplete(
 ): boolean {
   return artifactId.trim().length > 0 && method === 'SIGNATURE';
 }
-
-/** Clave con la que la foto del intento fallido se registra en la orden (la API no valida la clave contra la plantilla). */
-export const NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY = 'NON_REALIZATION_EVIDENCE';
 
 export interface ExecutionOrderCloseFormInput {
   orderId: string | undefined;
@@ -118,8 +118,12 @@ export function useExecutionOrderCloseForm({
   const nonRealizationRequiresEvidence = selectedNonRealizationCause?.requiresEvidence === true;
   const nonRealizationCanConfirm =
     !isNotExecuted ||
-    (selectedNonRealizationCauseId.length > 0 &&
+    (selectedNonRealizationCause !== null &&
       (!nonRealizationRequiresEvidence || nonRealizationEvidenceFile !== null));
+
+  const trimmedNote = nonRealizationNote.trim();
+  const closeNotes = isNotExecuted && trimmedNote ? `${closeSummary.trim()}\n${trimmedNote}` : null;
+  const closeNotesExcess = Math.max(0, (closeNotes?.length ?? 0) - CLOSE_NOTES_MAX_LENGTH);
 
   const resultOptions = useMemo(
     () => [
@@ -169,7 +173,20 @@ export function useExecutionOrderCloseForm({
   );
 
   const handleCloseConfirm = useCallback(async () => {
-    if (!closeSummary.trim()) return;
+    // El exceso ya se avisa en la sección de cierre; no se recorta ni se envía.
+    if (!closeSummary.trim() || closeNotesExcess > 0) return;
+    if (nonRealizationRequiresEvidence) {
+      if (!onUploadNonRealizationEvidence) {
+        setCloseValidationError(
+          'Desde esta pantalla no se puede adjuntar la foto que exige la causa. Actualiza la página o consulta al coordinador.',
+        );
+        return;
+      }
+      if (!nonRealizationEvidenceFile) {
+        setCloseValidationError('Adjunta la foto del sitio antes de cerrar.');
+        return;
+      }
+    }
 
     // La confirmación puede permanecer abierta mientras cambia el formulario. Revalidar aquí
     // contra el requisito contractual evita enviar un cierre sin aceptación cuando la plantilla
@@ -197,7 +214,6 @@ export function useExecutionOrderCloseForm({
     setCloseConfirmOpen(false);
     // La foto se registra antes del cierre: si falla, el cierre no sale y el handler ya mostró el error.
     if (
-      isNotExecuted &&
       nonRealizationRequiresEvidence &&
       nonRealizationEvidenceFile &&
       onUploadNonRealizationEvidence &&
@@ -214,8 +230,7 @@ export function useExecutionOrderCloseForm({
     };
     if (isNotExecuted && selectedNonRealizationCauseId) {
       payload.reasonCode = selectedNonRealizationCauseId;
-      const note = nonRealizationNote.trim();
-      if (note) payload.closeNotes = `${payload.summary}\n${note}`.slice(0, 4000);
+      if (closeNotes) payload.closeNotes = closeNotes;
       if (selectedNonRealizationCause) {
         payload.followUp = {
           reasonCode: selectedNonRealizationCause.code,
@@ -240,7 +255,8 @@ export function useExecutionOrderCloseForm({
     isNotExecuted,
     selectedNonRealizationCauseId,
     selectedNonRealizationCause,
-    nonRealizationNote,
+    closeNotes,
+    closeNotesExcess,
     nonRealizationRequiresEvidence,
     nonRealizationEvidenceFile,
     onUploadNonRealizationEvidence,
@@ -270,6 +286,7 @@ export function useExecutionOrderCloseForm({
     isNotExecuted,
     nonRealizationRequiresEvidence,
     nonRealizationCanConfirm,
+    closeNotesExcess,
     resultOptions,
     customerAcceptanceRequired,
     customerAcceptanceIncomplete,

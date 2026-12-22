@@ -28,6 +28,8 @@ const actor: JwtPayload = {
   type: 'tenant',
 };
 
+const CAUSE_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const causesPort = { findActiveWithManager: async () => ({ requiresEvidence: false }) };
 const provisioningPort = { getGateStatus: jest.fn() };
 const runInTenant = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
 
@@ -176,6 +178,9 @@ describe('ExecutionOrdersService provisioning closure gate', () => {
       undefined,
       undefined,
       provisioningPort as never,
+      undefined,
+      undefined,
+      causesPort,
     );
 
     await expect(
@@ -183,7 +188,7 @@ describe('ExecutionOrdersService provisioning closure gate', () => {
         'eo-001',
         {
           result: ExecutionOrderResult.NOT_EXECUTED,
-          reasonCode: 'CUSTOMER_UNAVAILABLE',
+          reasonCode: CAUSE_ID,
           summary: 'Sin ejecución',
         },
         actor,
@@ -286,6 +291,9 @@ describe('ExecutionOrdersService provisioning closure gate', () => {
       undefined,
       undefined,
       provisioningPort as never,
+      undefined,
+      undefined,
+      causesPort,
     );
 
     await expect(
@@ -293,7 +301,7 @@ describe('ExecutionOrdersService provisioning closure gate', () => {
         'eo-001',
         {
           result: ExecutionOrderResult.NOT_EXECUTED,
-          reasonCode: 'PARTIAL_EXECUTION',
+          reasonCode: CAUSE_ID,
           summary: 'Se revierte el equipo antes de cerrar.',
         },
         actor,

@@ -6,6 +6,7 @@ import {
   ExecutionOrderActivity,
   ExecutionOrderAuditIntent,
   ExecutionOrderEvidence,
+  ExecutionOrderEvidenceUploadIntent,
   ExecutionOrderIdempotencyRecord,
   ExecutionOrderItemUsage,
   ExecutionOrderOutboxEvent,
@@ -13,6 +14,7 @@ import {
   ExecutionOrderTemplate,
   ExecutionOrderTemplateRequirement,
   ExecutionOrderTemplateVersion,
+  NonRealizationCause,
   OperationalTask,
   TaskTimelineEvent,
   TenantContext,
@@ -23,6 +25,8 @@ import {
   ExecutionOrderResult,
   ExecutionOrderStatus,
   InventoryDisposition,
+  NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY,
+  NonRealizationCauseCategory,
   TaskExecutionMode,
   TaskOriginContext,
   TaskPriority,
@@ -41,6 +45,7 @@ import { permissionsFor } from '../../access-control/tests/role-permissions';
 import { ExecutionOrdersService } from '../services/execution-orders.service';
 import { TaskTimelineService } from '../services/task-timeline.service';
 import { TasksService } from '../services/tasks.service';
+import { WfmNonRealizationCauseReadAdapter } from '../../wfm/ports/wfm-non-realization-cause-read.adapter';
 
 const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
 const integrationTenantSlug = process.env['E2E_TENANT_SLUG'];
@@ -61,6 +66,8 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
   let executionOrdersService: ExecutionOrdersService;
   const createdOrderIds: string[] = [];
   const createdTaskIds: string[] = [];
+  const createdCauseIds: string[] = [];
+  let causeId: string;
 
   const tenantContext = () => ({
     tenantId,
@@ -90,6 +97,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
         ExecutionOrderActivity,
         ExecutionOrderAuditIntent,
         ExecutionOrderEvidence,
+        ExecutionOrderEvidenceUploadIntent,
         ExecutionOrderIdempotencyRecord,
         ExecutionOrderItemUsage,
         ExecutionOrderOutboxEvent,
@@ -97,6 +105,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
         ExecutionOrderTemplate,
         ExecutionOrderTemplateRequirement,
         ExecutionOrderTemplateVersion,
+        NonRealizationCause,
         OperationalTask,
         TaskTimelineEvent,
       ],
@@ -137,18 +146,48 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       reliabilityService,
       templatesService,
       new ClosureGateEvaluatorService(),
-      undefined,
+      // Media ya analizó el archivo: `registerEvidence` solo acepta assets AVAILABLE.
+      {
+        getAssetStatus: jest.fn().mockResolvedValue({ status: 'AVAILABLE' }),
+        claimAsset: jest.fn().mockResolvedValue(undefined),
+      } as never,
       undefined,
       undefined,
       { getGateStatus: jest.fn().mockResolvedValue({ enforced: false, status: null }) } as never,
+      undefined,
+      undefined,
+      new WfmNonRealizationCauseReadAdapter(),
     );
+    causeId = await createCause();
   });
+
+  const createCause = async (overrides: Partial<NonRealizationCause> = {}): Promise<string> => {
+    const id = randomUUID();
+    await TenantContext.run(tenantContext(), () =>
+      runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.manager.insert(NonRealizationCause, {
+          id,
+          tenantId,
+          code: `IT_${id.slice(0, 13)}`,
+          label: 'Causa sintética',
+          category: NonRealizationCauseCategory.OPERATIONAL,
+          requiresEvidence: false,
+          ...overrides,
+        }),
+      ),
+    );
+    createdCauseIds.push(id);
+    return id;
+  };
 
   afterAll(async () => {
     if (!dataSource?.isInitialized) return;
     if (tenantId && schemaName) {
       await TenantContext.run(tenantContext(), () =>
         runInTenantSchema(dataSource, schemaName, async (qr) => {
+          await qr.query('DELETE FROM non_realization_causes WHERE id = ANY($1::uuid[])', [
+            createdCauseIds,
+          ]);
           if (createdOrderIds.length > 0) {
             const intents = (await qr.query(
               `SELECT DISTINCT payload->>'intentId' AS intent
@@ -183,6 +222,10 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
             );
             await qr.query(
               'DELETE FROM execution_order_evidence WHERE tenant_id = $1 AND execution_order_id = ANY($2::uuid[])',
+              [tenantId, createdOrderIds],
+            );
+            await qr.query(
+              'DELETE FROM execution_order_evidence_upload_intents WHERE tenant_id = $1 AND execution_order_id = ANY($2::uuid[])',
               [tenantId, createdOrderIds],
             );
             await qr.query(
@@ -284,7 +327,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
     return { order, taskId };
   };
 
-  const closeNotExecuted = (orderId: string, reasonCode = 'CUSTOMER_UNAVAILABLE') =>
+  const closeNotExecuted = (orderId: string, reasonCode = causeId) =>
     TenantContext.run(tenantContext(), () =>
       executionOrdersService.close(
         orderId,
@@ -298,6 +341,38 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
         permissionsFor(actor),
       ),
     );
+
+  const readOrder = (orderId: string) =>
+    TenantContext.run(tenantContext(), () =>
+      runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.manager.findOne(ExecutionOrder, { where: { id: orderId, tenantId } }),
+      ),
+    );
+
+  const registerEvidence = async (
+    orderId: string,
+    evidenceType: string,
+    requirementKey: string,
+  ) => {
+    const mediaAssetId = randomUUID();
+    const expiresAt = new Date(Date.now() + 3_600_000);
+    await TenantContext.run(tenantContext(), async () => {
+      await runInTenantSchema(dataSource, schemaName, (qr) =>
+        qr.manager.insert(ExecutionOrderEvidenceUploadIntent, {
+          tenantId,
+          executionOrderId: orderId,
+          mediaAssetId,
+          status: 'AVAILABLE',
+          expiresAt,
+        }),
+      );
+      await executionOrdersService.registerEvidence(
+        orderId,
+        { mediaAssetId, evidenceType, requirementKey, expiresAt: expiresAt.toISOString() },
+        actor,
+      );
+    });
+  };
 
   it('cierra como NOT_EXECUTED una instalación v3 sin CPE ni evidencias y deja su tarea READY', async () => {
     const { order, taskId } = await createStartedInstallation();
@@ -413,7 +488,7 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       }),
     );
 
-    await expect(closeNotExecuted(order.id, 'PARTIAL_EXECUTION')).rejects.toMatchObject({
+    await expect(closeNotExecuted(order.id)).rejects.toMatchObject({
       response: {
         code: 'CLOSE_NOT_EXECUTED_HAS_INSTALLED_EQUIPMENT',
         message:
@@ -441,8 +516,59 @@ describeWithDb('Execution Orders — cierre por resultado PostgreSQL real', () =
       ),
     );
 
-    const closed = await closeNotExecuted(order.id, 'PARTIAL_EXECUTION');
+    const closed = await closeNotExecuted(order.id);
     expect(closed.status).toBe(ExecutionOrderStatus.NOT_EXECUTED);
+  });
+
+  it.each([
+    ['inexistente', async () => randomUUID()],
+    ['inactiva', () => createCause({ isActive: false })],
+    ['eliminada', () => createCause({ deletedAt: new Date() })],
+    ['de otra empresa', () => createCause({ tenantId: randomUUID() })],
+    ['que no es un id', async () => 'CAUSA_INVENTADA'],
+  ])('rechaza una causa %s y la orden sigue en progreso', async (_name, invalidCause) => {
+    const { order } = await createStartedInstallation();
+    await expect(closeNotExecuted(order.id, await invalidCause())).rejects.toMatchObject({
+      status: 422,
+      response: { code: 'CLOSE_NOT_EXECUTED_REASON_INVALID' },
+    });
+    expect((await readOrder(order.id))?.status).toBe(ExecutionOrderStatus.IN_PROGRESS);
+  });
+
+  it('exige la foto de la causa y cierra en cuanto el flujo normal la registra', async () => {
+    const withEvidence = await createCause({ requiresEvidence: true });
+    const { order } = await createStartedInstallation();
+    const withoutPhoto = {
+      status: 422,
+      response: { code: 'CLOSE_NOT_EXECUTED_EVIDENCE_REQUIRED' },
+    };
+    await expect(closeNotExecuted(order.id, withEvidence)).rejects.toMatchObject(withoutPhoto);
+
+    // Ni una foto de otro requisito ni un documento con la clave sustituyen la foto del intento.
+    await registerEvidence(order.id, 'PHOTO', 'work-photo');
+    await registerEvidence(order.id, 'DOCUMENT', NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY);
+    await expect(closeNotExecuted(order.id, withEvidence)).rejects.toMatchObject(withoutPhoto);
+
+    await registerEvidence(order.id, 'PHOTO', NON_REALIZATION_EVIDENCE_REQUIREMENT_KEY);
+    const closed = await closeNotExecuted(order.id, withEvidence);
+    expect(closed.status).toBe(ExecutionOrderStatus.NOT_EXECUTED);
+  });
+
+  it('rechaza cerrar una orden bloqueada y permite el cierre al desbloquearla', async () => {
+    const { order } = await createStartedInstallation();
+    await TenantContext.run(tenantContext(), () =>
+      executionOrdersService.block(order.id, { reasonCode: 'SIN_ACCESO' }, actor),
+    );
+    await expect(closeNotExecuted(order.id)).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'EXECUTION_ORDER_NOT_IN_PROGRESS' },
+    });
+    await TenantContext.run(tenantContext(), () =>
+      executionOrdersService.unblock(order.id, { resolutionCode: 'ACCESO_OK' }, actor),
+    );
+    await expect(closeNotExecuted(order.id)).resolves.toMatchObject({
+      status: ExecutionOrderStatus.NOT_EXECUTED,
+    });
   });
 
   it('mantiene el gate de EXECUTED cuando faltan equipo y evidencias', async () => {

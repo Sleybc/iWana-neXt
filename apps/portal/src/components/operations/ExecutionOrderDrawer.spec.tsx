@@ -1601,6 +1601,16 @@ describe('ExecutionOrderDrawer', () => {
         );
       });
 
+      it('no cierra sin foto si la causa la exige y no hay forma de adjuntarla', async () => {
+        const onCloseOrder = jest.fn().mockResolvedValue(undefined);
+        await fillAndConfirm({ onCloseOrder }, false);
+
+        expect(
+          await screen.findByText(/no se puede adjuntar la foto que exige la causa/),
+        ).toBeInTheDocument();
+        expect(onCloseOrder).not.toHaveBeenCalled();
+      });
+
       it('no cierra si la foto no quedó registrada', async () => {
         const onUploadNonRealizationEvidence = jest.fn().mockResolvedValue(false);
         const onCloseOrder = jest.fn().mockResolvedValue(undefined);
@@ -1619,7 +1629,11 @@ describe('ExecutionOrderDrawer', () => {
           template: customerAcceptanceTemplateFactory(),
         };
         const warning = /Aún faltan requisitos de la plantilla/;
-        await fillAndConfirm({ ...incomplete, onCloseOrder }, false);
+        const onUploadNonRealizationEvidence = jest.fn().mockResolvedValue(true);
+        await fillAndConfirm(
+          { ...incomplete, onUploadNonRealizationEvidence, onCloseOrder },
+          false,
+        );
 
         expect(screen.queryByText(warning)).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Ir al cierre' })).not.toBeInTheDocument();

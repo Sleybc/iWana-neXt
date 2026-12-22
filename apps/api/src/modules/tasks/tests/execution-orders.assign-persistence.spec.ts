@@ -187,6 +187,9 @@ describe('ExecutionOrdersService T0 — persistencia explícita por comando (CA-
       resolveTimezone: async () => null,
       reassignLinkedEventWithManager: async () => undefined,
     };
+    (service as unknown as { nonRealizationCauses: unknown }).nonRealizationCauses = {
+      findActiveWithManager: async () => ({ requiresEvidence: false }),
+    };
     mockRunInTenantSchema = runInTenantSchema as jest.MockedFunction<typeof runInTenantSchema>;
     jest.clearAllMocks();
   });
@@ -323,7 +326,7 @@ describe('ExecutionOrdersService T0 — persistencia explícita por comando (CA-
           'eo-001',
           {
             result: ExecutionOrderResult.NOT_EXECUTED,
-            reasonCode: 'CUSTOMER_UNAVAILABLE',
+            reasonCode: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
             summary: 'Cierre de prueba',
           },
           technician,

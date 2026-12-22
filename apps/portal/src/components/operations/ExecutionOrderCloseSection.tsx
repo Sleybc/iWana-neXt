@@ -151,6 +151,7 @@ export function ExecutionOrderCloseSection({
           <p className="text-sm text-iwana-neutral-800 dark:text-iwana-neutral-300">
             La OT está cerrada y solo puede consultarse.
           </p>
+          {closeErrorAlert}
           <p className="mt-1 text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
             {getTerminalHelp({
               status: order.status,
@@ -269,6 +270,13 @@ export function ExecutionOrderCloseSection({
                 onChange={(event) => form.setNonRealizationNote(event.target.value)}
                 placeholder="Una línea ayuda a la reclasificación..."
               />
+              {form.closeNotesExcess > 0 && (
+                <p className={cn('text-xs', toneTextVariants({ tone: 'error' }))} role="alert">
+                  El resumen y la nota juntos superan el máximo por {form.closeNotesExcess}{' '}
+                  {form.closeNotesExcess === 1 ? 'carácter' : 'caracteres'}. Acórtalos para cerrar
+                  la orden.
+                </p>
+              )}
             </div>
           )}
           {form.isNotExecuted && (!nonRealizationCauses || nonRealizationCauses.length === 0) && (
@@ -353,7 +361,8 @@ export function ExecutionOrderCloseSection({
                 isSubmitting ||
                 form.closeSummary.trim().length === 0 ||
                 form.customerAcceptanceIncomplete ||
-                !form.nonRealizationCanConfirm
+                !form.nonRealizationCanConfirm ||
+                form.closeNotesExcess > 0
               }
               onClick={() => {
                 form.setCloseValidationError(null);

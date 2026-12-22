@@ -174,7 +174,7 @@ describe('WfmController tenant isolation', () => {
       providers: [
         {
           provide: NonRealizationCausesService,
-          useValue: { listActive: jest.fn().mockResolvedValue([]), seedDefaults: jest.fn() },
+          useValue: { listActive: jest.fn().mockResolvedValue([]) },
         },
         {
           provide: NonRealizationSlaService,

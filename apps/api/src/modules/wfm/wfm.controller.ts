@@ -620,9 +620,18 @@ export class WfmController {
   @Delete('events/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @Permissions(AccessPermissionKey.WFM_DISPATCH_MANAGE)
-  @ApiOperation({ summary: 'Eliminar (soft-delete) un evento de agenda' })
+  @ApiOperation({
+    summary: 'Cancelar una visita: la quita de la agenda y cancela su orden de trabajo',
+  })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiResponse({ status: 204, description: 'Evento eliminado' })
+  @ApiResponse({ status: 204, description: 'Visita cancelada.' })
+  @ApiResponse({ status: 400, description: 'La visita ya está cerrada.' })
+  @ApiResponse({ status: 404, description: 'La visita no existe.' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'EXECUTION_ORDER_IN_EXECUTION (visita en camino o en curso, u orden en curso o bloqueada), TERMINAL_EXECUTION_ORDER o EXECUTION_ORDER_EVENT_MISMATCH.',
+  })
   // La auditoría de la escritura la emite el servicio, sin datos del suscriptor.
   @SkipAudit()
   async deleteEvent(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: JwtPayload) {

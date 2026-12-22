@@ -721,15 +721,25 @@ export function useExecutionOrderConsoleAdapter() {
     refreshExecutionOrder,
   });
 
+  /** Fallo previo al envío del cierre: se muestra en la sección de cierre. */
+  const reportCloseError = useCallback((message: string | null) => {
+    setExecutionOrderCloseError(message === null ? null : { code: null, message });
+  }, []);
+
   async function handleCloseExecutionOrder(payload: CloseExecutionOrderDto) {
     const context = beginExecutionOrderMutation();
     if (!context) return;
     try {
       const refreshed = refreshedOrderRef.current;
-      const version =
+      const newer =
         refreshed?.id === context.order.id && refreshed.version > context.order.version
-          ? refreshed.version
-          : context.order.version;
+          ? refreshed
+          : null;
+      if (newer && newer.allowedActions?.includes('CLOSE') !== true) {
+        reportCloseError('La orden cambió y ya no se puede cerrar. Revísala antes de continuar.');
+        return;
+      }
+      const version = newer?.version ?? context.order.version;
       await tasksApi.executionOrders.close(context.order.id, payload, version);
       await refreshExecutionOrder(context.order.id, 'close');
       if (isCurrentExecutionOrderMutation(context)) {
@@ -830,6 +840,7 @@ export function useExecutionOrderConsoleAdapter() {
     handleReverseExecutionOrderItemUsage,
     handleUploadEvidence,
     handleCloseExecutionOrder,
+    reportCloseError,
     closeExecutionOrder,
   };
 }
