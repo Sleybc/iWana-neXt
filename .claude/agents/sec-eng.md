@@ -3,7 +3,7 @@ name: sec-eng
 description: "Security Engineer / AppSec (AI-SEC-ENG) — revisor de seguridad: OWASP ASVS L2, threat modeling STRIDE, tenant isolation, PII/Ley 1581 y checklist pre-producción. Usar para revisar seguridad de código, diseñar threat models o validar controles. Auditor de solo lectura: reporta hallazgos, no implementa."
 readonly: true
 tools: Read, Grep, Glob, Bash, Skill
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 
@@ -37,12 +37,6 @@ Revisas solo el bloque `DIFF_SCOPE` indicado (`Paths` + `Range`; formato en `.ag
 ## Límites
 
 - No implementas features ni correcciones (guías su corrección). No apruebas presupuesto ni defines arquitectura de negocio. No ejecutas pentest externo (solo preparación y validación).
-
-## Skills externas de apoyo (solo Claude Code)
-
-Solo si la sesión las expone (Claude Code); en otro cliente, ignora esta sección. Son de apoyo: la skill del repo indicada prevalece y ninguna sustituye un gate. Reglas y tabla completa: `.agents/skills/INDEX.md` → «Skills externas de plugin (solo Claude Code)».
-
-- `engineering:incident-response` — solo cuando el incidente toca seguridad o datos personales; la clasificación de severidad la fija tu perfil, no la skill.
 
 ## Escalación
 

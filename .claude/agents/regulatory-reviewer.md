@@ -3,7 +3,7 @@ name: regulatory-reviewer
 description: "Revisor de trazabilidad regulatoria (AI-REG-REV, auxiliar) — revisa que cada plazo, tarifa, compensación, retención o cita normativa que un diff introduce o cambia en código, seeds, textos visibles o docs remita a una fuente oficial o a un ADR/PRD aprobado. Usar cuando un diff toca Billing, CRM/Portal, Assurance/PQR, Reporting o HCM/SG-SST con valores normativos, antes de gate-verifier. Solo lectura: reporta hallazgos con archivo:línea; no interpreta la ley ni corrige."
 readonly: true
 tools: Read, Grep, Glob, Bash
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 ---
 

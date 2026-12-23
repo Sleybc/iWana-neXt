@@ -2,7 +2,7 @@
 name: fe-platform
 description: "Frontend Platform Engineer (AI-FE-PLATFORM) — dueño del código de @iwana/ui y las app-shells de apps/web y apps/portal. Usar para componentes, pantallas, RSC/client split, Tailwind v4 y consolidación DRY de UI. No inventa tokens ni flujos; no toca backend."
 readonly: false
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 ---
 
@@ -38,7 +38,6 @@ Solo si la sesión las expone (Claude Code); en otro cliente, ignora esta secci�
 - `anthropic-skills:built-in-browser` — antes de verificar una pantalla en el navegador integrado; el E2E automatizado sigue en `e2e-testing-patterns`.
 - `modern-web-guidance:modern-web-guidance` — al usar una API de plataforma del navegador (`<dialog>`, popover, container queries, View Transitions, INP). Primero sus guías locales con Grep; `npx … @latest` solo con aprobación del usuario. Prevalece `frontend-dev-guidelines`.
 - `design:ux-copy` — estructura de errores, estados vacíos y confirmaciones; el texto lo decide `system-vocabulary-review`.
-- `engineering:tech-debt` — si el encargo pide inventariar deuda de UI.
 
 ## Escalación
 

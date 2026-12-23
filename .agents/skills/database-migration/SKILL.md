@@ -37,6 +37,7 @@ Las invariantes de tenancy y de `synchronize` viven en `AGENTS.md` → Architect
 # Desde la raíz del monorepo (compilar @iwana/db antes: corren contra dist/):
 pnpm --filter @iwana/db build
 pnpm --filter @iwana/db migration:run
+# Revertir: lo ejecuta el usuario en su terminal (guard-bash lo niega a Claude Code)
 pnpm --filter @iwana/db migration:revert
 ```
 
@@ -144,7 +145,7 @@ await queryRunner.query(`ALTER TABLE "tabla" ALTER COLUMN "col" SET NOT NULL`);
 
 ## Checklist de revisión de migración
 
-- [ ] `down()` implementado y probado con `migration:revert`
+- [ ] `down()` implementado y probado con una spec de integración en schemas aislados
 - [ ] Tipos PostgreSQL correctos (`timestamptz`, `numeric`, `text`, `jsonb`)
 - [ ] Sin `synchronize: true` en ningún archivo de configuración
 - [ ] `CREATE INDEX CONCURRENTLY` para índices en tablas con datos

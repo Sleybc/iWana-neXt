@@ -1,8 +1,10 @@
 # Indice de Skills de iWana neXt
 
-**Version:** 1.9
+**Version:** 1.10
 **Estado:** Aprobado
-**Fecha:** 2026-11-08
+**Fecha:** 2026-12-23
+
+**Cambio v1.9 → v1.10 (2026-12-23):** revision de las skills externas contra los plugins activos de la cuenta. `engineering:*` sale del apoyo porque el plugin no esta activo; `caveman` y `firecrawl:*` quedan fuera del dispatch; se corrigen los nombres calificados de `senior-architect`, `senior-fullstack` y `prompt-engineering-patterns`. Catalogo core sin cambios (43).
 
 **Cambio v1.8 → v1.9 (2026-11-08):** consolidacion 52 → 43 por solapamiento y ruteo, aprobada por el CTO (G0). Siete skills se fusionan en su sucesora (`typescript-pro`, `playwright-skill`, `nextjs-app-router-patterns`, `senior-ui-systems-designer`, `turborepo-caching`, `subagent-driven-development` y `writing-skills`; ver [Skills fusionadas → sucesora](#skills-fusionadas--sucesora)), `finishing-a-development-branch` se da de baja (el repo trabaja solo en `main`; la sustituye `iwana-checkpoint-commit`) y `ui-ux-pro-max` pasa a hold. Las 43 descripciones se reescriben con el formato «Usar cuando / No usar para», las invariantes de tenancy, PII y pnpm se citan desde `AGENTS.md` en vez de repetirse, y `iwana-tenant-migration` pasa a ser invocable por el modelo. `coreCount` pasa de 52 a 43; `specializedOnDemand` de MANIFEST queda reconciliado con este indice. Trazabilidad en `docs/informes/INFORME-SISTEMA-SKILLS-CONSOLIDACION-v1.0.md` y `docs/informes/INFORME-SISTEMA-SKILLS-AUDITORIA-v1.0.md`.
 
@@ -188,11 +190,8 @@ Claude Code recibe skills que **no viven en este repo**: plugins instalados en l
 | `design:design-handoff` | Al redactar la seccion de estados, breakpoints y casos borde de una spec en `docs/specs/` para `fe-platform` | `iwana-identity-ui-review`, `core-components`; formato de `docs/specs/` | `prod-ux`, `ds-owner` | No inventa tokens: solo cita los de `packages/ui` |
 | `design:user-research` | Plan de entrevistas, guion de prueba de usabilidad o encuesta con operadores ISP | — (sin equivalente en el catalogo) | `prod-ux` | Datos de participantes bajo Ley 1581: anonimizar antes de versionar |
 | `design:research-synthesis` | Sintetizar entrevistas, tickets de soporte o notas de usabilidad en hallazgos para un PRD o una spec | — (sin equivalente en el catalogo) | `prod-ux` | Igual que `design:user-research` |
-| `engineering:tech-debt` | Inventario y priorizacion de deuda tecnica de un modulo para un INFORME de deuda o un plan (`docs/plans/`) | `codebase-cleanup-deps-audit` (deuda de dependencias) | AI-EM-ARCH, `sr-backend`, `fe-platform` | El entregable sigue el formato `INFORME-*`/plan del repo, no el suyo |
-| `engineering:deploy-checklist` | Preparar una release o despliegue de la beta | `AGENTS.md` → Gates Before Merge; ADR-095 | `plat-ops` | **Latente:** G7 y produccion estan diferidos hasta la beta minima (CTO, 2026-10-16) |
-| `engineering:incident-response` | Incidente en un entorno desplegado: triage, comunicacion y postmortem | `observability-engineer` | `plat-ops`, `sec-eng` | **Latente** hasta que exista un entorno desplegado; un incidente con datos personales escala a `sec-eng` |
 | `anthropic-skills:deep-research` | Investigacion multi-fuente para un PRD, HLD o ADR: normativa (Ley 1581, Ley 2573, DIAN, CRC), comparativa de proveedores o tecnologias | `architecture-decision-records`, `docs-architect` | AI-EM-ARCH, `data-eng` | Coordina subagentes de investigacion: solo cuando el usuario la pide. El resultado alimenta el artefacto del repo; no lo sustituye |
-| `anthropic-skills:prompt-engineering-patterns` | Redactar o depurar un `PROMPT-*` cuando un encargo se ejecuto mal por ambiguedad del prompt | `iwana-cierre-fase`, `docs/prompts/PROMPT-OPERATIVO-*` | AI-EM-ARCH | El formato y la carpeta los fija `AGENTS.md` → Documentation Rules |
+| `prompt-engineering-patterns:prompt-engineering-patterns` | Redactar o depurar un `PROMPT-*` cuando un encargo se ejecuto mal por ambiguedad del prompt | `iwana-cierre-fase`, `docs/prompts/PROMPT-OPERATIVO-*` | AI-EM-ARCH | El formato y la carpeta los fija `AGENTS.md` → Documentation Rules. No aplicar sus frases de razonamiento paso a paso ni sus IDs de modelo: son de modelos anteriores |
 | `claude-code-setup:claude-automation-recommender` | Revisar las automatizaciones de Claude Code del repo (hooks, subagentes, skills, MCP) | `skill-creator` (del repo) | AI-EM-ARCH | Toda recomendacion aprobada se registra en `docs/informes/INFORME-CLAUDE-CODE-AUTOMATIZACIONES-v1.0.md` |
 
 #### Restriccion de `modern-web-guidance`
@@ -209,6 +208,7 @@ No se citan en matrices de dispatch ni se activan en trabajo del repo. Siguen di
 
 | Skill externa | Motivo |
 | --- | --- |
+| `engineering:tech-debt`, `engineering:deploy-checklist`, `engineering:incident-response` | El plugin `engineering` no esta activo en la cuenta (revision 2026-12-23). Si se reinstala, se reevaluan segun la regla 5 |
 | `engineering:architecture` | Duplica `architecture-decision-records`; su plantilla de ADR no usa el vocabulario de estado del repo |
 | `engineering:system-design` | Duplica `architect-review` y `monorepo-architect` |
 | `engineering:code-review` | Duplica `requesting-code-review` y los revisores `boundary-reviewer` / `contract-drift-reviewer` |
@@ -220,9 +220,11 @@ No se citan en matrices de dispatch ni se activan en trabajo del repo. Siguen di
 | `design:design-critique` | Duplica el modo review de `iwana-identity-ui-review` |
 | `design:design-system` | Duplica `core-components`; el contrato del DS es de `ds-owner` |
 | `modern-web-guidance:chrome-extensions` | Sin extensiones de navegador en el roadmap |
+| `caveman:caveman` | Estilo de respuesta telegrafico; contradice el español claro que exige el repo |
+| `firecrawl:*` | Envia URLs y archivos a un servicio externo; para documentacion de librerias esta `context7` y para investigacion, `anthropic-skills:deep-research` |
 | `workflow-audit:workflow-audit` | Especifica de SwiftUI/iOS; no aplica al stack |
 | `workflow-audit:plan` | Duplica `writing-plans` e `iwana-cierre-fase` |
-| `anthropic-skills:senior-architect`, `anthropic-skills:senior-fullstack` | Empujan stack fuera del baseline (Express, GraphQL, React Native, scaffolding propio); duplican `architect-review` y `nestjs-expert` |
+| `senior-architect:senior-architect`, `senior-fullstack:senior-fullstack` | Empujan stack fuera del baseline (npm, Prisma, Kubernetes, Express, GraphQL, React Native, scaffolding propio); duplican `architect-review` y `nestjs-expert` |
 | `anthropic-skills:skill-creator` | Mismo nombre que la `skill-creator` del repo, que prevalece |
 | `anthropic-skills:doc-coauthoring`, `anthropic-skills:docs` | La documentacion del repo vive en `docs/` con `docs-architect`; los Claude Docs son para documentos que el usuario comparte fuera del repo |
 | `anthropic-skills:docx`, `anthropic-skills:pptx`, `anthropic-skills:xlsx` | Formatos de oficina: solo si el usuario pide ese archivo |

@@ -3,7 +3,7 @@ name: contract-drift-reviewer
 description: "Revisor de deriva de contratos compartidos (AI-CONTRACT-REV, auxiliar) — compara los contratos de packages/shared (tipos, esquemas Zod, listas as const, queue-payloads.ts) con sus productores y consumidores en apps/api, apps/worker y apps/portal. Usar cuando un diff toca un contrato compartido o una proyección de lectura que lo expone, antes de gate-verifier. Solo lectura: reporta hallazgos con archivo:línea, no corrige."
 readonly: true
 tools: Read, Grep, Glob, Bash
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 ---
 

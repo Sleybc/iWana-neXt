@@ -3,7 +3,7 @@ name: test-change-reviewer
 description: "Revisor de pruebas ajustadas (AI-TEST-CHANGE-REV, auxiliar) — revisa cada spec cuyo fixture o expectativa cambió en el diff, junto con el cambio de producción que lo motivó, y clasifica si el ajuste lo exige una regla nueva explícita o puede ocultar una regresión. Usar cuando una ola modifica specs existentes, sobre todo si se propone ajustar una prueba roja por «obsoleta», antes de gate-verifier. Solo lectura: reporta hallazgos con archivo:línea, no corrige."
 readonly: true
 tools: Read, Grep, Glob, Bash
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 ---
 
@@ -32,13 +32,9 @@ Los `*.spec.ts`, `*.spec.tsx`, `*.integration.spec.ts` y specs E2E **existentes*
 5. **Serialización.** Si cambia cómo se serializa un campo, crúzalo con el tipo real de su columna en la entidad y la migración. Ejemplo: una columna `date` llega de TypeORM como texto `YYYY-MM-DD`; un fixture con `Date` oculta que el JSON pasó a ser un instante ISO. Exige una prueba que lea a través de la entidad contra Postgres real.
 6. **Validación.** Un cambio de forma del esquema Zod (`discriminatedUnion` → `union`, ramas envueltas en `superRefine`) puede vaciar `fieldErrors`. Comprueba que los errores por campo siguen llegando.
 
-## Precedentes
+## Por qué se lee el diff
 
-- `fieldErrors: {}` al pasar de `z.discriminatedUnion` a `z.union` (MOD05, ADR-100, 2026-10-26).
-- Fichas antiguas sin RUT que dejaron de poder editarse (mismo caso).
-- `birth_date` serializado como instante ISO que dejó vacío el selector de fecha (MOD05 360°, 2026-10-31).
-
-En los tres casos las suites estaban verdes y `gate-verifier` dio GO. Solo los detectó la lectura del diff.
+Las regresiones de los puntos 4, 5 y 6 pasan con las suites en verde y con GO de `gate-verifier`: solo se detectan leyendo el diff.
 
 ## Entrega
 

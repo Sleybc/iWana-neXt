@@ -67,9 +67,7 @@ pnpm --filter @iwana/db migration:tenant:run
 ```
 
 - `migration-order.spec.ts` comprueba que el archivo este en el array, en orden y sin nombres duplicados.
-- Prueba la reversion sobre **un** schema con `pnpm --filter @iwana/db migration:tenant:revert`
-  (el revert nunca itera tenants: el schema es argumento obligatorio).
-- Si el `down()` toca datos, agrega una spec de integracion siguiendo
+- Prueba el `down()` con una spec de integracion siguiendo
   `r2_4_down.integration.spec.ts` (schemas aislados, `IWANA_DB_INTEGRATION_AVAILABLE=true`).
 
 ## Cierre

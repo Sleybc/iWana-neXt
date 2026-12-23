@@ -2,7 +2,7 @@
 name: plat-ops
 description: "Platform / DevOps Engineer (AI-PLAT-OPS, on-demand) — dueño de la plataforma de ejecución: CI/CD (.github/workflows), Docker Compose, Nginx/TLS, backups/DR multi-tenant y ejecución de releases. Usar para pipelines, infraestructura, despliegues o backups. No implementa features."
 readonly: false
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 ---
 
@@ -30,13 +30,6 @@ Lee siempre el prompt base de tu perfil (punto 2): trae tus reglas y formatos de
 ## Límites
 
 - No implementas features ni tocas arquitectura de aplicación. No apruebas releases (CTO vía G7) ni defines políticas de seguridad. RPO/RTO y ventanas de mantenimiento los aprueba el CTO (tú propones).
-
-## Skills externas de apoyo (solo Claude Code)
-
-Solo si la sesión las expone (Claude Code); en otro cliente, ignora esta sección. Son de apoyo: la skill del repo indicada prevalece y ninguna sustituye un gate. Reglas y tabla completa: `.agents/skills/INDEX.md` → «Skills externas de plugin (solo Claude Code)».
-
-- `engineering:deploy-checklist` — checklist de release; latente hasta la beta (G7 diferido), prevalecen los Gates Before Merge y ADR-095.
-- `engineering:incident-response` — triage, comunicación y postmortem en un entorno desplegado; latente hasta la beta, con `observability-engineer`.
 
 ## Escalación
 

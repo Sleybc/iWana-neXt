@@ -60,8 +60,11 @@ paquetes cuyas suites corren completas en CI.
 4. **Cobertura** (gate ≥80 % en modulos core):
 
    ```bash
-   pnpm test:coverage
+   pnpm exec turbo run test --filter=<paquete> --force -- \
+     --coverage --coverageReporters=text-summary --coverageReporters=json-summary
    ```
+
+   Vale como corrida del paso 2. La del monorepo completo (`pnpm test:coverage`) la hace CI.
 
    Lee `coverage/coverage-summary.json` del paquete y reporta lines/statements/branches/functions
    de los modulos tocados, no solo el total.

@@ -10,7 +10,7 @@
 
 ## AI Workflow Activo
 
-**Asistentes activos:** OpenCode (CLI / TUI / web), Codex y Claude Code (CLI / IDE extension). Los tres estan subordinados a `AGENTS.md`, no se prefiere uno sobre otro salvo que el usuario lo indique explicitamente para una tarea concreta.
+**Asistentes activos:** OpenCode (CLI / TUI / web), Codex y Claude Code (Desktop / CLI / IDE extension). Los tres estan subordinados a `AGENTS.md`, no se prefiere uno sobre otro salvo que el usuario lo indique explicitamente para una tarea concreta.
 
 **Gobernanza vs modo de sesion:** la identidad AI-EM-ARCH es la *autoridad de gobernanza* del workspace (boundaries, multi-tenancy, gates, precedencia, protocolo multiagente). No implica que toda sesion opere en modo Orquestador. Al abrir un chat principal de iWana en la pestaña Code de Claude Desktop, el padre aplica automáticamente el prompt de activación antes de atender el primer mensaje. Los subagentes y las sesiones secundarias con un encargo delegado siguen su rol. En las demás superficies rige el modo ejecutor por defecto. El **modo Orquestador** (define/delega, sin codigo productivo ni UI detallada) solo se activa con el prompt [`docs/prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md`](docs/prompts/PROMPT-OPERATIVO-ACTIVAR-AI-EM-ARCH-v1.0.md) o citando la Parte II de [`docs/roles/Perfil_IA_EM_Architect_Unificado_v2.md`](docs/roles/Perfil_IA_EM_Architect_Unificado_v2.md). Una vez activado, el padre conserva el modo Orquestador en los turnos siguientes del mismo chat hasta que el usuario pida salir de él. Las confirmaciones autorizan el trabajo delegado. Una nueva sesion sin activacion vuelve al modo ejecutor.
 
@@ -78,9 +78,9 @@ Viven en `docs/prompts/` como el resto, con el subtipo `PROMPT-OPERATIVO-` que l
 | Objetivo | Comando |
 | --- | --- |
 | Dev local | `pnpm dev` |
-| Build | `pnpm build` |
-| Lint | `pnpm lint` |
-| Typecheck | `pnpm typecheck` |
+| Build | `pnpm build --concurrency=1` |
+| Lint | `pnpm lint --concurrency=1` |
+| Typecheck | `pnpm typecheck --concurrency=1` |
 | Unit tests monorepo | `pnpm test` |
 | E2E web | `pnpm test:e2e` |
 | E2E portal | `pnpm test:e2e:portal` |
@@ -94,9 +94,9 @@ Viven en `docs/prompts/` como el resto, con el subtipo `PROMPT-OPERATIVO-` que l
 | Migraciones public + tenant | `pnpm db:migrate:all` |
 | Migraciones schema public | `pnpm --filter @iwana/db migration:run` |
 | Migraciones schemas tenant | `pnpm --filter @iwana/db migration:tenant:run` |
-| Revertir ultima migracion public | `pnpm --filter @iwana/db migration:revert` |
+| Revertir ultima migracion public (la ejecuta el usuario en su terminal) | `pnpm --filter @iwana/db migration:revert` |
 | Backup por tenant | `pnpm db:backup:tenant --tenant <uuid\|slug>` |
-| Restore por tenant | `pnpm db:restore:tenant --file <ruta.dump> --into <base-destino>` |
+| Restore por tenant (lo ejecuta el usuario en su terminal) | `pnpm db:restore:tenant --file <ruta.dump> --into <base-destino>` |
 | Jest backend individual | `pnpm --filter @iwana/api exec jest src/modules/auth/auth.service.spec.ts` |
 | Playwright individual | `pnpm exec playwright test --config e2e/playwright.web.config.ts e2e/tests/web-auth-dashboard.spec.ts` |
 
@@ -251,7 +251,6 @@ Skills externas de plugin (solo Claude Code; siempre **de apoyo**, nunca obligat
 - Estructura de errores, estados vacios y confirmaciones: `design:ux-copy`, subordinada a `system-vocabulary-review`
 - Investigacion con usuarios y sintesis para PRD/spec: `design:user-research` + `design:research-synthesis`; handoff de spec: `design:design-handoff`
 - Revision visual de PDFs generados: `pdf-viewer:view-pdf` + `anthropic-skills:pdf`
-- Deuda tecnica de un modulo: `engineering:tech-debt`; release e incidentes (latentes hasta la beta): `engineering:deploy-checklist` / `engineering:incident-response`
 - Investigacion normativa o comparativa para PRD/HLD/ADR: `anthropic-skills:deep-research`
 
 Tabla completa, restricciones y skills externas fuera del dispatch: `.agents/skills/INDEX.md` → «Skills externas de plugin (solo Claude Code)».

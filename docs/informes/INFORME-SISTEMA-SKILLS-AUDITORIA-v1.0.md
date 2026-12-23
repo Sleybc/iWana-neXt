@@ -1,7 +1,7 @@
 # INFORME — Auditoria de Skills del Workspace
 
 **Modo activo:** Mixto
-**Version:** 1.9
+**Version:** 1.10
 **Estado:** Aprobado
 **Fecha:** 2026-07-09 (v1.3: 2026-07-18 — potencialización v2 de `iwana-identity-ui-review`; v1.4: 2026-09-13 — baja de `using-git-worktrees`, catálogo 47 → 46; **v1.5: 2026-10-08 — alta de tres skills propias del repo, catálogo 46 → 49**; **v1.6: 2026-10-09 — alta de dos skills propias más, catálogo 49 → 51**; **v1.7: 2026-10-19 — gobierno de las skills externas de plugin (solo Claude Code), catálogo core sin cambios**; **v1.8: 2026-10-31 — alta de `iwana-checkpoint-commit`, catálogo 51 → 52**; **v1.9: 2026-11-08 — propuesta de consolidación 52 → 43, sin ejecutar**; ver change-log)
 **Convencion documental:** {TIPO}-{MODULO}-{FASE}-v{VERSION}.md
@@ -821,3 +821,9 @@ Catalogo core: **43 skills** (43 directorios en `.agents/skills/` = `coreCount` 
 - `skills-lock.json` queda con 8 entradas vigentes. `AGENTS.md` → Skills Dispatch pasa a una primaria por linea.
 - Pendientes: B5 (verificacion por `docs-governance`) y B6 (publicacion con lista explicita de rutas; el CI de `main` debe estar en verde).
 - Detalle y gates: `docs/informes/INFORME-SISTEMA-SKILLS-CONSOLIDACION-v1.0.md` §8.
+
+## Actualizacion 2026-12-23 — Skills externas contra los plugins activos (core sin cambios: 43)
+
+- El plugin `engineering` no figura entre los activos de la cuenta: sus tres skills de apoyo pasan a «Fuera del dispatch» y se retiran de `AGENTS.md` y de `fe-platform`, `plat-ops`, `sec-eng` y `sr-backend`.
+- `caveman` y `firecrawl:*` quedan fuera del dispatch, con su motivo en `INDEX.md`.
+- Nombres calificados corregidos: `senior-architect`, `senior-fullstack` y `prompt-engineering-patterns` ya no llegan bajo `anthropic-skills:`.

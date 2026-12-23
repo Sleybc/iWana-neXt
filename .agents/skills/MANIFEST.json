@@ -1,7 +1,7 @@
 {
-  "version": "1.9",
+  "version": "1.10",
   "status": "approved",
-  "date": "2026-11-08",
+  "date": "2026-12-23",
   "governance": {
     "precedence": [
       "AGENTS.md",
@@ -177,15 +177,14 @@
       "design:design-handoff",
       "design:user-research",
       "design:research-synthesis",
+      "anthropic-skills:deep-research",
+      "prompt-engineering-patterns:prompt-engineering-patterns",
+      "claude-code-setup:claude-automation-recommender"
+    ],
+    "outOfDispatch": [
       "engineering:tech-debt",
       "engineering:deploy-checklist",
       "engineering:incident-response",
-      "anthropic-skills:deep-research",
-      "anthropic-skills:prompt-engineering-patterns",
-      "claude-code-setup:claude-automation-recommender"
-    ],
-    "latent": ["engineering:deploy-checklist", "engineering:incident-response"],
-    "outOfDispatch": [
       "engineering:architecture",
       "engineering:system-design",
       "engineering:code-review",
@@ -197,10 +196,12 @@
       "design:design-critique",
       "design:design-system",
       "modern-web-guidance:chrome-extensions",
+      "caveman:caveman",
+      "firecrawl:*",
       "workflow-audit:workflow-audit",
       "workflow-audit:plan",
-      "anthropic-skills:senior-architect",
-      "anthropic-skills:senior-fullstack",
+      "senior-architect:senior-architect",
+      "senior-fullstack:senior-fullstack",
       "anthropic-skills:skill-creator",
       "anthropic-skills:doc-coauthoring",
       "anthropic-skills:docs",

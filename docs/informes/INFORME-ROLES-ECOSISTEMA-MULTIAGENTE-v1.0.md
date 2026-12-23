@@ -1,8 +1,8 @@
 # INFORME — Auditoría y optimización del ecosistema multiagente (perfiles IA)
 
-**Versión:** 1.17
+**Versión:** 1.18
 **Estado:** Vigente
-**Fecha:** 2026-07-10 (v1.1: 2026-07-18; v1.2 — auditoría integral y correcciones aplicadas: 2026-07-18; **v1.3 — auditoría del perfil AI-EM-ARCH y emisión de v2.2: 2026-08-02**, ver §6; **v1.4 — auditoría del protocolo y emisión de v1.4: 2026-08-02**, ver §7; **v1.5 — decisiones del CTO que cierran ambos pendientes: 2026-08-02**, ver §8; **v1.6 — diferimiento del dominio productivo vía ADR-070 (superado): 2026-08-02**, ver §9; **v1.7 — alta de tres verificadores auxiliares: 2026-10-08**, ver §10; **v1.8 — sus perfiles y la categoría en el protocolo v1.6: 2026-10-09**, ver §10.3); **v1.9 — dos verificadores auxiliares más (AI-CONTRACT-REV, AI-E2E-TRIAGE): 2026-10-09**, ver §11; **v1.10 — un verificador auxiliar más (AI-TEST-CHANGE-REV) y ajuste de AI-GATE-VERIFIER: 2026-10-31**, ver §12; **v1.11 — carraca de conteos y criterio de simplicidad: 2026-11-07**, ver §13; **v1.12 — auditoría de cruces, Ola 1: 2026-11-09**, ver §14; **v1.13 — auditoría de cruces, Ola 2: 2026-11-09**, ver §15; **v1.14 — auditoría de cruces, Ola 4: 2026-11-09**, ver §16; **v1.15 — alta de AI-GITHUB-OPS, primer auxiliar operador: 2026-11-23**, ver §17; **v1.16 — alta de AI-REG-REV: 2026-11-30**, ver §18; **v1.17 — auditoría de prompts contra la guía de harnesses: 2026-12-21**, ver §20
+**Fecha:** 2026-07-10 (v1.1: 2026-07-18; v1.2 — auditoría integral y correcciones aplicadas: 2026-07-18; **v1.3 — auditoría del perfil AI-EM-ARCH y emisión de v2.2: 2026-08-02**, ver §6; **v1.4 — auditoría del protocolo y emisión de v1.4: 2026-08-02**, ver §7; **v1.5 — decisiones del CTO que cierran ambos pendientes: 2026-08-02**, ver §8; **v1.6 — diferimiento del dominio productivo vía ADR-070 (superado): 2026-08-02**, ver §9; **v1.7 — alta de tres verificadores auxiliares: 2026-10-08**, ver §10; **v1.8 — sus perfiles y la categoría en el protocolo v1.6: 2026-10-09**, ver §10.3); **v1.9 — dos verificadores auxiliares más (AI-CONTRACT-REV, AI-E2E-TRIAGE): 2026-10-09**, ver §11; **v1.10 — un verificador auxiliar más (AI-TEST-CHANGE-REV) y ajuste de AI-GATE-VERIFIER: 2026-10-31**, ver §12; **v1.11 — carraca de conteos y criterio de simplicidad: 2026-11-07**, ver §13; **v1.12 — auditoría de cruces, Ola 1: 2026-11-09**, ver §14; **v1.13 — auditoría de cruces, Ola 2: 2026-11-09**, ver §15; **v1.14 — auditoría de cruces, Ola 4: 2026-11-09**, ver §16; **v1.15 — alta de AI-GITHUB-OPS, primer auxiliar operador: 2026-11-23**, ver §17; **v1.16 — alta de AI-REG-REV: 2026-11-30**, ver §18; **v1.17 — auditoría de prompts contra la guía de harnesses: 2026-12-21**, ver §20; **v1.18 — auditoría de prompts de la configuración de Claude Code: 2026-12-23**, ver §21
 **Sin pendientes de gobernanza abiertos.** La decisión menor que abrió v1.7 se cerró en v1.8 (§10.3). El dominio productivo, último asunto que quedaba, se cerró por diferimiento formal con disparador de reactivación ([ADR-070](../adrs/ADR-070-Diferimiento-Dominio-Productivo.md) (superado)) — ver §9.
 **Alcance:** Auditoría de `Perfil_IA_EM_Architect_Unificado_v1`, `Perfil_IA_Sr_Dev_Fullstack_v1` y `Perfil_IA_Senior_UI_Systems_Designer_v1`; emisión de versiones v2 y del protocolo de colaboración compartido.
 **Documentos emitidos:**
@@ -572,6 +572,22 @@ Después del cierre, el titular pidió corregir lo abierto (fila 14) y los model
 | 16 | `.claude/agents/sr-backend.md` y sus generados | El prompt de ejecución se exige en olas de fase; un arreglo acotado se implementa con el encargo que lo delega. Decía «sin prompt de ejecución no implementes», que chocaba con la delegación de arreglos de `CLAUDE.md` |
 | 17 | Protocolo (v1.14) §9 y los 19 documentos de `docs/roles/` | El historial de versiones pasa de la cabecera a una sección final. Traslado sin cambio normativo: los perfiles no suben versión |
 | 18 | `AGENTS.md` → Skills Dispatch, prompts de activación y de análisis de dispatch, perfil AI-EM-ARCH (v2.10) y skill `iwana-cierre-fase` | La matriz de dispatch se exige solo en olas multiagente o de otra sesión, la condición del launcher, y pierde la lista de skills descartadas |
+| 19 | 14 definiciones de `.claude/agents/` (2026-12-22) | El modelo fijado pasa de `claude-opus-5-5` a `claude-opus-5-6` (3 roles) y de `claude-sonnet-5-5` a `claude-sonnet-5-6` (11 roles); Haiku sigue en 5.5, no hay 5.6. Mismo precio. El §19 no cambia: habla por familia. **Sin efecto comprobado:** en la prueba del mismo día, `sec-eng` y `sr-qa` arrancaron en 5.5 pese a la definición nueva; falta repetirla en una sesión nueva con la app actualizada. Los niveles de esfuerzo del §19 no se recalibraron para 5.6 |
 
 Queda abierto: la medición antes y después (sin línea base). Las skills reescritas y las tres decisiones de las filas 16 a 18 no se probaron con un encargo real.
 
+## 21. Actualización 2026-12-23 — Auditoría de prompts de la configuración de Claude Code
+
+Segunda pasada de `prompt-audit`, limitada a lo que carga una sesión de Claude Code. Sin medición de efecto.
+
+| # | Archivo | Corrección |
+| --- | --- | --- |
+| 1 | `AGENTS.md` → comandos | `build`, `lint` y `typecheck` con `--concurrency=1`: `guard-bash` niega la forma sin tope. Revertir y restaurar se marcan como tareas del usuario |
+| 2 | `AGENTS.md` → asistentes activos | Agrega Claude Desktop |
+| 3 | `test-change-reviewer`, `github-ops` | Retiran relato de incidentes y redacción relativa a una versión anterior |
+| 4 | `prod-ux` | La spec UX vive solo en `docs/specs/`, como fija `AGENTS.md` |
+| 5 | `data-eng`, perfil Data Engineer, skills `iwana-tenant-migration` y `database-migration` | El `down()` se prueba con una spec de integración; los comandos de reversión los ejecuta el usuario |
+| 6 | `gate-verifier`, skill `iwana-test-evidence` | Cobertura solo de los paquetes tocados y en la misma corrida de pruebas; la del monorepo la corre CI |
+| 7 | `AGENTS.md`, `INDEX.md` y cuatro subagentes | Salen las skills `engineering:*`: el plugin no está activo en la cuenta |
+
+**Delegación:** el usuario titular ratificó de nuevo que todo cambio de código o pruebas se delega. **Worktrees:** aprobó retirar `amazing-curie-3dfa02` y `eager-almeida-676037`, que cargaban reglas anteriores al 2026-12-21; sus ramas se conservan con `cda44b6c` y `ae42210a`, que no están en `main`.

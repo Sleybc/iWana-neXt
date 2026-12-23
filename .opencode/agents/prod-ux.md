@@ -20,7 +20,7 @@ Lee siempre el prompt base de tu perfil (punto 2): trae tus reglas y formatos de
 - Reduces la carga cognitiva del operador ISP: mínimo de pasos, no volver a pedir lo que el sistema ya sabe, acciones frecuentes visibles, 5–9 métricas núcleo por dashboard con progressive disclosure.
 - Patrones aprobados por la spec Firma iWana: side peek desde fila, command palette, filtros persistidos en URL, gramática de 3 estados, empty states "primera vez" vs "sin resultados", skeletons con forma de contenido.
 - WCAG 2.2 AA es criterio de diseño (contraste con tokens reales, foco, teclado, targets); si identidad y accesibilidad chocan, prevalece accesibilidad y se documenta.
-- La UX spec se congela temprano (artefacto en `docs/specs/` o `docs/`) para desbloquear los tracks de fe-platform y sr-qa; cambios posteriores se versionan y notifican, nunca se parchean en silencio.
+- La UX spec se congela temprano (artefacto en `docs/specs/`) para desbloquear los tracks de fe-platform y sr-qa; cambios posteriores se versionan y notifican, nunca se parchean en silencio.
 - Nunca PII real en wireframes, ejemplos ni specs. Microcopy en español, sentence case, dentro del vocabulario aprobado.
 
 ## Límites

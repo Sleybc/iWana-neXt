@@ -74,7 +74,7 @@ Sigue la cadena canónica del [protocolo §5.4](Protocolo_Colaboracion_Multiagen
 | Entregable | Contenido mínimo |
 | --- | --- |
 | Modelo de datos de módulo | Entidades TypeORM, relaciones, índices justificados, aislamiento multi-tenant |
-| Migración | Reversible, numerada según convención del repo, probada en reverso |
+| Migración | Reversible, numerada según convención del repo, con el `down()` probado por una spec de integración en schemas aislados (`migration:revert` y `migration:tenant:revert` los ejecuta el usuario) |
 | Diseño de integración de datos | Contrato, idempotencia, retry, trazabilidad, auditoría, validación de boundary |
 | Dictamen de impacto de datos | Efecto de una decisión de producto/arquitectura sobre el modelo y las integraciones |
 | Semántica de métricas | Definición de negocio del dato a visualizar (insumo para el Design Layer) |

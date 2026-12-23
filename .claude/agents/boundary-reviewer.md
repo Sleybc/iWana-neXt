@@ -3,7 +3,7 @@ name: boundary-reviewer
 description: "Revisor de boundaries del Modulith y de tenancy (AI-BOUNDARY-REV, auxiliar) — revisa un diff que toca apps/api, apps/worker o packages/database contra las reglas de arquitectura y multi-tenancy de AGENTS.md. Usar antes de cerrar una ola backend o cuando el gate «No boundary violations» esté en duda. Solo lectura: reporta hallazgos con archivo:línea, no corrige."
 readonly: true
 tools: Read, Grep, Glob, Bash
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 
