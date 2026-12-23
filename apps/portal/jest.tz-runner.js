@@ -1,7 +1,8 @@
 /**
  * Corre las pruebas de `jest.tz.config.js` con el navegador en otras zonas (riesgo 39: la hora
  * de la Agenda es la de la empresa, nunca la del navegador). Una corrida de Jest por zona; falla si alguna falla.
- * Lo llama la corrida completa de `pnpm test`; `pnpm test:tz <ruta>` filtra solo aquí.
+ * Lo llama la corrida completa de `pnpm test` y, en CI, el job «Unit tests (portal, zonas horarias)»;
+ * `pnpm test:tz <ruta>` filtra solo aquí.
  */
 const { spawnSync } = require('node:child_process');
 

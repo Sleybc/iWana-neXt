@@ -1,5 +1,5 @@
 # .github/workflows/ci.yml
-# CI pipeline iWana neXt — jobs paralelos: static, unit (matriz) e integration (least-privilege gate SEC-04 / GSEC-N1)
+# CI pipeline iWana neXt — jobs paralelos: static, unit (matriz), unit-portal-zones e integration (least-privilege gate SEC-04 / GSEC-N1)
 # R-13: el comando de pnpm test:coverage (turbo, repartido por patas) es gate rojo — ejecuta la suite unitaria Y evalúa
 # los coverageThreshold declarados por paquete (api path-specific; web y portal
 # trinquete global). Actualizado el 2026-08-04: hasta esa fecha el paso corría
@@ -27,7 +27,7 @@ concurrency:
 jobs:
   # ADR-107 D7: detecta los commits de solo documentación. Publica docs_only=true
   # solo si TODAS las rutas cambiadas están bajo docs/ y ninguna la lee ni la cita
-  # una prueba; entonces production-images, static, unit, integration,
+  # una prueba; entonces production-images, static, unit, unit-portal-zones, integration,
   # execution-orders-e2e (y su agregador e2e-operativo-gate) y e2e-portal se omiten y solo corre adr-citations. Ante cualquier duda (before nulo o todo
   # ceros, evento sin regla, fetch o diff fallido, diff vacío, error de git grep)
   # docs_only=false. Sin pnpm install: solo git y bash.
@@ -485,6 +485,8 @@ jobs:
             build: --filter=@iwana/portal^...
             coverage_app: portal
             tasks: 1
+            # Las zonas horarias corren en `unit-portal-zones`.
+            test_args: --sin-zonas
           - name: resto
             filters: --filter=!@iwana/api --filter=!@iwana/portal
             build: --filter=@iwana/web^... --filter=@iwana/worker^...
@@ -610,11 +612,13 @@ jobs:
         shell: bash
         env:
           TURBO_FILTERS: ${{ matrix.filters }}
+          TEST_ARGS: ${{ matrix.test_args }}
         run: |
           set -o pipefail
           # Mismos argumentos que `pnpm test:coverage` (package.json) más los filtros de la pata.
           read -ra filters <<< "$TURBO_FILTERS"
-          pnpm exec turbo run test --concurrency=1 --only "${filters[@]}" -- \
+          read -ra extra <<< "$TEST_ARGS"
+          pnpm exec turbo run test --concurrency=1 --only "${filters[@]}" -- "${extra[@]}" \
             --coverage --coverageReporters=text-summary --coverageReporters=json-summary \
             2>&1 | tee /tmp/unit-coverage.log
 
@@ -705,6 +709,79 @@ jobs:
             if (failed) process.exit(1);
             console.log(`Cobertura medida con denominador real en ${apps[0]}; umbrales evaluados por jest.`);
           '
+
+  # Riesgo 39: las pruebas del portal con el navegador en otras zonas (`jest.tz-runner.js`),
+  # en paralelo con la pata `portal` de `unit`, que las omite con `--sin-zonas`. Mismo `needs` e
+  # `if` que `unit`; `scripts/dev.test.mjs` impide que una cosa exista sin la otra.
+  unit-portal-zones:
+    name: Unit tests (portal, zonas horarias)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    # Las dos zonas sumaron 204 s en 51325368914, más instalación y build.
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Derive Node.js version
+        id: node-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^useNodeVersion:[[:space:]]*\([0-9][0-9.]*\)[[:space:]]*$/\1/p' pnpm-workspace.yaml)"
+          [[ "$version" =~ ^24\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid useNodeVersion: $version" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-version.outputs.version }}
+
+      - name: Setup pnpm 10
+        uses: pnpm/action-setup@v3
+        with:
+          version: 10
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build de dependencias del portal
+        run: pnpm exec turbo run build --filter=@iwana/portal^...
+
+      - name: Unit tests en otras zonas horarias
+        shell: bash
+        working-directory: apps/portal
+        run: |
+          set -o pipefail
+          pnpm test:tz 2>&1 | tee /tmp/unit-zones.log
+
+      # ADR-056: un paso verde no prueba que las zonas corrieran. Se exige un resumen de Jest con
+      # pruebas aprobadas por cada zona (hoy dos).
+      - name: Verificar que las dos zonas ejecutaron pruebas
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -E '^(\[tz\]|Test Suites:|Tests:)' /tmp/unit-zones.log | tee -a "$GITHUB_STEP_SUMMARY"
+          ran="$(grep -cE '^Tests:.* [1-9][0-9]* passed' /tmp/unit-zones.log || true)"
+          if [[ "$ran" != 2 ]]; then
+            echo "::error title=Zonas horarias::se esperaban 2 corridas con pruebas aprobadas y hubo $ran."
+            exit 1
+          fi
 
   integration:
     name: Integration (PostgreSQL + Redis)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -492,6 +493,30 @@ test('R4.1 reparte tantas partes como declara el manifiesto e2e/r41-shards.json'
     gate,
     /if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.docs_only != 'true' \}\}/,
   );
+});
+
+test('las pruebas de zona del portal que CI omite en `unit` corren en su propio job', () => {
+  const { plan } = createRequire(import.meta.url)('../apps/portal/jest.run.js');
+  assert.equal(plan(['--coverage']).runZones, true);
+  assert.equal(plan(['--', '--maxWorkers', '2']).runZones, true);
+  assert.equal(plan(['src/lib']).runZones, false);
+  assert.deepEqual(plan(['--sin-zonas', '--coverage']), {
+    args: ['--coverage'],
+    skipZones: true,
+    runZones: false,
+  });
+
+  const ci = readFileSync(join(process.cwd(), '.github/workflows/ci.yml'), 'utf8');
+  assert.equal(ci.match(/test_args: --sin-zonas/g)?.length, 1);
+  const unit = workflowJobBlock(ci, 'unit');
+  const zones = workflowJobBlock(ci, 'unit-portal-zones');
+  for (const job of [unit, zones]) {
+    assert.match(job, /^ {4}needs: changes$/m);
+    assert.match(job, /^ {4}if: needs\.changes\.outputs\.docs_only != 'true'$/m);
+  }
+  assert.match(zones, /^ +pnpm test:tz 2>&1 \| tee /m);
+  assert.match(zones, /"\$ran" != 2/);
+  assert.doesNotMatch(zones, /continue-on-error|passWithNoTests/);
 });
 
 test('el arranque cubre todos los servicios del perfil development', () => {
