@@ -34,7 +34,7 @@
 - Aprovisionamiento automático de schemas PostgreSQL al crear tenant (BullMQ worker + DDL programático)
 - Seed inicial por tenant: ADMIN con password temporal + config base + catálogo de documentos CO
 - Schema routing middleware: cada request usa su schema exclusivo vía AsyncLocalStorage
-- Cache de tenant en Redis (TTL 5 min) para evitar queries repetidas a public.tenants
+- Cache de tenant en Redis (TTL 5 min) para evitar queries repetidas a public.tenants. Solo la pueblan las lecturas (`SET NX`); cada escritura de `TenantService` sobre una empresa existente deja, tras el commit, una marca vacía que durante 60 s impide reponer una copia anterior. No guarda empresas en `PROVISIONING`
 
 **@iwana/audit**
 
@@ -970,7 +970,7 @@ sequenceDiagram
     TM->>TM: Buscar tenant en Redis cache (TTL 5min)
     alt Cache miss
         TM->>DB: SELECT * FROM public.tenants WHERE id = tenantId
-        TM->>TM: Actualizar cache Redis
+        TM->>TM: Poblar cache Redis (SET NX, respeta la marca de invalidación)
     end
     alt Tenant SUSPENDED o no encontrado
         TM-->>Client: 403

@@ -8,8 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
-import { DataSource, type EntityManager, type QueryRunner } from 'typeorm';
-import { dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
+import { DataSource, EntityManager, type QueryRunner } from 'typeorm';
+import { dataSourceOptions, runInTenantSchema, Tenant, TenantContext } from '@iwana/db';
 import { UserRole, UserStatus } from '@iwana/shared';
 import type { Redis } from 'ioredis';
 import { hashEmail } from '../../../common/crypto/hash-email.util';
@@ -20,6 +20,7 @@ import { AccessEscalationService } from '../../access-control/services/access-es
 import { AccessGovernanceService } from '../../access-control/services/access-governance.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
 import { revokeUserSessionsWithin, sessionRevokedAfterKey } from '../../auth/session-revocation';
+import { TenantService } from '../../tenant/tenant.service';
 import { UsersService } from '../users.service';
 import { TenantAdminRecoveryService } from './tenant-admin-recovery.service';
 import {
@@ -51,6 +52,16 @@ class MemoryRedis {
   async del(...keys: string[]): Promise<number> {
     return keys.filter((key) => this.values.delete(key)).length;
   }
+  multi() {
+    const queued: Array<[string, string, ...unknown[]]> = [];
+    return {
+      set(...command: [string, string, ...unknown[]]) {
+        queued.push(command);
+        return this;
+      },
+      exec: () => Promise.all(queued.map(async (command) => [null, await this.set(...command)])),
+    };
+  }
   /** Emula el script Lua del tope de intentos (INCR y EXPIRE en una sola llamada). */
   async eval(_script: string, _keys: number, key: string): Promise<number> {
     const next = Number(this.values.get(key) ?? '0') + 1;
@@ -59,11 +70,26 @@ class MemoryRedis {
   }
 }
 
+/** Repite `poll` hasta que devuelva `true` o termine `operation`, sin temporizadores. */
+async function untilSettled(
+  operation: Promise<unknown>,
+  poll: () => Promise<boolean>,
+): Promise<void> {
+  let settled = false;
+  const mark = (): void => void (settled = true);
+  operation.then(mark, mark);
+  while (!settled && !(await poll()));
+}
+
 describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL real)', () => {
   const previousHashKey = process.env['PII_HASH_KEY'];
   let dataSource: DataSource;
   let recovery: TenantAdminRecoveryService;
   let users: UsersService;
+  /** `UsersService` con el `TenantService` real: escribe `public.tenants` por su propia conexión. */
+  let usersWithRealTenants: UsersService;
+  let realTenants: TenantService;
+  const applicationName = `admin-recovery-${randomUUID().slice(0, 8)}`;
   const redis = new MemoryRedis();
   const platformAuditLogWithin = jest.fn().mockResolvedValue(undefined);
   const tenantId = randomUUID();
@@ -73,6 +99,21 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
   const operatorId = randomUUID();
   const sql = <T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> =>
     runInTenantSchema(dataSource, schemaName, async (qr) => (await qr.query(text, params)) as T[]);
+  const changeOwnEmail = (userId: string, email: string) =>
+    TenantContext.run(context, () =>
+      usersWithRealTenants.changeLoginEmail(
+        userId,
+        { email, currentPassword: 'Laboratorio123!' },
+        userId,
+      ),
+    );
+  const contactEmail = async (): Promise<string | undefined> => {
+    const [tenant] = (await dataSource.query(
+      'SELECT contact_email FROM public.tenants WHERE id = $1',
+      [tenantId],
+    )) as Array<{ contact_email: string }>;
+    return tenant?.contact_email;
+  };
   const within = <T>(fn: (qr: QueryRunner) => Promise<T>): Promise<T> =>
     runInTenantSchema(dataSource, schemaName, fn);
   let rateSeq = 0;
@@ -153,7 +194,12 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
 
   beforeAll(async () => {
     process.env['PII_HASH_KEY'] = PII_KEY;
-    dataSource = new DataSource({ ...dataSourceOptions, migrations: [], logging: false });
+    dataSource = new DataSource({
+      ...dataSourceOptions,
+      migrations: [],
+      logging: false,
+      applicationName,
+    } as typeof dataSourceOptions);
     await dataSource.initialize();
     await dataSource.query(
       `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
@@ -224,19 +270,31 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
       mailer,
       search,
     );
-    users = new UsersService(
+    const buildUsers = (tenantService: TenantService): UsersService =>
+      new UsersService(
+        dataSource,
+        audit,
+        platformAudit,
+        tenantService,
+        search,
+        effective,
+        mailer,
+        config,
+        redis as unknown as Redis,
+        {} as never,
+        accessControl,
+      );
+    users = buildUsers(tenants);
+    realTenants = new TenantService(
+      dataSource.getRepository(Tenant),
       dataSource,
-      audit,
-      platformAudit,
-      tenants,
-      search,
-      effective,
-      mailer,
-      config,
       redis as unknown as Redis,
+      audit,
       {} as never,
-      accessControl,
+      search,
+      platformAudit,
     );
+    usersWithRealTenants = buildUsers(realTenants);
   }, 300_000);
 
   afterAll(async () => {
@@ -692,6 +750,125 @@ describeWithDb('ADR-120 ola 7 — recuperación del administrador (PostgreSQL re
         await sql(`DELETE FROM user_access_profiles`);
         if (ownRole) await sql(`DELETE FROM access_profiles WHERE id = $1`, [ownRole]);
       }
+    });
+
+    it('cambiar el correo del principal mientras se intenta contenerlo no se interbloquea', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      const email = `nuevo-${randomUUID()}@example.test`;
+
+      // La contención arranca con la fila del principal ya bloqueada por el cambio de correo, y
+      // este sigue cuando ella la espera con la fila de la empresa tomada.
+      let containment: Promise<unknown> | undefined;
+      const original = EntityManager.prototype.findOne;
+      const spy = jest.spyOn(EntityManager.prototype, 'findOne').mockImplementation(async function (
+        this: EntityManager,
+        ...args: Parameters<EntityManager['findOne']>
+      ) {
+        const found = await original.apply(this, args);
+        if (!containment) {
+          containment = recover({ action: 'SUSPEND', targetUserId: principal });
+          await untilSettled(containment, async () => {
+            const waiting = (await dataSource.query(
+              `SELECT 1 FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`,
+              [applicationName],
+            )) as unknown[];
+            return waiting.length > 0;
+          });
+        }
+        return found;
+      });
+
+      let deadlocked = false;
+      try {
+        const change = changeOwnEmail(principal, email);
+        // PostgreSQL no ve el ciclo: una de sus esperas ocurre en la aplicación, entre las dos
+        // conexiones del cambio de correo. Se reconoce porque quien bloquea a un proceso también
+        // espera; cancelar ese proceso deja terminar a ambas operaciones.
+        await untilSettled(change, async () => {
+          const cancelled = (await dataSource.query(
+            `SELECT pg_cancel_backend(waiter.pid)
+               FROM pg_stat_activity waiter, unnest(pg_blocking_pids(waiter.pid)) AS blocker(pid)
+              WHERE waiter.application_name = $1
+                AND cardinality(pg_blocking_pids(blocker.pid)) > 0`,
+            [applicationName],
+          )) as unknown[];
+          deadlocked ||= cancelled.length > 0;
+          return false;
+        });
+        const [changed, contained] = await Promise.allSettled([change, containment]);
+
+        expect(deadlocked).toBe(false);
+        expect(changed).toMatchObject({ status: 'fulfilled', value: { email } });
+        expect(contained).toMatchObject({
+          status: 'rejected',
+          reason: { response: { code: 'TENANT_ADMIN_CONTAINMENT_TARGET_IS_PRINCIPAL' } },
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await contactEmail()).toBe(email);
+      const entries = await sql<{ new_value: Record<string, unknown> }>(
+        `SELECT new_value FROM audit_logs WHERE entity_type = 'UserLoginEmail' AND entity_id = $1`,
+        [principal],
+      );
+      expect(entries).toEqual([
+        { new_value: expect.objectContaining({ loginEmailChanged: true }) },
+      ]);
+    });
+
+    it('dos cambios de correo del principal: el contacto queda con el último confirmado', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      const [first, last] = [`b-${randomUUID()}@example.test`, `c-${randomUUID()}@example.test`];
+      // El primero ya confirmó su correo y se detiene antes de escribir el contacto; el segundo
+      // confirma y sincroniza entero, y solo entonces sigue el primero.
+      const write = realTenants.updateTenantSelfProfile.bind(realTenants);
+      const spy = jest
+        .spyOn(realTenants, 'updateTenantSelfProfile')
+        .mockImplementationOnce(async (...args) => {
+          await changeOwnEmail(principal, last);
+          expect(await contactEmail()).toBe(last);
+          return write(...args);
+        });
+
+      try {
+        await changeOwnEmail(principal, first);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const [user] = await sql<{ email: string }>('SELECT email FROM users WHERE id = $1', [
+        principal,
+      ]);
+      expect({ access: user?.email, contact: await contactEmail() }).toEqual({
+        access: last,
+        contact: last,
+      });
+    });
+
+    it('si el asiento del cambio de correo falla, el correo no cambia', async () => {
+      const principal = await insertUser(UserRole.ADMIN, UserStatus.ACTIVE);
+      await setPrincipal(principal);
+      const read = async () => ({
+        user: await sql('SELECT email, email_verified FROM users WHERE id = $1', [principal]),
+        contact: await contactEmail(),
+      });
+      const before = await read();
+      const spy = jest
+        .spyOn(AuditService.prototype, 'logWithin')
+        .mockRejectedValueOnce(new Error('auditoría caída'));
+
+      try {
+        await expect(
+          changeOwnEmail(principal, `nuevo-${randomUUID()}@example.test`),
+        ).rejects.toThrow('auditoría caída');
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(await read()).toEqual(before);
     });
 
     it('un usuario que no es ADMIN → 409 y uno inexistente en esta empresa → 404', async () => {

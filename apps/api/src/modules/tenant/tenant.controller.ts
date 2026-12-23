@@ -145,6 +145,10 @@ const MEDIA_ASSET_RESPONSE_EXAMPLE = {
   createdAt: '2026-04-30T12:00:00.000Z',
 };
 
+/** 409 común a toda escritura de la empresa (`TenantService.writeTenant`). */
+const TENANT_UPDATE_IN_PROGRESS_DESCRIPTION =
+  'Otra operación retiene los datos de la empresa; se puede reintentar (code=TENANT_UPDATE_IN_PROGRESS).';
+
 /**
  * Controlador de gestion de tenants.
  *
@@ -255,6 +259,7 @@ export class TenantController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Actualizar perfil empresarial del tenant autenticado' })
   @ApiResponse({ status: 200, description: 'Perfil empresarial actualizado.' })
+  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
   async patchMeProfile(
     @CurrentUser() user: JwtPayload,
     @Body() dto: UpdateTenantSelfProfileDto,
@@ -274,6 +279,7 @@ export class TenantController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Actualizar configuración operativa del tenant autenticado' })
   @ApiResponse({ status: 200, description: 'Configuración actualizada.' })
+  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
   async patchMeSettings(
     @CurrentUser() user: JwtPayload,
     @Body() dto: UpdateTenantSelfSettingsDto,
@@ -335,6 +341,7 @@ export class TenantController {
       },
     },
   })
+  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
   async patchMeBranding(
     @CurrentUser() user: JwtPayload,
     @Body() dto: UpdateTenantSelfBrandingDto,
@@ -383,6 +390,7 @@ export class TenantController {
       },
     },
   })
+  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
   async uploadMeBrandingAsset(
     @CurrentUser() user: JwtPayload,
     @Body() dto: UploadTenantBrandingAssetDto,
@@ -961,6 +969,7 @@ export class TenantController {
       },
     },
   })
+  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
   async updateBranding(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTenantSelfBrandingDto,
@@ -1011,6 +1020,7 @@ export class TenantController {
       },
     },
   })
+  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
   async uploadBrandingAsset(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UploadTenantBrandingAssetDto,
@@ -1048,6 +1058,8 @@ export class TenantController {
   @Patch(':id/settings')
   @Roles(PlatformRole.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Actualizar configuración funcional del tenant' })
+  @ApiResponse({ status: 200, description: 'Configuración actualizada.' })
+  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
   async updateSettings(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTenantSettingsDto,
@@ -1076,7 +1088,8 @@ export class TenantController {
   @ApiResponse({
     status: 409,
     description:
-      'Transición de estado no permitida (code=TENANT_STATUS_TRANSITION_NOT_ALLOWED). DT-4 v1.1 §8.4.',
+      'Transición de estado no permitida (code=TENANT_STATUS_TRANSITION_NOT_ALLOWED). DT-4 v1.1 §8.4. ' +
+      TENANT_UPDATE_IN_PROGRESS_DESCRIPTION,
   })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -1098,7 +1111,8 @@ export class TenantController {
   @ApiResponse({
     status: 409,
     description:
-      'Transición de estado no permitida (code=TENANT_STATUS_TRANSITION_NOT_ALLOWED). DT-4 v1.1 §8.4.',
+      'Transición de estado no permitida (code=TENANT_STATUS_TRANSITION_NOT_ALLOWED). DT-4 v1.1 §8.4. ' +
+      TENANT_UPDATE_IN_PROGRESS_DESCRIPTION,
   })
   async suspend(@Param('id', ParseUUIDPipe) id: string): Promise<{ data: TenantResponseDto }> {
     const tenant = await this.tenantService.suspend(id);
@@ -1117,7 +1131,8 @@ export class TenantController {
   @ApiResponse({
     status: 409,
     description:
-      'Transición de estado no permitida (code=TENANT_STATUS_TRANSITION_NOT_ALLOWED). DT-4 v1.1 §8.4.',
+      'Transición de estado no permitida (code=TENANT_STATUS_TRANSITION_NOT_ALLOWED). DT-4 v1.1 §8.4. ' +
+      TENANT_UPDATE_IN_PROGRESS_DESCRIPTION,
   })
   async activate(@Param('id', ParseUUIDPipe) id: string): Promise<{ data: TenantResponseDto }> {
     const tenant = await this.tenantService.activate(id);
@@ -1138,7 +1153,8 @@ export class TenantController {
     status: 409,
     description:
       'Estado no reintentable (code=TENANT_NOT_RETRYABLE) o job en curso ' +
-      '(code=TENANT_PROVISIONING_IN_PROGRESS). DT-4 v1.1 §8.2.',
+      '(code=TENANT_PROVISIONING_IN_PROGRESS). DT-4 v1.1 §8.2. ' +
+      TENANT_UPDATE_IN_PROGRESS_DESCRIPTION,
   })
   async retryProvisioning(
     @Param('id', ParseUUIDPipe) id: string,
@@ -1168,6 +1184,7 @@ export class TenantController {
   @ApiOperation({ summary: 'Eliminar lógicamente un tenant' })
   @ApiResponse({ status: 204, description: 'Tenant marcado como eliminado.' })
   @ApiResponse({ status: 404, description: 'Tenant no encontrado.' })
+  @ApiResponse({ status: 409, description: TENANT_UPDATE_IN_PROGRESS_DESCRIPTION })
   async delete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.tenantService.delete(id);
   }

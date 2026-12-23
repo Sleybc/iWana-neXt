@@ -224,8 +224,9 @@ export class AdminChangeUserLoginEmailDto {
 
   @ApiPropertyOptional({
     description:
-      'Si el usuario objetivo es el administrador principal, sincroniza también el email de contacto del tenant.',
+      'Deprecado: el servidor lo ignora. El contacto de la empresa solo sigue al correo del administrador principal, y esta operación no lo admite como objetivo. Se conserva para no romper el contrato.',
     default: true,
+    deprecated: true,
   })
   @IsOptional()
   @IsBoolean()

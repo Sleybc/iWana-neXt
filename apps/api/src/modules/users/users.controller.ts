@@ -695,6 +695,11 @@ export class UsersController {
     description: 'Sin permisos para designar. La plataforma no designa al principal (P-5).',
   })
   @ApiResponse({ status: 404, description: 'Usuario no encontrado.' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Otra operación retiene los datos de la empresa; se puede reintentar (code=TENANT_UPDATE_IN_PROGRESS).',
+  })
   async setPrincipalAdmin(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: JwtPayload,

@@ -2,7 +2,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Test, TestingModule } from '@nestjs/testing';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import { Tenant } from '@iwana/db';
 import { CompanyType, TenantStatus } from '@iwana/shared';
 import { REDIS_CLIENT } from '../redis/redis.module';
@@ -97,11 +97,9 @@ describe('TenantService', () => {
       save: jest.Mock;
     };
   };
-  let redis: {
-    get: jest.Mock;
-    set: jest.Mock;
-    del: jest.Mock;
-  };
+  let redis: { get: jest.Mock; set: jest.Mock; del: jest.Mock; multi: jest.Mock };
+  /** Transacción de Redis con la que se invalidan las dos claves a la vez. */
+  let redisMulti: { set: jest.Mock; exec: jest.Mock };
   let auditServiceMock: {
     log: jest.Mock;
   };
@@ -170,14 +168,22 @@ describe('TenantService', () => {
     };
     dataSource = {
       transaction: jest.fn(async (run: (manager: unknown) => Promise<unknown>) =>
-        run({ getRepository: () => mockRepo }),
+        run({ getRepository: () => mockRepo, query: jest.fn() }),
       ),
       createQueryRunner: jest.fn().mockReturnValue(queryRunner),
+    };
+    redisMulti = {
+      set: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([
+        [null, 'OK'],
+        [null, 'OK'],
+      ]),
     };
     redis = {
       get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue('OK'),
       del: jest.fn().mockResolvedValue(1),
+      multi: jest.fn(() => redisMulti),
     };
     auditServiceMock = {
       log: jest.fn().mockResolvedValue(undefined),
@@ -230,6 +236,24 @@ describe('TenantService', () => {
 
   afterEach(() => jest.clearAllMocks());
 
+  /** La escritura deja solo la marca de invalidación: no guarda la copia que acaba de escribir. */
+  const expectOnlyInvalidated = (): void => {
+    expect(redisMulti.set.mock.calls).toEqual([
+      ['tenant:id:tenant-uuid-001', '', 'EX', 60],
+      ['tenant:slug:isp-test', '', 'EX', 60],
+    ]);
+    expect(redisMulti.exec).toHaveBeenCalledTimes(1);
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.del).not.toHaveBeenCalled();
+  };
+  /** La lectura guarda sin pisar una marca de invalidación más reciente. */
+  const expectCached = (tenant: Tenant): void => {
+    expect(redis.set.mock.calls).toEqual([
+      ['tenant:id:tenant-uuid-001', JSON.stringify(tenant), 'EX', 300, 'NX'],
+      ['tenant:slug:isp-test', JSON.stringify(tenant), 'EX', 300, 'NX'],
+    ]);
+  };
+
   // ---------------------------------------------------------------------------
   // buildSchemaName
   // ---------------------------------------------------------------------------
@@ -279,7 +303,7 @@ describe('TenantService', () => {
       );
       expect(result.id).toBe('tenant-uuid-001');
       expect(result.schemaName).toBe('tenant_isp_test');
-      expect(redis.set).toHaveBeenCalledTimes(2);
+      expect(redis.set).not.toHaveBeenCalled();
     });
 
     it('asigna settings por defecto si no se proporcionan', async () => {
@@ -453,13 +477,13 @@ describe('TenantService', () => {
   // ---------------------------------------------------------------------------
   describe('findOne', () => {
     it('retorna el tenant por id', async () => {
-      const tenant = buildTenant();
+      const tenant = buildTenant({ status: TenantStatus.ACTIVE });
       repo.findOne.mockResolvedValue(tenant);
 
       const result = await service.findOne('tenant-uuid-001');
 
       expect(result.id).toBe('tenant-uuid-001');
-      expect(redis.set).toHaveBeenCalledTimes(2);
+      expectCached(tenant);
     });
 
     it('lanza NotFoundException si no existe el tenant', async () => {
@@ -483,13 +507,22 @@ describe('TenantService', () => {
   // ---------------------------------------------------------------------------
   describe('findBySlug', () => {
     it('retorna el tenant por slug', async () => {
-      const tenant = buildTenant();
+      const tenant = buildTenant({ status: TenantStatus.ACTIVE });
       repo.findOne.mockResolvedValue(tenant);
 
       const result = await service.findBySlug('isp-test');
 
       expect(result?.slug).toBe('isp-test');
-      expect(redis.set).toHaveBeenCalledTimes(2);
+      expectCached(tenant);
+    });
+
+    it('no guarda en caché una empresa en aprovisionamiento: el worker la activa sin invalidar', async () => {
+      repo.findOne.mockResolvedValue(buildTenant({ status: TenantStatus.PROVISIONING }));
+
+      await service.findBySlug('isp-test');
+      await service.findById('tenant-uuid-001');
+
+      expect(redis.set).not.toHaveBeenCalled();
     });
 
     it('retorna null si no existe el slug', async () => {
@@ -759,8 +792,7 @@ describe('TenantService', () => {
 
       expect(result.name).toBe('ISP Actualizado');
       expect(result.status).toBe(TenantStatus.ACTIVE);
-      expect(redis.del).toHaveBeenCalledWith('tenant:id:tenant-uuid-001', 'tenant:slug:isp-test');
-      expect(redis.set).toHaveBeenCalledTimes(2);
+      expectOnlyInvalidated();
     });
 
     it('no modifica slug ni schemaName (inmutabilidad)', async () => {
@@ -825,6 +857,50 @@ describe('TenantService', () => {
     });
   });
 
+  it('updateTenantSelfProfile: un fallo de Redis tras el commit no pierde el asiento TenantProfile', async () => {
+    const tenant = buildTenant({ status: TenantStatus.ACTIVE });
+    repo.findOne.mockResolvedValue(tenant);
+    repo.save.mockImplementation(async (updated) => updated as Tenant);
+    redisMulti.exec.mockRejectedValue(new Error('Redis caído'));
+
+    await expect(
+      service.updateTenantSelfProfile('tenant-uuid-001', { city: 'Cali' }, 'usr-1'),
+    ).rejects.toThrow('Redis caído');
+
+    expect(auditServiceMock.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityType: 'TenantProfile',
+        newValue: expect.objectContaining({ city: 'Cali' }),
+      }),
+    );
+  });
+
+  describe('fila de la empresa ocupada', () => {
+    const queryError = (code: string): QueryFailedError =>
+      new QueryFailedError('SELECT 1', [], Object.assign(new Error('fallo sintético'), { code }));
+
+    it('agotada la espera (55P03) → 409 que invita a reintentar', async () => {
+      dataSource.transaction.mockRejectedValueOnce(queryError('55P03'));
+
+      await expect(service.update('tenant-uuid-001', { name: 'Otro' })).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'TENANT_UPDATE_IN_PROGRESS',
+          message:
+            'Hay otro cambio en curso en los datos de la empresa. Espera unos segundos e inténtalo de nuevo.',
+        },
+      });
+      expect(redis.multi).not.toHaveBeenCalled();
+    });
+
+    it('cualquier otro fallo de la base pasa intacto', async () => {
+      const error = queryError('40001');
+      dataSource.transaction.mockRejectedValueOnce(error);
+
+      await expect(service.update('tenant-uuid-001', { name: 'Otro' })).rejects.toBe(error);
+    });
+  });
+
   describe('suspend()', () => {
     it('marca el tenant como SUSPENDED e invalida el cache', async () => {
       const tenant = buildTenant({ status: TenantStatus.ACTIVE });
@@ -834,7 +910,19 @@ describe('TenantService', () => {
       const result = await service.suspend('tenant-uuid-001');
 
       expect(result.status).toBe(TenantStatus.SUSPENDED);
-      expect(redis.del).toHaveBeenCalledWith('tenant:id:tenant-uuid-001', 'tenant:slug:isp-test');
+      expectOnlyInvalidated();
+    });
+
+    it('un comando fallido de la invalidación no pasa por correcto', async () => {
+      repo.findOne.mockResolvedValue(buildTenant({ status: TenantStatus.ACTIVE }));
+      repo.save.mockImplementation(async (updated) => updated as Tenant);
+      const error = new Error('OOM command not allowed');
+      redisMulti.exec.mockResolvedValue([
+        [null, 'OK'],
+        [error, undefined],
+      ]);
+
+      await expect(service.suspend('tenant-uuid-001')).rejects.toBe(error);
     });
   });
 
@@ -860,7 +948,7 @@ describe('TenantService', () => {
         expectedStatus: TenantStatus.MARKED_FOR_DELETION,
       });
       expect(repo.save).not.toHaveBeenCalled();
-      expect(redis.del).toHaveBeenCalledWith('tenant:id:tenant-uuid-001', 'tenant:slug:isp-test');
+      expectOnlyInvalidated();
     });
   });
 
@@ -880,7 +968,7 @@ describe('TenantService', () => {
       );
       // Solo escribe la fila de la empresa: el schema queda retenido hasta la purga.
       expect(dataSource.createQueryRunner).not.toHaveBeenCalled();
-      expect(redis.del).toHaveBeenCalledWith('tenant:id:tenant-uuid-001', 'tenant:slug:isp-test');
+      expectOnlyInvalidated();
       expect(auditServiceMock.log).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'DELETE', entityType: 'Tenant' }),
       );
@@ -949,7 +1037,7 @@ describe('TenantService', () => {
       expect(auditServiceMock.log).not.toHaveBeenCalled();
       expect(tenant.deletedAt).toBe(firstDeletion);
       expect(tenant.status).toBe(TenantStatus.MARKED_FOR_DELETION);
-      expect(redis.del).toHaveBeenCalledWith('tenant:id:tenant-uuid-001', 'tenant:slug:isp-test');
+      expectOnlyInvalidated();
     });
 
     it('S2: el primer borrado marca, fija deletedAt nuevo y audita DELETE', async () => {
@@ -1024,7 +1112,7 @@ describe('TenantService', () => {
 
       expect(state.row.status).toBe(TenantStatus.MARKED_FOR_DELETION);
       expect(state.row.name).toBe('ISP Test Colombia');
-      expect(redis.del).not.toHaveBeenCalled();
+      expect(redis.multi).not.toHaveBeenCalled();
       expect(redis.set).not.toHaveBeenCalled();
       expect(searchQueueServiceMock.enqueueTenantUpsert).not.toHaveBeenCalled();
     });
@@ -1097,7 +1185,7 @@ describe('TenantService', () => {
       await expect(service.activate('tenant-uuid-001')).rejects.toMatchObject(TRANSITION_CONFLICT);
 
       expect(state.row.status).toBe(TenantStatus.SUSPENDED);
-      expect(redis.del).not.toHaveBeenCalled();
+      expect(redis.multi).not.toHaveBeenCalled();
       expect(auditServiceMock.log).not.toHaveBeenCalled();
     });
 

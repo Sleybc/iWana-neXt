@@ -10,6 +10,7 @@ export const TENANT_ERROR_CODES = {
   TENANT_NOT_RETRYABLE: 'TENANT_NOT_RETRYABLE',
   TENANT_PROVISIONING_IN_PROGRESS: 'TENANT_PROVISIONING_IN_PROGRESS',
   TENANT_STATUS_TRANSITION_NOT_ALLOWED: 'TENANT_STATUS_TRANSITION_NOT_ALLOWED',
+  TENANT_UPDATE_IN_PROGRESS: 'TENANT_UPDATE_IN_PROGRESS',
 } as const;
 
 export type TenantErrorCode = (typeof TENANT_ERROR_CODES)[keyof typeof TENANT_ERROR_CODES];
@@ -75,6 +76,15 @@ export function tenantStatusTransitionConflict(): ConflictException {
   return new ConflictException({
     code: TENANT_ERROR_CODES.TENANT_STATUS_TRANSITION_NOT_ALLOWED,
     message: 'El estado actual de la empresa no permite este cambio.',
+  });
+}
+
+/** `409 TENANT_UPDATE_IN_PROGRESS`: otra operación retuvo la fila de la empresa más de lo admitido. */
+export function tenantUpdateInProgressConflict(): ConflictException {
+  return new ConflictException({
+    code: TENANT_ERROR_CODES.TENANT_UPDATE_IN_PROGRESS,
+    message:
+      'Hay otro cambio en curso en los datos de la empresa. Espera unos segundos e inténtalo de nuevo.',
   });
 }
 

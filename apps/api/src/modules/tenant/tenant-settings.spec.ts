@@ -79,6 +79,7 @@ describe('Tenant settings', () => {
     get: jest.fn().mockResolvedValue(null),
     set: jest.fn().mockResolvedValue('OK'),
     del: jest.fn().mockResolvedValue(1),
+    multi: () => ({ set: jest.fn().mockReturnThis(), exec: async () => [] }),
   };
 
   const auditServiceMock = {
@@ -115,7 +116,7 @@ describe('Tenant settings', () => {
           provide: DataSource,
           useValue: {
             transaction: async (run: (manager: unknown) => Promise<unknown>) =>
-              run({ getRepository: () => mockRepo }),
+              run({ getRepository: () => mockRepo, query: jest.fn() }),
           },
         },
         { provide: REDIS_CLIENT, useValue: redisMock },

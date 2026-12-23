@@ -16,7 +16,12 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getQueueToken } from '@nestjs/bullmq';
 import * as bcrypt from 'bcryptjs';
 import { DataSource } from 'typeorm';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, UserRole, UserStatus, USERS_BULK_CREATE_QUEUE } from '@iwana/shared';
 import { UsersService } from './users.service';
@@ -117,7 +122,8 @@ function setupRunInTenantSchema(overrides: Partial<ManagerMocks> = {}): ManagerM
 
 describe('UsersService.changeLoginEmail (Ola 2)', () => {
   let service: UsersService;
-  let auditServiceMock: { log: jest.Mock };
+  let auditServiceMock: { log: jest.Mock; logWithin: jest.Mock };
+  let searchQueueServiceMock: { enqueueUserUpsert: jest.Mock; enqueueUserDelete: jest.Mock };
   let tenantServiceMock: { updateTenantSelfProfile: jest.Mock; getPrincipalAdminUserId: jest.Mock };
   let mailerServiceMock: { sendMail: jest.Mock };
   let configServiceMock: { get: jest.Mock };
@@ -127,7 +133,11 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
     mockTenantContextGetOrThrow.mockReset();
     mockTenantContextGetOrThrow.mockReturnValue(MOCK_TENANT_CTX);
 
-    auditServiceMock = { log: jest.fn().mockResolvedValue(undefined) };
+    auditServiceMock = {
+      log: jest.fn().mockResolvedValue(undefined),
+      logWithin: jest.fn().mockResolvedValue(undefined),
+    };
+    searchQueueServiceMock = { enqueueUserUpsert: jest.fn(), enqueueUserDelete: jest.fn() };
     tenantServiceMock = {
       updateTenantSelfProfile: jest.fn().mockResolvedValue(undefined),
       getPrincipalAdminUserId: jest.fn().mockResolvedValue(null),
@@ -151,10 +161,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
           useValue: { log: jest.fn().mockResolvedValue(undefined) },
         },
         { provide: TenantService, useValue: tenantServiceMock },
-        {
-          provide: SearchQueueService,
-          useValue: { enqueueUserUpsert: jest.fn(), enqueueUserDelete: jest.fn() },
-        },
+        { provide: SearchQueueService, useValue: searchQueueServiceMock },
         {
           provide: EffectivePermissionsService,
           useValue: { invalidateUserPermissions: jest.fn().mockResolvedValue(undefined) },
@@ -176,7 +183,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
   it('P-02: resetea emailVerified, genera token y avisa sin exponer el email nuevo', async () => {
     const actorId = 'usr-00000000-0000-4000-a000-000000000001';
     const entity = buildUserEntity({ id: actorId });
-    setupRunInTenantSchema({
+    const manager = setupRunInTenantSchema({
       findOne: jest.fn().mockResolvedValueOnce(entity).mockResolvedValueOnce(null),
     });
     (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(true);
@@ -208,16 +215,22 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
       `https://portal.example.test/auth/verify-email?token=${String(entity['emailVerificationToken'])}`,
     );
 
-    // Auditoria: el reseteo y el aviso quedan trazados sin PII.
-    expect(auditServiceMock.log).toHaveBeenCalledWith(
-      expect.objectContaining({
+    // Auditoria: el reseteo y el aviso quedan trazados sin PII, en la transaccion del cambio.
+    expect(auditServiceMock.logWithin).toHaveBeenCalledWith(
+      {
+        action: AuditAction.UPDATE,
         entityType: 'UserLoginEmail',
-        newValue: expect.objectContaining({
+        entityId: actorId,
+        userId: actorId,
+        oldValue: { previousEmailHash: 'hash-anterior' },
+        newValue: {
+          nextEmailHash: hashEmail('nuevo@empresa.com'),
           loginEmailChanged: true,
           emailVerifiedReset: true,
           previousAddressNotified: true,
-        }),
-      }),
+        },
+      },
+      manager,
     );
   });
 
@@ -288,6 +301,159 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
     );
 
     expect(tenantServiceMock.updateTenantSelfProfile).not.toHaveBeenCalled();
+  });
+
+  describe('contacto de la empresa: se sincroniza tras confirmar el correo de acceso', () => {
+    const actorId = 'usr-00000000-0000-4000-a000-000000000001';
+    let committed: boolean;
+
+    /** `confirmed`: lo que devuelven las relecturas posteriores al commit; por defecto, lo guardado. */
+    const useTransaction = (
+      existingUser: Record<string, unknown> | null = null,
+      confirmed?: Record<string, unknown>,
+    ): void => {
+      const entity = buildUserEntity({ id: actorId });
+      const manager = setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(entity)
+          .mockResolvedValueOnce(existingUser)
+          .mockResolvedValue(confirmed ?? entity),
+      });
+      mockRunInTenantSchema.mockImplementation(
+        async (_ds: unknown, _schema: string, callback: (qr: unknown) => Promise<unknown>) => {
+          const result = await callback({ manager });
+          committed = true;
+          return result;
+        },
+      );
+    };
+    const change = () =>
+      service.changeLoginEmail(
+        actorId,
+        { email: 'nuevo@empresa.com', currentPassword: 'Actual1!Segura' },
+        actorId,
+      );
+    const loginEmailAudits = () =>
+      [...auditServiceMock.log.mock.calls, ...auditServiceMock.logWithin.mock.calls]
+        .map(([entry]) => entry as { entityType: string; newValue: unknown })
+        .filter((entry) => entry.entityType === 'UserLoginEmail');
+
+    beforeEach(() => {
+      committed = false;
+      useTransaction();
+      (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(true);
+      tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(actorId);
+    });
+
+    it('audita dentro de la transacción; al principal lo comprueba y sincroniza tras el commit', async () => {
+      const steps: Array<[string, boolean]> = [];
+      tenantServiceMock.getPrincipalAdminUserId.mockImplementation(async () => {
+        steps.push(['principal', committed]);
+        return actorId;
+      });
+      tenantServiceMock.updateTenantSelfProfile.mockImplementation(async () => {
+        steps.push(['contacto', committed]);
+      });
+      auditServiceMock.logWithin.mockImplementation(async () => {
+        steps.push(['auditoría', committed]);
+      });
+
+      await change();
+
+      expect(steps).toEqual([
+        ['auditoría', false],
+        ['principal', true],
+        ['contacto', true],
+      ]);
+      expect(loginEmailAudits()).toHaveLength(1);
+    });
+
+    it('si el asiento falla, no se confirma el cambio ni salen correos, búsqueda o contacto', async () => {
+      auditServiceMock.logWithin.mockRejectedValue(new Error('auditoría caída'));
+
+      await expect(change()).rejects.toThrow('auditoría caída');
+
+      expect(committed).toBe(false);
+      expect(mailerServiceMock.sendMail).not.toHaveBeenCalled();
+      expect(searchQueueServiceMock.enqueueUserUpsert).not.toHaveBeenCalled();
+      expect(tenantServiceMock.updateTenantSelfProfile).not.toHaveBeenCalled();
+    });
+
+    it('si otro cambio confirmó un correo distinto, repite con el vigente', async () => {
+      useTransaction(null, buildUserEntity({ id: actorId, email: 'vigente@empresa.com' }));
+
+      await change();
+
+      expect(
+        tenantServiceMock.updateTenantSelfProfile.mock.calls.map(([, dto]) => dto as unknown),
+      ).toEqual([{ contactEmail: 'nuevo@empresa.com' }, { contactEmail: 'vigente@empresa.com' }]);
+    });
+
+    it('no repite si entretanto dejó de ser el principal', async () => {
+      useTransaction(null, buildUserEntity({ id: actorId, email: 'vigente@empresa.com' }));
+      tenantServiceMock.getPrincipalAdminUserId
+        .mockResolvedValueOnce(actorId)
+        .mockResolvedValue('usr-otro-principal');
+
+      await change();
+
+      expect(tenantServiceMock.getPrincipalAdminUserId).toHaveBeenCalledTimes(2);
+      expect(tenantServiceMock.updateTenantSelfProfile).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        'la escritura de la empresa',
+        () =>
+          tenantServiceMock.updateTenantSelfProfile.mockRejectedValue(
+            new ConflictException('ocupada: nuevo@empresa.com'),
+          ),
+      ],
+      [
+        'la comprobación del principal',
+        () =>
+          tenantServiceMock.getPrincipalAdminUserId.mockRejectedValue(
+            new Error('sin conexión: nuevo@empresa.com'),
+          ),
+      ],
+    ])(
+      'si falla %s, el correo cambia y queda auditado, con un aviso sin correos',
+      async (_name, fail) => {
+        fail();
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+        try {
+          await expect(change()).resolves.toMatchObject({ email: 'nuevo@empresa.com' });
+
+          expect(warn).toHaveBeenCalledTimes(1);
+          expect(JSON.stringify(warn.mock.calls)).not.toContain('@empresa.com');
+        } finally {
+          warn.mockRestore();
+        }
+        expect(loginEmailAudits()).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      [
+        'ya está en uso',
+        () => useTransaction(buildUserEntity({ id: 'usr-otro' })),
+        ConflictException,
+      ],
+      [
+        'llega con la contraseña equivocada',
+        () => (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(false),
+        BadRequestException,
+      ],
+    ])('un correo que %s no toca la empresa ni se audita', async (_name, arrange, error) => {
+      arrange();
+
+      await expect(change()).rejects.toThrow(error);
+
+      expect(tenantServiceMock.updateTenantSelfProfile).not.toHaveBeenCalled();
+      expect(loginEmailAudits()).toEqual([]);
+    });
   });
 
   it('P-09: cuenta el fallo de currentPassword y bloquea al quinto intento', async () => {

@@ -1136,6 +1136,33 @@ describe('UsersService', () => {
       expect(platformAuditMock.log).toHaveBeenCalledWith(entry);
     });
 
+    it('una designación como principal a mitad del cambio no escribe la empresa con la fila bloqueada', async () => {
+      const targetUser = buildUserEntity({ id: 'usr-soporte', role: UserRole.SUPPORT });
+      setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValueOnce(targetUser).mockResolvedValueOnce(null),
+      });
+      tenantServiceMock.getPrincipalAdminUserId
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue('usr-soporte');
+
+      await service.changeLoginEmailAsAdmin(
+        'usr-soporte',
+        { email: 'soporte.nuevo@empresa.com' },
+        'usr-admin',
+        UserRole.ADMIN,
+      );
+
+      expect(tenantServiceMock.updateTenantSelfProfile).not.toHaveBeenCalled();
+      expect(auditServiceMock.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          newValue: expect.objectContaining({
+            loginEmailChanged: true,
+            companyContactEmailSynced: false,
+          }),
+        }),
+      );
+    });
+
     it('rechaza cuando ADMIN intenta cambiar email de SYSTEM_ADMIN', async () => {
       const targetUser = buildUserEntity({
         id: 'usr-platform',

@@ -79,6 +79,7 @@ import { reconstructActiveAtClose, TENANT_STATUS_EVENT_ACTIONS } from './tenant-
 import {
   assertTenantStatusTransition,
   tenantStatusTransitionConflict,
+  tenantUpdateInProgressConflict,
   type TenantStatusRoute,
 } from './tenant-status-transitions';
 import {
@@ -87,6 +88,8 @@ import {
 } from './events/tenant-settings.events';
 
 const TENANT_CACHE_TTL_SECONDS = 5 * 60;
+/** Vida de la marca que deja una invalidación e impide guardar una copia leída antes de ella. */
+const TENANT_CACHE_INVALIDATION_TTL_SECONDS = 60;
 
 /** Zona del mes calendario del resumen de plataforma (contrato v1.1). */
 const SUMMARY_TIME_ZONE = 'America/Bogota';
@@ -311,7 +314,6 @@ export class TenantService {
     });
 
     const saved = await this.tenantRepo.save(tenant);
-    await this.cacheTenant(saved);
     this.logger.log(`Tenant creado: id=${saved.id} slug=${saved.slug}`);
     void this.searchQueueService.enqueueTenantUpsert(saved.id);
     void this.searchQueueService.enqueueNavigationRebuild();
@@ -567,8 +569,6 @@ export class TenantService {
     if (dto.website !== undefined) patch.website = dto.website ?? null;
 
     const { previous, saved } = await this.writeTenant(tenantId, () => patch);
-    await this.invalidateTenantCache(saved.id, saved.slug);
-    await this.cacheTenant(saved);
 
     const oldValue = this.toSelfResponseDto(previous);
     const newValue = this.toSelfResponseDto(saved);
@@ -583,6 +583,8 @@ export class TenantService {
       oldValue: oldValue as unknown as Record<string, unknown>,
       newValue: newValue as unknown as Record<string, unknown>,
     });
+    // Después del asiento: un fallo de Redis no debe dejar sin auditar lo ya confirmado.
+    await this.invalidateTenantCache(saved.id, saved.slug);
 
     return newValue;
   }
@@ -621,7 +623,6 @@ export class TenantService {
       },
     }));
     await this.invalidateTenantCache(saved.id, saved.slug);
-    await this.cacheTenant(saved);
 
     const oldValue = this.toSelfSettingsDto(previous);
     const newValue = this.toSelfSettingsDto(saved);
@@ -696,7 +697,6 @@ export class TenantService {
 
     const { previous, saved } = await this.writeTenant(tenantId, () => patch);
     await this.invalidateTenantCache(saved.id, saved.slug);
-    await this.cacheTenant(saved);
 
     await this.auditService.log({
       tenantId: saved.id,
@@ -1537,7 +1537,6 @@ export class TenantService {
     }
 
     await this.invalidateTenantCache(saved.id, saved.slug);
-    await this.cacheTenant(saved);
 
     await this.auditService.log({
       tenantId: saved.id,
@@ -1628,7 +1627,6 @@ export class TenantService {
       previousStatus,
     );
     await this.invalidateTenantCache(updated.id, updated.slug);
-    await this.cacheTenant(updated);
     this.logger.log(`Tenant actualizado: id=${updated.id} status=${updated.status}`);
     void this.searchQueueService.enqueueTenantUpsert(updated.id);
 
@@ -1710,7 +1708,6 @@ export class TenantService {
       ...(dto.maxSubscribers !== undefined ? { maxSubscribers: dto.maxSubscribers } : {}),
     }));
     await this.invalidateTenantCache(saved.id, saved.slug);
-    await this.cacheTenant(saved);
 
     const oldValue = this.normalizeTenantSettings(previous);
     const newValue = this.normalizeTenantSettings(saved);
@@ -1829,7 +1826,6 @@ export class TenantService {
 
     const { previous, saved } = await this.writeTenant(tenantId, () => patch);
     await this.invalidateTenantCache(saved.id, saved.slug);
-    await this.cacheTenant(saved);
 
     await this.auditService.log({
       tenantId: saved.id,
@@ -2034,28 +2030,39 @@ export class TenantService {
     return tenant;
   }
 
-  /** Persiste el tenant en cache por id y slug para resolver middleware y CRUD de plataforma. */
+  /**
+   * Guarda en cache por id y slug lo que una lectura acaba de traer de la base. Solo pueblan las
+   * lecturas: tras escribir, otra petición pudo cambiar la fila antes de guardar la copia.
+   *
+   * - `NX`: la marca de una invalidación posterior a la lectura impide guardar la copia vieja.
+   * - Una empresa en aprovisionamiento no se guarda: el worker la activa sin invalidar.
+   */
   private async cacheTenant(tenant: Tenant): Promise<void> {
+    if (tenant.status === TenantStatus.PROVISIONING) return;
     const serializedTenant = JSON.stringify(tenant);
-    await Promise.all([
-      this.redis.set(
-        this.buildIdCacheKey(tenant.id),
-        serializedTenant,
-        'EX',
-        TENANT_CACHE_TTL_SECONDS,
+    // atajo: no cubre una lectura que tarde más que la marca entre leer y guardar; si ocurre, subirla.
+    await Promise.all(
+      [this.buildIdCacheKey(tenant.id), this.buildSlugCacheKey(tenant.slug)].map((key) =>
+        this.redis.set(key, serializedTenant, 'EX', TENANT_CACHE_TTL_SECONDS, 'NX'),
       ),
-      this.redis.set(
-        this.buildSlugCacheKey(tenant.slug),
-        serializedTenant,
-        'EX',
-        TENANT_CACHE_TTL_SECONDS,
-      ),
-    ]);
+    );
   }
 
-  /** Elimina las entradas cacheadas del tenant cuando cambia su estado o metadata operativa. */
+  /**
+   * Pisa las entradas cacheadas con una marca vacía, que `getCachedTenant` trata como ausencia. Un
+   * `DEL` dejaría que una lectura anterior al cambio repusiera su copia (p. ej. una empresa activa
+   * recién suspendida). Se llama siempre después de confirmar la escritura. Las dos claves van en una
+   * transacción: `TenantMiddleware` lee por id con sesión y por slug sin ella, y no deben discrepar.
+   */
   private async invalidateTenantCache(id: string, slug: string): Promise<void> {
-    await this.redis.del(this.buildIdCacheKey(id), this.buildSlugCacheKey(slug));
+    const results = await this.redis
+      .multi()
+      .set(this.buildIdCacheKey(id), '', 'EX', TENANT_CACHE_INVALIDATION_TTL_SECONDS)
+      .set(this.buildSlugCacheKey(slug), '', 'EX', TENANT_CACHE_INVALIDATION_TTL_SECONDS)
+      .exec();
+    // `exec` no lanza si falla un comando: devuelve su error.
+    const failure = results?.find(([error]) => error)?.[0];
+    if (failure) throw failure;
   }
 
   /** Lee y deserializa un tenant desde Redis. */
@@ -2191,7 +2198,6 @@ export class TenantService {
       status === TenantStatus.ACTIVE ? { status, deletedAt: null } : { status };
     const { previous, saved: updated } = await this.writeTenant(id, () => patch, previousStatus);
     await this.invalidateTenantCache(updated.id, updated.slug);
-    await this.cacheTenant(updated);
 
     if (restoringMarked) {
       // DT-4 v1.1 §8.4: la restauración de un tenant marcado (ADR-033) queda
@@ -2245,38 +2251,47 @@ export class TenantService {
    * - `buildPatch` devuelve `null` si no hay nada que escribir. No debe llamar a otros servicios: la
    *   fila está bloqueada.
    * - Con `expectedStatus` escribe con el UPDATE condicional de DT-4 v1.1 (409 si cambió).
-   * - `previous` y `saved` son la fila real: sirven para auditoría, caché y respuesta.
+   * - `previous` y `saved` son la fila real: sirven para auditoría y respuesta.
+   * - Espera la fila 5 s como máximo; agotados, 409 `TENANT_UPDATE_IN_PROGRESS`.
    */
   private async writeTenant(
     id: string,
     buildPatch: (current: Tenant) => Partial<Tenant> | null,
     expectedStatus?: TenantStatus,
   ): Promise<{ previous: Tenant; saved: Tenant }> {
-    return this.dataSource.transaction(async (manager) => {
-      const repo = manager.getRepository(Tenant);
-      const current = await repo.findOne({
-        where: { id },
-        // El bloqueo de un UPDATE sin claves: no choca con las FK que apuntan a la empresa.
-        lock: { mode: 'for_no_key_update' },
-      });
-      if (!current) {
-        throw new NotFoundException(`Tenant con id "${id}" no encontrado.`);
-      }
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        // Hay llamadores con otra conexión y filas bloqueadas (`transferPrincipalAdmin`): PostgreSQL
+        // no ve ese ciclo, así que la espera tiene tope.
+        await manager.query(`SET LOCAL lock_timeout = '5s'`);
+        const repo = manager.getRepository(Tenant);
+        const current = await repo.findOne({
+          where: { id },
+          // El bloqueo de un UPDATE sin claves: no choca con las FK que apuntan a la empresa.
+          lock: { mode: 'for_no_key_update' },
+        });
+        if (!current) {
+          throw new NotFoundException(`Tenant con id "${id}" no encontrado.`);
+        }
 
-      const previous = { ...current };
-      const patch = buildPatch(current);
-      if (patch === null) {
-        return { previous, saved: current };
-      }
-      if (expectedStatus === undefined) {
-        return { previous, saved: await repo.save(Object.assign(current, patch)) };
-      }
-      const updatedAt = await this.compareAndSetTenant(repo, id, expectedStatus, patch);
-      if (updatedAt === null) {
-        throw tenantStatusTransitionConflict();
-      }
-      return { previous, saved: Object.assign(current, patch, { updatedAt }) };
-    });
+        const previous = { ...current };
+        const patch = buildPatch(current);
+        if (patch === null) {
+          return { previous, saved: current };
+        }
+        if (expectedStatus === undefined) {
+          return { previous, saved: await repo.save(Object.assign(current, patch)) };
+        }
+        const updatedAt = await this.compareAndSetTenant(repo, id, expectedStatus, patch);
+        if (updatedAt === null) {
+          throw tenantStatusTransitionConflict();
+        }
+        return { previous, saved: Object.assign(current, patch, { updatedAt }) };
+      });
+    } catch (error) {
+      if (this.extractPgErrorCode(error) === '55P03') throw tenantUpdateInProgressConflict();
+      throw error;
+    }
   }
 
   /** Marca el tenant para eliminacion diferida; el schema queda retenido hasta la purga. */

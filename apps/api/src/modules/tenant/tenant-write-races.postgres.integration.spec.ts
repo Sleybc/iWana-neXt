@@ -4,6 +4,7 @@
  *
  * La carrera es determinista: el cambio rival se lanza justo después de la primera lectura del
  * servicio y se espera a que confirme o a que PostgreSQL lo declare en espera de la fila.
+ * Las de caché usan un Redis en memoria con la semántica de `SET EX/NX` y reloj propio.
  *
  * Requiere PostgreSQL alcanzable:
  *   DB_NAME=test pnpm --filter @iwana/api exec jest --config jest.integration.config.js \
@@ -31,20 +32,59 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
   let service: TenantService;
   let policy: TenantMfaPolicyReadAdapter;
   let tenantId: string;
+  let slug: string;
   const assetId = randomUUID();
 
-  const redisValues = new Map<string, string>();
+  const redisValues = new Map<string, { value: string; expiresAt: number }>();
+  let redisNow = 0;
+  /** Corre una vez, justo antes de la primera orden de escritura que llegue a la caché. */
+  let beforeCacheWrite: (() => Promise<unknown>) | undefined;
+  const runBeforeCacheWrite = async (): Promise<void> => {
+    const hook = beforeCacheWrite;
+    beforeCacheWrite = undefined;
+    await hook?.();
+  };
   const redis = {
-    get: async (key: string) => redisValues.get(key) ?? null,
-    set: async (key: string, value: string) => (redisValues.set(key, value), 'OK'),
-    del: async (...keys: string[]) => keys.filter((key) => redisValues.delete(key)).length,
+    get: async (key: string) => {
+      const entry = redisValues.get(key);
+      return entry && entry.expiresAt > redisNow ? entry.value : null;
+    },
+    set: async (key: string, value: string, _ex: 'EX', ttl: number, nx?: 'NX') => {
+      await runBeforeCacheWrite();
+      // Una clave con valor vacío existe: `NX` también la respeta.
+      if (nx && (await redis.get(key)) !== null) return null;
+      redisValues.set(key, { value, expiresAt: redisNow + ttl });
+      return 'OK';
+    },
+    multi: () => {
+      const queued: Array<[string, string, 'EX', number]> = [];
+      return {
+        set(...command: [string, string, 'EX', number]) {
+          queued.push(command);
+          return this;
+        },
+        // Todas a la vez: ninguna otra orden puede colarse entre ellas.
+        exec: async () => {
+          await runBeforeCacheWrite();
+          return queued.map(([key, value, , ttl]) => {
+            redisValues.set(key, { value, expiresAt: redisNow + ttl });
+            return [null, 'OK'];
+          });
+        },
+      };
+    },
+    del: async (...keys: string[]) => {
+      await runBeforeCacheWrite();
+      return keys.filter((key) => redisValues.delete(key)).length;
+    },
   };
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
   const media = { findOne: jest.fn(), softDelete: jest.fn(), upload: jest.fn() };
 
   const row = async (): Promise<Tenant> =>
     dataSource.getRepository(Tenant).findOneByOrFail({ id: tenantId });
-  const cached = (): Tenant => JSON.parse(redisValues.get(`tenant:id:${tenantId}`)!) as Tenant;
+  /** Lo que ve la siguiente petición: la misma lectura que hace `TenantMiddleware`. */
+  const nextRead = async (): Promise<Tenant> => (await service.findById(tenantId))!;
   const featuresOf = (tenant: Tenant): unknown => tenant.settings['features'];
 
   const activatePolicy = (): Promise<unknown> =>
@@ -121,8 +161,9 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     redisValues.clear();
+    beforeCacheWrite = undefined;
     tenantId = randomUUID();
-    const slug = `tenant-races-${tenantId.slice(0, 8)}`;
+    slug = `tenant-races-${tenantId.slice(0, 8)}`;
     await dataSource.query(
       `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email, settings)
        VALUES ($1, 'Carreras sintético', $2, $3, 'ACTIVE', 'races@example.invalid', $4)`,
@@ -138,6 +179,8 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
         }),
       ],
     );
+    // Caché caliente: una escritura que no invalide deja ver aquí el valor anterior.
+    await service.findById(tenantId);
   });
 
   afterEach(async () => {
@@ -196,7 +239,7 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
       expect(await policy.isMfaRequiredForAll(tenantId)).toBe(true);
     });
 
-    it('logo: la subida no retiene la fila y la caché queda con la política', async () => {
+    it('logo: la subida no retiene la fila y la siguiente lectura lleva la política', async () => {
       let outcome: RivalOutcome | undefined;
       media.upload.mockImplementation(async () => {
         outcome = await committedOrWaiting(activatePolicy());
@@ -219,14 +262,14 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
       expect(outcome).toBe('committed');
       expect(await row()).toMatchObject({ logoLightUrl: 'https://cdn.example.invalid/logo.png' });
       expect(await policy.isMfaRequiredForAll(tenantId)).toBe(true);
-      expect(featuresOf(cached())).toEqual({ billing: true, mfa_required_all: true });
+      expect(featuresOf(await nextRead())).toEqual({ billing: true, mfa_required_all: true });
     });
 
-    it('suspender: la caché queda con la política', async () => {
+    it('suspender: la siguiente lectura lleva la política', async () => {
       await race(() => service.suspend(tenantId), activatePolicy);
 
       expect(await policy.isMfaRequiredForAll(tenantId)).toBe(true);
-      expect(featuresOf(cached())).toEqual({ billing: true, mfa_required_all: true });
+      expect(featuresOf(await nextRead())).toEqual({ billing: true, mfa_required_all: true });
     });
   });
 
@@ -277,7 +320,7 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
     };
     expect((await row()).settings).toEqual(expected);
     expect(response.settings).toEqual(expected);
-    expect(cached().settings).toEqual(expected);
+    expect((await nextRead()).settings).toEqual(expected);
     expect(await policy.isMfaRequiredForAll(tenantId)).toBe(true);
   });
 
@@ -296,16 +339,19 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
   it.each([
     ['suspender', () => service.suspend(tenantId)],
     ['PATCH con estado', () => service.update(tenantId, { status: TenantStatus.INACTIVE })],
-  ])('%s: la respuesta y la caché llevan el updatedAt guardado', async (_name, write) => {
-    const before = (await row()).updatedAt;
+  ])(
+    '%s: la respuesta y la siguiente lectura llevan el updatedAt guardado',
+    async (_name, write) => {
+      const before = (await row()).updatedAt;
 
-    const response = await write();
+      const response = await write();
 
-    const stored = (await row()).updatedAt;
-    expect(stored.getTime()).toBeGreaterThan(before.getTime());
-    expect(response.updatedAt).toEqual(stored);
-    expect(new Date(cached().updatedAt as unknown as string)).toEqual(stored);
-  });
+      const stored = (await row()).updatedAt;
+      expect(stored.getTime()).toBeGreaterThan(before.getTime());
+      expect(response.updatedAt).toEqual(stored);
+      expect(new Date((await nextRead()).updatedAt)).toEqual(stored);
+    },
+  );
 
   it('PATCH con estado cuyo estado cambió tras la lectura → 409 y no escribe nada', async () => {
     const result = await race(
@@ -321,6 +367,86 @@ describeWithDb('Escrituras concurrentes de empresa (PostgreSQL real)', () => {
       status: TenantStatus.SUSPENDED,
       name: 'Carreras sintético',
     });
+  });
+
+  describe('la caché no repone la empresa activa tras suspenderla o borrarla', () => {
+    const rivals: Array<[string, () => Promise<unknown>, TenantStatus]> = [
+      ['suspender', () => service.suspend(tenantId), TenantStatus.SUSPENDED],
+      ['borrar', () => service.delete(tenantId), TenantStatus.MARKED_FOR_DELETION],
+    ];
+
+    /** Las dos claves de la caché, tal como las usa `TenantMiddleware`. */
+    const nextStatuses = async (): Promise<unknown[]> => [
+      (await service.findById(tenantId))?.status,
+      (await service.findBySlug(slug))?.status,
+    ];
+
+    it.each(rivals)('otra escritura que confirmó antes de %s', async (_name, rival, status) => {
+      beforeCacheWrite = rival;
+
+      await service.updateTenantSelfProfile(tenantId, { city: 'Cali' }, actorId);
+
+      expect(await row()).toMatchObject({ status, city: 'Cali' });
+      expect(await nextStatuses()).toEqual([status, status]);
+    });
+
+    it.each(rivals)('una lectura por id que empezó antes de %s', async (_name, rival, status) => {
+      redisValues.clear();
+
+      await race(() => service.findById(tenantId), rival);
+
+      expect(await nextStatuses()).toEqual([status, status]);
+    });
+
+    it.each(rivals)('una lectura por slug que empezó antes de %s', async (_name, rival, status) => {
+      redisValues.clear();
+
+      await race(() => service.findBySlug(slug), rival);
+
+      expect(await nextStatuses()).toEqual([status, status]);
+    });
+
+    it('caducada la marca de la invalidación, la lectura vuelve a guardarse', async () => {
+      await service.suspend(tenantId);
+      await service.findById(tenantId);
+      expect(await redis.get(`tenant:id:${tenantId}`)).toBe('');
+
+      redisNow += 60;
+      await service.findById(tenantId);
+
+      for (const key of [`tenant:id:${tenantId}`, `tenant:slug:${slug}`]) {
+        expect(JSON.parse((await redis.get(key))!)).toMatchObject({
+          status: TenantStatus.SUSPENDED,
+        });
+      }
+    });
+  });
+
+  it('fila retenida por otra conexión: 409 para reintentar, sin escribir ni esperar sin límite', async () => {
+    const holder = dataSource.createQueryRunner();
+    await holder.startTransaction();
+    await holder.query('SELECT 1 FROM public.tenants WHERE id = $1 FOR UPDATE', [tenantId]);
+    let released: Promise<void> | undefined;
+    const release = (): Promise<void> => (released ??= holder.rollbackTransaction());
+    // Red de seguridad: sin tope de espera, soltar la fila deja que la escritura termine.
+    const safety = setTimeout(() => void release(), 10_000);
+    try {
+      await expect(
+        service.updateTenantSelfProfile(tenantId, { city: 'Cali' }, actorId),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'TENANT_UPDATE_IN_PROGRESS', message: expect.any(String) },
+      });
+    } finally {
+      clearTimeout(safety);
+      await release();
+      await holder.release();
+    }
+
+    expect((await row()).city).toBeNull();
+    // El tope es de la transacción: la conexión vuelve al pool sin él.
+    await service.updateTenantSelfProfile(tenantId, { city: 'Cali' }, actorId);
+    expect((await row()).city).toBe('Cali');
   });
 
   it('dos borrados simultáneos: un solo asiento DELETE y se conserva la primera fecha', async () => {

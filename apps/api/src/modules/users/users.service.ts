@@ -1797,13 +1797,18 @@ export class UsersService {
    * decide segun si el actor es el admin principal (RF-USR-04 del PRD v1.2).
    * El cliente no impone efectos sobre `public.tenants` ([CONSULTA C-2] a
    * AI-FE-PLATFORM para retirar el booleano).
+   *
+   * Ese contacto se escribe por otra conexion, asi que va tras el commit: con la
+   * fila del usuario retenida, la contencion del administrador cierra un ciclo
+   * que PostgreSQL no detecta. Si falla, el correo de acceso ya cambio y queda
+   * un aviso en el log; lo que si se escribio tiene su asiento `TenantProfile`.
    */
   async changeLoginEmail(
     id: string,
     dto: ChangeUserLoginEmailDto,
     actorUserId: string,
   ): Promise<UserResponseDto> {
-    const { schemaName } = TenantContext.getOrThrow();
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     // El intento fallido se confirma con la transacción; el rechazo se lanza después del commit.
     // Lanzarlo dentro desharía el contador y la cuenta no se bloquearía nunca.
@@ -1867,37 +1872,25 @@ export class UsersService {
         await qr.manager.save(User, user);
       }
 
-      // El servidor decide: solo el admin principal sincroniza el contacto de
-      // la empresa. El flag del cliente se ignora (deprecado, se conserva en
-      // el DTO para no romper el contrato).
-      const shouldUpdateTenantContactEmail = loginEmailChanged
-        ? await this.isPrincipalAdminUser(user.tenantId, user.id)
-        : false;
-
-      if (shouldUpdateTenantContactEmail) {
-        await this.tenantService.updateTenantSelfProfile(
-          user.tenantId,
-          { contactEmail: normalizedEmail },
-          actorUserId,
-        );
-      }
-
-      await this.auditService.log({
-        action: AuditAction.UPDATE,
-        entityType: 'UserLoginEmail',
-        entityId: user.id,
-        userId: actorUserId,
-        oldValue: {
-          previousEmailHash,
+      // En la misma transaccion y antes de los avisos: sin asiento no hay cambio de correo.
+      await this.auditService.logWithin(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'UserLoginEmail',
+          entityId: user.id,
+          userId: actorUserId,
+          oldValue: {
+            previousEmailHash,
+          },
+          newValue: {
+            nextEmailHash,
+            loginEmailChanged,
+            emailVerifiedReset: loginEmailChanged,
+            previousAddressNotified: loginEmailChanged,
+          },
         },
-        newValue: {
-          nextEmailHash,
-          loginEmailChanged,
-          companyContactEmailSynced: shouldUpdateTenantContactEmail,
-          emailVerifiedReset: loginEmailChanged,
-          previousAddressNotified: loginEmailChanged,
-        },
-      });
+        qr.manager,
+      );
 
       if (loginEmailChanged && previousEmail) {
         // Aviso a la direccion anterior: no bloqueante, sin el email nuevo.
@@ -1928,14 +1921,59 @@ export class UsersService {
         this.searchQueueService.enqueueUserUpsert(user.tenantId, user.id),
         'cola de busqueda upsert usuario',
       );
-      return this.toDto(user);
+      return { user: this.toDto(user), loginEmailChanged };
     });
 
     if (!result) {
       await this.auditFailedPassword(id, failed);
       throw new BadRequestException('La contraseña actual no es válida.');
     }
-    return result;
+
+    if (result.loginEmailChanged) {
+      await this.syncCompanyContactEmail(tenantId, schemaName, result.user, actorUserId);
+    }
+    return result.user;
+  }
+
+  /**
+   * Lleva el correo de acceso ya confirmado al contacto de la empresa. El
+   * servidor decide: solo el admin principal lo sincroniza. El flag del cliente
+   * se ignora (deprecado, se conserva en el DTO para no romper el contrato).
+   *
+   * Sin la fila bloqueada, dos cambios simultaneos pueden escribir en orden
+   * inverso al de sus commits: tras escribir se relee el correo confirmado y se
+   * repite mientras difiera. Un fallo se registra y no se propaga.
+   */
+  private async syncCompanyContactEmail(
+    tenantId: string,
+    schemaName: string,
+    { id, email }: Pick<UserResponseDto, 'id' | 'email'>,
+    actorUserId: string,
+  ): Promise<void> {
+    try {
+      let written: string | undefined;
+      let confirmed: string | undefined = email;
+      while (
+        confirmed &&
+        confirmed !== written &&
+        (await this.isPrincipalAdminUser(tenantId, id))
+      ) {
+        await this.tenantService.updateTenantSelfProfile(
+          tenantId,
+          { contactEmail: confirmed },
+          actorUserId,
+        );
+        written = confirmed;
+        const current = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+          qr.manager.findOne(User, { where: { id } }),
+        );
+        confirmed = current?.email;
+      }
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Correo de acceso cambiado sin completar la sincronización del contacto de la empresa tenant=${tenantId}: ${summarizeErrorForLog(error)}`,
+      );
+    }
   }
 
   /** Audita el bloqueo ya confirmado por contraseña errónea. */
@@ -2045,20 +2083,6 @@ export class UsersService {
         await qr.manager.save(User, user);
       }
 
-      const shouldSyncContactEmail = dto.syncCompanyContactEmail !== false;
-      const shouldUpdateTenantContactEmail =
-        shouldSyncContactEmail && emailChanged
-          ? await this.isPrincipalAdminUser(user.tenantId, user.id)
-          : false;
-
-      if (shouldUpdateTenantContactEmail) {
-        await this.tenantService.updateTenantSelfProfile(
-          user.tenantId,
-          { contactEmail: normalizedEmail },
-          actorUserId,
-        );
-      }
-
       await this.auditUserWrite(
         {
           action: AuditAction.UPDATE,
@@ -2071,7 +2095,8 @@ export class UsersService {
           newValue: {
             nextEmailHash,
             loginEmailChanged: emailChanged,
-            companyContactEmailSynced: shouldUpdateTenantContactEmail,
+            // El contacto de la empresa es el del principal, que esta via ya rechazo arriba.
+            companyContactEmailSynced: false,
           },
         },
         actorType,
