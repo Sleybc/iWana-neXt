@@ -129,6 +129,7 @@ describe('TenantService', () => {
     update: jest.Mock;
     set: jest.Mock;
     where: jest.Mock;
+    returning: jest.Mock;
     execute: jest.Mock;
   };
 
@@ -143,7 +144,8 @@ describe('TenantService', () => {
       update: jest.fn().mockReturnThis(),
       set: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
-      execute: jest.fn().mockResolvedValue({ affected: 1 }),
+      returning: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue({ raw: [{ updated_at: new Date() }] }),
     };
     const mockRepo = {
       create: jest.fn(),
@@ -167,7 +169,9 @@ describe('TenantService', () => {
       },
     };
     dataSource = {
-      transaction: jest.fn(),
+      transaction: jest.fn(async (run: (manager: unknown) => Promise<unknown>) =>
+        run({ getRepository: () => mockRepo }),
+      ),
       createQueryRunner: jest.fn().mockReturnValue(queryRunner),
     };
     redis = {
@@ -779,6 +783,48 @@ describe('TenantService', () => {
     });
   });
 
+  describe('update — settings', () => {
+    it.each([
+      ['sin estado', {}],
+      ['con cambio de estado', { status: TenantStatus.SUSPENDED }],
+    ])('fusiona con lo guardado, también dentro de features (%s)', async (_name, extra) => {
+      const state = useStatefulRow(
+        buildTenant({
+          status: TenantStatus.ACTIVE,
+          settings: { currency: 'COP', features: { billing: true, mfa_required_all: true } },
+        }),
+      );
+
+      await service.update('tenant-uuid-001', {
+        ...extra,
+        settings: { timezone: 'America/Lima', features: { billing: false } },
+      });
+
+      expect(state.row.settings).toEqual({
+        currency: 'COP',
+        timezone: 'America/Lima',
+        features: { billing: false, mfa_required_all: true },
+      });
+    });
+
+    it('features malformado exige MFA: fusionar otra clave no lo apaga', async () => {
+      const state = useStatefulRow(buildTenant({ settings: { features: null } }));
+
+      await service.update('tenant-uuid-001', { settings: { features: { billing: true } } });
+
+      expect(state.row.settings).toEqual({ features: { billing: true, mfa_required_all: true } });
+    });
+
+    it('rechaza una zona horaria que no es IANA sin escribir', async () => {
+      useStatefulRow(buildTenant());
+
+      await expect(
+        service.update('tenant-uuid-001', { settings: { timezone: 'zona-invalida' } }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('suspend()', () => {
     it('marca el tenant como SUSPENDED e invalida el cache', async () => {
       const tenant = buildTenant({ status: TenantStatus.ACTIVE });
@@ -832,7 +878,8 @@ describe('TenantService', () => {
           deletedAt: expect.any(Date),
         }),
       );
-      expect(dataSource.transaction).not.toHaveBeenCalled();
+      // Solo escribe la fila de la empresa: el schema queda retenido hasta la purga.
+      expect(dataSource.createQueryRunner).not.toHaveBeenCalled();
       expect(redis.del).toHaveBeenCalledWith('tenant:id:tenant-uuid-001', 'tenant:slug:isp-test');
       expect(auditServiceMock.log).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'DELETE', entityType: 'Tenant' }),
@@ -843,7 +890,7 @@ describe('TenantService', () => {
       repo.findOne.mockResolvedValue(null);
 
       await expect(service.delete('tenant-missing')).rejects.toThrow(NotFoundException);
-      expect(dataSource.transaction).not.toHaveBeenCalled();
+      expect(repo.save).not.toHaveBeenCalled();
     });
   });
 
@@ -874,10 +921,10 @@ describe('TenantService', () => {
     });
     queryBuilder.execute.mockImplementation(async () => {
       if (pendingParams.id !== state.row.id || pendingParams.expectedStatus !== state.row.status) {
-        return { affected: 0 };
+        return { raw: [] };
       }
       Object.assign(state.row, pendingSet);
-      return { affected: 1 };
+      return { raw: [{ updated_at: new Date() }] };
     });
     repo.save.mockImplementation(async (updated) => {
       Object.assign(state.row, updated);

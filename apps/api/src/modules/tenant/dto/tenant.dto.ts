@@ -3,16 +3,18 @@ import {
   IsEmail,
   IsEnum,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUrl,
   Matches,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { CompanyType, TenantStatus } from '@iwana/shared';
-import { CreateTenantSettingsDto } from './tenant-settings.dto';
+import { CreateTenantSettingsDto, PatchTenantSettingsDto } from './tenant-settings.dto';
 
 /**
  * DTO para crear un nuevo tenant (ISP).
@@ -179,8 +181,12 @@ export class UpdateTenantDto {
   @IsOptional()
   maxSubscribers?: number | null;
 
-  @IsOptional()
-  settings?: Record<string, unknown>;
+  /** Cambio parcial: se fusiona con lo guardado, también dentro de `features`. `null` se rechaza. */
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PatchTenantSettingsDto)
+  settings?: PatchTenantSettingsDto;
 
   // ── Datos legales (opcionales) ────────────────────────────────────────────
 

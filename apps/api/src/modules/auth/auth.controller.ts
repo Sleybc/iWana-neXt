@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CookieOptions, Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import { TenantContext } from '@iwana/db';
 import { AuthService } from './auth.service';
@@ -27,6 +27,7 @@ import {
   ForgotPasswordDto,
   LoginDto,
   MfaDisableDto,
+  MfaSetupDto,
   MfaVerifyDto,
   PlatformMfaVerifyDto,
   PlatformSelfMfaSetupDto,
@@ -186,7 +187,7 @@ export class AuthController {
     }
 
     // ADR-117: sin esto, la sesión anterior de otra persona en el mismo navegador seguiría viva.
-    if (result.passwordResetRequired) {
+    if (result.passwordResetRequired || result.mfaSetupRequired) {
       res.clearCookie(tenantAccessCookieName(), this.accessCookieOptions());
       res.clearCookie(tenantRefreshCookieName(), this.refreshCookieOptions());
     }
@@ -616,18 +617,32 @@ export class AuthController {
   // códigos. El saneado ya cubre ambas claves, pero un endpoint que devuelve un
   // secreto no debe depender de una sola capa.
   @SkipAudit()
+  @Throttle({ global: { ttl: 60000, limit: resolveRouteRateLimit(10) } })
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Genera secret TOTP y QR code para configurar MFA' })
+  @ApiOperation({
+    summary: 'Genera secret TOTP y QR code para configurar MFA',
+    description:
+      'Una sesion completa debe enviar `currentPassword`. El token `mfa-setup` del ingreso llama sin body.',
+  })
+  @ApiBody({ type: MfaSetupDto, required: false })
   @ApiResponse({ status: 200, description: 'QR code y URI de autenticacion.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Body invalido, o falta `currentPassword` en una sesion completa.',
+  })
   @ApiResponse({
     status: 401,
     description:
-      'Token de acceso invalido (sin `code`) o `AUTH_SESSION_NOT_CURRENT`: la credencial cambio desde que se emitio el token.',
+      'Contrasena incorrecta o token de acceso invalido (sin `code`), `AUTH_ACCOUNT_LOCKED` o `AUTH_SESSION_NOT_CURRENT`: la credencial cambio desde que se emitio el token.',
   })
   @ApiResponse({ status: 403, description: 'Solo usuarios de empresa.' })
   @ApiResponse({ status: 409, description: 'MFA ya activo.' })
-  async setupMfa(@CurrentUser() user: JwtPayload): Promise<{ data: MfaSetupResponse }> {
-    const result = await this.authService.setupMfa(user);
+  @ApiResponse({ status: 429, description: 'Demasiados intentos.' })
+  async setupMfa(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto?: MfaSetupDto,
+  ): Promise<{ data: MfaSetupResponse }> {
+    const result = await this.authService.setupMfa(user, dto?.currentPassword);
     return { data: result };
   }
 
@@ -639,8 +654,12 @@ export class AuthController {
    */
   @Post('mfa/verify')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Activa MFA verificando el primer codigo TOTP' })
-  @ApiResponse({ status: 200, description: 'MFA activado.' })
+  @ApiOperation({
+    summary: 'Activa MFA verificando el primer codigo TOTP',
+    description:
+      'Al activar cierra todas las sesiones del usuario, incluida la actual, y borra sus cookies: hay que iniciar sesion de nuevo.',
+  })
+  @ApiResponse({ status: 200, description: 'MFA activado y sesiones cerradas.' })
   @ApiResponse({
     status: 401,
     description:
@@ -655,8 +674,12 @@ export class AuthController {
   async verifyMfa(
     @CurrentUser() user: JwtPayload,
     @Body() dto: MfaVerifyDto,
+    @Response({ passthrough: true }) res: ExpressResponse,
   ): Promise<{ data: { mfaEnabled: boolean } }> {
     const result = await this.authService.verifyMfaSetup(user, dto);
+    // Esas sesiones acaban de revocarse.
+    res.clearCookie(tenantAccessCookieName(), this.accessCookieOptions());
+    res.clearCookie(tenantRefreshCookieName(), this.refreshCookieOptions());
     return { data: result };
   }
 

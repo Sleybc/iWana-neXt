@@ -994,7 +994,9 @@ export interface UpdateTenantPayload {
   name?: string;
   contactEmail?: string;
   maxSubscribers?: number | null;
-  settings?: Record<string, unknown>;
+  settings?: Omit<UpdateTenantSettingsPayload, 'maxSubscribers'> & {
+    fiberInstallationThresholdMeters?: number;
+  };
   // Datos legales opcionales
   legalName?: string;
   nit?: string;

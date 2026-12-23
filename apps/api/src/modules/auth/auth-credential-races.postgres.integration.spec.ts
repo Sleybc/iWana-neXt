@@ -29,6 +29,7 @@ import {
 import { AuditAction, PlatformRole, UserRole, UserStatus } from '@iwana/shared';
 import { resetPlatformMfa } from '../../cli/reset-platform-mfa';
 import { SessionEndedException } from './auth-errors';
+import { isIssuedBeforeRevocation, sessionRevokedAfterKey } from './session-revocation';
 import { AuthService } from './auth.service';
 import { TenantMfaPolicyReadPort } from '../tenant/ports/tenant-mfa-policy-read.port';
 import { UsersService } from '../users/users.service';
@@ -799,7 +800,7 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
 
       await login(id, OLD);
       const actor = lastActor();
-      await inTenant(() => auth.setupMfa(actor));
+      await inTenant(() => auth.setupMfa(actor, OLD));
       sameStep(20);
       await inTenant(() => auth.verifyMfaSetup(actor, { totpCode: '123456' }));
       expect((await login(id, OLD, '123456')).status).toBe(401);
@@ -999,6 +1000,170 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
         (await settle(inTenant(() => auth.verifyMfaSetup(stale, { totpCode: '123456' })))).status,
       ).toBe(401);
       expect((await readUser(id))['mfa_enabled']).toBe(false);
+    });
+
+    // DA-MOD02-04: desde una sesión completa se pide la contraseña y al confirmar caen todas.
+    describe('inscripción de MFA', () => {
+      const setup = (actor: JwtPayload, password?: string): Promise<Outcome> =>
+        settle(inTenant(() => auth.setupMfa(actor, password)));
+      const verify = (actor: JwtPayload): Promise<Outcome> =>
+        settle(inTenant(() => auth.verifyMfaSetup(actor, { totpCode: '123456' })));
+      const refresh = (raw: string): Promise<Outcome> =>
+        settle(inTenant(() => auth.refreshTokens(raw)));
+      const openSession = async (id: string): Promise<{ raw: string; actor: JwtPayload }> => ({
+        raw: (await login(id, OLD)).value.refreshToken as string,
+        actor: lastActor(),
+      });
+      const accessRevoked = async (id: string, actor: JwtPayload): Promise<boolean> =>
+        isIssuedBeforeRevocation(await redis.get(sessionRevokedAfterKey(tenantId, id)), actor);
+      const revokeReasons = async (id: string): Promise<unknown[]> =>
+        (
+          (await dataSource.query(
+            `SELECT revoke_reason FROM ${qSchema()}.refresh_tokens
+              WHERE user_id = $1 ORDER BY created_at`,
+            [id],
+          )) as Array<{ revoke_reason: string | null }>
+        ).map((row) => row.revoke_reason);
+
+      it('una sesión completa sin contraseña no obtiene el secreto ni puede confirmar', async () => {
+        const id = await seedUser();
+        const { actor } = await openSession(id);
+
+        expect((await setup(actor)).status).toBe(400);
+        expect((await verify(actor)).status).toBe(401);
+        const row = await readUser(id);
+        expect(row['mfa_enabled']).toBe(false);
+        expect(row['failed_login_attempts']).toBe(0);
+      });
+
+      it('la contraseña errónea cuenta y bloquea la cuenta', async () => {
+        const id = await seedUser();
+        const { actor } = await openSession(id);
+        for (let n = 0; n < 5; n += 1) {
+          expect((await setup(actor, 'Errada12345!')).status).toBe(401);
+        }
+
+        const row = await readUser(id);
+        expect(row['failed_login_attempts']).toBe(5);
+        expect(row['locked_until']).not.toBeNull();
+        expect((await setup(actor, OLD)).status).toBe(401);
+        expect((await login(id, OLD)).status).toBe(401);
+        expect((await verify(actor)).status).toBe(401);
+      });
+
+      it('con la contraseña correcta activa MFA, cierra todas las sesiones y deja entrar', async () => {
+        const id = await seedUser();
+        const other = await openSession(id);
+        const current = await openSession(id);
+
+        expect((await setup(current.actor, OLD)).status).toBe(200);
+        expect((await verify(current.actor)).status).toBe(200);
+
+        expect((await readUser(id))['mfa_enabled']).toBe(true);
+        expect(await revokeReasons(id)).toEqual(['MFA_ENABLED', 'MFA_ENABLED']);
+        for (const { raw, actor } of [other, current]) {
+          expect(await accessRevoked(id, actor)).toBe(true);
+          expect((await refresh(raw)).status).toBe(401);
+        }
+
+        const next = await login(id, OLD, '123456');
+        expect(next.status).toBe(200);
+        expect(await accessRevoked(id, lastActor())).toBe(false);
+        expect((await refresh(next.value.refreshToken as string)).status).toBe(200);
+      });
+
+      it('el token mfa-setup inscribe sin contraseña y también cierra las sesiones abiertas', async () => {
+        const id = await seedUser();
+        const open = await openSession(id);
+        await dataSource.query(`UPDATE ${qSchema()}.users SET mfa_required = true WHERE id = $1`, [
+          id,
+        ]);
+        expect((await login(id, OLD)).value).toMatchObject({ mfaSetupRequired: true });
+        const scoped = lastActor();
+
+        expect((await setup(scoped)).status).toBe(200);
+        expect((await verify(scoped)).status).toBe(200);
+
+        expect(await revokeReasons(id)).toEqual(['MFA_ENABLED']);
+        expect(await accessRevoked(id, open.actor)).toBe(true);
+        expect(await accessRevoked(id, scoped)).toBe(true);
+        expect((await refresh(open.raw)).status).toBe(401);
+        expect((await login(id, OLD, '123456')).status).toBe(200);
+      });
+
+      it('el secreto pendiente de un tipo de token no se confirma con el otro', async () => {
+        const id = await seedUser();
+        const full = (await openSession(id)).actor;
+        const scoped: JwtPayload = { ...full, jti: randomUUID(), scope: 'mfa-setup' };
+
+        expect((await setup(scoped)).status).toBe(200);
+        expect((await verify(full)).status).toBe(401);
+        redis.clear();
+        expect((await setup(full, OLD)).status).toBe(200);
+        expect((await verify(scoped)).status).toBe(401);
+        expect((await readUser(id))['mfa_enabled']).toBe(false);
+      });
+
+      it('un ingreso no confirma el secreto que sembró otro con la misma contraseña', async () => {
+        const id = await seedUser({ mfa_required: true });
+        await login(id, OLD);
+        const other = lastActor();
+        await login(id, OLD);
+        const own = lastActor();
+
+        expect((await setup(other)).status).toBe(200);
+        expect((await verify(own)).status).toBe(401);
+        expect((await setup(own)).status).toBe(200);
+        expect((await verify(own)).status).toBe(200);
+      });
+
+      it('un secreto pendiente del código anterior no se confirma con ningún token', async () => {
+        const id = await seedUser();
+        const full = (await openSession(id)).actor;
+        const scoped: JwtPayload = { ...full, jti: randomUUID(), scope: 'mfa-setup' };
+        await redis.set(`mfa:pending:${id}:${full.credentialVersion}`, 'SECRETOPENDIENTE');
+
+        expect((await verify(scoped)).status).toBe(401);
+        expect((await verify(full)).status).toBe(401);
+        expect((await readUser(id))['mfa_enabled']).toBe(false);
+      });
+
+      it('si solo falla el borrado del secreto pendiente, la activación confirmada se mantiene', async () => {
+        const id = await seedUser();
+        const { raw, actor } = await openSession(id);
+        await setup(actor, OLD);
+        const spy = jest.spyOn(redis, 'del').mockRejectedValueOnce(new Error('redis caído'));
+        try {
+          await expect(
+            inTenant(() => auth.verifyMfaSetup(actor, { totpCode: '123456' })),
+          ).resolves.toEqual({ mfaEnabled: true });
+          expect(spy).toHaveBeenCalledTimes(1);
+        } finally {
+          spy.mockRestore();
+        }
+
+        expect((await readUser(id))['mfa_enabled']).toBe(true);
+        expect((await refresh(raw)).status).toBe(401);
+      });
+
+      it('si Redis falla al cerrar las sesiones, el MFA no queda activo', async () => {
+        const id = await seedUser();
+        const { raw, actor } = await openSession(id);
+        expect((await setup(actor, OLD)).status).toBe(200);
+        const spy = jest.spyOn(redis, 'set').mockRejectedValueOnce(new Error('redis caído'));
+        try {
+          await expect(
+            inTenant(() => auth.verifyMfaSetup(actor, { totpCode: '123456' })),
+          ).rejects.toThrow('redis caído');
+        } finally {
+          spy.mockRestore();
+        }
+
+        const row = await readUser(id);
+        expect(row['mfa_enabled']).toBe(false);
+        expect(row['mfa_secret']).toBeNull();
+        expect((await refresh(raw)).status).toBe(200);
+      });
     });
   });
 

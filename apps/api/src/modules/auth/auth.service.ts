@@ -754,6 +754,15 @@ export class AuthService {
         // RF-AUTH-04, RF-MFA-04 (HLD-MOD02 §3.2 — DA-MOD02-01, DA-MOD02-03)
         if ((user.mfaRequired || mfaRequiredAll) && !user.mfaEnabled) {
           const { accessToken } = this.signAccessToken(locked, 'mfa-setup');
+          void this.auditService.log({
+            action: AuditAction.LOGIN,
+            entityType: 'User',
+            entityId: user.id,
+            userId: user.id,
+            newValue: { alcance: 'CONFIGURACION_MFA' },
+            ipAddress: ipAddress ?? null,
+            userAgent: userAgent ?? null,
+          });
           return {
             kind: 'success',
             response: {
@@ -1517,13 +1526,21 @@ export class AuthService {
     return user;
   }
 
-  async setupMfa(actor: JwtPayload): Promise<MfaSetupResponse> {
+  /**
+   * Genera el secreto TOTP pendiente y su QR. Con el token `mfa-setup` del ingreso no pide la
+   * contraseña, que ya se validó al emitirlo; desde una sesión completa sí (DA-MOD02-04).
+   */
+  async setupMfa(actor: JwtPayload, currentPassword?: string): Promise<MfaSetupResponse> {
     this.assertTenantMfaActor(actor);
-    const { schemaName } = TenantContext.getOrThrow();
-    await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const user = await qr.manager.findOne(User, { where: { id: actor.sub } });
-      this.assertCanEnrollMfa(user, actor);
-    });
+    if (actor.scope === 'mfa-setup') {
+      const { schemaName } = TenantContext.getOrThrow();
+      await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+        const user = await qr.manager.findOne(User, { where: { id: actor.sub } });
+        this.assertCanEnrollMfa(user, actor);
+      });
+    } else {
+      await this.assertPasswordToEnrollMfa(actor, currentPassword);
+    }
     const pendingKey = this.mfaPendingKey(actor);
 
     // Idempotencia: si ya existe un setup pendiente reusar el mismo secret.
@@ -1547,9 +1564,54 @@ export class AuthService {
     return { qrCodeBase64, otpauthUri };
   }
 
-  /** El secreto pendiente queda ligado a la contraseña: cambiarla lo deja inservible. */
+  /** Mismo control que `disableMfa`: fila bloqueada, contador de fallos y error tras el commit. */
+  private async assertPasswordToEnrollMfa(
+    actor: JwtPayload,
+    currentPassword: string | undefined,
+  ): Promise<void> {
+    if (!currentPassword) {
+      throw new BadRequestException(
+        'Ingresa tu contraseña actual para configurar la verificación en dos pasos.',
+      );
+    }
+    const { schemaName } = TenantContext.getOrThrow();
+    const failed = await runInTenantSchema(
+      this.dataSource,
+      schemaName,
+      async (qr): Promise<ChangePasswordFailedOutcome | null> => {
+        const user = await qr.manager.findOne(User, {
+          where: { id: actor.sub },
+          lock: { mode: 'pessimistic_write' },
+        });
+        this.assertCanEnrollMfa(user, actor);
+        this.assertAccountNotLocked(user);
+        if (await bcrypt.compare(currentPassword, user.passwordHash)) return null;
+        return { userId: user.id, ...(await this.registerFailedAttempt(qr.manager, user.id)) };
+      },
+    );
+    if (failed) {
+      await this.auditFailedAttempt(failed);
+      throw new UnauthorizedException('Contrasena incorrecta.');
+    }
+  }
+
+  private assertAccountNotLocked(user: User): void {
+    if (isAccountLocked(user)) {
+      throw unauthorizedWithCode(
+        AUTH_ERROR_CODES.ACCOUNT_LOCKED,
+        `Cuenta bloqueada temporalmente. Intenta en ${remainingLockoutMinutes(user)} minuto(s).`,
+      );
+    }
+  }
+
+  /**
+   * El secreto pendiente queda ligado a la contraseña: cambiarla lo deja inservible. En el ingreso
+   * se liga además a su token (`jti`): nadie confirma un secreto que sembró otro ingreso. La sesión
+   * completa no usa el `jti`, porque su access token puede renovarse entre setup y verify.
+   */
   private mfaPendingKey(actor: JwtPayload): string {
-    return `mfa:pending:${actor.sub}:${actor.credentialVersion}`;
+    const origin = actor.scope === 'mfa-setup' ? actor.jti : 'session';
+    return `mfa:pending:${actor.sub}:${actor.credentialVersion}:${origin}`;
   }
 
   private assertTenantMfaActor(actor: JwtPayload): void {
@@ -1580,7 +1642,8 @@ export class AuthService {
 
   /**
    * Activa el MFA del usuario verificando el codigo TOTP.
-   * Lee el secret pendiente de Redis, lo verifica y lo persiste en DB.
+   * Lee el secret pendiente de Redis, lo verifica y lo persiste en DB. En la misma transacción
+   * cierra todas las sesiones del usuario, incluida la actual (DA-MOD02-04).
    *
    * RF-AUTH-03
    */
@@ -1588,7 +1651,7 @@ export class AuthService {
     this.assertTenantMfaActor(actor);
     const userId = actor.sub;
     const pendingKey = this.mfaPendingKey(actor);
-    const { schemaName } = TenantContext.getOrThrow();
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     const pendingSecret = await this.redis.get(pendingKey);
     if (!pendingSecret) {
@@ -1615,10 +1678,12 @@ export class AuthService {
         mfaSecret: this.encryptSecret(pendingSecret), // Cifrado AES-256-GCM antes de persistir
         mfaLastUsedStep: step,
       });
+      // Dentro de la transacción: si Redis falla, el MFA tampoco queda activo.
+      await this.revokeUserRefreshTokensWithin(qr.manager, userId, 'MFA_ENABLED', tenantId);
     });
 
-    // Limpiar el secret pendiente de Redis
-    await this.redis.del(pendingKey);
+    // Ya confirmado: si el borrado falla, el secreto vence solo y no puede reemplazar un MFA activo.
+    this.fireAndForget(this.redis.del(pendingKey), 'borrado del secreto MFA pendiente');
 
     // Registrar activacion de MFA en audit trail
     void this.auditService.log({
@@ -1662,12 +1727,7 @@ export class AuthService {
           );
         }
 
-        if (isAccountLocked(user)) {
-          throw unauthorizedWithCode(
-            AUTH_ERROR_CODES.ACCOUNT_LOCKED,
-            `Cuenta bloqueada temporalmente. Intenta en ${remainingLockoutMinutes(user)} minuto(s).`,
-          );
-        }
+        this.assertAccountNotLocked(user);
 
         if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
           const registered = await this.registerFailedAttempt(qr.manager, userId);

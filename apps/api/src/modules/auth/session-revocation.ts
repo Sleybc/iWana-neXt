@@ -48,7 +48,7 @@ export function isIssuedBeforeRevocation(
   return typeof token.iat !== 'number' || token.iat <= Math.floor(revokedAfterMs / 1000);
 }
 
-export type RefreshRevokeReason = 'ADMIN' | 'PASSWORD_CHANGE';
+export type RefreshRevokeReason = 'ADMIN' | 'PASSWORD_CHANGE' | 'MFA_ENABLED';
 
 /**
  * Corta las sesiones de un usuario dentro de la transacción del llamador: revoca sus refresh

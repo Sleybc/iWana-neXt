@@ -556,26 +556,21 @@ export class TenantService {
     dto: UpdateTenantSelfProfileDto,
     actorUserId?: string,
   ): Promise<TenantSelfResponseDto> {
-    const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
-    if (!tenant) {
-      throw new NotFoundException(`Tenant con id "${tenantId}" no encontrado.`);
-    }
+    const patch: Partial<Tenant> = {};
+    if (dto.contactEmail !== undefined) patch.contactEmail = dto.contactEmail;
+    if (dto.legalName !== undefined) patch.legalName = dto.legalName ?? null;
+    if (dto.nit !== undefined) patch.nit = dto.nit ?? null;
+    if (dto.city !== undefined) patch.city = dto.city ?? null;
+    if (dto.department !== undefined) patch.department = dto.department ?? null;
+    if (dto.countryCode !== undefined) patch.countryCode = dto.countryCode ?? null;
+    if (dto.phone !== undefined) patch.phone = dto.phone ?? null;
+    if (dto.website !== undefined) patch.website = dto.website ?? null;
 
-    const oldValue = this.toSelfResponseDto(tenant);
-
-    if (dto.contactEmail !== undefined) tenant.contactEmail = dto.contactEmail;
-    if (dto.legalName !== undefined) tenant.legalName = dto.legalName ?? null;
-    if (dto.nit !== undefined) tenant.nit = dto.nit ?? null;
-    if (dto.city !== undefined) tenant.city = dto.city ?? null;
-    if (dto.department !== undefined) tenant.department = dto.department ?? null;
-    if (dto.countryCode !== undefined) tenant.countryCode = dto.countryCode ?? null;
-    if (dto.phone !== undefined) tenant.phone = dto.phone ?? null;
-    if (dto.website !== undefined) tenant.website = dto.website ?? null;
-
-    const saved = await this.tenantRepo.save(tenant);
+    const { previous, saved } = await this.writeTenant(tenantId, () => patch);
     await this.invalidateTenantCache(saved.id, saved.slug);
     await this.cacheTenant(saved);
 
+    const oldValue = this.toSelfResponseDto(previous);
     const newValue = this.toSelfResponseDto(saved);
 
     await this.auditService.log({
@@ -601,42 +596,34 @@ export class TenantService {
     dto: UpdateTenantSelfSettingsDto,
     actorUserId?: string,
   ): Promise<TenantSelfSettingsResponseDto> {
-    const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
-    if (!tenant) {
-      throw new NotFoundException(`Tenant con id "${tenantId}" no encontrado.`);
-    }
-
     if (dto.timezone !== undefined) {
       this.assertValidTimezone(dto.timezone);
     }
 
-    const oldValue = this.toSelfSettingsDto(tenant);
-    const currentSettings = this.asRecord(tenant.settings);
-    const currentFeatures = this.asRecord(currentSettings['features']);
-
-    tenant.settings = {
-      ...currentSettings,
-      ...(dto.timezone !== undefined ? { timezone: dto.timezone } : {}),
-      ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
-      ...(dto.language !== undefined ? { language: dto.language } : {}),
-      ...(dto.country !== undefined ? { country: dto.country } : {}),
-      ...(dto.pqrOperatorCode !== undefined ? { pqrOperatorCode: dto.pqrOperatorCode } : {}),
-      ...(dto.features
-        ? {
-            features: {
-              ...currentFeatures,
-              ...(dto.features.mfa_required_all !== undefined
-                ? { mfa_required_all: dto.features.mfa_required_all }
-                : {}),
-            },
-          }
-        : {}),
-    };
-
-    const saved = await this.tenantRepo.save(tenant);
+    const { previous, saved } = await this.writeTenant(tenantId, (current) => ({
+      settings: {
+        ...this.asRecord(current.settings),
+        ...(dto.timezone !== undefined ? { timezone: dto.timezone } : {}),
+        ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
+        ...(dto.language !== undefined ? { language: dto.language } : {}),
+        ...(dto.country !== undefined ? { country: dto.country } : {}),
+        ...(dto.pqrOperatorCode !== undefined ? { pqrOperatorCode: dto.pqrOperatorCode } : {}),
+        ...(dto.features
+          ? {
+              features: {
+                ...this.storedFeatures(current),
+                ...(dto.features.mfa_required_all !== undefined
+                  ? { mfa_required_all: dto.features.mfa_required_all }
+                  : {}),
+              },
+            }
+          : {}),
+      },
+    }));
     await this.invalidateTenantCache(saved.id, saved.slug);
     await this.cacheTenant(saved);
 
+    const oldValue = this.toSelfSettingsDto(previous);
     const newValue = this.toSelfSettingsDto(saved);
 
     await this.auditService.log({
@@ -697,7 +684,6 @@ export class TenantService {
       throw new NotFoundException(`Tenant con id "${tenantId}" no encontrado.`);
     }
 
-    const oldValue = this.toBrandingAuditPayload(tenant);
     const asset = await this.mediaService.upload(
       tenant.schemaName,
       { usage: dto.usage, themeVariant: dto.themeVariant },
@@ -706,9 +692,9 @@ export class TenantService {
     );
 
     const slotConfig = this.getBrandingSlotConfig(dto.usage, dto.themeVariant);
-    await this.assignBrandingAssetToSlot(tenant, slotConfig, asset);
+    const patch = await this.assignBrandingAssetToSlot(tenant, slotConfig, asset);
 
-    const saved = await this.tenantRepo.save(tenant);
+    const { previous, saved } = await this.writeTenant(tenantId, () => patch);
     await this.invalidateTenantCache(saved.id, saved.slug);
     await this.cacheTenant(saved);
 
@@ -719,8 +705,8 @@ export class TenantService {
       action: AuditAction.UPDATE,
       entityType: 'TenantBranding',
       entityId: saved.id,
-      oldValue: oldValue as unknown as Record<string, unknown>,
-      newValue: this.toBrandingAuditPayload(saved) as unknown as Record<string, unknown>,
+      oldValue: this.toBrandingAuditPayload(previous),
+      newValue: this.toBrandingAuditPayload(saved),
     });
 
     return asset;
@@ -1543,18 +1529,13 @@ export class TenantService {
     userId: string,
     actorUserId?: string,
   ): Promise<void> {
-    const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
-    if (!tenant) {
-      throw new NotFoundException(`Tenant con id "${tenantId}" no encontrado.`);
-    }
-
-    const previousPrincipalAdminUserId = tenant.principalAdminUserId;
-    if (previousPrincipalAdminUserId === userId) {
+    const { previous, saved } = await this.writeTenant(tenantId, (current) =>
+      current.principalAdminUserId === userId ? null : { principalAdminUserId: userId },
+    );
+    if (previous.principalAdminUserId === userId) {
       return;
     }
 
-    tenant.principalAdminUserId = userId;
-    const saved = await this.tenantRepo.save(tenant);
     await this.invalidateTenantCache(saved.id, saved.slug);
     await this.cacheTenant(saved);
 
@@ -1565,7 +1546,7 @@ export class TenantService {
       action: AuditAction.UPDATE,
       entityType: 'TenantPrincipalAdmin',
       entityId: saved.id,
-      oldValue: { principalAdminUserId: previousPrincipalAdminUserId },
+      oldValue: { principalAdminUserId: previous.principalAdminUserId },
       newValue: { principalAdminUserId: userId },
     });
   }
@@ -1600,30 +1581,26 @@ export class TenantService {
    * (implementado en Sprint 1 Semana 2+ via AuditInterceptor).
    */
   async update(id: string, dto: UpdateTenantDto): Promise<TenantResponseDto> {
-    const tenant = await this.tenantRepo.findOne({ where: { id } });
-    if (!tenant) {
-      throw new NotFoundException(`Tenant con id "${id}" no encontrado.`);
-    }
-
     // DT-4 v1.1 §8.4: el estado por PATCH solo se mueve entre ACTIVE, SUSPENDED
-    // e INACTIVE. Se valida antes de tocar la entidad: un 409 no modifica nada.
-    const previousStatus = tenant.status;
+    // e INACTIVE. Se valida antes de escribir: un 409 no modifica nada.
+    let previousStatus: TenantStatus | undefined;
     if (dto.status !== undefined) {
+      previousStatus = await this.getCurrentStatus(id);
       assertTenantStatusTransition('patch', previousStatus, dto.status);
     }
+    if (dto.settings?.timezone !== undefined) {
+      this.assertValidTimezone(dto.settings.timezone);
+    }
 
-    // Aplicar solo los campos presentes en el DTO (operacion PATCH). `patch`
-    // registra lo cambiado para el UPDATE condicional cuando cambia el estado.
+    // Aplicar solo los campos presentes en el DTO (operacion PATCH).
     const patch: Partial<Tenant> = {};
     const assign = <K extends keyof Tenant>(key: K, value: Tenant[K]): void => {
-      tenant[key] = value;
       patch[key] = value;
     };
     if (dto.name !== undefined) assign('name', dto.name);
     if (dto.status !== undefined) assign('status', dto.status);
     if (dto.contactEmail !== undefined) assign('contactEmail', dto.contactEmail);
     if (dto.maxSubscribers !== undefined) assign('maxSubscribers', dto.maxSubscribers ?? null);
-    if (dto.settings !== undefined) assign('settings', dto.settings);
     // Datos legales
     if (dto.legalName !== undefined) assign('legalName', dto.legalName ?? null);
     if (dto.nit !== undefined) assign('nit', dto.nit ?? null);
@@ -1641,19 +1618,16 @@ export class TenantService {
     if (dto.website !== undefined) assign('website', dto.website ?? null);
     if (dto.economicSector !== undefined) assign('economicSector', dto.economicSector ?? null);
 
-    let updated: Tenant;
-    if (dto.status !== undefined) {
-      // DT-4 v1.1: con cambio de estado, un único UPDATE condicional al estado
-      // leído (compare-and-set). Si otra petición lo cambió entre la lectura y
-      // la escritura, 0 filas → 409 sin tocar caché ni índice de búsqueda.
-      if (!(await this.compareAndSetTenant(id, previousStatus, patch))) {
-        throw tenantStatusTransitionConflict();
-      }
-      updated = tenant;
-    } else {
-      updated = await this.tenantRepo.save(tenant);
-    }
-    await this.invalidateTenantCache(tenant.id, tenant.slug);
+    const { settings } = dto;
+    const { saved: updated } = await this.writeTenant(
+      id,
+      (current) =>
+        settings === undefined
+          ? patch
+          : { ...patch, settings: this.mergeSettings(current, settings) },
+      previousStatus,
+    );
+    await this.invalidateTenantCache(updated.id, updated.slug);
     await this.cacheTenant(updated);
     this.logger.log(`Tenant actualizado: id=${updated.id} status=${updated.status}`);
     void this.searchQueueService.enqueueTenantUpsert(updated.id);
@@ -1727,50 +1701,18 @@ export class TenantService {
     dto: UpdateTenantSettingsDto,
     actorUserId?: string,
   ): Promise<TenantSettingsResponseDto> {
-    const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
-    if (!tenant) {
-      throw new NotFoundException(`Tenant con id "${tenantId}" no encontrado.`);
-    }
-
     if (dto.timezone !== undefined) {
       this.assertValidTimezone(dto.timezone);
     }
 
-    const oldValue = this.normalizeTenantSettings(tenant);
-
-    const currentSettings = this.asRecord(tenant.settings);
-    const currentFeatures = this.asRecord(currentSettings['features']);
-
-    tenant.settings = {
-      ...currentSettings,
-      ...(dto.timezone !== undefined ? { timezone: dto.timezone } : {}),
-      ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
-      ...(dto.language !== undefined ? { language: dto.language } : {}),
-      ...(dto.country !== undefined ? { country: dto.country } : {}),
-      ...(dto.fiberInstallationThresholdMeters !== undefined
-        ? { fiberInstallationThresholdMeters: dto.fiberInstallationThresholdMeters }
-        : {}),
-      ...(dto.features
-        ? {
-            features: {
-              ...currentFeatures,
-              ...(dto.features.billing !== undefined ? { billing: dto.features.billing } : {}),
-              ...(dto.features.mfa_required_all !== undefined
-                ? { mfa_required_all: dto.features.mfa_required_all }
-                : {}),
-            },
-          }
-        : {}),
-    };
-
-    if (dto.maxSubscribers !== undefined) {
-      tenant.maxSubscribers = dto.maxSubscribers ?? null;
-    }
-
-    const saved = await this.tenantRepo.save(tenant);
+    const { previous, saved } = await this.writeTenant(tenantId, (current) => ({
+      settings: this.mergeSettings(current, dto),
+      ...(dto.maxSubscribers !== undefined ? { maxSubscribers: dto.maxSubscribers } : {}),
+    }));
     await this.invalidateTenantCache(saved.id, saved.slug);
     await this.cacheTenant(saved);
 
+    const oldValue = this.normalizeTenantSettings(previous);
     const newValue = this.normalizeTenantSettings(saved);
 
     await this.auditService.log({
@@ -1868,26 +1810,24 @@ export class TenantService {
       throw new NotFoundException(`Tenant con id "${tenantId}" no encontrado.`);
     }
 
-    const oldValue = this.toBrandingAuditPayload(tenant);
-
-    await this.applyBrandingUpdate(tenant, dto);
+    const patch = await this.resolveBrandingPatch(tenant, dto);
     if (dto.showTenantName !== undefined) {
-      tenant.showTenantName = dto.showTenantName;
+      patch.showTenantName = dto.showTenantName;
     }
     if (dto.brandingProductName !== undefined) {
-      tenant.brandingProductName = dto.brandingProductName ?? null;
+      patch.brandingProductName = dto.brandingProductName ?? null;
     }
     if (dto.brandingSurfaceName !== undefined) {
-      tenant.brandingSurfaceName = dto.brandingSurfaceName ?? null;
+      patch.brandingSurfaceName = dto.brandingSurfaceName ?? null;
     }
     if (dto.brandingMetadataTitle !== undefined) {
-      tenant.brandingMetadataTitle = dto.brandingMetadataTitle ?? null;
+      patch.brandingMetadataTitle = dto.brandingMetadataTitle ?? null;
     }
     if (dto.brandingMetadataDescription !== undefined) {
-      tenant.brandingMetadataDescription = dto.brandingMetadataDescription ?? null;
+      patch.brandingMetadataDescription = dto.brandingMetadataDescription ?? null;
     }
 
-    const saved = await this.tenantRepo.save(tenant);
+    const { previous, saved } = await this.writeTenant(tenantId, () => patch);
     await this.invalidateTenantCache(saved.id, saved.slug);
     await this.cacheTenant(saved);
 
@@ -1898,17 +1838,18 @@ export class TenantService {
       action: AuditAction.UPDATE,
       entityType: 'TenantBranding',
       entityId: saved.id,
-      oldValue: oldValue as unknown as Record<string, unknown>,
-      newValue: this.toBrandingAuditPayload(saved) as unknown as Record<string, unknown>,
+      oldValue: this.toBrandingAuditPayload(previous),
+      newValue: this.toBrandingAuditPayload(saved),
     });
 
     return saved;
   }
 
-  private async applyBrandingUpdate(
+  private async resolveBrandingPatch(
     tenant: Tenant,
     dto: UpdateTenantSelfBrandingDto,
-  ): Promise<void> {
+  ): Promise<Partial<Tenant>> {
+    const patch: Partial<Tenant> = {};
     for (const config of BRANDING_SLOT_CONFIGS) {
       const nextUrl = dto[config.urlKey];
       const nextAssetId = dto[config.assetKey];
@@ -1922,8 +1863,8 @@ export class TenantService {
       if (nextAssetId !== undefined) {
         if (nextAssetId === null) {
           await this.softDeletePreviousBrandingAsset(tenant.schemaName, previousAssetId, null);
-          tenant[config.assetKey] = null;
-          tenant[config.urlKey] = nextUrl ?? null;
+          patch[config.assetKey] = null;
+          patch[config.urlKey] = nextUrl ?? null;
           continue;
         }
 
@@ -1933,26 +1874,29 @@ export class TenantService {
           config,
         );
         await this.softDeletePreviousBrandingAsset(tenant.schemaName, previousAssetId, asset.id);
-        tenant[config.assetKey] = asset.id;
-        tenant[config.urlKey] = this.requireBrandingPublicUrl(asset, config);
+        patch[config.assetKey] = asset.id;
+        patch[config.urlKey] = this.requireBrandingPublicUrl(asset, config);
         continue;
       }
 
       await this.softDeletePreviousBrandingAsset(tenant.schemaName, previousAssetId, null);
-      tenant[config.assetKey] = null;
-      tenant[config.urlKey] = nextUrl ?? null;
+      patch[config.assetKey] = null;
+      patch[config.urlKey] = nextUrl ?? null;
     }
+    return patch;
   }
 
   private async assignBrandingAssetToSlot(
     tenant: Tenant,
     config: BrandingSlotConfig,
     asset: MediaAssetResponseDto,
-  ): Promise<void> {
+  ): Promise<Partial<Tenant>> {
     const previousAssetId = tenant[config.assetKey];
     await this.softDeletePreviousBrandingAsset(tenant.schemaName, previousAssetId, asset.id);
-    tenant[config.assetKey] = asset.id;
-    tenant[config.urlKey] = this.requireBrandingPublicUrl(asset, config);
+    return {
+      [config.assetKey]: asset.id,
+      [config.urlKey]: this.requireBrandingPublicUrl(asset, config),
+    };
   }
 
   private getBrandingSlotConfig(
@@ -2162,6 +2106,46 @@ export class TenantService {
     };
   }
 
+  /** Fusiona un cambio parcial sobre los settings guardados, también dentro de `features`. */
+  private mergeSettings(
+    current: Tenant,
+    dto: Omit<UpdateTenantSettingsDto, 'maxSubscribers'>,
+  ): Record<string, unknown> {
+    return {
+      ...this.asRecord(current.settings),
+      ...(dto.timezone !== undefined ? { timezone: dto.timezone } : {}),
+      ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
+      ...(dto.language !== undefined ? { language: dto.language } : {}),
+      ...(dto.country !== undefined ? { country: dto.country } : {}),
+      ...(dto.fiberInstallationThresholdMeters !== undefined
+        ? { fiberInstallationThresholdMeters: dto.fiberInstallationThresholdMeters }
+        : {}),
+      ...(dto.features
+        ? {
+            features: {
+              ...this.storedFeatures(current),
+              ...(dto.features.billing !== undefined ? { billing: dto.features.billing } : {}),
+              ...(dto.features.mfa_required_all !== undefined
+                ? { mfa_required_all: dto.features.mfa_required_all }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
+  /**
+   * `features` guardado. Uno malformado exige MFA (`TenantMfaPolicyReadAdapter`): se conserva esa
+   * lectura para que fusionar otra clave no apague la política.
+   */
+  private storedFeatures(tenant: Tenant): Record<string, unknown> {
+    const features = this.asRecord(tenant.settings)['features'];
+    const malformed =
+      features !== undefined &&
+      (typeof features !== 'object' || features === null || Array.isArray(features));
+    return malformed ? { mfa_required_all: true } : this.asRecord(features);
+  }
+
   private assertValidTimezone(timezone: string): void {
     try {
       new Intl.DateTimeFormat('es-CO', { timeZone: timezone }).format(new Date());
@@ -2199,26 +2183,14 @@ export class TenantService {
     status: TenantStatus,
     route: TenantStatusRoute,
   ): Promise<TenantResponseDto> {
-    const tenant = await this.tenantRepo.findOne({ where: { id } });
-    if (!tenant) {
-      throw new NotFoundException(`Tenant con id "${id}" no encontrado.`);
-    }
-
-    const previousStatus = tenant.status;
+    const previousStatus = await this.getCurrentStatus(id);
     assertTenantStatusTransition(route, previousStatus, status);
     const restoringMarked =
       previousStatus === TenantStatus.MARKED_FOR_DELETION && status === TenantStatus.ACTIVE;
-    const oldValue = restoringMarked
-      ? (this.toResponseDto(tenant) as unknown as Record<string, unknown>)
-      : null;
-
     const patch: Partial<Tenant> =
       status === TenantStatus.ACTIVE ? { status, deletedAt: null } : { status };
-    if (!(await this.compareAndSetTenant(id, previousStatus, patch))) {
-      throw tenantStatusTransitionConflict();
-    }
-    const updated = Object.assign(tenant, patch);
-    await this.invalidateTenantCache(tenant.id, tenant.slug);
+    const { previous, saved: updated } = await this.writeTenant(id, () => patch, previousStatus);
+    await this.invalidateTenantCache(updated.id, updated.slug);
     await this.cacheTenant(updated);
 
     if (restoringMarked) {
@@ -2231,7 +2203,7 @@ export class TenantService {
         action: AuditAction.UPDATE,
         entityType: TENANT_AUDIT_ENTITY_TYPE,
         entityId: updated.id,
-        oldValue,
+        oldValue: this.toResponseDto(previous) as unknown as Record<string, unknown>,
         newValue: this.toResponseDto(updated) as unknown as Record<string, unknown>,
       });
       await this.emitLifecycle(TENANT_RESTORED_EVENT, updated);
@@ -2247,45 +2219,85 @@ export class TenantService {
    * `patch` solo si la fila sigue en `expectedStatus`, en una única sentencia
    * parametrizada (compatible con pgBouncer en modo transacción).
    *
-   * @returns true si actualizó la fila; false si el estado ya no era el esperado.
+   * @returns el `updatedAt` guardado, o `null` si el estado ya no era el esperado.
    */
   private async compareAndSetTenant(
+    repo: Repository<Tenant>,
     id: string,
     expectedStatus: TenantStatus,
     patch: Partial<Tenant>,
-  ): Promise<boolean> {
-    const result = await this.tenantRepo
+  ): Promise<Date | null> {
+    const result = await repo
       .createQueryBuilder()
       .update(Tenant)
       .set(patch as QueryDeepPartialEntity<Tenant>)
       .where('id = :id AND status = :expectedStatus', { id, expectedStatus })
+      .returning('updated_at')
       .execute();
-    return (result?.affected ?? 0) > 0;
+    return (result.raw as Array<{ updated_at: Date }>)[0]?.updated_at ?? null;
+  }
+
+  /**
+   * Única vía de escritura sobre una empresa existente: lee la fila vigente bloqueada, construye el
+   * cambio sobre ella y persiste solo esas columnas. Así ninguna escritura repone un valor leído
+   * antes de otro cambio (p. ej. `settings` sin la política MFA recién activada).
+   *
+   * - `buildPatch` devuelve `null` si no hay nada que escribir. No debe llamar a otros servicios: la
+   *   fila está bloqueada.
+   * - Con `expectedStatus` escribe con el UPDATE condicional de DT-4 v1.1 (409 si cambió).
+   * - `previous` y `saved` son la fila real: sirven para auditoría, caché y respuesta.
+   */
+  private async writeTenant(
+    id: string,
+    buildPatch: (current: Tenant) => Partial<Tenant> | null,
+    expectedStatus?: TenantStatus,
+  ): Promise<{ previous: Tenant; saved: Tenant }> {
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Tenant);
+      const current = await repo.findOne({
+        where: { id },
+        // El bloqueo de un UPDATE sin claves: no choca con las FK que apuntan a la empresa.
+        lock: { mode: 'for_no_key_update' },
+      });
+      if (!current) {
+        throw new NotFoundException(`Tenant con id "${id}" no encontrado.`);
+      }
+
+      const previous = { ...current };
+      const patch = buildPatch(current);
+      if (patch === null) {
+        return { previous, saved: current };
+      }
+      if (expectedStatus === undefined) {
+        return { previous, saved: await repo.save(Object.assign(current, patch)) };
+      }
+      const updatedAt = await this.compareAndSetTenant(repo, id, expectedStatus, patch);
+      if (updatedAt === null) {
+        throw tenantStatusTransitionConflict();
+      }
+      return { previous, saved: Object.assign(current, patch, { updatedAt }) };
+    });
   }
 
   /** Marca el tenant para eliminacion diferida; el schema queda retenido hasta la purga. */
   async delete(id: string): Promise<void> {
-    const tenant = await this.tenantRepo.findOne({ where: { id } });
-    if (!tenant) {
-      throw new NotFoundException(`Tenant con id "${id}" no encontrado.`);
-    }
+    const { previous, saved } = await this.writeTenant(id, (current) =>
+      current.status === TenantStatus.MARKED_FOR_DELETION
+        ? null
+        : { status: TenantStatus.MARKED_FOR_DELETION, deletedAt: new Date() },
+    );
 
     // DT-4 v1.1 §8.3 (R1): borrar de nuevo un tenant ya marcado es idempotente.
     // No reinicia deleted_at (el plazo de retención corre desde el primer
     // borrado), no guarda la fila y no registra un segundo DELETE.
     // Sí invalida la caché: la lectura de arriba no pasa por ella y una entrada
     // vieja (p. ej. de antes del primer borrado) seguiría resolviendo el tenant.
-    if (tenant.status === TenantStatus.MARKED_FOR_DELETION) {
-      await this.invalidateTenantCache(tenant.id, tenant.slug);
+    if (previous.status === TenantStatus.MARKED_FOR_DELETION) {
+      await this.invalidateTenantCache(saved.id, saved.slug);
       this.logger.log(`Tenant ya marcado para eliminacion (sin cambios): id=${id}`);
       return;
     }
 
-    const oldValue = this.toResponseDto(tenant) as unknown as Record<string, unknown>;
-    tenant.status = TenantStatus.MARKED_FOR_DELETION;
-    tenant.deletedAt = new Date();
-
-    const saved = await this.tenantRepo.save(tenant);
     await this.invalidateTenantCache(saved.id, saved.slug);
 
     await this.auditService.log({
@@ -2295,11 +2307,11 @@ export class TenantService {
       action: AuditAction.DELETE,
       entityType: TENANT_AUDIT_ENTITY_TYPE,
       entityId: saved.id,
-      oldValue,
+      oldValue: this.toResponseDto(previous) as unknown as Record<string, unknown>,
       newValue: this.toResponseDto(saved) as unknown as Record<string, unknown>,
     });
 
-    this.logger.log(`Tenant marcado para eliminacion: id=${id} schema=${tenant.schemaName}`);
+    this.logger.log(`Tenant marcado para eliminacion: id=${id} schema=${saved.schemaName}`);
     await this.emitLifecycle(TENANT_RETIRED_EVENT, saved);
   }
 

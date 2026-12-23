@@ -97,23 +97,25 @@ describe('Tenant settings', () => {
   };
 
   beforeEach(async () => {
+    const mockRepo = {
+      findOne: jest.fn(),
+      findAndCount: jest.fn(),
+      create: jest.fn(),
+      save: jest.fn(),
+    };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         TenantService,
         { provide: EventEmitter2, useValue: { emitAsync: jest.fn().mockResolvedValue([]) } },
         {
           provide: getRepositoryToken(Tenant),
-          useValue: {
-            findOne: jest.fn(),
-            findAndCount: jest.fn(),
-            create: jest.fn(),
-            save: jest.fn(),
-          },
+          useValue: mockRepo,
         },
         {
           provide: DataSource,
           useValue: {
-            transaction: jest.fn(),
+            transaction: async (run: (manager: unknown) => Promise<unknown>) =>
+              run({ getRepository: () => mockRepo }),
           },
         },
         { provide: REDIS_CLIENT, useValue: redisMock },

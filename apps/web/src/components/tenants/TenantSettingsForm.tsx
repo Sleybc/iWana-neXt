@@ -24,7 +24,13 @@ import {
   TabsList,
   TabsTrigger,
 } from '@iwana/ui';
-import { ApiError, tenantApi, type TenantListItem } from '@/lib/api-client';
+import {
+  ApiError,
+  tenantApi,
+  type TenantListItem,
+  type TenantSettings,
+  type UpdateTenantSettingsPayload,
+} from '@/lib/api-client';
 import { labelForTenantStatus, type TenantStatus } from '@/lib/tenant-status-label';
 import {
   COMPANY_TYPE_OPTIONS,
@@ -83,6 +89,18 @@ const businessSchema = z.object({
 type SettingsFormValues = z.infer<typeof settingsSchema>;
 type BusinessFormValues = z.infer<typeof businessSchema>;
 
+function toSettingsValues({ features, ...settings }: TenantSettings): SettingsFormValues {
+  return {
+    timezone: settings.timezone,
+    currency: settings.currency,
+    language: settings.language,
+    country: settings.country,
+    maxSubscribers: settings.maxSubscribers,
+    billing: features.billing,
+    mfa_required_all: features.mfa_required_all,
+  };
+}
+
 // ── Componente ────────────────────────────────────────────────────────────────
 
 export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
@@ -91,6 +109,8 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [tenantName, setTenantName] = useState<string>('');
   const [tenantStatus, setTenantStatus] = useState<string>('');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -114,10 +134,13 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
     resolver: zodResolver(businessSchema) as never,
     defaultValues: { countryCode: 'CO' },
   });
+  // Leerlo en el render suscribe el formulario al seguimiento de campos modificados.
+  const { dirtyFields } = settingsForm.formState;
 
   useEffect(() => {
     const load = async () => {
       setIsLoadingData(true);
+      setLoadFailed(false);
       try {
         const [settings, tenant] = await Promise.all([
           tenantApi.getSettings(tenantId),
@@ -125,13 +148,7 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
         ]);
 
         setStoredTimeZone(settings.timezone);
-        settingsForm.setValue('timezone', settings.timezone);
-        settingsForm.setValue('currency', settings.currency);
-        settingsForm.setValue('language', settings.language);
-        settingsForm.setValue('country', settings.country);
-        settingsForm.setValue('maxSubscribers', settings.maxSubscribers);
-        settingsForm.setValue('billing', settings.features.billing);
-        settingsForm.setValue('mfa_required_all', settings.features.mfa_required_all);
+        settingsForm.reset(toSettingsValues(settings));
 
         businessForm.reset({
           name: tenant.name,
@@ -155,27 +172,39 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
         setTenantStatus(tenant.status);
         setTenant(tenant);
       } catch {
-        setError('No fue posible cargar los datos de la empresa.');
+        setLoadFailed(true);
       } finally {
         setIsLoadingData(false);
       }
     };
 
     void load();
-  }, [tenantId, settingsForm, businessForm]);
+  }, [tenantId, loadAttempt, settingsForm, businessForm]);
 
   const onSaveSettings = async (values: SettingsFormValues) => {
     setError(null);
     setSuccess(null);
+    // Solo lo que la persona cambió: reenviar el resto pisaría cambios hechos desde la empresa.
+    const features = {
+      ...(dirtyFields.billing ? { billing: values.billing } : {}),
+      ...(dirtyFields.mfa_required_all ? { mfa_required_all: values.mfa_required_all } : {}),
+    };
+    const payload: UpdateTenantSettingsPayload = {
+      ...(dirtyFields.timezone ? { timezone: values.timezone } : {}),
+      ...(dirtyFields.currency ? { currency: values.currency } : {}),
+      ...(dirtyFields.language ? { language: values.language } : {}),
+      ...(dirtyFields.country ? { country: values.country } : {}),
+      ...(dirtyFields.maxSubscribers ? { maxSubscribers: values.maxSubscribers ?? null } : {}),
+      ...(Object.keys(features).length > 0 ? { features } : {}),
+    };
+    if (Object.keys(payload).length === 0) {
+      setSuccess('No hay cambios por guardar.');
+      return;
+    }
     try {
-      await tenantApi.updateSettings(tenantId, {
-        timezone: values.timezone,
-        currency: values.currency,
-        language: values.language,
-        country: values.country,
-        maxSubscribers: values.maxSubscribers ?? null,
-        features: { billing: values.billing, mfa_required_all: values.mfa_required_all },
-      });
+      const saved = await tenantApi.updateSettings(tenantId, payload);
+      setStoredTimeZone(saved.timezone);
+      settingsForm.reset(toSettingsValues(saved));
       setSuccess('Configuración operativa actualizada.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'No fue posible guardar la configuración.');
@@ -259,6 +288,28 @@ export function TenantSettingsForm({ tenantId }: { tenantId: string }) {
           </div>
         </FormPanel>
       </div>
+    );
+  }
+
+  // Sin los datos guardados no se muestra ningún formulario: guardar los valores por defecto los pisaría.
+  if (loadFailed) {
+    return (
+      <Alert
+        variant="error"
+        icon={<CircleAlert className="h-5 w-5" />}
+        action={
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+          >
+            Reintentar
+          </Button>
+        }
+      >
+        No fue posible cargar los datos de la empresa.
+      </Alert>
     );
   }
 

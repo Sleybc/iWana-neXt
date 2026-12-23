@@ -182,8 +182,13 @@ function mfaActor(): JwtPayload {
   };
 }
 
+/** Token del ingreso que exige inscribir MFA: se emitió tras validar la contraseña. */
+function mfaSetupActor(): JwtPayload {
+  return { ...mfaActor(), scope: 'mfa-setup' };
+}
+
 function mfaPendingKey(): string {
-  return `mfa:pending:user-uuid-1:${mfaActor().credentialVersion}`;
+  return `mfa:pending:user-uuid-1:${mfaActor().credentialVersion}:${mfaActor().jti}`;
 }
 
 /** Configura mockRunInTenantSchema para ejecutar el callback con un EntityManager mockeado */
@@ -860,7 +865,7 @@ describe('AuthService', () => {
   describe('setupMfa()', () => {
     it('guarda el secret temporal en Redis y retorna QR code', async () => {
       setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(buildUser()) });
-      const result = await service.setupMfa(mfaActor());
+      const result = await service.setupMfa(mfaSetupActor());
 
       expect(typeof result.qrCodeBase64).toBe('string');
       expect(result.qrCodeBase64).toMatch(/^data:image\/png/);
@@ -869,6 +874,106 @@ describe('AuthService', () => {
 
       // Debe haber guardado el secret en Redis con TTL de 1800s (30 min)
       expect(mockRedis.set).toHaveBeenCalledWith(mfaPendingKey(), expect.any(String), 'EX', 1800);
+    });
+
+    it('la doble llamada con el mismo token reutiliza el secreto; otro ingreso no lo recibe', async () => {
+      setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(buildUser()) });
+      const stored = new Map<string, string>();
+      mockRedis.get.mockImplementation(async (key: string) => stored.get(key) ?? null);
+      mockRedis.set.mockImplementation(async (key: string, value: string) => {
+        stored.set(key, value);
+        return 'OK';
+      });
+
+      await service.setupMfa(mfaSetupActor());
+      await service.setupMfa(mfaSetupActor());
+      expect([...stored.keys()]).toEqual([mfaPendingKey()]);
+
+      await service.setupMfa({ ...mfaSetupActor(), jti: 'jti-otro-ingreso' });
+      expect(stored.size).toBe(2);
+    });
+
+    describe('desde una sesión completa (DA-MOD02-04)', () => {
+      const auditLog = (): jest.Mock =>
+        (service as unknown as { auditService: { log: jest.Mock } }).auditService.log;
+
+      it('sin contraseña responde 400 sin leer el usuario ni el secreto pendiente', async () => {
+        mockRunInTenantSchema.mockClear();
+        mockRedis.get.mockResolvedValue('PENDIENTE');
+
+        await expect(service.setupMfa(mfaActor())).rejects.toMatchObject({ status: 400 });
+        expect(mockRunInTenantSchema).not.toHaveBeenCalled();
+        expect(mockRedis.get).not.toHaveBeenCalled();
+      });
+
+      it('con la contraseña correcta entrega el QR bajo una clave propia', async () => {
+        (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+        const { manager } = setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(buildUser()),
+        });
+
+        const result = await service.setupMfa(mfaActor(), 'Passw0rd!');
+
+        expect(result.otpauthUri).toMatch(/otpauth:\/\/totp\//);
+        expect(manager.findOne).toHaveBeenCalledWith(User, {
+          where: { id: 'user-uuid-1' },
+          lock: { mode: 'pessimistic_write' },
+        });
+        expect(mockRedis.set).toHaveBeenCalledTimes(1);
+        // No depende del `jti`: el access token puede renovarse entre setup y verify.
+        expect(mockRedis.set.mock.calls[0][0]).toBe(
+          `mfa:pending:user-uuid-1:${mfaActor().credentialVersion}:session`,
+        );
+      });
+
+      it('cuenta la contraseña errónea, audita y lanza después del commit', async () => {
+        (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+        const { manager } = setupRunInTenantSchema({
+          findOne: jest.fn().mockResolvedValue(buildUser()),
+          query: jest
+            .fn()
+            .mockResolvedValue([[{ failed_login_attempts: 5, locked_until: new Date() }], 1]),
+        });
+        const runInSchema = mockRunInTenantSchema.getMockImplementation()!;
+        let committed = false;
+        mockRunInTenantSchema.mockImplementation(async (...args: unknown[]) => {
+          const result = await (runInSchema as (...a: unknown[]) => Promise<unknown>)(...args);
+          committed = true;
+          return result;
+        });
+        auditLog().mockClear();
+
+        await expect(service.setupMfa(mfaActor(), 'Errada12345!')).rejects.toMatchObject({
+          status: 401,
+          message: 'Contrasena incorrecta.',
+        });
+
+        expect(committed).toBe(true);
+        expect(manager.query).toHaveBeenCalledTimes(1);
+        expect(mockRedis.get).not.toHaveBeenCalled();
+        expect(mockRedis.set).not.toHaveBeenCalled();
+        expect(auditLog().mock.calls.map(([entry]) => entry.action)).toEqual([
+          AuditAction.LOGIN_FAILED,
+          AuditAction.ACCOUNT_LOCKED,
+        ]);
+        expect(JSON.stringify(auditLog().mock.calls)).not.toContain('Errada12345!');
+      });
+
+      it('rechaza una cuenta bloqueada sin comparar la contraseña', async () => {
+        (bcrypt.compare as jest.Mock).mockClear();
+        setupRunInTenantSchema({
+          findOne: jest
+            .fn()
+            .mockResolvedValue(buildUser({ lockedUntil: new Date(Date.now() + 600_000) })),
+        });
+
+        await expect(service.setupMfa(mfaActor(), 'Passw0rd!')).rejects.toMatchObject({
+          status: 401,
+          response: { code: 'AUTH_ACCOUNT_LOCKED' },
+        });
+        expect(bcrypt.compare).not.toHaveBeenCalled();
+        expect(mockRedis.set).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -899,7 +1004,7 @@ describe('AuthService', () => {
       setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(buildUser(user)) });
 
       await expect(
-        service.setupMfa({ ...mfaActor(), ...actor } as JwtPayload),
+        service.setupMfa({ ...mfaSetupActor(), ...actor } as JwtPayload),
       ).rejects.toMatchObject(expectedError(status));
       expect(mockRedis.set).not.toHaveBeenCalled();
     });
@@ -911,7 +1016,9 @@ describe('AuthService', () => {
       });
 
       await expect(
-        service.verifyMfaSetup({ ...mfaActor(), ...actor } as JwtPayload, { totpCode: '123456' }),
+        service.verifyMfaSetup({ ...mfaSetupActor(), ...actor } as JwtPayload, {
+          totpCode: '123456',
+        }),
       ).rejects.toMatchObject(expectedError(status));
       expect(manager.update).not.toHaveBeenCalled();
     });
@@ -922,7 +1029,7 @@ describe('AuthService', () => {
         findOne: jest.fn().mockResolvedValue(buildUser({ mfaEnabled: true })),
       });
 
-      await expect(service.verifyMfaSetup(mfaActor(), { totpCode: '123456' })).rejects.toThrow(
+      await expect(service.verifyMfaSetup(mfaSetupActor(), { totpCode: '123456' })).rejects.toThrow(
         ConflictException,
       );
       expect(manager.findOne).toHaveBeenCalledWith(
@@ -949,7 +1056,7 @@ describe('AuthService', () => {
       });
 
       const dto: MfaVerifyDto = { totpCode: '123456' };
-      const result = await service.verifyMfaSetup(mfaActor(), dto);
+      const result = await service.verifyMfaSetup(mfaSetupActor(), dto);
 
       expect(result.mfaEnabled).toBe(true);
 
@@ -964,6 +1071,18 @@ describe('AuthService', () => {
       expect(updatePayload.mfaSecret.split(':')).toHaveLength(3); // formato iv:tag:ciphertext
 
       expect(mockRedis.del).toHaveBeenCalledWith(mfaPendingKey());
+      // Todas las sesiones caen en la misma transacción que activa el MFA.
+      expect(manager.update).toHaveBeenCalledWith(
+        RefreshToken,
+        { userId: 'user-uuid-1', revokedAt: IsNull() },
+        { revokedAt: expect.any(Date), revokeReason: 'MFA_ENABLED' },
+      );
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        expect.stringMatching(/^session:revoked-after:.+:user-uuid-1$/),
+        expect.any(String),
+        'EX',
+        expect.any(Number),
+      );
     });
 
     it('lanza UnauthorizedException cuando no hay secret pendiente en Redis', async () => {
@@ -971,7 +1090,7 @@ describe('AuthService', () => {
       setupRunInTenantSchema({});
 
       const dto: MfaVerifyDto = { totpCode: '000000' };
-      await expect(service.verifyMfaSetup(mfaActor(), dto)).rejects.toMatchObject({
+      await expect(service.verifyMfaSetup(mfaSetupActor(), dto)).rejects.toMatchObject({
         status: 401,
         response: {
           code: 'AUTH_MFA_SETUP_NOT_PENDING',
@@ -993,7 +1112,7 @@ describe('AuthService', () => {
       setupRunInTenantSchema({});
 
       const dto: MfaVerifyDto = { totpCode: '999999' };
-      await expect(service.verifyMfaSetup(mfaActor(), dto)).rejects.toMatchObject({
+      await expect(service.verifyMfaSetup(mfaSetupActor(), dto)).rejects.toMatchObject({
         status: 401,
         response: {
           code: 'AUTH_MFA_CODE_INVALID',
@@ -3753,6 +3872,30 @@ describe('AuthService', () => {
       expect(result.mfaSetupRequired).toBe(true);
       expect(result.refreshToken).toBe('');
       expect(manager['save']).not.toHaveBeenCalled();
+    });
+
+    it('login sin MFA deja auditoría LOGIN con su alcance, IP y navegador', async () => {
+      setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(buildUser({ mfaRequired: false })),
+      });
+      const { auditService } = service as unknown as { auditService: { log: jest.Mock } };
+      auditService.log.mockClear();
+
+      await service.login(credentials, '192.0.2.10', 'agente-prueba');
+
+      expect(auditService.log.mock.calls).toEqual([
+        [
+          {
+            action: AuditAction.LOGIN,
+            entityType: 'User',
+            entityId: 'user-uuid-1',
+            userId: 'user-uuid-1',
+            newValue: { alcance: 'CONFIGURACION_MFA' },
+            ipAddress: '192.0.2.10',
+            userAgent: 'agente-prueba',
+          },
+        ],
+      ]);
     });
 
     it('refresh sin MFA → sesión terminada y familia revocada con MFA_REQUIRED', async () => {

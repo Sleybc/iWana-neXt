@@ -1,8 +1,9 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
+  IsObject,
   IsOptional,
   IsString,
   IsUrl,
@@ -16,6 +17,7 @@ import {
   ValidatorConstraintInterface,
   IsUUID,
 } from 'class-validator';
+import { TenantFeaturesDto, WhenProvided } from './tenant-settings.dto';
 
 function trimString({ value }: { value: unknown }): unknown {
   return typeof value === 'string' ? value.trim() : value;
@@ -34,11 +36,8 @@ function trimUppercaseString({ value }: { value: unknown }): unknown {
   return typeof value === 'string' ? value.trim().toUpperCase() : value;
 }
 
-class UpdateTenantSelfFeaturesDto {
-  @IsOptional()
-  @IsBoolean()
-  mfa_required_all?: boolean;
-}
+/** `billing` lo gestiona la plataforma: aquí se rechaza. */
+class UpdateTenantSelfFeaturesDto extends PickType(TenantFeaturesDto, ['mfa_required_all']) {}
 
 @ValidatorConstraint({ name: 'brandingSourceXor', async: false })
 class BrandingSourceXorConstraint implements ValidatorConstraintInterface {
@@ -356,7 +355,8 @@ export class UpdateTenantSelfSettingsDto {
   @Matches(/^\d{4}$/, { message: 'El código de operador del CUN son 4 dígitos.' })
   pqrOperatorCode?: string;
 
-  @IsOptional()
+  @WhenProvided()
+  @IsObject()
   @ValidateNested()
   @Type(() => UpdateTenantSelfFeaturesDto)
   features?: UpdateTenantSelfFeaturesDto;

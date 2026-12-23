@@ -384,6 +384,19 @@ const routeCases: RouteCase[] = [
         .set('User-Agent', 'rate-limit-ca1'),
   },
   {
+    name: 'POST /auth/mfa/setup (10, usuario)',
+    method: 'post',
+    url: '/api/v1/auth/mfa/setup',
+    limit: 10,
+    successStatus: 200,
+    build: (server) =>
+      request(server as never)
+        .post('/api/v1/auth/mfa/setup')
+        .set('Authorization', TENANT_USER_1)
+        .send({ currentPassword: 'OldPassw0rd!' })
+        .set('User-Agent', 'rate-limit-ca1'),
+  },
+  {
     name: 'PATCH /users/:id/login-email (10, usuario)',
     method: 'patch',
     url: `/api/v1/users/${USER_UUID}/login-email`,

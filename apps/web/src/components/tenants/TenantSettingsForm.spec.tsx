@@ -31,15 +31,28 @@ function settings(timezone: string) {
   };
 }
 
+type User = ReturnType<typeof userEvent.setup>;
+
+async function chooseCurrency(user: User) {
+  await user.click(await screen.findByRole('combobox', { name: 'Moneda' }));
+  await user.click(screen.getByRole('option', { name: 'USD — Dólar estadounidense' }));
+}
+
+async function save(user: User) {
+  await user.click(screen.getByRole('button', { name: 'Guardar configuración' }));
+}
+
+const tenant = {
+  id: 'tenant-1',
+  name: 'ISP Demo',
+  contactEmail: 'demo@example.test',
+  status: 'ACTIVE',
+};
+
 describe('TenantSettingsForm — zona horaria guardada', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    api.getOne.mockResolvedValue({
-      id: 'tenant-1',
-      name: 'ISP Demo',
-      contactEmail: 'demo@example.test',
-      status: 'ACTIVE',
-    });
+    api.getOne.mockResolvedValue(tenant);
     api.updateSettings.mockResolvedValue(settings('Asia/Tokyo'));
   });
 
@@ -54,10 +67,12 @@ describe('TenantSettingsForm — zona horaria guardada', () => {
       'Asia/Tokyo',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Guardar configuración' }));
+    await chooseCurrency(user);
+    await save(user);
 
+    // Conservarla es no reenviarla: el cambio de moneda no lleva zona horaria.
     await waitFor(() => expect(api.updateSettings).toHaveBeenCalledTimes(1));
-    expect(api.updateSettings.mock.calls[0][1]).toMatchObject({ timezone: 'Asia/Tokyo' });
+    expect(api.updateSettings.mock.calls[0][1]).toEqual({ currency: 'USD' });
   });
 
   it('una zona del catálogo se muestra con su nombre y se conserva al guardar', async () => {
@@ -69,9 +84,128 @@ describe('TenantSettingsForm — zona horaria guardada', () => {
     expect(await screen.findByRole('combobox', { name: 'Zona horaria' })).toHaveTextContent(
       'Perú (Lima)',
     );
-    await user.click(screen.getByRole('button', { name: 'Guardar configuración' }));
+    await chooseCurrency(user);
+    await save(user);
 
     await waitFor(() => expect(api.updateSettings).toHaveBeenCalledTimes(1));
-    expect(api.updateSettings.mock.calls[0][1]).toMatchObject({ timezone: 'America/Lima' });
+    expect(api.updateSettings.mock.calls[0][1]).toEqual({ currency: 'USD' });
+  });
+});
+
+const MFA_LABEL = 'Requerir verificación en dos pasos a todos los usuarios';
+
+describe('TenantSettingsForm — solo envía lo que cambió', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    api.getOne.mockResolvedValue(tenant);
+    api.getSettings.mockResolvedValue(settings('America/Bogota'));
+    api.updateSettings.mockResolvedValue(settings('America/Bogota'));
+  });
+
+  async function renderLoaded() {
+    const user = userEvent.setup();
+    render(<TenantSettingsForm tenantId="tenant-1" />);
+    await screen.findByRole('button', { name: 'Guardar configuración' });
+    return user;
+  }
+
+  it('cambiar la moneda no envía la política de verificación en dos pasos', async () => {
+    const user = await renderLoaded();
+
+    await chooseCurrency(user);
+    await save(user);
+
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledTimes(1));
+    expect(api.updateSettings.mock.calls[0][1]).toEqual({ currency: 'USD' });
+  });
+
+  it('dentro de features envía solo la casilla que cambió', async () => {
+    const user = await renderLoaded();
+
+    await user.click(screen.getByRole('checkbox', { name: /Facturación habilitada/ }));
+    await save(user);
+
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledTimes(1));
+    expect(api.updateSettings.mock.calls[0][1]).toEqual({ features: { billing: true } });
+  });
+
+  it('apagar la política a propósito sí se envía', async () => {
+    const stored = settings('America/Bogota');
+    api.getSettings.mockResolvedValue({
+      ...stored,
+      features: { billing: false, mfa_required_all: true },
+    });
+    const user = await renderLoaded();
+
+    await user.click(screen.getByRole('checkbox', { name: new RegExp(MFA_LABEL) }));
+    await save(user);
+
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledTimes(1));
+    expect(api.updateSettings.mock.calls[0][1]).toEqual({
+      features: { mfa_required_all: false },
+    });
+  });
+
+  it('borrar el máximo de suscriptores envía null', async () => {
+    api.getSettings.mockResolvedValue({ ...settings('America/Bogota'), maxSubscribers: 100 });
+    const user = await renderLoaded();
+
+    await user.clear(screen.getByRole('spinbutton', { name: 'Máximo suscriptores' }));
+    await save(user);
+
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledTimes(1));
+    expect(api.updateSettings.mock.calls[0][1]).toEqual({ maxSubscribers: null });
+  });
+
+  it('sin cambios no envía ninguna petición y lo informa', async () => {
+    const user = await renderLoaded();
+
+    await save(user);
+
+    expect(await screen.findByText('No hay cambios por guardar.')).toBeInTheDocument();
+    expect(api.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('tras guardar toma la respuesta como base y no reenvía lo ya guardado', async () => {
+    // La respuesta trae la política que otra persona activó mientras tanto.
+    api.updateSettings.mockResolvedValue({
+      ...settings('America/Bogota'),
+      currency: 'USD',
+      features: { billing: false, mfa_required_all: true },
+    });
+    const user = await renderLoaded();
+
+    await chooseCurrency(user);
+    await save(user);
+    expect(await screen.findByText('Configuración operativa actualizada.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: new RegExp(MFA_LABEL) })).toBeChecked();
+
+    await save(user);
+
+    expect(await screen.findByText('No hay cambios por guardar.')).toBeInTheDocument();
+    expect(api.updateSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['la configuración', api.getSettings],
+    ['la empresa', api.getOne],
+  ])('si falla la carga de %s no deja guardar y permite reintentar', async (_, request) => {
+    request.mockRejectedValueOnce(new Error('fallo de red'));
+    const user = userEvent.setup();
+
+    render(<TenantSettingsForm tenantId="tenant-1" />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No fue posible cargar los datos de la empresa.',
+    );
+    expect(screen.queryByRole('button', { name: 'Guardar configuración' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Guardar configuración' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

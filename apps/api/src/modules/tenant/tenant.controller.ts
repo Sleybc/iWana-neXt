@@ -1069,6 +1069,11 @@ export class TenantController {
   @ApiOperation({ summary: 'Actualizar datos del tenant (slug y schema son inmutables)' })
   @ApiResponse({ status: 200, description: 'Tenant actualizado.' })
   @ApiResponse({
+    status: 400,
+    description:
+      'Datos inválidos. `settings` es un cambio parcial que se fusiona con lo guardado: admite timezone (IANA), currency, language, country, fiberInstallationThresholdMeters y features (billing, mfa_required_all); rechaza otras claves y valores nulos.',
+  })
+  @ApiResponse({
     status: 409,
     description:
       'Transición de estado no permitida (code=TENANT_STATUS_TRANSITION_NOT_ALLOWED). DT-4 v1.1 §8.4.',

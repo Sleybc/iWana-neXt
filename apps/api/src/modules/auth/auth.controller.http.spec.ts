@@ -416,7 +416,52 @@ describe('AuthController HTTP', () => {
     });
     expect(mockAuthService.setupMfa).toHaveBeenCalledWith(
       expect.objectContaining({ sub: 'user-uuid-1', email: 'hash-email-123' }),
+      undefined,
     );
+  });
+
+  it('mfa/setup acepta la llamada sin cuerpo del portal y entrega la contraseña si viene', async () => {
+    mockAuthService.setupMfa.mockResolvedValue({ qrCodeBase64: 'qr', otpauthUri: 'uri' });
+    const setup = () =>
+      request(app.getHttpServer())
+        .post('/api/v1/auth/mfa/setup')
+        .set('Authorization', 'Bearer test-access-token')
+        .set('Content-Type', 'application/json');
+
+    await setup().expect(200);
+    await setup().send({ currentPassword: 'PruebaSegura1!' }).expect(200);
+    await setup().send({ currentPassword: '' }).expect(400);
+    await setup()
+      .send({ currentPassword: 'a'.repeat(129) })
+      .expect(400);
+
+    expect(mockAuthService.setupMfa.mock.calls.map(([, password]) => password)).toEqual([
+      undefined,
+      'PruebaSegura1!',
+    ]);
+  });
+
+  it('mfa/verify borra las cookies de la sesión solo si activó el MFA', async () => {
+    const verify = () =>
+      request(app.getHttpServer())
+        .post('/api/v1/auth/mfa/verify')
+        .set('Authorization', 'Bearer test-access-token')
+        .send({ totpCode: '123456' });
+
+    mockAuthService.verifyMfaSetup.mockRejectedValueOnce(
+      unauthorizedWithCode(AUTH_ERROR_CODES.MFA_CODE_INVALID, 'Mensaje.'),
+    );
+    const rejected = await verify().expect(401);
+    expect(rejected.headers['set-cookie']).toBeUndefined();
+
+    mockAuthService.verifyMfaSetup.mockResolvedValueOnce({ mfaEnabled: true });
+    const activated = await verify().expect(200);
+    expect(activated.body).toEqual({ data: { mfaEnabled: true } });
+    const cookies = activated.headers['set-cookie'] as unknown as string[];
+    expect(cookies).toHaveLength(2);
+    for (const cookie of cookies) {
+      expect(cookie).toMatch(/=; .*Expires=Thu, 01 Jan 1970/);
+    }
   });
 
   it('valida POST /api/v1/auth/mfa/verify antes de invocar el servicio', async () => {
@@ -500,6 +545,29 @@ describe('AuthController HTTP', () => {
 
       expect(response.body).toEqual({
         data: { accessToken: 'jwt-scoped-tenant', passwordResetRequired: true },
+      });
+      const cookies = response.headers['set-cookie'] as unknown as string[];
+      expect(cookies).toHaveLength(2);
+      for (const cookie of cookies) {
+        expect(cookie).toMatch(/=; .*Expires=Thu, 01 Jan 1970/);
+      }
+    });
+
+    it('con la inscripción MFA pendiente también borra la sesión anterior', async () => {
+      mockAuthService.login.mockResolvedValue({
+        accessToken: 'jwt-scoped-mfa',
+        mfaSetupRequired: true,
+        refreshToken: '',
+      });
+
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .set('X-Tenant-Slug', 'isp-demo')
+        .send({ email: 'noc@example.test', password: 'Passw0rd!!' })
+        .expect(200);
+
+      expect(response.body).toEqual({
+        data: { accessToken: 'jwt-scoped-mfa', mfaSetupRequired: true },
       });
       const cookies = response.headers['set-cookie'] as unknown as string[];
       expect(cookies).toHaveLength(2);

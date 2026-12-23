@@ -322,7 +322,19 @@ type LoginResult =
 
 **Alternativa descartada:** revocar en bloque al guardar la política. Obliga a `tenant` a escribir sesiones de `auth` y corta también a quien ya tiene MFA; la ganancia es como máximo un access token de 15 min.
 
-**Riesgo aceptado:** quien inscribió MFA durante una sesión abierta sin TOTP conserva esa sesión hasta su vida máxima.
+**Riesgo aceptado:** quien inscribió MFA durante una sesión abierta sin TOTP conserva esa sesión hasta su vida máxima. DA-MOD02-04 lo cierra para las inscripciones nuevas; las sesiones completas de quien inscribió MFA antes de ese despliegue siguen vivas hasta su vida máxima.
+
+**Escritura de `settings` (2026-12-23):** `PATCH /tenants/:id` valida `settings` y lo fusiona sobre el valor vigente con la fila bloqueada, igual que `PATCH /tenants/:id/settings`; una escritura que no toca `settings` no lo reescribe, así que ninguna apaga la política sin pedirlo.
+
+### DA-MOD02-04: Inscribir MFA desde una sesión completa (2026-12-23)
+
+**Contexto:** quien tuviera una sesión abierta ajena podía inscribir su propio segundo factor sin conocer la contraseña, y las sesiones anteriores seguían vivas.
+
+**Decisión:**
+
+- `POST /auth/mfa/setup` con una sesión completa exige `currentPassword`; el error cuenta como intento fallido de la cuenta, igual que en `mfa/disable`. Con el token `mfa-setup` no se pide: se emitió tras validar la contraseña y el ingreso no cambia.
+- El secreto pendiente queda ligado a la contraseña y a su origen: con `mfa-setup`, al `jti` de ese token, así que solo lo confirma el ingreso que lo generó; con una sesión completa, a una clave propia sin `jti`, porque su access token puede renovarse entre `setup` y `verify`. Ninguna coincide con la clave anterior a esta decisión.
+- Al confirmar en `POST /auth/mfa/verify`, con cualquiera de los dos tokens, se revocan todas las sesiones del usuario, incluida la actual (refresh y access, motivo `MFA_ENABLED`), en la transacción que activa el MFA. Si Redis falla, el MFA no queda activo. La respuesta borra las cookies y el usuario vuelve a ingresar.
 
 ---
 

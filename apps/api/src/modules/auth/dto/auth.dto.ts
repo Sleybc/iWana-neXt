@@ -7,7 +7,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { ApiProperty, ApiSchema } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger';
 import {
   PASSWORD_COMPLEXITY_MESSAGE,
   PASSWORD_DIGIT_PATTERN,
@@ -52,9 +52,22 @@ export class RefreshTokenDto {}
 
 /**
  * DTO para iniciar configuracion MFA (POST /api/v1/auth/mfa/setup).
- * No requiere body — el secret se genera en el backend.
+ * El token `mfa-setup` del ingreso llama sin body; el servicio exige la contraseña a una sesión
+ * completa.
  */
-export class MfaSetupDto {}
+export class MfaSetupDto {
+  @ApiPropertyOptional({
+    maxLength: 128,
+    writeOnly: true,
+    description:
+      'Contraseña actual. Obligatoria con una sesión completa; no se pide con el token de configuración que entrega el ingreso.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  currentPassword?: string;
+}
 
 /**
  * DTO de verificacion MFA (POST /api/v1/auth/mfa/verify y /disable).
