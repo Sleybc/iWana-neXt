@@ -192,7 +192,7 @@ async function createConvertedSubscriberFixture(page: Page): Promise<{
   await expect(authorizationsPanel).toBeVisible();
 
   // El texto vigente se revisa al registrar: vive en el diálogo de registro.
-  await page.getByRole('button', { name: 'Registrar autorización' }).first().click();
+  await authorizationsPanel.getByRole('button', { name: 'Registrar autorización' }).click();
   await expect(page.getByText('Texto vigente · versión', { exact: false })).toBeVisible();
   const authorizationForm = page.getByRole('region', { name: 'Registrar una autorización' });
   const channel = authorizationForm.getByLabel(
