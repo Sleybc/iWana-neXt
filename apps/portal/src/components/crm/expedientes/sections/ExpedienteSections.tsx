@@ -1,70 +1,122 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { AccessPermissionKey } from '@iwana/shared';
-import {
-  Panel,
-  Alert,
-  AlertTitle,
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  DescriptionItem,
-  DescriptionList,
-  SectionAccordion,
-  SectionHeader,
-} from '@iwana/ui';
-import { FolderOpen } from 'lucide-react';
+import { Alert, DescriptionItem, DescriptionList, EditableCard, Panel, cn } from '@iwana/ui';
+import { BriefcaseBusiness, MapPin, Phone, UserRound, Wifi, type LucideIcon } from 'lucide-react';
 import type { CompletenessResult, ExpedienteRecord } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import { privacyDisplayValue } from '@/components/privacy/privacy-display';
+import { useExpedienteFieldAccess } from '@/components/crm/subscribers/subscriber-field-access';
+import type { ExpedienteSectionTarget, PendingRow } from '../expediente-overview';
+import { SectionStatusBadge } from '../SectionStatusBadge';
 import {
-  SECTIONS,
-  calculateDocumentSupportCompletion,
-  calculateSectionCompletion,
-  getBackendSectionCompletion,
-  getSectionCompletionFields,
-  getSectionPayloadFields,
-  getSectionRenderFields,
-  isExpedienteStratumRequired,
-  getIdentificationRelevantFields,
+  TECHNOLOGY_OPTION_OPTIONS,
+  applyIdentificationDerivedDefaults,
+  buildDraftValues,
   getCandidateTechnologiesFromDraft,
-  EMPTY_VALUE,
+  isExpedienteStratumRequired,
 } from './constants';
-import type { DraftValues, SectionId } from './types';
-import { IdentificationSection } from './IdentificationSection';
-import { ContactSection } from './ContactSection';
-import { LocationSection } from './LocationSection';
 import { CommercialInterestSection } from './CommercialInterestSection';
+import { ContactSection } from './ContactSection';
+import { IdentificationSection } from './IdentificationSection';
+import { LocationSection } from './LocationSection';
 import { TechnicalFeasibilitySection } from './TechnicalFeasibilitySection';
-import { LegalConsentSection } from './LegalConsentSection';
-import { DocumentSupportSection } from './DocumentSupportSection';
+import {
+  ADDRESS_FIELDS,
+  CONTACT_FIELDS,
+  buildSectionPayload,
+  isSectionDirty,
+  parseCoordinates,
+  validateSection,
+  type FieldErrors,
+  type SaveContext,
+} from './section-save';
+import {
+  AddressView,
+  ContactView,
+  FeasibilityView,
+  IdentificationView,
+  InterestView,
+  type ReadContext,
+} from './section-views';
+import type { DraftValues, SectionId } from './types';
+
+/** `refreshed: false`: se guardó, pero la ficha no se pudo releer (la página ya lo avisa). */
+export type SectionSaveResult = { ok: true; refreshed: boolean } | { ok: false; message: string };
+
+const SECTION_META: Record<SectionId, { title: string; icon: LucideIcon; backendKey: string }> = {
+  identification: { title: 'Identificación', icon: UserRound, backendKey: 'identification' },
+  contact: { title: 'Contacto', icon: Phone, backendKey: 'contact' },
+  location: { title: 'Dirección', icon: MapPin, backendKey: 'address' },
+  commercial_interest: {
+    title: 'Interés del cliente',
+    icon: BriefcaseBusiness,
+    backendKey: 'customerInterest',
+  },
+  technical_feasibility: {
+    title: 'Viabilidad técnica',
+    icon: Wifi,
+    backendKey: 'technicalFeasibility',
+  },
+};
+
+/** Columnas de contenido; en una sola, el orden es el de la spec §2. */
+const TWO_COLUMNS: SectionId[][] = [
+  ['identification', 'location'],
+  ['contact', 'commercial_interest', 'technical_feasibility'],
+];
+const ONE_COLUMN: SectionId[][] = [
+  ['identification', 'contact', 'location', 'commercial_interest', 'technical_feasibility'],
+];
+/** Ancho del contenedor desde el que caben dos tarjetas de contenido (36rem). */
+const TWO_COLUMNS_MIN_WIDTH = 576;
+
+/** Con «No viable» no se piden opciones ni certeza. */
+const NOT_ASKED_WHEN_NOT_VIABLE = ['candidateTechnologies', 'technicalConfidence'];
+
+interface Editor {
+  section: SectionId;
+  base: DraftValues;
+  /** Lo guardado al abrir, sin los valores que la base deduce o pone por defecto. */
+  stored: DraftValues;
+  draft: DraftValues;
+  errors: FieldErrors;
+  serverError: string | null;
+  saving: boolean;
+  focusId: string | undefined;
+  /** Sube en cada intento con errores: lleva el foco al primero. */
+  attempt: number;
+}
+
+function fieldElementId(section: SectionId, field: string): string {
+  if (field === 'candidateTechnologies') {
+    return `technical-option-${TECHNOLOGY_OPTION_OPTIONS[0].value}`;
+  }
+  const prefix = {
+    identification: 'identification',
+    contact: 'contact',
+    location: 'location',
+    commercial_interest: 'commercial',
+    technical_feasibility: 'technical',
+  }[section];
+  return `${prefix}-${field}`;
+}
 
 interface ExpedienteSectionsProps {
   tenantScope?: string;
   expediente: ExpedienteRecord;
   completeness: CompletenessResult | null;
-  draftValues: DraftValues;
-  onDraftChange: (field: string, value: string) => void;
-  onSaveSection: (section: SectionId) => Promise<void>;
-  /**
-   * Secciones con cambios sin guardar. Si se pasa, «Guardar cambios» solo se habilita en ellas y
-   * aparece «Descartar» (mismo patrón que la ficha del suscriptor). Sin él, el botón queda activo.
-   */
-  dirtySections?: ReadonlySet<SectionId>;
-  onDiscardSection?: (section: SectionId) => void;
-  onCandidateTechnologyToggle: (technology: string, checked: boolean) => void;
-  technicalInvalidFields?: readonly string[];
-  lockedSections: Set<SectionId>;
-  onUnlockIdentification: () => void;
-  savingSection: SectionId | null;
-  actionMessage: string | null;
-  actionMessageTone: 'success' | 'error' | 'info';
-  onDocumentSupportSaved: () => Promise<void>;
-  /** Sección a la que llevar al usuario: desplaza, abre el acordeón y enfoca su encabezado. */
-  focusSection?: SectionId | 'document_support' | null;
+  /** Filas de «Pendientes»: de ahí sale el aviso de cada tarjeta. */
+  pendingRows: readonly PendingRow[];
+  onSaveSection: (
+    section: SectionId,
+    payload: Record<string, unknown>,
+  ) => Promise<SectionSaveResult>;
+  /** Hay cambios sin guardar: la página protege la salida. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Tarjeta a la que llevar al usuario: desplaza y enfoca su título. */
+  focusSection?: ExpedienteSectionTarget | null;
   onSectionFocused?: () => void;
 }
 
@@ -72,46 +124,98 @@ export function ExpedienteSections({
   tenantScope,
   expediente,
   completeness,
-  draftValues,
-  onDraftChange,
+  pendingRows,
   onSaveSection,
-  dirtySections,
-  onDiscardSection,
-  onCandidateTechnologyToggle,
-  technicalInvalidFields,
-  lockedSections,
-  onUnlockIdentification,
-  savingSection,
-  actionMessage,
-  actionMessageTone,
-  onDocumentSupportSaved,
+  onDirtyChange,
   focusSection = null,
   onSectionFocused,
 }: ExpedienteSectionsProps) {
   const { hasPermission } = usePermissions();
-  const canReadSupports = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ);
-  const [leftAccordionOpenIds, setLeftAccordionOpenIds] = useState<Set<string>>(new Set());
+  const canManage = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
+  const { contact: canReadContact, address: canReadAddress } = useExpedienteFieldAccess();
+  // El borrador nace al abrir una tarjeta: releer la ficha no pisa lo escrito.
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [savedSection, setSavedSection] = useState<SectionId | null>(null);
+  const [grid, setGrid] = useState<HTMLDivElement | null>(null);
+  // `null` hasta medir: al repartir en dos columnas algunas tarjetas se vuelven a montar.
+  const [wide, setWide] = useState<boolean | null>(null);
+  const dirty = editor ? isSectionDirty(editor.section, editor.draft, editor.base) : false;
 
-  useEffect(() => {
-    if (!focusSection) return;
-    const accordion = ['commercial_interest', 'legal_consent', 'document_support'].includes(
-      focusSection,
-    );
-    if (accordion && !leftAccordionOpenIds.has(focusSection)) {
-      setLeftAccordionOpenIds((current) => new Set(current).add(focusSection));
+  useLayoutEffect(() => {
+    if (!grid) return;
+    if (typeof ResizeObserver === 'undefined') {
+      setWide(false);
       return;
     }
-    // La tarjeta se enfoca por su título; en el acordeón, por su botón de cabecera.
-    const heading = accordion
-      ? document.getElementById(`section-header-${focusSection}`)
-      : document.querySelector<HTMLElement>(`[data-expediente-section="${focusSection}"] h3`);
+    const measure = () => setWide(grid.clientWidth >= TWO_COLUMNS_MIN_WIDTH);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [grid]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  const attempt = editor?.attempt ?? 0;
+  useEffect(() => {
+    const field = editor ? Object.keys(editor.errors)[0] : undefined;
+    if (editor && field) document.getElementById(fieldElementId(editor.section, field))?.focus();
+    // Solo al intentar guardar: corregir un campo no mueve el foco.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
+
+  const measured = wide !== null;
+  useEffect(() => {
+    if (!focusSection || !measured) return;
+    const heading = document.querySelector<HTMLElement>(
+      `[data-expediente-section="${focusSection}"] h2`,
+    );
     if (heading) {
-      if (!heading.matches('button')) heading.tabIndex = -1;
+      heading.tabIndex = -1;
       heading.scrollIntoView?.({ block: 'start' });
       heading.focus({ preventScroll: true });
     }
     onSectionFocused?.();
-  }, [focusSection, leftAccordionOpenIds, onSectionFocused]);
+  }, [focusSection, onSectionFocused, measured]);
+
+  const change = useCallback((field: string, value: string) => {
+    setEditor((current) => {
+      if (!current) return current;
+      const draft = { ...current.draft, [field]: value };
+      const errors = { ...current.errors };
+      delete errors[field];
+      if (field === 'latitude' || field === 'longitude') delete errors.coordinates;
+      return {
+        ...current,
+        draft: field === 'personType' ? applyIdentificationDerivedDefaults(draft) : draft,
+        errors,
+      };
+    });
+  }, []);
+
+  const toggleTechnology = useCallback((technology: string, checked: boolean) => {
+    setEditor((current) => {
+      if (!current) return current;
+      const selected = new Set(getCandidateTechnologiesFromDraft(current.draft));
+      if (checked) selected.add(technology);
+      else selected.delete(technology);
+      const recommended = current.draft.availableTechnology ?? '';
+      const errors = { ...current.errors };
+      delete errors.candidateTechnologies;
+      return {
+        ...current,
+        errors,
+        draft: {
+          ...current.draft,
+          candidateTechnologies: [...selected].join(','),
+          availableTechnology: selected.has(recommended) ? recommended : '',
+        },
+      };
+    });
+  }, []);
 
   if (expediente.privacyRestricted !== false) {
     return <Alert variant="warning">Datos bloqueados</Alert>;
@@ -146,318 +250,235 @@ export function ExpedienteSections({
     );
   }
 
-  const effectivePersonType = draftValues.personType || null;
-
-  const sectionCompletionById = SECTIONS.reduce<Record<string, number>>((accumulator, section) => {
-    const backendCompletion = getBackendSectionCompletion(
-      completeness?.sectionCompleteness,
-      section.id as SectionId,
-    );
-
-    if (backendCompletion !== null) {
-      accumulator[section.id] = backendCompletion;
-      return accumulator;
-    }
-
-    const completionFields = getSectionCompletionFields(
-      section.id as SectionId,
-      expediente.personType,
-      expediente.customerSegment,
-    );
-    accumulator[section.id] = calculateSectionCompletion(completionFields, draftValues);
-    return accumulator;
-  }, {});
-
-  const documentUploadProgress = calculateDocumentSupportCompletion(
-    effectivePersonType,
-    expediente.documentSupports,
-  );
-  const completedSections = [...SECTIONS.map((section) => section.id), 'document_support'].filter(
-    (sectionId) =>
-      (sectionId === 'document_support'
-        ? documentUploadProgress
-        : (sectionCompletionById[sectionId] ?? 0)) >= 100,
-  ).length;
-
-  const totalSections = SECTIONS.length + 1;
-
-  const completedCoreSections = SECTIONS.filter(
-    (s) => (sectionCompletionById[s.id] ?? 0) >= 100,
-  ).length;
-
-  const getSectionPriorityLabel = (completionPct: number): string => {
-    if (completionPct >= 100) return 'Completa';
-    if (completionPct === 0) return 'Pendiente';
-    return 'En progreso';
+  const context: SaveContext = {
+    savedPersonType: expediente.personType ?? null,
+    savedCustomerSegment: expediente.customerSegment ?? null,
+    canReadContact,
+    canReadAddress,
+    documentRestricted: expediente.documentNumberRestricted === true,
   };
 
-  const getSectionPriorityVariant = (priority: string) =>
-    priority === 'Pendiente' ? 'neutral' : priority === 'En progreso' ? 'warning' : 'success';
+  const open = (section: SectionId, field?: string) => {
+    const base = buildDraftValues(expediente);
+    // Sin nombre completo no hay nombres derivados; y lo que está vacío se ve vacío.
+    const stored = {
+      ...buildDraftValues({ ...expediente, fullName: '' }),
+      department: expediente.department ?? '',
+      // El canal por defecto solo se envía si no pisa una fuente ya guardada.
+      acquisitionChannel: expediente.acquisitionChannel ?? (expediente.source ? 'OTRO' : ''),
+    };
+    setSavedSection(null);
+    setEditor({
+      section,
+      base,
+      stored,
+      draft: base,
+      errors: {},
+      serverError: null,
+      saving: false,
+      focusId: field ? fieldElementId(section, field) : undefined,
+      attempt: 0,
+    });
+  };
 
-  const renderSectionContent = (sectionId: SectionId) => {
-    switch (sectionId) {
+  const save = async () => {
+    if (!editor || editor.saving) return;
+    const { section, draft, base, stored } = editor;
+    const errors = validateSection(section, draft, base, context, stored);
+    if (Object.keys(errors).length > 0) {
+      setEditor({ ...editor, errors, serverError: null, attempt: editor.attempt + 1 });
+      return;
+    }
+    setEditor({ ...editor, errors: {}, serverError: null, saving: true });
+    const result = await onSaveSection(
+      section,
+      buildSectionPayload(section, draft, base, context, stored),
+    );
+    if (result.ok) {
+      setEditor(null);
+      if (result.refreshed) setSavedSection(section);
+    } else {
+      setEditor((current) =>
+        current ? { ...current, saving: false, serverError: result.message } : current,
+      );
+    }
+  };
+
+  const hidden = new Set([
+    ...(expediente.feasibility === 'NOT_VIABLE' ? NOT_ASKED_WHEN_NOT_VIABLE : []),
+    // Lo que el rol no ve no se envía: no se pide agregarlo. Las claves del avance llevan sufijo.
+    ...(canReadContact
+      ? []
+      : [
+          ...CONTACT_FIELDS,
+          'phonePrimaryEncrypted',
+          'emailPrimaryEncrypted',
+          'altContactPhoneEncrypted',
+        ]),
+    ...(canReadAddress ? [] : [...ADDRESS_FIELDS, 'coordinates']),
+    ...(context.documentRestricted ? ['documentNumber', 'documentNumberEncrypted'] : []),
+  ]);
+  const showStatus = completeness !== null && expediente.status !== 'DESCARTADO';
+
+  const sectionState = (section: SectionId) => {
+    const { backendKey } = SECTION_META[section];
+    const rows = pendingRows.filter(
+      (row) =>
+        row.target.kind === 'section' &&
+        row.target.section === section &&
+        !(row.fields.length > 0 && row.fields.every((field) => hidden.has(field))),
+    );
+    const missing = new Set(
+      [
+        ...(completeness?.missingRequirements ?? [])
+          .filter((item) => item.sectionKey === backendKey)
+          .map((item) => item.fieldKey),
+        ...rows.flatMap((row) => row.fields),
+      ].filter((field) => !hidden.has(field)),
+    );
+    return { rows, missing };
+  };
+
+  const renderForm = (current: Editor): ReactNode => {
+    const props = { draftValues: current.draft, onChange: change, errors: current.errors };
+    switch (current.section) {
       case 'identification':
         return (
           <IdentificationSection
-            draftValues={draftValues}
-            onChange={onDraftChange}
-            saving={savingSection === 'identification'}
-            onSave={() => onSaveSection('identification')}
-            documentRestricted={expediente.documentNumberRestricted === true}
+            {...props}
+            documentRestricted={context.documentRestricted}
+            contactRestricted={!canReadContact}
           />
         );
       case 'contact':
-        return (
-          <ContactSection
-            draftValues={draftValues}
-            onChange={onDraftChange}
-            saving={savingSection === 'contact'}
-            onSave={() => onSaveSection('contact')}
-          />
-        );
+        return <ContactSection {...props} contactRestricted={!canReadContact} />;
       case 'location':
         return (
           <LocationSection
-            draftValues={draftValues}
-            onChange={onDraftChange}
-            saving={savingSection === 'location'}
-            onSave={() => onSaveSection('location')}
+            {...props}
             stratumRequired={isExpedienteStratumRequired(
               expediente.personType,
               expediente.customerSegment,
             )}
+            addressRestricted={!canReadAddress}
           />
         );
       case 'commercial_interest':
         return (
           <CommercialInterestSection
             {...(tenantScope ? { tenantScope } : {})}
-            draftValues={draftValues}
-            onChange={onDraftChange}
-            saving={savingSection === 'commercial_interest'}
-            onSave={() => onSaveSection('commercial_interest')}
+            draftValues={current.draft}
+            onChange={change}
+            saving={current.saving}
           />
         );
       case 'technical_feasibility':
         return (
-          <TechnicalFeasibilitySection
-            draftValues={draftValues}
-            onChange={onDraftChange}
-            onCandidateTechnologyToggle={onCandidateTechnologyToggle}
-            invalidFields={technicalInvalidFields ?? []}
-            saving={savingSection === 'technical_feasibility'}
-            onSave={() => onSaveSection('technical_feasibility')}
-          />
+          <TechnicalFeasibilitySection {...props} onCandidateTechnologyToggle={toggleTechnology} />
         );
-      case 'legal_consent':
-        return (
-          <LegalConsentSection
-            draftValues={draftValues}
-            onChange={onDraftChange}
-            saving={savingSection === 'legal_consent'}
-            onSave={() => onSaveSection('legal_consent')}
-          />
-        );
-      default:
-        return null;
     }
   };
 
-  const buildSectionItem = (sectionId: SectionId) => {
-    const section = SECTIONS.find((s) => s.id === sectionId)!;
-    const Icon = section.icon;
-    const sectionContent = renderSectionContent(sectionId);
-
-    const progressValue = sectionCompletionById[section.id];
-    const completionPct = progressValue != null ? progressValue : 0;
-
-    return {
-      id: section.id,
-      label: section.label,
-      description: `${section.description} · Prioridad: ${getSectionPriorityLabel(completionPct)}`,
-      icon: <Icon className="size-5" />,
-      progress: completionPct,
-      children: (
-        <>
-          {sectionContent}
-          {sectionId !== 'identification' || !lockedSections.has('identification') ? (
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <SectionSaveActions
-                sectionId={sectionId}
-                saving={savingSection === sectionId}
-                dirty={dirtySections ? dirtySections.has(sectionId) : undefined}
-                onSave={() => onSaveSection(sectionId)}
-                onDiscard={onDiscardSection ? () => onDiscardSection(sectionId) : undefined}
-              />
-            </div>
-          ) : null}
-        </>
-      ),
-    };
+  const renderView = (section: SectionId, ctx: ReadContext): ReactNode => {
+    switch (section) {
+      case 'identification':
+        return (
+          <IdentificationView
+            expediente={expediente}
+            ctx={ctx}
+            contactRestricted={!canReadContact}
+          />
+        );
+      case 'contact':
+        return (
+          <ContactView expediente={expediente} ctx={ctx} contactRestricted={!canReadContact} />
+        );
+      case 'location':
+        return (
+          <AddressView expediente={expediente} ctx={ctx} addressRestricted={!canReadAddress} />
+        );
+      case 'commercial_interest':
+        return <InterestView expediente={expediente} ctx={ctx} tenantScope={tenantScope} />;
+      case 'technical_feasibility':
+        return <FeasibilityView expediente={expediente} ctx={ctx} />;
+    }
   };
 
-  const leftAccordionItems = [
-    ...['commercial_interest', 'legal_consent'].map((id) => buildSectionItem(id as SectionId)),
-    // Los soportes incluyen escaneos de identidad: solo con `crm.expedientes.supports.read`.
-    ...(canReadSupports
-      ? [
-          {
-            id: 'document_support',
-            label: 'Soportes documentales',
-            description: 'Avance de carga de las evidencias requeridas para la oportunidad.',
-            icon: <FolderOpen className="h-5 w-5" />,
-            progress: documentUploadProgress,
-            children: (
-              <DocumentSupportSection
-                expedienteId={expediente.id}
-                personType={effectivePersonType}
-                onSaved={onDocumentSupportSaved}
-              />
-            ),
-          },
-        ]
-      : []),
-  ];
-
-  const renderSectionCard = (sectionId: SectionId) => {
-    const section = SECTIONS.find((s) => s.id === sectionId)!;
-    const Icon = section.icon;
-    const completionPct = sectionCompletionById[section.id] ?? 0;
-    const priorityLabel = getSectionPriorityLabel(completionPct);
-    const sectionContent = renderSectionContent(sectionId);
-    const showSaveButton = true;
+  const renderCard = (section: SectionId) => {
+    const { title, icon: Icon } = SECTION_META[section];
+    const { rows, missing } = sectionState(section);
+    const current = editor?.section === section ? editor : null;
+    const locked = editor !== null && current === null;
+    const errorCount = current ? Object.keys(current.errors).length : 0;
+    // En lectura y a dos columnas, el mapa de Dirección iguala el final de ambas.
+    // Solo se estira si hay mapa que llene el alto.
+    const fill =
+      wide === true &&
+      !editor &&
+      section === 'location' &&
+      canReadAddress &&
+      parseCoordinates(expediente.latitude, expediente.longitude) !== null;
 
     return (
-      <Card key={sectionId} data-expediente-section={sectionId} className="scroll-mt-24">
-        <CardHeader className="items-center">
-          <SectionHeader
-            className="min-w-0 flex-1"
-            icon={Icon}
-            title={section.label}
-            description={section.description}
-            headingLevel={3}
-            size="sm"
-            tone="secondary"
-          />
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold tabular-nums text-iwana-secondary-700 dark:text-iwana-secondary-400">
-              {completionPct}%
-            </span>
-            <Badge variant={getSectionPriorityVariant(priorityLabel)}>{priorityLabel}</Badge>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {sectionContent}
-          {showSaveButton && (
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <SectionSaveActions
-                sectionId={sectionId}
-                saving={savingSection === sectionId}
-                dirty={dirtySections ? dirtySections.has(sectionId) : undefined}
-                onSave={() => onSaveSection(sectionId)}
-                onDiscard={onDiscardSection ? () => onDiscardSection(sectionId) : undefined}
-              />
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <div
+        key={section}
+        data-expediente-section={section}
+        className={cn('scroll-mt-24', fill && 'flex flex-1 flex-col')}
+      >
+        <EditableCard
+          title={title}
+          headingLevel={2}
+          density="compact"
+          icon={<Icon />}
+          fill={fill}
+          {...(fill ? { className: 'flex-1' } : {})}
+          status={showStatus ? <SectionStatusBadge rows={rows} missing={missing.size} /> : null}
+          editable={canManage}
+          editing={current !== null}
+          editDisabled={locked}
+          onEdit={() => open(section)}
+          onCancel={() => setEditor(null)}
+          onSave={() => void save()}
+          dirty={current !== null && dirty}
+          saving={current?.saving ?? false}
+          error={current?.serverError ? { title: current.serverError } : undefined}
+          saved={savedSection === section}
+          savedMessage={
+            missing.size > 0
+              ? 'Guardado. Completa el resto cuando lo tengas.'
+              : 'Cambios guardados.'
+          }
+          onDismissSaved={() => setSavedSection(null)}
+          statusMessage={
+            errorCount === 0
+              ? undefined
+              : errorCount === 1
+                ? 'Corrige el campo marcado'
+                : 'Corrige los campos marcados'
+          }
+          initialFocusId={current?.focusId}
+          fields={current ? <div className="@md:col-span-2">{renderForm(current)}</div> : null}
+        >
+          {current
+            ? null
+            : renderView(section, {
+                missing,
+                canManage,
+                disabled: editor !== null,
+                onAdd: (field) => open(section, field),
+              })}
+        </EditableCard>
+      </div>
     );
   };
 
   return (
-    <div className="space-y-6">
-      {actionMessage ? (
-        <Alert
-          variant={actionMessageTone}
-          live={actionMessageTone === 'error' ? 'assertive' : 'polite'}
-        >
-          <AlertTitle>{actionMessage}</AlertTitle>
-        </Alert>
-      ) : null}
-
-      {/* Cabecera de progreso */}
-      <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-iwana-primary dark:text-white/90">
-              Secciones de la oportunidad
-            </h2>
-            <p className="text-sm text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              Completa cada bloque según avance el caso, incluyendo soportes documentales.
-            </p>
-          </div>
-          <div className="text-right">
-            <span className="text-xs font-medium text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              Progreso
-            </span>
-            <p className="text-lg font-semibold text-iwana-secondary-700 dark:text-iwana-secondary">
-              {completedSections} de {totalSections} completadas
-            </p>
-            <p className="text-xs text-iwana-neutral-700 dark:text-iwana-neutral-400">
-              Núcleo: {completedCoreSections} de {SECTIONS.length} + documental
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Grid 2 columnas */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Columna izquierda: Identificación + Contacto + acordeón comercial/legal */}
-        <div className="space-y-4">
-          {renderSectionCard('identification')}
-          {renderSectionCard('contact')}
-          <SectionAccordion
-            variant="card"
-            keepMounted
-            items={leftAccordionItems}
-            openIds={leftAccordionOpenIds}
-            onOpenIdsChange={(ids) => setLeftAccordionOpenIds(new Set(ids))}
-          />
+    <div ref={setGrid} className={cn('grid gap-4', wide && 'grid-cols-2')}>
+      {(wide ? TWO_COLUMNS : ONE_COLUMN).map((column) => (
+        <div key={column[column.length - 1]} className="flex min-w-0 flex-col gap-4">
+          {column.map(renderCard)}
         </div>
-
-        {/* Columna derecha: Dirección + Viabilidad técnica como tarjetas */}
-        <div className="space-y-4">
-          {renderSectionCard('location')}
-          {renderSectionCard('technical_feasibility')}
-        </div>
-      </div>
+      ))}
     </div>
-  );
-}
-
-/** «Descartar» (con cambios) y «Guardar cambios», habilitado solo con cambios pendientes. */
-function SectionSaveActions({
-  saving,
-  dirty,
-  onSave,
-  onDiscard,
-}: {
-  sectionId: SectionId;
-  saving: boolean;
-  /** Ausente: el botón queda siempre habilitado (comportamiento previo). */
-  dirty: boolean | undefined;
-  onSave: () => void;
-  onDiscard: (() => void) | undefined;
-}) {
-  // Guardar una sección exige `crm.expedientes.manage`; sin ella la sección queda de solo lectura.
-  const canManage = usePermissions().hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
-  if (!canManage) return null;
-  return (
-    <>
-      {dirty && onDiscard ? (
-        <Button type="button" variant="ghost" disabled={saving} onClick={onDiscard}>
-          Descartar
-        </Button>
-      ) : null}
-      <Button
-        type="button"
-        variant="primary"
-        loading={saving}
-        disabled={dirty === false || saving}
-        onClick={onSave}
-      >
-        {saving ? 'Guardando sección...' : 'Guardar cambios'}
-      </Button>
-    </>
   );
 }

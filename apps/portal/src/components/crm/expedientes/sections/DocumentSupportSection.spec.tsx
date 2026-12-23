@@ -19,6 +19,17 @@ jest.mock('@/components/access-control/permissions-context', () => ({
   usePermissions: () => mockPermissions,
 }));
 
+function openMenu(label: string) {
+  fireEvent.click(screen.getByRole('button', { name: `Más acciones de ${label}` }));
+}
+
+function chooseAction(label: string, action: string) {
+  openMenu(label);
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+}
+
+const CEDULA = 'Cédula de ciudadanía';
+
 type CrmApi = typeof import('@/lib/api-client').crmApi;
 type GetDocumentSupports = CrmApi['getDocumentSupports'];
 type UploadDocumentSupport = CrmApi['uploadDocumentSupport'];
@@ -162,6 +173,39 @@ describe('DocumentSupportSection', () => {
     jest.restoreAllMocks();
   });
 
+  it('tras «Aprobar» el foco pasa a «Más» de la fila', async () => {
+    mockGetDocumentSupports.mockResolvedValue(buildPayload());
+    mockUpdateDocumentSupportStatus.mockResolvedValue(
+      buildPayload([buildVersion({ status: 'APPROVED' })]),
+    );
+    render(<DocumentSupportSection expedienteId="exp-1" />);
+    const approve = await screen.findByRole('button', { name: `Aprobar ${CEDULA}` });
+    approve.focus();
+    await act(async () => {
+      fireEvent.click(approve);
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: `Más acciones de ${CEDULA}` })).toHaveFocus(),
+    );
+  });
+
+  it('tras «Subir» el foco pasa a «Más» de la fila', async () => {
+    mockGetDocumentSupports.mockResolvedValue(buildPayload([]));
+    mockUploadDocumentSupport.mockResolvedValue(buildPayload());
+    render(<DocumentSupportSection expedienteId="exp-1" />);
+    (await screen.findByRole('button', { name: `Subir ${CEDULA}` })).focus();
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText(`Cargar documento para ${CEDULA}`), {
+        target: { files: [new File(['x'], 'prueba.pdf', { type: 'application/pdf' })] },
+      });
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: `Más acciones de ${CEDULA}` })).toHaveFocus(),
+    );
+  });
+
   it('dice que el soporte está restringido en lugar de «sin archivo» (B-17)', async () => {
     mockGetDocumentSupports.mockResolvedValue(
       buildPayloadFromItems([
@@ -215,9 +259,7 @@ describe('DocumentSupportSection', () => {
 
     expect(await screen.findByText('documento-vigente.pdf')).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
-    );
+    chooseAction(CEDULA, `Eliminar versión actual de ${CEDULA}`);
 
     const dialog = await screen.findByRole('alertdialog', { name: 'Eliminar versión' });
     expect(dialog).toHaveAccessibleDescription(
@@ -226,9 +268,7 @@ describe('DocumentSupportSection', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
     expect(mockDeleteDocumentSupport).not.toHaveBeenCalled();
     expect(screen.getByText('documento-vigente.pdf')).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
-    );
+    chooseAction(CEDULA, `Eliminar versión actual de ${CEDULA}`);
     await confirmDelete();
     expect(mockDeleteDocumentSupport).toHaveBeenCalledTimes(1);
 
@@ -277,7 +317,7 @@ describe('DocumentSupportSection', () => {
 
     expect(await screen.findByText('documento-vigente.pdf')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ver historial (3)' }));
+    chooseAction(CEDULA, 'Ver historial (3)');
     fireEvent.click(
       await screen.findByRole('button', { name: 'Eliminar versión 2 de Cédula de ciudadanía' }),
     );
@@ -327,9 +367,7 @@ describe('DocumentSupportSection', () => {
 
     expect(await screen.findByText('documento-vigente.pdf')).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
-    );
+    chooseAction(CEDULA, `Eliminar versión actual de ${CEDULA}`);
     await confirmDelete();
 
     expect(await screen.findByText('documento-anterior.pdf')).toBeInTheDocument();
@@ -375,10 +413,8 @@ describe('DocumentSupportSection', () => {
 
     expect(await screen.findByText('documento-vigente.pdf')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ver historial (2)' }));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
-    );
+    chooseAction(CEDULA, 'Ver historial (2)');
+    chooseAction(CEDULA, `Eliminar versión actual de ${CEDULA}`);
     await confirmDelete();
 
     await waitFor(() => {
@@ -391,30 +427,18 @@ describe('DocumentSupportSection', () => {
       );
     });
 
-    const [firstReplaceButton, secondReplaceButton] = screen.getAllByRole('button', {
-      name: 'Reemplazar archivo',
-    });
-    const [firstApproveButton, secondApproveButton] = screen.getAllByRole('button', {
-      name: 'Aprobar',
-    });
-
-    expect(
-      screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
-    ).toBeDisabled();
-    expect(firstReplaceButton).toBeDisabled();
-    expect(firstApproveButton).toBeDisabled();
-    expect(
-      screen.getByRole('button', { name: 'Eliminar versión 1 de Cédula de ciudadanía' }),
-    ).toBeDisabled();
-
-    fireEvent.click(firstApproveButton!);
+    const menu = screen.getByRole('button', { name: `Más acciones de ${CEDULA}` });
+    expect(menu).toHaveAttribute('aria-busy', 'true');
+    const approve = screen.getByRole('button', { name: `Aprobar ${CEDULA}` });
+    expect(approve).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Eliminar versión 1 de ${CEDULA}` })).toBeDisabled();
+    fireEvent.click(approve);
     expect(mockUpdateDocumentSupportStatus).not.toHaveBeenCalled();
 
-    expect(secondReplaceButton).not.toBeDisabled();
-    expect(secondApproveButton).not.toBeDisabled();
-    expect(
-      screen.getByRole('button', { name: 'Eliminar versión actual de RUT' }),
-    ).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Más acciones de RUT' })).not.toHaveAttribute(
+      'aria-busy',
+    );
+    expect(screen.getByRole('button', { name: 'Aprobar RUT' })).not.toBeDisabled();
 
     deleteDeferred.resolve(
       buildPayloadFromItems([
@@ -427,11 +451,7 @@ describe('DocumentSupportSection', () => {
       ]),
     );
 
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: 'Eliminar versión actual de Cédula de ciudadanía' }),
-      ).not.toBeDisabled();
-    });
+    await waitFor(() => expect(menu).not.toHaveAttribute('aria-busy'));
   });
   it('sin crm.expedientes.manage solo consulta: no sube, elimina ni revisa soportes', async () => {
     mockHasPermission.mockImplementation(() => false);
@@ -440,9 +460,39 @@ describe('DocumentSupportSection', () => {
     render(<DocumentSupportSection expedienteId="expediente-1" personType="PERSONA_NATURAL" />);
 
     expect(await screen.findByText('documento.pdf')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Reemplazar archivo|Subir archivo/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Eliminar versión actual/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Aprobar' })).toBeNull();
-    expect(screen.getAllByRole('link', { name: /Ver archivo/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^(Subir|Aprobar) / })).toBeNull();
+    openMenu(CEDULA);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Ver archivo',
+      'Ver historial (1)',
+    ]);
+  });
+
+  it('sin archivo solo ofrece «Subir»', async () => {
+    mockGetDocumentSupports.mockResolvedValueOnce(buildPayload([]));
+
+    render(<DocumentSupportSection expedienteId="expediente-1" personType="PERSONA_NATURAL" />);
+
+    expect(await screen.findByRole('button', { name: `Subir ${CEDULA}` })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Más acciones/ })).toBeNull();
+  });
+
+  it.each(['Observar', 'Rechazar'])('«%s» envía el estado desde «Más»', async (action) => {
+    mockGetDocumentSupports.mockResolvedValueOnce(buildPayload([buildVersion()]));
+
+    render(<DocumentSupportSection expedienteId="expediente-1" personType="PERSONA_NATURAL" />);
+    await screen.findByText('documento.pdf');
+    chooseAction(CEDULA, action);
+
+    await waitFor(() =>
+      expect(mockUpdateDocumentSupportStatus).toHaveBeenCalledWith(
+        'expediente-1',
+        'cedula_ciudadania',
+        'version-1',
+        { status: action === 'Observar' ? 'OBSERVED' : 'REJECTED' },
+        undefined,
+        'PERSONA_NATURAL',
+      ),
+    );
   });
 });

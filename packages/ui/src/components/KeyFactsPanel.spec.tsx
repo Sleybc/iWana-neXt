@@ -134,3 +134,55 @@ describe('KeyFactsPanel · nivel del encabezado', () => {
     expect(container.querySelector('h3')).toBeNull();
   });
 });
+
+describe('KeyFactsPanel · fila a todo el ancho y tarjetas bajo el panel', () => {
+  const renderSlots = () =>
+    act(() =>
+      root.render(
+        <KeyFactsPanel
+          facts="datos"
+          header={<div data-testid="header">pestañas</div>}
+          asideExtra={<div data-testid="extra">autorizaciones</div>}
+        >
+          contenido
+        </KeyFactsPanel>,
+      ),
+    );
+  const texts = () => Array.from(grid().children).map((child) => child.textContent);
+
+  it('desde lg: fila, contenido, panel y tarjetas, en ese orden de lectura', () => {
+    renderSlots();
+
+    expect(texts()).toEqual([
+      'pestañas',
+      'contenido',
+      expect.stringContaining('datos'),
+      'autorizaciones',
+    ]);
+    expect(grid().children[0]!.className).toContain('lg:col-span-2');
+    expect(panel().className).toContain('lg:row-start-2');
+    // Fijo, taparía las tarjetas de su columna al desplazar.
+    expect(panel().className).not.toContain('lg:sticky');
+  });
+
+  it('bajo lg: el panel queda sobre la fila y las tarjetas al final; al ensanchar vuelve', () => {
+    desktop = false;
+    renderSlots();
+    expect(texts()).toEqual([
+      expect.stringContaining('datos'),
+      'pestañas',
+      'contenido',
+      'autorizaciones',
+    ]);
+
+    desktop = true;
+    act(() => listeners.forEach((listener) => listener()));
+
+    expect(texts()).toEqual([
+      'pestañas',
+      'contenido',
+      expect.stringContaining('datos'),
+      'autorizaciones',
+    ]);
+  });
+});

@@ -24,6 +24,16 @@ export interface KeyFactsPanelProps {
   children: React.ReactNode;
   /** Cuerpo del panel: una o más `KeyFactsSection`. */
   facts: React.ReactNode;
+  /**
+   * Fila a todo el ancho sobre las dos columnas (la lista de pestañas): el panel empieza debajo.
+   * Bajo `lg` queda entre el panel y el contenido.
+   */
+  header?: React.ReactNode;
+  /**
+   * Tarjetas bajo el panel, en su misma columna; bajo `lg`, después del contenido. Con ellas el
+   * panel deja de quedar fijo al desplazar.
+   */
+  asideExtra?: React.ReactNode;
   /** Nombre accesible único del panel. */
   title?: string;
   /** Nivel del encabezado del panel; `3` por defecto. */
@@ -34,6 +44,8 @@ export interface KeyFactsPanelProps {
 export function KeyFactsPanel({
   children,
   facts,
+  header,
+  asideExtra,
   title = 'Datos clave',
   headingLevel = 3,
   className,
@@ -42,6 +54,7 @@ export function KeyFactsPanel({
   const titleId = React.useId();
   const bodyId = React.useId();
   const gridRef = React.useRef<HTMLDivElement>(null);
+  const headerRef = React.useRef<HTMLDivElement>(null);
   const contentRef = React.useRef<HTMLDivElement>(null);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const [desktop, setDesktop] = React.useState(true);
@@ -61,8 +74,8 @@ export function KeyFactsPanel({
       if (query.matches === after) return;
       const hadFocus = panel.contains(document.activeElement);
       const focused = document.activeElement as HTMLElement | null;
-      if (query.matches) grid.append(panel);
-      else grid.insertBefore(panel, content);
+      if (query.matches) content.after(panel);
+      else grid.insertBefore(panel, headerRef.current ?? content);
       if (hadFocus) focused?.focus();
     };
     sync();
@@ -84,15 +97,32 @@ export function KeyFactsPanel({
     return () => observer.disconnect();
   }, [desktop]);
 
+  const hasHeader = header != null;
+  const hasExtra = asideExtra != null;
+
   return (
     <div
       ref={gridRef}
       className={cn(
         'grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_20rem]',
+        // La fila flexible absorbe el alto del contenido para que las tarjetas sigan al panel.
+        hasExtra && (hasHeader ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]'),
         className,
       )}
     >
-      <div ref={contentRef} className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-1">
+      {hasHeader ? (
+        <div ref={headerRef} className="min-w-0 lg:col-span-2 lg:col-start-1 lg:row-start-1">
+          {header}
+        </div>
+      ) : null}
+      <div
+        ref={contentRef}
+        className={cn(
+          'flex min-w-0 flex-col gap-6 lg:col-start-1',
+          hasHeader ? 'lg:row-start-2' : 'lg:row-start-1',
+          hasExtra && 'lg:row-span-2',
+        )}
+      >
         {children}
       </div>
       <Card
@@ -101,7 +131,11 @@ export function KeyFactsPanel({
         aria-labelledby={titleId}
         tabIndex={scrollable ? 0 : undefined}
         className={cn(
-          'min-w-0 lg:sticky lg:top-[calc(var(--portal-sticky-offset)+1rem)] lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-var(--portal-sticky-offset)-2rem)] lg:overflow-y-auto',
+          'min-w-0 lg:col-start-2',
+          // Con tarjetas debajo, fijarlo las taparía al desplazar.
+          !hasExtra &&
+            'lg:sticky lg:top-[calc(var(--portal-sticky-offset)+1rem)] lg:max-h-[calc(100dvh-var(--portal-sticky-offset)-2rem)] lg:overflow-y-auto',
+          hasHeader ? 'lg:row-start-2' : 'lg:row-start-1',
           scrollable && interactiveFocusClassName,
         )}
       >
@@ -138,6 +172,16 @@ export function KeyFactsPanel({
           {facts}
         </div>
       </Card>
+      {hasExtra ? (
+        <div
+          className={cn(
+            'flex min-w-0 flex-col gap-4 lg:col-start-2',
+            hasHeader ? 'lg:row-start-3' : 'lg:row-start-2',
+          )}
+        >
+          {asideExtra}
+        </div>
+      ) : null}
     </div>
   );
 }

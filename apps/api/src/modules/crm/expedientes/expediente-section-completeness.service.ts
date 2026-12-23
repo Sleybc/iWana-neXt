@@ -7,6 +7,7 @@ import {
   getDocumentDefinitionsByPersonType,
   type StoredDocumentSupportMap,
 } from './document-support.types';
+import { hasCurrentDataAuthorization, isIdentityVerified } from './data-authorization';
 import {
   INSTALLATION_READINESS_STATUS,
   type MissingRequirement,
@@ -36,9 +37,9 @@ export class ExpedienteSectionCompletenessService {
       this.buildIdentificationSection(expediente, sensitiveFieldPresence),
       this.buildAddressSection(expediente, sensitiveFieldPresence),
       this.buildContactSection(expediente, sensitiveFieldPresence),
-      this.buildTechnicalSection(expediente, coverageChecks, sensitiveFieldPresence),
+      this.buildTechnicalSection(expediente, coverageChecks),
       this.buildCustomerInterestSection(expediente, quotes),
-      this.buildLegalComplianceSection(expediente, consents),
+      this.buildLegalComplianceSection(consents),
       this.buildDocumentSupportSection(expediente, sensitiveFieldPresence),
     ];
 
@@ -90,6 +91,11 @@ export class ExpedienteSectionCompletenessService {
           sensitiveFieldPresence?.documentNumber ??
           this.hasText(expediente.documentNumberEncrypted),
       },
+      {
+        fieldKey: 'identityVerified',
+        fieldLabel: 'Verificación de identidad',
+        fulfilled: isIdentityVerified(expediente.identityVerified),
+      },
     ]);
   }
 
@@ -97,8 +103,10 @@ export class ExpedienteSectionCompletenessService {
     expediente: ExpedienteRecord,
     sensitiveFieldPresence?: ExpedienteSensitiveFieldPresence,
   ): SectionCompletenessItem {
-    // La sección Dirección debe reflejar únicamente los campos visibles del formulario de ubicación.
-    // Las coordenadas se capturan desde Viabilidad técnica y no deben completar esta sección.
+    const hasCoordinates =
+      (sensitiveFieldPresence?.hasLatitude ?? expediente.latitude != null) &&
+      (sensitiveFieldPresence?.hasLongitude ?? expediente.longitude != null);
+
     return this.buildSection('address', 'Dirección', [
       {
         fieldKey: 'address',
@@ -134,6 +142,11 @@ export class ExpedienteSectionCompletenessService {
         fieldKey: 'neighborhood',
         fieldLabel: 'Sector / barrio',
         fulfilled: sensitiveFieldPresence?.hasNeighborhood ?? this.hasText(expediente.neighborhood),
+      },
+      {
+        fieldKey: 'coordinates',
+        fieldLabel: 'Coordenadas',
+        fulfilled: hasCoordinates,
       },
     ]);
   }
@@ -176,13 +189,7 @@ export class ExpedienteSectionCompletenessService {
   private buildTechnicalSection(
     expediente: ExpedienteRecord,
     _coverageChecks: CoverageCheck[],
-    sensitiveFieldPresence?: ExpedienteSensitiveFieldPresence,
   ): SectionCompletenessItem {
-    const hasCoordinates =
-      (sensitiveFieldPresence?.hasLatitude ?? expediente.latitude != null) &&
-      (sensitiveFieldPresence?.hasLongitude ?? expediente.longitude != null);
-
-    // Viabilidad técnica requiere el bloque técnico más las coordenadas capturadas en esta misma sección.
     // coverageResult no tiene campo propio en el formulario; se evalúa feasibility directamente.
     return this.buildSection('technicalFeasibility', 'Viabilidad técnica', [
       {
@@ -204,11 +211,6 @@ export class ExpedienteSectionCompletenessService {
         fieldKey: 'technicalConfidence',
         fieldLabel: 'Nivel de certeza',
         fulfilled: this.hasText(expediente.technicalConfidence),
-      },
-      {
-        fieldKey: 'coordinates',
-        fieldLabel: 'Coordenadas de validación',
-        fulfilled: hasCoordinates,
       },
     ]);
   }
@@ -234,22 +236,12 @@ export class ExpedienteSectionCompletenessService {
     ]);
   }
 
-  private buildLegalComplianceSection(
-    expediente: ExpedienteRecord,
-    _consents: ConsentRecord[],
-  ): SectionCompletenessItem {
-    // El formulario de Cumplimiento legal solo expone 2 campos: identityVerified y legalComplianceStatus.
-    // Los consentimientos se gestionan en el módulo Habeas Data y no bloquean esta sección.
-    return this.buildSection('legalCompliance', 'Cumplimiento legal', [
+  private buildLegalComplianceSection(consents: ConsentRecord[]): SectionCompletenessItem {
+    return this.buildSection('legalCompliance', 'Autorizaciones', [
       {
-        fieldKey: 'identityVerified',
-        fieldLabel: 'Verificación de identidad',
-        fulfilled: this.hasText(expediente.identityVerified),
-      },
-      {
-        fieldKey: 'legalComplianceStatus',
-        fieldLabel: 'Estado legal del expediente',
-        fulfilled: this.hasText(expediente.legalComplianceStatus),
+        fieldKey: 'dataTreatment',
+        fieldLabel: 'Autorización de tratamiento de datos',
+        fulfilled: hasCurrentDataAuthorization(consents),
       },
     ]);
   }

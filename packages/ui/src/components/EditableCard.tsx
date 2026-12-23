@@ -44,11 +44,27 @@ export interface EditableCardProps {
   /** Guardado correcto: aviso en el sitio (no Toast) hasta que se cierre o se vuelva a editar. */
   saved?: boolean;
   onDismissSaved?: () => void;
+  /** Texto del aviso de guardado; sin él, «Cambios guardados» con el nombre de la tarjeta. */
+  savedMessage?: string;
+  /** Mensaje del pie en lugar de «Cambios sin guardar», p. ej. «Corrige el campo marcado». */
+  statusMessage?: string | undefined;
+  /** `id` del control que recibe el foco al abrir; sin él, el primer campo editable. */
+  initialFocusId?: string | undefined;
+  /** Nivel del encabezado del título; `3` por defecto. */
+  headingLevel?: 2 | 3;
+  /** Icono decorativo delante del título. */
+  icon?: React.ReactNode;
+  /** Estado junto al título (p. ej. un `Badge`); envuelve a otra línea si no cabe. */
+  status?: React.ReactNode;
+  density?: 'default' | 'compact';
+  /** La lectura ocupa el alto sobrante de la tarjeta, para igualar columnas. */
+  fill?: boolean;
   className?: string;
 }
 
+// El `select` nativo de `Select` va oculto: el control que se enfoca es su botón `combobox`.
 const FOCUSABLE_FIELD =
-  'input:not([type=hidden]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]):not([readonly])';
+  'input:not([type=hidden]):not([disabled]):not([readonly]), select:not([hidden]):not([disabled]), textarea:not([disabled]):not([readonly]), button[role="combobox"]:not([disabled])';
 
 export function EditableCard({
   title,
@@ -66,6 +82,14 @@ export function EditableCard({
   error,
   saved = false,
   onDismissSaved,
+  savedMessage,
+  statusMessage,
+  initialFocusId,
+  headingLevel = 3,
+  icon,
+  status,
+  density = 'default',
+  fill = false,
   className,
 }: EditableCardProps) {
   const titleId = React.useId();
@@ -79,16 +103,21 @@ export function EditableCard({
   const returnToCancelRef = React.useRef(false);
   const [confirming, setConfirming] = React.useState(false);
 
-  // Foco al abrir (primer campo editable) y al cerrar (de vuelta a «Editar»).
+  // Foco al abrir (el campo pedido o el primero editable) y al cerrar (de vuelta a «Editar»).
   React.useEffect(() => {
     if (editing && !wasEditingRef.current) {
-      formRef.current?.querySelector<HTMLElement>(FOCUSABLE_FIELD)?.focus();
+      const requested = initialFocusId ? document.getElementById(initialFocusId) : null;
+      const target =
+        requested && formRef.current?.contains(requested)
+          ? requested
+          : formRef.current?.querySelector<HTMLElement>(FOCUSABLE_FIELD);
+      target?.focus();
     } else if (!editing && wasEditingRef.current) {
       setConfirming(false);
       editButtonRef.current?.focus();
     }
     wasEditingRef.current = editing;
-  }, [editing]);
+  }, [editing, initialFocusId]);
 
   // La confirmación en línea recibe el foco al abrirse; al seguir editando vuelve a «Cancelar».
   React.useEffect(() => {
@@ -137,11 +166,30 @@ export function EditableCard({
     editButtonRef.current?.focus();
   };
 
+  const bodyClassName = density === 'compact' ? 'p-4' : 'p-5';
+
   return (
-    <Card variant={editing ? 'active' : 'default'} className={cn('@container', className)}>
-      <CardHeader className="flex-nowrap">
-        <div className="min-w-0">
-          <CardTitle id={titleId}>{title}</CardTitle>
+    <Card
+      variant={editing ? 'active' : 'default'}
+      density={density}
+      className={cn('@container', fill && 'flex flex-col', className)}
+    >
+      <CardHeader className="flex-nowrap items-center gap-3">
+        {icon ? (
+          <span
+            aria-hidden="true"
+            className="grid size-8 shrink-0 place-items-center rounded-xl bg-iwana-secondary-100 text-iwana-secondary-700 dark:bg-iwana-secondary-900/30 dark:text-iwana-secondary-300 [&_svg]:size-4"
+          >
+            {icon}
+          </span>
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <CardTitle as={`h${headingLevel}`} id={titleId}>
+              {title}
+            </CardTitle>
+            {status}
+          </div>
           {description ? <CardDescription>{description}</CardDescription> : null}
         </div>
         {editable ? (
@@ -153,10 +201,10 @@ export function EditableCard({
             aria-label={`Editar ${title}`}
             disabled={editing || editDisabled}
             onClick={onEdit}
-            className="shrink-0 @max-md:w-8 @max-md:px-0 @max-md:pointer-coarse:w-11"
+            className="shrink-0 @max-2xs:w-8 @max-2xs:px-0 @max-2xs:pointer-coarse:w-11"
           >
             <Pencil aria-hidden="true" />
-            <span className="@max-md:sr-only">Editar</span>
+            <span className="@max-2xs:sr-only">Editar</span>
           </Button>
         ) : null}
       </CardHeader>
@@ -164,16 +212,22 @@ export function EditableCard({
       {/* Región persistente: un `status` que aparece ya con texto no se anuncia de forma fiable. */}
       <div role="status" aria-atomic="true" className="empty:hidden">
         {saved && !editing ? (
-          <div className="px-5 pt-5">
+          <div className={density === 'compact' ? 'px-4 pt-4' : 'px-5 pt-5'}>
             <Alert variant="success" live="off" onClose={dismissSaved}>
-              <AlertTitle>Cambios guardados</AlertTitle>
-              <AlertDescription>{title}</AlertDescription>
+              {savedMessage ? (
+                <AlertDescription>{savedMessage}</AlertDescription>
+              ) : (
+                <>
+                  <AlertTitle>Cambios guardados</AlertTitle>
+                  <AlertDescription>{title}</AlertDescription>
+                </>
+              )}
             </Alert>
           </div>
         ) : null}
       </div>
 
-      <div hidden={editing} className="p-5">
+      <div hidden={editing} className={cn(bodyClassName, fill && 'flex flex-1 flex-col')}>
         {children}
       </div>
 
@@ -186,7 +240,7 @@ export function EditableCard({
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
       >
-        <div inert={saving || undefined} className="p-5">
+        <div inert={saving || undefined} className={bodyClassName}>
           {error ? (
             <Alert variant="error" className="mb-5">
               <AlertTitle>{error.title}</AlertTitle>
@@ -199,9 +253,14 @@ export function EditableCard({
           {/* Siempre en el árbol y solo se reescribe si cambia; `empty:` lo deja sr-only vacío. */}
           <p
             role="status"
-            className="mr-auto text-sm font-medium text-iwana-neutral-800 empty:sr-only dark:text-iwana-neutral-300"
+            className={cn(
+              'mr-auto text-sm font-medium empty:sr-only',
+              statusMessage
+                ? 'text-error-700 dark:text-error-400'
+                : 'text-iwana-neutral-800 dark:text-iwana-neutral-300',
+            )}
           >
-            {dirty && !confirming ? 'Cambios sin guardar' : ''}
+            {confirming ? '' : (statusMessage ?? (dirty ? 'Cambios sin guardar' : ''))}
           </p>
           {confirming ? (
             <div
@@ -223,7 +282,8 @@ export function EditableCard({
               </Button>
             </div>
           ) : (
-            <>
+            // Los dos botones bajan juntos cuando el mensaje no cabe al lado.
+            <div className="ml-auto flex gap-2">
               <Button
                 ref={cancelButtonRef}
                 type="button"
@@ -236,7 +296,7 @@ export function EditableCard({
               <Button ref={saveButtonRef} type="submit" loading={saving}>
                 Guardar
               </Button>
-            </>
+            </div>
           )}
         </CardFooter>
       </form>

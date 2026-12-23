@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { AcquisitionChannel } from '@iwana/shared';
 import { CompletenessCalculator } from '../completeness-calculator.service';
 import { ExpedienteSectionCompletenessService } from '../expediente-section-completeness.service';
+import { DATA_AUTHORIZATION_CONSENT_FIELDS } from '../data-authorization';
 import { ExpedienteRecord } from '../entities/expediente-record.entity';
 import { ConsentRecord } from '../entities/consent-record-v2.entity';
 import { CoverageCheck } from '../entities/coverage-check.entity';
@@ -100,7 +101,7 @@ describe('CompletenessCalculator', () => {
         legal: 0,
         technical: 0,
         operational: 0,
-        overall: 11,
+        overall: 10,
         installationReadiness: expect.objectContaining({
           status: 'NOT_READY',
           canTransition: false,
@@ -286,12 +287,81 @@ describe('CompletenessCalculator', () => {
     expect(result.get('exp-1')).toEqual(expect.objectContaining({ technical: 50 }));
     expect(manager.find).toHaveBeenCalledWith(
       ConsentRecord,
-      expect.objectContaining({ select: ['id', 'expedienteId', 'consentType', 'status'] }),
+      expect.objectContaining({ select: DATA_AUTHORIZATION_CONSENT_FIELDS }),
     );
     expect(manager.find).toHaveBeenCalledWith(
       CoverageCheck,
       expect.objectContaining({ select: ['id', 'expedienteId', 'result'] }),
     );
+  });
+
+  describe('la autorización registrada llega a los tres recálculos', () => {
+    const authorization = {
+      id: 'consent-1',
+      expedienteId: 'exp-1',
+      consentType: 'TRATAMIENTO_DATOS',
+      status: 'ACEPTADO',
+      legacyAccepted: true,
+      obtainedAt: new Date('2026-12-01T00:00:00Z'),
+      revokedAt: null,
+      updatedAt: new Date('2026-12-01T00:00:00Z'),
+    } as ConsentRecord;
+    const columnError = Object.assign(new Error('column does not exist'), {
+      driverError: { code: '42703' },
+    });
+    const legalSection = expect.arrayContaining([
+      expect.objectContaining({ key: 'legalCompliance', percentage: 100 }),
+    ]);
+    const batchManager = () =>
+      ({
+        find: jest.fn(async (entity: unknown) => {
+          if (entity === ExpedienteRecord) return [buildExpediente({ id: 'exp-1' })];
+          return entity === ConsentRecord ? [authorization] : [];
+        }),
+      }) as never;
+
+    it('cálculo individual', async () => {
+      const find = jest.fn(async (entity: unknown) =>
+        entity === ConsentRecord ? [authorization] : [],
+      );
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({ manager: { findOne: async () => buildExpediente({ id: 'exp-1' }), find } }),
+      );
+
+      await expect(service.calculate('exp-1')).resolves.toEqual(
+        expect.objectContaining({ sectionCompleteness: legalSection }),
+      );
+      expect(find).toHaveBeenCalledWith(
+        ConsentRecord,
+        expect.objectContaining({ select: DATA_AUTHORIZATION_CONSENT_FIELDS }),
+      );
+    });
+
+    it('cálculo por lotes del listado', async () => {
+      const result = await service.calculateBatch(batchManager(), 'tenant_test', ['exp-1']);
+
+      expect(result.get('exp-1')?.sectionCompleteness).toEqual(legalSection);
+    });
+
+    it('cálculo de compatibilidad tras una columna no migrada', async () => {
+      jest.spyOn(sectionCompletenessService, 'calculateSummary').mockImplementationOnce(() => {
+        throw columnError;
+      });
+      await expect(
+        service.calculateFromContext({
+          expediente: buildExpediente({ id: 'exp-1' }),
+          consents: [authorization],
+          quotes: [],
+          coverageChecks: [],
+        }),
+      ).resolves.toEqual(expect.objectContaining({ sectionCompleteness: legalSection }));
+
+      jest.spyOn(sectionCompletenessService, 'calculateSummary').mockImplementationOnce(() => {
+        throw columnError;
+      });
+      const batch = await service.calculateBatch(batchManager(), 'tenant_test', ['exp-1']);
+      expect(batch.get('exp-1')?.sectionCompleteness).toEqual(legalSection);
+    });
   });
 
   it('devuelve un mapa vacío para un lote sin expedientes', async () => {
@@ -537,7 +607,7 @@ describe('CompletenessCalculator', () => {
         legal: 0,
         technical: 100,
         operational: 0,
-        overall: 25,
+        overall: 26,
         sectionCompleteness: expect.arrayContaining([
           expect.objectContaining({
             key: 'technicalFeasibility',
@@ -548,7 +618,7 @@ describe('CompletenessCalculator', () => {
     );
   });
 
-  it('no marca Viabilidad técnica al 100% si faltan coordenadas', async () => {
+  it('no exige coordenadas para completar Viabilidad técnica', async () => {
     const expediente = buildExpediente({
       feasibility: 'VALIDATION_REQUIRED',
       candidateTechnologies: ['RADIO'],
@@ -579,14 +649,14 @@ describe('CompletenessCalculator', () => {
         sectionCompleteness: expect.arrayContaining([
           expect.objectContaining({
             key: 'technicalFeasibility',
-            percentage: 80,
+            percentage: 100,
           }),
         ]),
       }),
     );
   });
 
-  it('marca Dirección al 100% cuando el formulario de ubicación está completo sin coordenadas', async () => {
+  it('no completa Dirección sin coordenadas', async () => {
     const expediente = buildExpediente({
       address: 'Calle 1 # 2-3',
       municipality: 'EL_COLEGIO',
@@ -623,7 +693,8 @@ describe('CompletenessCalculator', () => {
         sectionCompleteness: expect.arrayContaining([
           expect.objectContaining({
             key: 'address',
-            percentage: 100,
+            percentage: 86,
+            missingFields: [expect.objectContaining({ fieldKey: 'coordinates' })],
           }),
           expect.objectContaining({
             key: 'technicalFeasibility',
@@ -672,7 +743,7 @@ describe('CompletenessCalculator', () => {
     expect(result.sections).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ key: 'address', percentage: 100 }),
-        expect.objectContaining({ key: 'technicalFeasibility', percentage: 20 }),
+        expect.objectContaining({ key: 'technicalFeasibility', percentage: 0 }),
       ]),
     );
   });

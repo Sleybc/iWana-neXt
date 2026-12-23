@@ -101,53 +101,38 @@ jest.mock('@/components/crm/expedientes/expediente-detail-cache', () => ({
 }));
 
 jest.mock('@/components/crm/expedientes/ConsentsPanel', () => ({
-  ConsentsPanel: () => <div data-testid="expediente-consents-panel" />,
+  ConsentsPanel: ({ authorizations }: { authorizations: { reload: () => Promise<void> } }) => (
+    <div data-testid="expediente-consents-panel">
+      <button type="button" onClick={() => void authorizations.reload()}>
+        Registrar en el panel
+      </button>
+    </div>
+  ),
 }));
 
-jest.mock('@/components/crm/expedientes/sections', () => {
-  const actual = jest.requireActual('@/components/crm/expedientes/sections');
-  return {
-    ...actual,
-    ExpedienteSections: () => <div>Contenido gestión</div>,
-  };
-});
+jest.mock('@/components/crm/expedientes/sections/DocumentSupportSection', () => ({
+  DocumentSupportSection: () => <div>Tarjeta de soportes</div>,
+}));
 
+// El formulario de cada tarjeta se prueba en `ExpedienteSections.spec`; aquí solo su contrato.
 jest.mock('@/components/crm/expedientes/sections/ExpedienteSections', () => ({
   ExpedienteSections: ({
     onSaveSection,
-    onDraftChange,
-    actionMessage,
+    onDirtyChange,
   }: {
-    onSaveSection: (section: string) => void;
-    onDraftChange: (field: string, value: string) => void;
-    actionMessage?: string | null;
+    onSaveSection: (section: string, payload: Record<string, unknown>) => Promise<unknown>;
+    onDirtyChange?: (dirty: boolean) => void;
   }) => (
     <div>
-      {actionMessage ? <p role="status">{actionMessage}</p> : null}
-      <button type="button" onClick={() => onDraftChange('stratum', '')}>
-        Elegir Comercial
-      </button>
-      <button type="button" onClick={() => onDraftChange('stratum', 'none')}>
-        Elegir Comercial residencial
-      </button>
-      <button type="button" onClick={() => onDraftChange('stratum', '4')}>
-        Elegir estrato 4
-      </button>
-      <button type="button" onClick={() => onDraftChange('customerSegment', 'SOHO')}>
-        Cambiar tipo de cliente en el borrador
-      </button>
-      <button type="button" onClick={() => onSaveSection('location')}>
-        Guardar dirección
-      </button>
       <div>Contenido gestión</div>
-      <button type="button" onClick={() => onSaveSection('contact')}>
+      <button
+        type="button"
+        onClick={() => void onSaveSection('contact', { emailPrimary: 'a@example.test' })}
+      >
         Guardar sección
       </button>
-      <button type="button" onClick={() => onSaveSection('technical_feasibility')}>
-        Guardar viabilidad
-      </button>
-      <button type="button" onClick={() => onSaveSection('identification')}>
-        Guardar identificación
+      <button type="button" onClick={() => onDirtyChange?.(true)}>
+        Escribir sin guardar
       </button>
     </div>
   ),
@@ -165,23 +150,32 @@ jest.mock('@/components/crm/expedientes/ExpedienteTabsContainer', () => {
       value,
       tabs,
       onTabChange,
+      frame,
     }: {
       value: string;
       tabs: Array<{ id: string; label: string; content: React.ReactNode }>;
       onTabChange?: (tabId: string) => void | Promise<void>;
+      frame?: (list: React.ReactNode, panels: React.ReactNode) => React.ReactNode;
     }) => {
       const currentTab = tabs.find((tab) => tab.id === value) ?? tabs[0];
 
-      return (
+      const list = (
         <div>
-          <div>
-            {tabs.map((tab) => (
-              <button key={tab.id} type="button" onClick={() => void onTabChange?.(tab.id)}>
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <div>{currentTab?.content}</div>
+          {tabs.map((tab) => (
+            <button key={tab.id} type="button" onClick={() => void onTabChange?.(tab.id)}>
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      );
+      const panels = <div>{currentTab?.content}</div>;
+
+      return frame ? (
+        <div>{frame(list, panels)}</div>
+      ) : (
+        <div>
+          {list}
+          {panels}
         </div>
       );
     },
@@ -1108,25 +1102,53 @@ describe('ExpedienteDetailPage', () => {
     expect(screen.getByLabelText('Motivo (opcional)')).toHaveValue('');
   });
 
-  it('al volver a la pestaña no pierde lo escrito sin guardar', async () => {
+  it('con cambios sin guardar pide confirmar antes de cambiar de pestaña', async () => {
     render(<ExpedienteDetailPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Elegir estrato 4' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Escribir sin guardar' }));
 
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
+    fireEvent.click(screen.getByRole('button', { name: 'Seguimiento' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByText('Contenido gestión')).toBeInTheDocument();
+    expect(screen.queryByText('Contenido seguimiento')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Seguimiento' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Salir sin guardar' }));
+    expect(await screen.findByText('Contenido seguimiento')).toBeInTheDocument();
+  });
+
+  it('en «Gestión» las autorizaciones tienen tarjeta propia y releen la ficha al cambiar', async () => {
+    render(<ExpedienteDetailPage />);
+    expect(await screen.findByRole('button', { name: 'Ver autorizaciones' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gestión' }));
+    const list = await screen.findByRole('list', { name: 'Autorizaciones por finalidad' });
+    expect(screen.queryByRole('button', { name: 'Ver autorizaciones' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Tarjeta de soportes')).not.toBeInTheDocument();
+
+    crmApiMock.listConsents.mockResolvedValue({
+      data: [{ consentType: 'DATA_TREATMENT', status: 'ACCEPTED' }],
     });
-    expect(crmApiMock.getExpediente).toHaveBeenCalledTimes(2);
+    const calls = crmApiMock.getExpedienteBootstrap.mock.calls.length;
+    fireEvent.click(
+      within(list).getByRole('button', { name: /^(Ver|Registrar) tratamiento de datos$/ }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar en el panel' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
+    await waitFor(() => expect(crmApiMock.getExpedienteBootstrap).toHaveBeenCalledTimes(calls + 1));
+  });
 
-    await waitFor(() => {
-      expect(crmApiMock.updateExpedienteSection).toHaveBeenCalledWith(
-        'exp-1',
-        'location',
-        expect.objectContaining({ stratum: '4' }),
-      );
+  it('con crm.expedientes.supports.read muestra la tarjeta de soportes', async () => {
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      effectivePermissions: NO_RESOLVED_PERMISSIONS,
+      hasPermission: (permission: AccessPermissionKey) =>
+        permission === AccessPermissionKey.CRM_EXPEDIENTES_SUPPORTS_READ,
     });
+    render(<ExpedienteDetailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+
+    expect(await screen.findByText('Tarjeta de soportes')).toBeInTheDocument();
   });
 
   it('descarta bootstrap obsoleto y limpia la vista al cambiar de expediente', async () => {
@@ -1923,219 +1945,12 @@ describe('ExpedienteDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar sección' }));
 
     await waitFor(() => {
-      expect(crmApiMock.updateExpedienteSection).toHaveBeenCalledWith(
-        'exp-1',
-        'contact',
-        expect.objectContaining({
-          altContactName: null,
-          altContactPhone: null,
-        }),
-      );
+      expect(crmApiMock.updateExpedienteSection).toHaveBeenCalledWith('exp-1', 'contact', {
+        emailPrimary: 'a@example.test',
+      });
     });
     expect(invalidateExpedienteTimelineCache).toHaveBeenCalledWith('tenant-id:tenant-1', 'exp-1');
   });
-
-  it('jurídica con estrato 0 guardado: elegir 0 y guardar envía stratum null', async () => {
-    crmApiMock.getExpediente.mockResolvedValue(
-      buildExpedienteResponse({
-        data: buildExpediente({
-          personType: 'PERSONA_JURIDICA',
-          documentType: 'NIT',
-          companyName: 'Empresa sintética',
-          stratum: 0,
-        }),
-      }),
-    );
-    render(<ExpedienteDetailPage />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
-    await screen.findByText('Contenido gestión');
-    fireEvent.click(screen.getByRole('button', { name: 'Elegir Comercial' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
-
-    await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
-    const [id, section, payload] = crmApiMock.updateExpedienteSection.mock.calls[0] as [
-      string,
-      string,
-      Record<string, unknown>,
-    ];
-    expect([id, section]).toEqual(['exp-1', 'location']);
-    expect(payload).toHaveProperty('stratum', null);
-  });
-
-  async function saveLocation(
-    overrides: Record<string, unknown>,
-    choose?: string,
-  ): Promise<{ payload: Record<string, unknown> | undefined }> {
-    crmApiMock.getExpediente.mockResolvedValue(
-      buildExpedienteResponse({ data: buildExpediente(overrides) }),
-    );
-    render(<ExpedienteDetailPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
-    await screen.findByText('Contenido gestión');
-    if (choose) fireEvent.click(screen.getByRole('button', { name: choose }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
-    await waitFor(() =>
-      expect(
-        crmApiMock.updateExpedienteSection.mock.calls.length > 0 ||
-          screen.queryByRole('status') !== null,
-      ).toBe(true),
-    );
-    const call = crmApiMock.updateExpedienteSection.mock.calls[0] as
-      | [string, string, Record<string, unknown>]
-      | undefined;
-    return { payload: call?.[2] };
-  }
-
-  it('natural con tipo de cliente no residencial y sin estrato: guardar envía stratum null', async () => {
-    const { payload } = await saveLocation({
-      personType: 'PERSONA_NATURAL',
-      customerSegment: 'SOHO',
-      stratum: null,
-    });
-
-    expect(payload).toHaveProperty('stratum', null);
-  });
-
-  it('natural con tipo de cliente no residencial puede conservar un estrato 1–6', async () => {
-    const { payload } = await saveLocation(
-      { personType: 'PERSONA_NATURAL', customerSegment: 'SOHO', stratum: 3 },
-      'Elegir estrato 4',
-    );
-
-    expect(payload).toHaveProperty('stratum', '4');
-  });
-
-  it('natural residencial con estrato 1–6: guardar envía el número', async () => {
-    const { payload } = await saveLocation(
-      { personType: 'PERSONA_NATURAL', customerSegment: 'RESIDENTIAL', stratum: 3 },
-      'Elegir estrato 4',
-    );
-
-    expect(payload).toHaveProperty('stratum', '4');
-  });
-
-  it('natural residencial que elige 0: no se guarda y avisa que cambie el tipo de cliente', async () => {
-    const { payload } = await saveLocation(
-      { personType: 'PERSONA_NATURAL', customerSegment: 'RESIDENTIAL', stratum: 3 },
-      'Elegir Comercial residencial',
-    );
-
-    expect(payload).toBeUndefined();
-    expect(crmApiMock.updateExpedienteSection).not.toHaveBeenCalled();
-    expect(
-      await screen.findByText(/La opción 0 no aplica a un cliente residencial/),
-    ).toBeInTheDocument();
-  });
-
-  it('con tipo de cliente residencial guardado, cambiarlo en el borrador no habilita 0', async () => {
-    crmApiMock.getExpediente.mockResolvedValue(
-      buildExpedienteResponse({
-        data: buildExpediente({ personType: 'PERSONA_NATURAL', customerSegment: 'RESIDENTIAL' }),
-      }),
-    );
-    render(<ExpedienteDetailPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
-    await screen.findByText('Contenido gestión');
-    fireEvent.click(screen.getByRole('button', { name: 'Cambiar tipo de cliente en el borrador' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Elegir Comercial residencial' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar dirección' }));
-
-    expect(await screen.findByText(/La opción 0 no aplica/)).toBeInTheDocument();
-    expect(crmApiMock.updateExpedienteSection).not.toHaveBeenCalled();
-  });
-
-  describe.each([
-    { granted: false, label: 'sin' },
-    { granted: true, label: 'con' },
-  ])('guardado $label contact.read y address.read (SEC5-04)', ({ granted }) => {
-    const GROUPS = [
-      AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ,
-      AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ,
-    ];
-    beforeEach(() => {
-      mockUsePermissions.mockReturnValue({
-        status: 'ready',
-        effectivePermissions: new Set<string>(['resuelto']),
-        hasPermission: (permission: AccessPermissionKey) =>
-          permission === AccessPermissionKey.CRM_EXPEDIENTES_MANAGE ||
-          (granted && GROUPS.includes(permission)),
-      });
-    });
-
-    async function openManagement() {
-      render(<ExpedienteDetailPage />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
-      await screen.findByText('Contenido gestión');
-    }
-
-    it('el contacto alterno solo se reenvía con el grupo de contacto', async () => {
-      await openManagement();
-      fireEvent.click(screen.getByRole('button', { name: 'Guardar sección' }));
-
-      await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
-      const payload = crmApiMock.updateExpedienteSection.mock.calls[0][2] as Record<
-        string,
-        unknown
-      >;
-      expect('altContactName' in payload).toBe(granted);
-      expect('altContactPhone' in payload).toBe(granted);
-    });
-
-    it('las coordenadas solo se reenvían con el grupo de dirección', async () => {
-      await openManagement();
-      fireEvent.click(screen.getByRole('button', { name: 'Guardar viabilidad' }));
-
-      await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
-      const sections = crmApiMock.updateExpedienteSection.mock.calls.map((call) => call[1]);
-      const technical = crmApiMock.updateExpedienteSection.mock.calls[0][2] as Record<
-        string,
-        unknown
-      >;
-      expect(sections).toEqual(
-        granted ? ['technical_feasibility', 'location'] : ['technical_feasibility'],
-      );
-      expect('latitude' in technical).toBe(granted);
-      expect('longitude' in technical).toBe(granted);
-    });
-  });
-
-  it.each([
-    { restricted: true, sendsDocument: false },
-    { restricted: false, sendsDocument: true },
-  ])(
-    'al guardar identificación con documentNumberRestricted=$restricted envía el documento: $sendsDocument',
-    async ({ restricted, sendsDocument }) => {
-      crmApiMock.getExpediente.mockResolvedValue(
-        buildExpedienteResponse({
-          data: buildExpediente({
-            personType: 'PERSONA_NATURAL',
-            documentType: 'CC',
-            documentNumber: restricted ? '••••5678' : '12345678',
-            documentNumberRestricted: restricted,
-            firstName: 'Laura',
-            lastName: 'Prueba',
-          }),
-        }),
-      );
-      render(<ExpedienteDetailPage />);
-
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Gestión' })).toBeInTheDocument(),
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'Gestión' }));
-      await waitFor(() => expect(screen.getByText('Contenido gestión')).toBeInTheDocument());
-      fireEvent.click(screen.getByRole('button', { name: 'Guardar identificación' }));
-
-      await waitFor(() => expect(crmApiMock.updateExpedienteSection).toHaveBeenCalled());
-      const payload = crmApiMock.updateExpedienteSection.mock.calls.at(-1)?.[2] as Record<
-        string,
-        unknown
-      >;
-      expect(payload).toMatchObject({ firstName: 'Laura', lastName: 'Prueba' });
-      expect('documentNumber' in payload).toBe(sendsDocument);
-    },
-  );
 
   it('invalida el timeline al reactivar una oportunidad descartada', async () => {
     crmApiMock.getExpedienteBootstrap.mockResolvedValue(
@@ -2331,7 +2146,7 @@ describe('ExpedienteDetailPage', () => {
         details: { missingFields: ['Ticket vinculado', 'Orden de trabajo vinculada'] },
       });
 
-    async function applyScheduled(status: string) {
+    async function applyScheduled(status: string, beforeChange?: () => Promise<void>) {
       const completeness = {
         ...buildExpedienteResponse().completeness,
         overall: 90,
@@ -2345,12 +2160,59 @@ describe('ExpedienteDetailPage', () => {
       crmApiMock.getExpedienteBootstrap.mockResolvedValue(
         buildExpedienteBootstrapResponse({ completeness }, { status }),
       );
+      // «Gestión» relee el detalle: debe decir lo mismo que el arranque.
+      crmApiMock.getExpediente.mockResolvedValue(
+        buildExpedienteResponse({ data: buildExpediente({ status }), completeness }),
+      );
       crmApiMock.transitionExpedienteStatus.mockRejectedValue(missingRefs());
       render(<ExpedienteDetailPage />);
+      await beforeChange?.();
       await openStageDialog();
       if (status !== 'LISTO_PARA_INSTALACION') await chooseStage('Instalación agendada');
       applyStageChange();
     }
+
+    const href = '/dashboard/scheduling/agenda?visitRequestId=vr-001';
+    const activeWork = { ...NO_FIELD_WORK, kind: 'visit-request', visitRequestId: 'vr-001', href };
+
+    it.each([
+      // Las tres navegaciones: visita ya activa, visita encontrada al mirar y visita recién creada.
+      ['con una visita activa', () => (mockFieldWork = activeWork)],
+      [
+        'al encontrar una visita antes de crear',
+        () => {
+          // Solo se vuelve a mirar la visita con permiso de agenda.
+          mockUsePermissions.mockReturnValue({
+            status: 'ready',
+            effectivePermissions: NO_RESOLVED_PERMISSIONS,
+            hasPermission: (permission: AccessPermissionKey) =>
+              permission === AccessPermissionKey.CRM_EXPEDIENTES_MANAGE ||
+              permission === AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION ||
+              permission === AccessPermissionKey.WFM_SCHEDULE_READ,
+          });
+          mockLoadFieldWork.mockResolvedValue(activeWork);
+        },
+      ],
+      [
+        'al crear la visita',
+        () =>
+          createCrmVisitRequestAndRouteMock.mockResolvedValue({
+            visitRequest: { id: 'vr-001' } as never,
+            href,
+          }),
+      ],
+    ])('con cambios sin guardar pide confirmar antes de navegar: %s', async (_case, arrange) => {
+      arrange();
+      await applyScheduled('LISTO_PARA_INSTALACION', async () => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Escribir sin guardar' }));
+      });
+
+      const leave = await screen.findByRole('button', { name: 'Salir sin guardar' });
+      expect(mockPush).not.toHaveBeenCalled();
+      fireEvent.click(leave);
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith(href));
+    });
 
     it('sin poder coordinar, explica los faltantes y el diálogo sigue abierto', async () => {
       await applyScheduled('EN_COTIZACION');
@@ -2483,6 +2345,28 @@ describe('ExpedienteDetailPage', () => {
       }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Pendientes' })).not.toBeInTheDocument();
+  });
+
+  it('anonimizada: «Gestión» no monta Soportes ni Autorizaciones', async () => {
+    mockUsePermissions.mockReturnValue({
+      status: 'ready',
+      effectivePermissions: NO_RESOLVED_PERMISSIONS,
+      hasPermission: () => true,
+    });
+    crmApiMock.getExpedienteBootstrap.mockResolvedValue(
+      buildExpedienteBootstrapResponse({}, { anonymizedAt: '2026-08-01T10:00:00.000Z' }),
+    );
+    render(<ExpedienteDetailPage />);
+    crmApiMock.getExpediente.mockResolvedValue(
+      buildExpedienteResponse({
+        data: buildExpediente({ anonymizedAt: '2026-08-01T10:00:00.000Z' }),
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Gestión' }));
+
+    expect(await screen.findByText('Contenido gestión')).toBeInTheDocument();
+    expect(screen.queryByText('Tarjeta de soportes')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Autorizaciones' })).not.toBeInTheDocument();
   });
 
   it('datos bloqueados: sin «Cambiar etapa», recorrido, columna ni pestañas', async () => {

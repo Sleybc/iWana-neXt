@@ -1439,6 +1439,11 @@ async function setupCrmMocks(
 }
 
 /** El registro y la revocación viven en el panel lateral «Autorizaciones». */
+/** Tarjeta de «Gestión» por su sección. */
+function sectionCard(page: import('@playwright/test').Page, section: string) {
+  return page.locator(`[data-expediente-section="${section}"]`);
+}
+
 async function openAuthorizations(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Ver autorizaciones' }).click();
   const panel = page.getByRole('dialog', { name: 'Autorizaciones' });
@@ -1582,10 +1587,7 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await expect(page).toHaveURL(new RegExp(`/dashboard/crm/expedientes/${mockExpediente.id}`));
     await expect(page.getByRole('heading', { name: /empresa demo sas/i })).toBeVisible();
     await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Número de documento' })).toHaveValue(
-      '1012345678',
-    );
+    await expect(sectionCard(page, 'identification')).toContainText('1012345678');
   });
 
   test('admin coordina una instalación desde el detalle CRM', async ({ page }) => {
@@ -1703,10 +1705,7 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     // La fila tiene además «Abrir oportunidad de …» (1e16ac4d); se abre por el nombre.
     await page.getByRole('link', { name: 'Empresa Demo SAS', exact: true }).click();
     await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Número de documento' })).toHaveValue(
-      '1012345678',
-    );
+    await expect(sectionCard(page, 'identification')).toContainText('1012345678');
     await page.getByRole('tab', { name: 'Vista general' }).click();
     await expect(page.getByText('Autorizaciones: se revocó tratamiento de datos')).toBeVisible();
   });
@@ -1754,21 +1753,20 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.waitForLoadState('networkidle');
 
     await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
-    await page.getByText('Viabilidad técnica', { exact: true }).scrollIntoViewIfNeeded();
-    await page.locator('#technical-feasibility').click();
+    const card = sectionCard(page, 'technical_feasibility');
+    await card.getByRole('button', { name: 'Editar Viabilidad técnica' }).click();
+    await card.locator('#technical-feasibility').click();
     await page.getByRole('option', { name: 'Viable', exact: true }).click();
-    await page.getByRole('checkbox', { name: 'Fibra óptica', exact: true }).check({ force: true });
-    await page.getByRole('checkbox', { name: 'Radio enlace', exact: true }).check({ force: true });
-    await page.locator('#technical-technicalConfidence').click();
+    await card.getByRole('checkbox', { name: 'Fibra óptica', exact: true }).check({ force: true });
+    await card.getByRole('checkbox', { name: 'Radio enlace', exact: true }).check({ force: true });
+    await card.locator('#technical-availableTechnology').click();
+    await page.getByRole('option', { name: 'Fibra óptica', exact: true }).click();
+    await card.locator('#technical-technicalConfidence').click();
     await page.getByRole('option', { name: 'Alta', exact: true }).click();
-    await page.locator('#technical-evaluationSource').click();
+    await card.locator('#technical-evaluationSource').click();
     await page.getByRole('option', { name: 'Visita técnica', exact: true }).click();
-    await page
-      .getByRole('button', { name: /guardar cambios/i })
-      .last()
-      .click();
-    await expect(page.getByText(/sección actualizada correctamente/i)).toBeVisible();
+    await card.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(card.getByText(/^(Guardado|Cambios guardados)/)).toBeVisible();
 
     expect(mocks.getCapturedTechnicalPayload()).toMatchObject({
       feasibility: 'VIABLE',
@@ -1788,26 +1786,29 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.waitForLoadState('networkidle');
 
     await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
+    const card = sectionCard(page, 'document_support');
+    await expect(card.getByRole('list', { name: 'Soportes requeridos' })).toBeVisible();
+    await expect(card.getByText('documento-vigente.pdf')).toBeVisible();
 
-    await page.getByRole('button', { name: /soportes documentales/i }).click();
-    await expect(page.getByText('Soportes requeridos para persona natural')).toBeVisible();
-    await expect(page.getByText('documento-vigente.pdf')).toBeVisible();
-
-    const deleteCurrent = page.getByRole('button', {
+    const more = card.getByRole('button', { name: 'Más acciones de Cédula de ciudadanía' });
+    const deleteCurrent = page.getByRole('menuitem', {
       name: 'Eliminar versión actual de Cédula de ciudadanía',
     });
+    await more.click();
     await deleteCurrent.click();
     const confirmation = page.getByRole('alertdialog', { name: 'Eliminar versión' });
     await expect(confirmation).toHaveAccessibleDescription(/documento-vigente\.pdf/);
     await confirmation.getByRole('button', { name: 'Volver' }).click();
-    await expect(page.getByText('documento-vigente.pdf')).toBeVisible();
+    await expect(more).toBeFocused();
+    await expect(card.getByText('documento-vigente.pdf')).toBeVisible();
+    await more.click();
     await deleteCurrent.click();
     await confirmation.getByRole('button', { name: 'Eliminar versión' }).click();
 
-    await expect(page.getByText('documento-anterior.pdf')).toBeVisible();
+    await expect(card.getByText('documento-anterior.pdf')).toBeVisible();
     await expect(page.getByText('documento-vigente.pdf')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /ver historial \(1\)/i })).toBeVisible();
+    await more.click();
+    await expect(page.getByRole('menuitem', { name: 'Ver historial (1)' })).toBeVisible();
   });
 
   test('CRM detalle carga plan y productos adicionales desde CommercialModule', async ({
@@ -1834,12 +1835,15 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.waitForLoadState('networkidle');
 
     await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
-    await expect(page.getByLabel('Nombres')).toBeVisible();
-    await expect(page.getByLabel('Nombres')).toHaveValue('Usuario');
-    await expect(page.getByLabel('Apellidos')).toBeVisible();
-    await expect(page.getByLabel('Apellidos')).toHaveValue('Perez');
-    await expect(page.getByRole('combobox', { name: 'Tipo de documento' })).toContainText('NIT');
+    const card = sectionCard(page, 'identification');
+    for (const text of ['Nombres', 'Usuario', 'Apellidos', 'Perez', 'Tipo de documento', 'NIT']) {
+      await expect(card.getByText(text, { exact: true })).toBeVisible();
+    }
+
+    await card.getByRole('button', { name: 'Editar Identificación' }).click();
+    await expect(card.getByLabel('Nombres')).toHaveValue('Usuario');
+    await expect(card.getByLabel('Apellidos')).toHaveValue('Perez');
+    await expect(card.getByRole('combobox', { name: 'Tipo de documento' })).toContainText('NIT');
   });
 
   test('identificacion muestra campos correctos para persona juridica en modo lectura', async ({
@@ -1859,13 +1863,16 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.waitForLoadState('networkidle');
 
     await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'Tipo de persona' })).toContainText(
+    const card = sectionCard(page, 'identification');
+    for (const text of [
       'Persona jurídica',
-    );
-    await expect(page.getByLabel('Razón social')).toBeVisible();
-    await expect(page.getByLabel('Nombre del contacto principal')).toBeVisible();
-    await expect(page.getByLabel('Cargo del contacto')).toBeVisible();
+      'Razón social',
+      'Empresa Test SAS',
+      'Nombre del contacto principal',
+      'Cargo del contacto',
+    ]) {
+      await expect(card.getByText(text, { exact: true })).toBeVisible();
+    }
 
     Object.assign(mockExpediente, original);
   });

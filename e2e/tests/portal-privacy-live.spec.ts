@@ -159,7 +159,6 @@ async function createExpedienteFixture(
   });
   await updateSection('legal_consent', {
     identityVerified: 'VERIFIED',
-    legalComplianceStatus: 'APPROVED',
   });
 
   return { id: newExpediente.id, suffix, email, planId, subscriberName: `Prueba ${suffix}` };

@@ -1,17 +1,11 @@
 import type { ExpedienteRecord } from '@/lib/api-client';
 import {
   getTechnicalFeasibilityMissingFields,
-  getTechnicalFeasibilityMissingMessage,
-  getDirtySections,
   applyIdentificationDerivedDefaults,
   buildDraftValues,
   FIELD_LABELS,
   FIELD_PLACEHOLDERS,
-  getIdentificationValidationMessage,
-  getSectionCompletionFields,
-  calculateSectionCompletion,
   canonicalizeExpedientePersonType,
-  FIELD_PLACEHOLDERS as PLACEHOLDERS,
   getStratumPayloadValue,
   isExpedienteStratumRequired,
   STRATUM_COMMERCIAL_VALUE,
@@ -38,7 +32,6 @@ describe('sections constants', () => {
     } as ExpedienteRecord);
 
     expect(draft.interestedPlanId).toBe('');
-    expect(calculateSectionCompletion(['interestedPlanId', 'acquisitionChannel'], draft)).toBe(50);
   });
 
   it('deriva nombres y apellidos desde fullName cuando identificación está vacía', () => {
@@ -121,41 +114,24 @@ describe('sections constants', () => {
     expect(legalDraft.companyName).toBe('Empresa Demo SAS');
   });
 
-  it('no cuenta coordenadas dentro de la completitud de Dirección', () => {
-    expect(getSectionCompletionFields('location', null)).toEqual([
-      'department',
-      'municipality',
-      'address',
-      'postalCode',
-      'stratum',
-      'neighborhood',
-    ]);
-  });
-
-  it('el estrato es opcional con uso no residencial y requerido solo con uso residencial', () => {
-    expect(getSectionCompletionFields('location', 'PERSONA_JURIDICA')).not.toContain('stratum');
-    expect(getSectionCompletionFields('location', 'JURIDICA')).not.toContain('stratum');
-    expect(getSectionCompletionFields('location', 'PERSONA_JURIDICA', 'RESIDENTIAL')).not.toContain(
-      'stratum',
-    );
-    expect(getSectionCompletionFields('location', 'PERSONA_NATURAL')).toContain('stratum');
-    expect(getSectionCompletionFields('location', 'PERSONA_NATURAL', 'RESIDENTIAL')).toContain(
-      'stratum',
-    );
-    expect(getSectionCompletionFields('location', 'NATURAL', 'PYME')).not.toContain('stratum');
+  it('el estrato es requerido solo con uso residencial', () => {
+    expect(isExpedienteStratumRequired('PERSONA_JURIDICA', 'RESIDENTIAL')).toBe(false);
+    expect(isExpedienteStratumRequired('JURIDICA', null)).toBe(false);
     expect(isExpedienteStratumRequired('PERSONA_NATURAL', '')).toBe(true);
+    expect(isExpedienteStratumRequired('NATURAL', 'PYME')).toBe(false);
     expect(isExpedienteStratumRequired('Persona natural', 'SOHO')).toBe(false);
   });
 
-  it('un estrato 0 histórico o Comercial no cuentan como completos y cambiar a Comercial es un cambio', () => {
-    expect(calculateSectionCompletion(['stratum'], { stratum: '0' })).toBe(0);
-    expect(calculateSectionCompletion(['stratum'], { stratum: STRATUM_COMMERCIAL_VALUE })).toBe(0);
-    expect(calculateSectionCompletion(['stratum'], { stratum: '3' })).toBe(100);
-    expect(PLACEHOLDERS.stratum).toBe('Estrato 1 a 6');
+  it('un estrato 0 histórico se lee como 0', () => {
+    expect(buildDraftValues({ stratum: 0 } as ExpedienteRecord).stratum).toBe('0');
+  });
 
-    const saved = buildDraftValues({ stratum: 0 } as ExpedienteRecord);
-    expect(saved.stratum).toBe('0');
-    expect(getDirtySections({ ...saved, stratum: '' }, saved).has('location')).toBe(true);
+  it('la identidad se lee como VERIFIED o NOT_VERIFIED exactos', () => {
+    const read = (identityVerified: string | null) =>
+      buildDraftValues({ identityVerified } as ExpedienteRecord).identityVerified;
+    expect(read(null)).toBe('');
+    expect(read('verified')).toBe('VERIFIED');
+    expect(read('PENDING')).toBe('NOT_VERIFIED');
   });
 
   it('al guardar, el uso no residencial envía null para Comercial y el residencial omite el vacío, el 0 y Comercial', () => {
@@ -172,17 +148,6 @@ describe('sections constants', () => {
     expect(getStratumPayloadValue('2', 'PERSONA_NATURAL')).toBe('2');
   });
 
-  it('sí exige coordenadas dentro de la completitud de Viabilidad técnica', () => {
-    expect(getSectionCompletionFields('technical_feasibility', null)).toEqual([
-      'feasibility',
-      'candidateTechnologies',
-      'evaluationSource',
-      'technicalConfidence',
-      'latitude',
-      'longitude',
-    ]);
-  });
-
   it('usa copy claro para cobertura y justificación técnica', () => {
     expect(FIELD_LABELS.coverageResult).toBe('Resultado de cobertura');
     expect(FIELD_LABELS.technicalObservations).toBe('Justificación técnica');
@@ -192,58 +157,6 @@ describe('sections constants', () => {
     expect(FIELD_PLACEHOLDERS.technicalObservations).toBe(
       'Explica brevemente la razón de la decisión técnica.',
     );
-  });
-
-  it('valida contacto principal cuando la identificación es persona jurídica', () => {
-    expect(
-      getIdentificationValidationMessage({
-        personType: 'PERSONA_JURIDICA',
-        documentType: 'NIT',
-        documentNumber: '900123456',
-        companyName: 'Empresa Demo SAS',
-        primaryContactName: '',
-        primaryContactRole: 'Representante legal',
-      }),
-    ).toBe('Nombre del contacto principal es requerido.');
-  });
-
-  it('valida apellidos cuando la identificación es persona natural', () => {
-    expect(
-      getIdentificationValidationMessage({
-        personType: 'PERSONA_NATURAL',
-        documentType: 'CC',
-        documentNumber: '1012345678',
-        firstName: 'Laura',
-        lastName: '   ',
-      }),
-    ).toBe('Apellidos es requerido.');
-  });
-
-  it('permite guardar identificación cuando los campos requeridos están completos', () => {
-    expect(
-      getIdentificationValidationMessage({
-        personType: 'PERSONA_JURIDICA',
-        documentType: 'NIT',
-        documentNumber: '900123456',
-        companyName: 'Empresa Demo SAS',
-        primaryContactName: 'Laura Perez',
-        primaryContactRole: 'Representante legal',
-      }),
-    ).toBeNull();
-  });
-});
-
-describe('getDirtySections', () => {
-  it('marca solo la sección cuyo campo difiere de lo guardado', () => {
-    const saved = { phonePrimary: '3001112233', address: 'Calle 1' };
-    expect([...getDirtySections(saved, saved)]).toEqual([]);
-    expect([...getDirtySections({ ...saved, phonePrimary: '3009998877' }, saved)]).toEqual([
-      'contact',
-    ]);
-  });
-
-  it('trata vacío y ausente como el mismo valor', () => {
-    expect([...getDirtySections({ altContactName: '' }, {})]).toEqual([]);
   });
 });
 
@@ -265,25 +178,15 @@ describe('viabilidad técnica: campos faltantes', () => {
       evaluationSource: 'DESK',
     };
     expect(getTechnicalFeasibilityMissingFields(values)).toEqual(['technicalObservations']);
-    expect(getTechnicalFeasibilityMissingMessage(values)).toBe(
-      'Para guardar como Validación técnica requerida falta: Justificación técnica.',
-    );
   });
 
-  it('No viable lista varios faltantes con «y»', () => {
-    expect(getTechnicalFeasibilityMissingMessage({ feasibility: 'NOT_VIABLE' })).toBe(
-      'Para guardar como No viable faltan: Fuente de evaluación y Justificación técnica.',
-    );
-  });
-
-  it('sin faltantes o sin resultado devuelve vacío y null', () => {
+  it('sin faltantes o sin resultado devuelve vacío', () => {
     const complete = {
       feasibility: 'NOT_VIABLE',
       evaluationSource: 'DESK',
       technicalObservations: ' Sin red ',
     };
     expect(getTechnicalFeasibilityMissingFields(complete)).toEqual([]);
-    expect(getTechnicalFeasibilityMissingMessage(complete)).toBeNull();
     expect(getTechnicalFeasibilityMissingFields({})).toEqual([]);
   });
 });

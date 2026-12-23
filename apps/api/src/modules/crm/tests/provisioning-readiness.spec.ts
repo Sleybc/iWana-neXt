@@ -1,5 +1,7 @@
 import { ExpedienteStatus, SubscriberStatus } from '@iwana/shared';
+import type { ConsentRecord } from '../expedientes/entities/consent-record-v2.entity';
 import {
+  evaluateLegalConsent,
   evaluateProvisioningReadiness,
   isBlockingLegalComplianceStatus,
   PROVISIONING_READINESS_STATUS,
@@ -113,5 +115,68 @@ describe('provisioning-readiness', () => {
     expect(isBlockingLegalComplianceStatus('rechazado')).toBe(true);
     expect(isBlockingLegalComplianceStatus('válido')).toBe(false);
     expect(isBlockingLegalComplianceStatus(null)).toBe(false);
+    expect(isBlockingLegalComplianceStatus('NOT_AUTHORIZED')).toBe(true);
+    expect(isBlockingLegalComplianceStatus('AUTHORIZED')).toBe(false);
+  });
+
+  describe('evaluateLegalConsent', () => {
+    const authorization = {
+      consentType: 'TRATAMIENTO_DATOS',
+      status: 'ACEPTADO',
+      legacyAccepted: true,
+      obtainedAt: new Date('2026-12-01T00:00:00Z'),
+      revokedAt: null,
+      updatedAt: new Date('2026-12-01T00:00:00Z'),
+    } as ConsentRecord;
+    const revoked = { ...authorization, revokedAt: new Date('2026-12-02T00:00:00Z') };
+    const evaluate = (
+      identityVerified: string | null,
+      legalComplianceStatus: string | null,
+      consents: ConsentRecord[],
+      dataConsentRevoked = false,
+    ) =>
+      evaluateLegalConsent({
+        dataConsentRevoked,
+        identityVerified,
+        legalComplianceStatus,
+        consents,
+      });
+
+    it('NOT_AUTHORIZED bloquea sin autorización vigente y no con ella', () => {
+      expect(evaluate('VERIFIED', 'NOT_AUTHORIZED', [])).toEqual({
+        hasMinimumConsent: false,
+        isBlockedByLegalStatus: true,
+      });
+      expect(evaluate('VERIFIED', 'NOT_AUTHORIZED', [revoked])).toEqual({
+        hasMinimumConsent: false,
+        isBlockedByLegalStatus: true,
+      });
+      expect(evaluate('VERIFIED', 'NOT_AUTHORIZED', [authorization])).toEqual({
+        hasMinimumConsent: true,
+        isBlockedByLegalStatus: false,
+      });
+    });
+
+    it('acepta la autorización registrada o el valor antiguo AUTHORIZED', () => {
+      expect(evaluate('VERIFIED', null, [authorization]).hasMinimumConsent).toBe(true);
+      expect(evaluate('VERIFIED', 'AUTHORIZED', []).hasMinimumConsent).toBe(true);
+      expect(evaluate('VERIFIED', null, []).hasMinimumConsent).toBe(false);
+      expect(evaluate('VERIFIED', null, [revoked]).hasMinimumConsent).toBe(false);
+    });
+
+    it('exige identidad verificada y que no haya revocación', () => {
+      expect(evaluate('NOT_VERIFIED', 'AUTHORIZED', [authorization]).hasMinimumConsent).toBe(false);
+      expect(evaluate(null, 'AUTHORIZED', [authorization]).hasMinimumConsent).toBe(false);
+      expect(evaluate('VERIFIED', 'AUTHORIZED', [authorization], true).hasMinimumConsent).toBe(
+        false,
+      );
+    });
+
+    it('sin oportunidad no hay consentimiento ni bloqueo legal', () => {
+      expect(evaluateLegalConsent(null)).toEqual({
+        hasMinimumConsent: false,
+        isBlockedByLegalStatus: false,
+      });
+    });
   });
 });

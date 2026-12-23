@@ -120,7 +120,7 @@ async function createDraftContract(
         evaluationSource: 'TECHNICAL_SITE_VISIT',
       },
     ],
-    ['legal_consent', { identityVerified: 'VERIFIED', legalComplianceStatus: 'APPROVED' }],
+    ['legal_consent', { identityVerified: 'VERIFIED' }],
   ];
   for (const [section, data] of sections) {
     await api(page, admin.token, 'PATCH', `/crm/expedientes/${expediente.id}/sections/${section}`, {

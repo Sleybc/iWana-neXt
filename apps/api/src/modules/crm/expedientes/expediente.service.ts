@@ -111,10 +111,8 @@ import {
   type StoredDocumentSupportVersion,
 } from './document-support.types';
 import { isValidStratum } from './stratum';
-import {
-  evaluateProvisioningReadiness,
-  isBlockingLegalComplianceStatus,
-} from '../provisioning-readiness';
+import { evaluateLegalConsent, evaluateProvisioningReadiness } from '../provisioning-readiness';
+import { hasCurrentDataAuthorization, IDENTITY_VERIFICATION_VALUES } from './data-authorization';
 import { SubscribersService } from '../subscribers/subscribers.service';
 import { evaluateSubscriberFiscalCompleteness } from '../subscribers/subscriber-fiscal-completeness.service';
 import { hasRealContact } from '../subscribers/subscriber-contact.util';
@@ -1155,11 +1153,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     const { schemaName } = TenantContext.getOrThrow();
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const entity = await this.lockExpedienteForMutation(qr, id);
-      const updateData = this.buildSectionUpdate(
-        dto.section,
-        dto.data,
-        Boolean(entity.documentNumberEncrypted),
-      );
+      const updateData = this.buildSectionUpdate(dto.section, dto.data, entity);
       const effectiveUpdateData = this.extractMeaningfulUpdateData(entity, updateData);
       if (Object.keys(effectiveUpdateData).length === 0) {
         return { updated: entity, changedFields: effectiveUpdateData, changed: false };
@@ -1207,6 +1201,28 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     await this.syncCompleteness(id, schemaName);
 
     return this.findById(updated.id);
+  }
+
+  /** 422 si la oportunidad no tiene autorización de tratamiento vigente. */
+  async assertDataAuthorization(expedienteId: string, manager?: EntityManager): Promise<void> {
+    const find = (source: EntityManager) =>
+      source.find(ConsentRecord, {
+        where: { expedienteId },
+        order: { obtainedAt: 'ASC', id: 'ASC' },
+      });
+    const consents = manager
+      ? await find(manager)
+      : await runInTenantSchema(this.dataSource, TenantContext.getOrThrow().schemaName, (qr) =>
+          find(qr.manager),
+        );
+
+    if (!hasCurrentDataAuthorization(consents)) {
+      throw new UnprocessableEntityException({
+        code: 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED',
+        message:
+          'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.',
+      });
+    }
   }
 
   /**
@@ -1266,47 +1282,6 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       });
     }
 
-    if (toStatus === ExpedienteStatus.LISTO_PARA_INSTALACION) {
-      const sourceConsents = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
-        qr.manager.find(ConsentRecord, {
-          where: { expedienteId: id },
-          order: { obtainedAt: 'ASC', id: 'ASC' },
-        }),
-      );
-      const treatmentTimeline: Array<{ granted: boolean; at: Date }> = [];
-
-      for (const consent of sourceConsents) {
-        if (
-          consent.consentType !== ConsentType.TRATAMIENTO_DATOS &&
-          consent.consentType !== ConsentType.CONTACTO_OPERATIVO
-        ) {
-          continue;
-        }
-
-        const revokedAt =
-          consent.revokedAt ??
-          (consent.status === ConsentStatus.REVOCADO ? consent.updatedAt : null);
-        const accepted =
-          consent.status === ConsentStatus.ACEPTADO ||
-          consent.status === ConsentStatus.REVOCADO ||
-          consent.legacyAccepted === true ||
-          revokedAt !== null;
-        treatmentTimeline.push({ granted: accepted, at: consent.obtainedAt });
-        if (revokedAt) treatmentTimeline.push({ granted: false, at: revokedAt });
-      }
-
-      const latestTreatment = treatmentTimeline
-        .sort((left, right) => right.at.getTime() - left.at.getTime())
-        .at(0);
-      if (!latestTreatment?.granted) {
-        throw new UnprocessableEntityException({
-          code: 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED',
-          message:
-            'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Consentimientos.',
-        });
-      }
-    }
-
     const now = new Date();
     const statusChange = {
       tenantId,
@@ -1339,6 +1314,9 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         (current.status as ExpedienteStatus) === toStatus
       ) {
         return true;
+      }
+      if (toStatus === ExpedienteStatus.LISTO_PARA_INSTALACION) {
+        await this.assertDataAuthorization(id, qr.manager);
       }
       if (current.status !== fromStatus) throw expedienteChangedConflict();
       current.previousStatus = fromStatus;
@@ -2433,13 +2411,13 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
   private buildSectionUpdate(
     section: string,
     data: Record<string, unknown>,
-    hasStoredDocument = false,
+    stored: ExpedienteRecord,
   ): Record<string, unknown> {
     const result: Record<string, unknown> = {};
 
     switch (section) {
       case ExpedienteSection.IDENTIFICATION:
-        return this.buildIdentificationSectionUpdate(data, hasStoredDocument);
+        return this.buildIdentificationSectionUpdate(data, stored);
 
       case ExpedienteSection.CONTACT:
         if (data.phonePrimary)
@@ -2571,7 +2549,8 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         break;
 
       case ExpedienteSection.LEGAL_CONSENT:
-        if (data.identityVerified) result.identityVerified = String(data.identityVerified);
+        if (data.identityVerified)
+          result.identityVerified = this.requireIdentityVerification(data.identityVerified);
         if (data.legalComplianceStatus)
           result.legalComplianceStatus = String(data.legalComplianceStatus);
         break;
@@ -2640,6 +2619,11 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       }
 
       return currentValue.every((value, index) => value === nextValue[index]);
+    }
+
+    // Las columnas `numeric` llegan de PostgreSQL como texto.
+    if (typeof nextValue === 'number') {
+      return Number(currentValue) === nextValue;
     }
 
     if (currentValue instanceof Date && nextValue instanceof Date) {
@@ -2725,64 +2709,69 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     });
   }
 
+  /**
+   * Guardado parcial: solo se exigen el tipo de persona y el nombre. Un dato ausente o vacío
+   * conserva lo guardado (incluido el documento restringido que el portal no reenvía, S-13).
+   */
   private buildIdentificationSectionUpdate(
     data: Record<string, unknown>,
-    hasStoredDocument: boolean,
+    stored: ExpedienteRecord,
   ): Record<string, unknown> {
     const personType = this.requireAllowedValue(
       data.personType,
       ['PERSONA_NATURAL', 'PERSONA_JURIDICA'],
       'Tipo de persona',
     );
-    const documentType = this.requireAllowedValue(
-      data.documentType,
-      DOCUMENT_TYPE_OPTIONS,
-      'Tipo de documento',
-    );
-    // Sin `crm.subscribers.document.read` el portal no reenvía el documento: se conserva (S-13).
-    const documentFields =
-      data.documentNumber === undefined && hasStoredDocument
-        ? {}
-        : this.buildDocumentNumberFields(
-            this.requireNonEmptyText(data.documentNumber, 'Numero de documento'),
-          );
+    const sent = (value: unknown): string => this.sanitizePlainText(String(value ?? ''));
+    const result: Record<string, unknown> = { personType };
+
+    if (sent(data.documentType)) {
+      result.documentType = this.requireAllowedValue(
+        data.documentType,
+        DOCUMENT_TYPE_OPTIONS,
+        'Tipo de documento',
+      );
+    }
+    if (sent(data.documentNumber)) {
+      Object.assign(result, this.buildDocumentNumberFields(sent(data.documentNumber)));
+    }
+    if (data.identityVerified) {
+      result.identityVerified = this.requireIdentityVerification(data.identityVerified);
+    }
 
     if (personType === 'PERSONA_NATURAL') {
-      const firstName = this.requireNonEmptyText(data.firstName, 'Nombres');
-      const lastName = this.requireNonEmptyText(data.lastName, 'Apellidos');
+      const firstName = sent(data.firstName) || (stored.firstName ?? '');
+      const lastName = sent(data.lastName) || (stored.lastName ?? '');
+      if (!firstName && !lastName) {
+        throw new BadRequestException('Nombres o apellidos son requeridos');
+      }
+      if (sent(data.firstName)) result.firstName = firstName;
+      if (sent(data.lastName)) result.lastName = lastName;
       return {
-        personType,
-        firstName: this.sanitizePlainText(String(firstName)),
-        lastName: this.sanitizePlainText(String(lastName)),
+        ...result,
         companyName: null,
         primaryContactName: null,
         primaryContactRole: null,
-        documentType,
-        ...documentFields,
-        fullName: `${firstName} ${lastName}`.trim(),
+        fullName: [firstName, lastName].filter(Boolean).join(' '),
       };
     }
 
-    const companyName = this.requireNonEmptyText(data.companyName, 'Razon social');
-    const primaryContactName = this.requireNonEmptyText(
-      data.primaryContactName,
-      'Contacto principal',
+    const companyName = this.requireNonEmptyText(
+      sent(data.companyName) || stored.companyName,
+      'Razon social',
     );
-    const primaryContactRole = this.requireNonEmptyText(
-      data.primaryContactRole,
-      'Cargo del contacto',
+    if (sent(data.companyName)) result.companyName = companyName;
+    if (sent(data.primaryContactName)) result.primaryContactName = sent(data.primaryContactName);
+    if (sent(data.primaryContactRole)) result.primaryContactRole = sent(data.primaryContactRole);
+    return { ...result, firstName: null, lastName: null, fullName: companyName };
+  }
+
+  private requireIdentityVerification(value: unknown): string {
+    return this.requireAllowedValue(
+      value,
+      [...IDENTITY_VERIFICATION_VALUES],
+      'Verificación de identidad',
     );
-    return {
-      personType,
-      firstName: null,
-      lastName: null,
-      companyName: this.sanitizePlainText(String(companyName)),
-      primaryContactName: this.sanitizePlainText(String(primaryContactName)),
-      primaryContactRole: this.sanitizePlainText(String(primaryContactRole)),
-      documentType,
-      ...documentFields,
-      fullName: String(companyName),
-    };
   }
 
   private buildDocumentNumberFields(documentNumber: string): Record<string, unknown> {
@@ -3301,7 +3290,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       entity.status === ExpedienteStatus.CLIENTE_ACTIVO;
 
     const isBlockedByConsent = Boolean(entity.dataConsentRevoked);
-    const isBlockedByLegalStatus = isBlockingLegalComplianceStatus(entity.legalComplianceStatus);
+    const { hasMinimumConsent, isBlockedByLegalStatus } = evaluateLegalConsent(entity);
 
     return evaluateProvisioningReadiness({
       expedienteStatus: entity.status,
@@ -3328,9 +3317,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       hasTicketReference: Boolean(entity.ticketId),
       hasWorkOrderReference: Boolean(entity.workOrderId),
       hasAssignedTechnician: Boolean(entity.workOrderId),
-      hasMinimumConsent: Boolean(
-        !entity.dataConsentRevoked && entity.identityVerified && entity.legalComplianceStatus,
-      ),
+      hasMinimumConsent,
       isBlocked: isBlockedByConsent || isBlockedByLegalStatus || !hasOperationalStage,
       blockedReason: isBlockedByConsent
         ? 'El consentimiento de datos está revocado para este expediente.'

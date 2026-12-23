@@ -1,13 +1,7 @@
-import { BriefcaseBusiness, MapPin, Phone, ShieldCheck, UserRound, Wrench } from 'lucide-react';
 import { isStratumRequired, PersonType } from '@iwana/shared';
 import { STRATUM_COMMERCIAL_LABEL } from '@/components/crm/stratum-commercial';
-import type {
-  CompletenessResult,
-  ExpedienteRecord,
-  SectionCompletenessItem,
-} from '@/lib/api-client';
+import type { ExpedienteRecord } from '@/lib/api-client';
 import {
-  ACQUISITION_CHANNEL_OPTIONS,
   CUSTOMER_SEGMENT_OPTIONS,
   DEPARTAMENTO_DEFAULT,
   DEPARTAMENTOS,
@@ -18,10 +12,9 @@ import {
   TECHNOLOGY_OPTION_OPTIONS,
   getMunicipiosByDepartamento,
 } from '@/components/crm/expedientes/expediente-ui';
-import type { CompletenessDimension, DraftValues, SectionConfig, SectionId } from './types';
+import type { DraftValues, SectionId } from './types';
 
 export {
-  ACQUISITION_CHANNEL_OPTIONS,
   CUSTOMER_SEGMENT_OPTIONS,
   DEPARTAMENTO_DEFAULT,
   DEPARTAMENTOS,
@@ -60,35 +53,6 @@ export { STRATUM_COMMERCIAL_LABEL };
 
 export const EMPTY_VALUE = '';
 
-const IDENTIFICATION_REQUIRED_FIELDS_BASE = [
-  'personType',
-  'documentType',
-  'documentNumber',
-] as const;
-const IDENTIFICATION_REQUIRED_FIELDS_NATURAL = ['firstName', 'lastName'] as const;
-const IDENTIFICATION_REQUIRED_FIELDS_JURIDICA = [
-  'companyName',
-  'primaryContactName',
-  'primaryContactRole',
-] as const;
-
-export const BACKEND_SECTION_KEY_BY_UI_SECTION: Record<SectionId | 'document_support', string> = {
-  identification: 'identification',
-  contact: 'contact',
-  location: 'address',
-  commercial_interest: 'customerInterest',
-  technical_feasibility: 'technicalFeasibility',
-  legal_consent: 'legalCompliance',
-  document_support: 'documentSupport',
-};
-
-const NATURAL_PERSON_DOCUMENT_KEYS = ['identity_document', 'utility_bill'] as const;
-const LEGAL_ENTITY_DOCUMENT_KEYS = [
-  'chamber_of_commerce',
-  'rut',
-  'legal_representative_id',
-] as const;
-
 function normalizePersonType(value: string | null | undefined): string {
   return String(value ?? '')
     .normalize('NFD')
@@ -120,10 +84,6 @@ export function canonicalizeExpedientePersonType(value: string | null | undefine
   }
 
   return normalized;
-}
-
-function isLegalEntityPersonType(value: string | null | undefined): boolean {
-  return canonicalizeExpedientePersonType(value) === 'PERSONA_JURIDICA';
 }
 
 function normalizeFullNameSeed(value: string | null | undefined): string {
@@ -265,50 +225,7 @@ export function applyIdentificationDerivedDefaults(values: DraftValues): DraftVa
   };
 }
 
-function getRequiredDocumentKeysByPersonType(
-  personType: string | null | undefined,
-): readonly string[] {
-  return isLegalEntityPersonType(personType)
-    ? LEGAL_ENTITY_DOCUMENT_KEYS
-    : NATURAL_PERSON_DOCUMENT_KEYS;
-}
-
-export function calculateDocumentSupportCompletion(
-  personType: string | null | undefined,
-  documentSupports: ExpedienteRecord['documentSupports'],
-): number {
-  const requiredDocumentKeys = getRequiredDocumentKeysByPersonType(personType);
-
-  if (requiredDocumentKeys.length === 0) {
-    return 0;
-  }
-
-  const supports = documentSupports && typeof documentSupports === 'object' ? documentSupports : {};
-
-  const uploadedCount = requiredDocumentKeys.filter((key) => {
-    const item = supports[key];
-    return (
-      item &&
-      typeof item === 'object' &&
-      Array.isArray((item as { versions?: unknown[] }).versions) &&
-      ((item as { versions?: unknown[] }).versions?.length ?? 0) > 0
-    );
-  }).length;
-
-  return Math.round((uploadedCount / requiredDocumentKeys.length) * 100);
-}
-
-export function getBackendSectionCompletion(
-  sectionCompleteness: SectionCompletenessItem[] | null | undefined,
-  sectionId: SectionId | 'document_support',
-): number | null {
-  const backendKey = BACKEND_SECTION_KEY_BY_UI_SECTION[sectionId];
-  const match = sectionCompleteness?.find((section) => section.key === backendKey);
-  return typeof match?.percentage === 'number' ? match.percentage : null;
-}
-
 export const FIELD_LABELS: Record<string, string> = {
-  fullName: 'Nombre completo',
   customerSegment: 'Tipo de cliente',
   personType: 'Tipo de persona',
   documentType: 'Tipo de documento',
@@ -320,36 +237,28 @@ export const FIELD_LABELS: Record<string, string> = {
   primaryContactRole: 'Cargo del contacto',
   phonePrimary: 'Teléfono principal',
   emailPrimary: 'Correo principal',
-  altContactName: 'Nombre contacto alternativo',
-  altContactPhone: 'Teléfono contacto alternativo',
+  altContactName: 'Contacto alternativo',
+  altContactPhone: 'Teléfono alternativo',
   address: 'Dirección',
   municipality: 'Municipio',
   department: 'Departamento',
   postalCode: 'Código postal',
   stratum: 'Estrato',
-  neighborhood: 'Sector / Barrio',
-  latitude: 'Latitud',
-  longitude: 'Longitud',
+  neighborhood: 'Sector o barrio',
   interestedPlanId: 'Plan de interés',
   additionalProductIds: 'Productos adicionales',
   additionalServiceIds: 'Servicios adicionales',
-  acquisitionChannel: 'Canal de captación',
-  sourceDetail: 'Detalle de origen',
   coverageResult: 'Resultado de cobertura',
-  feasibility: 'Resultado de viabilidad',
+  feasibility: 'Resultado',
   candidateTechnologies: 'Opciones viables',
-  availableTechnology: 'Opción principal recomendada',
+  availableTechnology: 'Opción recomendada',
   technicalConfidence: 'Nivel de certeza',
   evaluationSource: 'Fuente de evaluación',
   technicalObservations: 'Justificación técnica',
-  identityVerified: 'Identidad verificada',
-  legalComplianceStatus: 'Tratamiento de datos personales',
+  identityVerified: 'Identidad',
 };
 
-export const FIELD_PLACEHOLDERS: Record<string, string> = {
-  fullName: 'Nombre o razón social',
-  personType: 'Persona natural o jurídica',
-  documentType: 'CC, NIT, CE...',
+export const FIELD_PLACEHOLDERS = {
   documentNumber: 'Número del documento',
   firstName: 'Nombres del cliente',
   lastName: 'Apellidos del cliente',
@@ -361,24 +270,11 @@ export const FIELD_PLACEHOLDERS: Record<string, string> = {
   altContactName: 'Nombre de quien puede contactar',
   altContactPhone: '3001234567',
   address: 'Dirección principal',
-  municipality: 'Selecciona el municipio',
-  department: 'Cundinamarca',
   postalCode: '252601',
-  stratum: 'Estrato 1 a 6',
   neighborhood: 'Barrio o vereda',
-  latitude: '4.7110',
-  longitude: '-74.0721',
-  interestedPlanId: 'Plan o referencia comercial',
-  additionalProductIds: 'Productos adicionales',
-  additionalServiceIds: 'Servicios adicionales',
-  acquisitionChannel: 'Canal de adquisición',
-  sourceDetail: 'Detalle de campaña u observación',
   coverageResult: 'Describe brevemente la cobertura disponible, si aplica.',
-  feasibility: 'Selecciona el resultado técnico',
   technicalObservations: 'Explica brevemente la razón de la decisión técnica.',
-  identityVerified: 'Verificado / Sin verificar',
-  legalComplianceStatus: 'Autoriza / No autoriza',
-};
+} as const;
 
 const IDENTIFICATION_FIELDS_BASE = ['personType', 'documentType', 'documentNumber'] as const;
 const IDENTIFICATION_FIELDS_NATURAL = [
@@ -402,232 +298,50 @@ export function getIdentificationRelevantFields(
   return IDENTIFICATION_FIELDS_NATURAL;
 }
 
-export function hasPersistedIdentificationData(values: DraftValues): boolean {
-  const relevantFields = getIdentificationRelevantFields(values.personType);
-  return relevantFields.some((field) => values[field]?.trim());
-}
+const COMMERCIAL_FIELDS = [
+  'customerSegment',
+  'interestedPlanId',
+  'additionalProductIds',
+  'additionalServiceIds',
+  'acquisitionChannel',
+  'sourceDetail',
+] as const;
 
-export function getIdentificationValidationMessage(values: DraftValues): string | null {
-  const personType = canonicalizeExpedientePersonType(values.personType);
-
-  if (!personType) {
-    return `${FIELD_LABELS.personType} es requerido.`;
-  }
-
-  if (personType !== 'PERSONA_NATURAL' && personType !== 'PERSONA_JURIDICA') {
-    return `${FIELD_LABELS.personType} no es válido.`;
-  }
-
-  const missingBaseField = IDENTIFICATION_REQUIRED_FIELDS_BASE.find(
-    (field) => !values[field]?.trim(),
-  );
-
-  if (missingBaseField) {
-    return `${FIELD_LABELS[missingBaseField]} es requerido.`;
-  }
-
-  const specificRequiredFields =
-    personType === 'PERSONA_JURIDICA'
-      ? IDENTIFICATION_REQUIRED_FIELDS_JURIDICA
-      : IDENTIFICATION_REQUIRED_FIELDS_NATURAL;
-
-  const missingSpecificField = specificRequiredFields.find((field) => !values[field]?.trim());
-
-  if (missingSpecificField) {
-    return `${FIELD_LABELS[missingSpecificField]} es requerido.`;
-  }
-
-  return null;
-}
-
-/**
- * Campos que edita una sección (los que pinta, envía o cuentan para su avance). Viabilidad técnica
- * también edita latitud y longitud, que se guardan en Dirección.
- */
-export function getSectionEditableFields(sectionId: SectionId): string[] {
-  const section = SECTIONS.find((candidate) => candidate.id === sectionId);
-  if (!section) return [];
-  return [
-    ...new Set([...section.renderFields, ...section.payloadFields, ...section.completionFields]),
-  ];
-}
-
-/** Secciones con cambios sin guardar: algún campo difiere de lo que trajo el servidor. */
-export function getDirtySections(draft: DraftValues, saved: DraftValues): Set<SectionId> {
-  const dirty = new Set<SectionId>();
-  for (const section of SECTIONS) {
-    const changed = getSectionEditableFields(section.id).some(
-      (field) => (draft[field] ?? '') !== (saved[field] ?? ''),
-    );
-    if (changed) dirty.add(section.id);
-  }
-  return dirty;
-}
-
-export const SECTIONS: SectionConfig[] = [
-  {
-    id: 'identification',
-    label: 'Identificación',
-    description: 'Datos base del cliente o razón social.',
-    icon: UserRound,
-    renderFields: [...IDENTIFICATION_FIELDS_NATURAL, ...IDENTIFICATION_FIELDS_JURIDICA.slice(3)],
-    payloadFields: [...IDENTIFICATION_FIELDS_NATURAL, ...IDENTIFICATION_FIELDS_JURIDICA.slice(3)],
-    completionFields: [
-      ...IDENTIFICATION_FIELDS_NATURAL,
-      ...IDENTIFICATION_FIELDS_JURIDICA.slice(3),
-    ],
-  },
-  {
-    id: 'contact',
-    label: 'Contacto',
-    description: 'Canales directos para seguimiento comercial.',
-    icon: Phone,
-    renderFields: ['phonePrimary', 'emailPrimary', 'altContactName', 'altContactPhone'],
-    payloadFields: ['phonePrimary', 'emailPrimary', 'altContactName', 'altContactPhone'],
-    completionFields: ['phonePrimary', 'emailPrimary', 'altContactName', 'altContactPhone'],
-  },
-  {
-    id: 'location',
-    label: 'Dirección',
-    description: 'Dirección del cliente.',
-    icon: MapPin,
-    renderFields: [
-      'department',
-      'municipality',
-      'address',
-      'postalCode',
-      'stratum',
-      'neighborhood',
-    ],
-    payloadFields: [
-      'department',
-      'municipality',
-      'address',
-      'postalCode',
-      'stratum',
-      'neighborhood',
-    ],
-    completionFields: [
-      'department',
-      'municipality',
-      'address',
-      'postalCode',
-      'stratum',
-      'neighborhood',
-    ],
-  },
-  {
-    id: 'commercial_interest',
-    label: 'Interés del cliente',
-    description: 'Plan deseado y origen de la oportunidad.',
-    icon: BriefcaseBusiness,
-    renderFields: [
-      'customerSegment',
-      'interestedPlanId',
-      'additionalProductIds',
-      'additionalServiceIds',
-      'acquisitionChannel',
-      'sourceDetail',
-    ],
-    payloadFields: [
-      'customerSegment',
-      'interestedPlanId',
-      'additionalProductIds',
-      'additionalServiceIds',
-      'acquisitionChannel',
-      'sourceDetail',
-    ],
-    completionFields: ['interestedPlanId', 'acquisitionChannel'],
-  },
-  {
-    id: 'technical_feasibility',
-    label: 'Viabilidad técnica',
-    description: 'Define la viabilidad, las alternativas de conexión y la opción recomendada.',
-    icon: Wrench,
-    renderFields: [
-      'coverageResult',
-      'feasibility',
-      'candidateTechnologies',
-      'availableTechnology',
-      'technicalConfidence',
-      'evaluationSource',
-      'technicalObservations',
-    ],
-    payloadFields: [
-      'coverageResult',
-      'feasibility',
-      'candidateTechnologies',
-      'availableTechnology',
-      'technicalConfidence',
-      'evaluationSource',
-      'technicalObservations',
-    ],
-    completionFields: [
-      'feasibility',
-      'candidateTechnologies',
-      'evaluationSource',
-      'technicalConfidence',
-      'latitude',
-      'longitude',
-    ],
-  },
-  {
-    id: 'legal_consent',
-    label: 'Cumplimiento legal',
-    description: 'Confirma verificación de identidad y autorización de tratamiento de datos.',
-    icon: ShieldCheck,
-    renderFields: ['identityVerified', 'legalComplianceStatus'],
-    payloadFields: ['identityVerified', 'legalComplianceStatus'],
-    completionFields: ['identityVerified', 'legalComplianceStatus'],
-  },
-];
-
-export const DIMENSION_SECTION_GROUPS: Record<CompletenessDimension, readonly SectionId[]> = {
-  commercial: ['identification', 'contact', 'commercial_interest'],
-  legal: ['legal_consent'],
-  technical: ['location', 'technical_feasibility'],
-  operational: [],
+const SECTION_PAYLOAD_FIELDS: Record<SectionId, readonly string[]> = {
+  identification: [...IDENTIFICATION_FIELDS_NATURAL, ...IDENTIFICATION_FIELDS_JURIDICA.slice(3)],
+  contact: ['phonePrimary', 'emailPrimary', 'altContactName', 'altContactPhone'],
+  location: ['department', 'municipality', 'address', 'postalCode', 'stratum', 'neighborhood'],
+  commercial_interest: COMMERCIAL_FIELDS,
+  technical_feasibility: [
+    'coverageResult',
+    'feasibility',
+    'candidateTechnologies',
+    'availableTechnology',
+    'technicalConfidence',
+    'evaluationSource',
+    'technicalObservations',
+  ],
 };
 
-export function getSectionRenderFields(
-  sectionId: SectionId,
-  personType: string | null | undefined,
-): readonly string[] {
-  if (sectionId === 'identification') {
-    return getIdentificationRelevantFields(personType);
-  }
-
-  const section = SECTIONS.find((current) => current.id === sectionId);
-  return section?.renderFields ?? [];
-}
-
+/** Campos del PATCH de una sección; los de identificación dependen del tipo de persona. */
 export function getSectionPayloadFields(
   sectionId: SectionId,
   personType: string | null | undefined,
 ): readonly string[] {
-  if (sectionId === 'identification') {
-    return getIdentificationRelevantFields(personType);
-  }
-
-  const section = SECTIONS.find((current) => current.id === sectionId);
-  return section?.payloadFields ?? [];
+  return sectionId === 'identification'
+    ? getIdentificationRelevantFields(personType)
+    : SECTION_PAYLOAD_FIELDS[sectionId];
 }
 
-export function getSectionCompletionFields(
-  sectionId: SectionId,
-  personType: string | null | undefined,
-  customerSegment?: string | null,
-): readonly string[] {
+/** Campos que edita una sección (los que cuentan para «cambios sin guardar»). */
+export function getSectionEditableFields(sectionId: SectionId): readonly string[] {
   if (sectionId === 'identification') {
-    return getIdentificationRelevantFields(personType);
+    return [...SECTION_PAYLOAD_FIELDS.identification, 'identityVerified'];
   }
-
-  const section = SECTIONS.find((current) => current.id === sectionId);
-  const fields = section?.completionFields ?? [];
-  // El estrato es opcional con uso no residencial: no deja incompleta la sección.
-  return sectionId === 'location' && !isExpedienteStratumRequired(personType, customerSegment)
-    ? fields.filter((field) => field !== 'stratum')
-    : fields;
+  // Las coordenadas viajan con Dirección.
+  return sectionId === 'location'
+    ? [...SECTION_PAYLOAD_FIELDS.location, 'latitude', 'longitude']
+    : SECTION_PAYLOAD_FIELDS[sectionId];
 }
 
 /**
@@ -688,8 +402,12 @@ export function buildDraftValues(
     technicalConfidence: expediente.technicalConfidence ?? EMPTY_VALUE,
     evaluationSource: expediente.evaluationSource ?? EMPTY_VALUE,
     technicalObservations: expediente.technicalObservations ?? EMPTY_VALUE,
-    identityVerified: expediente.identityVerified ?? EMPTY_VALUE,
-    legalComplianceStatus: expediente.legalComplianceStatus ?? EMPTY_VALUE,
+    // La API solo admite `VERIFIED` o `NOT_VERIFIED` exactos; un valor antiguo se lee sin reescribirlo.
+    identityVerified: !expediente.identityVerified
+      ? EMPTY_VALUE
+      : expediente.identityVerified.toUpperCase() === 'VERIFIED'
+        ? 'VERIFIED'
+        : 'NOT_VERIFIED',
   };
 
   return applyIdentificationDerivedDefaults(nextDraft);
@@ -728,77 +446,3 @@ export function getTechnicalFeasibilityMissingFields(values: DraftValues): strin
       : !values[field]?.trim(),
   );
 }
-
-/** «Para guardar como X falta: A y B.»; null si no falta nada. */
-export function getTechnicalFeasibilityMissingMessage(values: DraftValues): string | null {
-  const missing = getTechnicalFeasibilityMissingFields(values).map(
-    (field) => FIELD_LABELS[field] ?? field,
-  );
-  if (missing.length === 0) return null;
-  const result = TECHNICAL_VIABILITY_RESULT_OPTIONS.find(
-    (option) => option.value === values.feasibility?.trim(),
-  )?.label;
-  const list =
-    missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} y ${missing.at(-1)}`;
-  return `Para guardar como ${result} ${missing.length === 1 ? 'falta' : 'faltan'}: ${list}.`;
-}
-
-export function calculateSectionCompletion(fields: readonly string[], values: DraftValues): number {
-  if (fields.length === 0) {
-    return 0;
-  }
-
-  // Un estrato 0 histórico y la opción «0» no son un estrato 1–6: no cuentan como dato completo.
-  const completedFields = fields.filter(
-    (field) =>
-      values[field]?.trim() &&
-      !(field === 'stratum' && [STRATUM_COMMERCIAL_VALUE, '0'].includes(values[field])),
-  ).length;
-  return Math.round((completedFields / fields.length) * 100);
-}
-
-export function calculateDimensionCompletion(
-  sectionIds: readonly SectionId[],
-  sectionCompletionById: Record<string, number>,
-): number {
-  if (sectionIds.length === 0) {
-    return 0;
-  }
-
-  return Math.round(
-    sectionIds.reduce((sum, sectionId) => sum + (sectionCompletionById[sectionId] ?? 0), 0) /
-      sectionIds.length,
-  );
-}
-
-export function getProtectedFieldHelper(
-  expediente: ExpedienteRecord,
-  field: string,
-): string | undefined {
-  if (field === 'phonePrimary' && expediente.phonePrimaryEncrypted) {
-    return 'Teléfono protegido ya registrado. Si lo editas, el valor actual se reemplazará.';
-  }
-
-  if (field === 'emailPrimary' && expediente.emailPrimaryEncrypted) {
-    return 'Correo protegido ya registrado. Si lo editas, el valor actual se reemplazará.';
-  }
-
-  if (field === 'altContactPhone' && expediente.altContactPhoneEncrypted) {
-    return 'Teléfono protegido ya registrado. Si lo editas, el valor actual se reemplazará.';
-  }
-
-  return undefined;
-}
-
-export const DEFAULT_PRODUCTS = [
-  { id: 'default-tvbox', name: 'TvBox', category: 'ENTERTAINMENT' },
-  { id: 'default-decoder', name: 'Decodificador adicional', category: 'ENTERTAINMENT' },
-  { id: 'default-camaras', name: 'Cámaras de seguridad', category: 'SECURITY' },
-  { id: 'default-dvr', name: 'DVR / NVR', category: 'SECURITY' },
-  { id: 'default-alarma', name: 'Alarma residencial', category: 'SECURITY' },
-  { id: 'default-router', name: 'Router WiFi mesh', category: 'CONNECTIVITY' },
-  { id: 'default-extensor', name: 'Extensor de cobertura', category: 'CONNECTIVITY' },
-  { id: 'default-ip', name: 'IP estática', category: 'CONNECTIVITY' },
-  { id: 'default-soporte', name: 'Soporte prioritario', category: 'BUSINESS' },
-  { id: 'default-linea', name: 'Línea telefónica adicional', category: 'BUSINESS' },
-] as const;

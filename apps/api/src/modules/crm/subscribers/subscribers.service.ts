@@ -99,10 +99,7 @@ import {
   calculateNitVerificationDigit,
   parseExpedienteNit,
 } from '../../../common/crypto/nit-verification-digit.adapter';
-import {
-  evaluateProvisioningReadiness,
-  isBlockingLegalComplianceStatus,
-} from '../provisioning-readiness';
+import { evaluateProvisioningReadiness, evaluateLegalConsent } from '../provisioning-readiness';
 import { PlanCatalogReadPort } from '../../commercial/ports/plan-catalog-read.port';
 import {
   CrmSubscriberReadPort,
@@ -1964,7 +1961,10 @@ export class SubscribersService implements CrmSubscriberReadPort {
       const expedienteId = subscriber.expedienteId;
       const { schemaName } = TenantContext.getOrThrow();
       const expediente = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
-        qr.manager.findOne(ExpedienteRecord, { where: { id: expedienteId } }),
+        qr.manager.findOne(ExpedienteRecord, {
+          where: { id: expedienteId },
+          relations: ['consents'],
+        }),
       );
 
       if (expediente) {
@@ -2137,17 +2137,8 @@ export class SubscribersService implements CrmSubscriberReadPort {
     const hasWorkOrderReference = Boolean(expediente?.workOrderId);
     const hasAssignedTechnician = hasWorkOrderReference;
 
-    const hasMinimumConsent = Boolean(
-      expediente &&
-      !expediente.dataConsentRevoked &&
-      expediente.identityVerified?.trim() &&
-      expediente.legalComplianceStatus?.trim(),
-    );
-
+    const { hasMinimumConsent, isBlockedByLegalStatus } = evaluateLegalConsent(expediente);
     const isBlockedByConsent = Boolean(expediente?.dataConsentRevoked);
-    const isBlockedByLegalStatus = isBlockingLegalComplianceStatus(
-      expediente?.legalComplianceStatus ?? null,
-    );
 
     const blockedReason = isBlockedByConsent
       ? 'El consentimiento de datos está revocado para este expediente.'

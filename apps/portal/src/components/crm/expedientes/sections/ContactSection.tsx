@@ -1,56 +1,53 @@
 'use client';
 
-import { Input, Select } from '@iwana/ui';
-import { FIELD_LABELS, FIELD_PLACEHOLDERS, EMPTY_VALUE } from './constants';
+import { Input } from '@iwana/ui';
+import { DOCUMENT_RESTRICTED_LABEL } from '../../subscribers/subscriber-document-access';
+import { EMPTY_VALUE, FIELD_LABELS, FIELD_PLACEHOLDERS } from './constants';
+import type { FieldErrors } from './section-save';
 import type { DraftValues } from './types';
 
 interface ContactSectionProps {
   draftValues: DraftValues;
   onChange: (field: string, value: string) => void;
-  saving: boolean;
-  onSave: () => void;
+  errors?: FieldErrors;
+  /** Sin permiso de contacto los datos no llegan ni se envían: no se dejan escribir. */
+  contactRestricted?: boolean;
 }
 
-export function ContactSection({ draftValues, onChange, saving, onSave }: ContactSectionProps) {
+export function ContactSection({
+  draftValues,
+  onChange,
+  errors = {},
+  contactRestricted = false,
+}: ContactSectionProps) {
+  const field = (name: keyof typeof FIELD_PLACEHOLDERS) => ({
+    id: `contact-${name}`,
+    label: FIELD_LABELS[name]!,
+    value: draftValues[name] ?? EMPTY_VALUE,
+    placeholder: FIELD_PLACEHOLDERS[name],
+    error: errors[name],
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(name, event.target.value),
+  });
+  const restricted = contactRestricted
+    ? { readOnly: true, helperText: DOCUMENT_RESTRICTED_LABEL }
+    : {};
+
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-3 sm:@xs:grid-cols-2">
+      <div className="sm:@xs:col-span-2">
         <Input
-          id="contact-phonePrimary"
-          label={FIELD_LABELS.phonePrimary!}
-          value={draftValues.phonePrimary ?? EMPTY_VALUE}
-          onChange={(event) => onChange('phonePrimary', event.target.value)}
-          placeholder={FIELD_PLACEHOLDERS.phonePrimary!}
-        />
-        <Input
-          id="contact-emailPrimary"
-          label={FIELD_LABELS.emailPrimary!}
-          value={draftValues.emailPrimary ?? EMPTY_VALUE}
-          onChange={(event) => onChange('emailPrimary', event.target.value)}
-          placeholder={FIELD_PLACEHOLDERS.emailPrimary!}
-        />
-      </div>
-      <div className="border-t border-line pt-4" />
-      <div className="grid gap-4 md:grid-cols-2">
-        <Input
-          id="contact-altContactName"
-          label={FIELD_LABELS.altContactName!}
-          value={draftValues.altContactName ?? EMPTY_VALUE}
-          onChange={(event) => onChange('altContactName', event.target.value)}
-          maxLength={160}
-          placeholder={FIELD_PLACEHOLDERS.altContactName!}
-        />
-        <Input
-          id="contact-altContactPhone"
-          label={FIELD_LABELS.altContactPhone!}
+          {...field('phonePrimary')}
+          {...restricted}
           type="tel"
+          inputMode="tel"
           maxLength={10}
-          pattern="3[0-9]{9}"
-          value={draftValues.altContactPhone ?? EMPTY_VALUE}
-          onChange={(event) => onChange('altContactPhone', event.target.value)}
-          placeholder={FIELD_PLACEHOLDERS.altContactPhone!}
         />
       </div>
+      <div className="sm:@xs:col-span-2">
+        <Input {...field('emailPrimary')} {...restricted} type="email" />
+      </div>
+      <Input {...field('altContactName')} {...restricted} maxLength={160} />
+      <Input {...field('altContactPhone')} {...restricted} type="tel" maxLength={10} />
     </div>
   );
 }

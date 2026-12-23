@@ -23,6 +23,7 @@ export function CaseFacts({
   canOpenSubscriber,
   authorizations,
   onOpenAuthorizations,
+  showAuthorizations = true,
 }: {
   responsibility: ResponsibilitySnapshot | null;
   attribution: ExpedienteDetailAttributionSummary | null;
@@ -31,6 +32,8 @@ export function CaseFacts({
   canOpenSubscriber: boolean;
   authorizations: Authorizations;
   onOpenAuthorizations: () => void;
+  /** En «Gestión» tienen tarjeta propia. */
+  showAuthorizations?: boolean;
 }) {
   const person = attribution?.actorName?.trim();
   const originDetails = [
@@ -77,40 +80,42 @@ export function CaseFacts({
             'Aún no se ha creado'
           )}
         </DescriptionItem>
-        <DescriptionItem label="Autorizaciones">
-          {authorizations.state === 'restricted' ? (
-            <span className={MUTED}>Tu perfil no permite consultarlas.</span>
-          ) : authorizations.state === 'loading' ? (
-            <span role="status" className={MUTED}>
-              Consultando autorizaciones…
-            </span>
-          ) : authorizations.state === 'error' ? (
-            <span className="flex flex-wrap items-center gap-2">
-              <span role="alert" className={MUTED}>
-                No pudimos consultarlas.
+        {showAuthorizations ? (
+          <DescriptionItem label="Autorizaciones">
+            {authorizations.state === 'restricted' ? (
+              <span className={MUTED}>Tu perfil no permite consultarlas.</span>
+            ) : authorizations.state === 'loading' ? (
+              <span role="status" className={MUTED}>
+                Consultando autorizaciones…
               </span>
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={() => void authorizations.reload()}
-              >
-                Reintentar
-              </Button>
-            </span>
-          ) : (
-            <>
-              {authorizations.items.map((item) => (
-                <span key={item.purpose} className="block font-normal">
-                  {item.label}: <span className="font-medium">{item.statusLabel}</span>
+            ) : authorizations.state === 'error' ? (
+              <span className="flex flex-wrap items-center gap-2">
+                <span role="alert" className={MUTED}>
+                  No pudimos consultarlas.
                 </span>
-              ))}
-              <Button type="button" variant="link" size="sm" onClick={onOpenAuthorizations}>
-                Ver autorizaciones
-              </Button>
-            </>
-          )}
-        </DescriptionItem>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => void authorizations.reload()}
+                >
+                  Reintentar
+                </Button>
+              </span>
+            ) : (
+              <>
+                {authorizations.items.map((item) => (
+                  <span key={item.purpose} className="block font-normal">
+                    {item.label}: <span className="font-medium">{item.statusLabel}</span>
+                  </span>
+                ))}
+                <Button type="button" variant="link" size="sm" onClick={onOpenAuthorizations}>
+                  Ver autorizaciones
+                </Button>
+              </>
+            )}
+          </DescriptionItem>
+        ) : null}
       </DescriptionList>
     </div>
   );

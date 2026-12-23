@@ -422,7 +422,7 @@ export class ExpedientesController {
   @ApiResponse({
     status: 422,
     description:
-      'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED, SUBSCRIBER_FISCAL_DATA_INCOMPLETE o EXPEDIENTE_CLOSE_EXCEPTION_REASON_REQUIRED (cierre manual sin motivo).',
+      'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED (paso a LISTO_PARA_INSTALACION sin autorización vigente), EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED, SUBSCRIBER_FISCAL_DATA_INCOMPLETE o EXPEDIENTE_CLOSE_EXCEPTION_REASON_REQUIRED (cierre manual sin motivo).',
   })
   async transitionStatus(
     @Param('id', ParseUUIDPipe) id: string,
@@ -444,6 +444,10 @@ export class ExpedientesController {
     const validation = await this.statusTransitionService.validateTransition(id, dto.targetStatus);
 
     if (!validation.valid) {
+      // Sin autorización vigente manda su 422, aunque además falte avance.
+      if (dto.targetStatus === ExpedienteStatus.LISTO_PARA_INSTALACION) {
+        await this.expedienteService.assertDataAuthorization(id);
+      }
       const missingFields = validation.missingFields ?? [];
       throw new BadRequestException({
         code: 'INVALID_STATUS_TRANSITION',

@@ -6,114 +6,111 @@ import {
   EMPTY_VALUE,
   FIELD_LABELS,
   FIELD_PLACEHOLDERS,
-  getIdentificationRelevantFields,
+  canonicalizeExpedientePersonType,
 } from './constants';
+import type { FieldErrors } from './section-save';
 import type { DraftValues } from './types';
 import {
   DOCUMENT_RESTRICTED_CREATE_HELP,
   DOCUMENT_RESTRICTED_EDIT_HELP,
+  DOCUMENT_RESTRICTED_LABEL,
 } from '../../subscribers/subscriber-document-access';
 
 interface IdentificationSectionProps {
   draftValues: DraftValues;
   onChange: (field: string, value: string) => void;
-  saving: boolean;
-  onSave: () => void;
+  errors?: FieldErrors;
   /** Sin acceso al documento: llega enmascarado, es de solo lectura y no se envía. */
   documentRestricted?: boolean;
+  /** Sin permiso de contacto el nombre del contacto principal es de solo lectura. */
+  contactRestricted?: boolean;
 }
 
 export function IdentificationSection({
   draftValues,
   onChange,
+  errors = {},
   documentRestricted = false,
+  contactRestricted = false,
 }: IdentificationSectionProps) {
-  const effectivePersonType = draftValues.personType || null;
+  const field = (name: string) => ({
+    id: `identification-${name}`,
+    label: FIELD_LABELS[name]!,
+    value: draftValues[name] ?? EMPTY_VALUE,
+    ...(errors[name] ? { error: errors[name] } : {}),
+  });
+  const text = (name: keyof typeof FIELD_PLACEHOLDERS, className?: string) => (
+    <div className={className}>
+      <Input
+        {...field(name)}
+        {...(contactRestricted && name === 'primaryContactName'
+          ? { readOnly: true, helperText: DOCUMENT_RESTRICTED_LABEL }
+          : {})}
+        placeholder={FIELD_PLACEHOLDERS[name]}
+        onChange={(event) => onChange(name, event.target.value)}
+      />
+    </div>
+  );
+  const juridica = canonicalizeExpedientePersonType(draftValues.personType) === 'PERSONA_JURIDICA';
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid gap-3 sm:@xs:grid-cols-2">
+      {juridica ? (
+        <>
+          {text('companyName', 'sm:@xs:col-span-2')}
+          {text('primaryContactName')}
+          {text('primaryContactRole')}
+        </>
+      ) : (
+        <>
+          {text('firstName')}
+          {text('lastName')}
+        </>
+      )}
+      <div className="sm:@xs:col-span-2">
         <Select
-          id="identification-personType"
-          label={FIELD_LABELS.personType ?? 'Tipo de persona'}
-          value={draftValues.personType ?? EMPTY_VALUE}
+          {...field('documentType')}
+          onChange={(event) => onChange('documentType', event.target.value)}
+          placeholder="Selecciona el tipo"
+        >
+          {DOCUMENT_TYPE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <Input
+        {...field('documentNumber')}
+        onChange={(event) => onChange('documentNumber', event.target.value)}
+        placeholder={FIELD_PLACEHOLDERS.documentNumber}
+        readOnly={documentRestricted}
+        helperText={
+          documentRestricted
+            ? draftValues.documentNumber
+              ? DOCUMENT_RESTRICTED_EDIT_HELP
+              : DOCUMENT_RESTRICTED_CREATE_HELP
+            : undefined
+        }
+      />
+      <Select
+        {...field('identityVerified')}
+        value={draftValues.identityVerified || 'NOT_VERIFIED'}
+        onChange={(event) => onChange('identityVerified', event.target.value)}
+      >
+        <option value="NOT_VERIFIED">Sin verificar</option>
+        <option value="VERIFIED">Verificada</option>
+      </Select>
+      <div className="sm:@xs:col-span-2">
+        <Select
+          {...field('personType')}
           onChange={(event) => onChange('personType', event.target.value)}
           placeholder="Selecciona el tipo de persona"
         >
           <option value="PERSONA_NATURAL">Persona natural</option>
           <option value="PERSONA_JURIDICA">Persona jurídica</option>
         </Select>
-        <Select
-          id="identification-documentType"
-          label={FIELD_LABELS.documentType ?? 'Tipo de documento'}
-          value={draftValues.documentType ?? EMPTY_VALUE}
-          onChange={(e) => onChange('documentType', e.target.value)}
-          placeholder="Selecciona el tipo"
-        >
-          {DOCUMENT_TYPE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </Select>
-        <Input
-          id="identification-documentNumber"
-          label={FIELD_LABELS.documentNumber!}
-          value={draftValues.documentNumber ?? EMPTY_VALUE}
-          onChange={(event) => onChange('documentNumber', event.target.value)}
-          placeholder={FIELD_PLACEHOLDERS.documentNumber!}
-          readOnly={documentRestricted}
-          helperText={
-            documentRestricted
-              ? draftValues.documentNumber
-                ? DOCUMENT_RESTRICTED_EDIT_HELP
-                : DOCUMENT_RESTRICTED_CREATE_HELP
-              : undefined
-          }
-        />
       </div>
-      {effectivePersonType === 'PERSONA_JURIDICA' ? (
-        <div className="grid gap-4 md:grid-cols-3">
-          <Input
-            id="identification-companyName"
-            label={FIELD_LABELS.companyName!}
-            value={draftValues.companyName ?? EMPTY_VALUE}
-            onChange={(event) => onChange('companyName', event.target.value)}
-            placeholder={FIELD_PLACEHOLDERS.companyName!}
-          />
-          <Input
-            id="identification-primaryContactName"
-            label={FIELD_LABELS.primaryContactName!}
-            value={draftValues.primaryContactName ?? EMPTY_VALUE}
-            onChange={(event) => onChange('primaryContactName', event.target.value)}
-            placeholder={FIELD_PLACEHOLDERS.primaryContactName!}
-          />
-          <Input
-            id="identification-primaryContactRole"
-            label={FIELD_LABELS.primaryContactRole!}
-            value={draftValues.primaryContactRole ?? EMPTY_VALUE}
-            onChange={(event) => onChange('primaryContactRole', event.target.value)}
-            placeholder={FIELD_PLACEHOLDERS.primaryContactRole!}
-          />
-        </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          <Input
-            id="identification-firstName"
-            label={FIELD_LABELS.firstName!}
-            value={draftValues.firstName ?? EMPTY_VALUE}
-            onChange={(event) => onChange('firstName', event.target.value)}
-            placeholder={FIELD_PLACEHOLDERS.firstName!}
-          />
-          <Input
-            id="identification-lastName"
-            label={FIELD_LABELS.lastName!}
-            value={draftValues.lastName ?? EMPTY_VALUE}
-            onChange={(event) => onChange('lastName', event.target.value)}
-            placeholder={FIELD_PLACEHOLDERS.lastName!}
-          />
-        </div>
-      )}
     </div>
   );
 }

@@ -594,12 +594,12 @@ describe('ExpedienteService', () => {
       expediente.id,
       {
         section: ExpedienteSection.LEGAL_CONSENT,
-        data: { identityVerified: 'verified', legalComplianceStatus: 'COMPLIANT' },
+        data: { identityVerified: 'VERIFIED', legalComplianceStatus: 'COMPLIANT' },
       },
       'user-1',
     );
     expect(legal).toEqual(
-      expect.objectContaining({ identityVerified: 'verified', legalComplianceStatus: 'COMPLIANT' }),
+      expect.objectContaining({ identityVerified: 'VERIFIED', legalComplianceStatus: 'COMPLIANT' }),
     );
 
     const billing = await service.updateSection(
@@ -2511,7 +2511,7 @@ describe('ExpedienteService', () => {
       response: {
         code: 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED',
         message:
-          'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Consentimientos.',
+          'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.',
       },
     });
 
@@ -4202,20 +4202,237 @@ describe('ExpedienteService', () => {
       expect(second.documentNumberHash).toBe(hashDocumentNumber('1012345678', testPiiHashKey));
     });
 
-    it('sigue exigiendo el documento si el expediente aún no tiene uno', async () => {
+    it('guarda sin documento cuando el expediente aún no tiene uno', async () => {
       mockTenantWith(buildExpediente({ id: 'exp-empty', documentNumberEncrypted: null }));
 
-      await expect(
-        service.updateSection(
-          'exp-empty',
-          { section: ExpedienteSection.IDENTIFICATION, data: naturalData },
-          'user-1',
-        ),
-      ).rejects.toThrow('Numero de documento');
+      const updated = await service.updateSection(
+        'exp-empty',
+        { section: ExpedienteSection.IDENTIFICATION, data: naturalData },
+        'user-1',
+      );
+
+      expect(updated.fullName).toBe('Laura Perez');
+      expect(updated.documentNumberEncrypted).toBeNull();
     });
   });
 
-  it('rechaza persona juridica sin contacto principal ni cargo', async () => {
+  it('compara como número las columnas numeric que llegan como texto', async () => {
+    const expediente = buildExpediente({
+      id: 'exp-numeric',
+      latitude: '4.5000000' as unknown as number,
+      longitude: '-74.0000000' as unknown as number,
+    });
+    const save = jest.fn(async (_entity: unknown, data: ExpedienteRecord) => data);
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+      callback({
+        manager: {
+          save,
+          update: jest.fn().mockResolvedValue(undefined),
+          findOne: async () => expediente,
+        },
+      }),
+    );
+    completenessCalculatorMock.calculate.mockResolvedValue({ overall: 0 });
+    const locate = (latitude: number) =>
+      service.updateSection(
+        'exp-numeric',
+        { section: ExpedienteSection.LOCATION, data: { latitude, longitude: -74 } },
+        'user-1',
+      );
+
+    await locate(4.5);
+    expect(save).not.toHaveBeenCalled();
+    expect(auditServiceMock.log).not.toHaveBeenCalled();
+
+    await locate(4.6);
+    expect(auditServiceMock.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        newValue: expect.objectContaining({ changedFields: ['latitude'] }),
+      }),
+    );
+  });
+
+  it('findById carga los consentimientos que usa la preparación', async () => {
+    const expediente = buildExpediente({
+      id: 'exp-consents',
+      status: ExpedienteStatus.INSTALACION_AGENDADA,
+      identityVerified: 'VERIFIED',
+    });
+    const authorization = {
+      consentType: ConsentType.TRATAMIENTO_DATOS,
+      status: ConsentStatus.ACEPTADO,
+      obtainedAt: new Date('2026-12-01T00:00:00Z'),
+      revokedAt: null,
+    };
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+      callback({
+        manager: {
+          findOne: async (_entity: unknown, options: { relations?: string[] }) => ({
+            ...expediente,
+            consents: options.relations?.includes('consents') ? [authorization] : undefined,
+          }),
+        },
+      }),
+    );
+    completenessCalculatorMock.calculate.mockResolvedValue({ overall: 0 });
+
+    const result = (await service.findById('exp-consents')) as unknown as {
+      provisioningReadiness: { missingRequirements: string[] };
+    };
+
+    expect(result.provisioningReadiness.missingRequirements.length).toBeGreaterThan(0);
+    expect(result.provisioningReadiness.missingRequirements).not.toContain(
+      'Consentimientos mínimos vigentes',
+    );
+  });
+
+  describe('identificación parcial', () => {
+    const mockTenantWith = (overrides: Partial<ExpedienteRecord>) => {
+      const expediente = buildExpediente({ id: 'exp-partial', ...overrides });
+      const save = jest.fn(async (_entity: unknown, data: ExpedienteRecord) => data);
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            save,
+            update: jest.fn().mockResolvedValue(undefined),
+            findOne: async () => expediente,
+          },
+        }),
+      );
+      completenessCalculatorMock.calculate.mockResolvedValue({ overall: 0 });
+      return { expediente, save };
+    };
+    const saveSection = (section: ExpedienteSection, data: Record<string, unknown>) =>
+      service.updateSection('exp-partial', { section, data }, 'user-1');
+    const identify = (data: Record<string, unknown>) =>
+      saveSection(ExpedienteSection.IDENTIFICATION, data);
+
+    it('guarda solo con nombre y número de documento (CA-04)', async () => {
+      mockTenantWith({});
+
+      const updated = await identify({
+        personType: 'PERSONA_NATURAL',
+        firstName: 'Laura',
+        documentNumber: '1012345678',
+      });
+
+      expect(updated.fullName).toBe('Laura');
+      expect(updated.documentNumberHash).toBe(hashDocumentNumber('1012345678', testPiiHashKey));
+      expect(updated.documentType).toBeNull();
+    });
+
+    it('conserva lo guardado ante campos ausentes o vacíos y recompone el nombre', async () => {
+      const storedCipher = encryptTestValue('1012345678');
+      mockTenantWith({
+        personType: 'PERSONA_NATURAL',
+        firstName: 'Laura',
+        lastName: 'Perez',
+        documentType: 'CC',
+        documentNumberEncrypted: storedCipher,
+        identityVerified: 'VERIFIED',
+      });
+
+      const updated = await identify({
+        personType: 'PERSONA_NATURAL',
+        firstName: '  ',
+        lastName: 'Gómez',
+        documentType: '',
+        documentNumber: '',
+        identityVerified: '',
+      });
+
+      expect(updated).toEqual(
+        expect.objectContaining({
+          firstName: 'Laura',
+          lastName: 'Gómez',
+          fullName: 'Laura Gómez',
+          documentType: 'CC',
+          documentNumberEncrypted: storedCipher,
+          identityVerified: 'VERIFIED',
+        }),
+      );
+    });
+
+    it('en persona jurídica conserva el contacto principal que no llega', async () => {
+      mockTenantWith({
+        personType: 'PERSONA_JURIDICA',
+        companyName: 'Empresa Demo SAS',
+        primaryContactName: 'Contacto sintético',
+        primaryContactRole: 'Cargo sintético',
+      });
+
+      const updated = await identify({ personType: 'PERSONA_JURIDICA', documentType: 'NIT' });
+
+      expect(updated).toEqual(
+        expect.objectContaining({
+          companyName: 'Empresa Demo SAS',
+          fullName: 'Empresa Demo SAS',
+          primaryContactName: 'Contacto sintético',
+          primaryContactRole: 'Cargo sintético',
+          documentType: 'NIT',
+        }),
+      );
+    });
+
+    it('al cambiar de tipo de persona limpia los campos del otro tipo', async () => {
+      mockTenantWith({ personType: 'PERSONA_NATURAL', firstName: 'Laura', lastName: 'Perez' });
+
+      const updated = await identify({
+        personType: 'PERSONA_JURIDICA',
+        companyName: 'Empresa Demo SAS',
+      });
+
+      expect(updated.firstName).toBeNull();
+      expect(updated.lastName).toBeNull();
+      expect(updated.fullName).toBe('Empresa Demo SAS');
+    });
+
+    it.each([
+      ['PERSONA_NATURAL', 'Nombres o apellidos'],
+      ['PERSONA_JURIDICA', 'Razon social'],
+    ])('sin nombre enviado ni guardado rechaza %s', async (personType, message) => {
+      const { save } = mockTenantWith({});
+
+      await expect(identify({ personType, documentNumber: '1012345678' })).rejects.toThrow(message);
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it.each([ExpedienteSection.IDENTIFICATION, ExpedienteSection.LEGAL_CONSENT])(
+      'rechaza una verificación de identidad desconocida en %s',
+      async (section) => {
+        const { save } = mockTenantWith({});
+
+        await expect(
+          saveSection(section, {
+            personType: 'PERSONA_NATURAL',
+            firstName: 'Laura',
+            identityVerified: 'verified',
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('guarda la verificación desde Identificación y audita solo el nombre del campo', async () => {
+      mockTenantWith({ personType: 'PERSONA_NATURAL', firstName: 'Laura' });
+
+      const updated = await identify({
+        personType: 'PERSONA_NATURAL',
+        identityVerified: 'NOT_VERIFIED',
+      });
+
+      expect(updated.identityVerified).toBe('NOT_VERIFIED');
+      expect(auditServiceMock.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          newValue: expect.objectContaining({
+            changedFields: expect.arrayContaining(['identityVerified']),
+          }),
+        }),
+      );
+    });
+  });
+
+  it('acepta persona juridica sin contacto principal ni cargo', async () => {
     const expediente = buildExpediente({ id: 'exp-invalid' });
 
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
@@ -4227,6 +4444,8 @@ describe('ExpedienteService', () => {
         },
       }),
     );
+
+    completenessCalculatorMock.calculate.mockResolvedValue({ overall: 0 });
 
     await expect(
       service.updateSection(
@@ -4242,10 +4461,10 @@ describe('ExpedienteService', () => {
         },
         'user-1',
       ),
-    ).rejects.toThrow('Contacto principal');
+    ).resolves.toEqual(expect.objectContaining({ fullName: 'Empresa Demo SAS' }));
   });
 
-  it('rechaza persona natural sin firstName', async () => {
+  it('acepta persona natural solo con apellidos', async () => {
     const expediente = buildExpediente({ id: 'exp-test' });
 
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
@@ -4257,6 +4476,8 @@ describe('ExpedienteService', () => {
         },
       }),
     );
+
+    completenessCalculatorMock.calculate.mockResolvedValue({ overall: 0 });
 
     await expect(
       service.updateSection(
@@ -4272,7 +4493,7 @@ describe('ExpedienteService', () => {
         },
         'user-1',
       ),
-    ).rejects.toThrow('Nombres');
+    ).resolves.toEqual(expect.objectContaining({ fullName: 'Perez' }));
   });
 
   it('rechaza documentType fuera del catalogo', async () => {

@@ -72,11 +72,11 @@ describe('EditableCard (§3.14 y §3.13)', () => {
     expect(q('[data-variant]').className).toContain('@container');
   });
 
-  it('bajo @md «Editar» queda solo con icono: su texto es sr-only a ese ancho', () => {
+  it('bajo @2xs «Editar» queda solo con icono: su texto es sr-only a ese ancho', () => {
     render();
 
-    expect(editButton().querySelector('span')!.className).toContain('@max-md:sr-only');
-    expect(editButton().className).toContain('@max-md:w-8');
+    expect(editButton().querySelector('span')!.className).toContain('@max-2xs:sr-only');
+    expect(editButton().className).toContain('@max-2xs:w-8');
   });
 
   it('abrir: variant active, formulario con nombre y foco al primer campo editable (salta el readonly)', () => {
@@ -229,5 +229,59 @@ describe('EditableCard (§3.14 y §3.13)', () => {
 
     render({ editable: false });
     expect(container.querySelector('button[aria-label="Editar Contacto"]')).toBeNull();
+  });
+});
+
+describe('EditableCard · cabecera, mensajes y foco a pedido', () => {
+  it('pinta icono decorativo, estado junto al título y el nivel de encabezado pedido', () => {
+    render({ headingLevel: 2, icon: <svg />, status: <span>Falta 1</span> });
+
+    expect(q('h2').textContent).toBe('Contacto');
+    expect(q('h2').parentElement!.textContent).toBe('ContactoFalta 1');
+    expect(q('svg').parentElement!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('enfoca el control de initialFocusId; si no está en el formulario, el primero editable', () => {
+    const extraFields = (
+      <>
+        <input aria-label="Primero" />
+        <input id="segundo" aria-label="Segundo" />
+      </>
+    );
+    render({ fields: extraFields, initialFocusId: 'segundo' });
+    act(() => editButton().click());
+
+    expect(document.activeElement).toBe(q('#segundo'));
+  });
+
+  it('salta el select nativo oculto de Select y enfoca su combobox', () => {
+    render({
+      fields: (
+        <>
+          <select hidden aria-hidden="true" />
+          <button type="button" role="combobox" aria-expanded="false" aria-controls="x">
+            Resultado
+          </button>
+        </>
+      ),
+    });
+    act(() => editButton().click());
+
+    expect(document.activeElement).toBe(q('[role="combobox"]'));
+  });
+
+  it('statusMessage sustituye «Cambios sin guardar» en el pie', () => {
+    render({ dirty: true, statusMessage: 'Corrige el campo marcado' });
+    act(() => editButton().click());
+
+    const status = q('form [role="status"]');
+    expect(status.textContent).toBe('Corrige el campo marcado');
+    expect(status.className).toContain('text-error-700');
+  });
+
+  it('savedMessage sustituye el aviso por defecto', () => {
+    render({ saved: true, savedMessage: 'Cambios guardados.' });
+
+    expect(q('[role="status"]').textContent).toBe('Cambios guardados.');
   });
 });

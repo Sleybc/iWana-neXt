@@ -75,6 +75,18 @@ export function useSubscriberFieldAccess(): SubscriberFieldAccess {
 }
 
 /**
+ * Grupos que la API entrega en la ficha de una oportunidad: solo las claves `.read`; las
+ * `.read_assigned` de la ficha del suscriptor no aplican.
+ */
+export function useExpedienteFieldAccess(): { contact: boolean; address: boolean } {
+  const allows = usePermissionResolver();
+  return {
+    contact: allows([AccessPermissionKey.CRM_SUBSCRIBERS_CONTACT_READ]),
+    address: allows([AccessPermissionKey.CRM_SUBSCRIBERS_ADDRESS_READ]),
+  };
+}
+
+/**
  * Acciones de escritura de la ficha por permiso (ADR-120 ola 1). La API sigue siendo la autoridad
  * (403); la UI deja de ofrecer lo que el rol no puede hacer.
  */

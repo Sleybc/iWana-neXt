@@ -265,7 +265,6 @@ async function seedExpediente(
   });
   await updateSection('legal_consent', {
     identityVerified: 'VERIFIED',
-    legalComplianceStatus: 'APPROVED',
   });
 
   // A18: publicar AUTORIZACION y capturar tratamiento contractual con medio

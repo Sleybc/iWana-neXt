@@ -37,7 +37,6 @@ function Harness({ initial = {} }: { initial?: Record<string, string> }) {
       draftValues={draft}
       onChange={(field, value) => setDraft((current) => ({ ...current, [field]: value }))}
       saving={false}
-      onSave={jest.fn()}
     />
   );
 }
@@ -75,14 +74,7 @@ describe('CommercialInterestSection', () => {
   it('busca planes vía search endpoint al escribir ≥2 caracteres', async () => {
     const onChange = jest.fn();
 
-    render(
-      <CommercialInterestSection
-        draftValues={{}}
-        onChange={onChange}
-        saving={false}
-        onSave={jest.fn()}
-      />,
-    );
+    render(<CommercialInterestSection draftValues={{}} onChange={onChange} saving={false} />);
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Plan de interés' }), {
       target: { value: 'Fi' },
@@ -104,14 +96,7 @@ describe('CommercialInterestSection', () => {
   it('persiste el plan seleccionado y muestra tecnología y velocidades en el input', async () => {
     const onChange = jest.fn();
 
-    render(
-      <CommercialInterestSection
-        draftValues={{}}
-        onChange={onChange}
-        saving={false}
-        onSave={jest.fn()}
-      />,
-    );
+    render(<CommercialInterestSection draftValues={{}} onChange={onChange} saving={false} />);
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Plan de interés' }), {
       target: { value: 'Fi' },
@@ -152,7 +137,6 @@ describe('CommercialInterestSection', () => {
         draftValues={{ interestedPlanId: 'plan-1' }}
         onChange={jest.fn()}
         saving={false}
-        onSave={jest.fn()}
       />,
     );
 
@@ -168,14 +152,7 @@ describe('CommercialInterestSection', () => {
   });
 
   it('renderiza el select de tipo de cliente con las 6 opciones canónicas', async () => {
-    render(
-      <CommercialInterestSection
-        draftValues={{}}
-        onChange={jest.fn()}
-        saving={false}
-        onSave={jest.fn()}
-      />,
-    );
+    render(<CommercialInterestSection draftValues={{}} onChange={jest.fn()} saving={false} />);
 
     const segmentCombobox = screen.getByRole('combobox', { name: 'Tipo de cliente' });
     expect(segmentCombobox).toBeInTheDocument();
@@ -201,14 +178,7 @@ describe('CommercialInterestSection', () => {
   it('persiste el segmento seleccionado en el draft', async () => {
     const onChange = jest.fn();
 
-    render(
-      <CommercialInterestSection
-        draftValues={{}}
-        onChange={onChange}
-        saving={false}
-        onSave={jest.fn()}
-      />,
-    );
+    render(<CommercialInterestSection draftValues={{}} onChange={onChange} saving={false} />);
 
     fireEvent.click(screen.getByRole('combobox', { name: 'Tipo de cliente' }));
 
@@ -219,14 +189,7 @@ describe('CommercialInterestSection', () => {
   });
 
   it('precarga el catálogo de planes al montar con q vacío (minChars=0) y muestra tecnología y velocidades', async () => {
-    render(
-      <CommercialInterestSection
-        draftValues={{}}
-        onChange={jest.fn()}
-        saving={false}
-        onSave={jest.fn()}
-      />,
-    );
+    render(<CommercialInterestSection draftValues={{}} onChange={jest.fn()} saving={false} />);
 
     await waitFor(() => {
       expect(commercialApiMock.searchPlansForPicker).toHaveBeenCalledWith(
@@ -243,14 +206,7 @@ describe('CommercialInterestSection', () => {
   });
 
   it('abre el catálogo de productos y servicios adicionales al enfocar sin texto (minChars=0)', async () => {
-    render(
-      <CommercialInterestSection
-        draftValues={{}}
-        onChange={jest.fn()}
-        saving={false}
-        onSave={jest.fn()}
-      />,
-    );
+    render(<CommercialInterestSection draftValues={{}} onChange={jest.fn()} saving={false} />);
 
     fireEvent.focus(screen.getByRole('combobox', { name: 'Productos adicionales' }));
 

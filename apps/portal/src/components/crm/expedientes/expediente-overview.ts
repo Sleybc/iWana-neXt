@@ -61,7 +61,7 @@ function isTreatmentMissing(authorizations: Authorizations, dataConsentRevoked: 
 // ─── Pendientes ─────────────────────────────────────────────────────────────
 
 export type PendingLevel = 'blocks' | 'activation' | 'complete' | 'recommended';
-export type ExpedienteSectionTarget = SectionId | 'document_support';
+export type ExpedienteSectionTarget = SectionId | 'document_support' | 'authorizations';
 
 export const PENDING_LEVEL_META: Record<
   PendingLevel,
@@ -87,6 +87,8 @@ export interface PendingRow {
   target: PendingTarget;
   /** Posición dentro del rótulo: el orden de secciones de la spec. */
   order: number;
+  /** Claves de los datos agrupados en la fila; las insignias de «Gestión» las cuentan. */
+  fields: readonly string[];
 }
 
 const SECTION_BY_KEY: Record<string, ExpedienteSectionTarget> = {
@@ -95,7 +97,7 @@ const SECTION_BY_KEY: Record<string, ExpedienteSectionTarget> = {
   contact: 'contact',
   technicalFeasibility: 'technical_feasibility',
   customerInterest: 'commercial_interest',
-  legalCompliance: 'legal_consent',
+  legalCompliance: 'authorizations',
   documentSupport: 'document_support',
 };
 const SECTION_ORDER = Object.keys(SECTION_BY_KEY);
@@ -155,8 +157,13 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
   const seen = new Set<string>();
   const groups = new Map<
     string,
-    { level: PendingLevel; key: string; label: string; fields: string[] }
+    { level: PendingLevel; key: string; label: string; fields: string[]; fieldKeys: string[] }
   >();
+  // La fila de la autorización de tratamiento ya lo dice: no se repite como dato de sección.
+  const treatmentListed =
+    authorizations.state === 'ready'
+      ? isTreatmentMissing(authorizations, false)
+      : input.dataConsentRevoked && !subscriber;
   for (const item of [
     ...input.missingRequirements,
     ...input.blockingRequirements,
@@ -166,6 +173,7 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
     const fieldId = `${id}.${item.fieldLabel}`;
     // `operational` (ticket y orden) lo resuelve la visita.
     if (item.sectionKey === 'operational' || seen.has(fieldId)) continue;
+    if (id === 'legalCompliance.dataTreatment' && treatmentListed) continue;
     seen.add(fieldId);
 
     let level: PendingLevel = 'recommended';
@@ -179,8 +187,10 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
       key: item.sectionKey,
       label: item.sectionLabel,
       fields: [],
+      fieldKeys: [],
     };
     group.fields.push(inSentence(item.fieldLabel));
+    group.fieldKeys.push(item.fieldKey);
     groups.set(groupKey, group);
   }
   for (const [groupKey, group] of groups) {
@@ -193,6 +203,7 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
       text: `${group.label}: falta ${group.fields.join(', ')}`,
       target: reachable ? { kind: 'section', section, name: group.label } : { kind: 'none' },
       order: index < 0 ? SECTION_ORDER.length : index,
+      fields: group.fieldKeys,
     });
   }
 
@@ -209,6 +220,7 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
       text: `Autorizaciones: ${revoked ? 'se revocó' : 'falta'} ${inSentence(label)}`,
       target: { kind: 'authorizations', name: inSentence(label) },
       order: AUTHORIZATION_ORDER,
+      fields: [],
     });
   };
   if (authorizations.state === 'ready') {
@@ -241,6 +253,7 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
         text: 'Suscriptor: revisa en su ficha si falta algo',
         target: toRecord(`/dashboard/crm/subscribers/${subscriber.id}`),
         order: SUBSCRIBER_ORDER,
+        fields: [],
       });
     } else if (installing) {
       for (const row of buildSubscriberPendingRows(requirements)) {
@@ -250,6 +263,7 @@ export function getPendingRows(input: PendingInput): PendingRow[] {
           text: row.text,
           target: toRecord(recordHref(row.tab)),
           order: SUBSCRIBER_ORDER,
+          fields: [],
         });
       }
     }

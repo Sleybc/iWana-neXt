@@ -155,7 +155,7 @@ async function findOrCreateSubscriber(page: Page): Promise<string> {
         evaluationSource: 'TECHNICAL_SITE_VISIT',
       },
     ],
-    ['legal_consent', { identityVerified: 'VERIFIED', legalComplianceStatus: 'APPROVED' }],
+    ['legal_consent', { identityVerified: 'VERIFIED' }],
   ];
   for (const [section, data] of sections) {
     await apiJson(page, `/crm/expedientes/${expediente.id}/sections/${section}`, 'PATCH', {

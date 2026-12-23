@@ -1,5 +1,7 @@
 import { ExpedienteStatus, SubscriberStatus } from '@iwana/shared';
 import type { ProvisioningReadinessSummary } from '@iwana/shared';
+import { hasCurrentDataAuthorization, isIdentityVerified } from './expedientes/data-authorization';
+import type { ExpedienteRecord } from './expedientes/entities/expediente-record.entity';
 
 export type { ProvisioningReadinessSummary } from '@iwana/shared';
 
@@ -49,10 +51,35 @@ export function isBlockingLegalComplianceStatus(value: string | null | undefined
   return (
     normalized.includes('NO_AUTORIZA') ||
     normalized.includes('NO AUTORIZA') ||
+    normalized.includes('NOT_AUTHORIZED') ||
     normalized.includes('RECHAZ') ||
     normalized.includes('INVALID') ||
     normalized.includes('INCOMPLETO')
   );
+}
+
+/**
+ * Consentimiento mínimo y bloqueo legal de la oportunidad y del suscriptor. El estado legal
+ * antiguo ya no se edita: una autorización registrada y vigente prevalece sobre él.
+ */
+export function evaluateLegalConsent(
+  expediente: Pick<
+    ExpedienteRecord,
+    'dataConsentRevoked' | 'identityVerified' | 'legalComplianceStatus' | 'consents'
+  > | null,
+): { hasMinimumConsent: boolean; isBlockedByLegalStatus: boolean } {
+  const authorized = hasCurrentDataAuthorization(expediente?.consents ?? []);
+  const legacyStatus = expediente?.legalComplianceStatus;
+
+  return {
+    hasMinimumConsent: Boolean(
+      expediente &&
+      !expediente.dataConsentRevoked &&
+      isIdentityVerified(expediente.identityVerified) &&
+      (authorized || (legacyStatus && normalizeCode(legacyStatus) === 'AUTHORIZED')),
+    ),
+    isBlockedByLegalStatus: !authorized && isBlockingLegalComplianceStatus(legacyStatus),
+  };
 }
 
 function buildMissingRequirements(input: EvaluateProvisioningReadinessInput): string[] {

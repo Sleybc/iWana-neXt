@@ -1,6 +1,7 @@
 import { CustomerSegment } from '@iwana/shared';
 import { ExpedienteSectionCompletenessService } from '../expediente-section-completeness.service';
 import { ExpedienteRecord } from '../entities/expediente-record.entity';
+import { ConsentRecord } from '../entities/consent-record-v2.entity';
 import { type ExpedienteSensitiveFieldPresence } from '../expediente-section-completeness.types';
 
 describe('ExpedienteSectionCompletenessService', () => {
@@ -16,7 +17,7 @@ describe('ExpedienteSectionCompletenessService', () => {
 
     expect(result.sections).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ key: 'identification', percentage: 25 }),
+        expect.objectContaining({ key: 'identification', percentage: 20 }),
         expect.objectContaining({ key: 'address', percentage: 0 }),
         expect.objectContaining({ key: 'contact', percentage: 0 }),
         expect.objectContaining({ key: 'technicalFeasibility', percentage: 0 }),
@@ -51,7 +52,7 @@ describe('ExpedienteSectionCompletenessService', () => {
     });
     const result = service.calculateSummary({
       expediente,
-      consents: [],
+      consents: [buildAuthorization()],
       quotes: [],
       coverageChecks: [],
       sensitiveFieldPresence: {
@@ -144,7 +145,7 @@ describe('ExpedienteSectionCompletenessService', () => {
 
     expect(result.sections).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ key: 'identification', percentage: 75 }),
+        expect.objectContaining({ key: 'identification', percentage: 60 }),
         expect.objectContaining({ key: 'address', percentage: 0 }),
         expect.objectContaining({ key: 'contact', percentage: 0 }),
         expect.objectContaining({ key: 'documentSupport', percentage: 0 }),
@@ -153,6 +154,60 @@ describe('ExpedienteSectionCompletenessService', () => {
     expect(result.installationReadiness).toEqual(
       expect.objectContaining({ status: 'NOT_READY', canTransition: false }),
     );
+  });
+
+  describe('reglas de la pestaña Gestión', () => {
+    const sectionOf = (
+      key: string,
+      overrides: Partial<ExpedienteRecord>,
+      consents: ConsentRecord[] = [],
+    ) =>
+      service
+        .calculateSummary({
+          expediente: buildExpediente(overrides),
+          consents,
+          quotes: [],
+          coverageChecks: [],
+        })
+        .sections.find((section) => section.key === key);
+
+    it.each([
+      ['VERIFIED', false],
+      ['verified', false],
+      ['NOT_VERIFIED', true],
+      [null, true],
+    ])('identidad «%s»: queda pendiente = %s', (identityVerified, pending) => {
+      const missing = sectionOf('identification', { identityVerified })?.missingFields ?? [];
+      expect(missing.some((field) => field.fieldKey === 'identityVerified')).toBe(pending);
+    });
+
+    it('las coordenadas son un solo requisito y cuentan en Dirección, no en Viabilidad', () => {
+      const address = sectionOf('address', {});
+      const technical = sectionOf('technicalFeasibility', {});
+
+      expect(address?.missingFields.filter((field) => field.fieldKey === 'coordinates')).toEqual([
+        expect.objectContaining({ fieldKey: 'coordinates' }),
+      ]);
+      expect(technical?.totalFields).toBe(4);
+      expect(technical?.missingFields.map((field) => field.fieldKey)).not.toContain('coordinates');
+    });
+
+    it('Autorizaciones pide solo la autorización de tratamiento registrada', () => {
+      expect(sectionOf('legalCompliance', { legalComplianceStatus: 'AUTHORIZED' })).toEqual(
+        expect.objectContaining({
+          label: 'Autorizaciones',
+          percentage: 0,
+          totalFields: 1,
+          missingFields: [expect.objectContaining({ fieldKey: 'dataTreatment' })],
+        }),
+      );
+      expect(sectionOf('legalCompliance', {}, [buildAuthorization()])?.percentage).toBe(100);
+      expect(
+        sectionOf('legalCompliance', {}, [
+          buildAuthorization({ revokedAt: new Date('2026-12-02T00:00:00Z') }),
+        ])?.percentage,
+      ).toBe(0);
+    });
   });
 
   describe('estrato en la sección Dirección', () => {
@@ -172,6 +227,8 @@ describe('ExpedienteSectionCompletenessService', () => {
           department: 'Departamento sintético',
           postalCode: '00000',
           neighborhood: 'Sector sintético',
+          latitude: 4.5,
+          longitude: -74,
         }),
         consents: [],
         quotes: [],
@@ -186,6 +243,8 @@ describe('ExpedienteSectionCompletenessService', () => {
                 hasPostalCode: true,
                 hasStratum,
                 hasNeighborhood: true,
+                hasLatitude: true,
+                hasLongitude: true,
               } as ExpedienteSensitiveFieldPresence,
             }),
       });
@@ -267,7 +326,7 @@ describe('ExpedienteSectionCompletenessService', () => {
         identityVerified: 'verified',
         legalComplianceStatus: 'COMPLIANT',
       }),
-      consents: [],
+      consents: [buildAuthorization()],
       quotes: [],
       coverageChecks: [],
       sensitiveFieldPresence: {
@@ -295,6 +354,18 @@ describe('ExpedienteSectionCompletenessService', () => {
     );
   });
 });
+
+function buildAuthorization(overrides: Partial<ConsentRecord> = {}): ConsentRecord {
+  return {
+    consentType: 'TRATAMIENTO_DATOS',
+    status: 'ACEPTADO',
+    legacyAccepted: true,
+    obtainedAt: new Date('2026-12-01T00:00:00Z'),
+    revokedAt: null,
+    updatedAt: new Date('2026-12-01T00:00:00Z'),
+    ...overrides,
+  } as ConsentRecord;
+}
 
 function buildExpediente(overrides: Partial<ExpedienteRecord> = {}): ExpedienteRecord {
   return {

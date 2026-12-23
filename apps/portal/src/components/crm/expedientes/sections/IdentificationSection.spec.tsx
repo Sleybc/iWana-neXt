@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { IdentificationSection } from './IdentificationSection';
 
-const baseProps = { onChange: jest.fn(), saving: false, onSave: jest.fn() };
+const baseProps = { onChange: jest.fn() };
 
 describe('IdentificationSection — documento según crm.subscribers.document.read (S-13)', () => {
   it('sin acceso deja el documento enmascarado en solo lectura con el motivo', () => {
@@ -29,5 +29,13 @@ describe('IdentificationSection — documento según crm.subscribers.document.re
 
     expect(screen.getByLabelText(/número de documento/i)).not.toHaveAttribute('readonly');
     expect(screen.queryByText(/restringido por tu rol/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('IdentificationSection — identidad', () => {
+  it('sin valor guardado muestra «Sin verificar»', () => {
+    render(<IdentificationSection {...baseProps} draftValues={{}} />);
+
+    expect(screen.getByRole('combobox', { name: 'Identidad' })).toHaveTextContent('Sin verificar');
   });
 });

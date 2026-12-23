@@ -234,7 +234,7 @@ describeWithDb('G1 autorización y fallo de conversión contra PostgreSQL real',
       response: {
         code: 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED',
         message:
-          'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Consentimientos.',
+          'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.',
       },
       status: 422,
     });

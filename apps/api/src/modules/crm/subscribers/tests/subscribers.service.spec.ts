@@ -32,6 +32,7 @@ import { VatTreatmentService } from '../vat-treatment.service';
 import { SubscriberStatusTransitionService } from '../subscriber-status-transition.service';
 import { SubscriberFiscalCompletenessService } from '../subscriber-fiscal-completeness.service';
 import { Subscriber } from '../entities/subscriber.entity';
+import { ExpedienteRecord } from '../../expedientes/entities/expediente-record.entity';
 import { Contract } from '../../contracts/entities/contract.entity';
 import { QuoteStatus } from '../../enums/quote-status.enum';
 import { AuditService } from '../../../audit/audit.service';
@@ -2950,6 +2951,87 @@ describe('SubscribersService', () => {
       const result = (service as any).buildProvisioningReadiness(subscriber, expediente);
       expect(result.status).not.toBe('BLOQUEADO');
       expect(result.status).not.toBe('ERROR_REINTENTABLE');
+    });
+  });
+
+  it('la vista 360 carga los consentimientos de la oportunidad', async () => {
+    const subscriber = buildSubscriber({
+      id: 'sub-consents',
+      expedienteId: 'exp-consents',
+      status: SubscriberStatus.ACTIVE,
+      emailEncrypted: 'encrypted-email',
+      phoneEncrypted: 'encrypted-phone',
+      documentNumberEncrypted: null,
+    });
+    const authorization = {
+      consentType: 'TRATAMIENTO_DATOS',
+      status: 'ACEPTADO',
+      obtainedAt: new Date('2026-12-01T00:00:00Z'),
+      revokedAt: null,
+    };
+    const manager = {
+      findOne: jest.fn(async (entity: unknown, options: { relations?: string[] }) =>
+        entity === ExpedienteRecord
+          ? {
+              id: 'exp-consents',
+              createdAt: new Date('2026-12-01T00:00:00Z'),
+              dataConsentRevoked: false,
+              identityVerified: 'VERIFIED',
+              legalComplianceStatus: null,
+              consents: options.relations?.includes('consents') ? [authorization] : undefined,
+            }
+          : subscriber,
+      ),
+      find: jest.fn().mockResolvedValue([]),
+    };
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+      callback({ manager }),
+    );
+
+    const view = await service.get360View(subscriber.id);
+
+    expect(view.provisioningReadiness.missingRequirements.length).toBeGreaterThan(0);
+    expect(view.provisioningReadiness.missingRequirements).not.toContain(
+      'Consentimientos mínimos vigentes',
+    );
+  });
+
+  describe('buildProvisioningReadiness: consentimiento y bloqueo legal', () => {
+    const authorization = {
+      consentType: 'TRATAMIENTO_DATOS',
+      status: 'ACEPTADO',
+      legacyAccepted: true,
+      obtainedAt: new Date('2026-12-01T00:00:00Z'),
+      revokedAt: null,
+      updatedAt: new Date('2026-12-01T00:00:00Z'),
+    };
+    const readiness = (overrides: Record<string, unknown>) =>
+      (service as any).buildProvisioningReadiness(
+        buildSubscriber({ expedienteId: 'exp-1', status: SubscriberStatus.ACTIVE }),
+        {
+          dataConsentRevoked: false,
+          identityVerified: 'VERIFIED',
+          legalComplianceStatus: null,
+          consents: [],
+          ...overrides,
+        },
+      );
+
+    it('NOT_AUTHORIZED bloquea sin autorización vigente y no con ella', () => {
+      expect(readiness({ legalComplianceStatus: 'NOT_AUTHORIZED' }).status).toBe('BLOQUEADO');
+      expect(
+        readiness({ legalComplianceStatus: 'NOT_AUTHORIZED', consents: [authorization] }).status,
+      ).not.toBe('BLOQUEADO');
+    });
+
+    it('«Sin verificar» deja pendiente el consentimiento mínimo', () => {
+      expect(
+        readiness({ identityVerified: 'NOT_VERIFIED', consents: [authorization] })
+          .missingRequirements,
+      ).toContain('Consentimientos mínimos vigentes');
+      expect(readiness({ consents: [authorization] }).missingRequirements).not.toContain(
+        'Consentimientos mínimos vigentes',
+      );
     });
   });
 

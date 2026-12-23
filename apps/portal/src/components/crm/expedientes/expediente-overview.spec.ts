@@ -457,11 +457,30 @@ describe('«Pendientes»', () => {
     ['contact', 'contact'],
     ['technicalFeasibility', 'technical_feasibility'],
     ['customerInterest', 'commercial_interest'],
-    ['legalCompliance', 'legal_consent'],
+    ['legalCompliance', 'authorizations'],
     ['documentSupport', 'document_support'],
   ])('%s abre la sección %s', (key, section) => {
     const [row] = getPendingRows(pending({ missingRequirements: [missing(key, 'S', 'f', 'F')] }));
     expect(row?.target).toEqual({ kind: 'section', section, name: 'S' });
+  });
+
+  it('no repite la autorización de tratamiento que ya tiene su fila', () => {
+    const rows = getPendingRows(
+      pending({
+        missingRequirements: [
+          missing('legalCompliance', 'Autorizaciones', 'dataTreatment', 'Autorización de datos'),
+        ],
+        authorizations: authorizations([
+          authorization('DATA_TREATMENT', 'Tratamiento de datos', 'missing'),
+        ]),
+      }),
+    );
+    expect(rows.map((row) => row.key)).toEqual(['authorization:DATA_TREATMENT']);
+  });
+
+  it('cada fila de datos conserva las claves que agrupa', () => {
+    const [row] = getPendingRows(pending({ missingRequirements: [PHONE] }));
+    expect(row?.fields).toEqual(['phonePrimary']);
   });
 
   it('sin permiso de soportes la fila queda sin destino', () => {

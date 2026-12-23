@@ -605,59 +605,49 @@ test.describe('CRM Expedientes - Sección Contacto: altContactName y altContactP
   test('guarda, persiste y permite limpiar altContactName y altContactPhone', async ({ page }) => {
     const mocks = await setupContactSectionMocks(page);
     await setAuthSession(page);
+
+    const card = page.locator('[data-expediente-section="contact"]');
+    const altContactNameInput = card.getByLabel('Contacto alternativo');
+    const altContactPhoneInput = card.getByLabel('Teléfono alternativo');
+    const openContact = async () => {
+      await page.getByRole('tab', { name: 'Gestión' }).click();
+      await card.getByRole('button', { name: 'Editar Contacto' }).click();
+    };
+    const save = async () => {
+      await card.getByRole('button', { name: 'Guardar', exact: true }).click();
+      await expect(card.getByText(/^(Guardado|Cambios guardados)/)).toBeVisible();
+    };
+
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
-
-    const altContactNameInput = page.getByLabel(/nombre contacto alternativo/i);
-    const altContactPhoneInput = page.getByLabel(/teléfono contacto alternativo/i);
-    await expect(altContactNameInput).toBeVisible();
-    await expect(altContactPhoneInput).toBeVisible();
-
+    await openContact();
     await altContactNameInput.fill('Contacto alterno sintético');
     await altContactPhoneInput.fill('3001234567');
+    await save();
 
-    await page
-      .getByRole('button', { name: /guardar cambios/i })
-      .nth(1)
-      .click();
-    await expect(page.getByText(/sección actualizada correctamente/i)).toBeVisible();
-
-    const savedPayload = mocks.getSavedContactPayload();
-    expect(savedPayload).toMatchObject({
+    expect(mocks.getSavedContactPayload()).toMatchObject({
       altContactName: 'Contacto alterno sintético',
       altContactPhone: '3001234567',
     });
 
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
-
+    await openContact();
     await expect(altContactNameInput).toHaveValue('Contacto alterno sintético');
     await expect(altContactPhoneInput).toHaveValue('3001234567');
 
     await altContactNameInput.clear();
     await altContactPhoneInput.clear();
+    await save();
 
-    await page
-      .getByRole('button', { name: /guardar cambios/i })
-      .nth(1)
-      .click();
-    await expect(page.getByText(/sección actualizada correctamente/i)).toBeVisible();
-
-    const clearedPayload = mocks.getSavedContactPayload();
-    expect(clearedPayload).toMatchObject({
+    expect(mocks.getSavedContactPayload()).toMatchObject({
       altContactName: null,
       altContactPhone: null,
     });
 
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
-
+    await openContact();
     await expect(altContactNameInput).toHaveValue('');
     await expect(altContactPhoneInput).toHaveValue('');
   });
@@ -668,12 +658,9 @@ test.describe('CRM Expedientes - Sección Contacto: altContactName y altContactP
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);
     await page.waitForLoadState('networkidle');
     await page.getByRole('tab', { name: 'Gestión' }).click();
-    await expect(page.getByRole('tablist', { name: 'Secciones de la oportunidad' })).toBeVisible();
+    const card = page.locator('[data-expediente-section="contact"]');
+    await card.getByRole('button', { name: 'Editar Contacto' }).click();
 
-    const altContactPhoneInput = page.getByLabel(/teléfono contacto alternativo/i);
-    await expect(altContactPhoneInput).toBeVisible();
-
-    const maxLength = await altContactPhoneInput.getAttribute('maxlength');
-    expect(maxLength).toBe('10');
+    await expect(card.getByLabel('Teléfono alternativo')).toHaveAttribute('maxlength', '10');
   });
 });

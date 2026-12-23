@@ -493,7 +493,6 @@ async function createExpediente(
   });
   await patchSection('legal_consent', {
     identityVerified: 'VERIFIED',
-    legalComplianceStatus: 'APPROVED',
   });
   await api(page, session, session.admin, 'POST', `/crm/expedientes/${expediente.id}/consents`, {
     consentType: 'TRATAMIENTO_DATOS',

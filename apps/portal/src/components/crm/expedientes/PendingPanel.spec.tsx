@@ -17,6 +17,7 @@ const sectionRow = (index: number): PendingRow => ({
   text: `Sección ${index}: falta dato`,
   target: { kind: 'section', section: 'contact', name: `Sección ${index}` },
   order: index,
+  fields: [],
 });
 
 const handlers = { onOpenSection: jest.fn(), onOpenAuthorizations: jest.fn() };
@@ -47,6 +48,7 @@ describe('PendingPanel', () => {
           text: 'Autorizaciones: falta tratamiento de datos',
           target: { kind: 'authorizations', name: 'tratamiento de datos' },
           order: -1,
+          fields: [],
         },
       ],
     });
@@ -80,6 +82,7 @@ describe('PendingPanel', () => {
           text: 'Teléfono o correo de contacto — ficha del suscriptor, pestaña Datos',
           target: { kind: 'none' },
           order: 8,
+          fields: [],
         },
       ],
     });

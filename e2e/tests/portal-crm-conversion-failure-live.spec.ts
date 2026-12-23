@@ -38,9 +38,6 @@ const REQUIRED_RETRY_MESSAGE =
   'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones y vuelve a intentarlo.';
 const REQUIRED_R8_MESSAGE =
   'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.';
-// La API conserva su texto; la ficha nombra el panel «Autorizaciones».
-const API_R8_MESSAGE =
-  'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Consentimientos.';
 const INTERNAL_OR_PLACEHOLDER =
   /@placeholder\.iwana\.co|0000000000|SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED|crm\.expediente\.ready-for-installation|\b(?:NUEVO_POTENCIAL|EN_COTIZACION|LISTO_PARA_INSTALACION|PROSPECT|ACTIVE)\b/u;
 const missingLiveEnvironment = [
@@ -329,7 +326,6 @@ async function createCompleteExpedienteWithoutConsent(): Promise<{ id: string; f
   });
   await updateSection('legal_consent', {
     identityVerified: 'VERIFIED',
-    legalComplianceStatus: 'APPROVED',
   });
 
   return { id: created.id, fullName };
@@ -419,7 +415,7 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
     expect(r8Response.status()).toBe(422);
     expect((await r8Response.json()) as { code?: string; message?: string }).toMatchObject({
       code: 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED',
-      message: API_R8_MESSAGE,
+      message: REQUIRED_R8_MESSAGE,
     });
     await expect(page.getByText(REQUIRED_R8_MESSAGE, { exact: true })).toBeVisible();
     const unchanged = await expectJson<{ status: string }>(

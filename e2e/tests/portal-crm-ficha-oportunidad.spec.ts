@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { CRM_SUBSCRIBER_KEYS } from './helpers/crm-subscriber-permissions';
 import { mockEffectivePermissions } from './helpers/effective-permissions';
@@ -252,7 +253,10 @@ async function box(locator: Locator) {
 }
 
 async function screenshot(page: Page, name: string, fullPage = false) {
-  if (EVIDENCE_DIR) await page.screenshot({ path: `${EVIDENCE_DIR}/${name}.png`, fullPage });
+  if (!EVIDENCE_DIR) return;
+  // La barra superior es fija: en página completa se captura desde arriba.
+  if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: `${EVIDENCE_DIR}/${name}.png`, fullPage });
 }
 
 const pendingRows = (page: Page) => panel(page, 'Pendientes').getByRole('listitem');
@@ -359,5 +363,706 @@ test.describe('Ficha de oportunidad: «Vista general»', () => {
 
     const stage = await box(page.getByRole('button', { name: 'Cambiar etapa' }));
     expect(stage.width).toBeGreaterThan(300);
+  });
+});
+
+/**
+ * Pestaña «Gestión» (spec 2026-12-23, criterios CA-01 a CA-11) con red simulada y datos
+ * sintéticos. CA-08 es del motor de avance y se prueba en la API.
+ */
+
+type Fields = Record<string, unknown>;
+type GestionCase = 'nueva' | 'pendientes' | 'completa' | 'juridica';
+
+const EMPTY_RECORD: Fields = {
+  id: EXPEDIENTE_ID,
+  tenantId: 'tenant-ficha-e2e',
+  status: 'NUEVO_POTENCIAL',
+  previousStatus: null,
+  statusChangedAt: '2026-08-01T15:00:00.000Z',
+  createdAt: '2026-07-20T15:00:00.000Z',
+  updatedAt: '2026-08-01T15:00:00.000Z',
+  privacyRestricted: false,
+  privacyMarks: [],
+  anonymizedAt: null,
+  anonymizedRequestId: null,
+  dataConsentRevoked: false,
+  subscriberSummary: null,
+  source: 'Manual',
+  acquisitionChannel: 'REFERRAL',
+  additionalProductIds: [],
+  additionalServiceIds: [],
+  candidateTechnologies: [],
+  fullName: 'Cliente Sintético',
+  personType: 'PERSONA_NATURAL',
+  firstName: 'Cliente',
+  lastName: 'Sintético',
+};
+
+const CONTACT_DATA: Fields = {
+  documentType: 'CC',
+  documentNumber: '1000000001',
+  phonePrimary: '3000000001',
+  emailPrimary: 'cliente@example.test',
+};
+
+const COMPLETE_DATA: Fields = {
+  ...CONTACT_DATA,
+  identityVerified: 'VERIFIED',
+  altContactName: 'Contacto de prueba',
+  altContactPhone: '3000000002',
+  address: 'Calle de prueba 1 # 2-3',
+  neighborhood: 'Sector de prueba',
+  municipality: 'EL_COLEGIO',
+  department: 'CUNDINAMARCA',
+  postalCode: '252601',
+  stratum: 3,
+  latitude: 4.58143,
+  longitude: -74.447581,
+  interestedPlanId: 'plan-e2e',
+  customerSegment: 'RESIDENTIAL',
+  feasibility: 'VIABLE',
+  candidateTechnologies: ['FIBER', 'RADIO'],
+  availableTechnology: 'FIBER',
+  technicalConfidence: 'HIGH',
+  evaluationSource: 'TECHNICAL_SITE_VISIT',
+  technicalObservations: 'Cobertura confirmada en el punto de prueba.',
+};
+
+const CASES: Record<GestionCase, Fields> = {
+  nueva: {},
+  pendientes: {
+    ...CONTACT_DATA,
+    address: 'Calle de prueba 1 # 2-3',
+    municipality: 'EL_COLEGIO',
+    department: 'CUNDINAMARCA',
+  },
+  completa: COMPLETE_DATA,
+  juridica: {
+    ...COMPLETE_DATA,
+    personType: 'PERSONA_JURIDICA',
+    firstName: null,
+    lastName: null,
+    fullName: 'Empresa Sintética de Prueba SAS',
+    companyName: 'Empresa Sintética de Prueba SAS',
+    documentType: 'NIT',
+    documentNumber: '900000001',
+    primaryContactName: 'Contacto principal de prueba',
+    primaryContactRole: 'Representante legal',
+    customerSegment: 'PYME',
+    stratum: null,
+  },
+};
+
+/** [sección, rótulo, clave del faltante, campo de la ficha]. */
+const REQUIRED: [string, string, string, string][] = [
+  ['identification', 'Tipo de documento', 'documentType', 'documentType'],
+  ['identification', 'Número de documento', 'documentNumberEncrypted', 'documentNumber'],
+  ['identification', 'Identidad verificada', 'identityVerified', 'identityVerified'],
+  ['address', 'Dirección', 'address', 'address'],
+  ['address', 'Municipio', 'municipality', 'municipality'],
+  ['address', 'Código postal', 'postalCode', 'postalCode'],
+  ['address', 'Coordenadas', 'coordinates', 'latitude'],
+  ['contact', 'Teléfono principal', 'phonePrimaryEncrypted', 'phonePrimary'],
+  ['contact', 'Correo principal', 'emailPrimaryEncrypted', 'emailPrimary'],
+  ['contact', 'Contacto alternativo', 'altContactName', 'altContactName'],
+  ['technicalFeasibility', 'Resultado', 'feasibility', 'feasibility'],
+  ['customerInterest', 'Plan de interés', 'interestedPlanId', 'interestedPlanId'],
+];
+const SECTION_LABELS: Record<string, string> = {
+  identification: 'Identificación',
+  address: 'Dirección',
+  contact: 'Contacto',
+  technicalFeasibility: 'Viabilidad técnica',
+  customerInterest: 'Interés del cliente',
+  legalCompliance: 'Autorizaciones',
+  documentSupport: 'Soportes documentales',
+};
+
+interface GestionOptions {
+  data?: GestionCase;
+  overrides?: Fields;
+  permissions?: readonly string[];
+  theme?: 'light' | 'dark';
+}
+
+const GESTION_PERMISSIONS = [...CRM_SUBSCRIBER_KEYS.ADMIN, 'privacy.read'];
+
+async function mockGestion(page: Page, options: GestionOptions = {}) {
+  const data = options.data ?? 'completa';
+  const record: Fields = { ...EMPTY_RECORD, ...CASES[data], ...options.overrides };
+  const complete = data === 'completa' || data === 'juridica';
+  const state = {
+    record,
+    consented: complete,
+    patches: [] as { section: string; data: Fields }[],
+  };
+  const token = `x.${Buffer.from(
+    JSON.stringify({
+      sub: USER_ID,
+      role: 'ADMIN',
+      tenantId: 'tenant-ficha-e2e',
+      schemaName: 'tenant_ficha_e2e',
+      type: 'tenant',
+      exp: Math.floor(Date.now() / 1000) + 900,
+    }),
+  ).toString('base64url')}.sig`;
+
+  const missing = () => {
+    const rows = REQUIRED.filter(([, , , field]) => !record[field]).map(
+      ([sectionKey, fieldLabel, fieldKey]) => ({
+        sectionKey,
+        sectionLabel: SECTION_LABELS[sectionKey]!,
+        fieldKey,
+        fieldLabel,
+      }),
+    );
+    if (!state.consented) {
+      rows.push({
+        sectionKey: 'legalCompliance',
+        sectionLabel: SECTION_LABELS.legalCompliance!,
+        fieldKey: 'dataTreatment',
+        fieldLabel: 'Autorización de tratamiento de datos',
+      });
+    }
+    if (!complete) {
+      rows.push({
+        sectionKey: 'documentSupport',
+        sectionLabel: SECTION_LABELS.documentSupport!,
+        fieldKey: 'identity_document',
+        fieldLabel: 'Documento de identidad',
+      });
+    }
+    return rows;
+  };
+  const completeness = () => ({
+    commercial: 60,
+    legal: 50,
+    technical: 40,
+    operational: 30,
+    overall: 55,
+    sectionCompleteness: [],
+    installationReadiness: {
+      status: 'NOT_READY',
+      canTransition: false,
+      title: 'Faltan datos para instalar',
+      message: 'Completa los datos pendientes.',
+    },
+    missingRequirements: missing(),
+  });
+  const recommendation = () => ({
+    currentStatus: record.status,
+    suggestedStatus: null,
+    recommendationReason: '',
+    blockingRequirements: missing().filter((item) =>
+      ['phonePrimaryEncrypted', 'documentNumberEncrypted'].includes(item.fieldKey),
+    ),
+    informationalRequirements: [],
+  });
+  const person = { userId: USER_ID, name: 'Asesora de prueba' };
+  const version = {
+    id: 'version-e2e',
+    fileName: 'documento-de-prueba.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 2048,
+    uploadedAt: '2026-08-01T15:00:00.000Z',
+    uploadedBy: 'Asesora de prueba',
+    status: 'APPROVED',
+    note: null,
+    downloadUrl: null,
+  };
+
+  const json = (body: unknown, status = 200) => ({
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify(body),
+  });
+
+  await page.route('https://*.tile.openstreetmap.org/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
+    }),
+  );
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const base = `/crm/expedientes/${EXPEDIENTE_ID}`;
+    if (path.endsWith('/auth/me')) {
+      return route.fulfill(
+        json({
+          data: {
+            sub: USER_ID,
+            role: 'ADMIN',
+            tenantId: 'tenant-ficha-e2e',
+            schemaName: 'tenant_ficha_e2e',
+            type: 'tenant',
+          },
+        }),
+      );
+    }
+    if (path.endsWith('/tenants/me')) {
+      return route.fulfill(
+        json({
+          data: {
+            id: 'tenant-ficha-e2e',
+            name: 'Empresa de prueba',
+            slug: TENANT_SLUG,
+            showTenantName: true,
+          },
+        }),
+      );
+    }
+    if (path.endsWith(`${base}/bootstrap`)) {
+      return route.fulfill(
+        json({
+          data: {
+            expediente: { ...record, hasLocation: Boolean(record.latitude) },
+            completeness: completeness(),
+            pipelineRecommendation: recommendation(),
+            operationalMetadata: {
+              createdBy: person,
+              lastEditedBy: person,
+              lastActivityAt: '2026-08-01T15:00:00.000Z',
+            },
+            currentAttribution: {
+              actorName: person.name,
+              actorRole: 'ADMIN',
+              acquisitionChannel: 'REFERRAL',
+              attributedAt: '2026-07-20T15:00:00.000Z',
+            },
+            responsibility: {
+              currentResponsibleUserId: USER_ID,
+              currentResponsible: { ...person, role: 'ADMIN' },
+            },
+            subscriberSummary: null,
+            conversionFailure: null,
+            canCloseByException: false,
+            installationVisitNotice: null,
+          },
+        }),
+      );
+    }
+    const section = path.split(`${base}/sections/`)[1];
+    if (section && request.method() === 'PATCH') {
+      const sent = (request.postDataJSON() as { data: Fields }).data;
+      state.patches.push({ section, data: sent });
+      Object.assign(record, sent);
+      return route.fulfill(json({ data: record }));
+    }
+    if (path.endsWith(`${base}/consents`)) {
+      return route.fulfill(
+        json({
+          data: state.consented
+            ? [
+                {
+                  id: 'consent-e2e',
+                  consentType: 'DATA_TREATMENT',
+                  status: 'ACCEPTED',
+                  obtainedAt: '2026-08-01T15:00:00.000Z',
+                },
+              ]
+            : [],
+        }),
+      );
+    }
+    if (path.endsWith(`${base}/document-supports`)) {
+      const items = [
+        {
+          key: 'identity_document',
+          label: 'Documento de identidad',
+          hint: 'Copia legible del titular',
+          versions: complete ? [version] : [],
+        },
+        {
+          key: 'utility_bill',
+          label: 'Recibo de servicios',
+          hint: 'Del lugar de instalación',
+          versions: data === 'pendientes' ? [{ ...version, status: 'UPLOADED' }] : [],
+        },
+      ];
+      return route.fulfill(
+        json({
+          data: {
+            personType: record.personType,
+            items,
+            summary: {
+              requiredCount: 2,
+              uploadedCount: 1,
+              approvedCount: 1,
+              blockStatus: 'EN_REVISION',
+            },
+          },
+        }),
+      );
+    }
+    if (path.startsWith(`/api/v1${base}/timeline`)) {
+      return route.fulfill(
+        json({
+          data: {
+            events: [],
+            metadata: {
+              createdBy: person,
+              lastEditedBy: person,
+              lastActivityAt: '2026-08-01T15:00:00.000Z',
+            },
+          },
+          meta: { page: 1, limit: 10, total: 0, totalPages: 0, truncated: false, hasMore: false },
+        }),
+      );
+    }
+    if (path.endsWith(base)) {
+      return route.fulfill(
+        json({
+          data: record,
+          completeness: completeness(),
+          pipelineRecommendation: recommendation(),
+        }),
+      );
+    }
+    if (path.endsWith('/commercial/catalog/plan-e2e')) {
+      return route.fulfill(
+        json({
+          id: 'plan-e2e',
+          name: 'Hogar 200',
+          technology: 'Fibra óptica',
+          downloadSpeedMbps: 200,
+          uploadSpeedMbps: 100,
+          isActive: true,
+        }),
+      );
+    }
+    return route.fulfill(json({ code: 'E2E_UNMOCKED' }, 404));
+  });
+
+  if (options.theme) {
+    await page.addInitScript(
+      (theme) => window.localStorage.setItem('iwana-theme', theme),
+      options.theme,
+    );
+  }
+  await seedPortalSession(page, { token, tenantSlug: TENANT_SLUG });
+  await mockEffectivePermissions(page, {
+    userId: USER_ID,
+    role: 'ADMIN',
+    effectivePermissions: options.permissions ?? GESTION_PERMISSIONS,
+  });
+  await page.goto(`/dashboard/crm/expedientes/${EXPEDIENTE_ID}`);
+  return state;
+}
+
+async function openGestion(page: Page, options: GestionOptions = {}) {
+  const state = await mockGestion(page, options);
+  await page.getByRole('tab', { name: 'Gestión' }).click();
+  await expect(card(page, 'identification').getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(card(page, 'authorizations').getByRole('list')).toBeVisible();
+  await expect(card(page, 'document_support').getByRole('list')).toBeVisible();
+  return state;
+}
+
+const card = (page: Page, section: string) =>
+  page.locator(`[data-expediente-section="${section}"]`);
+
+const save = (page: Page, section: string) =>
+  card(page, section).getByRole('button', { name: 'Guardar', exact: true }).click();
+
+const horizontalOverflow = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.documentElement;
+    const clipped = [
+      ...document.querySelectorAll<HTMLElement>('[data-expediente-section] *'),
+    ].filter((element) => {
+      const style = getComputedStyle(element);
+      return (
+        style.overflowX === 'hidden' &&
+        element.scrollWidth > element.clientWidth + 1 &&
+        element.clientWidth > 1 &&
+        !element.closest('.leaflet-container') &&
+        // Recorte con puntos suspensivos y el texto completo accesible (nombre de archivo).
+        !element.matches('.truncate[title]')
+      );
+    });
+    return { page: root.scrollWidth - root.clientWidth, clipped: clipped.length };
+  });
+
+const SECTIONS = [
+  'identification',
+  'contact',
+  'location',
+  'commercial_interest',
+  'technical_feasibility',
+  'authorizations',
+  'document_support',
+];
+
+test.describe('Ficha de oportunidad: «Gestión»', () => {
+  for (const data of ['nueva', 'pendientes', 'completa', 'juridica'] as const) {
+    test(`CA-01/CA-03: a 1440 las tres columnas arrancan alineadas (${data})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openGestion(page, { data });
+      if (data !== 'nueva') {
+        await expect(card(page, 'location').getByRole('region')).toBeVisible({
+          visible: data !== 'pendientes',
+        });
+      }
+
+      // Las tres columnas: contenido, contenido y «Datos del caso».
+      const columns = [
+        card(page, 'identification'),
+        card(page, 'contact'),
+        page.getByRole('complementary', { name: 'Datos del caso' }),
+      ];
+      const tops = await Promise.all(
+        columns.map(async (column) => Math.round((await box(column)).y)),
+      );
+      expect(new Set(tops).size).toBe(1);
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      console.log(`GESTION_ALTO ${data}=${height}`);
+      expect(height).toBeLessThanOrEqual(1150);
+      await screenshot(page, `gestion-1440-${data}`, true);
+
+      // Al desplazar, «Datos del caso» no tapa las tarjetas de su columna.
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const facts = await box(page.getByRole('complementary', { name: 'Datos del caso' }));
+      const authorizations = await box(card(page, 'authorizations'));
+      expect(facts.y + facts.height).toBeLessThanOrEqual(authorizations.y);
+    });
+  }
+
+  for (const width of [1440, 1280, 1024, 768, 390]) {
+    test(`CA-02: a ${width} px no hay desbordes ni contenido cortado`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openGestion(page, { data: 'pendientes' });
+
+      expect(await horizontalOverflow(page)).toEqual({ page: 0, clipped: 0 });
+      await screenshot(page, `gestion-${width}-pendientes`, true);
+      if (width === 390) {
+        const tops: number[] = [];
+        for (const section of SECTIONS) tops.push((await box(card(page, section))).y);
+        expect(tops).toEqual([...tops].sort((left, right) => left - right));
+      }
+    });
+  }
+
+  test('CA-04: identificación se guarda solo con el nombre y el documento', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const state = await openGestion(page, { data: 'nueva' });
+    const identification = card(page, 'identification');
+
+    await identification.getByRole('button', { name: 'Editar Identificación' }).click();
+    await identification.getByLabel('Número de documento').fill('1000000001');
+    await screenshot(page, 'gestion-1440-identificacion-edicion', true);
+    await save(page, 'identification');
+
+    await expect(identification.getByText('Guardado. Completa el resto')).toBeVisible();
+    await expect(identification.getByText('1000000001')).toBeVisible();
+    expect(state.patches).toEqual([
+      {
+        section: 'identification',
+        // Solo lo cambiado, más el tipo de persona que la API exige.
+        data: { personType: 'PERSONA_NATURAL', documentNumber: '1000000001' },
+      },
+    ]);
+  });
+
+  test('CA-05: una tarjeta a la vez y confirmación al salir con cambios', async ({ page }) => {
+    await openGestion(page, { data: 'pendientes' });
+    const contact = card(page, 'contact');
+    await contact.getByRole('button', { name: 'Editar Contacto' }).click();
+
+    await expect(page.getByRole('button', { name: 'Editar Identificación' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Editar Dirección' })).toBeDisabled();
+    await contact.getByLabel('Correo principal').fill('otro@example.test');
+
+    await page.getByRole('tab', { name: 'Seguimiento' }).click();
+    const dialog = page.getByRole('alertdialog', { name: '¿Salir sin guardar?' });
+    await dialog.getByRole('button', { name: 'Seguir editando' }).click();
+    await expect(contact.getByLabel('Correo principal')).toHaveValue('otro@example.test');
+
+    await page.getByRole('tab', { name: 'Seguimiento' }).click();
+    await dialog.getByRole('button', { name: 'Salir sin guardar' }).click();
+    await expect(page.getByRole('tab', { name: 'Seguimiento' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  test('CA-05: salir de la página con cambios también pide confirmar', async ({ page }) => {
+    await openGestion(page, { data: 'pendientes' });
+    const contact = card(page, 'contact');
+    await contact.getByRole('button', { name: 'Editar Contacto' }).click();
+    await contact.getByLabel('Correo principal').fill('otro@example.test');
+    const url = page.url();
+
+    await page.locator('a[href="/dashboard"]').first().click();
+    const dialog = page.getByRole('alertdialog', { name: '¿Salir sin guardar?' });
+    await dialog.getByRole('button', { name: 'Seguir editando' }).click();
+    expect(page.url()).toBe(url);
+    await expect(contact.getByLabel('Correo principal')).toHaveValue('otro@example.test');
+
+    // Cerrar o recargar la pestaña: el navegador muestra su propio aviso.
+    expect(
+      await page.evaluate(
+        () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+      ),
+    ).toBe(true);
+
+    await page.locator('a[href="/dashboard"]').first().click();
+    await dialog.getByRole('button', { name: 'Salir sin guardar' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/u);
+  });
+
+  test('releer al volver a la ventana no pisa la edición ni el cambio de otra persona', async ({
+    page,
+  }) => {
+    const state = await openGestion(page, { data: 'pendientes' });
+    const contact = card(page, 'contact');
+    await contact.getByRole('button', { name: 'Editar Contacto' }).click();
+    await contact.getByLabel('Correo principal').fill('otro@example.test');
+
+    state.record.phonePrimary = '3000000009';
+    const reloaded = page.waitForResponse((response) =>
+      /\/crm\/expedientes\/[^/]+\/bootstrap/u.test(response.url()),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await reloaded;
+
+    await expect(contact.getByLabel('Correo principal')).toHaveValue('otro@example.test');
+    await save(page, 'contact');
+    // Solo viaja lo que se cambió: el teléfono nuevo de la otra persona se conserva.
+    expect(state.patches).toEqual([
+      { section: 'contact', data: { emailPrimary: 'otro@example.test' } },
+    ]);
+  });
+
+  test('CA-06: «Viable» sin sustento marca cada campo y no llama a la API', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const state = await openGestion(page, { data: 'pendientes' });
+    const feasibility = card(page, 'technical_feasibility');
+    await feasibility.getByRole('button', { name: 'Registrar viabilidad' }).click();
+    await feasibility.getByRole('combobox', { name: /Resultado/u }).click();
+    await page.getByRole('option', { name: 'Viable', exact: true }).click();
+    await save(page, 'technical_feasibility');
+
+    await expect(feasibility.getByText('Marca al menos una opción.')).toBeVisible();
+    await expect(feasibility.getByText('Selecciona una opción.')).toHaveCount(3);
+    await expect(feasibility.getByText('Corrige los campos marcados')).toBeVisible();
+    await expect(feasibility.getByRole('checkbox', { name: 'Fibra óptica' })).toBeFocused();
+    expect(state.patches).toEqual([]);
+    await screenshot(page, 'gestion-1440-viabilidad-errores', true);
+  });
+
+  test('CA-07: la autorización de datos decide el estado de «Autorizaciones»', async ({ page }) => {
+    await openGestion(page, { data: 'pendientes' });
+    const authorizations = card(page, 'authorizations');
+    await expect(authorizations.getByText('Bloquea avanzar')).toBeVisible();
+    await expect(
+      authorizations.getByRole('button', { name: 'Registrar tratamiento de datos' }),
+    ).toBeVisible();
+
+    await openGestion(page, { data: 'completa' });
+    await expect(authorizations.getByText('Bloquea avanzar')).toHaveCount(0);
+    await expect(authorizations.getByText('Vigente', { exact: true })).toBeVisible();
+  });
+
+  test('CA-09: las coordenadas se guardan con la dirección en una sola llamada', async ({
+    page,
+  }) => {
+    const state = await openGestion(page, { data: 'pendientes' });
+    const address = card(page, 'location');
+    await address.getByRole('button', { name: 'Editar Dirección' }).click();
+    await address.getByLabel('Ubicación (latitud, longitud)').fill('4.581430, -74.447581');
+    await save(page, 'location');
+
+    await expect(address.getByRole('region', { name: 'Mapa de la ubicación' })).toBeVisible();
+    expect(state.patches).toEqual([
+      {
+        section: 'location',
+        data: expect.objectContaining({ latitude: '4.581430', longitude: '-74.447581' }),
+      },
+    ]);
+  });
+
+  test('CA-10: sin permiso de gestión no hay acciones y lo restringido no se muestra', async ({
+    page,
+  }) => {
+    await openGestion(page, {
+      data: 'completa',
+      overrides: { phonePrimary: null, emailPrimary: null },
+      permissions: GESTION_PERMISSIONS.filter(
+        (key) =>
+          !key.startsWith('crm.subscribers.contact.') &&
+          !['crm.expedientes.manage', 'crm.expedientes.consents.manage'].includes(key),
+      ),
+    });
+
+    await expect(
+      page.getByRole('button', { name: /^(Editar|Agregar|Registrar|Subir|Aprobar)/u }),
+    ).toHaveCount(0);
+    await expect(card(page, 'contact').getByText('Restringido por tu rol').first()).toBeVisible();
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`CA-11: teclado, foco y axe sin violaciones graves (${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openGestion(page, { data: 'pendientes', theme });
+      const audit = async (label: string) => {
+        await page.evaluate(() =>
+          Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))),
+        );
+        const result = await new AxeBuilder({ page })
+          .include('main')
+          .exclude('.leaflet-container')
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        const blocking = result.violations.filter(
+          (v) => v.impact === 'serious' || v.impact === 'critical',
+        );
+        expect(
+          blocking.map((v) => `${v.id}: ${v.nodes.map((node) => node.target).join(' ')}`),
+          `axe ${label} (${theme})`,
+        ).toEqual([]);
+      };
+      await audit('lectura');
+      await screenshot(page, `gestion-1440-${theme}`, true);
+
+      const edit = page.getByRole('button', { name: 'Editar Contacto' });
+      await edit.focus();
+      await page.keyboard.press('Enter');
+      await expect(card(page, 'contact').getByLabel('Teléfono principal')).toBeFocused();
+      await audit('edición');
+      await page.keyboard.press('Escape');
+      await expect(edit).toBeFocused();
+    });
+  }
+
+  test('«Completar» en «Pendientes» lleva a la tarjeta y enfoca su título', async ({ page }) => {
+    await mockGestion(page, { data: 'pendientes' });
+    await page.getByRole('button', { name: 'Completar Viabilidad técnica' }).click();
+
+    await expect(
+      card(page, 'technical_feasibility').getByRole('heading', { level: 2 }),
+    ).toBeFocused();
+  });
+
+  test('Vista general y Seguimiento comparten la rejilla con las pestañas a todo el ancho', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockGestion(page, { data: 'completa' });
+
+    for (const [tab, name] of [
+      ['Vista general', 'vista-general'],
+      ['Seguimiento', 'seguimiento'],
+    ] as const) {
+      await page.getByRole('tab', { name: tab }).click();
+      await expect(page.getByText('Cargando el seguimiento…')).toHaveCount(0);
+      const tabs = await box(page.getByRole('tablist'));
+      const facts = await box(page.getByRole('complementary', { name: 'Datos del caso' }));
+      expect(facts.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+      expect(await horizontalOverflow(page)).toEqual({ page: 0, clipped: 0 });
+      await screenshot(page, `1440-${name}`, true);
+    }
   });
 });

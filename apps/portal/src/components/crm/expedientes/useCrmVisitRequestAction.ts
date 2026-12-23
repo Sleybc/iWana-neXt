@@ -1,5 +1,6 @@
 'use client';
 
+import { guardLeave } from '@iwana/ui';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createCrmVisitRequestAndRoute } from '@/components/scheduling/visit-request-origin-orchestration';
@@ -81,7 +82,7 @@ export function useCrmVisitRequestAction() {
         context.tenantScope ?? resolveExpedienteCacheScope(),
         context.expedienteId,
       );
-      router.push(result.href);
+      guardLeave(() => router.push(result.href));
       return null;
     } catch (submitError) {
       const message = getSafeCrmErrorMessage(

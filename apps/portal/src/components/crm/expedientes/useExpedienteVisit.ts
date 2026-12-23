@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AccessPermissionKey, formatFullName } from '@iwana/shared';
+import { guardLeave } from '@iwana/ui';
 import { wfmApi, type ExpedienteRecord, type ExpedienteStatus } from '@/lib/api-client';
 import { usePermissions } from '@/components/access-control/permissions-context';
 import {
@@ -121,7 +122,8 @@ export function useExpedienteVisit({
           if (!current.href) {
             return 'Ya hay una visita de instalación registrada. Revísala en Programación.';
           }
-          router.push(current.href);
+          const { href } = current;
+          guardLeave(() => router.push(href));
           return null;
         }
       }

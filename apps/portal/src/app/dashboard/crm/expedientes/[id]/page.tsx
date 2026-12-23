@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Alert,
@@ -12,6 +12,8 @@ import {
   OperationalSidePeek,
   SkeletonBlock,
   StageProgress,
+  guardLeave,
+  useLeaveGuard,
 } from '@iwana/ui';
 import { AccessPermissionKey } from '@iwana/shared';
 const ExpedienteSections = dynamic(
@@ -75,25 +77,11 @@ import { getStatusMeta, normalizeStatus } from '@/components/crm/expedientes/exp
 import { ExpedienteTabsContainer } from '@/components/crm/expedientes/ExpedienteTabsContainer';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { usePermissions } from '@/components/access-control/permissions-context';
-import { useSubscriberFieldAccess } from '@/components/crm/subscribers/subscriber-field-access';
-import {
-  ACQUISITION_CHANNEL_OPTIONS,
-  applyIdentificationDerivedDefaults,
-  getIdentificationValidationMessage,
-  hasPersistedIdentificationData,
-  getSectionPayloadFields,
-  getStratumPayloadValue,
-  isExpedienteStratumRequired,
-  STRATUM_COMMERCIAL_CONFLICT_MESSAGE,
-  STRATUM_COMMERCIAL_VALUE,
-  buildDraftValues,
-  getDirtySections,
-  getSectionEditableFields,
-  getCandidateTechnologiesFromDraft,
-  getTechnicalFeasibilityMissingFields,
-  getTechnicalFeasibilityMissingMessage,
-  getMunicipiosByDepartamento,
-} from '@/components/crm/expedientes/sections/constants';
+import { canonicalizeExpedientePersonType } from '@/components/crm/expedientes/sections/constants';
+import type { SectionSaveResult } from '@/components/crm/expedientes/sections/ExpedienteSections';
+import { DocumentSupportSection } from '@/components/crm/expedientes/sections/DocumentSupportSection';
+import { AuthorizationsCard } from '@/components/crm/expedientes/AuthorizationsCard';
+import { SectionStatusBadge } from '@/components/crm/expedientes/SectionStatusBadge';
 import {
   canScheduleInstallation,
   hasMissingOperationalRefsForInstallation,
@@ -126,7 +114,7 @@ import {
   invalidateExpedienteTimelineCache,
   resolveExpedienteCacheScope,
 } from '@/components/crm/expedientes/expediente-detail-cache';
-import type { SectionId, DraftValues } from '@/components/crm/expedientes/sections/types';
+import type { SectionId } from '@/components/crm/expedientes/sections/types';
 
 // `visibilitychange` y `focus` llegan juntos al volver a la pestaña.
 const RETURN_REFRESH_MIN_INTERVAL_MS = 5_000;
@@ -137,8 +125,6 @@ export default function ExpedienteDetailPage() {
   const { user } = useAuth();
   const { status: permissionsStatus, hasPermission } = usePermissions();
   const canReadPrivacy = hasPermission(AccessPermissionKey.PRIVACY_READ);
-  // D-3 / SEC5-04: lo que el usuario no ve no se reenvía; un nulo borraría el dato guardado.
-  const { contact: canReadContact, address: canReadAddress } = useSubscriberFieldAccess();
   const canTransition = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION);
   const canManageExpediente = hasPermission(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE);
   const canManageResponsibility = hasPermission(
@@ -179,17 +165,10 @@ export default function ExpedienteDetailPage() {
   const [conversionRetryError, setConversionRetryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [draftValues, setDraftValues] = useState<DraftValues>({});
-  // Lo que trajo el servidor en la última carga: define qué secciones tienen cambios sin guardar.
-  const [savedDraft, setSavedDraft] = useState<DraftValues>({});
-  const [savingSection, setSavingSection] = useState<SectionId | null>(null);
   const [operationalMetadata, setOperationalMetadata] =
     useState<ExpedienteOperationalMetadata | null>(null);
-  const [technicalInvalidFields, setTechnicalInvalidFields] = useState<string[]>([]);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [actionMessageTone, setActionMessageTone] = useState<'success' | 'error' | 'info'>('info');
   // Cambio de etapa, reactivación o recarga fallida: visible desde cualquier pestaña. Los mensajes
-  // de guardado de secciones (`actionMessage`) se quedan en «Gestión».
+  // de guardado viven en cada tarjeta de «Gestión».
   const [stageMessage, setStageMessage] = useState<{
     tone: 'success' | 'error';
     text: string;
@@ -200,7 +179,9 @@ export default function ExpedienteDetailPage() {
   const [installationVisitNotice, setInstallationVisitNotice] =
     useState<ExpedienteDetailBootstrap['installationVisitNotice']>(null);
   const [reactivateBlocked, setReactivateBlocked] = useState<ReactivateBlocked | null>(null);
-  const [lockedSections, setLockedSections] = useState<Set<SectionId>>(new Set());
+  // Una tarjeta de «Gestión» con cambios: salir de la pestaña o de la página pide confirmación.
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const { guarded, dialog: leaveDialog } = useLeaveGuard(hasUnsavedChanges);
   const [currentAttribution, setCurrentAttribution] =
     useState<ExpedienteDetailAttributionSummary | null>(null);
   const [responsibility, setResponsibility] = useState<ResponsibilitySnapshot | null>(null);
@@ -228,20 +209,6 @@ export default function ExpedienteDetailPage() {
 
   const expediente = detailExpediente ?? bootstrapExpediente;
   const isPrivacyRestricted = expediente?.privacyRestricted !== false;
-
-  const effectivePersonType = draftValues.personType || null;
-  const departmentValue = draftValues['department'];
-  const municipalityValue = draftValues['municipality'];
-
-  useEffect(() => {
-    if (departmentValue) {
-      const currentDept = departmentValue;
-      const validMunicipios = getMunicipiosByDepartamento(currentDept);
-      if (municipalityValue && !validMunicipios.some((m) => m.value === municipalityValue)) {
-        setDraftValues((prev) => ({ ...prev, municipality: '' }));
-      }
-    }
-  }, [departmentValue, municipalityValue]);
 
   const canRetryConversion =
     permissionsStatus === 'ready' &&
@@ -273,29 +240,13 @@ export default function ExpedienteDetailPage() {
     setInstallationVisitNotice(bootstrap.installationVisitNotice ?? null);
   }, []);
 
-  const applyDetailExpediente = useCallback((detail: ExpedienteRecord, refreshDraft = true) => {
+  const applyDetailExpediente = useCallback((detail: ExpedienteRecord) => {
     const safeDetail: ExpedienteRecord = {
       ...detail,
       dataConsentRevoked: detail.dataConsentRevoked ?? bootstrapDataConsentRevokedRef.current,
     };
     detailExpedienteRef.current = safeDetail;
     setDetailExpediente(safeDetail);
-    if (refreshDraft) {
-      setDraftValues((current) => {
-        const nextDraft = buildDraftValues(safeDetail, current);
-        setSavedDraft(nextDraft);
-        setLockedSections((currentLocks) => {
-          const nextLocks = new Set(currentLocks);
-          if (hasPersistedIdentificationData(nextDraft)) {
-            nextLocks.add('identification');
-          } else {
-            nextLocks.delete('identification');
-          }
-          return nextLocks;
-        });
-        return nextDraft;
-      });
-    }
   }, []);
 
   const loadBootstrapRequest = useCallback(
@@ -365,12 +316,8 @@ export default function ExpedienteDetailPage() {
   }, []);
 
   const loadExpediente = useCallback(
-    async (options?: {
-      refreshDraft?: boolean;
-      clearActionMessage?: boolean;
-    }): Promise<boolean> => {
-      const refreshDraft = options?.refreshDraft ?? true;
-      const clearActionMessage = options?.clearActionMessage ?? true;
+    async (options?: { clearStageMessage?: boolean }): Promise<boolean> => {
+      const clearStageMessage = options?.clearStageMessage ?? true;
       const requestGeneration = ++requestGenerationRef.current;
       invalidateStaleTabState();
       const isCurrentRequest = () =>
@@ -401,12 +348,11 @@ export default function ExpedienteDetailPage() {
         }
         applyBootstrap(bootstrapResult.value);
         if (detailPromise && detailResult.value) {
-          applyDetailExpediente(detailResult.value, refreshDraft);
+          applyDetailExpediente(detailResult.value);
         }
 
         setError(null);
-        if (clearActionMessage) {
-          setActionMessage(null);
+        if (clearStageMessage) {
           setStageMessage(null);
         }
         return true;
@@ -513,17 +459,11 @@ export default function ExpedienteDetailPage() {
       setOperationalMetadata(null);
       setCurrentAttribution(null);
       setResponsibility(null);
-      setDraftValues({});
-      setSavedDraft({});
-      setLockedSections(new Set());
-      setSavingSection(null);
       setStageDialogOpen(false);
       setAuthorizationsOpen(false);
       setActiveTab('vista-general');
       setFocusSection(null);
       setStageMessage(null);
-      setActionMessage(null);
-      setActionMessageTone('info');
       setTabStatus({ gestion: 'idle', seguimiento: 'idle' });
       setTabErrors({ gestion: null, seguimiento: null });
     }
@@ -555,7 +495,7 @@ export default function ExpedienteDetailPage() {
   const lastReturnRefreshRef = useRef(0);
 
   // La etapa puede cambiar desde otra pestaña (agendar o cerrar la visita): se relee al volver.
-  // No toca el borrador de datos ni sube la generación, así no cancela ni pisa una acción en curso.
+  // No sube la generación (no cancela una acción en curso); el borrador abierto vive en su tarjeta.
   useEffect(() => {
     const refreshOnReturn = async () => {
       if (document.visibilityState !== 'visible' || !initialLoadDone.current) return;
@@ -574,7 +514,7 @@ export default function ExpedienteDetailPage() {
           markTimelineMutation();
         }
         applyBootstrap(bootstrap);
-        if (detail) applyDetailExpediente(detail, false);
+        if (detail) applyDetailExpediente(detail);
       } catch {
         // Relectura en segundo plano: se conserva lo que ya está en pantalla.
       }
@@ -595,215 +535,39 @@ export default function ExpedienteDetailPage() {
     markTimelineMutation,
   ]);
 
-  const dirtySections = useMemo(
-    () => getDirtySections(draftValues, savedDraft),
-    [draftValues, savedDraft],
-  );
-
-  const handleDiscardSection = (section: SectionId) => {
-    const fields = getSectionEditableFields(section);
-    setDraftValues((current) => {
-      const next = { ...current };
-      for (const field of fields) {
-        if (field in savedDraft) next[field] = savedDraft[field] ?? '';
-        else delete next[field];
-      }
-      return next;
-    });
-  };
-
-  const handleDraftChange = (field: string, value: string) => {
-    setDraftValues((current) => {
-      const nextValues = { ...current, [field]: value };
-
-      if (field === 'personType') {
-        return applyIdentificationDerivedDefaults(nextValues);
-      }
-
-      return nextValues;
-    });
-  };
-
-  const handleCandidateTechnologyToggle = (technology: string, checked: boolean) => {
-    setDraftValues((current) => {
-      const currentValues = getCandidateTechnologiesFromDraft(current);
-      const nextValues = checked
-        ? Array.from(new Set([...currentValues, technology]))
-        : currentValues.filter((value) => value !== technology);
-      const currentRecommended = current.availableTechnology?.trim() ?? '';
-
-      let nextRecommended = currentRecommended;
-      if (!nextValues.includes(nextRecommended)) {
-        nextRecommended = nextValues[0] ?? '';
-      }
-
-      if (checked && nextValues.length === 1) {
-        nextRecommended = technology;
-      }
-
-      return {
-        ...current,
-        candidateTechnologies: nextValues.join(','),
-        availableTechnology: nextRecommended,
-      };
-    });
-  };
-
-  const handleSaveSection = async (section: SectionId) => {
-    if (section === 'technical_feasibility') {
-      const technicalPayload = {
-        // Coordenadas se capturan en UI de viabilidad técnica, pero el backend las persiste en sección location.
-        ...(canReadAddress
-          ? {
-              latitude: draftValues.latitude?.trim() || null,
-              longitude: draftValues.longitude?.trim() || null,
-            }
-          : {}),
-        coverageResult: draftValues.coverageResult?.trim() || null,
-        feasibility: draftValues.feasibility?.trim() || null,
-        candidateTechnologies: getCandidateTechnologiesFromDraft(draftValues),
-        availableTechnology: draftValues.availableTechnology?.trim() || null,
-        technicalConfidence: draftValues.technicalConfidence?.trim() || null,
-        evaluationSource: draftValues.evaluationSource?.trim() || null,
-        technicalObservations: draftValues.technicalObservations?.trim() || null,
-      };
-
-      const recommendationIsCandidate =
-        !technicalPayload.availableTechnology ||
-        technicalPayload.candidateTechnologies.includes(technicalPayload.availableTechnology);
-
-      if (!recommendationIsCandidate) {
-        setActionMessageTone('error');
-        setActionMessage(
-          'La opción principal recomendada debe pertenecer a las alternativas técnicamente viables.',
-        );
-        return;
-      }
-
-      const missingMessage = getTechnicalFeasibilityMissingMessage(draftValues);
-      if (missingMessage) {
-        setTechnicalInvalidFields(getTechnicalFeasibilityMissingFields(draftValues));
-        setActionMessageTone('error');
-        setActionMessage(missingMessage);
-        return;
-      }
-      setTechnicalInvalidFields([]);
-
-      try {
-        setSavingSection(section);
-        setActionMessageTone('info');
-        setActionMessage(null);
-
-        // Persistimos en ambos endpoints para mantener coherencia UI/API sin perder coordenadas.
-        await crmApi.updateExpedienteSection(id, section, technicalPayload);
-        if (canReadAddress) {
-          await crmApi.updateExpedienteSection(id, 'location', {
-            latitude: draftValues.latitude?.trim() || null,
-            longitude: draftValues.longitude?.trim() || null,
-          });
-        }
-        markTimelineMutation();
-
-        if (!(await loadExpediente())) {
-          return;
-        }
-        setLockedSections((current) => new Set(current).add(section));
-        setActionMessageTone('success');
-        setActionMessage('Sección actualizada correctamente.');
-      } catch (err) {
-        setActionMessageTone('error');
-        setActionMessage(getSafeCrmErrorMessage(err, 'No fue posible guardar la sección.'));
-      } finally {
-        setSavingSection(null);
-      }
-
-      return;
+  // Registrar o revocar en el panel cambia el avance y los avisos: se relee la ficha.
+  const authorizationSignature =
+    authorizations.state === 'ready'
+      ? authorizations.items.map((item) => item.status).join(',')
+      : null;
+  const authorizationScope = `${id}|${subscriberSummary?.id ?? ''}`;
+  const seenAuthorizationsRef = useRef<{ scope: string; signature: string } | null>(null);
+  useEffect(() => {
+    if (authorizationSignature === null) return;
+    const seen = seenAuthorizationsRef.current;
+    seenAuthorizationsRef.current = {
+      scope: authorizationScope,
+      signature: authorizationSignature,
+    };
+    if (seen?.scope === authorizationScope && seen.signature !== authorizationSignature) {
+      markTimelineMutation();
+      void loadExpediente({ clearStageMessage: false });
     }
+  }, [authorizationScope, authorizationSignature, loadExpediente, markTimelineMutation]);
 
-    if (section === 'identification') {
-      const validationMessage = getIdentificationValidationMessage(draftValues);
-
-      if (validationMessage) {
-        setActionMessageTone('error');
-        setActionMessage(validationMessage);
-        return;
-      }
-    }
-
-    // La API evalúa el uso con el tipo de persona y de cliente ya guardados, no con el borrador.
-    const stratumPersonType = savedDraft.personType ?? null;
-    const stratumSegment = savedDraft.customerSegment ?? null;
-
-    if (
-      section === 'location' &&
-      draftValues.stratum === STRATUM_COMMERCIAL_VALUE &&
-      isExpedienteStratumRequired(stratumPersonType, stratumSegment)
-    ) {
-      setActionMessageTone('error');
-      setActionMessage(STRATUM_COMMERCIAL_CONFLICT_MESSAGE);
-      return;
-    }
-
-    const fieldsToSend = getSectionPayloadFields(section, effectivePersonType);
-
-    const payload = fieldsToSend.reduce<Record<string, unknown>>((accumulator, field) => {
-      const value = draftValues[field]?.trim();
-
-      if (field === 'additionalProductIds' || field === 'additionalServiceIds') {
-        try {
-          const parsed = JSON.parse(value || '[]');
-          accumulator[field] = Array.isArray(parsed) ? parsed : [];
-        } catch {
-          accumulator[field] = [];
-        }
-        return accumulator;
-      }
-
-      if (field === 'altContactName' || field === 'altContactPhone') {
-        if (canReadContact) accumulator[field] = value || null;
-        return accumulator;
-      }
-
-      if (field === 'stratum') {
-        const stratum = getStratumPayloadValue(value, stratumPersonType, stratumSegment);
-        if (stratum !== undefined) accumulator[field] = stratum;
-        return accumulator;
-      }
-
-      if (field === 'interestedPlanId') {
-        accumulator[field] = value || null;
-        return accumulator;
-      }
-
-      if (value) {
-        accumulator[field] = value;
-      }
-
-      return accumulator;
-    }, {});
-
-    // Sin acceso al documento llega enmascarado: nunca se reenvía y el API conserva el guardado.
-    if (section === 'identification' && detailExpediente?.documentNumberRestricted === true) {
-      delete payload.documentNumber;
-    }
-
+  const handleSaveSection = async (
+    section: SectionId,
+    payload: Record<string, unknown>,
+  ): Promise<SectionSaveResult> => {
     try {
-      setSavingSection(section);
-      setActionMessageTone('info');
-      setActionMessage(null);
       await crmApi.updateExpedienteSection(id, section, payload);
       markTimelineMutation();
-      if (!(await loadExpediente())) {
-        return;
-      }
-      setLockedSections((current) => new Set(current).add(section));
-      setActionMessageTone('success');
-      setActionMessage('Sección actualizada correctamente.');
+      return { ok: true, refreshed: await loadExpediente() };
     } catch (err) {
-      setActionMessageTone('error');
-      setActionMessage(getSafeCrmErrorMessage(err, 'No fue posible guardar la sección.'));
-    } finally {
-      setSavingSection(null);
+      return {
+        ok: false,
+        message: getSafeCrmErrorMessage(err, 'No fue posible guardar la sección.'),
+      };
     }
   };
 
@@ -827,7 +591,7 @@ export default function ExpedienteDetailPage() {
         ...(reason ? { reason } : {}),
       });
       markTimelineMutation();
-      if (!(await loadExpediente({ clearActionMessage: false }))) {
+      if (!(await loadExpediente({ clearStageMessage: false }))) {
         return null;
       }
       const warning = response.transitionWarning;
@@ -859,8 +623,9 @@ export default function ExpedienteDetailPage() {
           hasMissingOperationalRefsForInstallation(missing)
         ) {
           // La etapa la pone la visita: se coordina sin duplicar la que ya exista.
-          if (visit.activeHref) {
-            router.push(visit.activeHref);
+          const { activeHref } = visit;
+          if (activeHref) {
+            guardLeave(() => router.push(activeHref));
             return null;
           }
           // Sin poder coordinar no se cierra en silencio: se dice lo que falta.
@@ -882,7 +647,7 @@ export default function ExpedienteDetailPage() {
     });
     markTimelineMutation();
     setCloseDialogOpen(false);
-    if (!(await loadExpediente({ clearActionMessage: false }))) {
+    if (!(await loadExpediente({ clearStageMessage: false }))) {
       return;
     }
     const warning = response.transitionWarning;
@@ -908,7 +673,7 @@ export default function ExpedienteDetailPage() {
       retryFailed = true;
     }
 
-    const refreshed = await loadExpediente({ clearActionMessage: false });
+    const refreshed = await loadExpediente({ clearStageMessage: false });
     if (!refreshed) {
       setConversionRetryError('No fue posible actualizar la información de la oportunidad.');
     } else if (retryFailed) {
@@ -1135,30 +900,11 @@ export default function ExpedienteDetailPage() {
       tenantScope={tenantScope}
       expediente={detailExpediente}
       completeness={completeness}
-      draftValues={draftValues}
-      onDraftChange={handleDraftChange}
+      pendingRows={pendingRows}
       onSaveSection={handleSaveSection}
-      dirtySections={dirtySections}
-      onDiscardSection={handleDiscardSection}
-      onCandidateTechnologyToggle={handleCandidateTechnologyToggle}
-      technicalInvalidFields={technicalInvalidFields}
-      lockedSections={lockedSections}
-      onUnlockIdentification={() => {
-        setLockedSections((prev) => {
-          const next = new Set(prev);
-          next.delete('identification');
-          return next;
-        });
-      }}
-      savingSection={savingSection}
-      actionMessage={actionMessage}
-      actionMessageTone={actionMessageTone}
+      onDirtyChange={setHasUnsavedChanges}
       focusSection={focusSection}
       onSectionFocused={clearFocusSection}
-      onDocumentSupportSaved={async () => {
-        markTimelineMutation();
-        await loadExpediente();
-      }}
     />
   ) : null;
 
@@ -1179,6 +925,49 @@ export default function ExpedienteDetailPage() {
       }}
     />
   ) : null;
+
+  const showCardStatus = completeness !== null && stage !== 'DESCARTADO';
+  const supportsPersonType = canonicalizeExpedientePersonType(detailExpediente?.personType) || null;
+  const asideCards =
+    activeTab === 'gestion' &&
+    tabStatus.gestion === 'loaded' &&
+    detailExpediente &&
+    !expediente.anonymizedAt ? (
+      <>
+        <AuthorizationsCard
+          authorizations={authorizations}
+          pendingRows={pendingRows}
+          showStatus={showCardStatus}
+          canRegister={canManageConsents && !subscriberSummary}
+          onOpen={() => setAuthorizationsOpen(true)}
+        />
+        {/* Los soportes incluyen escaneos de identidad: solo con `crm.expedientes.supports.read`. */}
+        {pendingInput.canReadSupports ? (
+          <DocumentSupportSection
+            key={detailExpediente.id}
+            expedienteId={detailExpediente.id}
+            personType={supportsPersonType}
+            status={
+              showCardStatus ? (
+                <SectionStatusBadge
+                  rows={[]}
+                  missing={
+                    (completeness?.missingRequirements ?? []).filter(
+                      (item) => item.sectionKey === 'documentSupport',
+                    ).length
+                  }
+                  missingLabel="Recomendado"
+                />
+              ) : null
+            }
+            onSaved={async () => {
+              markTimelineMutation();
+              await loadExpediente();
+            }}
+          />
+        ) : null}
+      </>
+    ) : undefined;
 
   const loadingTabId =
     tabStatus.gestion === 'loading'
@@ -1252,51 +1041,61 @@ export default function ExpedienteDetailPage() {
               subscriberId={canOpenSubscriber ? (subscriberSummary?.id ?? null) : null}
             />
           ) : null}
-          <KeyFactsPanel
-            title="Datos del caso"
-            headingLevel={2}
-            facts={
-              <CaseFacts
-                responsibility={responsibility}
-                attribution={currentAttribution}
-                acquisitionChannel={expediente.acquisitionChannel}
-                subscriber={subscriberSummary}
-                canOpenSubscriber={canReadSubscribers}
-                authorizations={authorizations}
-                onOpenAuthorizations={() => setAuthorizationsOpen(true)}
-              />
-            }
-          >
-            <ExpedienteTabsContainer
-              key={id}
-              value={activeTab}
-              onTabChange={(tabId) => {
+          <ExpedienteTabsContainer
+            key={id}
+            value={activeTab}
+            onTabChange={(tabId) =>
+              guarded(() => {
                 setActiveTab(tabId);
                 handleTabChange(tabId);
-              }}
-              loadingTabId={loadingTabId}
-              tabs={[
-                {
-                  id: 'vista-general',
-                  label: 'Vista general',
-                  icon: <LayoutDashboard aria-hidden="true" />,
-                  content: tabVistaGeneral,
-                },
-                {
-                  id: 'gestion',
-                  label: 'Gestión',
-                  icon: <FileText aria-hidden="true" />,
-                  content: renderLazyTab('gestion', tabSecciones),
-                },
-                {
-                  id: 'seguimiento',
-                  label: 'Seguimiento',
-                  icon: <Phone aria-hidden="true" />,
-                  content: renderLazyTab('seguimiento', tabSeguimiento),
-                },
-              ]}
-            />
-          </KeyFactsPanel>
+              })
+            }
+            loadingTabId={loadingTabId}
+            frame={(list, panels) => (
+              <KeyFactsPanel
+                title="Datos del caso"
+                headingLevel={2}
+                className="gap-4"
+                header={list}
+                asideExtra={asideCards}
+                facts={
+                  <CaseFacts
+                    responsibility={responsibility}
+                    attribution={currentAttribution}
+                    acquisitionChannel={expediente.acquisitionChannel}
+                    subscriber={subscriberSummary}
+                    canOpenSubscriber={canReadSubscribers}
+                    authorizations={authorizations}
+                    onOpenAuthorizations={() => setAuthorizationsOpen(true)}
+                    showAuthorizations={activeTab !== 'gestion'}
+                  />
+                }
+              >
+                {panels}
+              </KeyFactsPanel>
+            )}
+            tabs={[
+              {
+                id: 'vista-general',
+                label: 'Vista general',
+                icon: <LayoutDashboard aria-hidden="true" />,
+                content: tabVistaGeneral,
+              },
+              {
+                id: 'gestion',
+                label: 'Gestión',
+                icon: <FileText aria-hidden="true" />,
+                content: renderLazyTab('gestion', tabSecciones),
+              },
+              {
+                id: 'seguimiento',
+                label: 'Seguimiento',
+                icon: <Phone aria-hidden="true" />,
+                content: renderLazyTab('seguimiento', tabSeguimiento),
+              },
+            ]}
+          />
+          {leaveDialog}
           <ChangeStageDialog
             open={stageDialogOpen}
             onOpenChange={setStageDialogOpen}
@@ -1311,7 +1110,7 @@ export default function ExpedienteDetailPage() {
             open={closeDialogOpen}
             onOpenChange={setCloseDialogOpen}
             onConfirm={handleCloseByException}
-            onForbidden={() => void loadExpediente({ clearActionMessage: false })}
+            onForbidden={() => void loadExpediente({ clearStageMessage: false })}
             subscriberId={canOpenSubscriber ? (subscriberSummary?.id ?? null) : null}
             returnFocusFallbackRef={stageButtonRef}
           />

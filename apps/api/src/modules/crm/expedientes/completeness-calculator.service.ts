@@ -10,6 +10,7 @@ import {
   getDocumentDefinitionsByPersonType,
   type StoredDocumentSupportMap,
 } from './document-support.types';
+import { DATA_AUTHORIZATION_CONSENT_FIELDS, isIdentityVerified } from './data-authorization';
 import { ExpedienteSectionCompletenessService } from './expediente-section-completeness.service';
 import { CrmQuoteReadPort, type CrmQuoteSnapshot } from '../ports/crm-quote-read.port';
 import {
@@ -89,7 +90,7 @@ export class CompletenessCalculator {
       consents = await runInTenantSchema(this.dataSource, schemaName, async (qr) =>
         qr.manager.find(ConsentRecord, {
           where: { expedienteId },
-          select: ['id', 'expedienteId', 'consentType', 'status'],
+          select: DATA_AUTHORIZATION_CONSENT_FIELDS,
         }),
       );
     } catch (consentError) {
@@ -166,7 +167,11 @@ export class CompletenessCalculator {
         this.logger.warn(
           `Compatibilidad temporal activada al calcular completitud del expediente ${expedienteId} en schema ${schemaName}.`,
         );
-        return this.buildFallbackFromStoredCompleteness(expediente, sensitiveFieldPresence);
+        return this.buildFallbackFromStoredCompleteness(
+          expediente,
+          consents,
+          sensitiveFieldPresence,
+        );
       }
 
       throw error;
@@ -203,7 +208,7 @@ export class CompletenessCalculator {
     try {
       consents = await manager.find(ConsentRecord, {
         where: { expedienteId: In(expedienteIds) },
-        select: ['id', 'expedienteId', 'consentType', 'status'],
+        select: DATA_AUTHORIZATION_CONSENT_FIELDS,
       });
     } catch (error) {
       if (!this.isSchemaCompatibilityError(error)) {
@@ -294,7 +299,10 @@ export class CompletenessCalculator {
         this.logger.error(
           `Error calculating completeness for expediente ${expediente.id}: ${summarizeErrorForLog(error)}`,
         );
-        result.set(expediente.id, this.buildFallbackFromStoredCompleteness(expediente));
+        result.set(
+          expediente.id,
+          this.buildFallbackFromStoredCompleteness(expediente, expedienteConsents),
+        );
       }
     }
 
@@ -303,6 +311,7 @@ export class CompletenessCalculator {
 
   private buildFallbackFromStoredCompleteness(
     expediente: ExpedienteRecord,
+    consents: ConsentRecord[],
     sensitiveFieldPresence?: ExpedienteSensitiveFieldPresence,
   ): CompletenessResult {
     const commercial = expediente.completenessCommercial ?? 0;
@@ -311,7 +320,7 @@ export class CompletenessCalculator {
     const operational = expediente.completenessOperational ?? 0;
     const sectionSummary = this.sectionCompletenessService.calculateSummary({
       expediente,
-      consents: [],
+      consents,
       quotes: [],
       coverageChecks: [],
       sensitiveFieldPresence,
@@ -400,7 +409,7 @@ export class CompletenessCalculator {
     const commercialConsent = consents.find(
       (c) => c.consentType === 'CONTACTO_COMERCIAL' && c.status === 'ACEPTADO',
     );
-    const identityVerified = expediente.identityVerified === 'verified';
+    const identityVerified = isIdentityVerified(expediente.identityVerified);
     const documentSupports =
       expediente.documentSupports && typeof expediente.documentSupports === 'object'
         ? (expediente.documentSupports as StoredDocumentSupportMap)

@@ -18,6 +18,8 @@ interface ExpedienteTabsContainerProps {
   value?: string;
   onTabChange?: (tabId: string) => void | Promise<void>;
   loadingTabId?: string | null;
+  /** Reparte la lista y los paneles, p. ej. con la lista a todo el ancho de la ficha. */
+  frame?: (list: ReactNode, panels: ReactNode) => ReactNode;
 }
 
 export function ExpedienteTabsContainer({
@@ -26,6 +28,7 @@ export function ExpedienteTabsContainer({
   value,
   onTabChange,
   loadingTabId,
+  frame,
 }: ExpedienteTabsContainerProps) {
   const safeTabs = tabs ?? [];
   const [activeTab, setActiveTab] = useState<string | null>(defaultTab ?? safeTabs[0]?.id ?? null);
@@ -47,6 +50,27 @@ export function ExpedienteTabsContainer({
     );
   }
 
+  const list = (
+    <TabsList aria-label="Secciones de la oportunidad">
+      {safeTabs.map((tab) => (
+        <TabsTrigger key={tab.id} value={tab.id} aria-busy={loadingTabId === tab.id || undefined}>
+          {tab.icon}
+          {tab.label}
+          {loadingTabId === tab.id ? (
+            <span className="sr-only" role="status">
+              Cargando {tab.label.toLocaleLowerCase('es-CO')}
+            </span>
+          ) : null}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
+  const panels = safeTabs.map((tab) => (
+    <TabsContent key={tab.id} value={tab.id} tabIndex={0} className={frame ? 'mt-0' : 'mt-4'}>
+      {tab.content}
+    </TabsContent>
+  ));
+
   return (
     <Tabs
       variant="underline"
@@ -56,24 +80,14 @@ export function ExpedienteTabsContainer({
         void onTabChange?.(tabId);
       }}
     >
-      <TabsList aria-label="Secciones de la oportunidad">
-        {safeTabs.map((tab) => (
-          <TabsTrigger key={tab.id} value={tab.id} aria-busy={loadingTabId === tab.id || undefined}>
-            {tab.icon}
-            {tab.label}
-            {loadingTabId === tab.id ? (
-              <span className="sr-only" role="status">
-                Cargando {tab.label.toLocaleLowerCase('es-CO')}
-              </span>
-            ) : null}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      {safeTabs.map((tab) => (
-        <TabsContent key={tab.id} value={tab.id} tabIndex={0} className="mt-4">
-          {tab.content}
-        </TabsContent>
-      ))}
+      {frame ? (
+        frame(list, panels)
+      ) : (
+        <>
+          {list}
+          {panels}
+        </>
+      )}
     </Tabs>
   );
 }

@@ -496,7 +496,6 @@ async function createCommercialFixture(
   });
   await updateSection('legal_consent', {
     identityVerified: 'VERIFIED',
-    legalComplianceStatus: 'APPROVED',
   });
   await api<Dict>(page, admin.token, 'POST', '/privacy/legal-texts', {
     type: 'AUTORIZACION',
