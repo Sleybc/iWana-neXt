@@ -13,7 +13,7 @@ export default function MfaSetupPage() {
         <AuthIntro
           as="h2"
           title="Configurar autenticación segura"
-          description="Tu rol requiere verificación en dos pasos para proteger el acceso"
+          description="Tu cuenta requiere verificación en dos pasos para proteger el acceso"
         />
       }
     >

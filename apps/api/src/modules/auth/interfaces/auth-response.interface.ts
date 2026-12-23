@@ -14,7 +14,7 @@ export interface AuthResponse {
   accessToken: string;
   mfaRequired?: boolean;
   /**
-   * true cuando el usuario tiene rol critico (ADMIN, NOC, ACCOUNTANT) pero no tiene MFA configurado.
+   * true cuando la cuenta o la empresa exige MFA y el usuario no lo tiene configurado.
    * El accessToken emitido tiene scope='mfa-setup' y solo permite llamar a /auth/mfa/setup y /auth/mfa/verify.
    * No se emite refresh token en este caso.
    */

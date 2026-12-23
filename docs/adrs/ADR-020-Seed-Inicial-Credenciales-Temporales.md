@@ -7,6 +7,8 @@
 > indica al crear la empresa, y la credencial se emite con `regenerate-admin-credentials`, que la
 > muestra una sola vez. El resto del ADR —bcrypt 12 rondas, `passwordResetRequired`, ventana de
 > 24 h y la regla del punto 7— sigue vigente.
+>
+> **Enmendado el 2026-12-23:** MFA ya no se exige por el rol ADMIN (§3). Ver [Enmienda](#enmienda-2026-12-23--mfa-por-cuenta-o-por-empresa-no-por-rol).
 
 > **Estado:** Aprobado
 >
@@ -73,7 +75,7 @@ ADMIN establece nueva contraseña (mínimo 12 chars, política de complejidad)
 AuthService verifica que la nueva contraseña no es igual a la inicial
 AuthService actualiza el hash, resetea passwordResetRequired=false, resetea passwordResetExpiresAt=null
          ↓
-MFA obligatorio: el sistema redirige a /auth/mfa/setup para configurar TOTP
+Si la cuenta o la empresa exige MFA: el sistema redirige a /auth/mfa/setup para configurar TOTP
          ↓
 ADMIN configura autenticador (Google Authenticator, Authy, etc.)
          ↓
@@ -91,9 +93,11 @@ Después del primer ingreso, el usuario principal puede cambiar su email de acce
 
 El cambio exige la contraseña actual para confirmar la operación. Si quien cambia el email sigue siendo el ADMIN principal del tenant, el sistema sincroniza también `public.tenants.contact_email` para mantener consistencia operativa entre identidad principal y canal de contacto empresarial.
 
-### 3. MFA obligatorio para el rol ADMIN
+### 3. MFA exigido por la cuenta o por la empresa
 
-Después del cambio de contraseña en el primer login, el ADMIN tiene obligación de configurar MFA TOTP antes de acceder al dashboard. Esta restricción se implementa a nivel de `JwtAuthGuard` verificando el claim `mfaSetupRequired` del token.
+> Enmendado el 2026-12-23; antes, «MFA obligatorio para el rol ADMIN».
+
+Después del cambio de contraseña, quien tenga MFA exigido y sin configurar debe inscribir TOTP antes de acceder al dashboard. Lo exige la cuenta (`mfaRequired`) o la política de empresa (`settings.features.mfa_required_all`), sin mirar el rol. El login entrega solo un token de alcance `mfa-setup`, que `JwtAuthGuard` limita a las rutas de inscripción.
 
 El secret TOTP se genera con `otplib` y se almacena **cifrado con AES-256-GCM** en la columna `mfa_secret` de la tabla `users` (ver ADR-019 §15 sobre el cifrado de campos PII).
 
@@ -130,7 +134,7 @@ La operación usa **Redis para idempotencia**: la respuesta se cachea temporalme
 ### Positivas
 - El onboarding de un nuevo tenant es completamente automatizado: el SYSTEM_ADMIN solo necesita crear el tenant; el resto del flujo ocurre sin intervención.
 - La contraseña inicial mantiene una ventana de uso limitada (24h) y fuerza rotación en el primer ingreso.
-- MFA obligatorio para ADMIN desde el primer login establece una postura de seguridad sólida desde el inicio.
+- El ADMIN inicial que entra con la credencial emitida por la recuperación del administrador inscribe MFA en su primer ingreso, porque esa emisión marca `mfaRequired` en la cuenta (enmienda 2026-12-23).
 - La idempotencia de regeneración previene la creación accidental de múltiples credenciales en caso de retries del cliente.
 
 ### Restricciones
@@ -157,6 +161,24 @@ La operación usa **Redis para idempotencia**: la respuesta se cachea temporalme
 | Idempotencia Redis | `apps/api/src/modules/auth/auth.service.ts` → `regenerateAdminCredentials()` |
 | Cambio de email de acceso tenant | `apps/api/src/modules/users/users.controller.ts` → `changeLoginEmail()` |
 | Cambio de email de acceso plataforma | `apps/api/src/modules/platform-users/platform-users.controller.ts` → `updateMyLoginEmail()` |
+
+---
+
+## Enmienda (2026-12-23) — MFA por cuenta o por empresa, no por rol
+
+**Decidida por:** el usuario titular del repositorio, 2026-12-23 («Enmendar los documentos»). Modifica §2, §3 y Consecuencias.
+
+**Motivo:** §3 y RF-AUTH-04 exigían MFA por rol, pero el código nunca mira el rol. Se corrigen los documentos y no el código.
+
+**Decisión:**
+
+1. En una empresa, MFA exigido = `user.mfaRequired || settings.features.mfa_required_all`. Detalle en [HLD-MOD02](../hlds/HLD-MOD02-ARQUITECTURA-v1.0.md), DA-MOD02-03.
+2. El ADMIN inicial queda obligado cuando su credencial se emite con la recuperación del administrador, que marca `mfaRequired` en la cuenta. La siembra no la marca.
+3. Las cuentas de plataforma no cambian: MFA siempre obligatorio ([ADR-115](ADR-115-Activacion-de-Cuentas-de-Plataforma.md)).
+
+**Alternativa descartada:** añadir el rol a la regla del código.
+
+**Riesgo aceptado** (confirmado por el usuario titular el 2026-12-23, incluida la vía del ADMIN inicial): un ADMIN puede operar sin MFA si la empresa no activa la política y su cuenta no lleva la marca: un ADMIN creado sin ella, uno al que se le retira, o el ADMIN inicial si, antes de esa emisión, verifica su correo y fija la contraseña con «olvidé mi contraseña». Lo mismo vale para NOC y ACCOUNTANT creados sin la marca.
 
 ---
 

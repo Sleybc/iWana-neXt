@@ -8,6 +8,7 @@
 - El token de MFA setup vive solo en memoria, no en `localStorage` (RF-FE-AUTH-05, RF-FE-SEC-03, §6.2), como exige [ADR-081](../adrs/ADR-081-Modelo-de-Sesion-Cookie-HttpOnly.md).
 - Existe además un token de cambio de contraseña en memoria con alcance `password-change` ([ADR-117](../adrs/ADR-117-Ingreso-con-Contrasena-Temporal-en-el-Portal.md)), que este PRD no recoge.
 - La escalación R-FE-MOD02-05 (paridad de MFA setup en `apps/web`) queda resuelta en el código: `apps/web/src/app/auth/mfa/setup/page.tsx` existe.
+- MFA lo exige la cuenta o la empresa, no el rol: enmienda del 2026-12-23 de [ADR-020](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md), aplicada en §3 y §8.
 **Modo activo:** Architect
 **Autor:** AI-EM-ARCH (Lead Software Architect Senior)
 **Trazabilidad base:** docs/prds/PRD-MOD02-DEFINICION-v1.0.md
@@ -71,8 +72,8 @@ Sin este PRD frontend, el equipo corre el riesgo de completar pantallas aisladas
 
 | Persona                          | App principal          | Necesidad                                                                                         |
 | -------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------- |
-| ADMIN del tenant                 | apps/portal y apps/web | Completar primer acceso seguro sin entrar al dashboard antes de cambiar contraseña y activar MFA  |
-| Operador crítico                 | apps/web               | Iniciar sesión con MFA obligatorio y recibir feedback claro ante TOTP requerido o setup pendiente |
+| ADMIN del tenant                 | apps/portal y apps/web | Completar primer acceso seguro sin entrar al dashboard antes de cambiar contraseña y, si se le exige, activar MFA |
+| Operador crítico                 | apps/web               | Iniciar sesión, con MFA si se le exige, y recibir feedback claro ante TOTP requerido o setup pendiente |
 | Usuario operativo                | apps/web               | Iniciar sesión, recuperar acceso y navegar sin fricción innecesaria                               |
 | Suscriptor o tercero autenticado | apps/portal            | Acceder por tenant con rutas claras, errores comprensibles y aislamiento de sesión                |
 
@@ -85,7 +86,7 @@ Sin este PRD frontend, el equipo corre el riesgo de completar pantallas aisladas
 
 #### UC-FE-02: Primer acceso ADMIN
 
-- El frontend obliga la secuencia login temporal → change-password → nuevo login → MFA setup → login final.
+- El frontend obliga la secuencia login temporal → change-password → nuevo login y, si se le exige MFA, → MFA setup → login final.
 - Ningún paso permite saltar directamente al dashboard.
 
 #### UC-FE-03: MFA ya configurado
@@ -230,8 +231,8 @@ El frontend no introduce nuevas entidades persistentes de dominio. Opera con est
 
 1. apps/portal y apps/web exponen el conjunto de rutas de auth requerido por MOD02 sin flujos rotos.
 2. El resultado del login se modela con estados explícitos y cada estado redirige al siguiente paso correcto.
-3. El ADMIN de primer acceso no puede llegar al dashboard sin completar change-password y MFA setup.
-4. Los roles críticos con MFA configurado pueden completar login vía MFA verify sin inconsistencias de estado.
+3. El ADMIN de primer acceso no puede llegar al dashboard sin completar change-password y, si se le exige MFA, MFA setup.
+4. Las cuentas con MFA configurado pueden completar login vía MFA verify sin inconsistencias de estado.
 5. El token temporal de MFA setup se almacena por separado, no autentica la app y se elimina al terminar o expirar.
 6. Forgot-password y reset-password operan con UX segura, mensajes no filtrantes y retorno claro a login.
 7. Los formularios cumplen validación accesible, estados de carga y feedback de error visible.

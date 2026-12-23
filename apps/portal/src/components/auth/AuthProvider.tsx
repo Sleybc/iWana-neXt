@@ -52,7 +52,7 @@ interface AuthUser {
  * - 'authenticated': sesion completa, tokens emitidos.
  * - 'mfa_required': MFA configurado pero no se envio TOTP — pedir codigo.
  * - 'password_reset_required': primer acceso con password temporal.
- * - 'mfa_setup_required': rol critico (ADMIN/NOC/ACCOUNTANT) sin MFA configurado
+ * - 'mfa_setup_required': MFA exigido por la cuenta o por la empresa y sin configurar
  *   — token limitado emitido, redirigir a /auth/mfa/setup.
  *   HLD-MOD02-ARQUITECTURA-v1.0 §6.2 (DA-MOD02-01)
  */
@@ -279,7 +279,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'password_reset_required';
       }
 
-      // Rol critico sin MFA configurado: token de alcance limitado ya persistido en api-client
+      // MFA exigido por la cuenta o por la empresa y sin configurar:
+      // token de alcance limitado ya persistido en api-client
       // El usuario NO queda autenticado — user permanece null
       if (result.mfaSetupRequired) {
         return 'mfa_setup_required';

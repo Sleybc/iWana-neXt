@@ -354,9 +354,9 @@ test.describe('Portal — primer acceso ADMIN (MOD02)', () => {
     const heading = page.getByRole('heading', { name: 'Configurar autenticación segura' });
     await expect(heading).toBeVisible();
 
-    // La descripción del rol requerido debe estar visible
+    // La descripción de la exigencia en la cuenta debe estar visible
     await expect(
-      page.getByText('Tu rol requiere verificación en dos pasos para proteger el acceso'),
+      page.getByText('Tu cuenta requiere verificación en dos pasos para proteger el acceso'),
     ).toBeVisible();
   });
 });

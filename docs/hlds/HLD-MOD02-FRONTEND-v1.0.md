@@ -84,6 +84,8 @@ flowchart LR
 
 ### 3.1 Modelo de estados de login
 
+> Enmendado el 2026-12-23: MFA no depende del rol ([ADR-020](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md)).
+
 En apps/portal, el frontend debe modelar el login como una máquina de estados explícita:
 
 ```mermaid
@@ -91,7 +93,7 @@ stateDiagram-v2
     [*] --> anonymous
     anonymous --> password_reset_required: login temporal exitoso
     anonymous --> mfa_required: MFA ya configurado
-    anonymous --> mfa_setup_required: rol critico sin MFA
+    anonymous --> mfa_setup_required: MFA exigido sin configurar
     anonymous --> authenticated: login completo
     password_reset_required --> anonymous: cambio de contrasena completado
     mfa_setup_required --> anonymous: MFA activado y token temporal limpiado

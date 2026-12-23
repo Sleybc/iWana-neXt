@@ -76,7 +76,8 @@ export function LoginForm({
       if (result === 'mfa_required') {
         router.push('/auth/mfa/verify');
       } else if (result === 'mfa_setup_required') {
-        // Rol critico sin MFA: token limitado ya almacenado — configurar MFA antes de continuar
+        // MFA exigido por la cuenta o por la empresa y sin configurar:
+        // token limitado ya almacenado — configurar MFA antes de continuar
         router.push('/auth/mfa/setup');
       } else if (result === 'password_reset_required') {
         // El usuario debe cambiar su contrasena temporal antes de continuar

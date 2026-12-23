@@ -30,7 +30,7 @@ MOD02 es una **separación documental**, no de código. Los mismos módulos Nest
 | Guards (JwtAuthGuard, RolesGuard, AbacGuard)                                    | ✅ Implementados    | JwtAuthGuard extendido |
 | Entidades TypeORM (User, RefreshToken, AuditLog)                                | ✅ Implementadas    | Heredadas              |
 | AuditInterceptor global (CUD)                                                   | ✅ Implementado     | Heredado               |
-| Token scope `mfa-setup` para roles críticos sin MFA                             | ❌ Brecha           | **Nuevo MOD02**        |
+| Token scope `mfa-setup` para MFA exigido y sin configurar                       | ❌ Brecha           | **Nuevo MOD02**        |
 | Audit events: REFRESH, EMAIL_VERIFIED, PASSWORD_RESET_COMPLETED, ACCOUNT_LOCKED | ❌ Incompleto       | **Nuevo MOD02**        |
 | Página `/auth/mfa/setup` en portal                                              | ❌ No existía       | **Nuevo MOD02**        |
 | Flujo E2E completo primer acceso ADMIN                                          | ❌ No cubierto      | **Nuevo MOD02**        |
@@ -96,9 +96,9 @@ sequenceDiagram
     API-->>C: 200 OK
     C->>C: redirect → /auth/login
 
-    Note over C,R: PASO 3 — Re-login (ADMIN sin MFA)
+    Note over C,R: PASO 3 — Re-login (MFA exigido y sin configurar)
     C->>API: POST /auth/login {email, newPassword, X-Tenant-Slug}
-    API->>DB: Validar credenciales — mfaEnabled=false, rol=ADMIN
+    API->>DB: Validar credenciales — mfaEnabled=false, mfaRequired=true
     API->>API: Emitir accessToken scope='mfa-setup' (sin refresh token)
     API-->>C: 200 {accessToken, mfaSetupRequired: true}
     C->>C: AuthProvider detecta 'mfa_setup_required'
@@ -129,7 +129,9 @@ sequenceDiagram
     C->>C: redirect → /dashboard
 ```
 
-### 3.2 Flujo MFA Enforcement por Rol Crítico
+### 3.2 Flujo de MFA exigido por la cuenta o por la empresa
+
+> Enmendado el 2026-12-23: no depende del rol ([ADR-020](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md), enmienda). Regla: DA-MOD02-03.
 
 ```mermaid
 sequenceDiagram
@@ -139,9 +141,9 @@ sequenceDiagram
 
     C->>API: POST /auth/login {email, password}
     API->>DB: Validar credenciales
-    DB-->>API: User{role: NOC, mfaEnabled: false, status: ACTIVE}
+    DB-->>API: User{mfaRequired, mfaEnabled: false, status: ACTIVE}
 
-    alt MFA no configurado — rol crítico
+    alt MFA exigido (cuenta o empresa) y no configurado
         API->>API: Emitir accessToken con scope='mfa-setup'
         API-->>C: 200 {accessToken, mfaSetupRequired: true}
         Note over C: Sin refresh token — sesión limitada
@@ -227,7 +229,7 @@ sequenceDiagram
 ### 5.2 Respuesta de login extendida (nueva)
 
 ```typescript
-// Cuando el usuario es ADMIN/NOC/ACCOUNTANT sin MFA configurado:
+// Cuando la cuenta o la empresa exige MFA y no está configurado:
 {
   accessToken: string,       // scope: 'mfa-setup' — limitado a /mfa/setup y /mfa/verify
   mfaSetupRequired: true,
@@ -270,7 +272,7 @@ type LoginResult =
   | 'authenticated' // flujo normal completo
   | 'mfa_required' // tiene MFA, no envió TOTP
   | 'password_reset_required' // primer acceso con password temporal
-  | 'mfa_setup_required'; // nuevo MOD02: rol crítico sin MFA configurado
+  | 'mfa_setup_required'; // nuevo MOD02: MFA exigido y sin configurar
 ```
 
 ### 6.3 Almacenamiento del token limitado
@@ -288,7 +290,7 @@ type LoginResult =
 
 **Contexto:** Los endpoints `/auth/mfa/setup` y `/auth/mfa/verify` son protegidos (requieren JWT). Sin token no se puede llamar a estos endpoints. El usuario llega al flujo de MFA setup con credenciales válidas pero sin MFA configurado.
 
-**Decisión:** Emitir un access token RS256 con `scope: 'mfa-setup'` en el payload cuando el rol requiere MFA pero `mfaEnabled === false`. Este token:
+**Decisión:** Emitir un access token RS256 con `scope: 'mfa-setup'` en el payload cuando la cuenta o la empresa exige MFA (DA-MOD02-03) pero `mfaEnabled === false`. Este token:
 
 - Se firma con la misma clave RS256 (misma infraestructura).
 - Incluye `sub`, `tenantId`, `schemaName`, `role`, `jti` y `scope: 'mfa-setup'`.
@@ -363,8 +365,8 @@ type LoginResult =
 
 **Unitarios (auth.service.spec.ts):**
 
-- `login()` ADMIN sin MFA → retorna `mfaSetupRequired: true` + token con scope
-- `login()` SUPPORT sin MFA → login normal (no es rol crítico)
+- `login()` con MFA exigido y sin configurar → retorna `mfaSetupRequired: true` + token con scope
+- `login()` sin MFA exigido ni configurado → login normal, con cualquier rol
 - `refreshTokens()` → emite audit REFRESH
 - `resetPassword()` → emite audit PASSWORD_RESET_COMPLETED
 - `registerFailedAttempt()` 5to intento → emite audit ACCOUNT_LOCKED

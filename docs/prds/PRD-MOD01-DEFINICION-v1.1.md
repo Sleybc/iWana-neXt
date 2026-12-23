@@ -68,22 +68,22 @@ Este módulo no se considera correctamente gobernado si faltan alguno de estos a
 
 ### 3.1 Tipos de usuarios soportados (14 roles)
 
-| Rol             | Perfil asociado | Ubicación en DB | MFA obligatorio |
-| --------------- | --------------- | --------------- | --------------- |
-| `ADMIN`         | EMPLOYEE        | Schema tenant   | ✅ Sí           |
-| `NOC`           | EMPLOYEE        | Schema tenant   | ✅ Sí           |
-| `SUPPORT`       | EMPLOYEE        | Schema tenant   | No              |
-| `SALES`         | EMPLOYEE        | Schema tenant   | No              |
-| `TECHNICIAN`    | EMPLOYEE        | Schema tenant   | No              |
-| `ACCOUNTANT`    | EMPLOYEE        | Schema tenant   | ✅ Sí           |
-| `HR`            | EMPLOYEE        | Schema tenant   | No              |
-| `SUBSCRIBER`    | SUBSCRIBER      | Schema tenant   | No              |
-| `CONTRACTOR`    | CONTRACTOR      | Schema tenant   | No              |
-| `PARTNER`       | PARTNER         | Schema tenant   | No              |
-| `AUDITOR`       | AUDITOR         | Schema tenant   | No              |
-| `INVESTOR`      | INVESTOR        | Schema tenant   | No              |
-| `SYSTEM_ADMIN`  | PlatformUser    | Schema público  | ✅ Sí (siempre) |
-| `IWANA_SUPPORT` | PlatformUser    | Schema público  | ✅ Sí (siempre) |
+| Rol             | Perfil asociado | Ubicación en DB | MFA obligatorio        |
+| --------------- | --------------- | --------------- | ---------------------- |
+| `ADMIN`         | EMPLOYEE        | Schema tenant   | Según cuenta o empresa |
+| `NOC`           | EMPLOYEE        | Schema tenant   | Según cuenta o empresa |
+| `SUPPORT`       | EMPLOYEE        | Schema tenant   | Según cuenta o empresa |
+| `SALES`         | EMPLOYEE        | Schema tenant   | Según cuenta o empresa |
+| `TECHNICIAN`    | EMPLOYEE        | Schema tenant   | Según cuenta o empresa |
+| `ACCOUNTANT`    | EMPLOYEE        | Schema tenant   | Según cuenta o empresa |
+| `HR`            | EMPLOYEE        | Schema tenant   | Según cuenta o empresa |
+| `SUBSCRIBER`    | SUBSCRIBER      | Schema tenant   | Según cuenta o empresa |
+| `CONTRACTOR`    | CONTRACTOR      | Schema tenant   | Según cuenta o empresa |
+| `PARTNER`       | PARTNER         | Schema tenant   | Según cuenta o empresa |
+| `AUDITOR`       | AUDITOR         | Schema tenant   | Según cuenta o empresa |
+| `INVESTOR`      | INVESTOR        | Schema tenant   | Según cuenta o empresa |
+| `SYSTEM_ADMIN`  | PlatformUser    | Schema público  | ✅ Sí (siempre)        |
+| `IWANA_SUPPORT` | PlatformUser    | Schema público  | ✅ Sí (siempre)        |
 
 ### 3.2 Casos de uso principales
 
@@ -96,7 +96,7 @@ Este módulo no se considera correctamente gobernado si faltan alguno de estos a
 #### UC-02: Login primer acceso (Admin de nuevo tenant)
 
 - Actor: ADMIN de ISP recién creado
-- Flujo: Recibe email con password temporal → ingresa → sistema detecta `passwordResetRequired=true` → fuerza setup de nuevo password → fuerza setup de MFA (ADMIN obligatorio) → accede al dashboard
+- Flujo: Recibe email con password temporal → ingresa → sistema detecta `passwordResetRequired=true` → fuerza setup de nuevo password → fuerza setup de MFA (si su credencial la emitió la recuperación del administrador, que marca `mfaRequired`) → accede al dashboard
 
 #### UC-03: Aprovisionamiento de tenant (SYSTEM_ADMIN)
 
@@ -124,7 +124,7 @@ Este módulo no se considera correctamente gobernado si faltan alguno de estos a
 | RF-AUTH-01 | Login con email + password. Mensaje de error genérico (no revelar si email existe).                                                                                                                | MVP       | OWASP            |
 | RF-AUTH-02 | Bloqueo temporal de cuenta tras 5 intentos fallidos (15 minutos).                                                                                                                                  | MVP       | OWASP            |
 | RF-AUTH-03 | MFA TOTP: setup (QR + secret), verify (activa MFA), disable (requiere password + código).                                                                                                          | MVP       | ADR-001          |
-| RF-AUTH-04 | MFA obligatorio para: ADMIN, NOC, ACCOUNTANT, SYSTEM_ADMIN, IWANA_SUPPORT.                                                                                                                         | MVP       | PRD v2.2         |
+| RF-AUTH-04 | MFA obligatorio siempre para SYSTEM_ADMIN e IWANA_SUPPORT; en cuentas de empresa, si lo exige la cuenta (`mfaRequired`) o la empresa (`mfa_required_all`), sin mirar el rol. Enmienda 2026-12-23.  | MVP       | PRD v2.2         |
 | RF-AUTH-05 | JWT RS256 con access token (15 min) y refresh token rotado por cookie httpOnly (7 días sin uso), con vida absoluta desde el ingreso: 12 h en plataforma y 30 días en empresa. Enmienda 2026-11-26. | MVP       | ADR-019, ADR-081 |
 | RF-AUTH-06 | Detección de reuse attack: refresh token ya rotado → revocar familia completa.                                                                                                                     | MVP       | ADR-019          |
 | RF-AUTH-07 | Recuperación de contraseña: token expirable en 1 hora, respuesta siempre HTTP 200.                                                                                                                 | MVP       | OWASP            |
@@ -132,6 +132,8 @@ Este módulo no se considera correctamente gobernado si faltan alguno de estos a
 | RF-AUTH-09 | Email de verificación al crear usuario. Usuario no puede operar hasta verificar.                                                                                                                   | MVP       | —                |
 | RF-AUTH-10 | Política de contraseñas NIST SP 800-63B / OWASP: mínimo 10 chars, mayúscula, minúscula, número, carácter especial.                                                                                 | MVP       | OWASP ASVS L2    |
 | RF-AUTH-11 | JTI blacklist en Redis para revocación inmediata de access tokens en logout.                                                                                                                       | MVP       | **ADR-019 §6**   |
+
+**Enmienda RF-AUTH-04 (2026-12-23, decisión del usuario titular).** En las cuentas de empresa, MFA ya no depende del rol; las de plataforma no cambian. Motivo y riesgo aceptado: [ADR-020](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md), enmienda del 2026-12-23.
 
 **Enmienda RF-AUTH-05 (2026-11-26, G0 del CTO del 2026-11-25).** Cada renovación conserva el inicio de la sesión: superado el máximo, la API responde 401, revoca la familia y borra solo las cookies de esa superficie. En plataforma, `platform/login` frena por cuenta e IP (10 contraseñas erróneas en 15 min → 15 min de rechazo), sin revelar si la cuenta existe, y avisa a los administradores a las 50 erróneas por hora. Ingreso, renovación y cookies de plataforma solo se aceptan desde el vhost de la consola. Detalle: [spec de sesión absoluta y freno](../specs/2026-11-25-sesion-absoluta-y-freno-contrasenas-spec.md) §3 a §5; operación: [RUNBOOK-FRENO-CONTRASENAS-PLATAFORMA](../runbooks/RUNBOOK-FRENO-CONTRASENAS-PLATAFORMA-v1.0.md).
 

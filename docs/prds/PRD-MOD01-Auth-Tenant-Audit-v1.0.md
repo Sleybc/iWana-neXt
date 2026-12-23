@@ -126,7 +126,7 @@ Este módulo no se considera correctamente gobernado si faltan alguno de estos a
 | RF-AUTH-01 | Login con email + password. Mensaje de error genérico (no revelar si email existe).                                | MVP       | OWASP         |
 | RF-AUTH-02 | Bloqueo temporal de cuenta tras 5 intentos fallidos (15 minutos).                                                  | MVP       | OWASP         |
 | RF-AUTH-03 | MFA TOTP: setup (QR + secret), verify (activa MFA), disable (requiere password + código).                          | MVP       | ADR-001       |
-| RF-AUTH-04 | MFA obligatorio para: ADMIN, NOC, ACCOUNTANT, SYSTEM_ADMIN, IWANA_SUPPORT.                                         | MVP       | PRD v2.2      |
+| RF-AUTH-04 | Sin efecto desde el 2026-12-23, igual que el MFA por rol de §3.1 y UC-02: ver RF-AUTH-04 en [v1.1](PRD-MOD01-DEFINICION-v1.1.md).                                         | MVP       | PRD v2.2      |
 | RF-AUTH-05 | JWT RS256 con access token (15 min) y refresh token rotado por cookie httpOnly (7 días).                           | MVP       | ADR-019       |
 | RF-AUTH-06 | Detección de reuse attack: refresh token ya rotado → revocar familia completa.                                     | MVP       | ADR-019       |
 | RF-AUTH-07 | Recuperación de contraseña: token expirable en 1 hora, respuesta siempre HTTP 200.                                 | MVP       | OWASP         |

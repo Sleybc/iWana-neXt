@@ -76,7 +76,7 @@ export class User {
   @Column({ name: 'tenant_id', type: 'uuid' })
   tenantId: string;
 
-  /** MFA TOTP — opcional para usuarios de tenant (obligatorio por rol segun politica) */
+  /** MFA TOTP — opcional para usuarios de tenant (obligatorio si lo exige la cuenta o la empresa) */
   @Column({ name: 'mfa_enabled', default: false })
   mfaEnabled: boolean;
 

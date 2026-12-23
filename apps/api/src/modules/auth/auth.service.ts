@@ -2284,8 +2284,8 @@ export class AuthService {
    *
    * @param user - Entidad User del tenant
    * @param scope - Si es 'mfa-setup', emite un token de alcance limitado que solo
-   *   permite acceder a /auth/mfa/setup y /auth/mfa/verify. Usar cuando un rol
-   *   critico (ADMIN, NOC, ACCOUNTANT) no tiene MFA configurado. Con 'password-change'
+   *   permite acceder a /auth/mfa/setup y /auth/mfa/verify. Usar cuando la cuenta
+   *   o la empresa exige MFA y no esta configurado. Con 'password-change'
    *   solo alcanza /auth/change-password (ADR-117).
    */
   private signAccessToken(

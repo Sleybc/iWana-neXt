@@ -36,18 +36,18 @@
 
 ### Lo nuevo en MOD02 (brechas funcionales a implementar)
 
-| Brecha                                                                  | Impacto                              | Tarea                                              |
-| ----------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------- |
-| Login emite tokens completos a ADMIN/NOC/ACCOUNTANT sin MFA configurado | Viola RF-AUTH-04, RF-MFA-04          | Fase 2.1 — token scope `mfa-setup`                 |
-| `refreshTokens()` no emite audit event                                  | Viola RF-AUD-02                      | Fase 2.2a — `AuditAction.REFRESH`                  |
-| `resetPassword()` no emite audit event al completar                     | Viola RF-AUD-02                      | Fase 2.2b — `AuditAction.PASSWORD_RESET_COMPLETED` |
-| `registerFailedAttempt()` no emite ACCOUNT_LOCKED al bloquear           | Viola RF-AUD-02                      | Fase 2.2c — `AuditAction.ACCOUNT_LOCKED`           |
-| `verifyEmail()` usa `AuditAction.UPDATE` genérico                       | Viola RF-AUD-02 (semántica)          | Fase 2.2d — `AuditAction.EMAIL_VERIFIED`           |
-| Portal no tiene página MFA setup                                        | Bloquea flujo de primer acceso ADMIN | Fase 3.1 — `/auth/mfa/setup/page.tsx`              |
+| Brecha                                                        | Impacto                              | Tarea                                              |
+| ------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------- |
+| Login emite tokens completos con MFA exigido y sin configurar | Viola RF-AUTH-04, RF-MFA-04          | Fase 2.1 — token scope `mfa-setup`                 |
+| `refreshTokens()` no emite audit event                        | Viola RF-AUD-02                      | Fase 2.2a — `AuditAction.REFRESH`                  |
+| `resetPassword()` no emite audit event al completar           | Viola RF-AUD-02                      | Fase 2.2b — `AuditAction.PASSWORD_RESET_COMPLETED` |
+| `registerFailedAttempt()` no emite ACCOUNT_LOCKED al bloquear | Viola RF-AUD-02                      | Fase 2.2c — `AuditAction.ACCOUNT_LOCKED`           |
+| `verifyEmail()` usa `AuditAction.UPDATE` genérico             | Viola RF-AUD-02 (semántica)          | Fase 2.2d — `AuditAction.EMAIL_VERIFIED`           |
+| Portal no tiene página MFA setup                              | Bloquea flujo de primer acceso ADMIN | Fase 3.1 — `/auth/mfa/setup/page.tsx`              |
 
 ### Decisión de diseño: token de alcance limitado `scope: 'mfa-setup'`
 
-Cuando un usuario con rol ADMIN, NOC o ACCOUNTANT completa login exitoso pero no tiene MFA configurado (`mfaEnabled === false`), el backend emite un **access token de alcance limitado** con `scope: 'mfa-setup'` en el payload JWT. Este token:
+Cuando un usuario con MFA exigido (RF-AUTH-04) completa login exitoso pero no lo tiene configurado (`mfaEnabled === false`), el backend emite un **access token de alcance limitado** con `scope: 'mfa-setup'` en el payload JWT. Este token:
 
 - Solo permite acceder a `POST /auth/mfa/setup` y `POST /auth/mfa/verify`.
 - No incluye refresh token.
@@ -72,7 +72,7 @@ La autenticación ya fue implementada como parte de MOD01 junto con Tenant y Aud
 MOD02 define la capacidad de Auth empresarial para empresas ya creadas y en estado operativo, incluyendo:
 
 - autenticación tenant-aware por email y password,
-- MFA TOTP según política por rol,
+- MFA TOTP exigido por la cuenta o por la empresa,
 - sesiones seguras con JWT RS256 y refresh token rotation,
 - autorización RBAC/ABAC sobre recursos del tenant,
 - primer acceso del ADMIN sembrado durante el provisioning,
@@ -89,7 +89,7 @@ El módulo debe ofrecer una superficie de autenticación reutilizable, auditable
 ### IN — Lo que sí cubre MOD02
 
 - Login tenant-aware con email + password.
-- MFA TOTP: setup, verify, disable y enforcement por rol.
+- MFA TOTP: setup, verify, disable y enforcement por cuenta o por empresa.
 - Refresh token rotation con detección de reuse attack.
 - Logout con revocación inmediata de access token vía JTI blacklist en Redis.
 - Endpoints de sesión del usuario autenticado: me, change-password, forgot-password, reset-password.
@@ -125,7 +125,7 @@ El módulo debe ofrecer una superficie de autenticación reutilizable, auditable
 | Persona                          | Rol principal                                          | Necesidad clave                                                                         |
 | -------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
 | ADMIN del tenant                 | ADMIN                                                  | Acceder por primera vez, cambiar password temporal, activar MFA y administrar su sesión |
-| Operador crítico                 | NOC / ACCOUNTANT                                       | Autenticarse con MFA obligatorio y operar con acceso controlado                         |
+| Operador crítico                 | NOC / ACCOUNTANT                                       | Autenticarse, con MFA si se le exige, y operar con acceso controlado                    |
 | Usuario operativo                | SUPPORT / SALES / TECHNICIAN / HR                      | Iniciar sesión y trabajar dentro de sus permisos                                        |
 | Suscriptor o tercero autenticado | SUBSCRIBER / CONTRACTOR / PARTNER / AUDITOR / INVESTOR | Acceder al portal correcto con aislamiento por tenant                                   |
 | Auditor del tenant               | AUDITOR                                                | Consultar trazas de eventos de identidad y acceso                                       |
@@ -164,30 +164,32 @@ El módulo debe ofrecer una superficie de autenticación reutilizable, auditable
 
 ### 4.1 RF-AUTH
 
-| ID         | Requerimiento                                                                                                                                                        | Prioridad | Referencia         |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------ |
-| RF-AUTH-01 | Login con email + password y mensaje de error genérico.                                                                                                              | MVP       | OWASP ASVS L2      |
-| RF-AUTH-02 | Los endpoints públicos de auth tenant-aware deben resolver el tenant por X-Tenant-Slug cuando no exista JWT de tenant.                                               | MVP       | HLD MOD01 §2       |
-| RF-AUTH-03 | Bloqueo temporal de cuenta tras 5 intentos fallidos por 15 minutos.                                                                                                  | MVP       | PRD sistema RF-SEC |
-| RF-AUTH-04 | Los roles ADMIN, NOC y ACCOUNTANT del tenant deben operar con MFA obligatorio.                                                                                       | MVP       | PRD sistema §5.7   |
-| RF-AUTH-05 | El módulo debe emitir access tokens RS256 de 15 minutos con tenantId, schemaName, role y jti, que nunca vencen después del máximo de la sesión. Enmienda 2026-11-26. | MVP       | ADR-019            |
-| RF-AUTH-06 | El módulo debe operar refresh token rotation con 7 días sin uso, un máximo absoluto de 30 días desde el ingreso y cookie httpOnly. Enmienda 2026-11-26.              | MVP       | ADR-019, ADR-081   |
-| RF-AUTH-07 | Debe detectarse reuse attack sobre refresh tokens y revocar toda la familia.                                                                                         | MVP       | ADR-019            |
-| RF-AUTH-08 | Logout debe invalidar el jti en Redis y revocar el refresh token activo.                                                                                             | MVP       | ADR-019            |
-| RF-AUTH-09 | Forgot-password debe responder siempre HTTP 200 sin revelar si la cuenta existe.                                                                                     | MVP       | OWASP              |
-| RF-AUTH-10 | Change-password y reset-password deben revocar todas las sesiones persistentes del usuario.                                                                          | MVP       | Seguridad repo     |
-| RF-AUTH-11 | Email verification y resend verification forman parte del ciclo de vida del usuario del tenant.                                                                      | MVP       | PRD heredado       |
+| ID         | Requerimiento                                                                                                                                                        | Prioridad | Referencia                |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------- |
+| RF-AUTH-01 | Login con email + password y mensaje de error genérico.                                                                                                              | MVP       | OWASP ASVS L2             |
+| RF-AUTH-02 | Los endpoints públicos de auth tenant-aware deben resolver el tenant por X-Tenant-Slug cuando no exista JWT de tenant.                                               | MVP       | HLD MOD01 §2              |
+| RF-AUTH-03 | Bloqueo temporal de cuenta tras 5 intentos fallidos por 15 minutos.                                                                                                  | MVP       | PRD sistema RF-SEC        |
+| RF-AUTH-04 | MFA es obligatorio si lo exige la cuenta (`mfaRequired`) o la empresa (`settings.features.mfa_required_all`), sin mirar el rol. Enmienda 2026-12-23.                 | MVP       | PRD sistema §5.7, ADR-020 |
+| RF-AUTH-05 | El módulo debe emitir access tokens RS256 de 15 minutos con tenantId, schemaName, role y jti, que nunca vencen después del máximo de la sesión. Enmienda 2026-11-26. | MVP       | ADR-019                   |
+| RF-AUTH-06 | El módulo debe operar refresh token rotation con 7 días sin uso, un máximo absoluto de 30 días desde el ingreso y cookie httpOnly. Enmienda 2026-11-26.              | MVP       | ADR-019, ADR-081          |
+| RF-AUTH-07 | Debe detectarse reuse attack sobre refresh tokens y revocar toda la familia.                                                                                         | MVP       | ADR-019                   |
+| RF-AUTH-08 | Logout debe invalidar el jti en Redis y revocar el refresh token activo.                                                                                             | MVP       | ADR-019                   |
+| RF-AUTH-09 | Forgot-password debe responder siempre HTTP 200 sin revelar si la cuenta existe.                                                                                     | MVP       | OWASP                     |
+| RF-AUTH-10 | Change-password y reset-password deben revocar todas las sesiones persistentes del usuario.                                                                          | MVP       | Seguridad repo            |
+| RF-AUTH-11 | Email verification y resend verification forman parte del ciclo de vida del usuario del tenant.                                                                      | MVP       | PRD heredado              |
+
+**Enmienda RF-AUTH-04 y RF-MFA-04 (2026-12-23, decisión del usuario titular).** MFA ya no depende del rol, tampoco en §3.1 y §8. Motivo y riesgo aceptado: [ADR-020](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md), enmienda del 2026-12-23. Regla técnica: [HLD-MOD02](../hlds/HLD-MOD02-ARQUITECTURA-v1.0.md), DA-MOD02-03.
 
 **Enmienda RF-AUTH-05 y RF-AUTH-06 (2026-11-26, G0 del CTO del 2026-11-25).** Un único vencimiento de sesión, el menor entre 7 días sin uso y 30 días desde el ingreso, acota el access, el refresh y las cookies. Superado el máximo, la API responde 401, revoca la familia con `SESSION_MAX` y borra solo las cookies del portal. Las sesiones anteriores al despliegue toman como inicio el más antiguo de su familia. Detalle: [spec de sesión absoluta y freno](../specs/2026-11-25-sesion-absoluta-y-freno-contrasenas-spec.md) §3.
 
 ### 4.2 RF-MFA
 
-| ID        | Requerimiento                                                                      | Prioridad | Referencia    |
-| --------- | ---------------------------------------------------------------------------------- | --------- | ------------- |
-| RF-MFA-01 | Setup MFA debe generar secret TOTP y QR para activación posterior.                 | MVP       | Código actual |
-| RF-MFA-02 | Verify MFA debe persistir el secret solo después de validar el primer código TOTP. | MVP       | AuthService   |
-| RF-MFA-03 | Disable MFA debe requerir password actual más código TOTP vigente.                 | MVP       | AuthService   |
-| RF-MFA-04 | El ADMIN de primer acceso no puede completar onboarding sin MFA activo.            | MVP       | ADR-020       |
+| ID        | Requerimiento                                                                                                                                                                          | Prioridad | Referencia    |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------- |
+| RF-MFA-01 | Setup MFA debe generar secret TOTP y QR para activación posterior.                                                                                                                     | MVP       | Código actual |
+| RF-MFA-02 | Verify MFA debe persistir el secret solo después de validar el primer código TOTP.                                                                                                     | MVP       | AuthService   |
+| RF-MFA-03 | Disable MFA debe requerir password actual más código TOTP vigente.                                                                                                                     | MVP       | AuthService   |
+| RF-MFA-04 | El ADMIN que entra con la credencial emitida por la recuperación del administrador no puede completar onboarding sin MFA activo: esa emisión marca `mfaRequired`. Enmienda 2026-12-23. | MVP       | ADR-020       |
 
 ### 4.3 RF-RBAC y RF-ABAC
 
@@ -363,8 +365,8 @@ flowchart LR
 ## 8. Criterios de aceptación
 
 1. Un usuario de tenant ACTIVE puede iniciar sesión y obtener access token y refresh token según política vigente.
-2. Los roles con MFA obligatorio (ADMIN, NOC, ACCOUNTANT) no pueden completar login sin TOTP válido; si MFA no está configurado, reciben token de alcance `mfa-setup` con `mfaSetupRequired: true`.
-3. El ADMIN de primer acceso no puede operar sin completar el flujo completo: cambiar password temporal → activar MFA → login final con TOTP → dashboard.
+2. Quien tiene MFA exigido por su cuenta o por la empresa no puede completar login sin TOTP válido; si no lo tiene configurado, recibe token de alcance `mfa-setup` con `mfaSetupRequired: true`.
+3. El ADMIN de primer acceso con MFA exigido (RF-MFA-04) no puede operar sin completar el flujo completo: cambiar password temporal → activar MFA → login final con TOTP → dashboard.
 4. Un refresh token revocado o reutilizado dispara revocación de la familia completa.
 5. Logout invalida el access token por jti blacklist y revoca el refresh token asociado.
 6. TenantMiddleware impide operar con tenant no resoluble o no operable.

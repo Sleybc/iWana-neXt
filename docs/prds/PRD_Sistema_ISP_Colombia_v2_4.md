@@ -651,7 +651,7 @@ Técnico cierra tarea en app →
 | ID        | Requerimiento                                                                                                                                          | Prioridad |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
 | RF-SEC-01 | Autenticación JWT RS256 + Refresh tokens                                                                                                               | MVP       |
-| RF-SEC-02 | MFA (TOTP) para roles ADMIN, NOC, ACCOUNTANT, SYSTEM_ADMIN e IWANA_SUPPORT                                                                             | MVP       |
+| RF-SEC-02 | MFA (TOTP) siempre para SYSTEM_ADMIN e IWANA_SUPPORT; en cuentas de empresa, si lo exige la cuenta o la empresa, sin mirar el rol. Enmienda 2026-12-23, [ADR-020](../adrs/ADR-020-Seed-Inicial-Credenciales-Temporales.md)                                                                             | MVP       |
 | RF-SEC-03 | RBAC granular: ADMIN, NOC, SUPPORT, SALES, TECHNICIAN, ACCOUNTANT, HR, SUBSCRIBER, CONTRACTOR, PARTNER, AUDITOR, INVESTOR, SYSTEM_ADMIN, IWANA_SUPPORT | MVP       |
 | RF-SEC-04 | ABAC para multi-tenant: usuario solo ve datos de su tenant                                                                                             | MVP       |
 | RF-SEC-05 | Audit log inmutable (append-only) con retención 7 años                                                                                                 | MVP       |

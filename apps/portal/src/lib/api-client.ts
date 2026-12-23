@@ -1556,7 +1556,7 @@ export const authApi = {
    * Inicia el setup de MFA: genera el QR code y el secret TOTP.
    * Requiere el token de alcance limitado (scope='mfa-setup') en memoria
    * (ADR-081, decision 6): nunca en almacenamiento persistente.
-   * Solo disponible para roles criticos (ADMIN, NOC, ACCOUNTANT) sin MFA configurado.
+   * Para cuentas a las que se les exige MFA y no lo tienen configurado.
    * HLD-MOD02-ARQUITECTURA-v1.0 ?3.1 (Paso 4)
    */
   mfaSetup: async (tenantSlug?: string) => {
