@@ -1,11 +1,22 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Mail, UserRound } from 'lucide-react';
-import { Button, Card, CardContent, FormStatus, Input, SectionHeader, Select } from '@iwana/ui';
+import { AlertTriangle, Mail, UserRound } from 'lucide-react';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  CardContent,
+  FormStatus,
+  Input,
+  SectionHeader,
+  Select,
+} from '@iwana/ui';
 import { DocumentType, E164_PHONE_PATTERN, getCountryPhonePrefix } from '@iwana/shared';
 import {
   userApi,
@@ -13,6 +24,7 @@ import {
   type UpdateProfileDto,
   type UserProfile,
 } from '@/lib/api-client';
+import { ORGANIZATION_SETTINGS_COPY } from '@/components/settings/mod00-settings-labels';
 import { getPortalDocumentTypeLabel } from '@/lib/user-labels';
 
 const schema = z.object({
@@ -63,6 +75,7 @@ export function PersonalInfoForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [emailSuccess, setEmailSuccess] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [contactSyncFailed, setContactSyncFailed] = useState(false);
 
   // Prefijo solo como ayuda de formato: si el usuario no tiene teléfono,
   // el campo arranca vacío (P-03).
@@ -156,6 +169,7 @@ export function PersonalInfoForm({
   const onSubmitEmail = async (values: EmailFormValues) => {
     setEmailError(null);
     setEmailSuccess(false);
+    setContactSyncFailed(false);
 
     try {
       const dto: ChangeLoginEmailDto = {
@@ -163,10 +177,11 @@ export function PersonalInfoForm({
         currentPassword: values.currentPassword,
       };
 
-      const updated = await userApi.changeLoginEmail(userId, dto);
+      const { companyContactSync, ...updated } = await userApi.changeLoginEmail(userId, dto);
       onUpdated(updated);
       resetEmailForm({ email: updated.email, currentPassword: '' });
       setEmailSuccess(true);
+      setContactSyncFailed(companyContactSync === 'FAILED');
     } catch {
       setEmailError('No fue posible actualizar el email de acceso. Verifica la contraseña actual.');
     }
@@ -306,6 +321,30 @@ export function PersonalInfoForm({
               onDismiss={() => setEmailSuccess(false)}
               id="login-email-status"
             />
+
+            {/* Región viva persistente; sin role: el `status` del formulario es el FormStatus. */}
+            <div
+              id="company-contact-sync-status"
+              aria-live="polite"
+              aria-atomic="true"
+              className={contactSyncFailed ? undefined : 'sr-only'}
+            >
+              {contactSyncFailed && (
+                <Alert variant="warning" live="off" icon={<AlertTriangle />}>
+                  <AlertDescription className="mt-0">
+                    Tu correo de acceso ya cambió, pero no pudimos confirmar el cambio en el correo
+                    de contacto de la empresa. Revísalo en{' '}
+                    <Link
+                      href="/dashboard/settings/organization"
+                      className="font-semibold underline underline-offset-2"
+                    >
+                      {ORGANIZATION_SETTINGS_COPY.companyProfileTitle}
+                    </Link>
+                    .
+                  </AlertDescription>
+                </Alert>
+              )}
+            </div>
 
             <div className="flex justify-end pt-2">
               <Button

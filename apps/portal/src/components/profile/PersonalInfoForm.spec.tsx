@@ -379,4 +379,96 @@ describe('PersonalInfoForm', () => {
 
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  describe('sincronización del correo de contacto de la empresa', () => {
+    const successText = 'Email de acceso actualizado correctamente.';
+    const warningText = /no pudimos confirmar el cambio en el correo de contacto/;
+
+    const response = (companyContactSync: string) => ({
+      ...buildProfile({ email: 'nueva@prueba.local' }),
+      companyContactSync,
+    });
+
+    function submitEmail(email: string) {
+      fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+        target: { value: email },
+      });
+      fireEvent.change(screen.getByLabelText('Contraseña actual'), {
+        target: { value: 'clave-actual-1' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
+    }
+
+    it('FAILED confirma el cambio y advierte con enlace a Perfil empresarial', async () => {
+      changeLoginEmailMock.mockResolvedValue(response('FAILED'));
+      const { container, onUpdated } = renderForm();
+
+      // La región existe vacía antes de recibir el contenido.
+      const region = getLiveRegion('company-contact-sync-status');
+      expect(region).toHaveAttribute('aria-live', 'polite');
+      expect(region).toBeEmptyDOMElement();
+
+      submitEmail('nueva@prueba.local');
+
+      expect(await screen.findByText(successText)).toBeInTheDocument();
+      expect(region).toHaveTextContent(warningText);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Perfil empresarial' })).toHaveAttribute(
+        'href',
+        '/dashboard/settings/organization',
+      );
+      expect(onUpdated.mock.calls[0][0]).not.toHaveProperty('companyContactSync');
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('la advertencia sigue cuando el éxito se oculta solo', async () => {
+      changeLoginEmailMock.mockResolvedValue(response('FAILED'));
+      renderForm();
+
+      submitEmail('nueva@prueba.local');
+      await screen.findByText(successText);
+
+      await waitFor(
+        () => {
+          expect(screen.queryByText(successText)).not.toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
+      expect(getLiveRegion('company-contact-sync-status')).toHaveTextContent(warningText);
+    });
+
+    it('la advertencia se retira al enviar otro cambio de correo', async () => {
+      changeLoginEmailMock.mockResolvedValueOnce(response('FAILED'));
+      // Sin resolver: la advertencia debe retirarse al enviar, no al responder.
+      changeLoginEmailMock.mockReturnValueOnce(new Promise(() => {}));
+      renderForm();
+
+      submitEmail('nueva@prueba.local');
+      await screen.findByText(warningText);
+
+      // El botón se rehabilita cuando react-hook-form termina el primer envío.
+      fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+        target: { value: 'otra@prueba.local' },
+      });
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Actualizar email de acceso' })).toBeEnabled();
+      });
+      submitEmail('otra@prueba.local');
+
+      await waitFor(() => {
+        expect(changeLoginEmailMock).toHaveBeenCalledTimes(2);
+      });
+      expect(getLiveRegion('company-contact-sync-status')).toBeEmptyDOMElement();
+    });
+
+    it.each(['SYNCED', 'NOT_APPLICABLE'])('%s no muestra advertencia', async (result) => {
+      changeLoginEmailMock.mockResolvedValue(response(result));
+      renderForm();
+
+      submitEmail('nueva@prueba.local');
+
+      expect(await screen.findByText(successText)).toBeInTheDocument();
+      expect(getLiveRegion('company-contact-sync-status')).toBeEmptyDOMElement();
+    });
+  });
 });

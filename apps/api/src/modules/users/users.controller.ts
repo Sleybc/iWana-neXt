@@ -57,6 +57,7 @@ import { parseUserProfileDataBody } from './dto/user-profile-data';
 import { resolveRouteRateLimit } from '../../common/rate-limit-env';
 import {
   AdminChangeUserLoginEmailDto,
+  ChangeLoginEmailResponseDto,
   ChangeUserLoginEmailDto,
   CreateUserDto,
   ResetPasswordDto,
@@ -562,7 +563,7 @@ export class UsersController {
   @ApiResponse({
     status: 200,
     description: 'Email de acceso actualizado (propio).',
-    type: UserResponseDto,
+    type: ChangeLoginEmailResponseDto,
   })
   @ApiResponse({ status: 400, description: 'Contraseña actual invalida u otros datos invalidos.' })
   @ApiResponse({ status: 403, description: 'Solo puedes cambiar tu propio email de acceso.' })
@@ -572,7 +573,7 @@ export class UsersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ChangeUserLoginEmailDto,
     @CurrentUser() actor: JwtPayload,
-  ): Promise<{ data: UserResponseDto }> {
+  ): Promise<{ data: ChangeLoginEmailResponseDto }> {
     const result = await this.usersService.changeLoginEmail(id, dto, actor.sub);
     return { data: result };
   }

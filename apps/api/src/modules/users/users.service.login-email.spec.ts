@@ -243,11 +243,17 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
     setupRunInTenantSchema({ findOne: jest.fn().mockResolvedValue(entity) });
     (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(true);
 
-    await service.changeLoginEmail(
+    // Aunque sea el principal, sin cambio no hay nada que sincronizar.
+    tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue(actorId);
+
+    const result = await service.changeLoginEmail(
       actorId,
       { email: 'anterior@empresa.com', currentPassword: 'Actual1!Segura' },
       actorId,
     );
+
+    expect(result.companyContactSync).toBe('NOT_APPLICABLE');
+    expect(tenantServiceMock.updateTenantSelfProfile).not.toHaveBeenCalled();
 
     // Sin cambio no hay token nuevo ni correos.
     expect(entity['emailVerificationToken']).toBeNull();
@@ -290,7 +296,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
     (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(true);
     tenantServiceMock.getPrincipalAdminUserId.mockResolvedValue('usr-otro-principal');
 
-    await service.changeLoginEmail(
+    const result = await service.changeLoginEmail(
       actorId,
       {
         email: 'nuevo@empresa.com',
@@ -300,6 +306,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
       actorId,
     );
 
+    expect(result.companyContactSync).toBe('NOT_APPLICABLE');
     expect(tenantServiceMock.updateTenantSelfProfile).not.toHaveBeenCalled();
   });
 
@@ -359,7 +366,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
         steps.push(['auditoría', committed]);
       });
 
-      await change();
+      await expect(change()).resolves.toMatchObject({ companyContactSync: 'SYNCED' });
 
       expect(steps).toEqual([
         ['auditoría', false],
@@ -383,7 +390,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
     it('si otro cambio confirmó un correo distinto, repite con el vigente', async () => {
       useTransaction(null, buildUserEntity({ id: actorId, email: 'vigente@empresa.com' }));
 
-      await change();
+      await expect(change()).resolves.toMatchObject({ companyContactSync: 'SYNCED' });
 
       expect(
         tenantServiceMock.updateTenantSelfProfile.mock.calls.map(([, dto]) => dto as unknown),
@@ -396,7 +403,7 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
         .mockResolvedValueOnce(actorId)
         .mockResolvedValue('usr-otro-principal');
 
-      await change();
+      await expect(change()).resolves.toMatchObject({ companyContactSync: 'SYNCED' });
 
       expect(tenantServiceMock.getPrincipalAdminUserId).toHaveBeenCalledTimes(2);
       expect(tenantServiceMock.updateTenantSelfProfile).toHaveBeenCalledTimes(1);
@@ -417,6 +424,15 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
             new Error('sin conexión: nuevo@empresa.com'),
           ),
       ],
+      [
+        'la relectura tras escribir',
+        () =>
+          tenantServiceMock.updateTenantSelfProfile.mockImplementation(async () => {
+            mockRunInTenantSchema.mockRejectedValueOnce(
+              new Error('sin conexión: nuevo@empresa.com'),
+            );
+          }),
+      ],
     ])(
       'si falla %s, el correo cambia y queda auditado, con un aviso sin correos',
       async (_name, fail) => {
@@ -424,7 +440,10 @@ describe('UsersService.changeLoginEmail (Ola 2)', () => {
         const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
         try {
-          await expect(change()).resolves.toMatchObject({ email: 'nuevo@empresa.com' });
+          await expect(change()).resolves.toMatchObject({
+            email: 'nuevo@empresa.com',
+            companyContactSync: 'FAILED',
+          });
 
           expect(warn).toHaveBeenCalledTimes(1);
           expect(JSON.stringify(warn.mock.calls)).not.toContain('@empresa.com');

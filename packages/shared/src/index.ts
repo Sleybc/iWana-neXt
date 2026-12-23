@@ -68,6 +68,7 @@ export * from './constants/company-zone-permissions';
 export * from './contracts/queue-payloads';
 export * from './contracts/queue-retention';
 export * from './contracts/users-bulk-create.contract';
+export * from './contracts/company-contact-sync.contract';
 export * from './contracts/retention-expiry.contract';
 export * from './contracts/operations/execution-orders';
 export * from './contracts/operations/execution-order-evidence';

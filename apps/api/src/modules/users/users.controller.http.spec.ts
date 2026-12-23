@@ -654,6 +654,38 @@ describe('UsersController HTTP', () => {
       .expect(403);
   });
 
+  it('PATCH /api/v1/users/:id/login-email retorna 200 con companyContactSync FAILED en data', async () => {
+    usersServiceMock.changeLoginEmail.mockResolvedValue({
+      id: '00000000-0000-4000-a000-000000000001',
+      email: 'nuevo@empresa.com',
+      companyContactSync: 'FAILED',
+    });
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/users/00000000-0000-4000-a000-000000000001/login-email')
+      .set('Authorization', 'Bearer admin-token')
+      .send({ email: 'nuevo@empresa.com', currentPassword: 'Passw0rd!Segura' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.data.companyContactSync).toBe('FAILED');
+      });
+  });
+
+  it('OpenAPI: el 200 del cambio de correo propio declara companyContactSync obligatorio', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('users').setVersion('1').build(),
+    );
+
+    expect(
+      JSON.stringify(document.paths['/api/v1/users/{id}/login-email']?.patch?.responses['200']),
+    ).toContain('#/components/schemas/ChangeLoginEmailResponseDto');
+    expect(document.components?.schemas?.['ChangeLoginEmailResponseDto']).toMatchObject({
+      required: expect.arrayContaining(['companyContactSync']),
+      properties: { companyContactSync: { enum: ['SYNCED', 'FAILED', 'NOT_APPLICABLE'] } },
+    });
+  });
+
   it('PATCH /api/v1/users/:id/login-email/admin retorna 200 en cambio administrativo exitoso', async () => {
     usersServiceMock.changeLoginEmailAsAdmin.mockResolvedValue({
       id: '00000000-0000-4000-a000-000000000001',

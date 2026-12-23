@@ -36,6 +36,7 @@ import {
   ACCESS_CONTROL_ERROR_CODES,
   AccessPermissionKey,
   AuditAction,
+  type CompanyContactSyncResult,
   DocumentType,
   isInternalUserRole,
   isPlatformOnlyRole,
@@ -82,6 +83,7 @@ import { SearchQueueService } from '../search/search-queue.service';
 import { TenantService } from '../tenant/tenant.service';
 import {
   AdminChangeUserLoginEmailDto,
+  type ChangeLoginEmailResponseDto,
   ChangeUserLoginEmailDto,
   CreateUserDto,
   type FullUserDto,
@@ -1800,14 +1802,15 @@ export class UsersService {
    *
    * Ese contacto se escribe por otra conexion, asi que va tras el commit: con la
    * fila del usuario retenida, la contencion del administrador cierra un ciclo
-   * que PostgreSQL no detecta. Si falla, el correo de acceso ya cambio y queda
-   * un aviso en el log; lo que si se escribio tiene su asiento `TenantProfile`.
+   * que PostgreSQL no detecta. Si falla, el correo de acceso ya cambio: la
+   * respuesta lo dice (`companyContactSync`) y queda un aviso en el log; lo que
+   * si se escribio tiene su asiento `TenantProfile`.
    */
   async changeLoginEmail(
     id: string,
     dto: ChangeUserLoginEmailDto,
     actorUserId: string,
-  ): Promise<UserResponseDto> {
+  ): Promise<ChangeLoginEmailResponseDto> {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     // El intento fallido se confirma con la transacción; el rechazo se lanza después del commit.
@@ -1929,10 +1932,10 @@ export class UsersService {
       throw new BadRequestException('La contraseña actual no es válida.');
     }
 
-    if (result.loginEmailChanged) {
-      await this.syncCompanyContactEmail(tenantId, schemaName, result.user, actorUserId);
-    }
-    return result.user;
+    const companyContactSync = result.loginEmailChanged
+      ? await this.syncCompanyContactEmail(tenantId, schemaName, result.user, actorUserId)
+      : 'NOT_APPLICABLE';
+    return { ...result.user, companyContactSync };
   }
 
   /**
@@ -1942,14 +1945,15 @@ export class UsersService {
    *
    * Sin la fila bloqueada, dos cambios simultaneos pueden escribir en orden
    * inverso al de sus commits: tras escribir se relee el correo confirmado y se
-   * repite mientras difiera. Un fallo se registra y no se propaga.
+   * repite mientras difiera. Un fallo se registra, se devuelve `FAILED` y no
+   * se propaga.
    */
   private async syncCompanyContactEmail(
     tenantId: string,
     schemaName: string,
     { id, email }: Pick<UserResponseDto, 'id' | 'email'>,
     actorUserId: string,
-  ): Promise<void> {
+  ): Promise<CompanyContactSyncResult> {
     try {
       let written: string | undefined;
       let confirmed: string | undefined = email;
@@ -1969,10 +1973,12 @@ export class UsersService {
         );
         confirmed = current?.email;
       }
+      return written ? 'SYNCED' : 'NOT_APPLICABLE';
     } catch (error: unknown) {
       this.logger.warn(
         `Correo de acceso cambiado sin completar la sincronización del contacto de la empresa tenant=${tenantId}: ${summarizeErrorForLog(error)}`,
       );
+      return 'FAILED';
     }
   }
 

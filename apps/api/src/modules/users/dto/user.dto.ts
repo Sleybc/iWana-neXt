@@ -21,7 +21,14 @@ import {
   PartialType,
   PickType,
 } from '@nestjs/swagger';
-import { DocumentType, TENANT_ASSIGNABLE_ROLES, UserRole, UserStatus } from '@iwana/shared';
+import {
+  COMPANY_CONTACT_SYNC_RESULTS,
+  type CompanyContactSyncResult,
+  DocumentType,
+  TENANT_ASSIGNABLE_ROLES,
+  UserRole,
+  UserStatus,
+} from '@iwana/shared';
 import { ListMetaDto } from '../../../common/pagination';
 import {
   USER_FIELD_MAX,
@@ -399,6 +406,16 @@ export class UserResponseDto {
       'Administrador principal designado de la empresa. Campo de seguridad: solo con `users.security.read`.',
   })
   isPrincipalAdmin?: boolean;
+}
+
+/** Respuesta del cambio del propio correo de acceso. */
+export class ChangeLoginEmailResponseDto extends UserResponseDto {
+  @ApiProperty({
+    enum: COMPANY_CONTACT_SYNC_RESULTS,
+    description:
+      'Resultado de llevar el correo al contacto de la empresa. `FAILED`: el correo de acceso cambió, pero no se pudo confirmar el contacto. `NOT_APPLICABLE`: el correo no cambió o no es el administrador principal.',
+  })
+  companyContactSync: CompanyContactSyncResult;
 }
 
 /**

@@ -33,6 +33,7 @@ import type {
   LinkExecutionOrderResponse,
   SubscriberFiscalMissingField,
   SubscriberUpcomingVisitsResponse,
+  CompanyContactSyncResult,
 } from '@iwana/shared';
 
 import {
@@ -5954,7 +5955,7 @@ export const usersApi = {
     dto: { email: string; currentPassword?: string; syncCompanyContactEmail?: boolean },
     tenantSlug?: string,
   ) =>
-    request<InternalUser>(
+    request<InternalUser & LoginEmailChangeOutcome>(
       `/users/${id}/login-email`,
       {
         method: 'PATCH',
@@ -6121,6 +6122,11 @@ export interface UpdateProfileDto {
  */
 export type TenantSlug = string & { readonly __brand: 'TenantSlug' };
 
+/** Campo que añade `PATCH /users/:id/login-email` a la respuesta; no forma parte del usuario. */
+export interface LoginEmailChangeOutcome {
+  companyContactSync: CompanyContactSyncResult;
+}
+
 export interface ChangeLoginEmailDto {
   email: string;
   currentPassword: string;
@@ -6152,7 +6158,7 @@ export const userApi = {
 
   /** Actualiza el email de acceso del usuario autenticado */
   changeLoginEmail: (userId: string, dto: ChangeLoginEmailDto, tenantSlug?: TenantSlug) =>
-    request<UserProfile>(
+    request<UserProfile & LoginEmailChangeOutcome>(
       `/users/${userId}/login-email`,
       {
         method: 'PATCH',

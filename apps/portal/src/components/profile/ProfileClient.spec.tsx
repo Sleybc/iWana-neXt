@@ -197,6 +197,32 @@ describe('ProfileClient', () => {
     expect(await screen.findByText('Ada Augusta Lovelace')).toBeInTheDocument();
   });
 
+  it('la advertencia del correo de contacto sobrevive a la actualización del perfil', async () => {
+    changeLoginEmailMock.mockResolvedValue({
+      ...buildProfile({ email: 'nueva@prueba.local' }),
+      companyContactSync: 'FAILED',
+    });
+    render(<ProfileClient />);
+
+    await screen.findByRole('heading', { name: 'Datos personales' });
+    fireEvent.change(screen.getByLabelText('Nuevo email de acceso'), {
+      target: { value: 'nueva@prueba.local' },
+    });
+    fireEvent.change(
+      screen.getByLabelText('Contraseña actual', { selector: '#current-password' }),
+      {
+        target: { value: 'clave-actual-1' },
+      },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar email de acceso' }));
+
+    // El contenedor ya repintó con el perfil nuevo y el formulario no se remontó.
+    await waitFor(() => {
+      expect(screen.getByLabelText('Email actual')).toHaveValue('nueva@prueba.local');
+    });
+    expect(screen.getByRole('link', { name: 'Perfil empresarial' })).toBeInTheDocument();
+  });
+
   it('muestra la sección de alertas cuando hay configuración pendiente', async () => {
     getSummaryMock.mockResolvedValue({
       alerts: [{ key: 'BRANDING_NOT_CUSTOMIZED', level: 'LOW' }],
