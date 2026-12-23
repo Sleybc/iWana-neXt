@@ -217,8 +217,8 @@ Condición de G5–G7. Los gates 1–14 son de **calidad (G6)**; **G6.5 añade u
 | # | Gate | Verificación |
 | --- | --- | --- |
 | 1 | Sin vulnerabilidades críticas conocidas | Revisión de dependencias + dictamen de SEC-ENG si la fase tocó seguridad |
-| 2 | Sin violaciones de boundary del Modulith ni imports circulares | `pnpm lint` + AI-BOUNDARY-REV (`boundary-reviewer`); sin subagentes, `docs/prompts/PROMPT-OPERATIVO-REVISAR-BOUNDARY-MODULITH-v1.0.md` |
-| 3 | **Lint y typecheck en verde** | `pnpm lint` · `pnpm typecheck` |
+| 2 | Sin violaciones de boundary del Modulith ni imports circulares | `pnpm lint --concurrency=1` + AI-BOUNDARY-REV (`boundary-reviewer`); sin subagentes, `docs/prompts/PROMPT-OPERATIVO-REVISAR-BOUNDARY-MODULITH-v1.0.md` |
+| 3 | **Lint y typecheck en verde** | `pnpm lint --concurrency=1` · `pnpm typecheck --concurrency=1` |
 | 4 | Cobertura de tests ≥ 80% en módulos core | `pnpm test` — **ver la nota de caché abajo**. Evidencia: AI-GATE-VERIFIER · decide: EM-ARCH (A de la fila de testing) |
 | 5 | OpenAPI actualizada si hubo endpoints nuevos o modificados | Diff de la OpenAPI comprometida |
 | 6 | Migraciones reversibles y revisadas | `down()` ejercitado; sin `throw` incondicional (ADR-056 §Cierre derivado) |

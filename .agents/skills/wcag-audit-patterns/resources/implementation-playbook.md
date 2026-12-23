@@ -436,8 +436,8 @@ test('should have no accessibility violations', async ({ page }) => {
 
 ```bash
 # CLI tools
-npx @axe-core/cli https://example.com
-npx pa11y https://example.com
+pnpm dlx @axe-core/cli https://example.com
+pnpm dlx pa11y https://example.com
 lighthouse https://example.com --only-categories=accessibility
 ```
 

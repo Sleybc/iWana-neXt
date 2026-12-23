@@ -425,14 +425,13 @@ export default defineConfig({
 });
 
 // Run in CI
-// npx playwright test --shard=1/4
-// npx playwright test --shard=2/4
+// pnpm exec playwright test --shard=1/4
+// pnpm exec playwright test --shard=2/4
 ```
 
 ### Pattern 3: Accessibility Testing
 
 ```typescript
-// Install: npm install @axe-core/playwright
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -492,10 +491,10 @@ cy.get('[data-testid="email-input"]').type("user@example.com");
 ```typescript
 // Playwright debugging
 // 1. Run in headed mode
-npx playwright test --headed
+pnpm exec playwright test --headed
 
 // 2. Run in debug mode
-npx playwright test --debug
+pnpm exec playwright test --debug
 
 // 3. Use trace viewer
 await page.screenshot({ path: 'screenshot.png' });

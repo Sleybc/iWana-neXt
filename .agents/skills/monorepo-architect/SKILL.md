@@ -54,7 +54,7 @@ iwana-next/
 
 ### Requisitos del gestor de paquetes
 
-- **pnpm@10.32.1** — instalar con `npm install -g pnpm` (Corepack bloqueado por NTFS en Win11)
+- **pnpm@10.32.1** — lo instala el usuario en su equipo (Corepack bloqueado por NTFS en Win11)
 - El campo `"packageManager": "pnpm@10.32.1"` en `package.json` raíz es **obligatorio** para Turborepo 2.x
 - `pnpm.onlyBuiltDependencies` requerido para: `@nestjs/core`, `msgpackr-extract`, `sharp`
 

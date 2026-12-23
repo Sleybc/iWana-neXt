@@ -888,10 +888,6 @@ export class UsersController extends Controller {
 ### Template 4: Validation & Linting
 
 ```bash
-# Install validation tools
-npm install -g @stoplight/spectral-cli
-npm install -g @redocly/cli
-
 # Spectral ruleset (.spectral.yaml)
 cat > .spectral.yaml << 'EOF'
 extends: ["spectral:oas", "spectral:asyncapi"]
@@ -934,7 +930,7 @@ rules:
 EOF
 
 # Run Spectral
-spectral lint openapi.yaml
+pnpm dlx @stoplight/spectral-cli lint openapi.yaml
 
 # Redocly config (redocly.yaml)
 cat > redocly.yaml << 'EOF'
@@ -965,33 +961,30 @@ theme:
 EOF
 
 # Run Redocly
-redocly lint openapi.yaml
-redocly bundle openapi.yaml -o bundled.yaml
-redocly preview-docs openapi.yaml
+pnpm dlx @redocly/cli lint openapi.yaml
+pnpm dlx @redocly/cli bundle openapi.yaml -o bundled.yaml
+pnpm dlx @redocly/cli preview-docs openapi.yaml
 ```
 
 ## SDK Generation
 
 ```bash
-# OpenAPI Generator
-npm install -g @openapitools/openapi-generator-cli
-
 # Generate TypeScript client
-openapi-generator-cli generate \
+pnpm dlx @openapitools/openapi-generator-cli generate \
   -i openapi.yaml \
   -g typescript-fetch \
   -o ./generated/typescript-client \
   --additional-properties=supportsES6=true,npmName=@myorg/api-client
 
 # Generate Python client
-openapi-generator-cli generate \
+pnpm dlx @openapitools/openapi-generator-cli generate \
   -i openapi.yaml \
   -g python \
   -o ./generated/python-client \
   --additional-properties=packageName=api_client
 
 # Generate Go client
-openapi-generator-cli generate \
+pnpm dlx @openapitools/openapi-generator-cli generate \
   -i openapi.yaml \
   -g go \
   -o ./generated/go-client

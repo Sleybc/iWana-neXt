@@ -75,7 +75,7 @@ El analisis se deposita en el plan, seccion **Dispatch de agentes y skills**, co
 ```markdown
 | Bloque | Subagente | Skills obligatorias | Apoyo (condicion) | Gate ejecutable |
 | --- | --- | --- | --- | --- |
-| C0 — contrato | `sr-backend` | `nestjs-expert`, `openapi-spec-generation` | `postgresql` si toca query | `pnpm typecheck` |
+| C0 — contrato | `sr-backend` | `nestjs-expert`, `openapi-spec-generation` | `postgresql` si toca query | `pnpm typecheck --concurrency=1` |
 ```
 
 Una tabla de tres filas genericas para doce fases no es un analisis de dispatch: es el vacio que este prompt cierra.

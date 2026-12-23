@@ -18,9 +18,9 @@ Si dos artefactos chocan en multi-tenancy, seguridad, boundaries o stack, no sin
 
 - `.agents/BOOTSTRAP.md` — este archivo (antes `.github/copilot-instructions.md`, ADR-113).
 - `.opencode/opencode.json` — declaracion explicita de OpenCode: `instructions`, `skills.paths` y `mcp`.
-- `CLAUDE.md` — bootstrap propio de Claude Code, leido automaticamente por esa CLI; reactivado el 2026-07-09.
+- `CLAUDE.md` — bootstrap propio de Claude Code, leido automaticamente al arrancar.
 - `.github/instructions/*.instructions.md` — reglas contextuales por path, complementan a `AGENTS.md` en su `applyTo`.
-- `docs/prompts/PROMPT-*.md` — **todos** los prompts del workspace (ejecucion por fase y operativos reutilizables), disponibles para cualquier asistente compatible. Es la unica carpeta de prompts; `.github/prompts/` fue suprimida el 2026-07-27.
+- `docs/prompts/PROMPT-*.md` — **todos** los prompts del workspace (ejecucion por fase y operativos reutilizables), disponibles para cualquier asistente compatible. Es la unica carpeta de prompts.
 - `.agents/skills/` — catalogo activo de skills; `INDEX.md` y `MANIFEST.json` son la fuente de verdad del catalogo.
 
 **Modo de sesión:** aplica la regla por superficie y por rol de `AGENTS.md` → «Gobernanza vs modo de sesion». No crear catalogos paralelos de roles por cliente (p. ej. no duplicar en `.claude/skills/` ni poner la logica solo en `.cursor/rules/`).
@@ -41,15 +41,13 @@ Si dos artefactos chocan en multi-tenancy, seguridad, boundaries o stack, no sin
 - Tailwind es v4 CSS-first; no agregues `tailwind.config.js` sin ADR.
 - Cero PII, secretos, tokens o connection strings en codigo, tests, docs o logs.
 - OpenCode debe mantener `mcp.context7` apuntando al paquete oficial `@upstash/context7-mcp`; no consumir el endpoint remoto directo.
-- Los MCP no son una capacidad global del repo: en OpenCode se versionan en `.opencode/opencode.json`; en Codex dependen de la sesion o del cliente activo.
+- Los MCP no son una capacidad global del repo: su fuente es `.agents/mcp/servers.json`, y `pnpm sync:mcp` genera `.mcp.json` (Claude Code) y la clave `mcp` de `.opencode/opencode.json`; en Codex dependen de la sesion o del cliente activo.
 
 Para el mapa completo de decisiones y comandos, vuelve a `AGENTS.md`.
 
 ## Notas por proveedor (informativas, no fuentes de verdad)
 
 Las IAs activas pueden resolver superficies adicionales segun su propia configuracion. La presencia o ausencia de estos archivos no cambia la regla de gobernanza del proyecto: aunque la CLI correspondiente pueda leerlos, en este workspace **AGENTS.md sigue siendo la fuente maestra**.
-
-`GEMINI.md` aparece en el orden observado de la CLI, pero en este repo esta marcado como pasivo y **no** debe usarse como fuente de verdad. `CLAUDE.md` esta activo (ver seccion Claude Code abajo) pero sigue subordinado a `AGENTS.md`.
 
 ### OpenCode
 
@@ -66,13 +64,7 @@ Codex debe consumir `AGENTS.md`, este bootstrap, las instrucciones por path y el
 
 ### Claude Code
 
-Claude Code (CLI / extension IDE) lee `CLAUDE.md` automaticamente desde la raiz del proyecto al arrancar en el workspace. Orden de lectura declarado en `CLAUDE.md`:
-
-- `AGENTS.md` (fuente maestra)
-- `docs/prds/Stack_Tecnologico.md`
-- PRD/HLD/ADR vigente del modulo afectado
-- `.github/instructions/*.instructions.md` por `applyTo`
-- `.agents/skills/INDEX.md` y el `SKILL.md` de la skill activada por descripcion
+Claude Code (Desktop / CLI / extension IDE) lee `CLAUDE.md` automaticamente al arrancar en el workspace; el orden de lectura es el declarado alli.
 
 Claude Code descubre el catalogo por los punteros generados de `.claude/skills/` (`pnpm sync:skills`, ADR-092): al activarse uno, lee y aplica el `SKILL.md` canonico de `.agents/skills/`. Los punteros no se editan a mano ni reciben copia de contenido. Las skills nativas que expone la tool `Skill` del harness (utilidades genericas del cliente, no del catalogo del repo) son un mecanismo aparte y no reemplazan este flujo.
 

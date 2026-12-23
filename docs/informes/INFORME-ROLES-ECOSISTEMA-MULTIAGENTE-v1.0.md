@@ -589,5 +589,8 @@ Segunda pasada de `prompt-audit`, limitada a lo que carga una sesión de Claude 
 | 5 | `data-eng`, perfil Data Engineer, skills `iwana-tenant-migration` y `database-migration` | El `down()` se prueba con una spec de integración; los comandos de reversión los ejecuta el usuario |
 | 6 | `gate-verifier`, skill `iwana-test-evidence` | Cobertura solo de los paquetes tocados y en la misma corrida de pruebas; la del monorepo la corre CI |
 | 7 | `AGENTS.md`, `INDEX.md` y cuatro subagentes | Salen las skills `engineering:*`: el plugin no está activo en la cuenta |
+| 8 | Skill `core-components` | Sin el relleno que alineaba sus tablas: de 167 KB a 52 KB, sin cambio de contenido |
+| 9 | `.agents/BOOTSTRAP.md` | Retira `GEMINI.md`, que no existe, y el orden de lectura duplicado; nombra Claude Desktop y la fuente única de MCP |
+| 10 | Protocolo §gates, prompt de análisis de dispatch y playbooks de cinco skills | Comandos en la forma que acepta `guard-bash`: `--concurrency=1` y `pnpm` en lugar de `npm`/`npx` |
 
 **Delegación:** el usuario titular ratificó de nuevo que todo cambio de código o pruebas se delega. **Worktrees:** aprobó retirar `amazing-curie-3dfa02` y `eager-almeida-676037`, que cargaban reglas anteriores al 2026-12-21; sus ramas se conservan con `cda44b6c` y `ae42210a`, que no están en `main`.
