@@ -1420,6 +1420,7 @@ describeTenant('Usuarios de UISP — resolver e invitar sobre el tenant de prueb
       new AuditService(ds, {} as never),
       { log: jest.fn().mockResolvedValue(undefined) } as never,
       { sendMail: jest.fn().mockResolvedValue(undefined) } as never,
+      { isMfaRequiredForAll: jest.fn().mockResolvedValue(false) } as never,
     );
     const context = { tenantId, schemaName, tenantSlug: String(tenantSlug) };
     const reset = (token: string) =>

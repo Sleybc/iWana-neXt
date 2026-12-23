@@ -307,6 +307,23 @@ type LoginResult =
 
 **Decisión:** MOD02 no crea nuevos módulos NestJS ni nuevas entidades TypeORM. Opera sobre la misma base de código de MOD01 con extensiones puntuales. Los cambios son: nuevos enum values en `AuditAction`, extensión de `signAccessToken`, extensión de `JwtAuthGuard`, nueva página en portal.
 
+### DA-MOD02-03: MFA exigido por la política de empresa (2026-12-09, SEC-01/SEC-02)
+
+**Contexto:** la política `settings.features.mfa_required_all` ([ADR-045](../adrs/ADR-045-Consolidacion-Politica-MFA-Global-en-Access.md)) se guardaba, pero `auth` solo exigía MFA con `user.mfaRequired`.
+
+**Decisión:**
+
+- MFA exigido = `user.mfaRequired || mfa_required_all`. Se evalúa en `login` (sin MFA → flujo DA-MOD02-01), en `refreshTokens` y en `disableMfa` (→ 409).
+- `auth` lee la política con `TenantMfaPolicyReadPort` (`tenant/ports/`), contra la base y no la caché; sin empresa o con un valor malformado exige MFA.
+- El puerto vive en un módulo aparte, `TenantMfaPolicyReadModule`, porque `TenantModule` importa `AuthModule` y el import inverso cerraría un ciclo (excepción a DA-MOD02-02).
+- La política se lee antes de la transacción: una activación simultánea se corrige en el siguiente refresh.
+- Sesiones abiertas al activar la política: **se cortan en el siguiente refresh** si `!mfaEnabled` (familia revocada con `MFA_REQUIRED`, 401 `SessionEnded`); el siguiente login lleva a la inscripción. El access token vigente vive hasta su vencimiento (15 min, valor por defecto de `JWT_ACCESS_EXPIRATION`).
+- Exigir `mfaRequired` a un usuario sin MFA revoca de inmediato sus sesiones (refresh y access, motivo `ADMIN`). El cambio queda auditado con `mfaRequired` antes y después.
+
+**Alternativa descartada:** revocar en bloque al guardar la política. Obliga a `tenant` a escribir sesiones de `auth` y corta también a quien ya tiene MFA; la ganancia es como máximo un access token de 15 min.
+
+**Riesgo aceptado:** quien inscribió MFA durante una sesión abierta sin TOTP conserva esa sesión hasta su vida máxima.
+
 ---
 
 ## 8. Consideraciones de Seguridad

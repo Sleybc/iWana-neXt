@@ -15,6 +15,7 @@ import { PlatformOnlyGuard } from './guards/platform-only.guard';
 import { CsrfGuard } from './guards/csrf.guard';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { AuditModule } from '../audit/audit.module';
+import { TenantMfaPolicyReadModule } from '../tenant/ports/tenant-mfa-policy-read.module';
 import { PlatformBootstrapService } from './platform-bootstrap.service';
 
 /**
@@ -65,6 +66,9 @@ import { PlatformBootstrapService } from './platform-bootstrap.service';
 
     // AuditModule: proporciona AuditService para eventos de auth (LOGIN, MFA, etc.)
     AuditModule,
+
+    // Política de empresa «MFA obligatorio para todos» (SEC-01, DA-MOD02-03)
+    TenantMfaPolicyReadModule,
   ],
   controllers: [AuthController],
   providers: [

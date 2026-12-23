@@ -30,6 +30,7 @@ import { AuditAction, PlatformRole, UserRole, UserStatus } from '@iwana/shared';
 import { resetPlatformMfa } from '../../cli/reset-platform-mfa';
 import { SessionEndedException } from './auth-errors';
 import { AuthService } from './auth.service';
+import { TenantMfaPolicyReadPort } from '../tenant/ports/tenant-mfa-policy-read.port';
 import { UsersService } from '../users/users.service';
 import { PlatformUsersService } from '../platform-users/platform-users.service';
 import { AuditService } from '../audit/audit.service';
@@ -361,6 +362,9 @@ describeWithDb('Carreras de credencial (PostgreSQL real)', () => {
       audit,
       platformAudit,
       { sendMail: jest.fn().mockResolvedValue(undefined) } as unknown as MailerService,
+      {
+        isMfaRequiredForAll: jest.fn().mockResolvedValue(false),
+      } as unknown as TenantMfaPolicyReadPort,
     );
     const unused = {} as never;
     const tenants = {

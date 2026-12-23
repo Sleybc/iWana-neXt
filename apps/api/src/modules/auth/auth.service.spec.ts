@@ -36,6 +36,7 @@ import { AuditAction, PlatformRole, UserRole, UserStatus } from '@iwana/shared';
 import { createHash } from 'crypto';
 import { SessionEndedException } from './auth-errors';
 import { AuthService } from './auth.service';
+import { TenantMfaPolicyReadPort } from '../tenant/ports/tenant-mfa-policy-read.port';
 import { JWT_CLAIMS_BY_TOKEN_TYPE } from './auth.constants';
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { AuditService } from '../audit/audit.service';
@@ -235,6 +236,7 @@ describe('AuthService', () => {
 
   // Mocks compartidos — se resetean antes de cada test
   let userManager: Record<string, jest.Mock>;
+  let mockTenantMfaPolicy: { isMfaRequiredForAll: jest.Mock };
   let mockRedis: {
     get: jest.Mock;
     set: jest.Mock;
@@ -263,6 +265,7 @@ describe('AuthService', () => {
     };
     // Alias para compatibilidad con codigo anterior que usa 'redis'
     redis = mockRedis as unknown as typeof redis;
+    mockTenantMfaPolicy = { isMfaRequiredForAll: jest.fn().mockResolvedValue(false) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -359,6 +362,7 @@ describe('AuthService', () => {
           provide: MailerService,
           useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },
         },
+        { provide: TenantMfaPolicyReadPort, useValue: mockTenantMfaPolicy },
       ],
     }).compile();
 
@@ -3731,6 +3735,73 @@ describe('AuthService', () => {
   // MOD02 — AUDIT EVENTS (RF-AUD-02)
   // ---------------------------------------------------------------------------
 
+  describe('política de empresa mfa_required_all (DA-MOD02-03)', () => {
+    const credentials: LoginDto = { email: 'noc@tenant.co', password: 'Passw0rd!' };
+
+    beforeEach(() => {
+      mockTenantMfaPolicy.isMfaRequiredForAll.mockResolvedValue(true);
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+    });
+
+    it('login sin MFA → mfaSetupRequired y sin refresh, aunque la cuenta no lo exija', async () => {
+      const { manager } = setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(buildUser({ mfaRequired: false })),
+      });
+
+      const result = await service.login(credentials);
+
+      expect(result.mfaSetupRequired).toBe(true);
+      expect(result.refreshToken).toBe('');
+      expect(manager['save']).not.toHaveBeenCalled();
+    });
+
+    it('refresh sin MFA → sesión terminada y familia revocada con MFA_REQUIRED', async () => {
+      const { manager } = setupRunInTenantSchema({
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: 'rt-1',
+            userId: 'user-uuid-1',
+            familyId: 'family-uuid-1',
+            revokedAt: null,
+            expiresAt: new Date(Date.now() + 86400000),
+          })
+          .mockResolvedValueOnce(buildUser({ mfaRequired: false })),
+      });
+
+      await expect(service.refreshTokens('f'.repeat(96))).rejects.toThrow(SessionEndedException);
+      expect(manager['update']).toHaveBeenCalledWith(
+        RefreshToken,
+        { familyId: 'family-uuid-1', revokedAt: IsNull() },
+        expect.objectContaining({ revokeReason: 'MFA_REQUIRED' }),
+      );
+      expect(manager['save']).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('disableMfa → 409 y el MFA no se toca', async () => {
+      const { manager } = setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(buildUser({ mfaEnabled: true, mfaRequired: false })),
+      });
+
+      await expect(
+        service.disableMfa(mfaActor(), { password: 'Passw0rd!', totpCode: '123456' }),
+      ).rejects.toThrow(ConflictException);
+      expect(manager['update']).not.toHaveBeenCalled();
+    });
+
+    it('si falla la lectura de la política, login no emite sesión', async () => {
+      mockTenantMfaPolicy.isMfaRequiredForAll.mockRejectedValue(new Error('lectura fallida'));
+      const { manager } = setupRunInTenantSchema({
+        findOne: jest.fn().mockResolvedValue(buildUser()),
+      });
+
+      await expect(service.login(credentials)).rejects.toThrow('lectura fallida');
+      expect(manager['save']).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+  });
+
   describe('refreshTokens() — audit REFRESH (MOD02)', () => {
     it('emite audit REFRESH tras rotar el token exitosamente', async () => {
       const rawToken = 'c'.repeat(96);
@@ -4315,6 +4386,10 @@ describe('AuthService', () => {
           {
             provide: MailerService,
             useValue: { sendMail: jest.fn().mockResolvedValue(undefined) },
+          },
+          {
+            provide: TenantMfaPolicyReadPort,
+            useValue: { isMfaRequiredForAll: jest.fn().mockResolvedValue(false) },
           },
         ],
       }).compile();

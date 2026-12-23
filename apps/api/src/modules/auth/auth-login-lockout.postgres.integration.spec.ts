@@ -29,6 +29,7 @@ import {
 } from '@iwana/db';
 import { UserStatus } from '@iwana/shared';
 import { AuthService } from './auth.service';
+import { TenantMfaPolicyReadPort } from '../tenant/ports/tenant-mfa-policy-read.port';
 import { AuditService } from '../audit/audit.service';
 import { PlatformAuditService } from '../audit/platform-audit.service';
 import { MailerService } from '../mailer/mailer.service';
@@ -140,6 +141,9 @@ describeWithDb('AuthService bloqueo por intentos (PostgreSQL real)', () => {
       auditService,
       platformAuditStub,
       mailerStub,
+      {
+        isMfaRequiredForAll: jest.fn().mockResolvedValue(false),
+      } as unknown as TenantMfaPolicyReadPort,
     );
   }
 

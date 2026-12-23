@@ -677,7 +677,10 @@ export class AuthController {
       'Contrasena incorrecta o token de acceso invalido (sin `code`), `AUTH_MFA_CODE_INVALID` o `AUTH_ACCOUNT_LOCKED`.',
   })
   @ApiResponse({ status: 403, description: 'Solo usuarios de empresa.' })
-  @ApiResponse({ status: 409, description: 'MFA no esta activo.' })
+  @ApiResponse({
+    status: 409,
+    description: 'MFA no esta activo, o la verificacion es obligatoria.',
+  })
   @ApiResponse({ status: 429, description: 'Demasiados intentos.' })
   async disableMfa(
     @CurrentUser() user: JwtPayload,

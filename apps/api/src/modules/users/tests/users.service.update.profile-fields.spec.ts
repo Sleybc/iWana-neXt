@@ -13,7 +13,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
-import { TenantContext, User } from '@iwana/db';
+import { RefreshToken, TenantContext, User } from '@iwana/db';
 import { DocumentType, USERS_BULK_CREATE_QUEUE, UserRole, UserStatus } from '@iwana/shared';
 import { AccessControlService } from '../../access-control/access-control.service';
 import { EffectivePermissionsService } from '../../access-control/services/effective-permissions.service';
@@ -73,13 +73,17 @@ function buildUser(): User {
 describe('UsersService — campos de perfil en update() y updateMe()', () => {
   let service: UsersService;
   let saved: User[];
+  let managerUpdate: jest.Mock;
 
   beforeEach(async () => {
     saved = [];
     const stored = buildUser();
 
+    managerUpdate = jest.fn().mockResolvedValue({ affected: 0 });
     const managerMock = {
       findOne: jest.fn(async () => stored),
+      // SEC-02: exigir MFA a quien no lo tiene revoca sus refresh tokens.
+      update: managerUpdate,
       save: jest.fn(async (_entity: unknown, value: User) => {
         saved.push(value);
         return value;
@@ -192,6 +196,11 @@ describe('UsersService — campos de perfil en update() y updateMe()', () => {
         mfaRequired: true,
         isOperationalResource: false,
       });
+      expect(managerUpdate).toHaveBeenCalledWith(
+        RefreshToken,
+        expect.objectContaining({ userId: USER_ID }),
+        expect.objectContaining({ revokeReason: 'ADMIN' }),
+      );
     });
 
     it('INVARIANTE: un campo enviado en null se borra, no se ignora', async () => {

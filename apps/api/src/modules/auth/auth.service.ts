@@ -39,6 +39,7 @@ import {
   TEMPORARY_PASSWORD_TTL_SECONDS,
 } from '../../common/temporary-password-expiry.policy';
 import { MailerService } from '../mailer/mailer.service';
+import { TenantMfaPolicyReadPort } from '../tenant/ports/tenant-mfa-policy-read.port';
 import { emailVerificationTemplate } from '../mailer/templates/email-verification.template';
 import { forgotPasswordTemplate } from '../mailer/templates/forgot-password.template';
 import { hashOpaqueToken } from '../../common/crypto/hash-opaque-token.util';
@@ -249,6 +250,7 @@ export class AuthService {
     // de plataforma se emite aqui, no alli.
     private readonly platformAuditService: PlatformAuditService,
     private readonly mailerService: MailerService,
+    private readonly tenantMfaPolicy: TenantMfaPolicyReadPort,
   ) {
     const keys = loadAesGcmKeyPair(this.configService);
     this.mfaEncryptionKey = keys.activeKey;
@@ -615,7 +617,9 @@ export class AuthService {
     ipAddress?: string,
     userAgent?: string,
   ): Promise<AuthResponse & { refreshToken: string; cookieTtl?: SessionCookieTtl }> {
-    const { schemaName } = TenantContext.getOrThrow();
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    // Antes de la transacción: no retener su conexión mientras se lee `public.tenants`.
+    const mfaRequiredAll = await this.tenantMfaPolicy.isMfaRequiredForAll(tenantId);
 
     const outcome = await runInTenantSchema(
       this.dataSource,
@@ -745,10 +749,10 @@ export class AuthService {
           };
         }
 
-        // Enforcement MFA por rol critico: si el rol requiere MFA pero no esta configurado,
-        // emitir token de alcance limitado (scope='mfa-setup') en lugar de tokens completos.
-        // RF-AUTH-04, RF-MFA-04 (HLD-MOD02 §3.2 — DA-MOD02-01)
-        if (user.mfaRequired && !user.mfaEnabled) {
+        // MFA exigido por la cuenta o por la política de empresa (SEC-01) y aún no configurado:
+        // token de alcance limitado (scope='mfa-setup') en lugar de tokens completos.
+        // RF-AUTH-04, RF-MFA-04 (HLD-MOD02 §3.2 — DA-MOD02-01, DA-MOD02-03)
+        if ((user.mfaRequired || mfaRequiredAll) && !user.mfaEnabled) {
           const { accessToken } = this.signAccessToken(locked, 'mfa-setup');
           return {
             kind: 'success',
@@ -849,7 +853,8 @@ export class AuthService {
     ipAddress?: string,
     userAgent?: string,
   ): Promise<{ accessToken: string; refreshToken: string; cookieTtl: SessionCookieTtl }> {
-    const { schemaName } = TenantContext.getOrThrow();
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const mfaRequiredAll = await this.tenantMfaPolicy.isMfaRequiredForAll(tenantId);
 
     const tokens = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const tokenHash = this.hashToken(rawRefreshToken);
@@ -920,6 +925,18 @@ export class AuthService {
         throw new UnauthorizedException('Usuario no disponible.');
       }
 
+      // SEC-02 (DA-MOD02-03): una sesión abierta sin MFA no se renueva si ahora se exige;
+      // el próximo login pasa por la inscripción (`mfaSetupRequired`).
+      if ((user.mfaRequired || mfaRequiredAll) && !user.mfaEnabled) {
+        await qr.manager.update(
+          RefreshToken,
+          { familyId: existing.familyId, revokedAt: IsNull() },
+          { revokedAt: new Date(), revokeReason: 'MFA_REQUIRED' },
+        );
+        this.logger.warn('REFRESH_MFA_REQUIRED — sesión de tenant sin MFA exigido, cerrada.');
+        return 'mfa-required' as const;
+      }
+
       // Revocar el token actual (rotacion)
       const rotated = await qr.manager.update(
         RefreshToken,
@@ -960,6 +977,11 @@ export class AuthService {
 
     if (tokens === 'ended') {
       throw new SessionEndedException('La sesion alcanzo su duracion maxima.');
+    }
+    if (tokens === 'mfa-required') {
+      throw new SessionEndedException(
+        'Tu empresa exige verificación en dos pasos. Inicia sesión de nuevo para configurarla.',
+      );
     }
     if (!tokens) {
       throw new UnauthorizedException(
@@ -1618,7 +1640,8 @@ export class AuthService {
   async disableMfa(actor: JwtPayload, dto: MfaDisableDto): Promise<{ mfaEnabled: boolean }> {
     this.assertTenantMfaActor(actor);
     const userId = actor.sub;
-    const { schemaName } = TenantContext.getOrThrow();
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const mfaRequiredAll = await this.tenantMfaPolicy.isMfaRequiredForAll(tenantId);
 
     // D1 (igual que `login`): el intento fallido se confirma y la excepción se lanza tras el commit.
     const failed = await runInTenantSchema(
@@ -1632,6 +1655,12 @@ export class AuthService {
         });
         if (!user) throw new NotFoundException('Usuario no encontrado.');
         if (!user.mfaEnabled) throw new ConflictException('MFA no esta activo en esta cuenta.');
+        // SEC-02: lo exigido por la cuenta o por la política de empresa no se desactiva.
+        if (user.mfaRequired || mfaRequiredAll) {
+          throw new ConflictException(
+            'La verificación en dos pasos es obligatoria y no se puede desactivar.',
+          );
+        }
 
         if (isAccountLocked(user)) {
           throw unauthorizedWithCode(

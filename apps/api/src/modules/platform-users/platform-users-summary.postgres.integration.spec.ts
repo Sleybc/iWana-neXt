@@ -234,6 +234,7 @@ describeWithDb('PlatformUsersService.getSummary — PostgreSQL real', () => {
         undefined as never,
         audit,
         undefined as never,
+        undefined as never,
       );
       const email = `activacion-${RUN}@example.test`;
       const input = {

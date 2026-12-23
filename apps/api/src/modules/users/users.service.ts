@@ -1601,7 +1601,10 @@ export class UsersService {
         status: user.status,
         role: user.role,
         isOperationalResource: user.isOperationalResource,
+        mfaRequired: user.mfaRequired,
       };
+      // SEC-02: pasa a exigirse MFA a quien no lo tiene configurado.
+      const mfaNowRequired = dto.mfaRequired === true && !user.mfaRequired && !user.mfaEnabled;
 
       if (dto.status !== undefined) user.status = dto.status;
       if (dto.role !== undefined) user.role = dto.role;
@@ -1622,6 +1625,15 @@ export class UsersService {
       // SEC7A1-01: el cambio de categoría o de estado no espera a que venza el access token.
       if (roleChanging || statusChanging) {
         await this.markSessionsRevoked(tenantId, id);
+      }
+      // SEC-02 (DA-MOD02-03): su sesión abierta no sigue sin MFA; el próximo login lo inscribe.
+      if (mfaNowRequired) {
+        await revokeUserSessionsWithin(qr.manager, this.redis, {
+          tenantId,
+          userId: id,
+          reason: 'ADMIN',
+          accessTokenTtlSeconds: this.accessTokenTtlSeconds(),
+        });
       }
 
       // RF-ACC-26: al cambiar de categoría se sustituye la plantilla estándar en esta misma
@@ -1666,6 +1678,7 @@ export class UsersService {
             status: user.status,
             role: user.role,
             isOperationalResource: user.isOperationalResource,
+            mfaRequired: user.mfaRequired,
             ...categoryChange,
           },
         },
