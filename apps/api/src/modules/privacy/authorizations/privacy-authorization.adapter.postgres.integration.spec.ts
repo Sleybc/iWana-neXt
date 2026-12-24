@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { resolveMigrationDbCredentials } from '@iwana/db';
 import {
   applyTenantMigrationsInOrder,
@@ -116,5 +116,39 @@ describeWithDb('PrivacyAuthorizationAdapter — idempotencia en PostgreSQL real'
     expect(first.created).toBe(true);
     expect(second).toEqual({ authorizationId: first.authorizationId, created: false });
     expect(rows).toHaveLength(1);
+  });
+
+  it.each([
+    ['CONTACTO_COMERCIAL', [true, false]],
+    ['DATOS_BIOMETRICOS', [false, true]],
+  ] as const)('%s: a igual fecha gana el retiro, sin importar el orden', async (purpose, order) => {
+    const adapter = new PrivacyAuthorizationAdapter(dataSource);
+    const run = <T>(work: (manager: EntityManager) => Promise<T>) =>
+      dataSource.transaction(async (manager) => {
+        await manager.query(`SET LOCAL search_path TO "${schemaName}"`);
+        return work(manager);
+      });
+    for (const granted of order) {
+      await run((manager) =>
+        adapter.record(
+          {
+            partyId,
+            purpose,
+            granted,
+            channel: 'CRM_CONVERSION',
+            legalTextId: null,
+            kind: 'LEGACY_IMPORT',
+            capturedAt: '2026-10-13T12:00:00.000Z',
+            sourceRef: `empate:${purpose}:${granted}`,
+            actorId,
+          },
+          { ip: null, userAgent: null, manager },
+        ),
+      );
+    }
+
+    await expect(
+      run((manager) => adapter.hasActive(partyId, purpose, { manager })),
+    ).resolves.toMatchObject({ active: false });
   });
 });

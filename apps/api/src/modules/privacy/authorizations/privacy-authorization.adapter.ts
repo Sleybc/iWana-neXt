@@ -13,6 +13,7 @@ import {
   PrivacyAuthorizationWriteInput,
 } from '../ports/privacy-authorization-write.port';
 import { withPrivacyTenant } from '../ports/privacy-tenant-query';
+import { lockPartyAuthorizations } from './lock-party-authorizations';
 
 const consentChannelValues = new Set<string>(Object.values(ConsentChannel));
 
@@ -25,8 +26,9 @@ export class PrivacyAuthorizationAdapter
   async hasActive(
     partyId: string,
     purpose: DataPurpose,
-    ctx?: { manager: EntityManager },
+    ctx?: { manager: EntityManager; lock?: boolean },
   ): Promise<PrivacyAuthorizationState> {
+    if (ctx?.lock) await lockPartyAuthorizations(ctx.manager, partyId);
     // Con contexto se reutiliza la transacción del llamante; sin él la lectura
     // abre su propia transacción tenant, como antes.
     return ctx
@@ -40,7 +42,7 @@ export class PrivacyAuthorizationAdapter
     return withPrivacyTenant(this.dataSource, async (manager) => {
       const records = await manager.getRepository(DataAuthorizationEntity).find({
         where: { partyId },
-        order: { capturedAt: 'DESC', id: 'DESC' },
+        order: { capturedAt: 'DESC', granted: 'ASC', id: 'DESC' },
       });
       return records.map((record) => ({
         id: record.id,
@@ -66,7 +68,8 @@ export class PrivacyAuthorizationAdapter
   ): Promise<PrivacyAuthorizationState> {
     const latest = await manager.getRepository(DataAuthorizationEntity).findOne({
       where: { partyId, purpose },
-      order: { capturedAt: 'DESC', id: 'DESC' },
+      // A igual fecha gana el retiro.
+      order: { capturedAt: 'DESC', granted: 'ASC', id: 'DESC' },
     });
     if (!latest) {
       return {
@@ -117,6 +120,7 @@ export class PrivacyAuthorizationAdapter
       }
     }
 
+    await lockPartyAuthorizations(ctx.manager, input.partyId);
     const repository = ctx.manager.getRepository(DataAuthorizationEntity);
 
     const capturedAt = input.capturedAt ? new Date(input.capturedAt) : new Date();

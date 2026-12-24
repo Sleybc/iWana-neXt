@@ -341,7 +341,7 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
       dataSource,
       testConfig,
       new VatTreatmentService(),
-      new SubscriberStatusTransitionService(dataSource, auditService, fiscal),
+      new SubscriberStatusTransitionService(dataSource, auditService, fiscal, privacyAuthorization),
       auditService,
       new PartyWriteAdapter(testConfig),
       new CommercialCatalogReadAdapter(dataSource),

@@ -513,7 +513,7 @@ export class ExpedientesController {
   @ApiResponse({
     status: 422,
     description:
-      'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED o SUBSCRIBER_FISCAL_DATA_INCOMPLETE al volver a CLIENTE_ACTIVO.',
+      'EXPEDIENTE_SUBSCRIBER_CONTACT_REQUIRED o SUBSCRIBER_FISCAL_DATA_INCOMPLETE al volver a CLIENTE_ACTIVO. SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED (reason REACTIVATION_AUTHORIZATION_MISSING) si el titular del suscriptor cancelado no tiene vigente el tratamiento contractual.',
   })
   async reactivate(
     @Param('id', ParseUUIDPipe) id: string,

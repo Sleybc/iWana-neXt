@@ -644,7 +644,7 @@ describe('ExpedienteDetailPage', () => {
     );
     expect(
       screen.queryByText(
-        'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones y vuelve a intentarlo.',
+        'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones o, si el titular la retiró, en Cumplimiento, en la ficha de su suscriptor, y vuelve a intentarlo.',
       ),
     ).not.toBeInTheDocument();
     expect(screen.queryByText('Hay una conversión pendiente')).not.toBeInTheDocument();
@@ -1642,6 +1642,14 @@ describe('ExpedienteDetailPage', () => {
         expect(
           screen.getByText('Pide a quien administra suscriptores que los complete.'),
         ).toBeInTheDocument();
+      });
+
+      it('422 sin autorización del titular: muestra que se registra en Cumplimiento', async () => {
+        const message =
+          'Para reactivar el suscriptor, el titular debe tener vigente la autorización de tratamiento de datos. Regístrala en Cumplimiento, en la ficha del suscriptor, y vuelve a intentarlo.';
+        await reactivateWith(new ApiError(422, 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED', message));
+
+        expect(await screen.findByText(message)).toBeInTheDocument();
       });
 
       it('otro error conserva el mensaje general', async () => {

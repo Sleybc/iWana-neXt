@@ -86,6 +86,7 @@ import {
 } from '../../../common/crypto/aes-gcm.util';
 import { ExpedienteRecord } from '../expedientes/entities/expediente-record.entity';
 import { ConsentRecord } from '../expedientes/entities/consent-record-v2.entity';
+import { assertTitularAuthorized } from './assert-titular-authorized';
 import { consentFacts, mostRecentFirst } from '../expedientes/data-authorization';
 import { Contract } from '../contracts/entities/contract.entity';
 import { projectContractsForRead } from '../contracts/contract-read-projection';
@@ -719,9 +720,18 @@ export class SubscribersService implements CrmSubscriberReadPort {
           if (!latestTreatment?.granted) {
             throw new UnprocessableEntityException({
               code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
-              message: 'El expediente no tiene autorización vigente para tratamiento contractual.',
+              reason: 'OPPORTUNITY_AUTHORIZATION_MISSING',
+              message:
+                'Falta la autorización de tratamiento de datos en la oportunidad. Regístrala en Autorizaciones y vuelve a intentarlo.',
             });
           }
+          // Los eventos recién importados conservan su fecha: gana el último hecho del titular.
+          await assertTitularAuthorized(
+            this.privacyAuthorizationReadPort,
+            partyId,
+            qr.manager,
+            'HOLDER_AUTHORIZATION_MISSING',
+          );
         } else {
           const authorizationChannel = dto.authorizationChannel;
           if (dto.authorizations?.length && !authorizationChannel) {
@@ -1729,6 +1739,26 @@ export class SubscribersService implements CrmSubscriberReadPort {
   /** Dentro de la transacción del llamante: ¿la oportunidad ya tiene suscriptor? */
   existsByExpedienteId(expedienteId: string, manager: EntityManager): Promise<boolean> {
     return manager.exists(Subscriber, { where: { expedienteId } });
+  }
+
+  /**
+   * Antes de que la oportunidad reactive a su suscriptor cancelado, y en la transacción que cambia
+   * su etapa: sin autorización del titular no cambia nada.
+   */
+  async assertCanReactivateFromExpediente(
+    expedienteId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    // Sin bloquear la fila: el orden del sistema es suscriptor → oportunidad y aquí ya se tiene la
+    // oportunidad. reactivateFromExpediente vuelve a comprobarlo con el suscriptor bloqueado.
+    const subscriber = await manager.findOne(Subscriber, { where: { expedienteId } });
+    if (subscriber?.status !== SubscriberStatus.CANCELLED) return;
+    await assertTitularAuthorized(
+      this.privacyAuthorizationReadPort,
+      subscriber.partyId,
+      manager,
+      'REACTIVATION_AUTHORIZATION_MISSING',
+    );
   }
 
   async findByExpedienteId(expedienteId: string): Promise<Subscriber | null> {

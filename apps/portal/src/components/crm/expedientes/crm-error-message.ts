@@ -14,7 +14,8 @@ export function getSafeCrmErrorMessage(error: unknown, fallback: string): string
     case 'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED':
       return 'Para pasar a Instalación agendada, primero agenda la visita de instalación en Programación.';
     case 'EXPEDIENTE_STAGE_CLOSED':
-      // El texto de la API dice por qué está cerrada la etapa y qué hacer.
+    case 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED':
+      // El texto de la API dice por qué está cerrada la etapa o qué autorización falta, y qué hacer.
       return error.message;
     case 'CONSENT_ALREADY_ACCEPTED':
       return 'Esta autorización ya está registrada como aceptada.';

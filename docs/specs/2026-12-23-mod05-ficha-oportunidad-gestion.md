@@ -80,6 +80,10 @@ Los enlaces de «Pendientes» llevan a su tarjeta; los de cumplimiento legal, a 
     solicitud del titular en Cumplimiento (ADR-094 §D2, regla 2).
   - El alta no admite el estado «revocado»: revocar es una acción propia. Un registro antiguo
     revocado sin fecha de retiro no cuenta como otorgado, y a igual fecha gana el retiro.
+  - Convertir la oportunidad o reactivar un suscriptor cancelado exige que el **titular** tenga
+    vigente el tratamiento en Cumplimiento (ADR-094 §D2, reglas 1 y 3; aprobado 2026-12-24). Cuenta
+    el último hecho por fecha: una aceptación en la oportunidad posterior al retiro sí autoriza la
+    conversión. Si no, 422 `SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED` y nada se crea ni se reactiva.
 - Soportes: una fila por documento. Sin archivo, solo «Subir». Con archivo: su estado, «Aprobar» si
   está por revisar, y «Más» (`DropdownMenu`) con Ver, Reemplazar, Observar, Rechazar, Historial y
   Eliminar. Se conservan permisos, confirmaciones y validación de archivo. Sin

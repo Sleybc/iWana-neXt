@@ -35,7 +35,7 @@ const RUN_ID = randomUUID().replace(/-/gu, '').slice(0, 12);
 const TENANT_SLUG = `srqa-mod05-g3-${RUN_ID}`;
 const TENANT_ADMIN_EMAIL = `srqa-mod05-g3-${RUN_ID}@example.invalid`;
 const REQUIRED_RETRY_MESSAGE =
-  'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones y vuelve a intentarlo.';
+  'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones o, si el titular la retiró, en Cumplimiento, en la ficha de su suscriptor, y vuelve a intentarlo.';
 const REQUIRED_R8_MESSAGE =
   'Para pasar a Listo para instalación, registra la autorización de tratamiento de datos en Autorizaciones.';
 const INTERNAL_OR_PLACEHOLDER =

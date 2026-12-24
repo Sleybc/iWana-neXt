@@ -180,6 +180,12 @@ interface AuditTimelineRow {
   createdAt: Date;
 }
 
+const SUBSCRIBER_REACTIVATING_STATUSES: readonly ExpedienteStatus[] = [
+  ExpedienteStatus.LISTO_PARA_INSTALACION,
+  ExpedienteStatus.INSTALACION_AGENDADA,
+  ExpedienteStatus.CLIENTE_ACTIVO,
+];
+
 function expedienteChangedConflict(): ConflictException {
   return new ConflictException({
     code: 'EXPEDIENTE_CHANGED',
@@ -1496,6 +1502,10 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const current = await this.lockExpedienteForMutation(qr, id);
       if (current.status !== ExpedienteStatus.DESCARTADO) throw expedienteChangedConflict();
+      // Estas etapas reactivan al suscriptor después, en otra transacción y sin propagar el error.
+      if (SUBSCRIBER_REACTIVATING_STATUSES.includes(restoredStatus)) {
+        await this.subscribersService.assertCanReactivateFromExpediente(id, qr.manager);
+      }
       current.status = restoredStatus;
       current.previousStatus = ExpedienteStatus.DESCARTADO;
       current.statusChangedAt = changedAt;

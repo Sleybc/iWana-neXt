@@ -1,4 +1,5 @@
 import { IPqrRetentionReadPort } from './ports/pqr-retention-read.port';
+import { lockPartyAuthorizations } from '../authorizations/lock-party-authorizations';
 import { IBillingStandingReadPort } from './ports/billing-standing-read.port';
 import { ConservationDutyService } from '../retention/conservation-duty.service';
 import {
@@ -897,6 +898,7 @@ export class PrivacyRequestsService {
           [id, nextStatus, responseText, body['responseChannel'], now, actorId],
         );
         if (right === 'REVOCAR' && partyId && current['purpose']) {
+          await lockPartyAuthorizations(manager, partyId);
           await manager.query(
             `INSERT INTO data_authorizations
               (party_id, purpose, kind, granted, channel, evidence_media_id, legal_text_id,
@@ -908,7 +910,8 @@ export class PrivacyRequestsService {
               current['purpose'],
               body['responseChannel'],
               actorId,
-              now,
+              // Hora tomada tras el cerrojo: nada confirmado durante la espera queda por delante.
+              new Date(),
               `privacy-request:${id}:REVOCATION`,
             ],
           );

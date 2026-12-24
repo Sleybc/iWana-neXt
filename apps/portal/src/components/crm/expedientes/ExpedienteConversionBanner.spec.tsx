@@ -54,7 +54,7 @@ describe('ExpedienteConversionBanner', () => {
     [
       'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
       'crm.expediente.ready-for-installation',
-      'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones y vuelve a intentarlo.',
+      'No se creó el suscriptor: falta la autorización de tratamiento de datos. Regístrala en Autorizaciones o, si el titular la retiró, en Cumplimiento, en la ficha de su suscriptor, y vuelve a intentarlo.',
     ],
     [
       'PRIVACY_LEGAL_TEXT_NOT_PUBLISHED',

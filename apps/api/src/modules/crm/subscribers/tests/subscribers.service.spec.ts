@@ -39,6 +39,7 @@ import { AuditService } from '../../../audit/audit.service';
 import { IPartyWritePort } from '../../../parties/ports/party-write.port';
 import { IPartyReadPort } from '../../../parties/ports/party-read.port';
 import { IPrivacyAuthorizationWritePort } from '../../../privacy/ports/privacy-authorization-write.port';
+import { IPrivacyAuthorizationReadPort } from '../../../privacy/ports/privacy-authorization-read.port';
 import { IPrivacyLegalTextReadPort } from '../../../privacy/ports/privacy-legal-text-read.port';
 import { IPrivacyMarksReadPort } from '../../../privacy/ports/privacy-marks-read.port';
 import { PlanCatalogReadPort } from '../../../commercial/ports/plan-catalog-read.port';
@@ -65,6 +66,10 @@ const partyWritePortMock = {
 const partyReadPortMock = { getByIds: jest.fn().mockResolvedValue([]) };
 const privacyAuthorizationWritePortMock = {
   record: jest.fn().mockResolvedValue({ authorizationId: 'auth-test-id', created: true }),
+};
+const privacyAuthorizationReadPortMock = {
+  hasActive: jest.fn().mockResolvedValue({ active: true }),
+  listForParty: jest.fn().mockResolvedValue([]),
 };
 const privacyLegalTextReadPortMock = {
   current: jest.fn().mockResolvedValue(null),
@@ -129,6 +134,7 @@ describe('SubscribersService', () => {
         { provide: PlanCatalogReadPort, useValue: planCatalogReadPortMock },
         { provide: CrmQuoteReadPort, useValue: crmQuoteReadPortMock },
         { provide: IPrivacyAuthorizationWritePort, useValue: privacyAuthorizationWritePortMock },
+        { provide: IPrivacyAuthorizationReadPort, useValue: privacyAuthorizationReadPortMock },
         { provide: IPrivacyLegalTextReadPort, useValue: privacyLegalTextReadPortMock },
         {
           provide: ConfigService,
@@ -2254,6 +2260,25 @@ describe('SubscribersService', () => {
         response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' },
       });
       expect(privacyAuthorizationWritePortMock.record).not.toHaveBeenCalled();
+    });
+
+    it('con el titular retirado en Cumplimiento no convierte, aunque la oportunidad acepte', async () => {
+      privacyAuthorizationReadPortMock.hasActive.mockResolvedValueOnce({ active: false });
+
+      await expect(
+        convertWith([['c-tratamiento', 'TRATAMIENTO_DATOS', 'ACEPTADO']]),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: {
+          code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
+          reason: 'HOLDER_AUTHORIZATION_MISSING',
+        },
+      });
+      expect(privacyAuthorizationReadPortMock.hasActive).toHaveBeenCalledWith(
+        'party-test-uuid',
+        'TRATAMIENTO_CONTRACTUAL',
+        expect.objectContaining({ lock: true }),
+      );
     });
 
     it('el contacto operativo aceptado no restituye un tratamiento revocado', async () => {

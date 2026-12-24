@@ -110,6 +110,7 @@ describe('ExpedienteService', () => {
     findSummaryByExpedienteId: jest.fn(),
     findByExpedienteId: jest.fn(),
     existsByExpedienteId: jest.fn(),
+    assertCanReactivateFromExpediente: jest.fn(),
   };
 
   const privacyLegalTextReadPortMock = {

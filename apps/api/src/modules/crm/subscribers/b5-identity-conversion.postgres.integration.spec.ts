@@ -310,6 +310,7 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
       dataSource,
       auditService,
       new SubscriberFiscalCompletenessService(),
+      new PrivacyAuthorizationAdapter(dataSource),
     );
     const privacyAuthorizationAdapter = new PrivacyAuthorizationAdapter(dataSource);
     return new SubscribersService(
@@ -774,6 +775,7 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
       dataSource,
       auditService,
       new SubscriberFiscalCompletenessService(),
+      new PrivacyAuthorizationAdapter(dataSource),
     );
     const expediente = await createExpediente({
       status: ExpedienteStatus.DESCARTADO,
@@ -1690,5 +1692,348 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
     );
     expect(standing.openContractIds).toEqual([open.id]);
     expect(standing.lastTerminatedAt).toEqual(expect.any(String));
+  });
+
+  describe('el titular manda (ADR-094 §D2)', () => {
+    const recordHolderFact = (partyId: string, granted: boolean) =>
+      TenantContext.run(context(), () =>
+        runInTenantSchema(dataSource, testSchemaName, (qr) =>
+          new PrivacyAuthorizationAdapter(dataSource).record(
+            {
+              partyId,
+              purpose: 'TRATAMIENTO_CONTRACTUAL',
+              granted,
+              channel: ConsentChannel.PRESENCIAL,
+              legalTextId: '00000000-0000-4000-8000-000000000099',
+              actorId,
+            },
+            { ip: null, userAgent: null, manager: qr.manager },
+          ),
+        ),
+      );
+
+    const partyOf = async (expedienteId: string) => {
+      const rows = (await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query('SELECT party_id FROM subscribers WHERE expediente_id = $1', [expedienteId]),
+      )) as Array<{ party_id: string }>;
+      return rows[0]!.party_id;
+    };
+
+    /** Oportunidad A convertida y oportunidad B del mismo titular, ya aceptada y en «Listo». */
+    async function arrangeSecondOpportunity(documentNumber: string) {
+      const first = await arrangeAuthorizations(documentNumber);
+      await first.register(ConsentStatus.ACEPTADO);
+      await first.ready();
+      await first.convert();
+      const second = await arrangeAuthorizations(documentNumber);
+      await second.register(ConsentStatus.ACEPTADO);
+      await second.ready();
+      return { second, partyId: await partyOf(first.id) };
+    }
+
+    const totals = async () => ({
+      subscribers: await countRows('subscribers'),
+      authorizations: await countRows('data_authorizations'),
+    });
+
+    const refusedByHolder = {
+      status: 422,
+      response: {
+        code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
+        reason: 'HOLDER_AUTHORIZATION_MISSING',
+      },
+    };
+
+    it('un retiro posterior a la aceptación en B impide convertir y no deja filas', async () => {
+      const { second, partyId } = await arrangeSecondOpportunity('83000041');
+      await recordHolderFact(partyId, false);
+      const before = await totals();
+
+      await expect(second.convert()).rejects.toMatchObject(refusedByHolder);
+
+      expect(await totals()).toEqual(before);
+      expect(await authorizationRows(second.id)).toEqual([]);
+    });
+
+    it('una aceptación en B posterior al retiro sí convierte', async () => {
+      const first = await arrangeAuthorizations('83000042');
+      await first.register(ConsentStatus.ACEPTADO);
+      await first.ready();
+      await first.convert();
+      await recordHolderFact(await partyOf(first.id), false);
+
+      const second = await arrangeAuthorizations('83000042');
+      await second.register(ConsentStatus.ACEPTADO);
+      await second.ready();
+      await second.convert();
+
+      expect(await countRows('subscribers', 'WHERE expediente_id = $1', [second.id])).toBe(1);
+    });
+
+    /** Lanza `decide` con un retiro del titular escrito y aún sin confirmar; luego confirma. */
+    async function decideDuringRevocation(partyId: string, decide: () => Promise<unknown>) {
+      const revocation = dataSource.createQueryRunner();
+      await revocation.connect();
+      await revocation.startTransaction();
+      try {
+        await revocation.query(`SET LOCAL search_path TO "${testSchemaName}", public`);
+        await TenantContext.run(context(), () =>
+          new PrivacyAuthorizationAdapter(dataSource).record(
+            {
+              partyId,
+              purpose: 'TRATAMIENTO_CONTRACTUAL',
+              granted: false,
+              channel: ConsentChannel.PRESENCIAL,
+              legalTextId: '00000000-0000-4000-8000-000000000099',
+              actorId,
+            },
+            { ip: null, userAgent: null, manager: revocation.manager },
+          ),
+        );
+        const outcome = decide().then(
+          () => 'aceptado',
+          (error: unknown) => error,
+        );
+        let waiting = 0;
+        for (let attempt = 0; attempt < 100 && waiting === 0; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          const rows = (await dataSource.query(
+            "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+          )) as Array<{ n: number }>;
+          waiting = rows[0]!.n;
+        }
+        expect(waiting).toBeGreaterThan(0);
+        await revocation.commitTransaction();
+        return await outcome;
+      } finally {
+        if (revocation.isTransactionActive) await revocation.rollbackTransaction();
+        await revocation.release();
+      }
+    }
+
+    it('un retiro que se confirma durante la conversión no se cuela', async () => {
+      const { second, partyId } = await arrangeSecondOpportunity('83000043');
+
+      expect(await decideDuringRevocation(partyId, () => second.convert())).toMatchObject(
+        refusedByHolder,
+      );
+      expect(await countRows('subscribers', 'WHERE expediente_id = $1', [second.id])).toBe(0);
+    });
+
+    it('un retiro que se confirma durante la reactivación no se cuela', async () => {
+      const { subscribersService, expediente } = await arrangeDiscardedClose('83000046');
+
+      expect(
+        await decideDuringRevocation(await partyOf(expediente.id), () =>
+          TenantContext.run(context(), () =>
+            subscribersService.reactivateProspectFromExpediente(expediente.id, actorId),
+          ),
+        ),
+      ).toMatchObject({ response: { reason: 'REACTIVATION_AUTHORIZATION_MISSING' } });
+    });
+
+    const reactivationState = (expedienteId: string, subscriberId: string) =>
+      runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query(
+          `SELECT e.status::text AS expediente, e.previous_status::text AS previous,
+                  s.status::text AS subscriber, s.activated_at,
+                  (SELECT count(*)::int FROM status_changes c WHERE c.expediente_id = e.id) AS history,
+                  (SELECT count(*)::int FROM audit_logs a
+                    WHERE a.entity_id IN (e.id::text, s.id::text)) AS audits
+             FROM expediente_records e JOIN subscribers s ON s.id = $2 WHERE e.id = $1`,
+          [expedienteId, subscriberId],
+        ),
+      );
+
+    const refusedReactivation = {
+      status: 422,
+      response: {
+        code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
+        reason: 'REACTIVATION_AUTHORIZATION_MISSING',
+      },
+    };
+
+    it('con el retiro no reactiva nada y con una autorización nueva sí', async () => {
+      const { expedienteService, subscribersService, expediente, subscriber } =
+        await arrangeDiscardedClose('83000044');
+      const partyId = await partyOf(expediente.id);
+      await recordHolderFact(partyId, false);
+      const before = await reactivationState(expediente.id, subscriber.id);
+      const reactivate = () =>
+        TenantContext.run(context(), () =>
+          expedienteService.reactivate(expediente.id, actorId, { canCloseByException: true }),
+        );
+
+      await expect(reactivate()).rejects.toMatchObject(refusedReactivation);
+      for (const entry of ['activateFromExpediente', 'reactivateProspectFromExpediente'] as const) {
+        await expect(
+          TenantContext.run(context(), () => subscribersService[entry](expediente.id, actorId)),
+        ).rejects.toMatchObject(refusedReactivation);
+      }
+      expect(await reactivationState(expediente.id, subscriber.id)).toEqual(before);
+
+      await recordHolderFact(partyId, true);
+      await reactivate();
+      const persisted = await TenantContext.run(context(), () =>
+        subscribersService.findById(subscriber.id),
+      );
+      expect(persisted.status).toBe(SubscriberStatus.ACTIVE);
+    });
+
+    it.each([
+      ['83000047', ExpedienteStatus.LISTO_PARA_INSTALACION],
+      ['83000048', ExpedienteStatus.INSTALACION_AGENDADA],
+      ['83000049', ExpedienteStatus.CLIENTE_ACTIVO],
+    ])('%s: con el retiro no reactiva desde %s', async (documentNumber, previousStatus) => {
+      const { expedienteService, expediente, subscriber } =
+        await arrangeDiscardedClose(documentNumber);
+      // Con visita vigente, «Instalación agendada» no degrada a «Listo».
+      Object.assign(expedienteService, {
+        installationVisits: { getInstallationVisitState: async () => ({ state: 'ACTIVE' }) },
+      });
+      await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query('UPDATE expediente_records SET previous_status = $2 WHERE id = $1', [
+          expediente.id,
+          previousStatus,
+        ]),
+      );
+      await recordHolderFact(await partyOf(expediente.id), false);
+      const before = await reactivationState(expediente.id, subscriber.id);
+
+      await expect(
+        TenantContext.run(context(), () =>
+          expedienteService.reactivate(expediente.id, actorId, { canCloseByException: true }),
+        ),
+      ).rejects.toMatchObject(refusedReactivation);
+      expect(await reactivationState(expediente.id, subscriber.id)).toEqual(before);
+    });
+
+    /** Suscriptor en LEAD, con o sin oportunidad, cuyo titular ya autorizó. */
+    async function arrangeLead(documentNumber: string, linked: boolean) {
+      const auditService = makeAuditService();
+      const subscribersService = makeSubscribersService(auditService);
+      const eventEmitter = new EventEmitter2();
+      const conversion = new SubscriberCreationService(
+        dataSource,
+        testConfig,
+        subscribersService,
+        new EventEmitter2(),
+        auditService,
+      );
+      eventEmitter.on(
+        'crm.expediente.ready-for-installation',
+        (event) => conversion.handleExpedienteReadyForInstallation(event),
+        { promisify: true },
+      );
+      const expedienteService = makeExpedienteService(
+        auditService,
+        subscribersService,
+        eventEmitter,
+      );
+      const expediente = await createExpediente({
+        status: ExpedienteStatus.PRECALIFICADO,
+        documentNumberEncrypted: encryptAes256Gcm(documentNumber, encryptionKey),
+      });
+      const subscriber = await TenantContext.run(context(), () =>
+        subscribersService.create(
+          {
+            personType: PersonType.NATURAL,
+            customerSegment: CustomerSegment.RESIDENTIAL,
+            documentType: DocumentType.CC,
+            documentNumber,
+            firstName: 'Persona B5',
+            lastName: 'Prospecto',
+            stratum: 2,
+            phone: '3000000003',
+            address: 'Dirección sintética',
+            ...(linked ? { expedienteId: expediente.id } : {}),
+            initialStatus: SubscriberStatus.LEAD,
+            authorizationChannel: ConsentChannel.PRESENCIAL,
+            authorizations: [
+              {
+                purpose: 'TRATAMIENTO_CONTRACTUAL',
+                granted: true,
+                legalTextId: '00000000-0000-4000-8000-000000000099',
+              },
+            ],
+          },
+          actorId,
+        ),
+      );
+      const status = () =>
+        TenantContext.run(context(), () => subscribersService.findById(subscriber.id)).then(
+          (row) => row.status,
+        );
+      return { subscribersService, expedienteService, expediente, subscriber, status };
+    }
+
+    const failures = (expedienteId: string) =>
+      runInTenantSchema(dataSource, testSchemaName, (qr) =>
+        qr.query(
+          'SELECT error_code, resolved_at FROM crm_conversion_failures WHERE expediente_id = $1',
+          [expedienteId],
+        ),
+      );
+
+    it('un LEAD ligado con retiro sigue en LEAD, deja el fallo y el reintento lo resuelve', async () => {
+      const lead = await arrangeLead('83000050', true);
+      await recordHolderFact(lead.subscriber.partyId!, false);
+
+      await TenantContext.run(context(), () =>
+        lead.expedienteService.transitionStatus(
+          lead.expediente.id,
+          { targetStatus: ExpedienteStatus.LISTO_PARA_INSTALACION },
+          actorId,
+        ),
+      );
+      expect(await lead.status()).toBe(SubscriberStatus.LEAD);
+      expect(await failures(lead.expediente.id)).toEqual([
+        { error_code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED', resolved_at: null },
+      ]);
+
+      await recordHolderFact(lead.subscriber.partyId!, true);
+      await expect(
+        TenantContext.run(context(), () =>
+          lead.expedienteService.retryConversionEvent(lead.expediente.id, actorId),
+        ),
+      ).resolves.toMatchObject({ retried: true, resolved: true });
+      expect(await lead.status()).toBe(SubscriberStatus.PROSPECT);
+    });
+
+    it('un LEAD sin oportunidad califica aunque el titular haya retirado', async () => {
+      const lead = await arrangeLead('83000051', false);
+      await recordHolderFact(lead.subscriber.partyId!, false);
+
+      await TenantContext.run(context(), () =>
+        lead.subscribersService.transitionStatus(
+          lead.subscriber.id,
+          SubscriberStatus.PROSPECT,
+          null,
+          actorId,
+        ),
+      );
+      expect(await lead.status()).toBe(SubscriberStatus.PROSPECT);
+    });
+
+    it('un cancelado antiguo sin ninguna autorización registrada no se reactiva', async () => {
+      const record = jest
+        .spyOn(PrivacyAuthorizationAdapter.prototype, 'record')
+        .mockResolvedValueOnce({ authorizationId: actorId, created: false });
+      const { expedienteService, expediente, subscriber } = await arrangeDiscardedClose('83000045');
+      record.mockRestore();
+      expect(
+        await countRows('data_authorizations', 'WHERE party_id = $1', [
+          await partyOf(expediente.id),
+        ]),
+      ).toBe(0);
+      const before = await reactivationState(expediente.id, subscriber.id);
+
+      await expect(
+        TenantContext.run(context(), () =>
+          expedienteService.reactivate(expediente.id, actorId, { canCloseByException: true }),
+        ),
+      ).rejects.toMatchObject(refusedReactivation);
+      expect(await reactivationState(expediente.id, subscriber.id)).toEqual(before);
+    });
   });
 });

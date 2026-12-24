@@ -15,6 +15,7 @@ import {
   VatResponsibility,
 } from '@iwana/shared';
 import { AuditService } from '../../../audit/audit.service';
+import { IPrivacyAuthorizationReadPort } from '../../../privacy/ports/privacy-authorization-read.port';
 import { SubscriberStatusTransitionService } from '../subscriber-status-transition.service';
 import { Subscriber } from '../entities/subscriber.entity';
 import { SubscriberFiscalCompletenessService } from '../subscriber-fiscal-completeness.service';
@@ -39,6 +40,7 @@ describe('SubscriberStatusTransitionService', () => {
   let service: SubscriberStatusTransitionService;
   let auditService: { log: jest.Mock };
   let loggerLog: jest.SpyInstance;
+  const hasActive = jest.fn();
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -47,6 +49,7 @@ describe('SubscriberStatusTransitionService', () => {
       tenantId: 'tenant-001',
     });
     auditService = { log: jest.fn().mockResolvedValue(undefined) };
+    hasActive.mockResolvedValue({ active: true });
     loggerLog = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 
     const module: TestingModule = await Test.createTestingModule({
@@ -55,6 +58,7 @@ describe('SubscriberStatusTransitionService', () => {
         SubscriberFiscalCompletenessService,
         { provide: DataSource, useValue: {} },
         { provide: AuditService, useValue: auditService },
+        { provide: IPrivacyAuthorizationReadPort, useValue: { hasActive } },
       ],
     }).compile();
 
@@ -604,6 +608,52 @@ describe('SubscriberStatusTransitionService', () => {
     });
   });
 
+  describe('LEAD → PROSPECT y la autorización del titular', () => {
+    const lead = (expedienteId: string | null) => {
+      const subscriber = buildSubscriber({ status: SubscriberStatus.LEAD, expedienteId });
+      const update = jest.fn();
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({ manager: { findOne: async () => subscriber, update }, query: jest.fn() }),
+      );
+      return { subscriber, update };
+    };
+    const qualify = (id: string) =>
+      service.transition(id, SubscriberStatus.PROSPECT, null, 'actor-1');
+
+    it('ligado a una oportunidad y sin autorización vigente responde 422 y no cambia', async () => {
+      hasActive.mockResolvedValue({ active: false });
+      const { subscriber, update } = lead('exp-1');
+
+      await expect(qualify(subscriber.id)).rejects.toMatchObject({
+        status: 422,
+        response: {
+          code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
+          reason: 'HOLDER_AUTHORIZATION_MISSING',
+        },
+      });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('ligado a una oportunidad y con autorización vigente califica', async () => {
+      const { subscriber, update } = lead('exp-1');
+
+      await expect(qualify(subscriber.id)).resolves.toMatchObject({
+        toStatus: SubscriberStatus.PROSPECT,
+      });
+      expect(update).toHaveBeenCalled();
+    });
+
+    it('sin oportunidad no consulta la autorización', async () => {
+      hasActive.mockResolvedValue({ active: false });
+      const { subscriber } = lead(null);
+
+      await expect(qualify(subscriber.id)).resolves.toMatchObject({
+        toStatus: SubscriberStatus.PROSPECT,
+      });
+      expect(hasActive).not.toHaveBeenCalled();
+    });
+  });
+
   describe('reactivateFromExpediente', () => {
     it('rechaza si el suscriptor no existe o pertenece a otro expediente', async () => {
       mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
@@ -665,6 +715,31 @@ describe('SubscriberStatusTransitionService', () => {
       await expect(
         service.reactivateFromExpediente(subscriber.id, 'exp-1', 'actor-1'),
       ).rejects.toThrow('Solo un suscriptor cancelado');
+    });
+
+    it('sin autorización vigente del titular responde 422 y no cambia el estado', async () => {
+      hasActive.mockResolvedValue({ active: false });
+      const subscriber = buildSubscriber({
+        expedienteId: 'exp-1',
+        status: SubscriberStatus.CANCELLED,
+        activatedAt: null,
+      });
+      const update = jest.fn();
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({ manager: { findOne: async () => subscriber, update } }),
+      );
+
+      await expect(
+        service.reactivateFromExpediente(subscriber.id, 'exp-1', 'actor-1'),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: {
+          code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
+          reason: 'REACTIVATION_AUTHORIZATION_MISSING',
+        },
+      });
+      expect(update).not.toHaveBeenCalled();
+      expect(auditService.log).not.toHaveBeenCalled();
     });
 
     it('restaura el cancelado con guarda atómica y registra la transición sin PII', async () => {
@@ -791,6 +866,7 @@ describe('SubscriberStatusTransitionService', () => {
 function buildSubscriber(overrides: Partial<Subscriber> = {}): Subscriber {
   return {
     id: 'sub-base',
+    partyId: 'party-1',
     tenantId: 'ten-1',
     userId: null,
     personType: PersonType.NATURAL,

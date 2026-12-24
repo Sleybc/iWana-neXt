@@ -1,4 +1,7 @@
 import { PqrRetentionReadAdapter } from '../../assurance/privacy/pqr-retention-read.adapter';
+import { DataAuthorizationEntity } from '../entities/data-authorization.entity';
+import { PrivacyAuthorizationAdapter } from '../authorizations/privacy-authorization.adapter';
+import { lockPartyAuthorizations } from '../authorizations/lock-party-authorizations';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
@@ -130,7 +133,7 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
       username: credentials.username,
       password: credentials.password,
       database: databaseName,
-      entities: [],
+      entities: [DataAuthorizationEntity],
       migrations: [],
       synchronize: false,
       logging: false,
@@ -948,5 +951,60 @@ describeWithDb('Privacy requests — reglas R3/R4/R5 en PostgreSQL real', () => 
     );
 
     expect(counts).toEqual({ overdue: 1, dueSoon: 1, overdueTasks: 1 });
+  });
+
+  it('el retiro lleva una hora posterior a lo confirmado mientras esperaba el cerrojo', async () => {
+    const request = await createRequest({ right: 'REVOCAR', purpose: 'TRATAMIENTO_CONTRACTUAL' });
+    await inTenant(() => service.transition(request.request.id, 'complete', {}, actorId));
+    const adapter = new PrivacyAuthorizationAdapter(dataSource);
+    const holder = dataSource.createQueryRunner();
+    await holder.connect();
+    await holder.startTransaction();
+    try {
+      await holder.query(`SET LOCAL search_path TO "${schemaName}", public`);
+      await lockPartyAuthorizations(holder.manager, partyId);
+      const resolution = inTenant(() =>
+        service.transition(
+          request.request.id,
+          'resolve',
+          { responseText: 'Respuesta sintética de la solicitud', responseChannel: 'PRESENCIAL' },
+          actorId,
+        ),
+      );
+      let waiting = 0;
+      for (let attempt = 0; attempt < 100 && waiting === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const rows = (await dataSource.query(
+          "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+        )) as Array<{ n: number }>;
+        waiting = rows[0]!.n;
+      }
+      expect(waiting).toBeGreaterThan(0);
+      await inTenant(() =>
+        adapter.record(
+          {
+            partyId,
+            purpose: 'TRATAMIENTO_CONTRACTUAL',
+            granted: true,
+            channel: 'CRM_CONVERSION',
+            legalTextId: null,
+            kind: 'LEGACY_IMPORT',
+            actorId,
+          },
+          { ip: null, userAgent: null, manager: holder.manager },
+        ),
+      );
+      await holder.commitTransaction();
+      await resolution;
+    } finally {
+      if (holder.isTransactionActive) await holder.rollbackTransaction();
+      await holder.release();
+    }
+
+    const state = await dataSource.transaction(async (manager) => {
+      await manager.query(`SET LOCAL search_path TO "${schemaName}", public`);
+      return adapter.hasActive(partyId, 'TRATAMIENTO_CONTRACTUAL', { manager });
+    });
+    expect(state.active).toBe(false);
   });
 });

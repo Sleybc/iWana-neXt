@@ -1,8 +1,10 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -11,6 +13,8 @@ import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { AuditAction, PersonType, SubscriberStatus } from '@iwana/shared';
 import { AuditService } from '../../audit/audit.service';
 import { Subscriber } from './entities/subscriber.entity';
+import { IPrivacyAuthorizationReadPort } from '../../privacy/ports/privacy-authorization-read.port';
+import { assertTitularAuthorized } from './assert-titular-authorized';
 import { hasRealContact } from './subscriber-contact.util';
 import { SubscriberFiscalCompletenessService } from './subscriber-fiscal-completeness.service';
 import { titularAnonymizedConflict } from './guards/titular-anonymized-conflict';
@@ -79,6 +83,9 @@ export class SubscriberStatusTransitionService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly auditService: AuditService,
     private readonly fiscalCompletenessService: SubscriberFiscalCompletenessService,
+    @Optional()
+    @Inject(IPrivacyAuthorizationReadPort)
+    private readonly privacyAuthorizationReadPort?: IPrivacyAuthorizationReadPort,
   ) {}
 
   /**
@@ -181,6 +188,19 @@ export class SubscriberStatusTransitionService {
           `Se requiere motivo para la transición ${fromStatus} → ${targetStatus}`,
         );
       }
+      // Calificar desde una oportunidad convierte: exige al titular (ADR-094 §D2).
+      if (
+        fromStatus === SubscriberStatus.LEAD &&
+        targetStatus === SubscriberStatus.PROSPECT &&
+        subscriber.expedienteId
+      ) {
+        await assertTitularAuthorized(
+          this.privacyAuthorizationReadPort,
+          subscriber.partyId,
+          qr.manager,
+          'HOLDER_AUTHORIZATION_MISSING',
+        );
+      }
       await qr.manager.update(
         Subscriber,
         { id: subscriberId, tenantId },
@@ -272,6 +292,12 @@ export class SubscriberStatusTransitionService {
           'Solo un suscriptor cancelado puede restaurarse como prospecto.',
         );
       }
+      await assertTitularAuthorized(
+        this.privacyAuthorizationReadPort,
+        subscriber.partyId,
+        qr.manager,
+        'REACTIVATION_AUTHORIZATION_MISSING',
+      );
       const update = await qr.manager.update(
         Subscriber,
         {
