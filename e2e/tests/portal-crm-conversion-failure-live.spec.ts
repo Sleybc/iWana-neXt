@@ -327,6 +327,24 @@ async function createCompleteExpedienteWithoutConsent(): Promise<{ id: string; f
   await updateSection('legal_consent', {
     identityVerified: 'VERIFIED',
   });
+  // Sin autorización, «Autorizaciones» queda incompleta: con los dos soportes el avance sigue sobre
+  // el 75 % y «Cambiar etapa» deja enviar, así que el único bloqueo es el consentimiento.
+  for (const documentKey of ['identity_document', 'utility_bill']) {
+    const upload = await api!.post(
+      `${API_PREFIX}/crm/expedientes/${created.id}/document-supports/${documentKey}/upload`,
+      {
+        headers,
+        multipart: {
+          file: {
+            name: `soporte-sintetico-${suffix}.pdf`,
+            mimeType: 'application/pdf',
+            buffer: Buffer.from('%PDF-1.4\n%%EOF\n'),
+          },
+        },
+      },
+    );
+    expect(upload.status()).toBe(201);
+  }
 
   return { id: created.id, fullName };
 }
@@ -410,6 +428,8 @@ test.describe('MOD05 E3 — fallo de conversión y reintento contra servicios re
         response.url().includes(`/crm/expedientes/${expediente.id}/status`) &&
         response.request().method() === 'PATCH',
     );
+    // Deshabilitado, el clic esperaría hasta el límite de la prueba.
+    await expect(page.getByRole('button', { name: 'Aplicar cambio' })).toBeEnabled();
     await page.getByRole('button', { name: 'Aplicar cambio' }).click();
     const r8Response = await r8ResponsePromise;
     expect(r8Response.status()).toBe(422);
