@@ -1,6 +1,6 @@
 # INFORME — MOD05 Ficha de oportunidad
 
-**Versión:** 1.0 · **Fecha:** 2026-12-24 · **Estado:** Vista general y Gestión desplegadas en el estable (`247b31f3`); Seguimiento en commit local, sin desplegar · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-24 · **Estado:** Las tres pestañas desplegadas en el estable (`f1721ba7`); Seguimiento sin push ni G6.5 · **Emitido por:** AI-EM-ARCH
 **Definición:** [spec de Vista general](../specs/2026-12-22-mod05-ficha-oportunidad-vista-general.md) · [spec de Gestión](../specs/2026-12-23-mod05-ficha-oportunidad-gestion.md), aprobada por el dueño el 2026-12-23 · [spec de Seguimiento](../specs/2026-12-24-mod05-ficha-oportunidad-seguimiento.md), aprobada el 2026-12-24
 
 ## 1. Entregado
@@ -13,7 +13,7 @@
 
 Vista general y Gestión no traen migraciones ni endpoints.
 
-**Seguimiento** (commit `feat(crm)` del 2026-12-24): contacto e historial en una pantalla, próximo contacto, páginas de 8 líneas contadas en la API, y autorizaciones, visitas y revocación del origen en el historial. Trae la migración tenant 243 (`next_contact_at`, aditiva y reversible) y `PATCH /crm/expedientes/:id/next-contact`. El estable necesita el migrador antes de la API.
+**Seguimiento** (`f1721ba7`): contacto e historial en una pantalla, próximo contacto, páginas de 8 líneas contadas en la API, y autorizaciones, visitas y revocación del origen en el historial. Trae la migración tenant 243 (`next_contact_at`, aditiva y reversible) y `PATCH /crm/expedientes/:id/next-contact`. Migración aplicada en el estable el 2026-12-24 (acta en `iwana-release-f1721ba7.N6dl`).
 
 **Regla de autorización** (commit `fix(crm)` del 2026-12-24): «Contacto operativo» ya no otorga ni retira el tratamiento de datos, ni en la oportunidad ni al crear el suscriptor ([ADR-094](../adrs/ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md), enmienda 1.2, aprobada por el dueño). Sin migración ni cambio de pantalla. Evidencia: módulo comercial 2.223 pruebas en 133 suites, sin omitidas; sin el arreglo fallan 8 unitarias y 2 de integración. Después se sumó el caso «tratamiento revocado y operativo aceptado» en ambos niveles: suscriptores 130 de 130 y conversión con PostgreSQL real 23 de 23. Contratos y seguridad: aprobado.
 
@@ -46,10 +46,14 @@ Revisión independiente de boundaries, seguridad y pruebas ajustadas: sin hallaz
 
 Límites del historial: una hora de visita editada sin «reagendar» no deja registro, y tampoco tienen fecha fiable la visita vencida por el barrido ni la reemplazada al reagendar desde pendientes. No salen.
 
+**Privacidad de responsable y origen** (commit `fix(crm)` del 2026-12-24, sin desplegar). Se corrigieron tres problemas preexistentes: las escrituras y lecturas de ambos respetan el bloqueo y la supresión del titular; la nota del origen ya no se copia a la auditoría; y el resumen del historial sin parámetros exige `personal.read` para las notas del responsable. CRM, control de acceso, privacidad y auditoría: 3.252 pruebas pasan; PostgreSQL real: 26. Revisión de seguridad sin hallazgos críticos ni altos. El estable tiene 0 asientos antiguos con esas notas.
+
 ## 4. Pendiente y sin verificar
 
-- Hallazgos preexistentes, a decisión del dueño: (1) cambiar responsable u origen no respeta el bloqueo del titular, y el origen tampoco la supresión; (2) la nota del origen queda en claro en la auditoría; (3) el resumen del historial sin parámetros entrega las notas de responsable sin `personal.read`.
-- Seguimiento sin CI, sin despliegue y sin lector de pantalla a mano.
+- Contactos del suscriptor (`contacts.controller.ts`): crear, editar, borrar y listar no comprueban el bloqueo ni la supresión del titular. Preexistente, a decisión del dueño.
+- Riesgos bajos aceptados por ahora: la marca de bloqueo se lee fuera de la transacción de escritura; el asiento de auditoría no es atómico con el cambio; el responsable no se valida contra usuarios existentes.
+- El 409 de titular bloqueado muestra un mensaje genérico en la ficha.
+- Seguimiento sin CI, sin prueba con usuario real en el estable y sin lector de pantalla a mano.
 - `next_contact_at` no está en el catálogo del disparador de la migración 178: incluirla cuando se vuelva a tocar.
 
 - G6.5 de Vista general y Gestión: **GO**. Corrida 51576778231 sobre `d28c660b`, en verde al primer intento.

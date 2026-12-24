@@ -38,7 +38,7 @@ export class ExpedientesBlockedTitularGuard implements CanActivate {
       metatype: String,
       data: 'id',
     });
-    const expediente = await this.expedienteService.findById(expedienteId);
+    const expediente = await this.expedienteService.findPrivacyState(expedienteId);
     if (expediente.anonymizedAt != null) throw titularAnonymizedConflict();
     const marks = await this.expedienteService.getPrivacyMarksForExpediente(expedienteId);
     if (marks.includes('DATOS_BLOQUEADOS')) {

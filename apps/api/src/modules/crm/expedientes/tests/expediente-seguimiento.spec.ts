@@ -1,3 +1,4 @@
+import { OperationalResponsibilityHistory } from '../../responsibilities/entities/operational-responsibility-history.entity';
 import { AccessPermissionKey } from '@iwana/shared';
 import {
   crmGroupAllowed,
@@ -201,8 +202,10 @@ describe('Timeline paginado: agrupación y eventos nuevos', () => {
     consents?: object[];
     attributions?: object[];
     consentAudits?: object[];
+    responsibilities?: object[];
   }) {
     const rows = new Map<unknown, object[]>([
+      [OperationalResponsibilityHistory, source.responsibilities ?? []],
       [ContactAttempt, source.contacts ?? []],
       [ConsentRecord, source.consents ?? []],
       [SalesAttribution, source.attributions ?? []],
@@ -403,6 +406,42 @@ describe('Timeline paginado: agrupación y eventos nuevos', () => {
       expect.arrayContaining([
         ['attribution:t2', 'Atribución comercial registrada'],
         ['audit:a1', 'Sección actualizada'],
+      ]),
+    );
+  });
+
+  it('la nota del responsable exige personal.read en el resumen; la de sistema no', async () => {
+    const history = (id: string, notes: string) => ({
+      id,
+      changedAt: at('2026-08-02T10:00:00Z'),
+      newResponsibleUserId: 'user-2',
+      previousResponsibleUserId: null,
+      changedBy: 'user-1',
+      notes,
+    });
+    arrange({
+      responsibilities: [
+        history('r1', 'Nota sintética del responsable'),
+        history('r2', 'Asignación inicial al creador del expediente'),
+      ],
+    });
+    const summary = await service.getTimelineSummary('exp-1');
+    const project = (keys: AccessPermissionKey[]) =>
+      projectCrmPersonalData(
+        summary,
+        crmGroupAllowed(crmProjectionAccess(keys), 'record'),
+      ) as typeof summary;
+
+    expect(project([AccessPermissionKey.CRM_SUBSCRIBERS_PERSONAL_READ])).toEqual(summary);
+    expect(
+      project([AccessPermissionKey.CRM_EXPEDIENTES_READ]).activities.map((item) => [
+        item.id,
+        item.reason,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['responsibility:r1', null],
+        ['responsibility:r2', 'Asignación inicial al creador del expediente'],
       ]),
     );
   });

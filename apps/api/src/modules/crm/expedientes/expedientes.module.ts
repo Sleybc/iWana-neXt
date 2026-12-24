@@ -32,6 +32,9 @@ import { NetworkCommercialStatusModule } from '../../network/network-commercial-
 import { ContractPendingSignatureReadModule } from '../pending-signature/contract-pending-signature-read.module';
 import { WfmInstallationVisitReadModule } from '../../wfm/wfm-installation-visit-read.module';
 import { TenantModule } from '../../tenant/tenant.module';
+import { AttributionsController } from '../attributions/attributions.controller';
+import { ResponsibilitiesController } from '../responsibilities/responsibilities.controller';
+import { ExpedienteSubresourceAccess } from './expediente-subresource-access';
 
 @Module({
   imports: [
@@ -56,7 +59,13 @@ import { TenantModule } from '../../tenant/tenant.module';
     WfmInstallationVisitReadModule,
     TenantModule,
   ],
-  controllers: [ExpedientesController, PipelineController],
+  // Responsable y origen viven aquí: su guard de titular bloqueado necesita `ExpedienteService`.
+  controllers: [
+    ExpedientesController,
+    PipelineController,
+    AttributionsController,
+    ResponsibilitiesController,
+  ],
   providers: [
     ExpedienteService,
     StatusTransitionService,
@@ -65,6 +74,7 @@ import { TenantModule } from '../../tenant/tenant.module';
     PipelineRecommendationService,
     ExpedienteDetailBootstrapService,
     ExpedientesBlockedTitularGuard,
+    ExpedienteSubresourceAccess,
     PersonalIdentifierLookupLimiter,
     { provide: CrmActorReadPort, useClass: CrmActorReadAdapter },
     ExpedienteActivationRetryService,

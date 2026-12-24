@@ -66,7 +66,11 @@ import {
   assertManualStageChangeAllowed,
   isClosedExpedienteStage,
 } from './assert-manual-stage-change';
-import { ATTRIBUTION_DEFAULT_REASON } from '../crm-personal-projection';
+import {
+  ATTRIBUTION_DEFAULT_REASON,
+  INITIAL_RESPONSIBILITY_NOTE,
+} from '../crm-personal-projection';
+import { lockExpedienteForMutation } from './lock-expediente-for-mutation';
 import { getTenantLocalDate } from '../contracts/billing-cycle-date.util';
 import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
 import { CompletenessCalculator } from './completeness-calculator.service';
@@ -686,7 +690,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
           newResponsibleUserId: actorUserId,
           changedBy: actorUserId,
           changedAt: now,
-          notes: 'Asignación inicial al creador del expediente',
+          notes: INITIAL_RESPONSIBILITY_NOTE,
         });
         await qr.manager.save(OperationalResponsibilityHistory, historyEntry);
       } catch {
@@ -976,6 +980,24 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
   /**
    * Obtener expediente por ID con relaciones
    */
+  /**
+   * Lectura mínima para los controles de privacidad: no descifra ni deja asiento de acceso a datos
+   * personales, porque no entrega ninguno.
+   */
+  async findPrivacyState(id: string): Promise<Pick<ExpedienteRecord, 'id' | 'anonymizedAt'>> {
+    const { schemaName } = TenantContext.getOrThrow();
+    const found = await runInTenantSchema(this.dataSource, schemaName, (qr) =>
+      qr.manager.findOne(ExpedienteRecord, {
+        where: { id },
+        select: { id: true, anonymizedAt: true },
+      }),
+    );
+    if (!found) {
+      throw new NotFoundException('Expediente no encontrado');
+    }
+    return found;
+  }
+
   async findById(id: string): Promise<ExpedienteRecord> {
     const { schemaName } = TenantContext.getOrThrow();
 
@@ -3399,18 +3421,11 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     });
   }
 
-  private async lockExpedienteForMutation(
+  private lockExpedienteForMutation(
     qr: QueryRunner,
     expedienteId: string,
   ): Promise<ExpedienteRecord> {
-    const { tenantId } = TenantContext.getOrThrow();
-    const expediente = await qr.manager.findOne(ExpedienteRecord, {
-      where: { id: expedienteId, tenantId },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (!expediente) throw new NotFoundException(`Expediente ${expedienteId} no encontrado`);
-    if (expediente.anonymizedAt != null) throw titularAnonymizedConflict();
-    return expediente;
+    return lockExpedienteForMutation(qr, expedienteId, TenantContext.getOrThrow().tenantId);
   }
 
   private buildDocumentSupportResponse(

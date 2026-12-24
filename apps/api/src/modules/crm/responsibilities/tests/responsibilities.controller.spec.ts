@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AccessPermissionKey } from '@iwana/shared';
+import { ExpedienteSubresourceAccess } from '../../expedientes/expediente-subresource-access';
+import { ExpedienteService } from '../../expedientes/expediente.service';
 import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { ResponsibilitiesController } from '../responsibilities.controller';
 import { ResponsibilitiesService } from '../responsibilities.service';
@@ -41,6 +43,9 @@ describe('ResponsibilitiesController', () => {
     notes: 'Reasignación por carga de trabajo',
   };
 
+  const accessMock = { assertRead: jest.fn(), auditBlockedRead: jest.fn() };
+  const permissions = [AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_READ];
+
   beforeEach(async () => {
     jest.clearAllMocks();
 
@@ -49,6 +54,9 @@ describe('ResponsibilitiesController', () => {
       providers: [
         { provide: ResponsibilitiesService, useValue: mockService },
         { provide: EffectivePermissionsService, useValue: {} },
+        { provide: ExpedienteSubresourceAccess, useValue: accessMock },
+        // El guard de titular bloqueado se declara en las escrituras.
+        { provide: ExpedienteService, useValue: {} },
       ],
     }).compile();
 
@@ -58,7 +66,7 @@ describe('ResponsibilitiesController', () => {
   it('GET /:id/responsibility returns 200 with snapshot', async () => {
     mockService.getResponsibility.mockResolvedValue(mockSnapshot);
 
-    const result = await controller.getResponsibility(mockUuid);
+    const result = await controller.getResponsibility(mockUuid, mockUser, permissions);
 
     expect(mockService.getResponsibility).toHaveBeenCalledWith(mockUuid);
     expect(result.data).toEqual(mockSnapshot);
@@ -88,7 +96,13 @@ describe('ResponsibilitiesController', () => {
       total: 1,
     });
 
-    const result = await controller.getResponsibilityHistory(mockUuid, 1, 20);
+    const result = await controller.getResponsibilityHistory(
+      mockUuid,
+      mockUser,
+      permissions,
+      1,
+      20,
+    );
 
     expect(mockService.getResponsibilityHistory).toHaveBeenCalledWith(mockUuid, 1, 20);
     expect(result.data).toHaveLength(1);
@@ -102,7 +116,7 @@ describe('ResponsibilitiesController', () => {
       total: 1,
     });
 
-    const result = await controller.getResponsibilityHistory(mockUuid);
+    const result = await controller.getResponsibilityHistory(mockUuid, mockUser, permissions);
 
     expect(mockService.getResponsibilityHistory).toHaveBeenCalledWith(
       mockUuid,

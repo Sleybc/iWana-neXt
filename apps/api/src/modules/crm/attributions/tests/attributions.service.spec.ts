@@ -141,4 +141,21 @@ describe('AttributionsService', () => {
     expect(revoked.revokedReason).toBe('Ajuste operativo');
     expect(revoked.revokedAt).toBeInstanceOf(Date);
   });
+
+  it.each([
+    ['crear', () => service.createAttribution('exp-1', { actorId: 'actor-1' } as never, 'admin-1')],
+    ['revocar', () => service.revokeAttribution('exp-1', 'Motivo sintético', 'admin-1')],
+  ])('no permite %s sobre un titular anonimizado, con la fila bloqueada', async (_name, call) => {
+    const findOne = jest.fn().mockResolvedValue({ id: 'exp-1', anonymizedAt: new Date() });
+    const save = jest.fn();
+    mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+      callback({ manager: { findOne, save } }),
+    );
+
+    await expect(call()).rejects.toMatchObject({
+      response: { code: 'PRIVACY_TITULAR_ANONYMIZED' },
+    });
+    expect(findOne.mock.calls[0]![1]).toMatchObject({ lock: { mode: 'pessimistic_write' } });
+    expect(save).not.toHaveBeenCalled();
+  });
 });

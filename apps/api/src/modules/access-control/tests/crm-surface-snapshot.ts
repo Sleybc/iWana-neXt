@@ -327,6 +327,7 @@ function expedientesController(): ExpedientesController {
   const service = {
     findAll: () => Promise.resolve({ data: [sentinelExpediente()], total: 1 }),
     findById: () => Promise.resolve(sentinelExpediente(true)),
+    findPrivacyState: () => Promise.resolve(sentinelExpediente(true)),
     getPrivacyMarksForExpediente: () => Promise.resolve([]),
     getTimelineSummary: () => Promise.resolve(sentinelTimeline()),
     getDocumentSupports: () => Promise.resolve(sentinelSupports()),

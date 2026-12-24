@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AcquisitionChannel, UserRole } from '@iwana/shared';
+import { AccessPermissionKey, AcquisitionChannel, UserRole } from '@iwana/shared';
+import { ExpedienteSubresourceAccess } from '../../expedientes/expediente-subresource-access';
+import { ExpedienteService } from '../../expedientes/expediente.service';
 import { EffectivePermissionsService } from '../../../access-control/services/effective-permissions.service';
 import { AttributionsController } from '../attributions.controller';
 import { AttributionsService } from '../attributions.service';
@@ -14,6 +16,10 @@ describe('AttributionsController', () => {
     revokeAttribution: jest.fn(),
   };
 
+  const accessMock = { assertRead: jest.fn(), auditBlockedRead: jest.fn() };
+  const reader = { sub: 'admin-1' } as never;
+  const permissions = [AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_READ];
+
   beforeEach(async () => {
     jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
@@ -21,6 +27,9 @@ describe('AttributionsController', () => {
       providers: [
         { provide: AttributionsService, useValue: attributionsServiceMock },
         { provide: EffectivePermissionsService, useValue: {} },
+        { provide: ExpedienteSubresourceAccess, useValue: accessMock },
+        // El guard de titular bloqueado se declara en las escrituras.
+        { provide: ExpedienteService, useValue: {} },
       ],
     }).compile();
 
@@ -64,8 +73,11 @@ describe('AttributionsController', () => {
     attributionsServiceMock.getCurrentAttribution.mockResolvedValue({ id: 'attr-active' });
     attributionsServiceMock.getAttributionHistory.mockResolvedValue([{ id: 'attr-old' }]);
 
-    const current = await controller.getCurrent('00000000-0000-4000-a000-000000000001');
-    const history = await controller.getHistory('00000000-0000-4000-a000-000000000001');
+    const id = '00000000-0000-4000-a000-000000000001';
+    const current = await controller.getCurrent(id, reader, permissions);
+    const history = await controller.getHistory(id, reader, permissions);
+    expect(accessMock.assertRead).toHaveBeenCalledWith(id, permissions, permissions[0]);
+    expect(accessMock.auditBlockedRead).toHaveBeenCalledTimes(2);
 
     expect(current.data).toEqual({ id: 'attr-active' });
     expect(history.data).toEqual([{ id: 'attr-old' }]);

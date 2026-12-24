@@ -134,6 +134,11 @@ import {
 import { SubscriberAccessMonitor } from '../subscribers/access/subscriber-access-monitor.service';
 import { CrmListSurface, CrmPersonalDataInterceptor } from '../crm-personal-data.interceptor';
 import { BlockedDataReadAlternative } from '../../access-control/decorators/blocked-data-read-alternative.decorator';
+import {
+  blockedReadAccess,
+  ExpedienteSubresourceAccess,
+  type SubresourceReadAccess,
+} from './expediente-subresource-access';
 import { documentRoutePermissions } from '../../access-control/decorators/document-route-permissions';
 
 interface UploadedDocumentFile {
@@ -264,14 +269,14 @@ export class ExpedientesController {
         },
       };
       if (blockedServed !== undefined && blockedServed > 0) {
-        await this.logBlockedDataAccess(entry);
+        await this.subresourceAccess.logBlockedDataAccess(entry);
       } else {
         await this.auditService.log(entry);
       }
     }
     if (lookupDocument && user) {
       // SR-12: también sin resultados, sin el documento ni su hash; si no se escribe, 503.
-      await this.logBlockedDataAccess({
+      await this.subresourceAccess.logBlockedDataAccess({
         action: AuditAction.LIST_ACCESS,
         entityType: 'SubscriberLookup',
         entityId: 'N/A',
@@ -964,71 +969,35 @@ export class ExpedientesController {
   } {
     if (!permissions) return { canSeeBlocked: false, canReadDocument: false };
     return {
-      ...this.blockedReadAccess(new Set(permissions)),
+      ...blockedReadAccess(new Set(permissions)),
       canReadDocument: permissions.includes(AccessPermissionKey.CRM_SUBSCRIBERS_DOCUMENT_READ),
     };
   }
 
-  private blockedReadAccess(permissions: ReadonlySet<AccessPermissionKey>): {
-    canSeeBlocked: boolean;
-    grantedBy?: 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ';
-  } {
-    if (permissions.has(AccessPermissionKey.PRIVACY_READ)) {
-      return { canSeeBlocked: true, grantedBy: 'PRIVACY_READ' };
-    }
-    if (permissions.has(AccessPermissionKey.CRM_BLOCKED_DATA_READ)) {
-      return { canSeeBlocked: true, grantedBy: 'CRM_BLOCKED_DATA_READ' };
-    }
-    return { canSeeBlocked: false };
+  private get subresourceAccess(): ExpedienteSubresourceAccess {
+    return new ExpedienteSubresourceAccess(
+      this.expedienteService,
+      this.auditService,
+      this.dataSource,
+    );
   }
 
-  private async assertSubresourceReadAccess(
+  private assertSubresourceReadAccess(
     id: string,
     user: JwtPayload,
     permissions: readonly AccessPermissionKey[] | undefined,
     routeKey: AccessPermissionKey,
-  ): Promise<{ blocked: boolean; grantedBy?: 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ' }> {
-    const blockedAccess = this.blockedReadAccess(new Set(permissions ?? []));
-    // Sin permisos (plataforma) no hay lectura. Sin la clave de la ruta solo pasa quien ve titulares
-    // bloqueados y solo sobre uno bloqueado (`@BlockedDataReadAlternative`, H3).
-    const hasExpedienteRead = permissions?.includes(routeKey) === true;
-    const expediente = await this.expedienteService.findById(id);
-    const marks = await this.expedienteService.getPrivacyMarksForExpediente(id);
-    const blocked = this.isBlocked(marks, expediente?.anonymizedAt);
-    if (blocked && !blockedAccess.canSeeBlocked) {
-      throw new ForbiddenException({
-        code: 'PRIVACY_DATA_BLOCKED',
-        message: 'Los datos de este titular están bloqueados para lectura.',
-      });
-    }
-    if (!hasExpedienteRead && (!blocked || !blockedAccess.canSeeBlocked)) {
-      throw new ForbiddenException({
-        code: 'CRM_EXPEDIENTES_READ_REQUIRED',
-        message: 'No tienes permiso para consultar este expediente.',
-      });
-    }
-    return { blocked, ...(blockedAccess.grantedBy ? { grantedBy: blockedAccess.grantedBy } : {}) };
+  ): Promise<SubresourceReadAccess> {
+    return this.subresourceAccess.assertRead(id, permissions, routeKey);
   }
 
-  private async auditBlockedListAccess(
+  private auditBlockedListAccess(
     id: string,
     user: JwtPayload,
-    access: { blocked: boolean; grantedBy?: 'PRIVACY_READ' | 'CRM_BLOCKED_DATA_READ' },
+    access: SubresourceReadAccess,
     blockedServed: number,
   ): Promise<void> {
-    if (!access.blocked || !access.grantedBy) return;
-    await this.logBlockedDataAccess({
-      action: AuditAction.LIST_ACCESS,
-      entityType: 'ExpedienteRecord',
-      entityId: id,
-      userId: user.sub,
-      newValue: {
-        role: user.role,
-        privacyMark: 'DATOS_BLOQUEADOS',
-        grantedBy: access.grantedBy,
-        blockedServed,
-      },
-    });
+    return this.subresourceAccess.auditBlockedRead(id, user, access, blockedServed);
   }
 
   private countSubresourceRows(value: unknown): number {
@@ -1070,24 +1039,10 @@ export class ExpedientesController {
       },
     };
     if (blocked && grantedBy) {
-      await this.logBlockedDataAccess(entry);
+      await this.subresourceAccess.logBlockedDataAccess(entry);
       return;
     }
     await this.auditService.log(entry);
-  }
-
-  private async logBlockedDataAccess(entry: Parameters<AuditService['log']>[0]): Promise<void> {
-    try {
-      const { schemaName } = TenantContext.getOrThrow();
-      await runInTenantSchema(this.dataSource, schemaName, (queryRunner) =>
-        this.auditService.logWithin(entry, queryRunner.manager),
-      );
-    } catch {
-      throw new ServiceUnavailableException({
-        code: 'PRIVACY_AUDIT_UNAVAILABLE',
-        message: 'No se pudo registrar el acceso a los datos protegidos.',
-      });
-    }
   }
 
   private projectExpediente<T extends object>(expediente: T, canSeeBlocked: boolean): T {

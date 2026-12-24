@@ -33,10 +33,15 @@ describe('ExpedientesController', () => {
   let pipelineController: PipelineController;
   const guardTargetId = '00000000-0000-4000-a000-000000000102';
 
+  const findByIdMock = jest.fn();
   const expedienteServiceMock = {
     create: jest.fn(),
     findAll: jest.fn(),
-    findById: jest.fn(),
+    findById: findByIdMock,
+    // Los controles de privacidad leen lo mínimo; aquí responde lo mismo que `findById`.
+    findPrivacyState: jest.fn(
+      (id: string): Promise<unknown> => findByIdMock(id) as Promise<unknown>,
+    ),
     getPrivacyMarksForExpediente: jest.fn().mockResolvedValue([]),
     getTimelineSummary: jest.fn(),
     getTimelinePage: jest.fn(),

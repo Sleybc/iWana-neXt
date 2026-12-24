@@ -29,6 +29,11 @@ import { PipelineRecommendationService } from '../expedientes/pipeline-recommend
 import { ExpedienteDetailBootstrapService } from '../expedientes/expediente-detail-bootstrap.service';
 import { SubscriberTaxController } from '../subscribers/subscriber-tax.controller';
 import { SubscriberTaxProfileService } from '../subscribers/subscriber-tax-profile.service';
+import { AttributionsController } from '../attributions/attributions.controller';
+import { AttributionsService } from '../attributions/attributions.service';
+import { ResponsibilitiesController } from '../responsibilities/responsibilities.controller';
+import { ResponsibilitiesService } from '../responsibilities/responsibilities.service';
+import { ExpedienteSubresourceAccess } from '../expedientes/expediente-subresource-access';
 
 const TEST_UUID = '7b9c5f44-4fc7-4d10-94f0-6af63c2e15bb';
 // ADR-120 ola 1: las escrituras del suscriptor tienen clave propia por acción.
@@ -41,6 +46,8 @@ const TEST_PERMISSION_SET = [
   AccessPermissionKey.CRM_EXPEDIENTES_MANAGE,
   AccessPermissionKey.CRM_CONTRACTS_MANAGE,
   AccessPermissionKey.CRM_EXPEDIENTES_TRANSITION,
+  AccessPermissionKey.CRM_EXPEDIENTES_ATTRIBUTION_MANAGE,
+  AccessPermissionKey.CRM_EXPEDIENTES_RESPONSIBILITY_MANAGE,
 ];
 
 interface TestRequest {
@@ -102,6 +109,9 @@ function mutations(): Record<string, jest.Mock> {
     saveAssignments: jest.fn(),
     updateAssignment: jest.fn(),
     suggestVatForSubscriber: jest.fn(),
+    createAttribution: jest.fn(),
+    revokeAttribution: jest.fn(),
+    updateResponsibility: jest.fn(),
   };
 }
 
@@ -142,7 +152,7 @@ describe('CRM blocked titular mutation guard over HTTP', () => {
       ...mutationSpies,
     };
     const expedienteService = {
-      findById: jest.fn().mockImplementation(async () => ({
+      findPrivacyState: jest.fn().mockImplementation(async () => ({
         id: TEST_UUID,
         anonymizedAt: titularAnonymized ? new Date('2026-01-01T00:00:00.000Z') : null,
       })),
@@ -171,8 +181,13 @@ describe('CRM blocked titular mutation guard over HTTP', () => {
         SubscriberTaxController,
         ContractsController,
         ExpedientesController,
+        AttributionsController,
+        ResponsibilitiesController,
       ],
       providers: [
+        { provide: AttributionsService, useValue: mutationSpies },
+        { provide: ResponsibilitiesService, useValue: mutationSpies },
+        { provide: ExpedienteSubresourceAccess, useValue: {} },
         { provide: Reflector, useValue: new Reflector() },
         {
           provide: EffectivePermissionsService,
@@ -224,6 +239,9 @@ describe('CRM blocked titular mutation guard over HTTP', () => {
     ['próximo contacto', 'patch', `/crm/expedientes/${TEST_UUID}/next-contact`],
     ['mutación de contrato', 'patch', `/crm/contracts/${TEST_UUID}`],
     ['mutación de suscriptor', 'patch', `/crm/subscribers/${TEST_UUID}`],
+    ['origen comercial', 'post', `/crm/expedientes/${TEST_UUID}/attribution`],
+    ['revocación de origen', 'delete', `/crm/expedientes/${TEST_UUID}/attribution`],
+    ['responsable', 'patch', `/crm/expedientes/${TEST_UUID}/responsibility`],
   ])(
     '%s responde 409 a SALES, ACCOUNTANT y privacy.read sin escribir',
     async (_family, method, path) => {
@@ -275,6 +293,8 @@ describe('CRM blocked titular mutation guard over HTTP', () => {
       { targetStatus: 'DESCARTADO' },
     ],
     ['contract', 'patch', `/crm/contracts/${TEST_UUID}`, UserRole.SALES, { alias: 'Nuevo' }],
+    ['origin', 'post', `/crm/expedientes/${TEST_UUID}/attribution`, UserRole.SALES, {}],
+    ['responsible', 'patch', `/crm/expedientes/${TEST_UUID}/responsibility`, UserRole.SALES, {}],
     [
       'contract creation by body subscriberId',
       'post',

@@ -324,17 +324,28 @@ export function crmGroupAllowed(
 /** Texto de sistema del resumen sin parámetros para una atribución sin motivo de revocación. */
 export const ATTRIBUTION_DEFAULT_REASON = 'Atribución comercial registrada';
 
+/** Nota de sistema de la asignación inicial; no la escribe el usuario. */
+export const INITIAL_RESPONSIBILITY_NOTE = 'Asignación inicial al creador del expediente';
+
+/** Actividades del resumen cuyo `reason` copia texto libre, con el texto de sistema que se conserva. */
+const SUMMARY_FREE_TEXT: ReadonlyArray<readonly [string, string]> = [
+  ['attribution:', ATTRIBUTION_DEFAULT_REASON],
+  ['responsibility:', INITIAL_RESPONSIBILITY_NOTE],
+];
+
 /**
- * El motivo de revocar una atribución es texto libre: en la cronología paginada va por `kind` y en
- * el resumen el servicio lo copia en el `reason` de la actividad `attribution:`. `revokedReason`
- * de las autorizaciones y `reason` de etapas y de sistema no cambian.
+ * El motivo de revocar una atribución y la nota del responsable son texto libre. En la cronología
+ * paginada el motivo va por `kind` (y en el historial de atribuciones, por `attributionRole`); en el
+ * resumen el servicio copia ambos en `reason`. El `revokedReason` de las autorizaciones y el
+ * `reason` de etapas y de sistema no cambian.
  */
-function isAttributionRevocationText(key: string, owner: Record<string, unknown>): boolean {
-  if (key === 'revokedReason') return owner['kind'] === 'attribution';
+function isRestrictedFreeText(key: string, owner: Record<string, unknown>): boolean {
+  if (key === 'revokedReason') return owner['kind'] === 'attribution' || 'attributionRole' in owner;
   if (key !== 'reason') return false;
   if (owner['kind'] === 'attribution_revoked') return true;
-  return (
-    String(owner['id']).startsWith('attribution:') && owner['reason'] !== ATTRIBUTION_DEFAULT_REASON
+  return SUMMARY_FREE_TEXT.some(
+    ([prefix, systemText]) =>
+      String(owner['id']).startsWith(prefix) && owner['reason'] !== systemText,
   );
 }
 
@@ -345,7 +356,7 @@ function isAttributionRevocationText(key: string, owner: Record<string, unknown>
  */
 function groupOf(key: string, owner: Record<string, unknown>): CrmFieldGroup {
   if (key === 'reason' && owner['type'] === 'CONTACT_ATTEMPT') return 'PERSONAL';
-  if (isAttributionRevocationText(key, owner)) return 'PERSONAL';
+  if (isRestrictedFreeText(key, owner)) return 'PERSONAL';
   return CRM_FIELD_GROUPS.get(key) ?? 'NONE';
 }
 

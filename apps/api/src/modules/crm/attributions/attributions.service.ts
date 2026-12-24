@@ -3,9 +3,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, IsNull, QueryRunner } from 'typeorm';
 import { PlatformUser, runInTenantSchema, TenantContext, User } from '@iwana/db';
 import { AttributionRole, PlatformRole, UserRole } from '@iwana/shared';
+import { lockExpedienteForMutation } from '../expedientes/lock-expediente-for-mutation';
 import { SalesAttribution } from './entities/sales-attribution.entity';
 import { CreateAttributionDto } from './dto/create-attribution.dto';
-import { ExpedienteRecord } from '../expedientes/entities/expediente-record.entity';
 import type { CrmCurrentAttributionSnapshot } from '../ports/crm-attribution-read.port';
 
 @Injectable()
@@ -20,12 +20,7 @@ export class AttributionsService {
     const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const expediente = await qr.manager.findOne(ExpedienteRecord, {
-        where: { id: expedienteId },
-      });
-      if (!expediente) {
-        throw new NotFoundException(`Expediente ${expedienteId} no encontrado`);
-      }
+      await lockExpedienteForMutation(qr, expedienteId, tenantId);
 
       const now = new Date();
       const current = await qr.manager.findOne(SalesAttribution, {
@@ -118,9 +113,10 @@ export class AttributionsService {
     reason: string,
     actorUserId: string,
   ): Promise<SalesAttribution> {
-    const { schemaName } = TenantContext.getOrThrow();
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await lockExpedienteForMutation(qr, expedienteId, tenantId);
       const current = await qr.manager.findOne(SalesAttribution, {
         where: { expedienteId, revokedAt: IsNull() },
       });

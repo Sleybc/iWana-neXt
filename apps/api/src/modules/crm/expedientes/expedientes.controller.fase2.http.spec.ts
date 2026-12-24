@@ -113,10 +113,15 @@ describe('ExpedientesController Fase2', () => {
   mkdirSync(join(supportFixtureRoot, '.almacen'));
   writeFileSync(supportFixturePath, 'soporte de prueba');
   const permsMock = { getEffectivePermissionsForUser: jest.fn() };
+  const findByIdMock = jest.fn().mockResolvedValue({ id: '1' });
   const expedienteServiceMock = {
     findAll: jest.fn().mockResolvedValue({ data: [], meta: {} }),
     create: jest.fn().mockResolvedValue({ id: '1' }),
-    findById: jest.fn().mockResolvedValue({ id: '1' }),
+    findById: findByIdMock,
+    // Los controles de privacidad leen lo mínimo; aquí responde lo mismo que `findById`.
+    findPrivacyState: jest.fn(
+      (id: string): Promise<unknown> => findByIdMock(id) as Promise<unknown>,
+    ),
     updateSection: jest.fn().mockResolvedValue({ id: '1' }),
     getPrivacyMarksForExpediente: jest.fn().mockResolvedValue([]),
     retryConversionEvent: jest.fn().mockResolvedValue({ retried: true, resolved: true }),

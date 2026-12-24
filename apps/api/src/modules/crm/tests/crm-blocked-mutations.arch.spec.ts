@@ -7,6 +7,8 @@ import { ExpedientesController } from '../expedientes/expedientes.controller';
 import { SubscribersController } from '../subscribers/subscribers.controller';
 import { SubscriberTaxController } from '../subscribers/subscriber-tax.controller';
 import { SubscriberNotesController } from '../subscribers/notes/subscriber-notes.controller';
+import { AttributionsController } from '../attributions/attributions.controller';
+import { ResponsibilitiesController } from '../responsibilities/responsibilities.controller';
 
 const BLOCKED_TITULAR_METADATA = 'privacy:blocked-titular-guard';
 const MUTATION_METHODS = new Set([
@@ -52,13 +54,15 @@ function productionTypeScriptFiles(directory: string): string[] {
 }
 
 describe('CRM blocked titular mutation guards', () => {
-  it('marks every mutating handler in the three CRM controllers or matches a closed exception', () => {
+  it('marks every mutating handler in the CRM controllers or matches a closed exception', () => {
     const controllers = [
       SubscribersController,
       SubscriberTaxController,
       SubscriberNotesController,
       ContractsController,
       ExpedientesController,
+      AttributionsController,
+      ResponsibilitiesController,
     ];
     const missing: string[] = [];
 
