@@ -678,11 +678,16 @@ test.describe('Reagendar visitas con servidor real (live)', () => {
     await openAgenda(page, first!.day);
     await blockOf(page, title).click();
     const drawer = page.getByRole('dialog', { name: title });
+    // La visita pasa a «en curso» después que la orden (lo hace el worker): valen los dos motivos.
     await expect(drawer).toContainText(
-      'No se puede reagendar: la orden vinculada ya está en curso.',
+      /No se puede reagendar(: la orden vinculada ya está en curso| mientras la visita está en curso)\./u,
     );
     await expect(drawer.getByRole('button', { name: 'Reagendar', exact: true })).toHaveCount(0);
 
+    // Ese cambio mueve `updatedAt`: se espera antes de leer la versión para que no cambie en medio.
+    await expect
+      .poll(async () => (await readEvent(page, admin, visit.eventId)).status)
+      .toBe('IN_PROGRESS');
     const current = await readEvent(page, admin, visit.eventId);
     const rejected = await call<Dict>(
       page,
@@ -697,9 +702,7 @@ test.describe('Reagendar visitas con servidor real (live)', () => {
       },
     );
     expect(rejected.status).toBe(409);
-    expect(['EXECUTION_ORDER_IN_EXECUTION', 'SCHEDULE_EVENT_NOT_RESCHEDULABLE']).toContain(
-      rejected.code,
-    );
+    expect(rejected.code).toBe('SCHEDULE_EVENT_NOT_RESCHEDULABLE');
     expect(instant((await readEvent(page, admin, visit.eventId)).scheduledStartAt)).toBe(
       instant(first!.start),
     );
