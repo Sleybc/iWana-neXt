@@ -25,6 +25,9 @@ import { AuditService } from '../audit/audit.service';
 import { PlatformAuditService } from '../audit/platform-audit.service';
 import { IPrivacyMarksReadPort } from '../privacy/ports/privacy-marks-read.port';
 import { PrivacyMarksAdapter } from '../privacy/marks/privacy-marks.adapter';
+import type { PartyWriteContext } from './ports/party-write.port';
+import { PartyTitularAccessService } from './services/party-titular-access.service';
+import { PartyReadAdapter } from './adapters/party-read.adapter';
 import { PartiesController } from './parties.controller';
 import { PartyService } from './services/party.service';
 import { PartyRoleService } from './services/party-role.service';
@@ -55,6 +58,7 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
   let dataSource: DataSource;
   let app: INestApplication;
   let writer: PartyWriteAdapter;
+  let reader: PartyReadAdapter;
   const config = new ConfigService();
 
   const inTenant = <T>(work: Parameters<typeof runInTenantSchema<T>>[2]) =>
@@ -142,6 +146,8 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
         PartyService,
         PartyRoleService,
         PartyContactService,
+        PartyTitularAccessService,
+        PartyReadAdapter,
         PartyWriteAdapter,
         PrivacyMarksAdapter,
         { provide: IPrivacyMarksReadPort, useExisting: PrivacyMarksAdapter },
@@ -181,6 +187,7 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
     });
     await app.listen(0);
     writer = moduleRef.get(PartyWriteAdapter);
+    reader = moduleRef.get(PartyReadAdapter);
   }, 300_000);
 
   afterAll(async () => {
@@ -346,7 +353,7 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
     await http().delete(`${url}/${randomUUID()}`).expect(404);
   });
 
-  it('los procesos automáticos (puerto de escritura) no pasan por el control HTTP', async () => {
+  it('la importación omite al bloqueado y su reversión sí retira contactos', async () => {
     const partyId = await importParty();
     await block(partyId);
     await TenantContext.run(tenant, () =>
@@ -356,8 +363,200 @@ describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
           [{ type: PartyContactType.EMAIL, value: VALUE }],
           { manager: qr.manager },
         );
-        expect(await writer.removeContacts(partyId, [id!], { manager: qr.manager })).toBe(1);
+        expect(id).toBeUndefined();
+        const [contact] = await contactRows(partyId);
+        expect(await writer.removeContacts(partyId, [contact!.id], { manager: qr.manager })).toBe(
+          1,
+        );
       }),
     );
+  });
+
+  const createNamed = async (displayName: string, extra: Record<string, unknown> = {}) => {
+    const response = await http()
+      .post('/parties')
+      .send({
+        partyType: PartyType.NATURAL,
+        documentType: DocumentTypeParty.CC,
+        documentNumber: String(Math.floor(Math.random() * 1e10)),
+        displayName,
+        ...extra,
+      })
+      .expect(201);
+    return response.body.data.id as string;
+  };
+  const partyRow = async (partyId: string) =>
+    (
+      await query<Array<Record<string, unknown>>>(
+        `SELECT p.*, (SELECT json_agg(r ORDER BY r.role) FROM party_role r WHERE r.party_id = p.id) AS roles
+           FROM party p WHERE p.id = $1`,
+        [partyId],
+      )
+    )[0];
+
+  it('listado: un bloqueado sale restringido y no se deduce por nombre ni por el total', async () => {
+    const token = randomUUID().slice(0, 8);
+    const open = await createNamed(`Abierta ${token}`);
+    const blocked = await createNamed(`Reservada ${token}`);
+    await block(blocked);
+
+    const all = await http().get('/parties').expect(200);
+    const restricted = all.body.data.find((item: { id: string }) => item.id === blocked);
+    expect(Object.keys(restricted).sort()).toEqual([
+      'createdAt',
+      'id',
+      'partyType',
+      'privacyRestricted',
+      'status',
+      'updatedAt',
+    ]);
+    expect(restricted.privacyRestricted).toBe(true);
+
+    for (const filter of [`search=${token}`, `search=Reservada`, 'documentType=CC']) {
+      const found = await http().get(`/parties?${filter}`).expect(200);
+      expect(JSON.stringify(found.body.data)).not.toContain(blocked);
+    }
+    const byName = await http().get(`/parties?search=${token}`).expect(200);
+    expect(byName.body.total).toBe(1);
+    expect(byName.body.data[0].id).toBe(open);
+
+    permissions.push(AccessPermissionKey.PRIVACY_READ);
+    const served = await http().get(`/parties?search=${token}`).expect(200);
+    expect(served.body.total).toBe(2);
+    expect(JSON.stringify(served.body)).toContain(`Reservada ${token}`);
+    const trail = await query<Array<{ new_value: { resource: string; blockedServed: number } }>>(
+      `SELECT new_value FROM audit_logs
+        WHERE action = 'LIST_ACCESS' AND new_value->>'resource' = 'PartyList'`,
+    );
+    expect(trail.map((row) => row.new_value.blockedServed)).toEqual([1]);
+  });
+
+  it.each(['bloqueado', 'suprimido'])(
+    'titular %s: no se edita, no se da de baja ni cambian sus roles',
+    async (state) => {
+      const partyId = await importParty();
+      const [role] = await query<Array<{ id: string }>>(
+        'SELECT id FROM party_role WHERE party_id = $1',
+        [partyId],
+      );
+      if (state === 'bloqueado') await block(partyId);
+      else await inTenant((qr) => erase(partyId, qr));
+      const before = await partyRow(partyId);
+      const code = state === 'bloqueado' ? 'PRIVACY_DATA_BLOCKED' : 'PRIVACY_TITULAR_ANONYMIZED';
+
+      for (const call of [
+        http().patch(`/parties/${partyId}`).send({ displayName: 'Persona reescrita' }),
+        http().delete(`/parties/${partyId}`),
+        http().post(`/parties/${partyId}/roles`).send({ role: PartyRoleType.SUPPLIER }),
+        http().patch(`/parties/${partyId}/roles/${role!.id}`),
+      ]) {
+        const response = await call;
+        expect([response.status, response.body.code]).toEqual([409, code]);
+      }
+      expect(await partyRow(partyId)).toEqual(before);
+    },
+  );
+
+  it('roles de un tercero inexistente: 404', async () => {
+    const missing = randomUUID();
+    await http()
+      .post(`/parties/${missing}/roles`)
+      .send({ role: PartyRoleType.SUPPLIER })
+      .expect(404);
+    await http().patch(`/parties/${missing}/roles/${randomUUID()}`).expect(404);
+  });
+
+  it('alta y edición: notas, fechas y ubicación no llegan a la auditoría', async () => {
+    const personal = {
+      notes: 'nota-sintetica',
+      birthDate: '1990-05-17T00:00:00Z',
+      incorporationDate: '2001-03-09T00:00:00Z',
+      verificationDigit: '7',
+    };
+    const partyId = await createNamed('Persona sintética auditada', personal);
+    await query(
+      `UPDATE party SET address = 'direccion-sintetica', city = 'ciudad-sintetica',
+              department = 'departamento-sintetico', latitude = 4.1234567, longitude = -74.7654321
+        WHERE id = $1`,
+      [partyId],
+    );
+    await http().patch(`/parties/${partyId}`).send({ notes: 'nota-editada' }).expect(200);
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const audit = await query<Array<{ new_value: unknown }>>(
+      'SELECT new_value FROM audit_logs WHERE entity_id = $1',
+      [partyId],
+    );
+    expect(audit).toHaveLength(2);
+    expect(JSON.stringify(audit)).not.toMatch(
+      /nota-|1990|2001-03|verificationDigit|sintetic[ao]"|ciudad|departamento|4\.123|74\.765/u,
+    );
+  });
+
+  it.each(['bloqueado', 'suprimido'])(
+    'importación y puerto de lectura con un titular %s',
+    async (state) => {
+      const partyId = await importParty();
+      if (state === 'bloqueado') await block(partyId);
+      else await inTenant((qr) => erase(partyId, qr));
+      const before = await contactRows(partyId);
+
+      const created = await TenantContext.run(tenant, () =>
+        inTenant((qr) =>
+          writer.addContactsIfAbsent(partyId, [{ type: PartyContactType.EMAIL, value: VALUE }], {
+            manager: qr.manager,
+          }),
+        ),
+      );
+      expect(created).toEqual([]);
+      expect(await contactRows(partyId)).toEqual(before);
+
+      const open = await importParty();
+      await TenantContext.run(tenant, async () => {
+        await expect(reader.listContacts(partyId)).resolves.toEqual([]);
+        await expect(reader.listContacts(open)).resolves.toHaveLength(1);
+        const batch = await reader.listContactsForIds([partyId, open]);
+        expect([...batch.keys()]).toEqual([open]);
+      });
+    },
+  );
+
+  it.each([
+    [
+      'removeContacts',
+      (id: string, ids: string[], ctx: PartyWriteContext) => writer.removeContacts(id, ids, ctx),
+    ],
+    [
+      'removeOrphanImportedParties',
+      (id: string, _ids: string[], ctx: PartyWriteContext) =>
+        writer.removeOrphanImportedParties([id], PartyRoleType.CUSTOMER, ctx),
+    ],
+  ])('%s espera al tercero antes de tocar sus contactos', async (_name, remove) => {
+    const partyId = await importParty();
+    const ids = (await contactRows(partyId)).map((row) => row.id);
+    const runner = dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    let pending: Promise<unknown>;
+    try {
+      await runner.query(`SET LOCAL search_path TO "${tenant.schemaName}", public`);
+      await runner.query('SELECT 1 FROM party WHERE id = $1 FOR UPDATE', [partyId]);
+      pending = TenantContext.run(tenant, () =>
+        inTenant(async (qr) => remove(partyId, ids, { manager: qr.manager })),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Los contactos siguen ahí y libres: el borrado no empezó por ellos.
+      const held = await runner.query(
+        'SELECT id FROM party_contact WHERE party_id = $1 FOR UPDATE NOWAIT',
+        [partyId],
+      );
+      expect(held).toHaveLength(ids.length);
+      await runner.commitTransaction();
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
+      await runner.release();
+    }
+    await pending;
+    expect(await contactRows(partyId)).toEqual([]);
   });
 });

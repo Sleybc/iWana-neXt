@@ -29,6 +29,7 @@ describe('PartyReadAdapter', () => {
       findOne: jest.Mock;
       find: jest.Mock;
       createQueryBuilder: jest.Mock;
+      query: jest.Mock;
     };
   };
   const configService = {
@@ -36,12 +37,16 @@ describe('PartyReadAdapter', () => {
     get: () => undefined,
   } as unknown as ConfigService;
 
+  let marks: Record<string, string[]>;
+
   beforeEach(() => {
+    marks = {};
     mockQr = {
       manager: {
         findOne: jest.fn(),
         find: jest.fn(),
         createQueryBuilder: jest.fn(),
+        query: jest.fn(async () => []),
       },
     };
 
@@ -50,7 +55,9 @@ describe('PartyReadAdapter', () => {
     );
 
     mockDataSource = {} as unknown as jest.Mocked<DataSource>;
-    adapter = new PartyReadAdapter(mockDataSource, configService);
+    adapter = new PartyReadAdapter(mockDataSource, configService, {
+      activeMarks: async () => marks,
+    } as never);
   });
 
   afterEach(() => {
@@ -643,6 +650,27 @@ describe('PartyReadAdapter', () => {
       expect(keys).toEqual(expect.arrayContaining(['id', 'type', 'value', 'isPrimary']));
       expect(keys).not.toContain('partyId');
       expect(keys).not.toContain('createdAt');
+    });
+  });
+
+  describe('contactos de un titular suprimido o bloqueado', () => {
+    it('no se entregan, ni por tercero ni en lote', async () => {
+      marks = { 'party-blocked': ['DATOS_BLOQUEADOS'] };
+      mockQr.manager.query.mockResolvedValue([{ id: 'party-erased' }]);
+
+      await expect(adapter.listContacts('party-blocked')).resolves.toEqual([]);
+      await expect(adapter.listContacts('party-erased')).resolves.toEqual([]);
+      await expect(adapter.listContactsForIds(['party-blocked', 'party-erased'])).resolves.toEqual(
+        new Map(),
+      );
+      expect(mockQr.manager.find).not.toHaveBeenCalled();
+    });
+
+    it('sin el puerto de marcas no se entrega ninguno', async () => {
+      const unwired = new PartyReadAdapter(mockDataSource, configService);
+
+      await expect(unwired.listContacts('party-uuid-001')).resolves.toEqual([]);
+      expect(mockQr.manager.find).not.toHaveBeenCalled();
     });
   });
 });

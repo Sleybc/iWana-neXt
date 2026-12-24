@@ -34,6 +34,7 @@ import { AccessPermissionKey } from '@iwana/shared';
 import { PartyService } from './services/party.service';
 import { PartyRoleService } from './services/party-role.service';
 import { PartyContactService } from './services/party-contact.service';
+import { PartyTitularAccessService } from './services/party-titular-access.service';
 import { CreatePartyDto } from './dto/create-party.dto';
 import { UpdatePartyDto } from './dto/update-party.dto';
 import { ListPartiesDto } from './dto/list-parties.dto';
@@ -55,10 +56,22 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
  *
  * Ref: HLD-MOD08-PARTIES-v1.0 §5
  */
-const CONTACT_WRITE_CONFLICT = {
+const PROTECTED_WRITE_CONFLICT = {
   status: 409,
   description: 'PRIVACY_DATA_BLOCKED o PRIVACY_TITULAR_ANONYMIZED: el titular no admite cambios.',
 };
+/** La auditoría es de solo escritura: notas, fechas y ubicación del tercero no se copian allí. */
+const PARTY_AUDIT_OMITTED = [
+  'notes',
+  'birthDate',
+  'incorporationDate',
+  'verificationDigit',
+  'address',
+  'latitude',
+  'longitude',
+  'city',
+  'department',
+] as const;
 const PARTY_NOT_FOUND = { status: 404, description: 'Party no encontrado.' };
 
 @ApiExtraModels(PartyContactResponseDto)
@@ -72,19 +85,40 @@ export class PartiesController {
     private readonly partyService: PartyService,
     private readonly partyRoleService: PartyRoleService,
     private readonly partyContactService: PartyContactService,
+    private readonly titularAccess: PartyTitularAccessService,
   ) {}
+
+  private reader(user: JwtPayload, permissions: readonly string[] | undefined) {
+    return { userId: user.sub, role: user.role, permissions: permissions ?? [] };
+  }
 
   /**
    * Lista parties con filtros y paginación.
    */
   @Get()
   @Permissions(AccessPermissionKey.PARTIES_READ)
-  @ApiOperation({ summary: 'Listar parties con filtros opcionales' })
+  @ApiOperation({
+    summary: 'Listar parties con filtros opcionales',
+    description:
+      'Sin `privacy.read`, un titular bloqueado sale como fila restringida (`privacyRestricted`: ' +
+      'id, estado, tipo de tercero y fechas) y no coincide con `search` ni `documentType`.',
+  })
   @ApiResponse({ status: 200, description: 'Listado paginado de parties.' })
+  @ApiResponse({
+    status: 503,
+    description: 'PRIVACY_AUDIT_UNAVAILABLE: no se pudo registrar el acceso protegido.',
+  })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
-  async findAll(@Query() dto: ListPartiesDto) {
-    return this.partyService.findAll(dto);
+  async findAll(
+    @Query() dto: ListPartiesDto,
+    @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ) {
+    return this.partyService.findAll(
+      dto,
+      this.titularAccess.listGuard(this.reader(user, permissions)),
+    );
   }
 
   /**
@@ -93,6 +127,7 @@ export class PartiesController {
   @Post()
   @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @HttpCode(HttpStatus.CREATED)
+  @AuditOmitResponseFields(...PARTY_AUDIT_OMITTED)
   @ApiOperation({ summary: 'Crear party con validación de unicidad de documento' })
   @ApiResponse({ status: 201, description: 'Party creado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
@@ -126,15 +161,13 @@ export class PartiesController {
     @CurrentUser() user: JwtPayload,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ): Promise<{ data: Party }> {
-    // El control vive en el borde HTTP: `PartyService.findOne` no cambia para quien lo llame dentro.
-    await this.partyContactService.readProtected(
+    const data = await this.titularAccess.readProtected(
       id,
-      { userId: user.sub, role: user.role, permissions: permissions ?? [] },
+      this.reader(user, permissions),
       'Party',
-      async () => undefined,
+      async (qr) => this.partyService.findOneWithin(qr.manager, id),
       () => 1,
     );
-    const data = await this.partyService.findOne(id);
     return { data };
   }
 
@@ -144,6 +177,8 @@ export class PartiesController {
    */
   @Patch(':id')
   @Permissions(AccessPermissionKey.PARTIES_MANAGE)
+  @AuditOmitResponseFields(...PARTY_AUDIT_OMITTED)
+  @ApiResponse(PROTECTED_WRITE_CONFLICT)
   @ApiOperation({ summary: 'Actualizar party (protege documento si hay roles activos)' })
   @ApiResponse({ status: 200, description: 'Party actualizado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
@@ -154,7 +189,7 @@ export class PartiesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdatePartyDto,
   ): Promise<{ data: Party }> {
-    const data = await this.partyService.update(id, dto);
+    const data = await this.partyService.update(id, dto, this.titularAccess.writeGuard(id));
     return { data };
   }
 
@@ -164,13 +199,14 @@ export class PartiesController {
   @Delete(':id')
   @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiResponse(PROTECTED_WRITE_CONFLICT)
   @ApiOperation({ summary: 'Soft delete de party' })
   @ApiResponse({ status: 204, description: 'Party eliminado exitosamente.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
   @ApiResponse({ status: 404, description: 'Party no encontrado.' })
   async softDelete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    await this.partyService.softDelete(id);
+    await this.partyService.softDelete(id, this.titularAccess.writeGuard(id));
   }
 
   /**
@@ -180,17 +216,22 @@ export class PartiesController {
   @Post(':id/roles')
   @Permissions(AccessPermissionKey.PARTIES_MANAGE)
   @HttpCode(HttpStatus.CREATED)
+  @ApiResponse(PARTY_NOT_FOUND)
   @ApiOperation({ summary: 'Asignar rol a party (idempotente)' })
   @ApiResponse({ status: 201, description: 'Rol asignado o reactivado exitosamente.' })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
-  @ApiResponse({ status: 409, description: 'El party ya tiene el rol activo.' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'El party ya tiene el rol activo, o PRIVACY_DATA_BLOCKED / PRIVACY_TITULAR_ANONYMIZED.',
+  })
   async assignRole(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AssignRoleDto,
   ): Promise<{ data: PartyRole }> {
-    const data = await this.partyRoleService.assign(id, dto);
+    const data = await this.partyRoleService.assign(id, dto, this.titularAccess.writeGuard(id));
     return { data };
   }
 
@@ -199,16 +240,21 @@ export class PartiesController {
    */
   @Patch(':id/roles/:roleId')
   @Permissions(AccessPermissionKey.PARTIES_MANAGE)
+  @ApiResponse(PROTECTED_WRITE_CONFLICT)
   @ApiOperation({ summary: 'Desactivar rol de party' })
   @ApiResponse({ status: 200, description: 'Rol desactivado exitosamente.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
-  @ApiResponse({ status: 404, description: 'Rol no encontrado.' })
+  @ApiResponse({ status: 404, description: 'Party o rol no encontrado.' })
   async deactivateRole(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('roleId', ParseUUIDPipe) roleId: string,
   ): Promise<{ data: PartyRole }> {
-    const data = await this.partyRoleService.deactivate(id, roleId);
+    const data = await this.partyRoleService.deactivate(
+      id,
+      roleId,
+      this.titularAccess.writeGuard(id),
+    );
     return { data };
   }
 
@@ -221,7 +267,7 @@ export class PartiesController {
   // El contacto es dato personal y la auditoría es de solo escritura: no se copia allí.
   @AuditOmitResponseFields('value', 'valueEncrypted', 'valueHmac', 'metadata')
   @ApiResponse(PARTY_NOT_FOUND)
-  @ApiResponse(CONTACT_WRITE_CONFLICT)
+  @ApiResponse(PROTECTED_WRITE_CONFLICT)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Upsert contacto de party por tipo' })
   @ApiResponse({
@@ -270,11 +316,7 @@ export class PartiesController {
     @CurrentUser() user: JwtPayload,
     @RequestPermissions() permissions: readonly string[] | undefined,
   ): Promise<{ data: PartyContactResponseDto[] }> {
-    const data = await this.partyContactService.list(id, {
-      userId: user.sub,
-      role: user.role,
-      permissions: permissions ?? [],
-    });
+    const data = await this.partyContactService.list(id, this.reader(user, permissions));
     return { data };
   }
 
@@ -289,7 +331,7 @@ export class PartiesController {
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
   @ApiResponse({ status: 404, description: 'Party o contacto no encontrado.' })
-  @ApiResponse(CONTACT_WRITE_CONFLICT)
+  @ApiResponse(PROTECTED_WRITE_CONFLICT)
   async deleteContact(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('contactId', ParseUUIDPipe) contactId: string,

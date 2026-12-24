@@ -27,6 +27,7 @@ import { PartiesController } from './parties.controller';
 import { PartyService } from './services/party.service';
 import { PartyRoleService } from './services/party-role.service';
 import { PartyContactService } from './services/party-contact.service';
+import { PartyTitularAccessService } from './services/party-titular-access.service';
 import { PartyReadAdapter } from './adapters/party-read.adapter';
 import { IPartyReadPort } from './ports/party-read.port';
 
@@ -139,7 +140,7 @@ describe('PartiesController HTTP', () => {
   const partyServiceMock = {
     create: jest.fn(),
     findAll: jest.fn(),
-    findOne: jest.fn(),
+    findOneWithin: jest.fn(),
     update: jest.fn(),
     softDelete: jest.fn(),
   };
@@ -153,7 +154,12 @@ describe('PartiesController HTTP', () => {
     upsert: jest.fn(),
     list: jest.fn(),
     delete: jest.fn(),
+  };
+
+  const titularAccessMock = {
     readProtected: jest.fn(),
+    writeGuard: jest.fn(),
+    listGuard: jest.fn(),
   };
 
   const partyReadAdapterMock = {
@@ -221,6 +227,7 @@ describe('PartiesController HTTP', () => {
         { provide: PartyService, useValue: partyServiceMock },
         { provide: PartyRoleService, useValue: partyRoleServiceMock },
         { provide: PartyContactService, useValue: partyContactServiceMock },
+        { provide: PartyTitularAccessService, useValue: titularAccessMock },
         { provide: PartyReadAdapter, useValue: partyReadAdapterMock },
         { provide: IPartyReadPort, useValue: partyReadAdapterMock },
         JwtAuthGuard,
@@ -248,6 +255,12 @@ describe('PartiesController HTTP', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    titularAccessMock.writeGuard.mockReturnValue('guard');
+    titularAccessMock.listGuard.mockReturnValue('list-guard');
+    titularAccessMock.readProtected.mockImplementation(
+      (_id: string, _reader: unknown, _resource: string, load: (qr: unknown) => unknown) =>
+        load({ manager: 'tx-manager' }),
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -363,6 +376,7 @@ describe('PartiesController HTTP', () => {
 
       expect(partyServiceMock.findAll).toHaveBeenCalledWith(
         expect.objectContaining({ page: 2, limit: 10 }),
+        'list-guard',
       );
     });
 
@@ -374,7 +388,7 @@ describe('PartiesController HTTP', () => {
   // ---------------------------------------------------------------------------
   describe('GET /api/v1/parties/:id', () => {
     it('retorna 200 con party encontrado', async () => {
-      partyServiceMock.findOne.mockResolvedValue(mockParty);
+      partyServiceMock.findOneWithin.mockResolvedValue(mockParty);
 
       await request(app.getHttpServer())
         .get(`/api/v1/parties/${validPartyId}`)
@@ -384,8 +398,8 @@ describe('PartiesController HTTP', () => {
           expect(body.data.id).toBe(validPartyId);
         });
 
-      expect(partyServiceMock.findOne).toHaveBeenCalledWith(validPartyId);
-      expect(partyContactServiceMock.readProtected).toHaveBeenCalledWith(
+      expect(partyServiceMock.findOneWithin).toHaveBeenCalledWith('tx-manager', validPartyId);
+      expect(titularAccessMock.readProtected).toHaveBeenCalledWith(
         validPartyId,
         expect.objectContaining({ userId: 'usr-admin-sub' }),
         'Party',
@@ -398,19 +412,19 @@ describe('PartiesController HTTP', () => {
       [403, new ForbiddenException({ code: 'PRIVACY_DATA_BLOCKED' })],
       [503, new ServiceUnavailableException({ code: 'PRIVACY_AUDIT_UNAVAILABLE' })],
     ])('responde %s sin leer la ficha si el control la niega', async (status, error) => {
-      partyContactServiceMock.readProtected.mockRejectedValueOnce(error);
-      partyServiceMock.findOne.mockClear();
+      titularAccessMock.readProtected.mockRejectedValueOnce(error);
+      partyServiceMock.findOneWithin.mockClear();
 
       await request(app.getHttpServer())
         .get(`/api/v1/parties/${validPartyId}`)
         .set('Authorization', 'Bearer admin-token')
         .expect(status);
 
-      expect(partyServiceMock.findOne).not.toHaveBeenCalled();
+      expect(partyServiceMock.findOneWithin).not.toHaveBeenCalled();
     });
 
     it('retorna 404 cuando el servicio lanza NotFoundException', async () => {
-      partyServiceMock.findOne.mockRejectedValue(
+      partyServiceMock.findOneWithin.mockRejectedValue(
         new NotFoundException(`Party ${notFoundId} no encontrado`),
       );
 
@@ -445,7 +459,7 @@ describe('PartiesController HTTP', () => {
           expect(body.data.displayName).toBe('Nombre Actualizado');
         });
 
-      expect(partyServiceMock.update).toHaveBeenCalledWith(validPartyId, updatePayload);
+      expect(partyServiceMock.update).toHaveBeenCalledWith(validPartyId, updatePayload, 'guard');
     });
 
     it('retorna 404 cuando el servicio lanza NotFoundException', async () => {
@@ -493,7 +507,7 @@ describe('PartiesController HTTP', () => {
         .set('Authorization', 'Bearer admin-token')
         .expect(204);
 
-      expect(partyServiceMock.softDelete).toHaveBeenCalledWith(validPartyId);
+      expect(partyServiceMock.softDelete).toHaveBeenCalledWith(validPartyId, 'guard');
     });
 
     it('retorna 404 cuando el servicio lanza NotFoundException', async () => {
@@ -532,7 +546,7 @@ describe('PartiesController HTTP', () => {
           expect(body.data.status).toBe(PartyRoleStatus.ACTIVE);
         });
 
-      expect(partyRoleServiceMock.assign).toHaveBeenCalledWith(validPartyId, rolePayload);
+      expect(partyRoleServiceMock.assign).toHaveBeenCalledWith(validPartyId, rolePayload, 'guard');
     });
 
     it('retorna 409 cuando el servicio lanza ConflictException por rol ya activo', async () => {
@@ -582,7 +596,11 @@ describe('PartiesController HTTP', () => {
           expect(body.data.status).toBe(PartyRoleStatus.INACTIVE);
         });
 
-      expect(partyRoleServiceMock.deactivate).toHaveBeenCalledWith(validPartyId, validRoleId);
+      expect(partyRoleServiceMock.deactivate).toHaveBeenCalledWith(
+        validPartyId,
+        validRoleId,
+        'guard',
+      );
     });
 
     it('retorna 404 cuando el servicio lanza NotFoundException', async () => {

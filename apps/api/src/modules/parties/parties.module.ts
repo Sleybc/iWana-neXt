@@ -7,6 +7,7 @@ import { PartiesController } from './parties.controller';
 import { PartyService } from './services/party.service';
 import { PartyRoleService } from './services/party-role.service';
 import { PartyContactService } from './services/party-contact.service';
+import { PartyTitularAccessService } from './services/party-titular-access.service';
 import { PartyReadAdapter } from './adapters/party-read.adapter';
 import { PartyWriteAdapter } from './adapters/party-write.adapter';
 import { IPartyReadPort } from './ports/party-read.port';
@@ -44,6 +45,7 @@ import { PartiesPrivacyModule } from './privacy/parties-privacy.module';
     PartyService,
     PartyRoleService,
     PartyContactService,
+    PartyTitularAccessService,
     PartyReadAdapter,
     PartyWriteAdapter,
     {

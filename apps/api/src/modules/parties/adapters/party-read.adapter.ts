@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, In, IsNull } from 'typeorm';
@@ -8,6 +8,8 @@ import { Party } from '../entities/party.entity';
 import { PartyContact } from '../entities/party-contact.entity';
 import { PartyRole } from '../entities/party-role.entity';
 import { createPartyPiiCrypto } from '../party-pii.util';
+import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
+import { protectedPartyIds } from '../privacy/protected-party-ids';
 import { clampPage } from '../../../common/pagination/clamp-page';
 import {
   IPartyReadPort,
@@ -28,6 +30,7 @@ export class PartyReadAdapter extends IPartyReadPort {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     configService: ConfigService,
+    @Inject(IPrivacyMarksReadPort) private readonly privacyMarks?: IPrivacyMarksReadPort,
   ) {
     super();
     this.pii = createPartyPiiCrypto(configService);
@@ -171,6 +174,8 @@ export class PartyReadAdapter extends IPartyReadPort {
   async listContacts(partyId: string): Promise<PartyContactSnapshot[]> {
     const { schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const hidden = await protectedPartyIds(this.privacyMarks, qr.manager, [partyId]);
+      if (hidden.has(partyId)) return [];
       const contacts = await qr.manager.find(PartyContact, { where: { partyId } });
       return contacts.map((c) => ({
         id: c.id,
@@ -185,7 +190,10 @@ export class PartyReadAdapter extends IPartyReadPort {
     if (partyIds.length === 0) return new Map();
     const { schemaName } = TenantContext.getOrThrow();
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const contacts = await qr.manager.find(PartyContact, { where: { partyId: In(partyIds) } });
+      const hidden = await protectedPartyIds(this.privacyMarks, qr.manager, partyIds);
+      const visible = partyIds.filter((id) => !hidden.has(id));
+      if (visible.length === 0) return new Map<string, PartyContactSnapshot[]>();
+      const contacts = await qr.manager.find(PartyContact, { where: { partyId: In(visible) } });
       const grouped = new Map<string, PartyContactSnapshot[]>();
       for (const c of contacts) {
         const existing = grouped.get(c.partyId);

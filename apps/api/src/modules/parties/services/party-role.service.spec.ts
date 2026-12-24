@@ -15,6 +15,9 @@ jest.mock('@iwana/db', () => ({
 
 import { TenantContext, runInTenantSchema } from '@iwana/db';
 
+/** Guarda de paso: el control del titular se prueba en `PartyTitularAccessService`. */
+const noGuard = async () => undefined;
+
 describe('PartyRoleService', () => {
   let service: PartyRoleService;
   let mockDataSource: jest.Mocked<DataSource>;
@@ -71,7 +74,7 @@ describe('PartyRoleService', () => {
       mockQr.manager.create.mockReturnValue(newRole);
       mockQr.manager.save.mockResolvedValue(newRole);
 
-      const result = await service.assign(partyId, dto);
+      const result = await service.assign(partyId, dto, noGuard);
 
       expect(TenantContext.getOrThrow).toHaveBeenCalled();
       expect(runInTenantSchema).toHaveBeenCalled();
@@ -94,8 +97,8 @@ describe('PartyRoleService', () => {
       const activeRole = buildRole({ status: PartyRoleStatus.ACTIVE });
       mockQr.manager.findOne.mockResolvedValue(activeRole);
 
-      await expect(service.assign(partyId, dto)).rejects.toThrow(ConflictException);
-      await expect(service.assign(partyId, dto)).rejects.toThrow(PartyRoleType.CUSTOMER);
+      await expect(service.assign(partyId, dto, noGuard)).rejects.toThrow(ConflictException);
+      await expect(service.assign(partyId, dto, noGuard)).rejects.toThrow(PartyRoleType.CUSTOMER);
 
       expect(mockQr.manager.create).not.toHaveBeenCalled();
       expect(mockQr.manager.save).not.toHaveBeenCalled();
@@ -106,7 +109,7 @@ describe('PartyRoleService', () => {
       mockQr.manager.findOne.mockResolvedValue(inactiveRole);
       mockQr.manager.save.mockResolvedValue({ ...inactiveRole, status: PartyRoleStatus.ACTIVE });
 
-      const result = await service.assign(partyId, dto);
+      const result = await service.assign(partyId, dto, noGuard);
 
       expect(mockQr.manager.create).not.toHaveBeenCalled();
       expect(mockQr.manager.save).toHaveBeenCalledWith(PartyRole, inactiveRole);
@@ -129,7 +132,7 @@ describe('PartyRoleService', () => {
         validTo: '2026-06-01',
       };
 
-      await service.assign(partyId, dtoWithDates);
+      await service.assign(partyId, dtoWithDates, noGuard);
 
       expect(mockQr.manager.create).toHaveBeenCalledWith(
         PartyRole,
@@ -147,7 +150,7 @@ describe('PartyRoleService', () => {
       mockQr.manager.create.mockReturnValue(newRole);
       mockQr.manager.save.mockResolvedValue(newRole);
 
-      await service.assign(partyId, { role: PartyRoleType.EMPLOYEE });
+      await service.assign(partyId, { role: PartyRoleType.EMPLOYEE }, noGuard);
 
       expect(mockQr.manager.create).toHaveBeenCalledWith(
         PartyRole,
@@ -168,7 +171,7 @@ describe('PartyRoleService', () => {
       mockQr.manager.findOne.mockResolvedValue(role);
       mockQr.manager.save.mockResolvedValue({ ...role, status: PartyRoleStatus.INACTIVE });
 
-      const result = await service.deactivate(partyId, roleId);
+      const result = await service.deactivate(partyId, roleId, noGuard);
 
       expect(TenantContext.getOrThrow).toHaveBeenCalled();
       expect(mockQr.manager.findOne).toHaveBeenCalledWith(PartyRole, {
@@ -183,10 +186,10 @@ describe('PartyRoleService', () => {
     it('lanza NotFoundException si el rol no existe para ese party', async () => {
       mockQr.manager.findOne.mockResolvedValue(null);
 
-      await expect(service.deactivate(partyId, 'nonexistent-role')).rejects.toThrow(
+      await expect(service.deactivate(partyId, 'nonexistent-role', noGuard)).rejects.toThrow(
         NotFoundException,
       );
-      await expect(service.deactivate(partyId, 'nonexistent-role')).rejects.toThrow(
+      await expect(service.deactivate(partyId, 'nonexistent-role', noGuard)).rejects.toThrow(
         'nonexistent-role',
       );
 

@@ -81,10 +81,14 @@ describe('Party multi-rol — ADR-030', () => {
         status: PartyRoleStatus.ACTIVE,
       });
 
-      const result = await partyRoleService.assign(PARTY_ID, {
-        role: PartyRoleType.CUSTOMER,
-        validFrom: new Date().toISOString(),
-      });
+      const result = await partyRoleService.assign(
+        PARTY_ID,
+        {
+          role: PartyRoleType.CUSTOMER,
+          validFrom: new Date().toISOString(),
+        },
+        async () => undefined,
+      );
 
       expect(result.role).toBe(PartyRoleType.CUSTOMER);
       expect(result.status).toBe(PartyRoleStatus.ACTIVE);
@@ -101,7 +105,7 @@ describe('Party multi-rol — ADR-030', () => {
       });
 
       await expect(
-        partyRoleService.assign(PARTY_ID, { role: PartyRoleType.CUSTOMER }),
+        partyRoleService.assign(PARTY_ID, { role: PartyRoleType.CUSTOMER }, async () => undefined),
       ).rejects.toThrow(ConflictException);
     });
   });
@@ -126,9 +130,13 @@ describe('Party multi-rol — ADR-030', () => {
       });
 
       // Debe completar sin error
-      const result = await partyRoleService.assign(PARTY_ID, {
-        role: PartyRoleType.SUPPLIER,
-      });
+      const result = await partyRoleService.assign(
+        PARTY_ID,
+        {
+          role: PartyRoleType.SUPPLIER,
+        },
+        async () => undefined,
+      );
 
       expect(result.role).toBe(PartyRoleType.SUPPLIER);
       expect(result.status).toBe(PartyRoleStatus.ACTIVE);
@@ -152,7 +160,11 @@ describe('Party multi-rol — ADR-030', () => {
         status: PartyRoleStatus.ACTIVE,
       });
 
-      await partyRoleService.assign(PARTY_ID, { role: PartyRoleType.SUPPLIER });
+      await partyRoleService.assign(
+        PARTY_ID,
+        { role: PartyRoleType.SUPPLIER },
+        async () => undefined,
+      );
 
       // Verificar que buscó por partyId + role SUPPLIER específicamente
       expect(mockManager.findOne).toHaveBeenCalledWith(
@@ -184,9 +196,13 @@ describe('Party multi-rol — ADR-030', () => {
         status: PartyRoleStatus.ACTIVE,
       });
 
-      const result = await partyRoleService.assign(PARTY_ID, {
-        role: PartyRoleType.CUSTOMER,
-      });
+      const result = await partyRoleService.assign(
+        PARTY_ID,
+        {
+          role: PartyRoleType.CUSTOMER,
+        },
+        async () => undefined,
+      );
 
       // Debe reactivar, no duplicar
       expect(result.status).toBe(PartyRoleStatus.ACTIVE);
@@ -210,7 +226,11 @@ describe('Party multi-rol — ADR-030', () => {
         status: PartyRoleStatus.ACTIVE,
       });
 
-      const result = await partyRoleService.assign(PARTY_ID, { role: PartyRoleType.CUSTOMER });
+      const result = await partyRoleService.assign(
+        PARTY_ID,
+        { role: PartyRoleType.CUSTOMER },
+        async () => undefined,
+      );
       expect(result.role).toBe('CUSTOMER');
     });
 
@@ -228,7 +248,11 @@ describe('Party multi-rol — ADR-030', () => {
         status: PartyRoleStatus.ACTIVE,
       });
 
-      const result = await partyRoleService.assign(PARTY_ID, { role: PartyRoleType.SUPPLIER });
+      const result = await partyRoleService.assign(
+        PARTY_ID,
+        { role: PartyRoleType.SUPPLIER },
+        async () => undefined,
+      );
       expect(result.role).toBe('SUPPLIER');
     });
   });

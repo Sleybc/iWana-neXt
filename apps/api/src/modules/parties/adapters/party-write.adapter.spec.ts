@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { EntityManager, IsNull } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -37,7 +38,10 @@ describe('PartyWriteAdapter', () => {
     legalName: 'Empresa Ficticia S.A.S.',
   };
 
+  let marks: Record<string, string[]>;
+
   beforeEach(() => {
+    marks = {};
     mockManager = {
       findOne: jest.fn(),
       find: jest.fn(async () => []),
@@ -47,7 +51,9 @@ describe('PartyWriteAdapter', () => {
     };
 
     ctx = { manager: mockManager as unknown as EntityManager, actorUserId: 'user-uuid-001' };
-    adapter = new PartyWriteAdapter(configService);
+    adapter = new PartyWriteAdapter(configService, {
+      activeMarks: async () => marks,
+    } as never);
   });
 
   afterEach(() => {
@@ -471,6 +477,35 @@ describe('PartyWriteAdapter', () => {
       );
       expect(created).toEqual([]);
       expect(mockManager.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('titular suprimido o bloqueado', () => {
+    const contacts = [{ type: PartyContactType.PHONE, value: '3000000000' }];
+
+    it('la importación omite sus contactos sin error y avisa solo con el conteo', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      marks = { 'party-uuid-existing': ['DATOS_BLOQUEADOS'] };
+
+      await expect(
+        adapter.addContactsIfAbsent('party-uuid-existing', contacts, ctx),
+      ).resolves.toEqual([]);
+
+      expect(mockManager.save).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('omitidos=1'));
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('3000000000');
+      warn.mockRestore();
+    });
+
+    it('reutilizar un bloqueado conserva el rol y no devuelve sus contactos', async () => {
+      marks = { 'party-uuid-existing': ['DATOS_BLOQUEADOS'] };
+      mockManager.findOne.mockResolvedValueOnce(buildExistingParty()).mockResolvedValue(null);
+
+      const result = await adapter.ensurePartyWithRole(baseInput, PartyRoleType.SUPPLIER, ctx);
+
+      expect(result).toMatchObject({ partyId: 'party-uuid-existing', roleAdded: true });
+      expect(result.identity.contacts).toEqual([]);
+      expect(mockManager.find).not.toHaveBeenCalled();
     });
   });
 });

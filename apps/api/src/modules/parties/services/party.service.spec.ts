@@ -9,6 +9,7 @@ import {
   PartyRoleType,
 } from '@iwana/shared';
 import { PartyService } from './party.service';
+import type { PartyListGuard } from './party-titular-access.service';
 import { Party } from '../entities/party.entity';
 import { PartyRole } from '../entities/party-role.entity';
 import { CreatePartyDto } from '../dto/create-party.dto';
@@ -28,6 +29,14 @@ jest.mock('@iwana/db', () => ({
 }));
 
 import { TenantContext, runInTenantSchema } from '@iwana/db';
+
+/** Guardas de paso: el control del titular se prueba en `PartyTitularAccessService`. */
+const noGuard = async () => undefined;
+const listPassthrough: PartyListGuard = {
+  unmatchable: async () => [],
+  serve: async (_qr, parties) =>
+    parties.map((party) => Object.assign(party, { privacyRestricted: false as const })),
+};
 
 describe('PartyService', () => {
   let service: PartyService;
@@ -232,7 +241,7 @@ describe('PartyService', () => {
       mockQb.getManyAndCount.mockResolvedValue([parties, 2]);
 
       const dto: ListPartiesDto = { page: 1, limit: 20 };
-      const result = await service.findAll(dto);
+      const result = await service.findAll(dto, listPassthrough);
 
       expect(TenantContext.getOrThrow).toHaveBeenCalled();
       expect(runInTenantSchema).toHaveBeenCalled();
@@ -250,7 +259,7 @@ describe('PartyService', () => {
       mockQb.getManyAndCount.mockResolvedValue([[], 0]);
 
       const dto: ListPartiesDto = {};
-      const result = await service.findAll(dto);
+      const result = await service.findAll(dto, listPassthrough);
 
       expect(result.data).toEqual([]);
       expect(result.total).toBe(0);
@@ -260,7 +269,7 @@ describe('PartyService', () => {
       mockQb.getManyAndCount.mockResolvedValue([[], 0]);
 
       const dto: ListPartiesDto = { status: PartyStatus.ACTIVE };
-      await service.findAll(dto);
+      await service.findAll(dto, listPassthrough);
 
       expect(mockQb.andWhere).toHaveBeenCalledWith('p.status = :status', {
         status: PartyStatus.ACTIVE,
@@ -271,7 +280,7 @@ describe('PartyService', () => {
       mockQb.getManyAndCount.mockResolvedValue([[], 0]);
 
       const dto: ListPartiesDto = { documentType: DocumentTypeParty.NIT };
-      await service.findAll(dto);
+      await service.findAll(dto, listPassthrough);
 
       expect(mockQb.andWhere).toHaveBeenCalledWith('p.document_type = :docType', {
         docType: DocumentTypeParty.NIT,
@@ -282,7 +291,7 @@ describe('PartyService', () => {
       mockQb.getManyAndCount.mockResolvedValue([[], 0]);
 
       const dto: ListPartiesDto = { search: 'ficticio' };
-      await service.findAll(dto);
+      await service.findAll(dto, listPassthrough);
 
       expect(mockQb.andWhere).toHaveBeenCalledWith('p.display_name ILIKE :search', {
         search: '%ficticio%',
@@ -293,7 +302,7 @@ describe('PartyService', () => {
       mockQb.getManyAndCount.mockResolvedValue([[], 0]);
 
       const dto: ListPartiesDto = { role: PartyRoleType.CUSTOMER };
-      await service.findAll(dto);
+      await service.findAll(dto, listPassthrough);
 
       expect(mockQb.innerJoin).toHaveBeenCalledWith(
         'party_role',
@@ -307,7 +316,7 @@ describe('PartyService', () => {
       mockQb.getManyAndCount.mockResolvedValue([[], 0]);
 
       const dto: ListPartiesDto = { page: 2, limit: 10 };
-      await service.findAll(dto);
+      await service.findAll(dto, listPassthrough);
 
       expect(mockQb.skip).toHaveBeenCalledWith(10);
       expect(mockQb.take).toHaveBeenCalledWith(10);
@@ -320,9 +329,8 @@ describe('PartyService', () => {
       const party = buildParty({ contacts: [], roles: [] });
       mockQr.manager.findOne.mockResolvedValue(party);
 
-      const result = await service.findOne('party-uuid-001');
+      const result = await service.findOneWithin(mockQr.manager, 'party-uuid-001');
 
-      expect(TenantContext.getOrThrow).toHaveBeenCalled();
       expect(mockQr.manager.findOne).toHaveBeenCalledWith(Party, {
         where: { id: 'party-uuid-001', deletedAt: IsNull() },
         relations: ['contacts', 'roles'],
@@ -333,8 +341,12 @@ describe('PartyService', () => {
     it('lanza NotFoundException cuando no existe el party', async () => {
       mockQr.manager.findOne.mockResolvedValue(null);
 
-      await expect(service.findOne('nonexistent-id')).rejects.toThrow(NotFoundException);
-      await expect(service.findOne('nonexistent-id')).rejects.toThrow('nonexistent-id');
+      await expect(service.findOneWithin(mockQr.manager, 'nonexistent-id')).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.findOneWithin(mockQr.manager, 'nonexistent-id')).rejects.toThrow(
+        'nonexistent-id',
+      );
     });
   });
 
@@ -350,7 +362,7 @@ describe('PartyService', () => {
       mockQr.manager.count.mockResolvedValue(0);
       mockQr.manager.save.mockResolvedValue(updated);
 
-      const result = await service.update('party-uuid-001', updateDto);
+      const result = await service.update('party-uuid-001', updateDto, noGuard);
 
       expect(TenantContext.getOrThrow).toHaveBeenCalled();
       expect(mockQr.manager.findOne).toHaveBeenCalledWith(Party, {
@@ -364,8 +376,12 @@ describe('PartyService', () => {
     it('lanza NotFoundException si el party no existe', async () => {
       mockQr.manager.findOne.mockResolvedValue(null);
 
-      await expect(service.update('nonexistent-id', updateDto)).rejects.toThrow(NotFoundException);
-      await expect(service.update('nonexistent-id', updateDto)).rejects.toThrow('nonexistent-id');
+      await expect(service.update('nonexistent-id', updateDto, noGuard)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.update('nonexistent-id', updateDto, noGuard)).rejects.toThrow(
+        'nonexistent-id',
+      );
 
       expect(mockQr.manager.save).not.toHaveBeenCalled();
     });
@@ -377,10 +393,12 @@ describe('PartyService', () => {
 
       const dtoWithDocument: UpdatePartyDto = { documentNumber: '20000002' };
 
-      await expect(service.update('party-uuid-001', dtoWithDocument)).rejects.toThrow(
+      await expect(service.update('party-uuid-001', dtoWithDocument, noGuard)).rejects.toThrow(
         ForbiddenException,
       );
-      await expect(service.update('party-uuid-001', dtoWithDocument)).rejects.toThrow('documento');
+      await expect(service.update('party-uuid-001', dtoWithDocument, noGuard)).rejects.toThrow(
+        'documento',
+      );
 
       expect(mockQr.manager.save).not.toHaveBeenCalled();
     });
@@ -392,7 +410,11 @@ describe('PartyService', () => {
       mockQr.manager.save.mockResolvedValue(party);
 
       // Solo actualiza displayName, no documento
-      const result = await service.update('party-uuid-001', { displayName: 'Nuevo Nombre' });
+      const result = await service.update(
+        'party-uuid-001',
+        { displayName: 'Nuevo Nombre' },
+        noGuard,
+      );
 
       expect(mockQr.manager.save).toHaveBeenCalled();
       expect(result).toBeDefined();
@@ -404,7 +426,7 @@ describe('PartyService', () => {
       mockQr.manager.count.mockResolvedValue(0);
       mockQr.manager.save.mockResolvedValue(party);
 
-      await service.update('party-uuid-001', updateDto);
+      await service.update('party-uuid-001', updateDto, noGuard);
 
       expect(mockQr.manager.count).toHaveBeenCalledWith(
         PartyRole,
@@ -430,7 +452,7 @@ describe('PartyService', () => {
         verificationDigit: '5',
       };
 
-      await service.update('party-uuid-001', dtoFull);
+      await service.update('party-uuid-001', dtoFull, noGuard);
 
       expect(mockQr.manager.save).toHaveBeenCalledWith(Party, expect.any(Object));
       expect(party.legalName).toBe('Razón Social Ficticia');
@@ -449,7 +471,7 @@ describe('PartyService', () => {
         documentNumber: '20000099',
       };
 
-      await service.update('party-uuid-001', dtoDoc);
+      await service.update('party-uuid-001', dtoDoc, noGuard);
 
       expect(mockQr.manager.save).toHaveBeenCalled();
       expect(party.documentType).toBe(DocumentTypeParty.CE);
@@ -465,7 +487,7 @@ describe('PartyService', () => {
       mockQr.manager.findOne.mockResolvedValue(party);
       mockQr.manager.save.mockResolvedValue(undefined);
 
-      await service.softDelete('party-uuid-001');
+      await service.softDelete('party-uuid-001', noGuard);
 
       expect(TenantContext.getOrThrow).toHaveBeenCalled();
       expect(mockQr.manager.findOne).toHaveBeenCalledWith(Party, {
@@ -479,8 +501,10 @@ describe('PartyService', () => {
     it('lanza NotFoundException si el party no existe', async () => {
       mockQr.manager.findOne.mockResolvedValue(null);
 
-      await expect(service.softDelete('nonexistent-id')).rejects.toThrow(NotFoundException);
-      await expect(service.softDelete('nonexistent-id')).rejects.toThrow('nonexistent-id');
+      await expect(service.softDelete('nonexistent-id', noGuard)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.softDelete('nonexistent-id', noGuard)).rejects.toThrow('nonexistent-id');
 
       expect(mockQr.manager.save).not.toHaveBeenCalled();
     });
@@ -542,10 +566,26 @@ describe('PartyService', () => {
   it('findOne, findAll, create y update no entregan la huella del documento', async () => {
     const stored = buildParty({ documentNumberHmac: 'huella-sintetica', contacts: [], roles: [] });
     mockQr.manager.findOne.mockResolvedValue(stored);
+    mockQr.manager.count.mockResolvedValue(0);
+    mockQb.getManyAndCount.mockResolvedValue([[stored], 1]);
 
-    const found = await service.findOne('party-uuid-001');
+    const found = await service.findOneWithin(mockQr.manager, 'party-uuid-001');
+    const listed = await service.findAll({} as ListPartiesDto, listPassthrough);
+    const updated = await service.update('party-uuid-001', { displayName: 'Otro nombre' }, noGuard);
+    // Alta: sin duplicado previo y con la entidad que devuelve el manager.
+    mockQr.manager.findOne.mockResolvedValue(null);
+    mockQr.manager.create.mockReturnValue(buildParty({ documentNumberHmac: 'huella-sintetica' }));
+    const created = await service.create({
+      partyType: PartyType.NATURAL,
+      documentType: DocumentTypeParty.CC,
+      documentNumber: '10000001',
+      displayName: 'Nombre Ficticio',
+    });
 
-    expect(found).not.toHaveProperty('documentNumberHmac');
+    for (const view of [found, listed.data[0], updated, created]) {
+      expect(view).toBeDefined();
+      expect(view).not.toHaveProperty('documentNumberHmac');
+    }
     // La fila no se toca: solo cambia la copia que sale.
     expect(stored.documentNumberHmac).toBe('huella-sintetica');
   });

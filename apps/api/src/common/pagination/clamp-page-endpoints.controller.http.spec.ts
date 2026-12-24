@@ -19,6 +19,7 @@ import { PartiesController } from '../../modules/parties/parties.controller';
 import { PartyService } from '../../modules/parties/services/party.service';
 import { PartyRoleService } from '../../modules/parties/services/party-role.service';
 import { PartyContactService } from '../../modules/parties/services/party-contact.service';
+import { PartyTitularAccessService } from '../../modules/parties/services/party-titular-access.service';
 // —— crm ——
 import { OpportunitiesController } from '../../modules/crm/opportunities/opportunities.controller';
 import { OpportunitiesService } from '../../modules/crm/opportunities/opportunities.service';
@@ -309,6 +310,15 @@ describe('clampPage en endpoints de listado paginado (HTTP)', () => {
         // —— parties: resto del controller ——
         { provide: PartyRoleService, useValue: stubProvider() },
         { provide: PartyContactService, useValue: stubProvider() },
+        {
+          provide: PartyTitularAccessService,
+          useValue: {
+            listGuard: () => ({
+              unmatchable: async () => [],
+              serve: async (_qr: unknown, parties: unknown[]) => parties,
+            }),
+          },
+        },
 
         // —— assurance: resto del controller y dependencias de TicketsService ——
         { provide: CommentsService, useValue: stubProvider() },

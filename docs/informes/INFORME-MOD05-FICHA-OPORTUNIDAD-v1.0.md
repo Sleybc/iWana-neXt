@@ -1,6 +1,6 @@
 # INFORME — MOD05 Ficha de oportunidad
 
-**Versión:** 1.0 · **Fecha:** 2026-12-24 · **Estado:** Las tres pestañas desplegadas en el estable (`f1721ba7`); Seguimiento sin push ni G6.5 · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-24 · **Estado:** Las tres pestañas desplegadas en el estable (`560946c8`); Seguimiento sin push ni G6.5 · **Emitido por:** AI-EM-ARCH
 **Definición:** [spec de Vista general](../specs/2026-12-22-mod05-ficha-oportunidad-vista-general.md) · [spec de Gestión](../specs/2026-12-23-mod05-ficha-oportunidad-gestion.md), aprobada por el dueño el 2026-12-23 · [spec de Seguimiento](../specs/2026-12-24-mod05-ficha-oportunidad-seguimiento.md), aprobada el 2026-12-24
 
 ## 1. Entregado
@@ -50,15 +50,15 @@ Revisión independiente de boundaries, seguridad y pruebas ajustadas: sin hallaz
 
 Límites del historial: una hora de visita editada sin «reagendar» no deja registro, y tampoco tienen fecha fiable la visita vencida por el barrido ni la reemplazada al reagendar desde pendientes. No salen.
 
-**Privacidad de responsable y origen** (commit `fix(crm)` del 2026-12-24, sin desplegar). Se corrigieron tres problemas preexistentes: las escrituras y lecturas de ambos respetan el bloqueo y la supresión del titular; la nota del origen ya no se copia a la auditoría; y el resumen del historial sin parámetros exige `personal.read` para las notas del responsable. CRM, control de acceso, privacidad y auditoría: 3.252 pruebas pasan; PostgreSQL real: 26. Revisión de seguridad sin hallazgos críticos ni altos. El estable tiene 0 asientos antiguos con esas notas.
+**Privacidad de responsable y origen** (`c3eceff5` y `560946c8`, desplegados el 2026-12-24). Se corrigieron tres problemas preexistentes: las escrituras y lecturas de ambos respetan el bloqueo y la supresión del titular; la nota del origen ya no se copia a la auditoría; y el resumen del historial sin parámetros exige `personal.read` para las notas del responsable. CRM, control de acceso, privacidad y auditoría: 3.252 pruebas pasan; PostgreSQL real: 26. Revisión de seguridad sin hallazgos críticos ni altos. El estable tiene 0 asientos antiguos con esas notas.
 
 ## 4. Pendiente y sin verificar
 
-- Terceros (MOD08, sin uso en el portal; `parties.read` y `parties.manage`). Contactos (`/parties/:id/contacts`) y ficha (`GET /parties/:id`) ya respetan el bloqueo y la supresión y no entregan cifrados ni huellas. Lectura de un bloqueado: exige `privacy.read`, opción restrictiva porque ADR-094 y ADR-120 no lo definen. 4.199 pruebas de los módulos relacionados pasan; PostgreSQL real: 8. Siguen abiertos, preexistentes y para un encargo propio:
-  - `GET /parties` y la respuesta de `PATCH /parties/:id` entregan la ficha de un titular bloqueado; hasta corregirlo, la ficha no está protegida del todo.
-  - Editar o borrar un tercero y asignarle roles no comprueban bloqueo ni supresión; el puerto de escritura admite contactos en un tercero suprimido y el de lectura no mira la marca.
-  - La auditoría de alta y edición conserva `notes`; los asientos antiguos pueden conservar huellas y metadatos.
-  - Riesgos bajos del cambio: posible interbloqueo con la reversión de una importación sobre el mismo tercero, y comprobación y lectura de la ficha en dos transacciones.
+- Terceros (MOD08, sin uso en el portal; `parties.read` y `parties.manage`). Las rutas de `/parties` respetan el bloqueo y la supresión: contactos y ficha desde `560946c8`; listado, edición, borrado, roles, auditoría y puertos en el commit siguiente, sin desplegar. Leer a un bloqueado exige `privacy.read`, opción restrictiva porque ADR-094 y ADR-120 no lo definen. Pruebas: 3.758 unitarias y HTTP, 266 en PostgreSQL real (dos corridas). Revisión de seguridad sin hallazgos críticos ni altos.
+  - A decisión del dueño (gravedad media): (1) la importación y el alta manual crean un suscriptor completo sobre un tercero bloqueado que aún no es suscriptor, y le agregan el rol; (2) Inventario recibe nombre, documento y ubicación de un proveedor bloqueado y permite buscarlo por nombre.
+  - Riesgos bajos: posible interbloqueo entre `PATCH /parties/:id` con documento y el alta de un rol; `removeOrphanImportedParties` no reevalúa los roles tras esperar el bloqueo; el alta con documento repetido revela que existe; la constancia del listado guarda el conteo, no los identificadores.
+  - Asientos antiguos de auditoría: 0 con notas de origen o huellas en el estable; otras bases sin revisar.
+  - Tres suites de integración y el arranque fallaron en una primera corrida y no se reprodujeron en dos; causa sin demostrar.
   - `crm/contacts` está desmontado y sin tabla (D-CONT): código muerto, no explotable.
 - Riesgos bajos aceptados por ahora: la marca de bloqueo se lee fuera de la transacción de escritura; el asiento de auditoría no es atómico con el cambio; el responsable no se valida contra usuarios existentes.
 - El 409 de titular bloqueado muestra un mensaje genérico en la ficha.
@@ -66,11 +66,11 @@ Límites del historial: una hora de visita editada sin «reagendar» no deja reg
 - `next_contact_at` no está en el catálogo del disparador de la migración 178: incluirla cuando se vuelva a tocar.
 
 - G6.5 de Vista general y Gestión: **GO**. Corrida 51576778231 sobre `d28c660b`, en verde al primer intento.
-- Regla de autorización: antes de desplegar, contar en el estable las oportunidades sin otra autorización aceptada que «Contacto operativo»; la cuenta del 2026-12-23 usó la regla anterior. Quedan tres preguntas de dictamen (ADR-094 §7, punto 3). Sin E2E propio.
-- Autorizaciones, preexistente y sin corregir: (1) crear un contrato lee la vigencia sin el cerrojo por titular: un retiro simultáneo puede colarse; (2) los retiros hechos antes en oportunidades ya convertidas no llegaron a `data_authorizations`, y esas oportunidades siguen marcadas: contarlos en el estable y conciliarlos; (3) el valor antiguo `AUTHORIZED` da por cumplido el consentimiento en la preparación del servicio aunque la última respuesta sea un rechazo; (4) si se deshabilita «Contacto comercial» después de aceptarlo, la conversión responde 422; (5) la importación masiva crea prospectos sin autorización, y activar un prospecto no la vuelve a comprobar; (6) si un retiro entra entre las dos transacciones de la reactivación, la oportunidad queda reactivada y el suscriptor cancelado, con el fallo registrado y reintentable.
+- Regla de autorización: Quedan tres preguntas de dictamen (ADR-094 §7, punto 3). Sin E2E propio.
+- Autorizaciones, preexistente y sin corregir: (1) crear un contrato lee la vigencia sin el cerrojo por titular: un retiro simultáneo puede colarse; (2) los retiros hechos antes en oportunidades ya convertidas no llegaron a `data_authorizations`: en el estable no hay ninguno; (3) el valor antiguo `AUTHORIZED` da por cumplido el consentimiento en la preparación del servicio aunque la última respuesta sea un rechazo; (4) si se deshabilita «Contacto comercial» después de aceptarlo, la conversión responde 422; (5) la importación masiva crea prospectos sin autorización, y activar un prospecto no la vuelve a comprobar; (6) si un retiro entra entre las dos transacciones de la reactivación, la oportunidad queda reactivada y el suscriptor cancelado, con el fallo registrado y reintentable.
 - Suscriptores cancelados sin autorización registrada no se reactivan hasta registrarla en Cumplimiento.
 - Registrar y retirar autorizaciones: sin E2E ni revisión en navegador.
-- Antes de desplegar, contar también los titulares cuyo último hecho contractual en `data_authorizations` proviene de «Contacto operativo»: podría tapar una revocación real.
+- Conteo en el estable (2026-12-24, agregado y de solo lectura, hecho **después** de desplegar `560946c8`): 2 oportunidades y 4 suscriptores. Ninguna oportunidad pierde la autorización; ningún retiro quedó sin llegar ni tapado; ningún cancelado sin autorización. En 2 titulares el último hecho viene de «Contacto operativo», y ambos tienen además su «Tratamiento de datos» vigente.
 - Mapa real sin comprobar.
 - No se comprobó si otros E2E que guardan y recargan de inmediato tienen la misma carrera.
 - Sin la autorización de tratamiento ni soportes, el avance llega como máximo al 71 % y «Listo para instalación» pide 75 %.

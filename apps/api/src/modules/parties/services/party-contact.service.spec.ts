@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { PartyContactType } from '@iwana/shared';
 import { PartyContactService } from './party-contact.service';
+import { PartyTitularAccessService } from './party-titular-access.service';
 import { PartyContact } from '../entities/party-contact.entity';
 import { UpsertContactDto } from '../dto/upsert-contact.dto';
 
@@ -55,8 +56,7 @@ describe('PartyContactService', () => {
     service = new PartyContactService(
       mockDataSource,
       configService,
-      privacyMarks as never,
-      auditService as never,
+      new PartyTitularAccessService(mockDataSource, privacyMarks as never, auditService as never),
     );
   });
 

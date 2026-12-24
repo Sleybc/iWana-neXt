@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, IsNull, Not } from 'typeorm';
+import { DataSource, IsNull, Not, type EntityManager } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { PartyStatus, PartyRoleStatus } from '@iwana/shared';
 import { createPartyPiiCrypto } from '../party-pii.util';
@@ -21,9 +21,10 @@ import { clampPage } from '../../../common/pagination/clamp-page';
 import { applySort } from '../../../common/pagination/apply-sort';
 import { buildPageMeta } from '../../../common/pagination/build-page-meta';
 import type { ListMeta } from '@iwana/shared';
+import type { PartyListGuard, PartyListRow, PartyWriteGuard } from './party-titular-access.service';
 
-export interface PaginatedParties {
-  data: Party[];
+export interface PaginatedParties<T = Party> {
+  data: T[];
   /** @deprecated Usar meta.total */
   total: number;
   /** @deprecated Usar meta.page */
@@ -126,7 +127,10 @@ export class PartyService {
     return party ? this.decryptParty(party) : null;
   }
 
-  async findAll(dto: ListPartiesDto): Promise<PaginatedParties> {
+  async findAll(
+    dto: ListPartiesDto,
+    guard: PartyListGuard,
+  ): Promise<PaginatedParties<PartyListRow>> {
     const { schemaName } = TenantContext.getOrThrow();
     // D-5 / R-4: validar paginación antes de ocupar conexión del pool.
     const { page, limit } = clampPage(dto.page ?? 1, dto.limit ?? 20);
@@ -150,13 +154,20 @@ export class PartyService {
         );
       }
 
+      // Nombre y tipo de documento de un titular oculto no se deducen por coincidencia ni total.
+      if (dto.search || dto.documentType) {
+        const hidden = await guard.unmatchable(qr);
+        if (hidden.length > 0) qb.andWhere('p.id NOT IN (:...hidden)', { hidden });
+      }
+
       // Default primero: TypeORM orderBy() reemplaza el ORDER BY acumulado (O-7(b)).
       qb.orderBy('p.createdAt', 'DESC').addOrderBy('p.id', 'DESC');
       const sortResult = applySort(qb, SORTABLE_FIELDS, dto.sortBy, dto.sortDir);
 
       const [data, total] = await qb.skip(skip).take(limit).getManyAndCount();
+      const views = data.map((party) => this.decryptParty(party));
       return {
-        data: data.map((party) => this.decryptParty(party)),
+        data: await guard.serve(qr, views),
         total,
         page,
         limit,
@@ -173,34 +184,32 @@ export class PartyService {
     });
   }
 
-  async findOne(id: string): Promise<Party> {
-    const { schemaName } = TenantContext.getOrThrow();
-
-    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      const party = await qr.manager.findOne(Party, {
-        where: { id, deletedAt: IsNull() },
-        relations: ['contacts', 'roles'],
-      });
-
-      if (!party) {
-        throw new NotFoundException(`Party ${id} no encontrado`);
-      }
-
-      // Los contactos salen sin el valor cifrado ni su huella.
-      const contacts = (party.contacts ?? []).map((contact) =>
-        toPartyContactResponse(
-          contact,
-          contact.valueEncrypted ? this.pii.decrypt(contact.valueEncrypted) : '',
-        ),
-      );
-      return Object.assign(this.decryptParty(party), { contacts });
+  /** Lectura de la ficha; el control del titular lo pone quien abre la transacción. */
+  async findOneWithin(manager: EntityManager, id: string): Promise<Party> {
+    const party = await manager.findOne(Party, {
+      where: { id, deletedAt: IsNull() },
+      relations: ['contacts', 'roles'],
     });
+
+    if (!party) {
+      throw new NotFoundException(`Party ${id} no encontrado`);
+    }
+
+    // Los contactos salen sin el valor cifrado ni su huella.
+    const contacts = (party.contacts ?? []).map((contact) =>
+      toPartyContactResponse(
+        contact,
+        contact.valueEncrypted ? this.pii.decrypt(contact.valueEncrypted) : '',
+      ),
+    );
+    return Object.assign(this.decryptParty(party), { contacts });
   }
 
-  async update(id: string, dto: UpdatePartyDto): Promise<Party> {
+  async update(id: string, dto: UpdatePartyDto, guard: PartyWriteGuard): Promise<Party> {
     const { schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await guard(qr);
       const party = await qr.manager.findOne(Party, { where: { id, deletedAt: IsNull() } });
 
       if (!party) {
@@ -270,10 +279,11 @@ export class PartyService {
     });
   }
 
-  async softDelete(id: string): Promise<void> {
+  async softDelete(id: string, guard: PartyWriteGuard): Promise<void> {
     const { schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await guard(qr);
       const party = await qr.manager.findOne(Party, { where: { id, deletedAt: IsNull() } });
 
       if (!party) {

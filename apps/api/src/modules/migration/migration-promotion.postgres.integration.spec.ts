@@ -25,6 +25,8 @@ import { CommercialCatalogReadAdapter } from '../commercial/ports/commercial-cat
 import { CrmMigrationTitularLookupAdapter } from '../crm/migration-adapters/crm-migration-titular-lookup.adapter';
 import { SubscriberTagsService } from '../crm/subscribers/tags/subscriber-tags.service';
 import { CrmTitularErasureParticipant } from '../crm/privacy-adapters/titular-erasure/crm-titular-erasure.participant';
+import { PartyPrivacyMarkEntity } from '../privacy/entities/party-privacy-mark.entity';
+import { PrivacyMarksAdapter } from '../privacy/marks/privacy-marks.adapter';
 import { PartyWriteAdapter } from '../parties/adapters/party-write.adapter';
 import { Party } from '../parties/entities/party.entity';
 import { PartyContact } from '../parties/entities/party-contact.entity';
@@ -208,6 +210,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       entities: [
         Party,
         PartyRole,
+        PartyPrivacyMarkEntity,
         PartyContact,
         CatalogItem,
         PlanDetail,
@@ -255,7 +258,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
 
     const crm = new CrmMigrationImportAdapter(
       config,
-      new PartyWriteAdapter(config),
+      new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds)),
       catalog as never,
     );
     const billing = new BillingMigrationImportAdapter();
@@ -1017,7 +1020,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
     const altEmail = `complemento-${run}@example.invalid`;
     const { activeKey, previousKey } = loadPiiAesGcmKeyPair(config);
     const hashKey = resolvePiiHashKey(config);
-    const party = new PartyWriteAdapter(config);
+    const party = new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds));
 
     // Titular de iWana: teléfono propio, sin correo ni dirección; contrato ACTIVE y factura propia.
     const subscriberId = randomUUID();
@@ -1264,7 +1267,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       const clientId = run * 10 + offset;
       const document = documentFor(offset);
       const { activeKey } = loadPiiAesGcmKeyPair(config);
-      const party = new PartyWriteAdapter(config);
+      const party = new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds));
       const subscriberId = randomUUID();
       const partyId = await runInTenantSchema(ds, schemaName, async (qr) => {
         const ensured = await party.ensurePartyWithRole(
@@ -2534,7 +2537,7 @@ describeDb('Importación UISP — promoción, conciliación y reversión sobre P
       const ownPhone = `314${run}`;
       const { activeKey } = loadPiiAesGcmKeyPair(config);
       const hashKey = resolvePiiHashKey(config);
-      const party = new PartyWriteAdapter(config);
+      const party = new PartyWriteAdapter(config, new PrivacyMarksAdapter(ds));
       const subscriberId = randomUUID();
       const partyId = await runInTenantSchema(ds, schemaName, async (qr) => {
         const ensured = await party.ensurePartyWithRole(

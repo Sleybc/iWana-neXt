@@ -5,6 +5,7 @@ import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { PartyRoleStatus } from '@iwana/shared';
 import { PartyRole } from '../entities/party-role.entity';
 import { AssignRoleDto } from '../dto/assign-role.dto';
+import type { PartyWriteGuard } from './party-titular-access.service';
 
 @Injectable()
 export class PartyRoleService {
@@ -12,10 +13,11 @@ export class PartyRoleService {
 
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
-  async assign(partyId: string, dto: AssignRoleDto): Promise<PartyRole> {
+  async assign(partyId: string, dto: AssignRoleDto, guard: PartyWriteGuard): Promise<PartyRole> {
     const { schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await guard(qr);
       // Buscar si ya existe ese rol para el party
       const existing = await qr.manager.findOne(PartyRole, {
         where: { partyId, role: dto.role },
@@ -49,10 +51,11 @@ export class PartyRoleService {
     });
   }
 
-  async deactivate(partyId: string, roleId: string): Promise<PartyRole> {
+  async deactivate(partyId: string, roleId: string, guard: PartyWriteGuard): Promise<PartyRole> {
     const { schemaName } = TenantContext.getOrThrow();
 
     return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      await guard(qr);
       const role = await qr.manager.findOne(PartyRole, {
         where: { id: roleId, partyId },
       });

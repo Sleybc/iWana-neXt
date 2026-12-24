@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IsNull } from 'typeorm';
 import {
@@ -20,6 +20,8 @@ import {
   EnsurePartyResult,
   PartyIdentitySnapshot,
 } from '../ports/party-write.port';
+import { IPrivacyMarksReadPort } from '../../privacy/ports/privacy-marks-read.port';
+import { protectedPartyIds } from '../privacy/protected-party-ids';
 
 const NON_MERGED_PARTY_STATUSES = Object.values(PartyStatus).filter(
   (status) => status !== PartyStatus.MERGED,
@@ -35,7 +37,10 @@ export class PartyWriteAdapter extends IPartyWritePort {
   private readonly logger = new Logger(PartyWriteAdapter.name);
   private readonly pii: ReturnType<typeof createPartyPiiCrypto>;
 
-  constructor(configService: ConfigService) {
+  constructor(
+    configService: ConfigService,
+    @Inject(IPrivacyMarksReadPort) private readonly privacyMarks?: IPrivacyMarksReadPort,
+  ) {
     super();
     this.pii = createPartyPiiCrypto(configService);
   }
@@ -137,7 +142,7 @@ export class PartyWriteAdapter extends IPartyWritePort {
       );
     }
 
-    const identity = await this.buildIdentitySnapshot(manager, party);
+    const identity = await this.buildIdentitySnapshot(manager, party, partyCreated);
 
     return {
       partyId: party.id,
@@ -156,8 +161,15 @@ export class PartyWriteAdapter extends IPartyWritePort {
   private async buildIdentitySnapshot(
     manager: PartyWriteContext['manager'],
     party: Party,
+    partyCreated: boolean,
   ): Promise<PartyIdentitySnapshot> {
-    const contacts = await manager.find(PartyContact, { where: { partyId: party.id } });
+    // Un tercero reutilizado puede estar bloqueado: sus contactos no vuelven al llamante.
+    const hidden =
+      !partyCreated &&
+      (await protectedPartyIds(this.privacyMarks, manager, [party.id])).has(party.id);
+    const contacts = hidden
+      ? []
+      : await manager.find(PartyContact, { where: { partyId: party.id } });
 
     return {
       partyId: party.id,
@@ -205,6 +217,16 @@ export class PartyWriteAdapter extends IPartyWritePort {
     ctx: PartyWriteContext,
   ): Promise<string[]> {
     const created: string[] = [];
+    if (contacts.length === 0) return created;
+    // Fila bloqueada: ni supresión ni escritura manual se cruzan con la importación.
+    await ctx.manager.query(`SELECT 1 FROM party WHERE id = $1 FOR UPDATE`, [partyId]);
+    const hidden = await protectedPartyIds(this.privacyMarks, ctx.manager, [partyId]);
+    if (hidden.has(partyId)) {
+      this.logger.warn(
+        `[PartyWriteAdapter] Contactos omitidos=${contacts.length}: titular protegido party=${partyId}`,
+      );
+      return created;
+    }
     for (const input of contacts) {
       const valueHmac = this.pii.contactHmac(input.type, input.value);
       const existing = (await ctx.manager.query(
@@ -235,6 +257,8 @@ export class PartyWriteAdapter extends IPartyWritePort {
     ctx: PartyWriteContext,
   ): Promise<number> {
     if (contactIds.length === 0) return 0;
+    // Primero el tercero y después sus contactos, igual que las escrituras por HTTP.
+    await ctx.manager.query(`SELECT 1 FROM party WHERE id = $1 FOR UPDATE`, [partyId]);
     const rows = (await ctx.manager.query(
       `DELETE FROM party_contact WHERE party_id = $1 AND id = ANY($2::uuid[]) RETURNING id`,
       [partyId, contactIds],
@@ -257,7 +281,8 @@ export class PartyWriteAdapter extends IPartyWritePort {
       `SELECT p.id::text AS id FROM party p
         WHERE p.id = ANY($1::uuid[])
           AND NOT EXISTS (SELECT 1 FROM party_role r WHERE r.party_id = p.id AND r.role <> $2)
-        ORDER BY p.id`,
+        ORDER BY p.id
+          FOR UPDATE`,
       [[...new Set(partyIds)], onlyRole],
     )) as Array<{ id: string }>;
     const removed: string[] = [];

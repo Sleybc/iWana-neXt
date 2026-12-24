@@ -1,62 +1,77 @@
 import { RequestMethod } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { METHOD_METADATA } from '@nestjs/common/constants';
 import { PartiesController } from './parties.controller';
 import { PartyContactService } from './services/party-contact.service';
+import { PartyRoleService } from './services/party-role.service';
+import { PartyService } from './services/party.service';
+import { PartyTitularAccessService } from './services/party-titular-access.service';
 
 jest.mock('@iwana/db', () => ({
   ...(jest.requireActual('@iwana/db') as object),
   TenantContext: { getOrThrow: () => ({ schemaName: 'tenant_test', tenantId: 'tid' }) },
   runInTenantSchema: (_ds: unknown, _schema: string, work: (qr: unknown) => unknown) =>
-    work(anonymizedPartyRunner),
+    work(mockRunner),
 }));
 
-const anonymizedPartyRunner = {
-  query: async () => [{ anonymized_at: new Date(), deleted_at: null }],
+// Sin `manager` utilizable: leer o escribir antes del control revienta la prueba.
+let anonymizedAt: Date | null = null;
+const mockRunner = {
+  query: async () => [{ anonymized_at: anonymizedAt, deleted_at: null }],
   manager: {},
 };
 
-/** Métodos del servicio que no escriben: la lectura y los internos de la comprobación. */
-const NOT_WRITES = [
-  'constructor',
-  'list',
-  'readProtected',
-  'assertWritable',
-  'findParty',
-  'isBlocked',
-  'auditBlockedRead',
-];
+const config = { getOrThrow: () => '0123456789abcdef'.repeat(4), get: () => undefined } as never;
+const access = new PartyTitularAccessService(
+  {} as never,
+  { activeMarks: async () => ({ 'party-id': ['DATOS_BLOQUEADOS'] }) } as never,
+  {} as never,
+);
+const controller = new PartiesController(
+  new PartyService({} as never, config),
+  new PartyRoleService({} as never),
+  new PartyContactService({} as never, config, access),
+  access,
+) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
 
-describe('Escrituras de contacto de Parties — control del titular', () => {
-  const methods = Object.getOwnPropertyNames(PartyContactService.prototype).filter(
-    (name) => !NOT_WRITES.includes(name),
-  );
+/** El alta no actúa sobre un tercero existente: no hay titular que comprobar. */
+const WITHOUT_TITULAR = ['create'];
 
-  it('las rutas que escriben contactos son las conocidas', () => {
-    const prototype = PartiesController.prototype as unknown as Record<string, object>;
-    const writes = Object.getOwnPropertyNames(prototype).filter((name) => {
-      const handler = prototype[name]!;
-      const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined;
-      const path = String(Reflect.getMetadata(PATH_METADATA, handler) ?? '');
-      return method !== undefined && method !== RequestMethod.GET && path.includes('contacts');
-    });
-    // Una ruta nueva debe escribir por PartyContactService y sumarse aquí.
-    expect(writes.sort()).toEqual(['deleteContact', 'upsertContact']);
-    expect(methods.sort()).toEqual(['delete', 'upsert']);
+describe('Escrituras de Parties — control del titular', () => {
+  const prototype = PartiesController.prototype as unknown as Record<string, object>;
+  const writes = Object.getOwnPropertyNames(prototype).filter((name) => {
+    const method = Reflect.getMetadata(METHOD_METADATA, prototype[name]!) as
+      | RequestMethod
+      | undefined;
+    return method !== undefined && method !== RequestMethod.GET;
+  });
+  const guarded = writes.filter((name) => !WITHOUT_TITULAR.includes(name));
+
+  it('las rutas de escritura son las conocidas', () => {
+    // Una ruta nueva se suma aquí y queda cubierta por los dos casos de abajo.
+    expect(writes.sort()).toEqual([
+      'assignRole',
+      'create',
+      'deactivateRole',
+      'deleteContact',
+      'softDelete',
+      'update',
+      'upsertContact',
+    ]);
   });
 
-  it.each(methods)('%s rechaza a un titular suprimido antes de tocar nada', async (name) => {
-    const service = new PartyContactService(
-      {} as never,
-      { getOrThrow: () => '0123456789abcdef'.repeat(4), get: () => undefined } as never,
-      {} as never,
-      {} as never,
-    );
-    const write = (service as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[
-      name
-    ]!;
+  it.each(guarded)('%s rechaza a un titular suprimido antes de tocar nada', async (name) => {
+    anonymizedAt = new Date();
 
-    await expect(write.call(service, 'party-id', { type: 'EMAIL' })).rejects.toMatchObject({
+    await expect(controller[name]!('party-id', { type: 'EMAIL' })).rejects.toMatchObject({
       response: { code: 'PRIVACY_TITULAR_ANONYMIZED' },
+    });
+  });
+
+  it.each(guarded)('%s rechaza a un titular bloqueado antes de tocar nada', async (name) => {
+    anonymizedAt = null;
+
+    await expect(controller[name]!('party-id', { type: 'EMAIL' })).rejects.toMatchObject({
+      response: { code: 'PRIVACY_DATA_BLOCKED' },
     });
   });
 });
