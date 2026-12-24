@@ -39,6 +39,7 @@ import { ContactAttempt } from '../entities/contact-attempt.entity';
 import { SalesAttribution } from '../../attributions/entities/sales-attribution.entity';
 import { OperationalResponsibilityHistory } from '../../responsibilities/entities/operational-responsibility-history.entity';
 import { ExpedienteService } from '../expediente.service';
+import { CreateConsentSchema } from '../dto/create-consent.dto';
 
 jest.mock('node:fs/promises', () => ({
   mkdir: jest.fn().mockResolvedValue(undefined),
@@ -108,6 +109,7 @@ describe('ExpedienteService', () => {
   const subscribersServiceMock = {
     findSummaryByExpedienteId: jest.fn(),
     findByExpedienteId: jest.fn(),
+    existsByExpedienteId: jest.fn(),
   };
 
   const privacyLegalTextReadPortMock = {
@@ -3707,6 +3709,149 @@ describe('ExpedienteService', () => {
       );
     },
   );
+
+  describe('registrar y retirar autorizaciones', () => {
+    type Row = {
+      id: string;
+      consentType: ConsentType;
+      status: ConsentStatus;
+      revokedAt: Date | null;
+    };
+    const row = (overrides: Partial<Row> = {}): Row => ({
+      id: 'c-1',
+      consentType: ConsentType.TRATAMIENTO_DATOS,
+      status: ConsentStatus.ACEPTADO,
+      revokedAt: null,
+      ...overrides,
+    });
+
+    /** `latest` es la última respuesta de la finalidad; `target`, el registro que se revoca. */
+    function arrange(latest: Row | null, target: Row | null = latest, hasSubscriber = false) {
+      const expediente = buildExpediente({ id: 'exp-rr' });
+      jest.spyOn(service, 'findById').mockResolvedValue(expediente);
+      subscribersServiceMock.existsByExpedienteId.mockResolvedValue(hasSubscriber);
+      const save = jest.fn(async (_entity: unknown, data: Record<string, unknown>) => ({
+        id: 'c-new',
+        ...data,
+      }));
+      const findOne = jest.fn(async (entity: unknown, options: { where: { id?: string } }) => {
+        if (entity === ExpedienteRecord) return expediente;
+        const found = options.where.id ? target : latest;
+        return found ? { ...found } : null;
+      });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            findOne,
+            save,
+            create: (_e: unknown, data: unknown) => data,
+            update: jest.fn(),
+          },
+        }),
+      );
+      completenessCalculatorMock.calculate.mockResolvedValue({ overall: 0 });
+      return { save, findOne };
+    }
+
+    const register = (status: string, consentType: string = ConsentType.TRATAMIENTO_DATOS) =>
+      service.createConsent(
+        'exp-rr',
+        { consentType, status, channel: 'TELEFONO' } as any,
+        'user-1',
+        null,
+      );
+    const revoke = () => service.revokeConsent('exp-rr', 'c-1', 'Motivo sintético', 'user-1');
+
+    it('no repite una aceptación cuando la última respuesta ya está vigente', async () => {
+      const { save, findOne } = arrange(row());
+
+      await expect(register(ConsentStatus.ACEPTADO)).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'CONSENT_ALREADY_ACCEPTED' },
+      });
+      expect(findOne).toHaveBeenCalledWith(expect.anything(), {
+        where: { expedienteId: 'exp-rr', consentType: ConsentType.TRATAMIENTO_DATOS },
+        order: { obtainedAt: 'DESC', id: 'DESC' },
+      });
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it.each([ConsentStatus.RECHAZADO, ConsentStatus.PENDIENTE])(
+      'permite volver a autorizar cuando la última respuesta es %s',
+      async (status) => {
+        const { save } = arrange(row({ status }));
+        await register(ConsentStatus.ACEPTADO);
+        expect(save).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('revoca la aceptación vigente', async () => {
+      const { save } = arrange(row());
+      await expect(revoke()).resolves.toMatchObject({ status: ConsentStatus.RECHAZADO });
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, Row, Row]>([
+      [
+        'ya revocado',
+        row({ status: ConsentStatus.RECHAZADO, revokedAt: new Date() }),
+        row({ status: ConsentStatus.RECHAZADO, revokedAt: new Date() }),
+      ],
+      [
+        'pendiente',
+        row({ status: ConsentStatus.PENDIENTE }),
+        row({ status: ConsentStatus.PENDIENTE }),
+      ],
+      ['anterior a otra respuesta', row({ id: 'c-2', status: ConsentStatus.RECHAZADO }), row()],
+    ])('no revoca un registro %s', async (_caso, latest, target) => {
+      const { save } = arrange(latest, target);
+
+      await expect(revoke()).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'CONSENT_NOT_REVOCABLE' },
+      });
+      expect(save).not.toHaveBeenCalled();
+      expect(auditServiceMock.log).not.toHaveBeenCalled();
+    });
+
+    it.each([ConsentType.TRATAMIENTO_DATOS, ConsentType.CONTACTO_COMERCIAL])(
+      'con suscriptor no retira %s ni revocando ni con rechazo o pendiente',
+      async (consentType) => {
+        const { save } = arrange(row({ consentType }), row({ consentType }), true);
+        const managed = { status: 409, response: { code: 'CONSENT_MANAGED_BY_SUBSCRIBER' } };
+
+        await expect(revoke()).rejects.toMatchObject(managed);
+        await expect(register(ConsentStatus.RECHAZADO, consentType)).rejects.toMatchObject(managed);
+        await expect(register(ConsentStatus.PENDIENTE, consentType)).rejects.toMatchObject(managed);
+        expect(save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('con suscriptor permite registrar una aceptación', async () => {
+      const { save } = arrange(row({ status: ConsentStatus.RECHAZADO }), null, true);
+      await register(ConsentStatus.ACEPTADO);
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it('con suscriptor el contacto operativo se sigue rechazando y revocando aquí', async () => {
+      const operational = row({ consentType: ConsentType.CONTACTO_OPERATIVO });
+      const { save } = arrange(operational, operational, true);
+
+      await revoke();
+      await register(ConsentStatus.RECHAZADO, ConsentType.CONTACTO_OPERATIVO);
+
+      expect(save).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it.each(['REVOKED', 'REVOCADO'])('el alta no admite el estado %s', (status) => {
+    const parsed = CreateConsentSchema.safeParse({
+      consentType: ConsentType.TRATAMIENTO_DATOS,
+      status,
+      channel: 'TELEFONO',
+    });
+    expect(parsed.success).toBe(false);
+  });
 
   it('bloquea la captura si no hay autorización vigente publicada', async () => {
     jest

@@ -124,7 +124,11 @@ import {
 } from './document-support.types';
 import { isValidStratum } from './stratum';
 import { evaluateLegalConsent, evaluateProvisioningReadiness } from '../provisioning-readiness';
-import { hasCurrentDataAuthorization, IDENTITY_VERIFICATION_VALUES } from './data-authorization';
+import {
+  hasCurrentDataAuthorization,
+  IDENTITY_VERIFICATION_VALUES,
+  isActiveAcceptance,
+} from './data-authorization';
 import { SubscribersService } from '../subscribers/subscribers.service';
 import { evaluateSubscriberFiscalCompleteness } from '../subscribers/subscriber-fiscal-completeness.service';
 import { hasRealContact } from '../subscribers/subscriber-contact.util';
@@ -1805,20 +1809,15 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     const created = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       await this.lockExpedienteForMutation(qr, expedienteId);
       if (normalizedConsentStatus === ConsentStatus.ACEPTADO) {
-        const existingAccepted = await qr.manager.findOne(ConsentRecord, {
-          where: {
-            expedienteId,
-            consentType: normalizedConsentType,
-            status: ConsentStatus.ACEPTADO,
-          },
-        });
-
-        if (existingAccepted) {
+        const latest = await this.findLatestConsent(qr, expedienteId, normalizedConsentType);
+        if (latest && isActiveAcceptance(latest)) {
           throw new BadRequestException({
             code: 'CONSENT_ALREADY_ACCEPTED',
             message: 'Ya existe un consentimiento aceptado para este tipo.',
           });
         }
+      } else {
+        await this.assertNotManagedBySubscriber(qr, expedienteId, normalizedConsentType);
       }
 
       const entity = qr.manager.create(ConsentRecord, {
@@ -1870,6 +1869,33 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     return created;
   }
 
+  private findLatestConsent(
+    qr: QueryRunner,
+    expedienteId: string,
+    consentType: string,
+  ): Promise<ConsentRecord | null> {
+    return qr.manager.findOne(ConsentRecord, {
+      where: { expedienteId, consentType },
+      order: { obtainedAt: 'DESC', id: 'DESC' },
+    });
+  }
+
+  /** Con suscriptor, el retiro es una solicitud del titular (ADR-094 §D2, regla 2). */
+  private async assertNotManagedBySubscriber(
+    qr: QueryRunner,
+    expedienteId: string,
+    consentType: string,
+  ): Promise<void> {
+    if (consentType === ConsentType.CONTACTO_OPERATIVO) return;
+    if (await this.subscribersService.existsByExpedienteId(expedienteId, qr.manager)) {
+      throw new ConflictException({
+        code: 'CONSENT_MANAGED_BY_SUBSCRIBER',
+        message:
+          'La oportunidad ya tiene un suscriptor. Registra el retiro como solicitud del titular en Cumplimiento.',
+      });
+    }
+  }
+
   async listConsents(expedienteId: string): Promise<ConsentRecord[]> {
     const { schemaName } = TenantContext.getOrThrow();
     await this.findById(expedienteId);
@@ -1897,6 +1923,16 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
 
       if (!entity) {
         throw new NotFoundException(`Consentimiento ${consentId} no encontrado`);
+      }
+
+      await this.assertNotManagedBySubscriber(qr, expedienteId, entity.consentType);
+      // Solo la última respuesta de la finalidad: una anterior ya no está vigente.
+      const latest = await this.findLatestConsent(qr, expedienteId, entity.consentType);
+      if (!isActiveAcceptance(entity) || latest?.id !== entity.id) {
+        throw new ConflictException({
+          code: 'CONSENT_NOT_REVOCABLE',
+          message: 'No hay una aceptación vigente que revocar.',
+        });
       }
 
       entity.status = ConsentStatus.RECHAZADO;
@@ -3272,10 +3308,6 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
 
     if (value === 'REJECTED') {
       return ConsentStatus.RECHAZADO;
-    }
-
-    if (value === 'REVOKED') {
-      return ConsentStatus.REVOCADO;
     }
 
     return value;

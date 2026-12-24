@@ -1092,6 +1092,211 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
     expect(await authorizationRows(expediente.id)).toEqual([]);
   });
 
+  /** Oportunidad precalificada, sin consentimientos, y las dos acciones de autorización. */
+  async function arrangeAuthorizations(documentNumber: string) {
+    const auditService = makeAuditService();
+    const subscribersService = makeSubscribersService(auditService);
+    const expedienteService = makeExpedienteService(
+      auditService,
+      subscribersService,
+      new EventEmitter2(),
+    );
+    Object.assign(expedienteService, {
+      privacyPurposeReadPort: {
+        enabledPurposes: async () => ['TRATAMIENTO_CONTRACTUAL', 'CONTACTO_COMERCIAL'],
+      },
+    });
+    const conversion = new SubscriberCreationService(
+      dataSource,
+      testConfig,
+      subscribersService,
+      new EventEmitter2(),
+      auditService,
+    );
+    const expediente = await createExpediente(
+      {
+        status: ExpedienteStatus.PRECALIFICADO,
+        documentNumberEncrypted: encryptAes256Gcm(documentNumber, encryptionKey),
+      },
+      { withTreatmentConsent: false },
+    );
+    return {
+      id: expediente.id,
+      register: (status: ConsentStatus, consentType = ConsentType.TRATAMIENTO_DATOS) =>
+        TenantContext.run(context(), () =>
+          expedienteService.createConsent(
+            expediente.id,
+            { consentType, status, channel: ConsentChannel.TELEFONO } as never,
+            actorId,
+            null,
+          ),
+        ),
+      revoke: (consentId: string) =>
+        TenantContext.run(context(), () =>
+          expedienteService.revokeConsent(expediente.id, consentId, 'Motivo sintético', actorId),
+        ),
+      ready: () =>
+        TenantContext.run(context(), () =>
+          expedienteService.transitionStatus(
+            expediente.id,
+            { targetStatus: ExpedienteStatus.LISTO_PARA_INSTALACION },
+            actorId,
+          ),
+        ),
+      convert: () =>
+        TenantContext.run(context(), () => conversion.createFromExpediente(expediente.id, actorId)),
+    };
+  }
+
+  const consentRows = (expedienteId: string) =>
+    runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query('SELECT * FROM consent_records WHERE expediente_id = $1 ORDER BY obtained_at, id', [
+        expedienteId,
+      ]),
+    );
+
+  it.each([
+    ['83000031', ConsentStatus.RECHAZADO],
+    ['83000032', ConsentStatus.PENDIENTE],
+  ])(
+    '%s: aceptar, %s y aceptar de nuevo permite pasar a «Listo»',
+    async (documentNumber, status) => {
+      const flow = await arrangeAuthorizations(documentNumber);
+      await flow.register(ConsentStatus.ACEPTADO);
+      await flow.register(status);
+      await flow.register(ConsentStatus.ACEPTADO);
+      await expect(flow.register(ConsentStatus.ACEPTADO)).rejects.toMatchObject({
+        response: { code: 'CONSENT_ALREADY_ACCEPTED' },
+      });
+
+      await expect(flow.ready()).resolves.toMatchObject({
+        status: ExpedienteStatus.LISTO_PARA_INSTALACION,
+      });
+      expect(await consentRows(flow.id)).toHaveLength(3);
+    },
+  );
+
+  it('revocar dos veces responde 409 y conserva la primera revocación', async () => {
+    const flow = await arrangeAuthorizations('83000033');
+    const consent = await flow.register(ConsentStatus.ACEPTADO);
+    await flow.revoke(consent.id);
+    const before = await consentRows(flow.id);
+
+    await expect(flow.revoke(consent.id)).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'CONSENT_NOT_REVOCABLE' },
+    });
+    expect(await consentRows(flow.id)).toEqual(before);
+  });
+
+  it('con suscriptor, el retiro responde 409 y no toca consent_records ni data_authorizations', async () => {
+    const flow = await arrangeAuthorizations('83000034');
+    const consent = await flow.register(ConsentStatus.ACEPTADO);
+    await flow.ready();
+    await flow.convert();
+    const snapshot = async () => ({
+      consents: await consentRows(flow.id),
+      authorizations: await authorizationRows(flow.id),
+    });
+    const before = await snapshot();
+    expect(before.authorizations).toHaveLength(1);
+    const managed = { status: 409, response: { code: 'CONSENT_MANAGED_BY_SUBSCRIBER' } };
+
+    await expect(flow.revoke(consent.id)).rejects.toMatchObject(managed);
+    await expect(flow.register(ConsentStatus.RECHAZADO)).rejects.toMatchObject(managed);
+    await expect(
+      flow.register(ConsentStatus.PENDIENTE, ConsentType.CONTACTO_COMERCIAL),
+    ).rejects.toMatchObject(managed);
+    expect(await snapshot()).toEqual(before);
+
+    await flow.register(ConsentStatus.RECHAZADO, ConsentType.CONTACTO_OPERATIVO);
+    expect(await consentRows(flow.id)).toHaveLength(2);
+  });
+
+  it('un revocado sin fecha de retiro no convierte ni deja filas', async () => {
+    const flow = await arrangeAuthorizations('83000035');
+    await flow.register(ConsentStatus.ACEPTADO);
+    // Dato antiguo (el alta ya no admite el estado), sin ninguna fecha posterior a la captura.
+    await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query(
+        `UPDATE consent_records SET status = 'REVOCADO', revoked_at = NULL, updated_at = obtained_at
+          WHERE expediente_id = $1`,
+        [flow.id],
+      ),
+    );
+
+    await expect(flow.convert()).rejects.toMatchObject({
+      status: 422,
+      response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' },
+    });
+    expect(await countRows('subscribers', 'WHERE expediente_id = $1', [flow.id])).toBe(0);
+    expect(await authorizationRows(flow.id)).toEqual([]);
+  });
+
+  /** Retiro y conversión nunca tienen éxito a la vez: devuelve cuál ganó. */
+  async function expectSingleWinner(
+    expedienteId: string,
+    revocation: PromiseSettledResult<unknown>,
+    conversion: PromiseSettledResult<unknown>,
+  ): Promise<'retiro' | 'conversión'> {
+    const winner = revocation.status === 'fulfilled' ? 'retiro' : 'conversión';
+    const subscribers = await countRows('subscribers', 'WHERE expediente_id = $1', [expedienteId]);
+    const [consent] = (await consentRows(expedienteId)) as Array<{ revoked_at: Date | null }>;
+    if (winner === 'retiro') {
+      expect(conversion).toMatchObject({
+        status: 'rejected',
+        reason: { status: 422, response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' } },
+      });
+      expect(subscribers).toBe(0);
+      expect(await authorizationRows(expedienteId)).toEqual([]);
+      expect(consent?.revoked_at).toBeInstanceOf(Date);
+    } else {
+      expect(conversion.status).toBe('fulfilled');
+      expect(revocation).toMatchObject({
+        status: 'rejected',
+        reason: { status: 409, response: { code: 'CONSENT_MANAGED_BY_SUBSCRIBER' } },
+      });
+      expect(subscribers).toBe(1);
+      expect(await authorizationRows(expedienteId)).toEqual([
+        { consent_type: 'TRATAMIENTO_DATOS', purpose: 'TRATAMIENTO_CONTRACTUAL', granted: true },
+      ]);
+      expect(consent?.revoked_at).toBeNull();
+    }
+    return winner;
+  }
+
+  it('retiro y conversión simultáneos: solo uno tiene éxito', async () => {
+    const flow = await arrangeAuthorizations('83000036');
+    const consent = await flow.register(ConsentStatus.ACEPTADO);
+
+    const [revocation, conversion] = await Promise.allSettled([
+      flow.revoke(consent.id),
+      flow.convert(),
+    ]);
+
+    await expectSingleWinner(flow.id, revocation!, conversion!);
+  });
+
+  it('un retiro que llega con la conversión en curso espera y responde 409', async () => {
+    const flow = await arrangeAuthorizations('83000037');
+    const consent = await flow.register(ConsentStatus.ACEPTADO);
+    // Se lanza cuando la conversión ya tiene bloqueada la oportunidad y está escribiendo.
+    let revocation: Promise<PromiseSettledResult<unknown>[]> | undefined;
+    const record = PrivacyAuthorizationAdapter.prototype.record;
+    const spy = jest
+      .spyOn(PrivacyAuthorizationAdapter.prototype, 'record')
+      .mockImplementationOnce(function (this: PrivacyAuthorizationAdapter, ...args) {
+        revocation = Promise.allSettled([flow.revoke(consent.id)]);
+        return record.apply(this, args);
+      });
+
+    const [conversion] = await Promise.allSettled([flow.convert()]);
+    spy.mockRestore();
+    const [settled] = await revocation!;
+
+    await expect(expectSingleWinner(flow.id, settled!, conversion!)).resolves.toBe('conversión');
+  });
+
   it('rechaza un estrato 0 histórico en persona jurídica y convierte con estrato NULL tras corregirlo', async () => {
     const auditService = makeAuditService();
     const subscribersService = makeSubscribersService(auditService);

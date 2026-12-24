@@ -16,6 +16,12 @@ export function getSafeCrmErrorMessage(error: unknown, fallback: string): string
     case 'EXPEDIENTE_STAGE_CLOSED':
       // El texto de la API dice por qué está cerrada la etapa y qué hacer.
       return error.message;
+    case 'CONSENT_ALREADY_ACCEPTED':
+      return 'Esta autorización ya está registrada como aceptada.';
+    case 'CONSENT_NOT_REVOCABLE':
+      return 'No hay una aceptación vigente que revocar. Actualiza la página para ver el estado actual.';
+    case 'CONSENT_MANAGED_BY_SUBSCRIBER':
+      return 'El retiro de esta autorización se gestiona como solicitud del titular en Cumplimiento del suscriptor.';
     case 'NOT_FOUND':
       return 'La oportunidad ya no está disponible.';
     default:

@@ -416,11 +416,7 @@ function ExpedienteConsentsPanel({
             {consentTypes.map((type) => {
               const consent = consentsByType[type];
               const Icon = getConsentTypeIcon(type, consent?.status ?? '');
-              const isRejected =
-                consent?.status === 'REJECTED' ||
-                consent?.status === 'RECHAZADO' ||
-                consent?.status === 'REVOKED' ||
-                consent?.status === 'REVOCADO';
+              const isAccepted = consent?.status === 'ACCEPTED' || consent?.status === 'ACEPTADO';
 
               return (
                 <li key={type} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
@@ -459,7 +455,7 @@ function ExpedienteConsentsPanel({
                         : 'Sin registro'}
                     </p>
                   </div>
-                  {canRevokeConsents && consent && !isRejected ? (
+                  {canRevokeConsents && consent && isAccepted ? (
                     <Button
                       type="button"
                       variant="ghost"

@@ -438,6 +438,34 @@ describe('CompletenessCalculator', () => {
     );
   });
 
+  it.each<[string, Array<Partial<ConsentRecord>>, number]>([
+    ['vigente', [{ status: 'ACEPTADO', obtainedAt: new Date('2026-12-01') }], 25],
+    [
+      'retirada después por un rechazo',
+      [
+        { status: 'ACEPTADO', obtainedAt: new Date('2026-12-01') },
+        { status: 'RECHAZADO', obtainedAt: new Date('2026-12-02') },
+      ],
+      0,
+    ],
+  ])(
+    'el avance legal cuenta el tratamiento solo si está vigente: %s',
+    async (_caso, rows, legal) => {
+      const consents = rows.map(
+        (row) => ({ consentType: 'TRATAMIENTO_DATOS', revokedAt: null, ...row }) as ConsentRecord,
+      );
+
+      await expect(
+        service.calculateFromContext({
+          expediente: buildExpediente({}),
+          consents,
+          quotes: [],
+          coverageChecks: [],
+        }),
+      ).resolves.toEqual(expect.objectContaining({ legal }));
+    },
+  );
+
   it('propaga errores de cálculo que no sean de compatibilidad de esquema', async () => {
     const failure = new Error('invalid calculation context');
     jest.spyOn(sectionCompletenessService, 'calculateSummary').mockImplementationOnce(() => {

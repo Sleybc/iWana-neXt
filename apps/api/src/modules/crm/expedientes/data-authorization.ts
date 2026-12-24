@@ -18,6 +18,35 @@ export const DATA_AUTHORIZATION_CONSENT_FIELDS: (keyof ConsentRecord)[] = [
   'updatedAt',
 ];
 
+/** Aceptación que todavía se puede revocar y que impide registrar otra igual. */
+export function isActiveAcceptance(consent: Pick<ConsentRecord, 'status' | 'revokedAt'>): boolean {
+  return consent.status === ConsentStatus.ACEPTADO && !consent.revokedAt;
+}
+
+/**
+ * Lo que dice un registro: si otorgó al capturarse y cuándo se retiró. Un «revocado» sin fecha de
+ * retiro no cuenta como otorgado.
+ */
+export function consentFacts(consent: AuthorizationConsent): {
+  granted: boolean;
+  revokedAt: Date | null;
+} {
+  const revokedAt = consent.revokedAt ?? null;
+  const granted =
+    revokedAt !== null ||
+    (consent.status !== ConsentStatus.REVOCADO &&
+      (consent.status === ConsentStatus.ACEPTADO || consent.legacyAccepted === true));
+  return { granted, revokedAt };
+}
+
+/** Del hecho más reciente al más antiguo; a igual fecha gana el retiro. */
+export function mostRecentFirst(
+  left: { granted: boolean; at: Date },
+  right: { granted: boolean; at: Date },
+): number {
+  return right.at.getTime() - left.at.getTime() || Number(left.granted) - Number(right.granted);
+}
+
 /**
  * Autorización de tratamiento vigente: el último hecho (otorgamiento o revocación) de «Tratamiento
  * de datos» es un otorgamiento. «Contacto operativo» es una preferencia de contacto y no cuenta
@@ -30,20 +59,12 @@ export function hasCurrentDataAuthorization(consents: readonly AuthorizationCons
   for (const consent of consents) {
     if (consent.consentType !== ConsentType.TRATAMIENTO_DATOS) continue;
 
-    const revokedAt =
-      consent.revokedAt ?? (consent.status === ConsentStatus.REVOCADO ? consent.updatedAt : null);
-    const accepted =
-      consent.status === ConsentStatus.ACEPTADO ||
-      consent.status === ConsentStatus.REVOCADO ||
-      consent.legacyAccepted === true ||
-      revokedAt !== null;
-    timeline.push({ granted: accepted, at: consent.obtainedAt });
+    const { granted, revokedAt } = consentFacts(consent);
+    timeline.push({ granted, at: consent.obtainedAt });
     if (revokedAt) timeline.push({ granted: false, at: revokedAt });
   }
 
-  return (
-    timeline.sort((left, right) => right.at.getTime() - left.at.getTime()).at(0)?.granted === true
-  );
+  return timeline.sort(mostRecentFirst).at(0)?.granted === true;
 }
 
 export const IDENTITY_VERIFICATION_VALUES = ['VERIFIED', 'NOT_VERIFIED'] as const;

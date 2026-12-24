@@ -10,7 +10,11 @@ import {
   getDocumentDefinitionsByPersonType,
   type StoredDocumentSupportMap,
 } from './document-support.types';
-import { DATA_AUTHORIZATION_CONSENT_FIELDS, isIdentityVerified } from './data-authorization';
+import {
+  DATA_AUTHORIZATION_CONSENT_FIELDS,
+  isIdentityVerified,
+  hasCurrentDataAuthorization,
+} from './data-authorization';
 import { ExpedienteSectionCompletenessService } from './expediente-section-completeness.service';
 import { CrmQuoteReadPort, type CrmQuoteSnapshot } from '../ports/crm-quote-read.port';
 import {
@@ -403,9 +407,7 @@ export class CompletenessCalculator {
     let score = 0;
     let total = 4;
 
-    const dataTreatment = consents.find(
-      (c) => c.consentType === 'TRATAMIENTO_DATOS' && c.status === 'ACEPTADO',
-    );
+    const dataTreatment = hasCurrentDataAuthorization(consents);
     const commercialConsent = consents.find(
       (c) => c.consentType === 'CONTACTO_COMERCIAL' && c.status === 'ACEPTADO',
     );

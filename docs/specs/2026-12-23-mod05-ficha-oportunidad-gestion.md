@@ -70,6 +70,16 @@ Los enlaces de «Pendientes» llevan a su tarjeta; los de cumplimiento legal, a 
 
 - Autorizaciones: una fila por finalidad con su estado y una sola acción, que abre el panel de
   autorizaciones existente. No hay registro nuevo ni reglas nuevas.
+- Registrar y retirar (aprobado por el dueño, 2026-12-24):
+  - Se puede volver a autorizar siempre que el **último** registro de esa finalidad no sea una
+    aceptación vigente. Si lo es, `CONSENT_ALREADY_ACCEPTED`.
+  - Solo se revoca una aceptación vigente; lo demás responde 409 `CONSENT_NOT_REVOCABLE`. El botón
+    «Revocar» sale solo en ese caso.
+  - Con suscriptor creado, el tratamiento y el contacto comercial no se retiran aquí, ni revocando
+    ni registrando un rechazo o un pendiente: 409 `CONSENT_MANAGED_BY_SUBSCRIBER`, que remite a la
+    solicitud del titular en Cumplimiento (ADR-094 §D2, regla 2).
+  - El alta no admite el estado «revocado»: revocar es una acción propia. Un registro antiguo
+    revocado sin fecha de retiro no cuenta como otorgado, y a igual fecha gana el retiro.
 - Soportes: una fila por documento. Sin archivo, solo «Subir». Con archivo: su estado, «Aprobar» si
   está por revisar, y «Más» (`DropdownMenu`) con Ver, Reemplazar, Observar, Rechazar, Historial y
   Eliminar. Se conservan permisos, confirmaciones y validación de archivo. Sin

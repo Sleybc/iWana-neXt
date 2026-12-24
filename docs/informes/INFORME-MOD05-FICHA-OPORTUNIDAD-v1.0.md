@@ -17,6 +17,8 @@ Vista general y Gestión no traen migraciones ni endpoints.
 
 **Regla de autorización** (commit `fix(crm)` del 2026-12-24): «Contacto operativo» ya no otorga ni retira el tratamiento de datos, ni en la oportunidad ni al crear el suscriptor ([ADR-094](../adrs/ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md), enmienda 1.2, aprobada por el dueño). Sin migración ni cambio de pantalla. Evidencia: módulo comercial 2.223 pruebas en 133 suites, sin omitidas; sin el arreglo fallan 8 unitarias y 2 de integración. Después se sumó el caso «tratamiento revocado y operativo aceptado» en ambos niveles: suscriptores 130 de 130 y conversión con PostgreSQL real 23 de 23. Contratos y seguridad: aprobado.
 
+**Registrar y retirar autorizaciones** (commit `fix(crm)` siguiente, 2026-12-24; [spec de Gestión](../specs/2026-12-23-mod05-ficha-oportunidad-gestion.md) §5): se puede volver a autorizar tras un rechazo o un pendiente; solo se revoca la aceptación vigente; con suscriptor, el retiro se remite a Cumplimiento (409), también al registrar un rechazo o un pendiente; el alta no admite «revocado». Sin migración. Evidencia: comercial y control de acceso 2.824 unitarias; integración comercial con PostgreSQL real 385 pasan y 6 omitidas (`contract-signature`); supresión de textos 10 de 10; portal, oportunidades 422. Sin el arreglo fallan 18 unitarias y 5 de integración. Seguridad: aprobado; retiro y conversión simultáneos se serializan.
+
 ## 2. Evidencia de Gestión
 
 Informada por la sesión que la construyó, sobre `247b31f3`; no repetida al redactar este informe.
@@ -58,7 +60,8 @@ Límites del historial: una hora de visita editada sin «reagendar» no deja reg
 
 - G6.5 de Vista general y Gestión: **GO**. Corrida 51576778231 sobre `d28c660b`, en verde al primer intento.
 - Regla de autorización: antes de desplegar, contar en el estable las oportunidades sin otra autorización aceptada que «Contacto operativo»; la cuenta del 2026-12-23 usó la regla anterior. Quedan tres preguntas de dictamen (ADR-094 §7, punto 3). Sin E2E propio.
-- Autorizaciones, hallazgos preexistentes de esa revisión, sin corregir: (1) un tratamiento rechazado o pendiente después de uno aceptado bloquea la oportunidad y no deja registrar otro (`CONSENT_ALREADY_ACCEPTED`); (2) revocar en la oportunidad ya convertida no llega a `data_authorizations` y se pueden crear contratos; (3) `POST /consents` admite `REVOKED` sin fecha de retiro y puede contar como otorgamiento (por lectura, sin reproducir); (4) revocar no comprueba el estado previo.
+- Autorizaciones, preexistente y sin corregir: (1) la conversión y la reactivación de un suscriptor cancelado no consultan si el titular ya retiró su autorización en Cumplimiento; el contrato sí lo comprueba; (2) los retiros hechos antes en oportunidades ya convertidas no llegaron a `data_authorizations`, y esas oportunidades siguen marcadas: contarlos en el estable y conciliarlos; (3) el valor antiguo `AUTHORIZED` da por cumplido el consentimiento en la preparación del servicio aunque la última respuesta sea un rechazo; (4) si se deshabilita «Contacto comercial» después de aceptarlo, la conversión responde 422.
+- Registrar y retirar autorizaciones: sin E2E ni revisión en navegador.
 - Antes de desplegar, contar también los titulares cuyo último hecho contractual en `data_authorizations` proviene de «Contacto operativo»: podría tapar una revocación real.
 - Mapa real sin comprobar.
 - No se comprobó si otros E2E que guardan y recargan de inmediato tienen la misma carrera.

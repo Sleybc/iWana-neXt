@@ -43,6 +43,22 @@ describe('hasCurrentDataAuthorization', () => {
       [consent(1, { status: 'REVOCADO', updatedAt: at(2) })],
       false,
     ],
+    [
+      'revocado sin fecha de retiro tras una aceptación, aunque se actualizara antes',
+      [consent(2), consent(3, { status: 'REVOCADO', updatedAt: at(1) })],
+      false,
+    ],
+    [
+      'aceptada después de un revocado sin fecha, aunque este se actualizara más tarde',
+      [consent(1, { status: 'REVOCADO', updatedAt: at(5) }), consent(3)],
+      true,
+    ],
+    [
+      'a igual fecha gana el retiro',
+      [consent(1), consent(1, { status: 'RECHAZADO', legacyAccepted: false })],
+      false,
+    ],
+    ['retirada en el mismo instante en que se otorgó', [consent(1, { revokedAt: at(1) })], false],
     ['otorgada de nuevo tras revocar', [consent(3), consent(1, { revokedAt: at(2) })], true],
   ])('%s', (_caso, consents, expected) => {
     expect(hasCurrentDataAuthorization(consents)).toBe(expected);

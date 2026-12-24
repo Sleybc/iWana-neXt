@@ -1,7 +1,12 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DataAuthorizationView } from '@iwana/shared';
-import { crmApi, subscribersApi } from '@/lib/api-client';
+import { ApiError, crmApi, privacyApi, subscribersApi } from '@/lib/api-client';
 import { ConsentsPanel } from './ConsentsPanel';
+import { chooseSelectOption } from '@/test-utils/select-option';
+
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => ({ hasPermission: () => true }),
+}));
 
 type SubscriberResponse = Awaited<ReturnType<typeof subscribersApi.get360>>;
 
@@ -110,5 +115,88 @@ describe('ConsentsPanel de un expediente vinculado', () => {
       await screen.findByText('Autorizaciones restringidas para tu perfil.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Autorización vigente')).not.toBeInTheDocument();
+  });
+});
+
+describe('ConsentsPanel de un expediente sin suscriptor', () => {
+  function mockExpedienteConsent(status: string) {
+    jest.spyOn(privacyApi, 'getCurrentLegalText').mockResolvedValue({
+      version: '1',
+      content: 'Texto sintético',
+      format: 'PLAIN',
+    } as Awaited<ReturnType<typeof privacyApi.getCurrentLegalText>>);
+    jest
+      .spyOn(privacyApi, 'listPurposes')
+      .mockResolvedValue([{ purpose: 'TRATAMIENTO_CONTRACTUAL', enabled: true }] as Awaited<
+        ReturnType<typeof privacyApi.listPurposes>
+      >);
+    jest.spyOn(crmApi, 'listConsents').mockResolvedValue({
+      data: [
+        {
+          id: 'consent-1',
+          consentType: 'DATA_TREATMENT',
+          status,
+          channel: 'PRESENCIAL',
+          obtainedAt: '2026-11-15T12:00:00.000Z',
+          legalTextVersion: '1',
+          evidenceRef: null,
+        },
+      ],
+    });
+  }
+
+  it.each(['PENDING', 'PENDIENTE', 'REJECTED', 'RECHAZADO'])(
+    'con %s no ofrece revocar y deja registrar otra aceptación',
+    async (status) => {
+      mockExpedienteConsent(status);
+      const create = jest
+        .spyOn(crmApi, 'createConsent')
+        .mockResolvedValue({} as Awaited<ReturnType<typeof crmApi.createConsent>>);
+      render(<ConsentsPanel expedienteId="expediente-1" />);
+
+      await screen.findByRole('list', { name: 'Autorizaciones por finalidad' });
+      expect(screen.queryByRole('button', { name: /^Revocar/ })).not.toBeInTheDocument();
+
+      const open = screen.getByRole('button', { name: 'Registrar autorización' });
+      await waitFor(() => expect(open).toBeEnabled());
+      fireEvent.click(open);
+      const dialog = await screen.findByRole('dialog');
+      await chooseSelectOption(/Medio por el que/, 'Presencial');
+      const submit = within(dialog).getByRole('button', { name: 'Registrar autorización' });
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+
+      await waitFor(() =>
+        expect(create).toHaveBeenCalledWith(
+          'expediente-1',
+          expect.objectContaining({ consentType: 'DATA_TREATMENT', status: 'ACCEPTED' }),
+        ),
+      );
+      expect(await screen.findByText('La autorización quedó registrada.')).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    [
+      409,
+      'CONSENT_NOT_REVOCABLE',
+      'No hay una aceptación vigente que revocar. Actualiza la página para ver el estado actual.',
+    ],
+    [
+      409,
+      'CONSENT_MANAGED_BY_SUBSCRIBER',
+      'El retiro de esta autorización se gestiona como solicitud del titular en Cumplimiento del suscriptor.',
+    ],
+    [400, 'CONSENT_ALREADY_ACCEPTED', 'Esta autorización ya está registrada como aceptada.'],
+  ])('ofrece revocar una aceptación y explica el %i %s', async (httpStatus, code, message) => {
+    mockExpedienteConsent('ACEPTADO');
+    jest
+      .spyOn(crmApi, 'revokeConsent')
+      .mockRejectedValue(new ApiError(httpStatus, code, 'Detalle de la API'));
+    render(<ConsentsPanel expedienteId="expediente-1" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Revocar tratamiento de datos' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 });

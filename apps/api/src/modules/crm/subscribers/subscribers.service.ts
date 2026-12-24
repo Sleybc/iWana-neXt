@@ -86,6 +86,7 @@ import {
 } from '../../../common/crypto/aes-gcm.util';
 import { ExpedienteRecord } from '../expedientes/entities/expediente-record.entity';
 import { ConsentRecord } from '../expedientes/entities/consent-record-v2.entity';
+import { consentFacts, mostRecentFirst } from '../expedientes/data-authorization';
 import { Contract } from '../contracts/entities/contract.entity';
 import { projectContractsForRead } from '../contracts/contract-read-projection';
 import { IPartyWritePort } from '../../parties/ports/party-write.port';
@@ -660,16 +661,8 @@ export class SubscribersService implements CrmSubscriberReadPort {
             // Preferencia de contacto: se queda en consent_records (ADR-094 §D2, regla 5).
             if (consent.consentType === ConsentType.CONTACTO_OPERATIVO) continue;
             const purpose = this.mapConsentPurpose(consent.consentType);
-            const revokedAt =
-              consent.revokedAt ??
-              (consent.status === ConsentStatus.REVOCADO ? consent.updatedAt : null);
-            const accepted =
-              consent.status === ConsentStatus.ACEPTADO ||
-              consent.status === ConsentStatus.REVOCADO ||
-              consent.legacyAccepted === true ||
-              revokedAt !== null;
+            const { granted: initialGranted, revokedAt } = consentFacts(consent);
             const legalText = await this.findConsentLegalText(consent.legalTextVersion);
-            const initialGranted = accepted;
             const recordSourceConsent = (granted: boolean, capturedAt: Date, sourceRef: string) => {
               const input = {
                 partyId,
@@ -722,7 +715,7 @@ export class SubscribersService implements CrmSubscriberReadPort {
 
           const latestTreatment = timeline
             .filter((item) => item.purpose === 'TRATAMIENTO_CONTRACTUAL')
-            .sort((left, right) => right.at.getTime() - left.at.getTime())[0];
+            .sort(mostRecentFirst)[0];
           if (!latestTreatment?.granted) {
             throw new UnprocessableEntityException({
               code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED',
@@ -1731,6 +1724,11 @@ export class SubscribersService implements CrmSubscriberReadPort {
       actorId,
     );
     return subscriber;
+  }
+
+  /** Dentro de la transacción del llamante: ¿la oportunidad ya tiene suscriptor? */
+  existsByExpedienteId(expedienteId: string, manager: EntityManager): Promise<boolean> {
+    return manager.exists(Subscriber, { where: { expedienteId } });
   }
 
   async findByExpedienteId(expedienteId: string): Promise<Subscriber | null> {

@@ -754,13 +754,14 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
       column: 'discard_reason',
       tag: 'Motivo real de descarte B4',
     });
-    await inTenant(() =>
-      expedienteService.revokeConsent(
-        ids.expedienteA,
-        ids.consent,
-        'Motivo real de revocación B4',
-        ids.actorId,
-      ),
+    // Con suscriptor, la API ya no retira el consentimiento (409): se siembra la revocación como
+    // dato anterior a esa regla, con su motivo, que la supresión debe borrar.
+    await dataSource.query(
+      `UPDATE ${q}.consent_records
+          SET status = 'RECHAZADO', accepted = false, revoked_at = now(), revoked_reason = $2,
+              revoked_by = $3
+        WHERE id = $1`,
+      [ids.consent, 'Motivo real de revocación B4', ids.actorId],
     );
     canaries.push({
       table: 'consent_records',

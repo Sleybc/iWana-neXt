@@ -518,9 +518,21 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
       [expedienteId],
     );
 
-    await inTenant(() =>
-      expedienteService.revokeConsent(expedienteId, consent!.id, 'Motivo sintético', actorId),
+    // Con suscriptor el retiro ya no se hace aquí.
+    await expect(
+      inTenant(() =>
+        expedienteService.revokeConsent(expedienteId, consent!.id, 'Motivo sintético', actorId),
+      ),
+    ).rejects.toMatchObject({ response: { code: 'CONSENT_MANAGED_BY_SUBSCRIBER' } });
+    // Oportunidad que ya quedó marcada antes de esa regla: volver a autorizar debe desbloquearla.
+    await query(
+      `UPDATE consent_records SET status = 'RECHAZADO', accepted = false, revoked_at = now()
+        WHERE id = $1`,
+      [consent!.id],
     );
+    await query('UPDATE expediente_records SET data_consent_revoked = true WHERE id = $1', [
+      expedienteId,
+    ]);
     expect(await blocked()).toBe(true);
 
     await authorize(ConsentType.CONTACTO_COMERCIAL);

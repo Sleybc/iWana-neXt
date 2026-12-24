@@ -2272,6 +2272,28 @@ describe('SubscribersService', () => {
       ).toEqual(['consent_records:c-tratamiento', 'consent_records:c-tratamiento:revocation']);
     });
 
+    it('un revocado sin fecha de retiro no otorga ni se escribe como otorgamiento', async () => {
+      await expect(
+        convertWith([['c-revocado', 'TRATAMIENTO_DATOS', 'REVOCADO']]),
+      ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' } });
+
+      expect(
+        privacyAuthorizationWritePortMock.record.mock.calls.map(([input]) => [
+          input.sourceRef,
+          input.granted,
+        ]),
+      ).toEqual([['consent_records:c-revocado', false]]);
+    });
+
+    it('a igual fecha gana el retiro', async () => {
+      // La revocación coincide con la captura (1 de octubre).
+      await expect(
+        convertWith([
+          ['c-tratamiento', 'TRATAMIENTO_DATOS', 'RECHAZADO', new Date(Date.UTC(2026, 9, 1))],
+        ]),
+      ).rejects.toMatchObject({ response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' } });
+    });
+
     it('rechaza una finalidad desconocida del expediente', async () => {
       await expect(
         convertWith([['c-desconocido', 'TIPO_DESCONOCIDO', 'ACEPTADO']]),

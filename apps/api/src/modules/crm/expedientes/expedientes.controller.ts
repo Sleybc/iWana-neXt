@@ -31,6 +31,8 @@ import {
   ApiResponse,
   ApiTags,
   getSchemaPath,
+  ApiBadRequestResponse,
+  ApiConflictResponse,
 } from '@nestjs/swagger';
 import {
   AccessPermissionKey,
@@ -835,6 +837,14 @@ export class ExpedientesController {
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_MANAGE)
   @SkipAudit()
   @ApiOperation({ summary: 'Registrar consentimiento del expediente' })
+  @ApiBadRequestResponse({
+    description:
+      'Datos no válidos, o CONSENT_ALREADY_ACCEPTED si la última respuesta de la finalidad ya es una aceptación vigente.',
+  })
+  @ApiConflictResponse({
+    description:
+      'CONSENT_MANAGED_BY_SUBSCRIBER: con suscriptor creado no se registra un rechazo ni un pendiente de tratamiento de datos o contacto comercial.',
+  })
   async createConsent(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodBodyValidationPipe(CreateConsentSchema)) dto: CreateConsentDto,
@@ -884,6 +894,10 @@ export class ExpedientesController {
   @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_CONSENTS_REVOKE)
   @SkipAudit()
   @ApiOperation({ summary: 'Revocar consentimiento del expediente' })
+  @ApiConflictResponse({
+    description:
+      'CONSENT_NOT_REVOCABLE: el registro no es la aceptación vigente de su finalidad. CONSENT_MANAGED_BY_SUBSCRIBER: con suscriptor creado, el tratamiento de datos y el contacto comercial se retiran como solicitud del titular.',
+  })
   async revokeConsent(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('consentId', ParseUUIDPipe) consentId: string,
