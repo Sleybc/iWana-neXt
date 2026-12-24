@@ -44,7 +44,12 @@ describe('AttributionsService', () => {
             .fn()
             .mockResolvedValueOnce({ id: 'exp-1' })
             .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce({ id: 'actor-1', firstName: 'Ana', lastName: 'Perez', email: 'h' }),
+            .mockResolvedValueOnce({
+              id: 'actor-1',
+              firstName: 'Ana',
+              lastName: 'Perez',
+              email: 'h',
+            }),
           create: (_entity: unknown, data: Record<string, unknown>) => data,
           save: async (_entity: unknown, data: Record<string, unknown>) => ({
             id: 'attr-1',
@@ -80,7 +85,10 @@ describe('AttributionsService', () => {
             .mockResolvedValueOnce({ id: 'exp-1' })
             .mockResolvedValueOnce({ id: 'attr-active' }),
           create: (_entity: unknown, data: Record<string, unknown>) => data,
-          save: async (_entity: unknown, data: Record<string, unknown>) => ({ id: 'attr-2', ...data }),
+          save: async (_entity: unknown, data: Record<string, unknown>) => ({
+            id: 'attr-2',
+            ...data,
+          }),
         },
       }),
     );
