@@ -15,6 +15,8 @@ Vista general y Gestión no traen migraciones ni endpoints.
 
 **Seguimiento** (commit `feat(crm)` del 2026-12-24): contacto e historial en una pantalla, próximo contacto, páginas de 8 líneas contadas en la API, y autorizaciones, visitas y revocación del origen en el historial. Trae la migración tenant 243 (`next_contact_at`, aditiva y reversible) y `PATCH /crm/expedientes/:id/next-contact`. El estable necesita el migrador antes de la API.
 
+**Regla de autorización** (commit `fix(crm)` del 2026-12-24): «Contacto operativo» ya no otorga ni retira el tratamiento de datos, ni en la oportunidad ni al crear el suscriptor ([ADR-094](../adrs/ADR-094-Modelo-Proteccion-Datos-Personales-Habeas-Data.md), enmienda 1.2, aprobada por el dueño). Sin migración ni cambio de pantalla. Evidencia: módulo comercial 2.223 pruebas en 133 suites, sin omitidas; sin el arreglo fallan 8 unitarias y 2 de integración. Después se sumó el caso «tratamiento revocado y operativo aceptado» en ambos niveles: suscriptores 130 de 130 y conversión con PostgreSQL real 23 de 23. Contratos y seguridad: aprobado.
+
 ## 2. Evidencia de Gestión
 
 Informada por la sesión que la construyó, sobre `247b31f3`; no repetida al redactar este informe.
@@ -50,7 +52,10 @@ Límites del historial: una hora de visita editada sin «reagendar» no deja reg
 - Seguimiento sin CI, sin despliegue y sin lector de pantalla a mano.
 - `next_contact_at` no está en el catálogo del disparador de la migración 178: incluirla cuando se vuelva a tocar.
 
-- Registro de G6.5 de `3e999554` y `247b31f3`: publicados en `main`; la corrida de `d28c660b`, que los contiene, terminó en verde.
+- G6.5 de Vista general y Gestión: **GO**. Corrida 51576778231 sobre `d28c660b`, en verde al primer intento.
+- Regla de autorización: antes de desplegar, contar en el estable las oportunidades sin otra autorización aceptada que «Contacto operativo»; la cuenta del 2026-12-23 usó la regla anterior. Quedan tres preguntas de dictamen (ADR-094 §7, punto 3). Sin E2E propio.
+- Autorizaciones, hallazgos preexistentes de esa revisión, sin corregir: (1) un tratamiento rechazado o pendiente después de uno aceptado bloquea la oportunidad y no deja registrar otro (`CONSENT_ALREADY_ACCEPTED`); (2) revocar en la oportunidad ya convertida no llega a `data_authorizations` y se pueden crear contratos; (3) `POST /consents` admite `REVOKED` sin fecha de retiro y puede contar como otorgamiento (por lectura, sin reproducir); (4) revocar no comprueba el estado previo.
+- Antes de desplegar, contar también los titulares cuyo último hecho contractual en `data_authorizations` proviene de «Contacto operativo»: podría tapar una revocación real.
 - Mapa real sin comprobar.
 - No se comprobó si otros E2E que guardan y recargan de inmediato tienen la misma carrera.
 - Sin la autorización de tratamiento ni soportes, el avance llega como máximo al 71 % y «Listo para instalación» pide 75 %.

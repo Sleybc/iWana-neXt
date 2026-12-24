@@ -2190,6 +2190,93 @@ describe('SubscribersService', () => {
         expect.any(Object),
       );
     });
+
+    // ADR-094 §D2, regla 5: «Contacto operativo» no otorga ni retira el tratamiento.
+    function convertWith(
+      consents: Array<[id: string, consentType: string, status: string, revokedAt?: Date]>,
+    ) {
+      const created = buildSubscriber({ id: 'sub-exp-operativo' });
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            save: async () => created,
+            findOne: async () => created,
+            find: async () =>
+              consents.map(([id, consentType, status, revokedAt = null], index) => ({
+                id,
+                consentType,
+                status,
+                legacyAccepted: status === 'ACEPTADO',
+                obtainedAt: new Date(Date.UTC(2026, 9, index + 1)),
+                updatedAt: new Date(Date.UTC(2026, 9, index + 1)),
+                revokedAt,
+                ipAddress: null,
+                legalTextVersion: 'legacy-v1',
+                channel: 'UNKNOWN',
+              })),
+          },
+        }),
+      );
+      return service.createFromExpediente(
+        'exp-operativo',
+        {
+          personType: PersonType.NATURAL,
+          customerSegment: CustomerSegment.RESIDENTIAL,
+          documentType: 'CC',
+          documentNumber: 'documento-sintetico',
+          stratum: 2,
+          email: 'operativo@example.invalid',
+          phone: '3000000000',
+          address: 'Dirección sintética',
+          partyId: 'party-test-uuid',
+        },
+        'actor-1',
+      );
+    }
+
+    it('convierte y no registra el contacto operativo rechazado después del tratamiento', async () => {
+      await expect(
+        convertWith([
+          ['c-tratamiento', 'TRATAMIENTO_DATOS', 'ACEPTADO'],
+          ['c-operativo', 'CONTACTO_OPERATIVO', 'RECHAZADO'],
+        ]),
+      ).resolves.toMatchObject({ id: 'sub-exp-operativo' });
+
+      expect(
+        privacyAuthorizationWritePortMock.record.mock.calls.map(([input]) => input.sourceRef),
+      ).toEqual(['consent_records:c-tratamiento']);
+    });
+
+    it('con solo el contacto operativo aceptado exige la autorización de tratamiento', async () => {
+      await expect(
+        convertWith([['c-operativo', 'CONTACTO_OPERATIVO', 'ACEPTADO']]),
+      ).rejects.toMatchObject({
+        response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' },
+      });
+      expect(privacyAuthorizationWritePortMock.record).not.toHaveBeenCalled();
+    });
+
+    it('el contacto operativo aceptado no restituye un tratamiento revocado', async () => {
+      // Forma que deja revokeConsent; el operativo (2 de octubre) es posterior a la revocación.
+      const revokedAt = new Date(Date.UTC(2026, 9, 1, 12));
+      await expect(
+        convertWith([
+          ['c-tratamiento', 'TRATAMIENTO_DATOS', 'RECHAZADO', revokedAt],
+          ['c-operativo', 'CONTACTO_OPERATIVO', 'ACEPTADO'],
+        ]),
+      ).rejects.toMatchObject({
+        response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' },
+      });
+      expect(
+        privacyAuthorizationWritePortMock.record.mock.calls.map(([input]) => input.sourceRef),
+      ).toEqual(['consent_records:c-tratamiento', 'consent_records:c-tratamiento:revocation']);
+    });
+
+    it('rechaza una finalidad desconocida del expediente', async () => {
+      await expect(
+        convertWith([['c-desconocido', 'TIPO_DESCONOCIDO', 'ACEPTADO']]),
+      ).rejects.toMatchObject({ response: { code: 'CONSENT_PURPOSE_UNRESOLVED' } });
+    });
   });
 
   // ── findSummaryByExpedienteId ──

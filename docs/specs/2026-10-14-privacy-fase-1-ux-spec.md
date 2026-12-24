@@ -159,7 +159,7 @@ La captura ocurre en el flujo ya existente de alta o expediente, junto al propó
 - Si la persona no otorga el tratamiento contractual, el alta no continúa y explica que se necesita para prestar y soportar el servicio. Rechazar una finalidad facultativa no bloquea el alta.
 - Luego de guardar, aparece el propósito, la versión y la fecha del evento capturado. La prueba se puede abrir desde Cumplimiento.
 
-La captura sigue la superficie existente: en el expediente o potencial usa el panel **Consentimientos** y registra la versión vigente; al convertir un expediente, sus autorizaciones se traspasan una sola vez sin volver a solicitarlas. El alta directa de una persona suscriptora solicita las autorizaciones en su formulario y exige la de prestación del servicio. Al crear un contrato para una persona ya suscriptora se comprueba que esa autorización siga vigente; si falta, se bloquea el alta con el mensaje correspondiente. Ninguno de estos recorridos de CRM permite adjuntar un archivo.
+La captura sigue la superficie existente: en el expediente o potencial usa el panel **Consentimientos** y registra la versión vigente; al convertir un expediente, sus autorizaciones se traspasan una sola vez sin volver a solicitarlas (salvo «Contacto operativo», ADR-094, enmienda 1.2). El alta directa de una persona suscriptora solicita las autorizaciones en su formulario y exige la de prestación del servicio. Al crear un contrato para una persona ya suscriptora se comprueba que esa autorización siga vigente; si falta, se bloquea el alta con el mensaje correspondiente. Ninguno de estos recorridos de CRM permite adjuntar un archivo.
 
 ## 8. Marcas visibles
 

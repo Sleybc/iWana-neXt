@@ -183,6 +183,48 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
     );
   }
 
+  /** Consentimiento de «Contacto operativo» posterior al de tratamiento. */
+  async function captureOperationalConsent(
+    expedienteId: string,
+    status: ConsentStatus,
+  ): Promise<void> {
+    await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.manager.save(
+        ConsentRecord,
+        Object.assign(new ConsentRecord(), {
+          tenantId,
+          expedienteId,
+          legacyProspectId: expedienteId,
+          consentType: ConsentType.CONTACTO_OPERATIVO,
+          status,
+          legacyAccepted: status === ConsentStatus.ACEPTADO,
+          channel: 'WEB',
+          obtainedAt: new Date('2026-10-14T12:00:00.000Z'),
+          ipAddress: '127.0.0.1',
+          legalTextVersion: 'privacy-v1',
+          evidenceRef: null,
+          revokedAt: null,
+          revokedReason: null,
+          revokedBy: null,
+        }),
+      ),
+    );
+  }
+
+  /** Filas de data_authorizations que dejó la conversión, por tipo de consentimiento de origen. */
+  async function authorizationRows(expedienteId: string): Promise<unknown[]> {
+    return runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.query(
+        `SELECT c.consent_type, a.purpose, a.granted
+           FROM data_authorizations a
+           JOIN consent_records c ON a.source_ref LIKE 'consent_records:' || c.id::text || '%'
+          WHERE c.expediente_id = $1
+          ORDER BY c.consent_type`,
+        [expedienteId],
+      ),
+    );
+  }
+
   async function persistParty(
     documentNumber: string,
     overrides: Partial<Party> = {},
@@ -961,6 +1003,93 @@ describeWithDb('B5 identidad, conversión y reintento contra PostgreSQL real', (
         `consent_records:${sourceConsents[0]?.id}`,
       ]),
     ).toBe(0);
+  });
+
+  it('el contacto operativo rechazado después del tratamiento no lo retira ni se copia', async () => {
+    const auditService = makeAuditService();
+    const conversion = new SubscriberCreationService(
+      dataSource,
+      testConfig,
+      makeSubscribersService(auditService),
+      new EventEmitter2(),
+      auditService,
+    );
+    const expediente = await createExpediente({
+      documentNumberEncrypted: encryptAes256Gcm('83000021', encryptionKey),
+    });
+    await captureOperationalConsent(expediente.id, ConsentStatus.RECHAZADO);
+
+    await TenantContext.run(context(), () =>
+      conversion.createFromExpediente(expediente.id, actorId),
+    );
+
+    expect(await countRows('subscribers', 'WHERE expediente_id = $1', [expediente.id])).toBe(1);
+    expect(await authorizationRows(expediente.id)).toEqual([
+      { consent_type: 'TRATAMIENTO_DATOS', purpose: 'TRATAMIENTO_CONTRACTUAL', granted: true },
+    ]);
+  });
+
+  it('solo el contacto operativo aceptado no autoriza la conversión', async () => {
+    const auditService = makeAuditService();
+    const conversion = new SubscriberCreationService(
+      dataSource,
+      testConfig,
+      makeSubscribersService(auditService),
+      new EventEmitter2(),
+      auditService,
+    );
+    const expediente = await createExpediente(
+      { documentNumberEncrypted: encryptAes256Gcm('83000022', encryptionKey) },
+      { withTreatmentConsent: false },
+    );
+    await captureOperationalConsent(expediente.id, ConsentStatus.ACEPTADO);
+
+    await expect(
+      TenantContext.run(context(), () => conversion.createFromExpediente(expediente.id, actorId)),
+    ).rejects.toMatchObject({
+      response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' },
+      status: 422,
+    });
+
+    expect(await countRows('subscribers', 'WHERE expediente_id = $1', [expediente.id])).toBe(0);
+    expect(await authorizationRows(expediente.id)).toEqual([]);
+  });
+
+  it('el contacto operativo aceptado no restituye un tratamiento revocado', async () => {
+    const auditService = makeAuditService();
+    const conversion = new SubscriberCreationService(
+      dataSource,
+      testConfig,
+      makeSubscribersService(auditService),
+      new EventEmitter2(),
+      auditService,
+    );
+    const expediente = await createExpediente({
+      documentNumberEncrypted: encryptAes256Gcm('83000023', encryptionKey),
+    });
+    // Forma que deja revokeConsent.
+    await runInTenantSchema(dataSource, testSchemaName, (qr) =>
+      qr.manager.update(
+        ConsentRecord,
+        { expedienteId: expediente.id },
+        {
+          status: ConsentStatus.RECHAZADO,
+          legacyAccepted: false,
+          revokedAt: new Date('2026-10-10T12:00:00.000Z'),
+        },
+      ),
+    );
+    await captureOperationalConsent(expediente.id, ConsentStatus.ACEPTADO);
+
+    await expect(
+      TenantContext.run(context(), () => conversion.createFromExpediente(expediente.id, actorId)),
+    ).rejects.toMatchObject({
+      response: { code: 'SUBSCRIBER_DATA_AUTHORIZATION_REQUIRED' },
+      status: 422,
+    });
+
+    expect(await countRows('subscribers', 'WHERE expediente_id = $1', [expediente.id])).toBe(0);
+    expect(await authorizationRows(expediente.id)).toEqual([]);
   });
 
   it('rechaza un estrato 0 histórico en persona jurídica y convierte con estrato NULL tras corregirlo', async () => {

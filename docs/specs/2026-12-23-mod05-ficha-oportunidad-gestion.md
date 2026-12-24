@@ -87,7 +87,8 @@ Los enlaces de «Pendientes» llevan a su tarjeta; los de cumplimiento legal, a 
    - `address` suma `coordinates`; `technicalFeasibility` lo pierde.
    - `legalCompliance` se rotula «Autorizaciones» y pide solo `dataTreatment`: la última
      autorización de tratamiento vigente, con **la misma regla** que exige el paso a «Listo para
-     instalación». Se extrae a una función única que usan ambos.
+     instalación». Se extrae a una función única que usan ambos. «Contacto operativo» no cuenta
+     (ADR-094, enmienda 1.2).
 3. **Bloqueo legal.** `NOT_AUTHORIZED` bloquea igual que `NO_AUTORIZA`. Como el campo deja de
    editarse, una autorización registrada y vigente prevalece sobre un valor antiguo negativo.
 4. **Consentimiento mínimo** (`buildProvisioningReadiness`, oportunidad y suscriptor): sin

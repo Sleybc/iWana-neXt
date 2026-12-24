@@ -1,7 +1,7 @@
 # PRD - MOD05 CRM Expediente Unico Progresivo
 
-**Version:** 2.1  
-**Cambios:** v2.1 (2026-10-31) añade la referencia comparativa externa no normativa de UISP CRM v1.1. Sin cambios de requisitos.  
+**Version:** 2.2  
+**Cambios:** v2.2 (2026-12-24): el contacto operativo pasa a ser una preferencia, no una autorizacion obligatoria (ADR-094, enmienda 1.2). v2.1 (2026-10-31) añade la referencia comparativa externa no normativa de UISP CRM v1.1. Sin cambios de requisitos.  
 **Ruta estable:** el sufijo `v2.0` del nombre es el del alta; la versión vigente es la de esta cabecera.  
 **Estado:** Aprobado  
 **Fecha:** 2026-03-23  
@@ -55,7 +55,7 @@ El modelo Expediente Unico Progresivo unifica en un solo registro toda la inform
 - 8 secciones de captura progresiva: identificacion, contacto, ubicacion, interes comercial, viabilidad tecnica, consentimiento legal, facturacion, instalacion.
 - 8 estados de pipeline: NUEVO_POTENCIAL → PRECALIFICADO → VALIDANDO_COBERTURA → EN_COTIZACION → LISTO_PARA_INSTALACION → INSTALACION_AGENDADA → CLIENTE_ACTIVO → DESCARTADO.
 - Completitud general por 7 secciones oficiales: identificacion, direccion, contacto, viabilidad tecnica, interes del cliente, cumplimiento legal y soportes documentales.
-- Consentimiento triple conforme a Ley 1581: tratamiento de datos, contacto comercial, contacto operativo.
+- Autorizaciones conforme a Ley 1581: tratamiento de datos y contacto comercial. El contacto operativo se registra como preferencia (ADR-094, enmienda 1.2).
 - Entidades hijas: ContactAttempt, ConsentRecord v2, CoverageCheck, StatusChange.
 - Cifrado AES-256-GCM para PII: documentNumber, phones, emails, altContactPhone, siteContactPhone.
 - Validacion por transicion: cada cambio de estado tiene campos minimos requeridos.
@@ -197,7 +197,7 @@ El modelo Expediente Unico Progresivo unifica en un solo registro toda la inform
 | RNF-02 | Rendimiento listado   | Paginacion offset con total; < 200ms para 100 registros                      |
 | RNF-03 | Multi-tenant          | Aislamiento total por schema PostgreSQL                                      |
 | RNF-04 | Validacion Zod        | En todos los boundaries de entrada (create, updateSection, transitionStatus) |
-| RNF-05 | Consentimiento triple | Ley 1581: DATA_TREATMENT, COMMERCIAL_CONTACT, OPERATIONAL_CONTACT            |
+| RNF-05 | Autorizaciones | Ley 1581: DATA_TREATMENT, COMMERCIAL_CONTACT; OPERATIONAL_CONTACT es preferencia |
 | RNF-06 | Auditoria status      | Cada transicion registrada en StatusChange con changedBy = actor real        |
 | RNF-07 | Degradacion segura    | CompletenessCalculator tolera errores DB (42P01/42703) sin crash             |
 | RNF-08 | Accesibilidad portal  | WCAG 2.2 AA; labels en espanol                                               |
@@ -269,13 +269,13 @@ Reglas:
 
 ---
 
-## 8. Consentimiento triple (Ley 1581)
+## 8. Autorizaciones y preferencia de contacto (Ley 1581)
 
 | Tipo                | Proposito                                             | Momento                         |
 | ------------------- | ----------------------------------------------------- | ------------------------------- |
 | DATA_TREATMENT      | Autorizacion para tratamiento de datos personales     | Antes de almacenar PII          |
 | COMMERCIAL_CONTACT  | Autorizacion para contacto con fines comerciales      | Al avanzar a PRECALIFICADO      |
-| OPERATIONAL_CONTACT | Autorizacion para contacto operativo post-instalacion | Antes de LISTO_PARA_INSTALACION |
+| OPERATIONAL_CONTACT | Preferencia de contacto operativo; no autoriza ni retira | Opcional                        |
 
 Cada consentimiento registra: canal, fecha, IP, version del texto legal, referencia de evidencia.
 
@@ -345,7 +345,7 @@ Cada consentimiento registra: canal, fecha, IP, version del texto legal, referen
 
 ### Ley 1581/2012 — Habeas Data
 
-- Consentimiento triple obligatorio (DATA_TREATMENT, COMMERCIAL_CONTACT, OPERATIONAL_CONTACT).
+- Consentimiento obligatorio (DATA_TREATMENT, COMMERCIAL_CONTACT). OPERATIONAL_CONTACT es preferencia (ADR-094, enmienda 1.2).
 - Derechos ARCO via ArcoRequest entity.
 - PII cifrada at-rest con AES-256-GCM (6 campos).
 - Evidencia de consentimiento: canal, IP, version texto legal, referencia.

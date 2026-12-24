@@ -19,20 +19,16 @@ export const DATA_AUTHORIZATION_CONSENT_FIELDS: (keyof ConsentRecord)[] = [
 ];
 
 /**
- * Autorización de tratamiento vigente: el último hecho (otorgamiento o revocación) de los
- * consentimientos contractuales y operativos es un otorgamiento. Es la regla del paso a
- * «Listo para instalación», del avance y de la preparación para aprovisionamiento.
+ * Autorización de tratamiento vigente: el último hecho (otorgamiento o revocación) de «Tratamiento
+ * de datos» es un otorgamiento. «Contacto operativo» es una preferencia de contacto y no cuenta
+ * (ADR-094 §D2, regla 5). Es la regla del paso a «Listo para instalación», del avance y de la
+ * preparación para aprovisionamiento.
  */
 export function hasCurrentDataAuthorization(consents: readonly AuthorizationConsent[]): boolean {
   const timeline: Array<{ granted: boolean; at: Date }> = [];
 
   for (const consent of consents) {
-    if (
-      consent.consentType !== ConsentType.TRATAMIENTO_DATOS &&
-      consent.consentType !== ConsentType.CONTACTO_OPERATIVO
-    ) {
-      continue;
-    }
+    if (consent.consentType !== ConsentType.TRATAMIENTO_DATOS) continue;
 
     const revokedAt =
       consent.revokedAt ?? (consent.status === ConsentStatus.REVOCADO ? consent.updatedAt : null);

@@ -127,7 +127,7 @@ flowchart LR
 
 1. **Captura de la autorización (A18 y A24)**
    - En el expediente o el potencial, sin Party, el registro queda en la tabla local con la versión vigente y el medio del titular.
-   - En la conversión, dentro de la transacción del alta: `ensurePartyWithRole` → traspaso idempotente con la fecha y el medio originales (`LEGACY_IMPORT` si no resuelve) → exigir `TRATAMIENTO_CONTRACTUAL`; si falta, 422 y rollback.
+   - En la conversión, dentro de la transacción del alta: `ensurePartyWithRole` → traspaso idempotente (sin «Contacto operativo», ADR-094, enmienda 1.2) con la fecha y el medio originales (`LEGACY_IMPORT` si no resuelve) → exigir `TRATAMIENTO_CONTRACTUAL`; si falta, 422 y rollback.
    - En el alta directa, `authorizations[]` llega con `authorizationChannel`.
    - El alta de contrato exige la autorización vigente.
 2. **Solicitud del titular**

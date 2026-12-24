@@ -2633,16 +2633,16 @@ describe('ExpedienteService', () => {
         status: ConsentStatus.ACEPTADO,
         legacyAccepted: true,
         obtainedAt: new Date('2026-10-15T10:00:00.000Z'),
-        revokedAt: null,
-        updatedAt: new Date('2026-10-15T10:00:00.000Z'),
+        revokedAt: new Date('2026-10-15T12:00:00.000Z'),
+        updatedAt: new Date('2026-10-15T12:00:00.000Z'),
       },
       {
         consentType: ConsentType.CONTACTO_OPERATIVO,
-        status: ConsentStatus.REVOCADO,
+        status: ConsentStatus.ACEPTADO,
         legacyAccepted: true,
-        obtainedAt: new Date('2026-10-15T11:00:00.000Z'),
-        revokedAt: new Date('2026-10-15T12:00:00.000Z'),
-        updatedAt: new Date('2026-10-15T12:00:00.000Z'),
+        obtainedAt: new Date('2026-10-15T13:00:00.000Z'),
+        revokedAt: null,
+        updatedAt: new Date('2026-10-15T13:00:00.000Z'),
       },
     ]);
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>

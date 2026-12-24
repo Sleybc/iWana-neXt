@@ -657,6 +657,8 @@ export class SubscribersService implements CrmSubscriberReadPort {
           });
           const timeline: Array<{ purpose: DataPurpose; granted: boolean; at: Date }> = [];
           for (const consent of sourceConsents) {
+            // Preferencia de contacto: se queda en consent_records (ADR-094 §D2, regla 5).
+            if (consent.consentType === ConsentType.CONTACTO_OPERATIVO) continue;
             const purpose = this.mapConsentPurpose(consent.consentType);
             const revokedAt =
               consent.revokedAt ??
@@ -2229,7 +2231,6 @@ export class SubscribersService implements CrmSubscriberReadPort {
   private mapConsentPurpose(consentType: string): DataPurpose {
     switch (consentType) {
       case ConsentType.TRATAMIENTO_DATOS:
-      case ConsentType.CONTACTO_OPERATIVO:
         return 'TRATAMIENTO_CONTRACTUAL';
       case ConsentType.CONTACTO_COMERCIAL:
         return 'CONTACTO_COMERCIAL';

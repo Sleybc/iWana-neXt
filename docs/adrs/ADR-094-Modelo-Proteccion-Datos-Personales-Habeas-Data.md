@@ -1,9 +1,10 @@
 # ADR-094: Modelo de protección de datos personales (Habeas Data) para iWana neXt
 
-**Versión:** 1.1
+**Versión:** 1.2
 **Estado:** Aprobado
 **Aprobado por:** CTO — 2026-10-14, sin cambios de contenido. Con la aprobación se adopta la **retención de prospectos sin contrato en 24 meses** (§D7, §7.2). El número de módulo de `privacy` queda pendiente del roadmap. Los puntos ⚠ siguen pendientes de dictamen jurídico y **bloquean producción**, no la construcción
 **Enmienda 1.1:** aprobada por el CTO el 2026-11-08. Añade a §D7 la retención del expediente de vinculación y la renuncia al cobro por ISP. Se basa en el criterio jurídico contrastado en [INFORME-PRIVACY-CONTRASTE-DICTAMEN-JURIDICO-v1.0](../informes/INFORME-PRIVACY-CONTRASTE-DICTAMEN-JURIDICO-v1.0.md) §8. Ese texto **no tiene firma de abogado registrada**: el CTO asume el criterio, y la firma sigue pendiente para `docs/legal/`
+**Enmienda 1.2:** aprobada por el dueño el 2026-12-24. En §D2, «Contacto operativo» deja de otorgar o retirar `TRATAMIENTO_CONTRACTUAL`. ⚠ Es una decisión de producto, **sin criterio jurídico**: ver §7, punto 3
 **Fecha:** 2026-10-14
 **Modo activo:** Architect + Product Architect
 **Autor:** AI-EM-ARCH
@@ -76,7 +77,7 @@ Tabla `data_authorizations`, una fila por evento, **nunca UPDATE ni DELETE**: un
 | Campo | Regla |
 | --- | --- |
 | `party_id`, `purpose`, `granted` | — |
-| `purpose` | `TRATAMIENTO_CONTRACTUAL` (prestación, facturación, soporte y contacto operativo) · `CONTACTO_COMERCIAL` · `REPORTE_CENTRALES_RIESGO` (Ley 1266: exige autorización previa expresa) · `DATOS_BIOMETRICOS` (sensible; siempre facultativa) |
+| `purpose` | `TRATAMIENTO_CONTRACTUAL` (prestación, facturación, soporte y contacto operativo; entre los registros de la oportunidad, solo la otorga o retira «Tratamiento de datos», enmienda 1.2) · `CONTACTO_COMERCIAL` · `REPORTE_CENTRALES_RIESGO` (Ley 1266: exige autorización previa expresa) · `DATOS_BIOMETRICOS` (sensible; siempre facultativa) |
 | `kind` | `GRANT`, `REVOCATION` o `LEGACY_IMPORT` |
 | `channel` y `evidence_ref` | Firma escaneada, grabación de voz o casilla web; la evidencia es un adjunto de Media de uso propio |
 | `legal_text_id` | Versión del aviso o autorización aceptada, con el **SHA-256 del texto** (D6) |
@@ -90,9 +91,16 @@ Reglas:
 4. **Migración:**
    - `consent_records` y `habeas_data_consents` → `data_authorizations`, por la cadena expediente → suscriptor → party.
    - `TRATAMIENTO_DATOS` → `TRATAMIENTO_CONTRACTUAL`; `CONTACTO_COMERCIAL` sin cambio.
-   - `CONTACTO_OPERATIVO` → se absorbe en `TRATAMIENTO_CONTRACTUAL` y la preferencia de canal se conserva aparte.
+   - `CONTACTO_OPERATIVO` → se absorbió en `TRATAMIENTO_CONTRACTUAL` en la migración 146; la preferencia de canal se conserva aparte. Para lo posterior rige la regla 5.
    - Lo que no tenga evidencia queda `LEGACY_IMPORT` con `evidence_ref = null`, y un **reporte** para que el ISP recolecte la prueba.
    - Nada se descarta.
+5. **«Contacto operativo» es una preferencia de contacto (enmienda 1.2).** No otorga ni retira `TRATAMIENTO_CONTRACTUAL`, en ningún estado.
+   - **Por qué:** como último registro, rechazarlo o dejarlo pendiente anulaba una autorización de tratamiento vigente e impedía convertir la oportunidad (422). Si después se otorgaba el tratamiento, el rechazo quedaba en el historial como retiro. Aceptarlo valía como autorización de tratamiento sin que el titular la hubiera dado con ese nombre.
+   - **Dónde rige:** el paso a «Listo para instalación», el avance, la preparación del servicio y la conversión en suscriptor, con una sola regla. La conversión no copia esos registros a `data_authorizations`; siguen en `consent_records`, que conserva el rechazo y la revocación pero no es de solo-anexar.
+   - **PRD:** reemplaza el «consentimiento triple obligatorio» de [PRD-MOD05](../prds/PRD-MOD05-CRM-DEFINICION-v2.0.md) §8 en cuanto al contacto operativo.
+   - **Efecto:** una oportunidad que solo tenga aceptado el contacto operativo pasa a pedir la autorización de tratamiento. En la preparación del servicio se conserva el valor antiguo `AUTHORIZED` (spec de Gestión, §6.4).
+   - **Sin cambio:** las filas ya escritas en `data_authorizations`, incluidas las de la migración 146: siguen rigiendo para los suscriptores ya creados y se identifican por `source_ref`.
+   - **Descartado:** quitar solo el efecto del rechazo; la pantalla seguiría pidiendo una autorización que la API da por cumplida.
 
 ### D3. Solicitudes del titular con reloj legal
 
@@ -256,7 +264,8 @@ Copias de seguridad: anonimizar no reescribe backups. Su rotación debe ser meno
    - el plazo de reporte de incidentes;
    - la aplicabilidad de la Ley 2300 a la cobranza de un ISP;
    - el contrato de transmisión iWana–ISP;
-   - la rotación de backups.
+   - la rotación de backups;
+   - enmienda 1.2: el valor de las aceptaciones de «Contacto operativo» ya usadas como autorización, qué hacer con las filas que dejaron en `data_authorizations`, y si rechazar esa preferencia obliga a algo frente a los avisos del servicio.
 
    **Ninguno bloquea la aprobación; sí bloquean producción.**
 

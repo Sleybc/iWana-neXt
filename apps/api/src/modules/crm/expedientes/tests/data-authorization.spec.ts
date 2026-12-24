@@ -18,10 +18,22 @@ describe('hasCurrentDataAuthorization', () => {
   it.each<[string, ConsentRecord[], boolean]>([
     ['sin consentimientos', [], false],
     ['autorización aceptada', [consent(1)], true],
-    [
-      'autorización de contacto operativo',
-      [consent(1, { consentType: 'CONTACTO_OPERATIVO' })],
+    ['solo contacto operativo', [consent(1, { consentType: 'CONTACTO_OPERATIVO' })], false],
+    ...(
+      [
+        ['rechazado', { status: 'RECHAZADO', legacyAccepted: false }],
+        ['pendiente', { status: 'PENDIENTE', legacyAccepted: false }],
+        ['revocado', { status: 'REVOCADO', revokedAt: at(3) }],
+      ] as const
+    ).map(([estado, operativo]): [string, ConsentRecord[], boolean] => [
+      `tratamiento aceptado y contacto operativo ${estado} después`,
+      [consent(1), consent(2, { consentType: 'CONTACTO_OPERATIVO', ...operativo })],
       true,
+    ]),
+    [
+      'tratamiento revocado y contacto operativo aceptado después',
+      [consent(1, { revokedAt: at(2) }), consent(3, { consentType: 'CONTACTO_OPERATIVO' })],
+      false,
     ],
     ['solo contacto comercial', [consent(1, { consentType: 'CONTACTO_COMERCIAL' })], false],
     ['pendiente', [consent(1, { status: 'PENDIENTE', legacyAccepted: false })], false],
