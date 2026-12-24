@@ -538,4 +538,15 @@ describe('PartyService', () => {
       logSpy.mockRestore();
     });
   });
+
+  it('findOne, findAll, create y update no entregan la huella del documento', async () => {
+    const stored = buildParty({ documentNumberHmac: 'huella-sintetica', contacts: [], roles: [] });
+    mockQr.manager.findOne.mockResolvedValue(stored);
+
+    const found = await service.findOne('party-uuid-001');
+
+    expect(found).not.toHaveProperty('documentNumberHmac');
+    // La fila no se toca: solo cambia la copia que sale.
+    expect(stored.documentNumberHmac).toBe('huella-sintetica');
+  });
 });

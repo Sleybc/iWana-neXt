@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccessControlModule } from '../access-control/access-control.module';
+import { AuditModule } from '../audit/audit.module';
+import { PrivacyModule } from '../privacy/privacy.module';
 import { PartiesController } from './parties.controller';
 import { PartyService } from './services/party.service';
 import { PartyRoleService } from './services/party-role.service';
@@ -33,6 +35,9 @@ import { PartiesPrivacyModule } from './privacy/parties-privacy.module';
     TypeOrmModule.forFeature([Party, PartyRole, PartyContact]),
     PartiesPrivacyModule,
     AccessControlModule,
+    // Marcas de bloqueo por puerto y constancia de las lecturas protegidas.
+    PrivacyModule,
+    AuditModule,
   ],
   controllers: [PartiesController],
   providers: [

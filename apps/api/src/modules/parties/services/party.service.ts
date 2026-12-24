@@ -11,6 +11,7 @@ import { DataSource, IsNull, Not } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { PartyStatus, PartyRoleStatus } from '@iwana/shared';
 import { createPartyPiiCrypto } from '../party-pii.util';
+import { toPartyContactResponse } from '../dto/party-contact-response.dto';
 import { Party } from '../entities/party.entity';
 import { PartyRole } from '../entities/party-role.entity';
 import { CreatePartyDto, CreatePartySchema } from '../dto/create-party.dto';
@@ -185,11 +186,14 @@ export class PartyService {
         throw new NotFoundException(`Party ${id} no encontrado`);
       }
 
-      party.contacts = (party.contacts ?? []).map((contact) => ({
-        ...contact,
-        value: contact.valueEncrypted ? this.pii.decrypt(contact.valueEncrypted) : '',
-      }));
-      return this.decryptParty(party);
+      // Los contactos salen sin el valor cifrado ni su huella.
+      const contacts = (party.contacts ?? []).map((contact) =>
+        toPartyContactResponse(
+          contact,
+          contact.valueEncrypted ? this.pii.decrypt(contact.valueEncrypted) : '',
+        ),
+      );
+      return Object.assign(this.decryptParty(party), { contacts });
     });
   }
 
@@ -283,9 +287,12 @@ export class PartyService {
     });
   }
 
+  /** Copia que sale del servicio: documento descifrado y sin la huella de búsqueda. */
   private decryptParty(party: Party): Party {
-    return Object.assign(new Party(), party, {
+    const view = Object.assign(new Party(), party, {
       documentNumber: this.pii.decrypt(party.documentNumber),
     });
+    delete (view as Partial<Party>).documentNumberHmac;
+    return view;
   }
 }

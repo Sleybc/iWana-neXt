@@ -20,6 +20,9 @@ describe('PartyContactService', () => {
   let service: PartyContactService;
   let mockDataSource: jest.Mocked<DataSource>;
   let mockQr: any;
+  let privacyMarks: { activeMarks: jest.Mock };
+  let auditService: { logWithin: jest.Mock };
+  const reader = { userId: 'usr-1', role: 'ADMIN', permissions: ['parties.read'] };
   const configService = {
     getOrThrow: () => '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
     get: () => undefined,
@@ -35,7 +38,11 @@ describe('PartyContactService', () => {
         update: jest.fn(),
         remove: jest.fn(),
       },
+      // Fila del tercero: activo y sin suprimir salvo que la prueba diga otra cosa.
+      query: jest.fn().mockResolvedValue([{ anonymized_at: null, deleted_at: null }]),
     };
+    privacyMarks = { activeMarks: jest.fn().mockResolvedValue({}) };
+    auditService = { logWithin: jest.fn() };
 
     (runInTenantSchema as jest.Mock).mockImplementation(
       (_ds: unknown, _schema: string, fn: (qr: typeof mockQr) => Promise<unknown>) => fn(mockQr),
@@ -45,7 +52,12 @@ describe('PartyContactService', () => {
       createQueryRunner: jest.fn().mockReturnValue(mockQr),
     } as unknown as jest.Mocked<DataSource>;
 
-    service = new PartyContactService(mockDataSource, configService);
+    service = new PartyContactService(
+      mockDataSource,
+      configService,
+      privacyMarks as never,
+      auditService as never,
+    );
   });
 
   afterEach(() => {
@@ -103,7 +115,9 @@ describe('PartyContactService', () => {
         }),
       );
       expect(mockQr.manager.save).toHaveBeenCalledWith(PartyContact, newContact);
-      expect(result).toEqual(newContact);
+      expect(result).toMatchObject({ id: newContact.id, value: 'nuevo@example.invalid' });
+      expect(result).not.toHaveProperty('valueEncrypted');
+      expect(result).not.toHaveProperty('valueHmac');
     });
 
     it('actualiza contacto existente del mismo tipo (upsert real)', async () => {
@@ -183,7 +197,7 @@ describe('PartyContactService', () => {
       ];
       mockQr.manager.find.mockResolvedValue(contacts);
 
-      const result = await service.list('party-uuid-001');
+      const result = await service.list('party-uuid-001', reader);
 
       expect(TenantContext.getOrThrow).toHaveBeenCalled();
       expect(runInTenantSchema).toHaveBeenCalled();
@@ -196,9 +210,68 @@ describe('PartyContactService', () => {
     it('retorna lista vacía cuando no hay contactos', async () => {
       mockQr.manager.find.mockResolvedValue([]);
 
-      const result = await service.list('party-uuid-001');
+      const result = await service.list('party-uuid-001', reader);
 
       expect(result).toEqual([]);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  describe('titular bloqueado o suprimido', () => {
+    const dto = { type: PartyContactType.EMAIL, value: 'x@example.invalid', isPrimary: false };
+    const blocked = () =>
+      privacyMarks.activeMarks.mockResolvedValue({ 'party-uuid-001': ['DATOS_BLOQUEADOS'] });
+    const writes = [
+      ['upsert', () => service.upsert('party-uuid-001', dto)],
+      ['delete', () => service.delete('party-uuid-001', 'contact-uuid-001')],
+    ] as const;
+
+    it.each(writes)('%s: bloquea la fila y rechaza al titular bloqueado', async (_n, write) => {
+      blocked();
+      await expect(write()).rejects.toMatchObject({ response: { code: 'PRIVACY_DATA_BLOCKED' } });
+      expect(mockQr.query.mock.calls[0][0]).toContain('FOR UPDATE');
+      expect(mockQr.manager.save).not.toHaveBeenCalled();
+      expect(mockQr.manager.remove).not.toHaveBeenCalled();
+    });
+
+    it.each(writes)('%s: rechaza al suprimido, aunque esté dado de baja', async (_n, write) => {
+      mockQr.query.mockResolvedValue([{ anonymized_at: new Date(), deleted_at: new Date() }]);
+      await expect(write()).rejects.toMatchObject({
+        response: { code: 'PRIVACY_TITULAR_ANONYMIZED' },
+      });
+    });
+
+    it.each(writes)('%s: tercero inexistente responde 404', async (_n, write) => {
+      mockQr.query.mockResolvedValue([]);
+      await expect(write()).rejects.toThrow(NotFoundException);
+    });
+
+    it('list: sin privacy.read no entrega ni busca los contactos', async () => {
+      blocked();
+      // El permiso de CRM tampoco abre Parties.
+      for (const permissions of [['parties.read'], ['crm.blocked_data.read']]) {
+        await expect(
+          service.list('party-uuid-001', { ...reader, permissions }),
+        ).rejects.toMatchObject({ response: { code: 'PRIVACY_DATA_BLOCKED' } });
+      }
+      expect(mockQr.manager.find).not.toHaveBeenCalled();
+    });
+
+    it('list: con privacy.read entrega y audita; sin asiento responde 503', async () => {
+      blocked();
+      mockQr.manager.find.mockResolvedValue([buildContact()]);
+      const privileged = { ...reader, permissions: ['parties.read', 'privacy.read'] };
+
+      await expect(service.list('party-uuid-001', privileged)).resolves.toHaveLength(1);
+      expect(auditService.logWithin).toHaveBeenCalledWith(
+        expect.objectContaining({ entityType: 'Party', entityId: 'party-uuid-001' }),
+        mockQr.manager,
+      );
+
+      auditService.logWithin.mockRejectedValue(new Error('sin auditoría'));
+      await expect(service.list('party-uuid-001', privileged)).rejects.toMatchObject({
+        response: { code: 'PRIVACY_AUDIT_UNAVAILABLE' },
+      });
     });
   });
 

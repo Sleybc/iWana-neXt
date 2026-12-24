@@ -1,0 +1,363 @@
+import { randomUUID } from 'node:crypto';
+import { CanActivate, ExecutionContext, INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { APP_INTERCEPTOR, Reflector } from '@nestjs/core';
+import { getDataSourceToken } from '@nestjs/typeorm';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { dataSourceOptions, runInTenantSchema, TenantContext } from '@iwana/db';
+import {
+  AccessPermissionKey,
+  DocumentTypeParty,
+  PartyContactType,
+  PartyRoleType,
+  PartyType,
+} from '@iwana/shared';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { AudienceGuard } from '../auth/guards/audience.guard';
+import { PermissionsGuard } from '../access-control/guards/permissions.guard';
+import { EffectivePermissionsService } from '../access-control/services/effective-permissions.service';
+import { AuditActorResolver } from '../audit/audit-actor.resolver';
+import { AuditInterceptor } from '../audit/audit.interceptor';
+import { AuditService } from '../audit/audit.service';
+import { PlatformAuditService } from '../audit/platform-audit.service';
+import { IPrivacyMarksReadPort } from '../privacy/ports/privacy-marks-read.port';
+import { PrivacyMarksAdapter } from '../privacy/marks/privacy-marks.adapter';
+import { PartiesController } from './parties.controller';
+import { PartyService } from './services/party.service';
+import { PartyRoleService } from './services/party-role.service';
+import { PartyContactService } from './services/party-contact.service';
+import { PartyWriteAdapter } from './adapters/party-write.adapter';
+import { PartyTitularErasureParticipant } from './privacy/party-titular-erasure.participant';
+import {
+  applyTenantMigrationsInOrder,
+  createTenantDataSource,
+} from '../../../../../packages/database/src/migrations/tenant/runner';
+import { ephemeralSchemaName } from '../../../../../packages/database/test/ephemeral-schema';
+
+const dbAvailable = process.env['IWANA_DB_INTEGRATION_AVAILABLE'] === 'true';
+const describeWithDb = dbAvailable ? describe : describe.skip;
+
+const VALUE = 'contacto.sintetico@example.invalid';
+const METADATA = 'metadato-sintetico';
+
+/** Contactos de un tercero frente a bloqueo y supresión, y lo que sale por la API y la auditoría. */
+describeWithDb('Contactos de Parties: privacidad — PostgreSQL real', () => {
+  const tenant = {
+    tenantId: randomUUID(),
+    schemaName: ephemeralSchemaName('tenant_party_priv_'),
+    tenantSlug: `party-priv-${randomUUID().slice(0, 8)}`,
+  };
+  const actorId = randomUUID();
+  let permissions: AccessPermissionKey[] = [];
+  let dataSource: DataSource;
+  let app: INestApplication;
+  let writer: PartyWriteAdapter;
+  const config = new ConfigService();
+
+  const inTenant = <T>(work: Parameters<typeof runInTenantSchema<T>>[2]) =>
+    runInTenantSchema(dataSource, tenant.schemaName, work);
+  const query = <T>(sql: string, params: unknown[] = []) =>
+    inTenant((qr) => qr.query(sql, params)) as Promise<T>;
+
+  const importParty = () =>
+    TenantContext.run(tenant, () =>
+      inTenant(async (qr) => {
+        const result = await writer.ensurePartyWithRole(
+          {
+            partyType: PartyType.NATURAL,
+            documentType: DocumentTypeParty.CC,
+            documentNumber: String(Math.floor(Math.random() * 1e10)),
+            displayName: 'Persona sintética',
+          },
+          PartyRoleType.CUSTOMER,
+          { manager: qr.manager },
+        );
+        await writer.addContactsIfAbsent(
+          result.partyId,
+          [{ type: PartyContactType.PHONE, value: '3000000000' }],
+          { manager: qr.manager },
+        );
+        return result.partyId;
+      }),
+    );
+  const block = (partyId: string) =>
+    query(
+      `INSERT INTO party_privacy_marks (party_id, mark, event) VALUES ($1, 'DATOS_BLOQUEADOS', 'OPEN')`,
+      [partyId],
+    );
+  const erase = (partyId: string, qr: Parameters<PartyTitularErasureParticipant['apply']>[1]) =>
+    new PartyTitularErasureParticipant(config).apply(
+      { partyId, requestId: randomUUID(), subscriberIds: [], expedienteIds: [], userIds: [] },
+      qr,
+      'apply',
+    );
+  const contactRows = (partyId: string) =>
+    query<Array<{ id: string; value_encrypted: string | null; value_hmac: string | null }>>(
+      'SELECT id, value_encrypted, value_hmac FROM party_contact WHERE party_id = $1 ORDER BY type',
+      [partyId],
+    );
+
+  const http = () => request(app.getHttpServer());
+  const contactsUrl = (partyId: string) => `/parties/${partyId}/contacts`;
+  const body = {
+    type: PartyContactType.EMAIL,
+    value: VALUE,
+    isPrimary: false,
+    metadata: { nota: METADATA },
+  };
+  const expectNoCipher = (payload: unknown) => {
+    expect(JSON.stringify(payload)).not.toMatch(/valueEncrypted|valueHmac/u);
+  };
+
+  beforeAll(async () => {
+    dataSource = new DataSource({
+      ...dataSourceOptions,
+      entities: [
+        `${__dirname}/../../../../../packages/database/src/entities/*.entity.ts`,
+        `${__dirname}/entities/*.entity.ts`,
+        `${__dirname}/../privacy/entities/party-privacy-mark.entity.ts`,
+      ],
+      migrations: [],
+      logging: false,
+    });
+    await dataSource.initialize();
+    await dataSource.query(`CREATE SCHEMA "${tenant.schemaName}"`);
+    await dataSource.query(
+      `INSERT INTO public.tenants (id, name, slug, schema_name, status, contact_email)
+       VALUES ($1, 'Parties privacidad', $2, $3, 'ACTIVE', 'integration@example.invalid')`,
+      [tenant.tenantId, tenant.tenantSlug, tenant.schemaName],
+    );
+    const migrations = createTenantDataSource(dataSource, tenant.schemaName, tenant.tenantSlug);
+    await migrations.initialize();
+    await applyTenantMigrationsInOrder(migrations);
+    await migrations.destroy();
+
+    const moduleRef = await Test.createTestingModule({
+      controllers: [PartiesController],
+      providers: [
+        Reflector,
+        PartyService,
+        PartyRoleService,
+        PartyContactService,
+        PartyWriteAdapter,
+        PrivacyMarksAdapter,
+        { provide: IPrivacyMarksReadPort, useExisting: PrivacyMarksAdapter },
+        AuditService,
+        PlatformAuditService,
+        { provide: AuditActorResolver, useValue: {} },
+        { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
+        { provide: ConfigService, useValue: config },
+        { provide: getDataSourceToken(), useValue: dataSource },
+        {
+          provide: EffectivePermissionsService,
+          useValue: { getEffectivePermissionsForUser: async () => permissions },
+        },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate: (context: ExecutionContext) => {
+          context.switchToHttp().getRequest().user = {
+            sub: actorId,
+            role: 'ADMIN',
+            type: 'tenant',
+          };
+          return true;
+        },
+      } satisfies CanActivate)
+      .overrideGuard(AudienceGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(PermissionsGuard)
+      .useClass(PermissionsGuard)
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.use((_req: unknown, _res: unknown, next: () => void) => {
+      TenantContext.run(tenant, next);
+    });
+    await app.listen(0);
+    writer = moduleRef.get(PartyWriteAdapter);
+  }, 300_000);
+
+  afterAll(async () => {
+    await app?.close();
+    if (dataSource?.isInitialized) {
+      await dataSource.query(`DROP SCHEMA IF EXISTS "${tenant.schemaName}" CASCADE`);
+      await dataSource.query('DELETE FROM public.tenants WHERE id = $1', [tenant.tenantId]);
+      await dataSource.destroy();
+    }
+  });
+
+  beforeEach(() => {
+    permissions = [AccessPermissionKey.PARTIES_READ, AccessPermissionKey.PARTIES_MANAGE];
+  });
+
+  it('las respuestas no llevan el valor cifrado ni la huella, y el asiento no lleva el dato', async () => {
+    const partyId = await importParty();
+    const created = await http().post(contactsUrl(partyId)).send(body).expect(201);
+    const listed = await http().get(contactsUrl(partyId)).expect(200);
+    const party = await http().get(`/parties/${partyId}`).expect(200);
+    for (const response of [created, listed, party]) expectNoCipher(response.body);
+    expect(created.body.data).toMatchObject({ value: VALUE, type: 'EMAIL' });
+    expect(listed.body.data.map((item: { value: string }) => item.value)).toContain(VALUE);
+    expect(party.body.data.contacts).toHaveLength(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const audit = await query<Array<{ new_value: unknown; ip_address: string | null }>>(
+      `SELECT new_value, ip_address FROM audit_logs WHERE entity_id = $1 AND action = 'CREATE'`,
+      [partyId],
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.ip_address).toBeTruthy();
+    expect(audit[0]!.new_value).toMatchObject({ type: 'EMAIL', partyId });
+    expect(JSON.stringify(audit)).not.toMatch(
+      new RegExp(`${VALUE}|${METADATA}|valueEncrypted|valueHmac|"value"|metadata`, 'u'),
+    );
+  });
+
+  it('bloqueado: no se escribe, y solo privacy.read lee, dejando constancia', async () => {
+    const partyId = await importParty();
+    await block(partyId);
+    const before = await contactRows(partyId);
+
+    for (const call of [
+      http().post(contactsUrl(partyId)).send(body),
+      http().delete(`${contactsUrl(partyId)}/${before[0]!.id}`),
+    ]) {
+      const response = await call;
+      expect([response.status, response.body.code]).toEqual([409, 'PRIVACY_DATA_BLOCKED']);
+    }
+    expect(await contactRows(partyId)).toEqual(before);
+
+    const denied = await http().get(contactsUrl(partyId));
+    expect([denied.status, denied.body.code]).toEqual([403, 'PRIVACY_DATA_BLOCKED']);
+
+    permissions.push(AccessPermissionKey.PRIVACY_READ);
+    expectNoCipher((await http().get(contactsUrl(partyId)).expect(200)).body);
+    const trail = await query<Array<{ new_value: unknown }>>(
+      `SELECT new_value FROM audit_logs WHERE entity_id = $1 AND action = 'LIST_ACCESS'`,
+      [partyId],
+    );
+    expect(trail).toEqual([
+      { new_value: expect.objectContaining({ grantedBy: 'PRIVACY_READ', blockedServed: 1 }) },
+    ]);
+  });
+
+  it('ficha del tercero: la misma política que sus contactos', async () => {
+    const partyId = await importParty();
+    await http().post(contactsUrl(partyId)).send(body).expect(201);
+    await block(partyId);
+
+    const denied = await http().get(`/parties/${partyId}`);
+    expect([denied.status, denied.body.code]).toEqual([403, 'PRIVACY_DATA_BLOCKED']);
+    expect(JSON.stringify(denied.body)).not.toContain(VALUE);
+
+    permissions.push(AccessPermissionKey.PRIVACY_READ);
+    const served = await http().get(`/parties/${partyId}`).expect(200);
+    expect(JSON.stringify(served.body)).toContain(VALUE);
+    expect(served.body.data).not.toHaveProperty('documentNumberHmac');
+    const trail = await query<Array<{ new_value: unknown }>>(
+      `SELECT new_value FROM audit_logs WHERE entity_id = $1 AND action = 'LIST_ACCESS'`,
+      [partyId],
+    );
+    expect(trail).toEqual([
+      { new_value: expect.objectContaining({ resource: 'Party', grantedBy: 'PRIVACY_READ' }) },
+    ]);
+  });
+
+  it('alta, listado y edición tampoco entregan la huella', async () => {
+    const created = await http()
+      .post('/parties')
+      .send({
+        partyType: PartyType.NATURAL,
+        documentType: DocumentTypeParty.CC,
+        documentNumber: '1000000001',
+        displayName: 'Persona sintética listada',
+      })
+      .expect(201);
+    const listed = await http().get('/parties').expect(200);
+    const updated = await http()
+      .patch(`/parties/${created.body.data.id}`)
+      .send({ displayName: 'Persona sintética editada' })
+      .expect(200);
+    for (const response of [created, listed, updated]) {
+      expect(JSON.stringify(response.body)).not.toContain('documentNumberHmac');
+    }
+    const [row] = await query<Array<{ document_number_hmac: string | null }>>(
+      'SELECT document_number_hmac FROM party WHERE id = $1',
+      [created.body.data.id],
+    );
+    expect(row!.document_number_hmac).toBeTruthy();
+  });
+
+  it('suprimido por el participante real: la supresión sigue limpiando y ya no se reescribe', async () => {
+    const partyId = await importParty();
+    await http().post(contactsUrl(partyId)).send(body).expect(201);
+    await inTenant((qr) => erase(partyId, qr));
+
+    const erased = await contactRows(partyId);
+    expect(erased).toHaveLength(2);
+    expect(erased.every((row) => !row.value_encrypted && !row.value_hmac)).toBe(true);
+    const sheet = await http().get(`/parties/${partyId}`).expect(200);
+    expect(JSON.stringify(sheet.body)).not.toMatch(
+      new RegExp(`${VALUE}|${METADATA}|Persona sintética|3000000000`, 'u'),
+    );
+
+    for (const call of [
+      http().post(contactsUrl(partyId)).send(body),
+      http().delete(`${contactsUrl(partyId)}/${erased[0]!.id}`),
+    ]) {
+      const response = await call;
+      expect([response.status, response.body.code]).toEqual([409, 'PRIVACY_TITULAR_ANONYMIZED']);
+    }
+    expect(await contactRows(partyId)).toEqual(erased);
+  });
+
+  it('una escritura que llega durante la supresión espera y se rechaza', async () => {
+    const partyId = await importParty();
+    const runner = dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    let pending: Promise<request.Response>;
+    try {
+      await runner.query(`SET LOCAL search_path TO "${tenant.schemaName}", public`);
+      await erase(partyId, runner);
+      pending = Promise.resolve(http().post(contactsUrl(partyId)).send(body));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await runner.commitTransaction();
+    } finally {
+      await runner.release();
+    }
+    const response = await pending;
+    expect([response.status, response.body.code]).toEqual([409, 'PRIVACY_TITULAR_ANONYMIZED']);
+    expect((await contactRows(partyId)).every((row) => !row.value_encrypted)).toBe(true);
+  });
+
+  it('inexistente: 404 al leer, crear y borrar', async () => {
+    const missing = randomUUID();
+    await http().get(`/parties/${missing}`).expect(404);
+    const url = contactsUrl(missing);
+    await http().get(url).expect(404);
+    await http().post(url).send(body).expect(404);
+    await http().delete(`${url}/${randomUUID()}`).expect(404);
+  });
+
+  it('los procesos automáticos (puerto de escritura) no pasan por el control HTTP', async () => {
+    const partyId = await importParty();
+    await block(partyId);
+    await TenantContext.run(tenant, () =>
+      inTenant(async (qr) => {
+        const [id] = await writer.addContactsIfAbsent(
+          partyId,
+          [{ type: PartyContactType.EMAIL, value: VALUE }],
+          { manager: qr.manager },
+        );
+        expect(await writer.removeContacts(partyId, [id!], { manager: qr.manager })).toBe(1);
+      }),
+    );
+  });
+});

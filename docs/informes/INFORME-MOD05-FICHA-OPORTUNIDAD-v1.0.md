@@ -52,7 +52,12 @@ Límites del historial: una hora de visita editada sin «reagendar» no deja reg
 
 ## 4. Pendiente y sin verificar
 
-- Contactos del suscriptor (`contacts.controller.ts`): crear, editar, borrar y listar no comprueban el bloqueo ni la supresión del titular. Preexistente, a decisión del dueño.
+- Terceros (MOD08, sin uso en el portal; `parties.read` y `parties.manage`). Contactos (`/parties/:id/contacts`) y ficha (`GET /parties/:id`) ya respetan el bloqueo y la supresión y no entregan cifrados ni huellas. Lectura de un bloqueado: exige `privacy.read`, opción restrictiva porque ADR-094 y ADR-120 no lo definen. 4.199 pruebas de los módulos relacionados pasan; PostgreSQL real: 8. Siguen abiertos, preexistentes y para un encargo propio:
+  - `GET /parties` y la respuesta de `PATCH /parties/:id` entregan la ficha de un titular bloqueado; hasta corregirlo, la ficha no está protegida del todo.
+  - Editar o borrar un tercero y asignarle roles no comprueban bloqueo ni supresión; el puerto de escritura admite contactos en un tercero suprimido y el de lectura no mira la marca.
+  - La auditoría de alta y edición conserva `notes`; los asientos antiguos pueden conservar huellas y metadatos.
+  - Riesgos bajos del cambio: posible interbloqueo con la reversión de una importación sobre el mismo tercero, y comprobación y lectura de la ficha en dos transacciones.
+  - `crm/contacts` está desmontado y sin tabla (D-CONT): código muerto, no explotable.
 - Riesgos bajos aceptados por ahora: la marca de bloqueo se lee fuera de la transacción de escritura; el asiento de auditoría no es atómico con el cambio; el responsable no se valida contra usuarios existentes.
 - El 409 de titular bloqueado muestra un mensaje genérico en la ficha.
 - Seguimiento sin CI, sin prueba con usuario real en el estable y sin lector de pantalla a mano.

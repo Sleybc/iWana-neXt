@@ -12,7 +12,19 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiExtraModels,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+  getSchemaPath,
+} from '@nestjs/swagger';
+import { AuditOmitResponseFields } from '../audit/decorators/audit-omit-response-fields.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+import { RequestPermissions } from '../access-control/decorators/request-permissions.decorator';
+import { PartyContactResponseDto } from './dto/party-contact-response.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Permissions } from '../access-control/decorators/permissions.decorator';
@@ -29,7 +41,6 @@ import { AssignRoleDto } from './dto/assign-role.dto';
 import { UpsertContactDto } from './dto/upsert-contact.dto';
 import { Party } from './entities/party.entity';
 import { PartyRole } from './entities/party-role.entity';
-import { PartyContact } from './entities/party-contact.entity';
 import { AudienceGuard } from '../auth/guards/audience.guard';
 import { TenantAudience } from '../auth/decorators/audience.decorator';
 
@@ -44,6 +55,13 @@ import { TenantAudience } from '../auth/decorators/audience.decorator';
  *
  * Ref: HLD-MOD08-PARTIES-v1.0 §5
  */
+const CONTACT_WRITE_CONFLICT = {
+  status: 409,
+  description: 'PRIVACY_DATA_BLOCKED o PRIVACY_TITULAR_ANONYMIZED: el titular no admite cambios.',
+};
+const PARTY_NOT_FOUND = { status: 404, description: 'Party no encontrado.' };
+
+@ApiExtraModels(PartyContactResponseDto)
 @ApiTags('Parties')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, AudienceGuard, RolesGuard, PermissionsGuard)
@@ -94,9 +112,28 @@ export class PartiesController {
   @ApiOperation({ summary: 'Obtener party por ID con relaciones' })
   @ApiResponse({ status: 200, description: 'Party encontrado.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin permisos suficientes, o PRIVACY_DATA_BLOCKED sin `privacy.read`.',
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'PRIVACY_AUDIT_UNAVAILABLE: no se pudo registrar el acceso protegido.',
+  })
   @ApiResponse({ status: 404, description: 'Party no encontrado.' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<{ data: Party }> {
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ): Promise<{ data: Party }> {
+    // El control vive en el borde HTTP: `PartyService.findOne` no cambia para quien lo llame dentro.
+    await this.partyContactService.readProtected(
+      id,
+      { userId: user.sub, role: user.role, permissions: permissions ?? [] },
+      'Party',
+      async () => undefined,
+      () => 1,
+    );
     const data = await this.partyService.findOne(id);
     return { data };
   }
@@ -181,16 +218,24 @@ export class PartiesController {
    */
   @Post(':id/contacts')
   @Permissions(AccessPermissionKey.PARTIES_MANAGE)
+  // El contacto es dato personal y la auditoría es de solo escritura: no se copia allí.
+  @AuditOmitResponseFields('value', 'valueEncrypted', 'valueHmac', 'metadata')
+  @ApiResponse(PARTY_NOT_FOUND)
+  @ApiResponse(CONTACT_WRITE_CONFLICT)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Upsert contacto de party por tipo' })
-  @ApiResponse({ status: 201, description: 'Contacto creado o actualizado exitosamente.' })
+  @ApiResponse({
+    status: 201,
+    description: 'Contacto creado o actualizado exitosamente.',
+    schema: { properties: { data: { $ref: getSchemaPath(PartyContactResponseDto) } } },
+  })
   @ApiResponse({ status: 400, description: 'Datos inválidos.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
   async upsertContact(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpsertContactDto,
-  ): Promise<{ data: PartyContact }> {
+  ): Promise<{ data: PartyContactResponseDto }> {
     const data = await this.partyContactService.upsert(id, dto);
     return { data };
   }
@@ -201,11 +246,35 @@ export class PartiesController {
   @Get(':id/contacts')
   @Permissions(AccessPermissionKey.PARTIES_READ)
   @ApiOperation({ summary: 'Listar contactos de party' })
-  @ApiResponse({ status: 200, description: 'Listado de contactos.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Listado de contactos.',
+    schema: {
+      properties: {
+        data: { type: 'array', items: { $ref: getSchemaPath(PartyContactResponseDto) } },
+      },
+    },
+  })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
-  @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
-  async listContacts(@Param('id', ParseUUIDPipe) id: string): Promise<{ data: PartyContact[] }> {
-    const data = await this.partyContactService.list(id);
+  @ApiResponse({
+    status: 403,
+    description: 'Sin permisos suficientes, o PRIVACY_DATA_BLOCKED sin `privacy.read`.',
+  })
+  @ApiResponse(PARTY_NOT_FOUND)
+  @ApiResponse({
+    status: 503,
+    description: 'PRIVACY_AUDIT_UNAVAILABLE: no se pudo registrar el acceso protegido.',
+  })
+  async listContacts(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+    @RequestPermissions() permissions: readonly string[] | undefined,
+  ): Promise<{ data: PartyContactResponseDto[] }> {
+    const data = await this.partyContactService.list(id, {
+      userId: user.sub,
+      role: user.role,
+      permissions: permissions ?? [],
+    });
     return { data };
   }
 
@@ -219,7 +288,8 @@ export class PartiesController {
   @ApiResponse({ status: 204, description: 'Contacto eliminado exitosamente.' })
   @ApiResponse({ status: 401, description: 'Token inválido o expirado.' })
   @ApiResponse({ status: 403, description: 'Sin permisos suficientes.' })
-  @ApiResponse({ status: 404, description: 'Contacto no encontrado.' })
+  @ApiResponse({ status: 404, description: 'Party o contacto no encontrado.' })
+  @ApiResponse(CONTACT_WRITE_CONFLICT)
   async deleteContact(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('contactId', ParseUUIDPipe) contactId: string,

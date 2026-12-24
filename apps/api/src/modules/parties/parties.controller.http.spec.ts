@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   INestApplication,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
   ValidationPipe,
 } from '@nestjs/common';
@@ -152,6 +153,7 @@ describe('PartiesController HTTP', () => {
     upsert: jest.fn(),
     list: jest.fn(),
     delete: jest.fn(),
+    readProtected: jest.fn(),
   };
 
   const partyReadAdapterMock = {
@@ -383,6 +385,28 @@ describe('PartiesController HTTP', () => {
         });
 
       expect(partyServiceMock.findOne).toHaveBeenCalledWith(validPartyId);
+      expect(partyContactServiceMock.readProtected).toHaveBeenCalledWith(
+        validPartyId,
+        expect.objectContaining({ userId: 'usr-admin-sub' }),
+        'Party',
+        expect.any(Function),
+        expect.any(Function),
+      );
+    });
+
+    it.each([
+      [403, new ForbiddenException({ code: 'PRIVACY_DATA_BLOCKED' })],
+      [503, new ServiceUnavailableException({ code: 'PRIVACY_AUDIT_UNAVAILABLE' })],
+    ])('responde %s sin leer la ficha si el control la niega', async (status, error) => {
+      partyContactServiceMock.readProtected.mockRejectedValueOnce(error);
+      partyServiceMock.findOne.mockClear();
+
+      await request(app.getHttpServer())
+        .get(`/api/v1/parties/${validPartyId}`)
+        .set('Authorization', 'Bearer admin-token')
+        .expect(status);
+
+      expect(partyServiceMock.findOne).not.toHaveBeenCalled();
     });
 
     it('retorna 404 cuando el servicio lanza NotFoundException', async () => {
@@ -627,7 +651,10 @@ describe('PartiesController HTTP', () => {
           expect(body.data[0].type).toBe(PartyContactType.EMAIL);
         });
 
-      expect(partyContactServiceMock.list).toHaveBeenCalledWith(validPartyId);
+      expect(partyContactServiceMock.list).toHaveBeenCalledWith(
+        validPartyId,
+        expect.objectContaining({ userId: 'usr-admin-sub', role: UserRole.ADMIN }),
+      );
     });
 
     it('retorna 200 con lista vacía cuando no hay contactos', async () => {
