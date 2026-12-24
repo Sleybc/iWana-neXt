@@ -5,19 +5,20 @@ import {
 } from './scheduling-expediente-sync';
 
 describe('scheduling-expediente-sync', () => {
-  it.each(['EXPEDIENTE_INSTALLATION_VISIT_REQUIRED', 'EXPEDIENTE_CHANGED'])(
-    'no propaga el 409 %s: la API mueve la etapa por su cuenta',
-    async (code) => {
-      const transitionExpedienteStatus = jest.fn().mockRejectedValue(new ApiError(409, code, 'x'));
-      await expect(
-        syncExpedienteAfterScheduleEvent({
-          expedienteContextId: '550e8400-e29b-41d4-a716-446655440000',
-          payloadExpedienteId: '550e8400-e29b-41d4-a716-446655440000',
-          transitionExpedienteStatus,
-        }),
-      ).resolves.toBe(false);
-    },
-  );
+  it.each([
+    'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED',
+    'EXPEDIENTE_CHANGED',
+    'EXPEDIENTE_STAGE_CLOSED',
+  ])('no propaga el 409 %s: la visita ya quedó creada', async (code) => {
+    const transitionExpedienteStatus = jest.fn().mockRejectedValue(new ApiError(409, code, 'x'));
+    await expect(
+      syncExpedienteAfterScheduleEvent({
+        expedienteContextId: '550e8400-e29b-41d4-a716-446655440000',
+        payloadExpedienteId: '550e8400-e29b-41d4-a716-446655440000',
+        transitionExpedienteStatus,
+      }),
+    ).resolves.toBe(false);
+  });
 
   it('propaga cualquier otro error de la transición', async () => {
     const transitionExpedienteStatus = jest.fn().mockRejectedValue(new ApiError(500, 'X', 'x'));

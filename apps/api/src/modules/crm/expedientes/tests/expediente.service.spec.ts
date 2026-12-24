@@ -2430,6 +2430,88 @@ describe('ExpedienteService', () => {
     });
   });
 
+  describe('etapas cerradas (spec MOD05 2026-12-23, 6.8)', () => {
+    function arrange(status: ExpedienteStatus) {
+      const expediente = buildExpediente({ id: 'exp-closed', status });
+      jest.spyOn(service, 'findById').mockResolvedValue(expediente);
+      const locked = { ...expediente };
+      const save = jest.fn();
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            findOne: jest.fn().mockResolvedValue(locked),
+            find: jest.fn().mockResolvedValue([]),
+            create: jest.fn((_entity: unknown, value: unknown) => value),
+            save,
+            update: jest.fn(),
+          },
+        }),
+      );
+      completenessCalculatorMock.calculate.mockResolvedValue({ overall: 100 });
+      return { expediente, save };
+    }
+
+    it.each([
+      [ExpedienteStatus.DESCARTADO, ExpedienteStatus.LISTO_PARA_INSTALACION, 'está descartada'],
+      [ExpedienteStatus.CLIENTE_ACTIVO, ExpedienteStatus.LISTO_PARA_INSTALACION, 'cliente activo'],
+      [ExpedienteStatus.CLIENTE_ACTIVO, ExpedienteStatus.EN_COTIZACION, 'cliente activo'],
+    ])('una persona no lleva %s a %s', async (from, to, text) => {
+      const { expediente, save } = arrange(from);
+
+      await expect(
+        service.transitionStatus(expediente.id, { targetStatus: to }, 'user-1'),
+      ).rejects.toMatchObject({
+        constructor: ConflictException,
+        response: { code: 'EXPEDIENTE_STAGE_CLOSED', message: expect.stringContaining(text) },
+      });
+      expect(save).not.toHaveBeenCalled();
+      expect(eventEmitterMock.emitAsync).not.toHaveBeenCalled();
+    });
+
+    it('desde CLIENTE_ACTIVO una persona puede descartar', async () => {
+      const { expediente, save } = arrange(ExpedienteStatus.CLIENTE_ACTIVO);
+
+      await service.transitionStatus(
+        expediente.id,
+        { targetStatus: ExpedienteStatus.DESCARTADO, reason: 'Motivo sintético' },
+        'user-1',
+      );
+
+      expect(save).toHaveBeenCalledWith(
+        ExpedienteRecord,
+        expect.objectContaining({ status: ExpedienteStatus.DESCARTADO }),
+      );
+    });
+
+    it('si la etapa ya no es la evaluada, manda EXPEDIENTE_CHANGED', async () => {
+      const { expediente } = arrange(ExpedienteStatus.DESCARTADO);
+
+      await expect(
+        service.transitionStatus(
+          expediente.id,
+          { targetStatus: ExpedienteStatus.EN_COTIZACION },
+          'user-1',
+          { expectedStatus: ExpedienteStatus.PRECALIFICADO },
+        ),
+      ).rejects.toMatchObject({ response: { code: 'EXPEDIENTE_CHANGED' } });
+    });
+
+    it('un proceso del sistema no pasa por la regla', async () => {
+      const { expediente, save } = arrange(ExpedienteStatus.CLIENTE_ACTIVO);
+
+      await service.transitionStatus(
+        expediente.id,
+        { targetStatus: ExpedienteStatus.EN_COTIZACION },
+        'installation-stage-sync',
+      );
+
+      expect(save).toHaveBeenCalledWith(
+        ExpedienteRecord,
+        expect.objectContaining({ status: ExpedienteStatus.EN_COTIZACION }),
+      );
+    });
+  });
+
   describe('R6: descarte, casos límite', () => {
     function arrange(status: ExpedienteStatus) {
       const expediente = buildExpediente({ id: 'exp-discard-edge', status });
@@ -3528,6 +3610,7 @@ describe('ExpedienteService', () => {
           manager: {
             findOne: async (entity: unknown) =>
               entity === ExpedienteRecord ? buildExpediente({ id: 'exp-consent-create' }) : null,
+            update: jest.fn(),
             create: (_entity: unknown, data: Record<string, unknown>) => data,
             save: async (_entity: unknown, data: Record<string, unknown>) => {
               savedConsent.push(data);
@@ -3580,6 +3663,47 @@ describe('ExpedienteService', () => {
     );
     expect(privacyLegalTextReadPortMock.current).toHaveBeenCalledWith('AUTORIZACION');
   });
+
+  it.each([
+    ['tratamiento aceptado', ConsentType.TRATAMIENTO_DATOS, ConsentStatus.ACEPTADO, true],
+    ['tratamiento rechazado', ConsentType.TRATAMIENTO_DATOS, ConsentStatus.RECHAZADO, false],
+    ['otra finalidad aceptada', ConsentType.CONTACTO_COMERCIAL, ConsentStatus.ACEPTADO, false],
+  ])(
+    '%s: quita la marca de revocación solo si corresponde',
+    async (_caso, type, status, clears) => {
+      const expediente = buildExpediente({ id: 'exp-reauth', dataConsentRevoked: true });
+      jest.spyOn(service, 'findById').mockResolvedValue(expediente);
+      const update = jest.fn();
+      mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
+        callback({
+          manager: {
+            findOne: async (entity: unknown) => (entity === ExpedienteRecord ? expediente : null),
+            create: (_entity: unknown, data: unknown) => data,
+            save: async (_entity: unknown, data: Record<string, unknown>) => ({
+              id: 'c-1',
+              ...data,
+            }),
+            update,
+          },
+        }),
+      );
+      completenessCalculatorMock.calculate.mockResolvedValue({ overall: 0 });
+
+      await service.createConsent(
+        'exp-reauth',
+        { consentType: type, status, channel: 'TELEFONO', legalTextVersion: 'v' } as any,
+        'user-1',
+        null,
+      );
+
+      const cleared = update.mock.calls.filter(
+        ([, , values]) => values?.dataConsentRevoked === false,
+      );
+      expect(cleared).toEqual(
+        clears ? [[ExpedienteRecord, { id: 'exp-reauth' }, { dataConsentRevoked: false }]] : [],
+      );
+    },
+  );
 
   it('bloquea la captura si no hay autorización vigente publicada', async () => {
     jest

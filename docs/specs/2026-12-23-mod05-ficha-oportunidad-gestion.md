@@ -97,6 +97,13 @@ Los enlaces de «Pendientes» llevan a su tarjeta; los de cumplimiento legal, a 
 
 6. Al pasar a «Listo para instalación» sin autorización vigente responde 422
    `EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED`, aunque también falte avance.
+7. **Volver a autorizar.** Registrar una autorización de tratamiento aceptada quita, en la misma
+   transacción, la marca `dataConsentRevoked` que puso la revocación. Otras finalidades no la quitan.
+8. **Etapas cerradas** (transiciones de ADR-026). «Descartado» solo se deja con «Reactivar
+   oportunidad»; «Cliente activo» solo puede pasar a «Descartado». Otro cambio pedido por una persona
+   responde 409 `EXPEDIENTE_STAGE_CLOSED`, antes de revisar datos faltantes. El portal no ofrece lo
+   que la API rechaza. Entre etapas abiertas se sigue pudiendo saltar o retroceder, y los procesos
+   automáticos no cambian.
 
 Sin migración: las columnas se conservan. Sin endpoints nuevos.
 
@@ -122,6 +129,10 @@ deja en blanco: «Este dato no se puede dejar vacío. Corrígelo o cancela.»
 - **CA-09** Las coordenadas cuentan en Dirección y se guardan con una sola llamada.
 - **CA-10** Sin permiso de gestión no hay acciones de edición; los datos restringidos siguen ocultos.
 - **CA-11** Teclado, foco y axe sin violaciones serias, en claro y oscuro.
+- **CA-12** Revocar y volver a autorizar el tratamiento deja de bloquear la preparación del servicio;
+  volver a autorizar solo otra finalidad, no.
+- **CA-13** Una oportunidad descartada o de cliente activo no llega a «Listo para instalación» con
+  «Cambiar etapa», aunque cumpla avance y autorización; reactivar y descartar siguen funcionando.
 
 ## 9. Fuera de alcance
 

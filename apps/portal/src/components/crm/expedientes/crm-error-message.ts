@@ -13,6 +13,9 @@ export function getSafeCrmErrorMessage(error: unknown, fallback: string): string
       return 'No tienes permisos para completar esta acción.';
     case 'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED':
       return 'Para pasar a Instalación agendada, primero agenda la visita de instalación en Programación.';
+    case 'EXPEDIENTE_STAGE_CLOSED':
+      // El texto de la API dice por qué está cerrada la etapa y qué hacer.
+      return error.message;
     case 'NOT_FOUND':
       return 'La oportunidad ya no está disponible.';
     default:

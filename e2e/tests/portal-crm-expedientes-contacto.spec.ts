@@ -616,6 +616,9 @@ test.describe('CRM Expedientes - Sección Contacto: altContactName y altContactP
     const save = async () => {
       await card.getByRole('button', { name: 'Guardar', exact: true }).click();
       await expect(card.getByText(/^(Guardado|Cambios guardados)/)).toBeVisible();
+      // Tras guardar, la guardia de salida retira su entrada de historial con `history.go(-1)`, ya
+      // pintado «Guardado»: una recarga lanzada antes se cancela (`net::ERR_ABORTED`).
+      await page.waitForFunction(() => !window.history.state?.__iwanaLeaveGuard);
     };
 
     await page.goto(`/dashboard/crm/expedientes/${mockExpediente.id}`);

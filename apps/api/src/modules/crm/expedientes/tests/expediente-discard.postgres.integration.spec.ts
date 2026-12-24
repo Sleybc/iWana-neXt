@@ -480,6 +480,76 @@ describeWithDb('Descarte y visita de instalación de la oportunidad — PostgreS
     await moduleRef?.close();
   });
 
+  it('6.7: volver a autorizar el tratamiento quita el bloqueo que dejó la revocación', async () => {
+    const { expedienteId } = await arrange();
+    // Bloqueada por consentimiento: revocado o sin el mínimo vigente.
+    const blocked = async () => {
+      const found = await inTenant(() => expedienteService.findById(expedienteId));
+      const readiness = (
+        found as unknown as {
+          provisioningReadiness: { message: string; missingRequirements: string[] };
+        }
+      ).provisioningReadiness;
+      return (
+        readiness.message.includes('consentimiento') ||
+        readiness.missingRequirements.includes('Consentimientos mínimos vigentes')
+      );
+    };
+    const authorize = (consentType: ConsentType) =>
+      inTenant(() =>
+        expedienteService.createConsent(
+          expedienteId,
+          { consentType, status: ConsentStatus.ACEPTADO, channel: 'WEB' } as never,
+          actorId,
+          null,
+        ),
+      );
+    Object.assign(expedienteService, {
+      privacyPurposeReadPort: {
+        enabledPurposes: async () => ['TRATAMIENTO_CONTRACTUAL', 'CONTACTO_COMERCIAL'],
+      },
+    });
+    await query(`UPDATE expediente_records SET identity_verified = 'VERIFIED' WHERE id = $1`, [
+      expedienteId,
+    ]);
+    expect(await blocked()).toBe(false);
+    const [consent] = await query<Array<{ id: string }>>(
+      'SELECT id::text AS id FROM consent_records WHERE expediente_id = $1',
+      [expedienteId],
+    );
+
+    await inTenant(() =>
+      expedienteService.revokeConsent(expedienteId, consent!.id, 'Motivo sintético', actorId),
+    );
+    expect(await blocked()).toBe(true);
+
+    await authorize(ConsentType.CONTACTO_COMERCIAL);
+    expect(await blocked()).toBe(true);
+
+    await authorize(ConsentType.TRATAMIENTO_DATOS);
+    expect(await blocked()).toBe(false);
+  });
+
+  it('6.8: descartada y cliente activo no vuelven a una etapa abierta; reactivar y descartar siguen', async () => {
+    const { expedienteId } = await arrange(false);
+    const toReady = () => transition(expedienteId, ExpedienteStatus.LISTO_PARA_INSTALACION);
+    const closed = { response: { code: 'EXPEDIENTE_STAGE_CLOSED' } };
+
+    await discard(expedienteId);
+    await expect(toReady()).rejects.toMatchObject(closed);
+
+    await inTenant(() => expedienteService.reactivate(expedienteId, actorId));
+    expect((await state(expedienteId)).expediente).toBe(ExpedienteStatus.LISTO_PARA_INSTALACION);
+
+    await query(`UPDATE expediente_records SET status = 'CLIENTE_ACTIVO' WHERE id = $1`, [
+      expedienteId,
+    ]);
+    await expect(toReady()).rejects.toMatchObject(closed);
+
+    await discard(expedienteId);
+    expect((await state(expedienteId)).expediente).toBe(ExpedienteStatus.DESCARTADO);
+  });
+
   async function expectVisitActiveAndUntouched(expedienteId: string): Promise<void> {
     const before = await state(expedienteId);
     const rejection = await discard(expedienteId).catch((error: unknown) => error);

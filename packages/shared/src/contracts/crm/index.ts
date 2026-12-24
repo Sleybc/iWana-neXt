@@ -7,3 +7,4 @@ export * from './subscriber-documents';
 export * from './subscribers-dashboard.contract';
 export * from './expediente-list-view';
 export * from './installation-visit-event.contract';
+export * from './expediente-stage-change';

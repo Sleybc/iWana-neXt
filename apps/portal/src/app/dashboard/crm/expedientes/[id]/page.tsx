@@ -89,6 +89,7 @@ import {
 import { InstallationVisitNotice } from '@/components/crm/expedientes/InstallationVisitNotice';
 import {
   ChangeStageDialog,
+  getStageChangeTargets,
   type StageChangeFailure,
 } from '@/components/crm/expedientes/ChangeStageDialog';
 import { CaseFacts } from '@/components/crm/expedientes/CaseFacts';
@@ -158,6 +159,8 @@ export default function ExpedienteDetailPage() {
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
   const [stageDialogOpen, setStageDialogOpen] = useState(false);
   const stageButtonRef = useRef<HTMLButtonElement>(null);
+  // Destino del foco cuando al descartar desaparece «Cambiar etapa».
+  const stageProgressRef = useRef<HTMLDivElement>(null);
   const [authorizationsOpen, setAuthorizationsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('vista-general');
   const [focusSection, setFocusSection] = useState<ExpedienteSectionTarget | null>(null);
@@ -766,8 +769,12 @@ export default function ExpedienteDetailPage() {
     );
   }
 
-  const canTransitionStage = canTransition && !expediente.anonymizedAt && !isPrivacyRestricted;
   const stage = normalizeStatus(expediente.status) as ExpedienteStatus;
+  const canTransitionStage =
+    canTransition &&
+    !expediente.anonymizedAt &&
+    !isPrivacyRestricted &&
+    getStageChangeTargets(stage, canCloseByException).length > 0;
   const pendingInput: PendingInput = {
     status: stage,
     anonymized: Boolean(expediente.anonymizedAt),
@@ -1010,7 +1017,15 @@ export default function ExpedienteDetailPage() {
         </Alert>
       ) : (
         <>
-          <StageProgress status={stage} previousStatus={expediente.previousStatus} />
+          <div
+            ref={stageProgressRef}
+            role="group"
+            aria-label="Estado de la oportunidad"
+            tabIndex={-1}
+            className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-iwana-primary dark:focus-visible:ring-iwana-primary-300"
+          >
+            <StageProgress status={stage} previousStatus={expediente.previousStatus} />
+          </div>
           {stageMessage ? (
             <Alert variant={stageMessage.tone}>
               <AlertTitle as="p">
@@ -1104,7 +1119,7 @@ export default function ExpedienteDetailPage() {
             readiness={installationReadiness}
             onApply={applyStage}
             onCloseByException={() => setCloseDialogOpen(true)}
-            returnFocusFallbackRef={stageButtonRef}
+            returnFocusFallbackRef={canTransitionStage ? stageButtonRef : stageProgressRef}
           />
           <CloseAsActiveClientDialog
             open={closeDialogOpen}

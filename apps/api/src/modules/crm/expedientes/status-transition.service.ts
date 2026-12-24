@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
 import { ExpedienteStatus } from '@iwana/shared';
 import { WfmInstallationVisitReadPort } from '../../wfm/ports/wfm-installation-visit-read.port';
+import { assertManualStageChangeAllowed } from './assert-manual-stage-change';
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { type MissingRequirement } from './expediente-section-completeness.types';
 import { ExpedienteRecord } from './entities/expediente-record.entity';
@@ -61,6 +62,9 @@ export class StatusTransitionService {
     if (expediente.status === targetStatus) {
       return { valid: true };
     }
+
+    // Antes que los faltantes y la autorización: una etapa cerrada no se cambia completando datos.
+    assertManualStageChangeAllowed(expediente.status, targetStatus);
 
     switch (targetStatus) {
       case ExpedienteStatus.PRECALIFICADO:

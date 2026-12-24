@@ -84,12 +84,14 @@ export async function syncExpedienteAfterScheduleEvent({
       reason: 'Instalación agendada desde Programación.',
     });
   } catch (error) {
-    // La API mueve la etapa por su cuenta al agendar: estos 409 no son un fallo del flujo.
+    // La API mueve la etapa por su cuenta al agendar, y una etapa cerrada no se mueve: la visita ya
+    // quedó creada, así que estos 409 no son un fallo del flujo.
     if (
       error instanceof ApiError &&
       error.status === 409 &&
       (error.code === 'EXPEDIENTE_INSTALLATION_VISIT_REQUIRED' ||
-        error.code === 'EXPEDIENTE_CHANGED')
+        error.code === 'EXPEDIENTE_CHANGED' ||
+        error.code === 'EXPEDIENTE_STAGE_CLOSED')
     ) {
       return false;
     }

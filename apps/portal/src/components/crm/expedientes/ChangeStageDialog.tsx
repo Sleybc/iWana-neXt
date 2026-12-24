@@ -16,6 +16,10 @@ import {
   Input,
   Select,
 } from '@iwana/ui';
+import {
+  isManualStageChangeAllowed,
+  type ExpedienteStatus as SharedExpedienteStatus,
+} from '@iwana/shared';
 import type { ExpedienteStatus, InstallationReadinessSummary } from '@/lib/api-client';
 import { getDefaultTransitionTarget } from './expediente-overview';
 import { getStatusMeta, INSTALLATION_STATUSES } from './expediente-ui';
@@ -35,6 +39,22 @@ const STAGE_OPTIONS: ExpedienteStatus[] = [
 /** Como etapa de destino se llama «Cliente activo»; la insignia de la cabecera dice «Activo». */
 function stageLabel(status: ExpedienteStatus): string {
   return status === 'CLIENTE_ACTIVO' ? 'Cliente activo' : getStatusMeta(status).label;
+}
+
+/** Destinos que ofrece «Cambiar etapa»: nunca uno que la API rechace (ADR-026). */
+export function getStageChangeTargets(
+  currentStatus: ExpedienteStatus,
+  canCloseByException: boolean,
+): ExpedienteStatus[] {
+  return STAGE_OPTIONS.filter(
+    (option) =>
+      option !== currentStatus &&
+      isManualStageChangeAllowed(
+        currentStatus as SharedExpedienteStatus,
+        option as SharedExpedienteStatus,
+      ) &&
+      (option !== 'CLIENTE_ACTIVO' || canCloseByException),
+  );
 }
 
 export type StageChangeFailure = { kind: 'error'; message: string } | { kind: 'discard-blocked' };
@@ -121,10 +141,10 @@ export function ChangeStageDialog({
             label="Nueva etapa"
             placeholder="Selecciona una etapa"
             value={selected}
-            options={STAGE_OPTIONS.filter(
-              (option) =>
-                option !== currentStatus && (option !== 'CLIENTE_ACTIVO' || canCloseByException),
-            ).map((value) => ({ value, label: stageLabel(value) }))}
+            options={getStageChangeTargets(currentStatus, canCloseByException).map((value) => ({
+              value,
+              label: stageLabel(value),
+            }))}
             {...(fieldError ? { error: fieldError, errorOrigin: 'submit' as const } : {})}
             {...(!canCloseByException && INSTALLATION_STATUSES.includes(currentStatus)
               ? {

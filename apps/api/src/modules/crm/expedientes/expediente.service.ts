@@ -61,6 +61,7 @@ import {
   setFiscalDocumentStorage,
   type FiscalDocumentCrypto,
 } from '../../../common/crypto/fiscal-document.util';
+import { assertManualStageChangeAllowed } from './assert-manual-stage-change';
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { titularAnonymizedConflict } from '../subscribers/guards/titular-anonymized-conflict';
 import { CrmActorReadPort } from '../ports/crm-actor-read.port';
@@ -1263,6 +1264,9 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       throw expedienteChangedConflict();
     }
 
+    // Cubre lo que se cerró entre `validateTransition` y este guardado.
+    if (!systemActor) assertManualStageChangeAllowed(fromStatus, toStatus);
+
     if (toStatus === ExpedienteStatus.CLIENTE_ACTIVO) {
       await this.assertSubscriberReadyForClose(id);
     }
@@ -1710,6 +1714,18 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         revokedReason: null,
         revokedBy: null,
       });
+
+      // Volver a autorizar el tratamiento deshace la marca que puso la revocación.
+      if (
+        normalizedConsentType === ConsentType.TRATAMIENTO_DATOS &&
+        normalizedConsentStatus === ConsentStatus.ACEPTADO
+      ) {
+        await qr.manager.update(
+          ExpedienteRecord,
+          { id: expedienteId },
+          { dataConsentRevoked: false },
+        );
+      }
 
       return qr.manager.save(ConsentRecord, entity);
     });

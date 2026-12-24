@@ -436,6 +436,29 @@ describe('StatusTransitionService', () => {
     expect(result).toEqual({ valid: true });
   });
 
+  it.each([
+    [ExpedienteStatus.DESCARTADO, ExpedienteStatus.PRECALIFICADO],
+    [ExpedienteStatus.DESCARTADO, ExpedienteStatus.LISTO_PARA_INSTALACION],
+    [ExpedienteStatus.CLIENTE_ACTIVO, ExpedienteStatus.LISTO_PARA_INSTALACION],
+    [ExpedienteStatus.CLIENTE_ACTIVO, ExpedienteStatus.INSTALACION_AGENDADA],
+  ])('rechaza %s → %s antes de revisar datos faltantes', async (from, to) => {
+    mockExpediente(buildExpediente({ status: from }));
+
+    await expect(service.validateTransition('exp-closed', to)).rejects.toMatchObject({
+      constructor: ConflictException,
+      response: { code: 'EXPEDIENTE_STAGE_CLOSED' },
+    });
+    expect(completenessCalculatorMock.calculate).not.toHaveBeenCalled();
+  });
+
+  it('permite descartar un cliente activo', async () => {
+    mockExpediente(buildExpediente({ status: ExpedienteStatus.CLIENTE_ACTIVO }));
+
+    await expect(
+      service.validateTransition('exp-active', ExpedienteStatus.DESCARTADO),
+    ).resolves.toEqual({ valid: true });
+  });
+
   it('lanza NotFoundException cuando el expediente no existe', async () => {
     mockRunInTenantSchema.mockImplementation(async (_ds, _schema, callback) =>
       callback({

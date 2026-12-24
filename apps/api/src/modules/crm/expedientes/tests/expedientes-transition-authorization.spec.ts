@@ -1,4 +1,9 @@
-import { BadRequestException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { ConsentStatus, ConsentType, ExpedienteStatus } from '@iwana/shared';
 import { CompletenessCalculator } from '../completeness-calculator.service';
 import { ConsentRecord } from '../entities/consent-record-v2.entity';
@@ -97,12 +102,8 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
       {} as never,
       {} as never,
     );
-    const advance = () =>
-      controller.transitionStatus(
-        'exp-1',
-        { targetStatus: ExpedienteStatus.LISTO_PARA_INSTALACION },
-        { sub: 'user-1' } as never,
-      );
+    const advance = (targetStatus = ExpedienteStatus.LISTO_PARA_INSTALACION) =>
+      controller.transitionStatus('exp-1', { targetStatus }, { sub: 'user-1' } as never);
 
     return { advance, save };
   }
@@ -118,6 +119,33 @@ describe('ExpedientesController: autorización al pasar a Listo para instalació
       response: { code: 'EXPEDIENTE_DATA_AUTHORIZATION_REQUIRED' },
     });
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([ExpedienteStatus.DESCARTADO, ExpedienteStatus.CLIENTE_ACTIVO])(
+    'desde %s responde 409 aun con avance y autorización, y sin ellos',
+    async (status) => {
+      for (const [data, consents] of [
+        [enoughProgress, [authorization]],
+        [{}, []],
+      ] as const) {
+        const { advance, save } = setup({ ...data, status }, [...consents]);
+
+        await expect(advance()).rejects.toMatchObject({
+          constructor: ConflictException,
+          response: { code: 'EXPEDIENTE_STAGE_CLOSED' },
+        });
+        expect(save).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('el cierre sin permiso sigue respondiendo 403 sobre una descartada', async () => {
+    const { advance } = setup({ status: ExpedienteStatus.DESCARTADO }, []);
+
+    await expect(advance(ExpedienteStatus.CLIENTE_ACTIVO)).rejects.toMatchObject({
+      constructor: ForbiddenException,
+      response: { code: 'EXPEDIENTE_CLOSE_EXCEPTION_FORBIDDEN' },
+    });
   });
 
   it('con autorización y avance insuficiente conserva el rechazo del pipeline', async () => {

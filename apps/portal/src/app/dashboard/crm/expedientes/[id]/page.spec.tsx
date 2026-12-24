@@ -1843,6 +1843,75 @@ describe('ExpedienteDetailPage', () => {
       await screen.findByText('Falta un medio de contacto');
       expect(screen.queryByText('No fue posible completar la acción')).not.toBeInTheDocument();
     });
+
+    describe('etapas cerradas (ADR-026, CA-13)', () => {
+      const optionNames = (listbox: HTMLElement) =>
+        within(listbox)
+          .getAllByRole('option')
+          .map((option) => option.textContent);
+
+      it('en «Cliente activo» solo ofrece «Descartado»', async () => {
+        mockBootstrap({ canCloseByException: true }, 'CLIENTE_ACTIVO');
+        render(<ExpedienteDetailPage />);
+
+        const { listbox } = await openStatusOptions();
+        expect(optionNames(listbox)).toEqual(['Descartado']);
+      });
+
+      it('entre etapas abiertas sigue ofreciendo saltar y retroceder', async () => {
+        mockBootstrap({ canCloseByException: true }, 'EN_COTIZACION');
+        render(<ExpedienteDetailPage />);
+
+        const { listbox } = await openStatusOptions();
+        expect(optionNames(listbox)).toEqual([
+          'Nuevo',
+          'Precalificado',
+          'Validando cobertura',
+          'Listo para instalación',
+          'Instalación agendada',
+          'Cliente activo',
+          'Descartado',
+        ]);
+      });
+
+      it('en «Descartado» no ofrece «Cambiar etapa» y deja «Reactivar oportunidad»', async () => {
+        mockBootstrap({ canCloseByException: true }, 'DESCARTADO');
+        render(<ExpedienteDetailPage />);
+
+        await screen.findByRole('button', { name: 'Reactivar oportunidad' });
+        expect(screen.queryByRole('button', { name: 'Cambiar etapa' })).not.toBeInTheDocument();
+      });
+
+      it('al descartar, el foco queda en el recorrido de etapas y no se pierde', async () => {
+        mockBootstrap({}, 'EN_COTIZACION');
+        render(<ExpedienteDetailPage />);
+        await openStageDialog();
+        await chooseStage('Descartado');
+        mockBootstrap({}, 'DESCARTADO');
+        applyStageChange();
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        await waitFor(() =>
+          expect(screen.getByRole('group', { name: 'Estado de la oportunidad' })).toHaveFocus(),
+        );
+        expect(screen.queryByRole('button', { name: 'Cambiar etapa' })).not.toBeInTheDocument();
+      });
+
+      it('409 EXPEDIENTE_STAGE_CLOSED: muestra el mensaje de la API dentro del diálogo', async () => {
+        const message = 'La oportunidad está descartada. Reactívala para cambiar su etapa.';
+        mockBootstrap({}, 'EN_COTIZACION');
+        crmApiMock.transitionExpedienteStatus.mockRejectedValue(
+          new ApiError(409, 'EXPEDIENTE_STAGE_CLOSED', message),
+        );
+        render(<ExpedienteDetailPage />);
+        const dialog = await openStageDialog();
+        await chooseStage('Precalificado');
+        applyStageChange();
+
+        expect(await within(dialog).findByText(message)).toBeInTheDocument();
+        expect(within(dialog).getByText('No fue posible cambiar la etapa')).toBeInTheDocument();
+      });
+    });
   });
 
   describe('suscriptor sin activar en el detalle', () => {
