@@ -488,7 +488,7 @@ En los chats principales nuevos de Claude Desktop (Code), el bootstrap activa al
 | `sr-qa` | Estrategia, integración y regresión | Sonnet high | medium para un caso acotado. Opus high para diseñar una prueba que distinga dos causas plausibles. |
 | `sec-eng` | Revisión de seguridad y tenancy | Opus high | xhigh para resolver una duda de aislamiento entre API, worker y base de datos. |
 | `boundary-reviewer` | Revisión de límites y tenancy | Opus high | Sonnet medium para verificar un cambio de imports de alcance conocido. |
-| `contract-drift-reviewer` | Revisión de contratos | Sonnet high | Opus high si hay versiones coexistentes de un evento o consumidores con reglas incompatibles. |
+| `contract-drift-reviewer` | Revisión de contratos | Sonnet high | medium si el cambio es acotado y no afecta datos ya guardados (§22). Opus high si hay versiones coexistentes de un evento o consumidores con reglas incompatibles. |
 | `test-change-reviewer` | Revisión de pruebas modificadas | Sonnet high | Opus high si aceptar una expectativa puede ocultar una regresión de negocio. |
 | `regulatory-reviewer` | Trazabilidad normativa | Sonnet high | medium para una referencia única. Una fuente ausente se eleva al responsable del proyecto. |
 | `e2e-triage` | Diagnóstico de E2E rojos | Sonnet medium | high cuando la traza admite varias explicaciones. |
@@ -572,7 +572,7 @@ Después del cierre, el titular pidió corregir lo abierto (fila 14) y los model
 | 16 | `.claude/agents/sr-backend.md` y sus generados | El prompt de ejecución se exige en olas de fase; un arreglo acotado se implementa con el encargo que lo delega. Decía «sin prompt de ejecución no implementes», que chocaba con la delegación de arreglos de `CLAUDE.md` |
 | 17 | Protocolo (v1.14) §9 y los 19 documentos de `docs/roles/` | El historial de versiones pasa de la cabecera a una sección final. Traslado sin cambio normativo: los perfiles no suben versión |
 | 18 | `AGENTS.md` → Skills Dispatch, prompts de activación y de análisis de dispatch, perfil AI-EM-ARCH (v2.10) y skill `iwana-cierre-fase` | La matriz de dispatch se exige solo en olas multiagente o de otra sesión, la condición del launcher, y pierde la lista de skills descartadas |
-| 19 | 14 definiciones de `.claude/agents/` (2026-12-22) | El modelo fijado pasa de `claude-opus-5-5` a `claude-opus-5-6` (3 roles) y de `claude-sonnet-5-5` a `claude-sonnet-5-6` (11 roles); Haiku sigue en 5.5, no hay 5.6. Mismo precio. La versión por familia del §19 se corrigió el 2026-12-24. **Efecto comprobado el 2026-12-24:** en los registros de sesión, los subagentes con Opus o Sonnet corrieron en 5.6 el 23 y el 24 de diciembre, sin ninguno en 5.5; el 22 convivieron ambas versiones. Los niveles de esfuerzo del §19 no se recalibraron para 5.6 |
+| 19 | 14 definiciones de `.claude/agents/` (2026-12-22) | El modelo fijado pasa de `claude-opus-5-5` a `claude-opus-5-6` (3 roles) y de `claude-sonnet-5-5` a `claude-sonnet-5-6` (11 roles); Haiku sigue en 5.5, no hay 5.6. Mismo precio. La versión por familia del §19 se corrigió el 2026-12-24. **Efecto comprobado el 2026-12-24:** en los registros de sesión, los subagentes con Opus o Sonnet corrieron en 5.6 el 23 y el 24 de diciembre, sin ninguno en 5.5; el 22 convivieron ambas versiones. El esfuerzo se calibró para 5.6 el 2026-12-24 (§22) |
 
 Queda abierto: la medición antes y después (sin línea base). Las skills reescritas y las tres decisiones de las filas 16 a 18 no se probaron con un encargo real.
 
@@ -594,3 +594,18 @@ Segunda pasada de `prompt-audit`, limitada a lo que carga una sesión de Claude 
 | 10 | Protocolo §gates, prompt de análisis de dispatch y playbooks de cinco skills | Comandos en la forma que acepta `guard-bash`: `--concurrency=1` y `pnpm` en lugar de `npm`/`npx` |
 
 **Delegación:** el usuario titular ratificó de nuevo que todo cambio de código o pruebas se delega. **Worktrees:** aprobó retirar `amazing-curie-3dfa02` y `eager-almeida-676037`, que cargaban reglas anteriores al 2026-12-21; sus ramas se conservan con `cda44b6c` y `ae42210a`, que no están en `main`.
+
+## 22. Actualización 2026-12-24 — Calibración del esfuerzo para 5.6
+
+La [guía de esfuerzo](https://platform.claude.com/docs/en/build-with-claude/effort) pide volver a probar el nivel al pasar a 5.6 y empezar en `medium`. Se repitieron en `medium`, dos veces cada uno, cuatro encargos reales que ya habían corrido en `high` con 5.6, sobre copias congeladas en su commit y sin la historia posterior. El de contratos se repitió también en `high` como control.
+
+| Rol y rango | Hallazgos en `medium` frente a `high` | Costo estimado por corrida, `high` → `medium` | Decisión |
+| --- | --- | --- | --- |
+| `contract-drift-reviewer`, `09ccdd1a..c14b3161` | El defecto mayor (contacto operativo contado como autorización, corregido en `f2507ada`) salió en las 4 corridas. Dos menores, uno sobre datos ya guardados, salieron en 2 de 2 en `high` y en 0 de 2 en `medium` | 1,31 y 1,18 → 0,82 y 0,69 USD | Sigue en `high`; `medium` para cambios acotados |
+| `sec-eng`, `ea83cd61..33a87840` | Mismo veredicto y mismo hallazgo medio. `medium` no citó el cierre por API de una orden sin iniciar; sumó en 2 de 2 un hallazgo bajo que `high` no dio | 1,37 → 1,27 y 0,89 USD | Sigue en `high` |
+| `test-change-reviewer`, mismo rango | Mismos tres hallazgos. `medium` no citó una observación marcada fuera de alcance; sumó un documento desactualizado | 0,54 → 0,64 y 0,52 USD | Sigue en `high`: bajar no ahorra |
+| `boundary-reviewer`, mismo rango, solo `apps/api` | Mismo GO y mismo hallazgo menor. El diff no tenía defectos, así que no distingue niveles | 0,32 → 0,43 y 0,24 USD | Sigue en `high` |
+
+Ninguna definición de `.claude/agents/` cambia. El costo se calcula con los tokens registrados y los precios de la API; no es facturación.
+
+**Límites:** un caso por rol y una o dos corridas por nivel. No se midieron `data-eng` (sin encargos en 5.6), `regulatory-reviewer` ni `sr-qa` (en `high`), ni si los roles en `medium` ganarían con `high` o perderían con `low`.
