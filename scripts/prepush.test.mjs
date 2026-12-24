@@ -635,7 +635,7 @@ test('unitPlan: relacionadas en el paquete y en dependientes; vacío; paquete co
   // Sin cambios de código: nada. Documentos del paquete no cuentan.
   assert.equal(plan(['docs/x.md'])['@iwana/web'].mode, 'none');
   assert.equal(plan(['apps/web/README.md'])['@iwana/web'].mode, 'none');
-  // Una dependencia que Jest no resuelve a src (db no mapea shared): completo, nunca selección vacía.
+  // Una dependencia que Jest no resuelve a src (el db del fixture, sin mapa): completo, nunca selección vacía.
   const shared = plan(['packages/shared/src/index.ts']);
   assert.equal(shared['@iwana/db'].mode, 'full');
   assert.match(shared['@iwana/db'].reason, /fuera de src/u);
@@ -673,7 +673,7 @@ test('spreadConflicts: MOD13 junto a cierre de venta sin margen; con margen o si
   assert.deepEqual(spreadConflicts([mod13], manifest), []);
 });
 
-test('selectE2E con los specs reales: el tope por defecto conserva portal-privacy-live', () => {
+test('selectE2E con los specs reales: el tope del gate conserva portal-privacy-live', () => {
   const specs = [
     ...readdirSync('e2e/tests').filter((name) => /^(portal|web)-.*\.spec\.ts$/u.test(name)),
   ].map((name) => ({
@@ -681,10 +681,21 @@ test('selectE2E con los specs reales: el tope por defecto conserva portal-privac
     source: readFileSync(`e2e/tests/${name}`, 'utf8'),
   }));
   const uiTexts = changedUiTexts(parseUnifiedDiff(PRIVACY_DIFF));
-  const mentions = specs.filter((spec) => spec.source.includes('Registrar autorización'));
-  assert.ok(mentions.length >= 1 && mentions.length <= 2, `menciones: ${mentions.length}`);
-  const { selected } = selectE2E({ changed: [], specs, appFiles: [], uiTexts });
-  assert.ok(selected.has('e2e/tests/portal-privacy-live.spec.ts'));
+  // El tope que pasa el gate (prepush.mjs no se puede importar: ejecuta al cargarse).
+  const gate = readFileSync('scripts/prepush.mjs', 'utf8');
+  const cap = Number(/\bmaxSpecsPerText: (\d+)/u.exec(gate)?.[1]);
+  assert.ok(cap >= 1, 'prepush.mjs ya no declara maxSpecsPerText');
+  const { selected, generic } = selectE2E({
+    changed: [],
+    specs,
+    appFiles: [],
+    uiTexts,
+    maxSpecsPerText: cap,
+  });
+  assert.ok(
+    selected.has('e2e/tests/portal-privacy-live.spec.ts'),
+    `tope ${cap}; genéricos: ${JSON.stringify(generic)}`,
+  );
 });
 
 const PKG = { name: '@iwana/x', version: '0.1.1', dependencies: { a: '1.0.0' } };

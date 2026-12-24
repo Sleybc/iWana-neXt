@@ -19,9 +19,15 @@ module.exports = {
         tsconfig: {
           strictPropertyInitialization: false,
           types: ['node', 'jest'],
+          paths: { '@iwana/shared': ['<rootDir>/../../shared/src/index.ts'] },
         },
       },
     ],
+  },
+  // A la fuente, como api y worker: sin `dist` de shared (copia de prepush) no resuelve.
+  moduleNameMapper: {
+    '^@iwana/shared$': '<rootDir>/../../shared/src/index.ts',
+    '^@iwana/shared/(.*)$': '<rootDir>/../../shared/src/$1',
   },
   collectCoverageFrom: ['**/*.(t|j)s', '!**/*.spec.ts'],
   coverageDirectory: '../coverage',

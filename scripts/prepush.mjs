@@ -918,6 +918,8 @@ async function e2eGates(root, changes, allSpecs, { stress, full, uiDiffs, specDi
     specs,
     appFiles,
     uiTexts: changedUiTexts(uiDiffs),
+    // 3: «Registrar autorización» la usan tres specs y con 2 se perdía portal-privacy-live.
+    maxSpecsPerText: 3,
   });
   if (full) for (const [spec, reason] of deferred) selected.set(spec, reason);
   for (const [spec, reason] of selected) console.log(`   E2E seleccionado: ${spec} (${reason})`);
