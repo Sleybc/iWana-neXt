@@ -401,9 +401,9 @@ describe('cierre «No ejecutada» — versión de la orden al enviar', () => {
   async function setup(requiresEvidence: boolean, actionsAfterPhoto: string[] = ['CLOSE']) {
     let version = 7;
     jest.mocked(tasksApi.executionOrders.get).mockImplementation(
-      async () =>
+      async (id) =>
         ({
-          id: 'eo-close',
+          id,
           version,
           allowedActions: version === 7 ? ['CLOSE'] : actionsAfterPhoto,
         }) as never,
@@ -476,6 +476,67 @@ describe('cierre «No ejecutada» — versión de la orden al enviar', () => {
     expect(tasksApi.executionOrders.uploadEvidenceAsset).toHaveBeenCalledTimes(1);
     expect(tasksApi.executionOrders.registerEvidence).toHaveBeenCalledTimes(1);
     expect(close().mock.calls.map((call) => call[2])).toEqual([8, 8]);
+  });
+
+  it.each([
+    ['la orden B ya está en pantalla', 'loaded'],
+    ['la orden B todavía está cargando', 'loading'],
+    ['se cerró el detalle', 'closed'],
+    ['se volvió a la orden A después de ver B', 'back'],
+    ['se desmontó la consola', 'unmounted'],
+  ])('no envía el cierre de A si, con la foto en vuelo, %s', async (_caso, change) => {
+    const hook = await setup(true);
+    let finishPhoto = () => {};
+    jest.mocked(tasksApi.executionOrders.registerEvidence).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPhoto = () => resolve({} as never);
+        }),
+    );
+    let closing!: Promise<void>;
+    await act(async () => {
+      closing = hook.result.current.form.handleCloseConfirm();
+    });
+    expect(tasksApi.executionOrders.registerEvidence).toHaveBeenCalledTimes(1);
+
+    if (change === 'loading') {
+      const get = jest.mocked(tasksApi.executionOrders.get);
+      const respond = get.getMockImplementation()!;
+      get.mockImplementation((id) => (id === 'eo-b' ? new Promise(() => {}) : respond(id)));
+    }
+    await act(async () => {
+      const { console } = hook.result.current;
+      if (change === 'closed') console.closeExecutionOrder();
+      else if (change === 'loading') void console.openExecutionOrder('eo-b');
+      else if (change !== 'unmounted') await console.openExecutionOrder('eo-b');
+    });
+    if (change === 'back') {
+      await act(async () => {
+        await hook.result.current.console.openExecutionOrder('eo-close');
+      });
+    }
+    if (change === 'unmounted') hook.unmount();
+    await act(async () => {
+      finishPhoto();
+      await closing;
+    });
+
+    expect(close()).not.toHaveBeenCalled();
+    expect(hook.result.current.console.executionOrderCloseError).toBeNull();
+    expect(hook.result.current.console.executionOrderError).toBeNull();
+    expect(hook.result.current.console.executionOrderSuccess).toBeNull();
+  });
+
+  it('si otra orden no carga, la que sigue en pantalla se puede cerrar', async () => {
+    const hook = await setup(false);
+    jest.mocked(tasksApi.executionOrders.get).mockRejectedValueOnce(new Error('sin red'));
+    await act(async () => {
+      await hook.result.current.console.openExecutionOrder('eo-b');
+    });
+
+    await confirm(hook);
+
+    expect(close()).toHaveBeenCalledWith('eo-close', expect.anything(), 7);
   });
 
   it('no cierra si la orden releída tras la foto ya no permite cerrar', async () => {

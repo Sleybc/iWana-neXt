@@ -140,6 +140,8 @@ export function useExecutionOrderConsoleAdapter() {
   // drawer debe reutilizarlo cuando el detalle no llegó a cargar
   // (`selectedExecutionOrder` es null y el botón quedaba inerte).
   const lastAttemptedExecutionOrderIdRef = useRef<string | null>(null);
+  // Orden que se está abriendo; `null` cuando la carga terminó, bien o mal.
+  const loadingOrderIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const updateConnectionState = () => setOffline(!navigator.onLine);
@@ -203,6 +205,7 @@ export function useExecutionOrderConsoleAdapter() {
       const requestSeq = executionOrderRequestSeqRef.current + 1;
       executionOrderRequestSeqRef.current = requestSeq;
       lastAttemptedExecutionOrderIdRef.current = executionOrderId;
+      loadingOrderIdRef.current = executionOrderId;
       setIsLoadingMoreExecutionOrderActivities(false);
       setIsLoadingMoreExecutionOrderItemUsage(false);
       setIsLoadingMoreExecutionOrderEvidence(false);
@@ -240,6 +243,7 @@ export function useExecutionOrderConsoleAdapter() {
       if (executionOrderRequestSeqRef.current !== requestSeq) {
         return;
       }
+      loadingOrderIdRef.current = null;
 
       if (orderResult.status === 'rejected') {
         setExecutionOrderError(mapOperationsError(orderResult.reason));
@@ -727,6 +731,9 @@ export function useExecutionOrderConsoleAdapter() {
   }, []);
 
   async function handleCloseExecutionOrder(payload: CloseExecutionOrderDto) {
+    // Mientras carga otra orden, la anterior sigue seleccionada: su cierre ya no aplica.
+    const loading = loadingOrderIdRef.current;
+    if (loading !== null && loading !== selectedExecutionOrder?.id) return;
     const context = beginExecutionOrderMutation();
     if (!context) return;
     try {

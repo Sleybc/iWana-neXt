@@ -98,6 +98,8 @@ export function useExecutionOrderCloseForm({
   const registeredPhotoRef = useRef<{ orderId: typeof orderId; file: File } | null>(null);
 
   // El borrador pertenece a una orden: al cambiar de OT (o cerrar el drawer) no se arrastra.
+  // `draftRef` cambia con él para que un cierre en vuelo sepa que ya se abandonó.
+  const draftRef = useRef(0);
   useEffect(() => {
     setCloseResult(ExecutionOrderResult.EXECUTED);
     setCloseSummary('');
@@ -108,6 +110,9 @@ export function useExecutionOrderCloseForm({
     setSelectedNonRealizationCauseId('');
     setNonRealizationNote('');
     setNonRealizationEvidenceFile(null);
+    return () => {
+      draftRef.current += 1;
+    };
   }, [orderId]);
 
   const isNotExecuted = closeResult === ExecutionOrderResult.NOT_EXECUTED;
@@ -212,6 +217,7 @@ export function useExecutionOrderCloseForm({
 
     setCloseValidationError(null);
     setCloseConfirmOpen(false);
+    const draft = draftRef.current;
     // La foto se registra antes del cierre: si falla, el cierre no sale y el handler ya mostró el error.
     if (
       nonRealizationRequiresEvidence &&
@@ -223,6 +229,8 @@ export function useExecutionOrderCloseForm({
       const registered = await onUploadNonRealizationEvidence(nonRealizationEvidenceFile);
       if (registered === false) return;
       registeredPhotoRef.current = { orderId, file: nonRealizationEvidenceFile };
+      // La foto queda registrada en su orden, pero el cierre abandonado no sale.
+      if (draftRef.current !== draft) return;
     }
     const payload: CloseExecutionOrderDto = {
       result: closeResult,
