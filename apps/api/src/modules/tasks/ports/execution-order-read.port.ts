@@ -36,6 +36,16 @@ export interface ExpedienteInstallationOrder {
   nonRealizationCauseId: string | null;
 }
 
+/** Cierre en campo de una OT de instalación, con la fecha y el autor de su transición. */
+export interface ExpedienteInstallationOrderClosure {
+  orderId: string;
+  status: ExecutionOrderStatus;
+  closedAt: Date;
+  closedBy: string | null;
+  plannedStartAt: Date | null;
+  nonRealizationCauseId: string | null;
+}
+
 export interface InstallationOrdersQuery {
   group: 'IN_PROGRESS' | 'CLOSED_EXECUTED';
   excludeIds: string[];
@@ -128,6 +138,11 @@ export interface ExecutionOrderReadPort {
   findLatestInstallationOrderForExpediente(
     expedienteId: string,
   ): Promise<ExpedienteInstallationOrder | null>;
+
+  /** Cierres ejecutados o no ejecutados de las OT de instalación de origen CRM de la oportunidad. */
+  listInstallationOrderClosuresForExpediente(
+    expedienteId: string,
+  ): Promise<ExpedienteInstallationOrderClosure[]>;
 
   getExecutionSnapshot(executionOrderId: string): Promise<ExecutionSnapshot | null>;
   getExecutionReference(executionOrderId: string): Promise<ExecutionOrderReference | null>;

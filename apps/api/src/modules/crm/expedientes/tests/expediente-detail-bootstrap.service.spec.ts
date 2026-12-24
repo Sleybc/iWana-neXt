@@ -11,6 +11,7 @@ import { PipelineRecommendationService } from '../pipeline-recommendation.servic
 import { ExpedienteRecord } from '../entities/expediente-record.entity';
 import { CrmConversionFailure } from '../entities/crm-conversion-failure.entity';
 import { StatusChange } from '../entities/status-change.entity';
+import { ContactAttempt } from '../entities/contact-attempt.entity';
 import { CrmActorReadPort } from '../../ports/crm-actor-read.port';
 import { CrmAttributionReadPort } from '../../ports/crm-attribution-read.port';
 import { CrmResponsibilityReadPort } from '../../ports/crm-responsibility-read.port';
@@ -312,6 +313,7 @@ describe('ExpedienteDetailBootstrapService', () => {
         'currentAttribution',
         'expediente',
         'installationVisitNotice',
+        'contactSummary',
         'operationalMetadata',
         'pipelineRecommendation',
         'responsibility',
@@ -400,6 +402,52 @@ describe('ExpedienteDetailBootstrapService', () => {
       conversionFailure: unknown;
     };
     expect(resolved.conversionFailure).toBeNull();
+  });
+
+  describe('contactSummary', () => {
+    const attemptedAt = new Date('2026-12-01T10:00:00Z');
+    const nextContactAt = new Date('2027-01-05T14:00:00Z');
+
+    async function summaryFor(expediente: object) {
+      mockRunInTenantSchema.mockImplementation(async (_dataSource, _schemaName, callback) =>
+        callback({
+          manager: {
+            createQueryBuilder: jest
+              .fn()
+              .mockReturnValue(buildProjectionQuery({ ...buildExpediente(), ...expediente })),
+            find: jest.fn().mockResolvedValue([]),
+            findOne: jest.fn(async (entity: unknown) =>
+              entity === ContactAttempt
+                ? {
+                    attemptedAt,
+                    channel: 'TELEFONO',
+                    result: 'EXITOSO',
+                    notes: 'no debe salir',
+                  }
+                : null,
+            ),
+          },
+        } as never),
+      );
+      return (await service.getDetailBootstrap('exp-1', 'actor-1')).contactSummary;
+    }
+
+    it('entrega el último contacto sin notas y el próximo programado', async () => {
+      await expect(summaryFor({ nextContactAt })).resolves.toEqual({
+        lastContact: { attemptedAt, channel: 'TELEFONO', result: 'EXITOSO' },
+        nextContactAt,
+      });
+    });
+
+    it.each([
+      [{ status: ExpedienteStatus.DESCARTADO }],
+      [{ status: ExpedienteStatus.CLIENTE_ACTIVO }],
+      [{ anonymizedAt: new Date('2026-12-01T00:00:00Z') }],
+    ])('sin próximo contacto con %j', async (extra) => {
+      await expect(summaryFor({ nextContactAt, ...extra })).resolves.toMatchObject({
+        nextContactAt: null,
+      });
+    });
   });
 
   describe('aviso de la visita no realizada (R6)', () => {
@@ -756,6 +804,7 @@ function buildExpediente(): ExpedienteRecord {
     previousStatus: null,
     statusChangedAt: new Date('2026-08-20T10:00:00.000Z'),
     discardReason: null,
+    nextContactAt: null,
     assignedTo: null,
     currentResponsibleUserId: null,
     currentResponsibleAssignedAt: null,

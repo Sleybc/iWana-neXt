@@ -208,6 +208,7 @@ const PERSONAL_RULES: Record<string, FieldRule[]> = {
     { column: 'last_reschedule_reason', kind: 'null' },
     { column: 'last_reschedule_notes', kind: 'null' },
     { column: 'conformity_evidence_ref', kind: 'null' },
+    { column: 'next_contact_at', kind: 'null' },
   ],
   contact_attempts: [{ column: 'notes', kind: 'null' }],
   consent_records: [

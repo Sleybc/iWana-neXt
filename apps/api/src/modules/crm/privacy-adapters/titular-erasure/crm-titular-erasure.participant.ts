@@ -25,6 +25,13 @@ import type {
   TitularErasureTableResult,
 } from './titular-erasure.types';
 
+/**
+ * Se anula en la misma pasada que las reglas del expediente, antes de la marca. Va fuera de
+ * `CRM_RULES` porque esas reglas son el catálogo monótono de la migración 178; en una fila ya
+ * anonimizada el disparador rechaza cualquier cambio de la columna.
+ */
+const EXPEDIENTE_UNLOGGED_RULES: FieldRule[] = [{ column: 'next_contact_at', kind: 'null' }];
+
 export const CRM_RULES: Record<string, FieldRule[]> = {
   expediente_records: [
     { column: 'full_name', kind: 'marker' },
@@ -490,7 +497,10 @@ export class CrmTitularErasureParticipant implements TitularErasureParticipant {
         qr,
         table,
         idSets[table] ?? [],
-        CRM_RULES[table] ?? [],
+        [
+          ...(CRM_RULES[table] ?? []),
+          ...(table === 'expediente_records' ? EXPEDIENTE_UNLOGGED_RULES : []),
+        ],
         columns,
         keys,
         mode,

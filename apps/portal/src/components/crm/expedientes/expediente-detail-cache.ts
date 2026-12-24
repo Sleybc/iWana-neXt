@@ -1,4 +1,4 @@
-import type { ContactAttemptRecord, ExpedienteTimelinePageResponse } from '@/lib/api-client';
+import type { ExpedienteTimelinePageResponse } from '@/lib/api-client';
 import {
   resolveTenantSlug,
   TENANT_SCOPE_CHANGED_EVENT,
@@ -80,20 +80,6 @@ export function getCachedExpedienteResource<T>(
 
   resourceRequests.set(scopedKey, request);
   return request;
-}
-
-export function getCachedContactAttempts(
-  tenantScope: string,
-  expedienteId: string,
-  loader: () => Promise<ContactAttemptRecord[]>,
-  force = false,
-): Promise<ContactAttemptRecord[]> {
-  return getCachedExpedienteResource(
-    tenantScope,
-    `contact-attempts:${expedienteId}`,
-    loader,
-    force,
-  );
 }
 
 export function getCachedExpedienteTimelinePage(

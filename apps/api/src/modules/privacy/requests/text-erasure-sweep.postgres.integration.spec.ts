@@ -353,6 +353,7 @@ describeWithDb('B4 — barrido de texto libre por la API sobre migraciones reale
       {
         getInstallationVisitState: async () => ({ state: 'NONE' }),
         getInstallationVisitProgress: async () => ({ state: 'NONE', lastOutcome: null }),
+        listInstallationVisitHistory: async () => [],
       },
     );
     ticketsService = new TicketsService(

@@ -139,10 +139,10 @@ async function pickSearchableUser(
   query: string,
   optionName: RegExp | string,
 ) {
-  const input = panel.getByRole('combobox', { name: /nuevo responsable/i });
+  const input = panel.getByRole('combobox', { name: /buscar persona/i });
   await input.click();
   await input.fill(query);
-  const listbox = page.locator('#rs-user-listbox');
+  const listbox = page.locator('#case-responsible-person-listbox');
   await expect(listbox).toBeVisible();
   const option = page.getByRole('option', { name: optionName });
   await expect(option).toBeVisible({ timeout: 10_000 });
@@ -466,6 +466,7 @@ async function setupMocks(page: import('@playwright/test').Page) {
             currentAttribution: mockAttribution,
             responsibility: mockResponsibility,
             subscriberSummary: null,
+            contactSummary: { lastContact: null, nextContactAt: null },
           },
         }),
       });
@@ -564,6 +565,15 @@ async function setupMocks(page: import('@playwright/test').Page) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ data: [mockAttribution] }),
+      });
+      return;
+    }
+
+    if (pathname.endsWith('/wfm/agenda-settings') && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ timezone: 'America/Bogota' }),
       });
       return;
     }
@@ -693,213 +703,130 @@ async function setupMocks(page: import('@playwright/test').Page) {
   return { getCapturedResponsibilityPayload: () => capturedResponsibilityPayload };
 }
 
+async function openFollowUp(page: import('@playwright/test').Page) {
+  const mocks = await setupMocks(page);
+  await setAuthSession(page);
+  await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
+  return mocks;
+}
+
+const caseFacts = (page: import('@playwright/test').Page) =>
+  page.getByRole('complementary', { name: 'Datos del caso' });
+
+/** El `dd` que sigue a un término de «Datos del caso». */
+const fact = (page: import('@playwright/test').Page, term: RegExp) =>
+  caseFacts(page)
+    .getByRole('term')
+    .filter({ hasText: term })
+    .locator('xpath=following-sibling::*[1]');
+
+async function openResponsibleForm(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Cambiar responsable' }).click();
+  return page.getByRole('form', { name: 'Cambiar responsable' });
+}
+
 test.describe('CRM Gestion Comercial y Operativa — MOD05 Fase 01', () => {
   test('renderiza el tab Seguimiento con bloques operativos vigentes', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-
-    // «Datos del caso» repite «Responsable» y «Origen» fuera de la pestaña: se mira solo la pestaña.
     const tab = page.getByRole('tabpanel', { name: 'Seguimiento' });
-    await expect(tab.getByText('Responsable', { exact: true })).toBeVisible();
-    await expect(tab.getByText('Asesor de origen', { exact: true })).toBeVisible();
-    await expect(tab.getByText('Interés del cliente', { exact: true })).toBeVisible();
-    await expect(tab.getByText('Origen', { exact: true })).toBeVisible();
+    await expect(tab.getByRole('heading', { name: 'Contacto con el cliente' })).toBeVisible();
+    await expect(tab.getByRole('heading', { name: 'Historial' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Datos del caso' })).toHaveCount(1);
+    await expect(page.getByText('Datos de la gestión')).toHaveCount(0);
   });
 
   test('bloque de responsable muestra al responsable actual', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-    await expect(page.getByText('Responsable', { exact: true })).toBeVisible();
-    await expect(page.getByText('Usuario de prueba', { exact: false }).first()).toBeVisible();
+    await expect(fact(page, /^Responsable$/)).toContainText('Usuario de prueba');
   });
 
   test('responsable actual muestra nombre, rol y fecha de asignación', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-
-    await expect(page.getByText('Usuario de prueba', { exact: false }).first()).toBeVisible();
-    await expect(page.getByText(/admin/i).first()).toBeVisible();
-    await expect(page.getByText(/desde/i).first()).toBeVisible();
+    await expect(fact(page, /^Responsable$/)).toContainText('Usuario de prueba');
+    await expect(fact(page, /^Responsable$/)).toContainText('Administrador · desde el 26 de marzo');
   });
 
   test('interés del cliente muestra plan y producto adicional', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-
-    await expect(page.getByText('Interés del cliente', { exact: true })).toBeVisible();
-    await expect(page.getByText('Plan Fibra 500')).toBeVisible();
-    await expect(page.getByText('Router WiFi 6')).toBeVisible();
+    await expect(fact(page, /^Plan de interés$/)).toHaveText('Plan Fibra 500');
+    await expect(fact(page, /^Productos adicionales$/)).toContainText('Router WiFi 6');
   });
 
   test('origen muestra el canal comercial activo', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-
-    const facts = page.getByRole('complementary', { name: 'Datos de la gestión' });
-    const origin = facts.getByRole('term').filter({ hasText: /^Origen$/ });
-
-    await expect(origin).toBeVisible();
-    await expect(origin.locator('xpath=following-sibling::*[1]')).toHaveText(
-      'Referido por cliente',
-    );
+    await expect(fact(page, /^Origen$/)).toContainText('Referido por cliente');
   });
 
   test('bloque de originador muestra la atribución comercial activa', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-
-    const facts = page.getByRole('complementary', { name: 'Datos de la gestión' });
-    const originator = facts.getByRole('term').filter({ hasText: /^Asesor de origen$/ });
-    const value = originator.locator('xpath=following-sibling::*[1]');
-
-    await expect(originator).toBeVisible();
-    await expect(value).toContainText('Usuario de prueba');
-    await expect(value.getByText('Administrador', { exact: true })).toBeVisible();
+    await expect(fact(page, /^Origen$/)).toContainText('Usuario de prueba');
+    await expect(fact(page, /^Origen$/)).toContainText('Administrador · Referido por cliente');
+    await expect(caseFacts(page).getByText('Asesor de origen')).toHaveCount(0);
   });
 
   test('bitácora unificada expone filtros de pipeline y asignaciones', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-
-    await expect(page.getByText(/bitácora de actividad/i)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Estados' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Asignaciones' })).toBeVisible();
+    const filters = page.getByRole('toolbar', { name: 'Filtros del historial' });
+    await expect(filters.getByRole('button', { name: 'Etapas y visitas' })).toBeVisible();
+    await expect(filters.getByRole('button', { name: 'Asignaciones' })).toBeVisible();
   });
 
   test('bitácora muestra responsables previo y actual', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-
-    const responsibilityEntry = page
-      .locator('div')
-      .filter({
-        has: page.getByText('Cambio de responsable', { exact: true }),
-      })
-      .first();
-
-    await expect(
-      responsibilityEntry.getByText('Anterior: Usuario alterno', { exact: true }),
-    ).toBeVisible();
-    await expect(
-      responsibilityEntry.getByText('Nuevo rol: Administrador', { exact: true }),
-    ).toBeVisible();
+    await expect(page.locator('[data-timeline-event="responsibility"]')).toContainText(
+      'Usuario de prueba es responsable. Antes: Usuario alterno',
+    );
   });
 
   test('reasignar responsable abre el formulario vigente', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    await openFollowUp(page);
+    const form = await openResponsibleForm(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-    await page.getByRole('button', { name: /reasignar responsable/i }).click();
-
-    await expect(page.locator('#rs-user')).toBeVisible();
-    await expect(page.getByLabel('Notas (opcional)')).toBeVisible();
-    await expect(page.getByRole('button', { name: /guardar responsable/i })).toBeVisible();
+    await expect(form.getByRole('combobox', { name: /buscar persona/i })).toBeVisible();
+    await expect(form.getByLabel('Motivo (opcional)')).toBeVisible();
+    await expect(form.getByRole('button', { name: 'Guardar' })).toBeVisible();
   });
 
   test('responsibility form calls PATCH /responsibility with correct payload', async ({ page }) => {
-    const mocks = await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    const mocks = await openFollowUp(page);
+    const form = await openResponsibleForm(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-    await page.getByRole('button', { name: /reasignar responsable/i }).click();
+    await pickSearchableUser(page, form, 'Us', /Usuario asignado/i);
+    await form.getByLabel('Motivo (opcional)').fill('Caso reasignado a usuario sintético');
+    await form.getByRole('button', { name: 'Guardar' }).click();
 
-    const responsibilityPanel = page
-      .locator('div')
-      .filter({
-        has: page.getByText('Reasignar responsable', { exact: true }),
-      })
-      .first();
-
-    await pickSearchableUser(page, responsibilityPanel, 'Us', /Usuario asignado/i);
-    await responsibilityPanel
-      .getByLabel('Notas (opcional)')
-      .fill('Caso reasignado a usuario sintético');
-    await responsibilityPanel.getByRole('button', { name: /guardar responsable/i }).click();
-
-    await expect(
-      page.locator('[aria-live="polite"]').filter({ hasText: /responsable actualizado/i }),
-    ).toHaveText(/responsable actualizado/i, { timeout: 5000 });
-
-    const payload = mocks.getCapturedResponsibilityPayload();
-    expect(payload).toMatchObject({
+    await expect(page.getByText('Responsable actualizado.')).toBeVisible();
+    expect(mocks.getCapturedResponsibilityPayload()).toMatchObject({
       responsibleUserId: 'user-uuid-advisor-2',
       notes: 'Caso reasignado a usuario sintético',
     });
   });
 
   test('cancel button closes responsibility form without calling API', async ({ page }) => {
-    await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
+    const mocks = await openFollowUp(page);
+    const form = await openResponsibleForm(page);
 
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-    await page.getByRole('button', { name: /reasignar responsable/i }).click();
-    const responsibilityPanel = page
-      .locator('div')
-      .filter({
-        has: page.getByText('Reasignar responsable', { exact: true }),
-      })
-      .first();
-    await expect(responsibilityPanel.locator('#rs-user')).toBeVisible();
+    await form.getByRole('button', { name: 'Cancelar' }).click();
 
-    await responsibilityPanel.getByRole('button', { name: 'Cancelar' }).nth(1).click();
-    await expect(page.locator('#rs-user')).not.toBeVisible();
+    await expect(form).toHaveCount(0);
+    expect(mocks.getCapturedResponsibilityPayload()).toBeNull();
   });
 
   test('no legacy assign endpoint is called — uses /responsibility instead', async ({ page }) => {
-    const mocks = await setupMocks(page);
-    await setAuthSession(page);
-    await page.goto(`/dashboard/crm/expedientes/${mockExpedienteId}`);
-    await page.waitForLoadState('networkidle');
-
-    await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-    await page.getByRole('button', { name: /reasignar responsable/i }).click();
-    const responsibilityPanel = page
-      .locator('div')
-      .filter({
-        has: page.getByText('Reasignar responsable', { exact: true }),
-      })
-      .first();
-    await pickSearchableUser(page, responsibilityPanel, 'Us', /Usuario asignado/i);
-    await responsibilityPanel.getByRole('button', { name: /guardar responsable/i }).click();
+    const mocks = await openFollowUp(page);
+    const form = await openResponsibleForm(page);
+    await pickSearchableUser(page, form, 'Us', /Usuario asignado/i);
+    await form.getByRole('button', { name: 'Guardar' }).click();
 
     await page.waitForLoadState('networkidle');
     const payload = mocks.getCapturedResponsibilityPayload();

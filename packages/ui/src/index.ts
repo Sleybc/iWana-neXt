@@ -80,6 +80,7 @@ export * from './components/DescriptionList';
 export * from './components/EntityHeader';
 export * from './components/KeyFactsPanel';
 export * from './components/EditableCard';
+export * from './components/InlineEditForm';
 export * from './components/Money';
 export * from './components/FormPage';
 export * from './components/FormErrorSummary';

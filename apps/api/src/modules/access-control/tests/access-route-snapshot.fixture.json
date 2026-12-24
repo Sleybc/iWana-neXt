@@ -560,6 +560,7 @@
     "route PATCH /commercial/tax-rule-applications/:id :: @Permissions",
     "route PATCH /commercial/tax-rule-applications/:id :: @Roles",
     "route PATCH /commercial/tax-rule-applications/:id :: guards",
+    "route PATCH /crm/expedientes/:id/next-contact :: added",
     "route PATCH /crm/contracts/:id :: @Permissions",
     "route PATCH /crm/contracts/:id :: @Roles",
     "route PATCH /crm/contracts/:id/service-point :: @Permissions",

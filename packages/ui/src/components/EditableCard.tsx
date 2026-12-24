@@ -5,7 +5,8 @@ import { Pencil } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { Alert, AlertDescription, AlertTitle } from './Alert';
 import { Button } from './Button';
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from './Card';
+import { Card, CardDescription, CardHeader, CardTitle } from './Card';
+import { InlineEditForm } from './InlineEditForm';
 
 /**
  * Tarjeta de ficha que alterna entre lectura y edición en el sitio, sin salir de la pestaña ni abrir
@@ -60,6 +61,15 @@ export interface EditableCardProps {
   /** La lectura ocupa el alto sobrante de la tarjeta, para igualar columnas. */
   fill?: boolean;
   className?: string;
+  /**
+   * Acción de cabecera con texto propio (p. ej. «Registrar contacto»): botón principal sin lápiz,
+   * que se oculta mientras la tarjeta edita.
+   */
+  editLabel?: string;
+  /** Texto del envío; «Guardar» por defecto. */
+  saveLabel?: string;
+  /** La lectura sigue visible sobre el formulario mientras se edita. */
+  keepContent?: boolean;
 }
 
 // El `select` nativo de `Select` va oculto: el control que se enfoca es su botón `combobox`.
@@ -91,17 +101,14 @@ export function EditableCard({
   density = 'default',
   fill = false,
   className,
+  editLabel,
+  saveLabel,
+  keepContent = false,
 }: EditableCardProps) {
   const titleId = React.useId();
-  const confirmTextId = React.useId();
   const formRef = React.useRef<HTMLFormElement>(null);
   const editButtonRef = React.useRef<HTMLButtonElement>(null);
-  const saveButtonRef = React.useRef<HTMLButtonElement>(null);
-  const cancelButtonRef = React.useRef<HTMLButtonElement>(null);
-  const keepEditingRef = React.useRef<HTMLButtonElement>(null);
   const wasEditingRef = React.useRef(editing);
-  const returnToCancelRef = React.useRef(false);
-  const [confirming, setConfirming] = React.useState(false);
 
   // Foco al abrir (el campo pedido o el primero editable) y al cerrar (de vuelta a «Editar»).
   React.useEffect(() => {
@@ -113,53 +120,10 @@ export function EditableCard({
           : formRef.current?.querySelector<HTMLElement>(FOCUSABLE_FIELD);
       target?.focus();
     } else if (!editing && wasEditingRef.current) {
-      setConfirming(false);
       editButtonRef.current?.focus();
     }
     wasEditingRef.current = editing;
   }, [editing, initialFocusId]);
-
-  // La confirmación en línea recibe el foco al abrirse; al seguir editando vuelve a «Cancelar».
-  React.useEffect(() => {
-    if (confirming) {
-      keepEditingRef.current?.focus();
-    } else if (returnToCancelRef.current) {
-      returnToCancelRef.current = false;
-      cancelButtonRef.current?.focus();
-    }
-  }, [confirming]);
-
-  const requestCancel = () => {
-    if (saving) return;
-    if (dirty) setConfirming(true);
-    else onCancel();
-  };
-
-  const keepEditing = () => {
-    setConfirming(false);
-    returnToCancelRef.current = true;
-  };
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLFormElement>) => {
-    if (event.key !== 'Escape' || saving || event.defaultPrevented) return;
-    event.preventDefault();
-    if (confirming) keepEditing();
-    else requestCancel();
-  };
-
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (saving) return;
-    // El foco pasa al botón antes de que el cuerpo vuelva `inert`: un `inert` sobre el nodo
-    // enfocado lo perdería.
-    if (
-      formRef.current?.contains(document.activeElement) &&
-      document.activeElement !== saveButtonRef.current
-    ) {
-      saveButtonRef.current?.focus();
-    }
-    onSave(event);
-  };
 
   const dismissSaved = () => {
     onDismissSaved?.();
@@ -174,7 +138,7 @@ export function EditableCard({
       density={density}
       className={cn('@container', fill && 'flex flex-col', className)}
     >
-      <CardHeader className="flex-nowrap items-center gap-3">
+      <CardHeader className={cn('items-center gap-3', editLabel ? 'flex-wrap' : 'flex-nowrap')}>
         {icon ? (
           <span
             aria-hidden="true"
@@ -192,7 +156,20 @@ export function EditableCard({
           </div>
           {description ? <CardDescription>{description}</CardDescription> : null}
         </div>
-        {editable ? (
+        {editable && editLabel ? (
+          // Acción con nombre propio: oculta mientras edita y a todo el ancho en tarjetas angostas.
+          <Button
+            ref={editButtonRef}
+            type="button"
+            size="sm"
+            disabled={editDisabled}
+            hidden={editing}
+            onClick={onEdit}
+            className="shrink-0 @max-sm:w-full"
+          >
+            {editLabel}
+          </Button>
+        ) : editable ? (
           <Button
             ref={editButtonRef}
             type="button"
@@ -227,79 +204,29 @@ export function EditableCard({
         ) : null}
       </div>
 
-      <div hidden={editing} className={cn(bodyClassName, fill && 'flex flex-1 flex-col')}>
+      <div
+        hidden={editing && !keepContent}
+        className={cn(bodyClassName, fill && 'flex flex-1 flex-col')}
+      >
         {children}
       </div>
 
-      <form
+      <InlineEditForm
         ref={formRef}
         hidden={!editing}
-        noValidate
         aria-labelledby={titleId}
-        aria-busy={saving || undefined}
-        onSubmit={handleSubmit}
-        onKeyDown={handleKeyDown}
+        onCancel={onCancel}
+        onSave={onSave}
+        dirty={dirty}
+        saving={saving}
+        error={error}
+        statusMessage={statusMessage}
+        saveLabel={saveLabel}
+        {...(keepContent ? { className: 'border-t border-line-subtle' } : {})}
+        bodyClassName={bodyClassName}
       >
-        <div inert={saving || undefined} className={bodyClassName}>
-          {error ? (
-            <Alert variant="error" className="mb-5">
-              <AlertTitle>{error.title}</AlertTitle>
-              {error.description ? <AlertDescription>{error.description}</AlertDescription> : null}
-            </Alert>
-          ) : null}
-          <div className="grid gap-x-6 gap-y-5 @md:grid-cols-2">{fields}</div>
-        </div>
-        <CardFooter className="flex-wrap">
-          {/* Siempre en el árbol y solo se reescribe si cambia; `empty:` lo deja sr-only vacío. */}
-          <p
-            role="status"
-            className={cn(
-              'mr-auto text-sm font-medium empty:sr-only',
-              statusMessage
-                ? 'text-error-700 dark:text-error-400'
-                : 'text-iwana-neutral-800 dark:text-iwana-neutral-300',
-            )}
-          >
-            {confirming ? '' : (statusMessage ?? (dirty ? 'Cambios sin guardar' : ''))}
-          </p>
-          {confirming ? (
-            <div
-              role="group"
-              aria-labelledby={confirmTextId}
-              className="flex w-full flex-wrap items-center justify-end gap-2"
-            >
-              <p
-                id={confirmTextId}
-                className="mr-auto text-sm font-medium text-iwana-neutral-800 dark:text-iwana-neutral-300"
-              >
-                ¿Descartar los cambios?
-              </p>
-              <Button ref={keepEditingRef} type="button" variant="secondary" onClick={keepEditing}>
-                Seguir editando
-              </Button>
-              <Button type="button" variant="softDestructive" onClick={onCancel}>
-                Descartar cambios
-              </Button>
-            </div>
-          ) : (
-            // Los dos botones bajan juntos cuando el mensaje no cabe al lado.
-            <div className="ml-auto flex gap-2">
-              <Button
-                ref={cancelButtonRef}
-                type="button"
-                variant="secondary"
-                disabled={saving}
-                onClick={requestCancel}
-              >
-                Cancelar
-              </Button>
-              <Button ref={saveButtonRef} type="submit" loading={saving}>
-                Guardar
-              </Button>
-            </div>
-          )}
-        </CardFooter>
-      </form>
+        <div className="grid gap-x-6 gap-y-5 @md:grid-cols-2">{fields}</div>
+      </InlineEditForm>
     </Card>
   );
 }

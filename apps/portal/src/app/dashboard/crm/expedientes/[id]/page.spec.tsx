@@ -138,6 +138,13 @@ jest.mock('@/components/crm/expedientes/sections/ExpedienteSections', () => ({
   ),
 }));
 
+// «Seguimiento» lee la hora de la empresa (spec 2026-12-24 §3); el objeto es estable.
+const mockCompanyZone = { status: 'ready', timeZone: 'America/Bogota' };
+jest.mock('@/components/shared/company-zone', () => ({
+  ...jest.requireActual('@/components/shared/company-zone'),
+  useCompanyZone: () => mockCompanyZone,
+}));
+
 jest.mock('@/components/crm/expedientes/SeguimientoTab', () => ({
   SeguimientoTab: () => <div>Contenido seguimiento</div>,
 }));

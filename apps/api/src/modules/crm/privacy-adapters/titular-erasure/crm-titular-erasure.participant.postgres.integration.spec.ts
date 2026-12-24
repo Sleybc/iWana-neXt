@@ -189,6 +189,49 @@ describeWithDb('B1c — supresión CRM sobre migraciones tenant reales', () => {
     ]);
   });
 
+  it('anula el próximo contacto en la misma supresión y la reejecución no falla', async () => {
+    if (!queryRunner) throw new Error('QueryRunner de integración no inicializado.');
+    const expedienteId = randomUUID();
+    await queryRunner.query(
+      `INSERT INTO expediente_records
+         (id, tenant_id, status, status_changed_at, full_name, source, created_by, next_contact_at)
+       VALUES ($1, $2, 'PRECALIFICADO', now(), 'Persona sintética', 'B1c', $3, now())`,
+      [expedienteId, tenantId, actorId],
+    );
+    const participant = new CrmTitularErasureParticipant(
+      new ConfigService({ PII_HASH_KEY: keys.hashKey.toString('hex') }),
+    );
+    for (let run = 0; run < 2; run += 1) {
+      await queryRunner.startTransaction();
+      try {
+        await queryRunner.query(`SELECT set_config('iwana.titular_erasure', 'on', true)`);
+        await participant.apply(
+          {
+            partyId: null,
+            subscriberIds: [],
+            expedienteIds: [expedienteId],
+            userIds: [],
+            requestId,
+            cryptoKeys: keys,
+          },
+          queryRunner,
+          'apply',
+        );
+        await queryRunner.commitTransaction();
+      } catch (error) {
+        await queryRunner.rollbackTransaction();
+        throw error;
+      }
+    }
+    await expect(
+      queryRunner.query(
+        `SELECT next_contact_at, anonymized_at IS NOT NULL AS marked
+           FROM expediente_records WHERE id = $1`,
+        [expedienteId],
+      ),
+    ).resolves.toEqual([{ next_contact_at: null, marked: true }]);
+  });
+
   it('ADR-110 D13: retira los soportes documentales del titular y sus archivos', async () => {
     if (!queryRunner) throw new Error('QueryRunner no inicializado.');
     const otherSubscriber = randomUUID();

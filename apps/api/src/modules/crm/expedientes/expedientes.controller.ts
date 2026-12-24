@@ -91,6 +91,8 @@ import { TransitionStatusDto, TransitionStatusSchema } from './dto/transition-st
 import {
   CreateContactAttemptDto,
   CreateContactAttemptSchema,
+  UpdateNextContactDto,
+  UpdateNextContactSchema,
 } from './dto/create-contact-attempt.dto';
 import {
   CreateConsentDto,
@@ -116,6 +118,9 @@ import {
   ExpedienteAttributionTimelineEventSwaggerDto,
   ExpedientePipelineTimelineEventSwaggerDto,
   ExpedienteSystemTimelineEventSwaggerDto,
+  ExpedienteAttributionRevokedTimelineEventSwaggerDto,
+  ExpedienteConsentTimelineEventSwaggerDto,
+  ExpedienteVisitTimelineEventSwaggerDto,
   type ExpedienteTimelineQueryDto,
 } from './dto/expediente-timeline.dto';
 import { GuardBlockedTitular } from './guards/guard-blocked-titular.decorator';
@@ -318,6 +323,7 @@ export class ExpedientesController {
           completeness: null,
           pipelineRecommendation: null,
           operationalMetadata: null,
+          contactSummary: null,
           currentAttribution: null,
           responsibility: null,
           subscriberSummary: null,
@@ -543,6 +549,9 @@ export class ExpedientesController {
     ExpedienteAttributionTimelineEventSwaggerDto,
     ExpedientePipelineTimelineEventSwaggerDto,
     ExpedienteSystemTimelineEventSwaggerDto,
+    ExpedienteAttributionRevokedTimelineEventSwaggerDto,
+    ExpedienteConsentTimelineEventSwaggerDto,
+    ExpedienteVisitTimelineEventSwaggerDto,
   )
   @ApiOkResponse({
     description: 'Envelope legacy sin query o envelope paginado con query de timeline.',
@@ -761,6 +770,33 @@ export class ExpedientesController {
     @CurrentUser() user: JwtPayload,
   ) {
     const data = await this.expedienteService.createContactAttempt(id, dto, user.sub);
+    return { data };
+  }
+
+  @Patch(':id/next-contact')
+  @GuardBlockedTitular()
+  @Permissions(AccessPermissionKey.CRM_EXPEDIENTES_MANAGE)
+  @SkipAudit()
+  @ApiOperation({ summary: 'Programar, cambiar o quitar el próximo contacto' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      properties: {
+        data: {
+          type: 'object',
+          properties: { nextContactAt: { type: 'string', format: 'date-time', nullable: true } },
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 400, description: 'NEXT_CONTACT_IN_PAST.' })
+  @ApiResponse({ status: 409, description: 'EXPEDIENTE_STAGE_CLOSED.' })
+  async updateNextContact(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodBodyValidationPipe(UpdateNextContactSchema)) dto: UpdateNextContactDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const data = await this.expedienteService.updateNextContact(id, dto.nextContactAt, user.sub);
     return { data };
   }
 

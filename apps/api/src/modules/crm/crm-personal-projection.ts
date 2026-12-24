@@ -52,6 +52,7 @@ export const EXPEDIENTE_FIELD_GROUPS: Readonly<
   previousStatus: 'NONE',
   statusChangedAt: 'NONE',
   discardReason: 'NONE',
+  nextContactAt: 'NONE',
   assignedTo: 'NONE',
   currentResponsibleUserId: 'NONE',
   currentResponsibleAssignedAt: 'NONE',
@@ -320,6 +321,23 @@ export function crmGroupAllowed(
   };
 }
 
+/** Texto de sistema del resumen sin parámetros para una atribución sin motivo de revocación. */
+export const ATTRIBUTION_DEFAULT_REASON = 'Atribución comercial registrada';
+
+/**
+ * El motivo de revocar una atribución es texto libre: en la cronología paginada va por `kind` y en
+ * el resumen el servicio lo copia en el `reason` de la actividad `attribution:`. `revokedReason`
+ * de las autorizaciones y `reason` de etapas y de sistema no cambian.
+ */
+function isAttributionRevocationText(key: string, owner: Record<string, unknown>): boolean {
+  if (key === 'revokedReason') return owner['kind'] === 'attribution';
+  if (key !== 'reason') return false;
+  if (owner['kind'] === 'attribution_revoked') return true;
+  return (
+    String(owner['id']).startsWith('attribution:') && owner['reason'] !== ATTRIBUTION_DEFAULT_REASON
+  );
+}
+
 /**
  * Grupo de un campo. `reason` de una actividad de intento de contacto es el texto libre del
  * asesor (SEC5-03): en la cronología resumida el servicio lo copia de `notes`, y en las demás
@@ -327,6 +345,7 @@ export function crmGroupAllowed(
  */
 function groupOf(key: string, owner: Record<string, unknown>): CrmFieldGroup {
   if (key === 'reason' && owner['type'] === 'CONTACT_ATTEMPT') return 'PERSONAL';
+  if (isAttributionRevocationText(key, owner)) return 'PERSONAL';
   return CRM_FIELD_GROUPS.get(key) ?? 'NONE';
 }
 

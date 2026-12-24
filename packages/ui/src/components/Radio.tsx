@@ -18,6 +18,7 @@ interface RadioGroupContextValue {
   onValueChange: (value: string) => void;
   disabled: boolean;
   invalid: boolean;
+  appearance: 'default' | 'chip';
 }
 
 const RadioGroupContext = React.createContext<RadioGroupContextValue | null>(null);
@@ -47,6 +48,36 @@ const Radio = React.forwardRef<HTMLInputElement, RadioProps>(
           ...(group.invalid ? { 'aria-invalid': true } : {}),
         }
       : { name, checked, onChange };
+
+    // Píldora: el `input` nativo cubre la etiqueta sin verse; teclado y flechas siguen intactos.
+    if (group?.appearance === 'chip') {
+      return (
+        <label
+          className={cn(
+            'relative inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm transition-colors pointer-coarse:min-h-11',
+            'border-line-control bg-white text-iwana-neutral-800 dark:bg-dark-surface-2 dark:text-iwana-neutral-300',
+            'has-checked:border-iwana-primary has-checked:bg-iwana-primary has-checked:font-semibold has-checked:text-white',
+            'dark:has-checked:border-iwana-primary-300 dark:has-checked:bg-iwana-primary-500 dark:has-checked:text-white',
+            'has-focus-visible:ring-2 has-focus-visible:ring-focus has-focus-visible:ring-offset-2',
+            group.invalid && 'border-error-600 dark:border-error-400',
+            isDisabled
+              ? 'cursor-not-allowed opacity-50'
+              : 'cursor-pointer hover:border-iwana-neutral-700 dark:hover:border-iwana-neutral-400',
+          )}
+        >
+          <input
+            ref={ref}
+            type="radio"
+            value={value}
+            disabled={isDisabled}
+            className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full outline-none disabled:cursor-not-allowed"
+            {...props}
+            {...groupProps}
+          />
+          {label}
+        </label>
+      );
+    }
 
     return (
       <label
@@ -114,6 +145,8 @@ export interface RadioGroupProps {
   disabled?: boolean;
   invalid?: boolean;
   'aria-describedby'?: string;
+  /** `chip`: opciones como píldoras en filas (sin círculo ni `description`). */
+  appearance?: 'default' | 'chip';
   children: React.ReactNode;
 }
 
@@ -127,12 +160,13 @@ function RadioGroup({
   disabled = false,
   invalid = false,
   'aria-describedby': ariaDescribedBy,
+  appearance = 'default',
   children,
 }: RadioGroupProps) {
   const id = React.useId();
   const context = React.useMemo(
-    () => ({ name: name ?? `${id}-group`, value, onValueChange, disabled, invalid }),
-    [name, id, value, onValueChange, disabled, invalid],
+    () => ({ name: name ?? `${id}-group`, value, onValueChange, disabled, invalid, appearance }),
+    [name, id, value, onValueChange, disabled, invalid, appearance],
   );
 
   return (
@@ -154,7 +188,11 @@ function RadioGroup({
         <div
           className={cn(
             'clear-both flex',
-            orientation === 'horizontal' ? 'flex-row flex-wrap gap-x-4' : 'flex-col',
+            appearance === 'chip'
+              ? 'flex-row flex-wrap gap-2 pt-1.5'
+              : orientation === 'horizontal'
+                ? 'flex-row flex-wrap gap-x-4'
+                : 'flex-col',
           )}
         >
           {children}

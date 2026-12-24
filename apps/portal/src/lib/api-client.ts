@@ -6203,6 +6203,7 @@ export interface ExpedienteDetailSummary {
   id: string;
   status: ExpedienteStatus;
   privacyRestricted: boolean;
+  privacyMarks?: PrivacyMark[];
   anonymizedAt: string | null;
   anonymizedRequestId: string | null;
   previousStatus: ExpedienteStatus | null;
@@ -6254,6 +6255,14 @@ export interface ExpedienteDetailBootstrap {
   canCloseByException?: boolean;
   /** Motivo por el que el sistema devolvió la oportunidad a «Listo para instalación» por su visita. */
   installationVisitNotice?: { reason: string; occurredAt: string } | null;
+  /** Último contacto y próximo programado; `null` con datos bloqueados. */
+  contactSummary: ExpedienteContactSummary | null;
+}
+
+export interface ExpedienteContactSummary {
+  lastContact: { attemptedAt: string; channel: string; result: string } | null;
+  /** Siempre `null` en «Descartado» y «Cliente activo». */
+  nextContactAt: string | null;
 }
 
 export interface ExpedienteRecord {
@@ -6521,6 +6530,8 @@ export interface CreateContactAttemptDto {
   result: string;
   durationMinutes?: number | undefined;
   notes?: string | undefined;
+  /** ISO 8601 con zona. Ausente conserva lo que haya; `null` lo quita. */
+  nextContactAt?: string | null | undefined;
 }
 
 export interface CreateConsentDto {
@@ -6681,7 +6692,40 @@ export interface ExpedienteSystemTimelineEvent {
   occurredAt: string;
   type: 'CREATED' | 'SECTION_UPDATED';
   sectionLabel: string | null;
+  /** Secciones de la línea agrupada, sin repetir, la más reciente primero. */
+  sectionLabels?: string[];
   reason: string | null;
+  actor: ExpedienteTimelineActor;
+}
+
+export interface ExpedienteAttributionRevokedTimelineEvent {
+  kind: 'attribution_revoked';
+  id: string;
+  revokedAt: string;
+  reason: string | null;
+  actorName: string;
+  acquisitionChannel: string;
+  revokedBy: ExpedienteTimelineActor;
+}
+
+export interface ExpedienteConsentTimelineEvent {
+  kind: 'consent';
+  id: string;
+  occurredAt: string;
+  type: 'REGISTERED' | 'REVOKED';
+  consentType: string;
+  /** `null` cuando no se conoce el estado con el que se registró. */
+  status: string | null;
+  actor: ExpedienteTimelineActor;
+}
+
+export interface ExpedienteVisitTimelineEvent {
+  kind: 'visit';
+  id: string;
+  occurredAt: string;
+  type: 'SCHEDULED' | 'RESCHEDULED' | 'CANCELLED' | 'EXECUTED' | 'NOT_PERFORMED';
+  scheduledStartAt: string | null;
+  causeLabel: string | null;
   actor: ExpedienteTimelineActor;
 }
 
@@ -6690,7 +6734,10 @@ export type ExpedienteTimelineEvent =
   | ExpedienteResponsibilityTimelineEvent
   | ExpedienteAttributionTimelineEvent
   | ExpedientePipelineTimelineEvent
-  | ExpedienteSystemTimelineEvent;
+  | ExpedienteSystemTimelineEvent
+  | ExpedienteAttributionRevokedTimelineEvent
+  | ExpedienteConsentTimelineEvent
+  | ExpedienteVisitTimelineEvent;
 
 export interface ExpedienteTimelineMetadata {
   createdBy: ExpedienteTimelineActor;
@@ -6945,18 +6992,12 @@ export const crmApi = {
       tenantSlug,
     ),
 
-  listContactAttempts: (id: string, page?: number, limit?: number, tenantSlug?: string) => {
-    const searchParams = new URLSearchParams();
-    if (page) searchParams.set('page', String(page));
-    if (limit) searchParams.set('limit', String(limit));
-    const query = searchParams.toString();
-
-    return request<{ data: ContactAttemptRecord[]; total: number }>(
-      `/crm/expedientes/${id}/contact-attempts${query ? `?${query}` : ''}`,
-      { returnFullResponse: true },
+  updateNextContact: (id: string, nextContactAt: string | null, tenantSlug?: string) =>
+    request<{ data: { nextContactAt: string | null } }>(
+      `/crm/expedientes/${id}/next-contact`,
+      { method: 'PATCH', body: JSON.stringify({ nextContactAt }), returnFullResponse: true },
       tenantSlug,
-    );
-  },
+    ),
 
   createConsent: (id: string, dto: CreateConsentDto, tenantSlug?: string) =>
     request<{ data: ConsentRecordItem }>(

@@ -1,813 +1,415 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { CatalogItemType, NetworkType } from '@iwana/shared';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { SeguimientoTab } from './SeguimientoTab';
 import {
-  commercialApi,
-  type ExpedienteDetailSummary,
+  ApiError,
+  type ExpedienteRecord,
   type ExpedienteTimelinePageResponse,
 } from '@/lib/api-client';
 import { clearExpedienteDetailCache } from './expediente-detail-cache';
 import { dedupeTimelineEvents } from './ExpedienteTimelinePanel';
 
 type CrmApi = typeof import('@/lib/api-client').crmApi;
-type GetTimelinePage = CrmApi['getExpedienteTimelinePage'];
 
-const mockGetTimelinePage: jest.MockedFunction<GetTimelinePage> = jest.fn();
-const mockLegacyTimeline = jest.fn();
-const mockLegacyAttributionHistory = jest.fn();
-const mockLegacyResponsibilityHistory = jest.fn();
-const mockLegacyContactAttempts = jest.fn();
-const mockGetPlanById = commercialApi.getPlanById as jest.MockedFunction<
-  typeof commercialApi.getPlanById
->;
-const mockGetCatalogItemById = commercialApi.getCatalogItemById as jest.MockedFunction<
-  typeof commercialApi.getCatalogItemById
->;
+const mockGetTimelinePage: jest.MockedFunction<CrmApi['getExpedienteTimelinePage']> = jest.fn();
+const mockCreateContactAttempt: jest.MockedFunction<CrmApi['createContactAttempt']> = jest.fn();
+const mockUpdateNextContact: jest.MockedFunction<CrmApi['updateNextContact']> = jest.fn();
+let mockContactAllowed = true;
 
+// Objeto estable: un literal nuevo por render dispara efectos que no existen en la app.
+const mockPermissions = {
+  status: 'ready',
+  effectivePermissions: new Set(['x']),
+  hasPermission: () => mockContactAllowed,
+};
+jest.mock('@/components/access-control/permissions-context', () => ({
+  usePermissions: () => mockPermissions,
+}));
 jest.mock('@/lib/api-client', () => ({
+  ApiError: jest.requireActual('@/lib/api-client').ApiError,
   crmApi: {
-    getExpedienteTimelinePage: (...args: Parameters<GetTimelinePage>) =>
+    getExpedienteTimelinePage: (...args: Parameters<CrmApi['getExpedienteTimelinePage']>) =>
       mockGetTimelinePage(...args),
-    getExpediente: (...args: Parameters<CrmApi['getExpediente']>) => mockLegacyTimeline(...args),
-    getExpedienteTimeline: (...args: Parameters<CrmApi['getExpedienteTimeline']>) =>
-      mockLegacyTimeline(...args),
-    getAttributionHistory: (...args: Parameters<CrmApi['getAttributionHistory']>) =>
-      mockLegacyAttributionHistory(...args),
-    getResponsibilityHistory: (...args: Parameters<CrmApi['getResponsibilityHistory']>) =>
-      mockLegacyResponsibilityHistory(...args),
-    listContactAttempts: (...args: Parameters<CrmApi['listContactAttempts']>) =>
-      mockLegacyContactAttempts(...args),
-    createContactAttempt: jest.fn(),
-    updateResponsibility: jest.fn(),
-    createAttribution: jest.fn(),
-    revokeAttribution: jest.fn(),
+    createContactAttempt: (...args: Parameters<CrmApi['createContactAttempt']>) =>
+      mockCreateContactAttempt(...args),
+    updateNextContact: (...args: Parameters<CrmApi['updateNextContact']>) =>
+      mockUpdateNextContact(...args),
   },
-  usersApi: {
-    searchForPicker: jest.fn().mockResolvedValue({ data: [], total: 0 }),
-  },
-  commercialApi: {
-    getPlanById: jest.fn(),
-    getCatalogItemById: jest.fn(),
-  },
-  mapPickerSearchResponse: ({
-    data,
-    total,
-  }: {
-    data: Array<{ id: string; label: string; sublabel?: string | null }>;
-    total: number;
-  }) => ({ items: data, total }),
 }));
 
-describe('SeguimientoTab', () => {
-  const timelineResponse: ExpedienteTimelinePageResponse = {
-    data: {
-      events: [],
-      metadata: {
-        createdBy: { userId: null, name: null, role: null },
-        lastEditedBy: { userId: null, name: null, role: null },
-        lastActivityAt: null,
-      },
+const response = (
+  meta: Partial<ExpedienteTimelinePageResponse['meta']> = {},
+  events: ExpedienteTimelinePageResponse['data']['events'] = [],
+): ExpedienteTimelinePageResponse => ({
+  data: {
+    events,
+    metadata: {
+      createdBy: { userId: null, name: null, role: null },
+      lastEditedBy: { userId: null, name: null, role: null },
+      lastActivityAt: null,
     },
-    meta: { page: 1, limit: 10, total: 0, totalPages: 0, truncated: false, hasMore: false },
-  };
+  },
+  meta: { page: 1, limit: 8, total: 0, totalPages: 0, truncated: false, hasMore: false, ...meta },
+});
 
+const loadDetail = jest.fn(async () => ({ phonePrimary: '3000000001' }) as ExpedienteRecord);
+
+type Props = ComponentProps<typeof SeguimientoTab>;
+
+function createProps(overrides: Partial<Props> = {}): Props {
+  return {
+    expedienteId: 'expediente-1',
+    tenantScope: 'tenant-id:t1',
+    contactSummary: { lastContact: null, nextContactAt: null },
+    loadDetail,
+    zone: { status: 'ready', timeZone: 'America/Bogota' },
+    stageClosed: false,
+    canManageExpediente: true,
+    editing: null,
+    editDisabled: false,
+    onEdit: jest.fn(),
+    onClose: jest.fn(),
+    onDirtyChange: jest.fn(),
+    notice: null,
+    onDismissNotice: jest.fn(),
+    onSaved: jest.fn(),
+    ...overrides,
+  };
+}
+
+/** La edición abierta vive en la ficha: aquí se simula ese dueño. */
+function renderTab(overrides: Partial<Props> = {}) {
+  let props = createProps(overrides);
+  const view = render(<SeguimientoTab {...props} />);
+  const update = (patch: Partial<Props>) => {
+    props = { ...props, ...patch };
+    view.rerender(<SeguimientoTab {...props} />);
+  };
+  (props.onEdit as jest.Mock).mockImplementation((editing) => update({ editing }));
+  (props.onClose as jest.Mock).mockImplementation(() => update({ editing: null }));
+  return { props, update };
+}
+
+const openContact = () =>
+  fireEvent.click(screen.getByRole('button', { name: 'Registrar primer contacto' }));
+const choose = (group: string, option: string) =>
+  fireEvent.click(
+    within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name: option }),
+  );
+const submit = (name = 'Guardar contacto') => fireEvent.click(screen.getByRole('button', { name }));
+
+describe('SeguimientoTab', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     clearExpedienteDetailCache();
-    mockGetTimelinePage.mockResolvedValue(timelineResponse);
-    mockGetPlanById.mockRejectedValue(new Error('plan no mockeado'));
-    mockGetCatalogItemById.mockImplementation(async (id) => ({
-      id,
-      type: CatalogItemType.PRODUCT,
-      name: `Nombre ${id}`,
-      description: null,
-      taxClassificationId: null,
-      retentionApplicable: false,
-      isActive: true,
-    }));
+    mockContactAllowed = true;
+    mockGetTimelinePage.mockResolvedValue(response());
+    mockCreateContactAttempt.mockResolvedValue({ data: {} } as never);
+    mockUpdateNextContact.mockResolvedValue({ data: { nextContactAt: null } });
   });
 
-  it('should mostrar resumen contextual del panel activo', async () => {
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution
-        canManageResponsibility
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        responsibilityHistory={[]}
-        currentAttribution={null}
-        attributionHistory={[]}
-        recentActivity={[]}
-        pipelineChanges={[]}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
-
-    expect(
-      screen.getByText(
-        'Selecciona una acción rápida para iniciar una gestión operativa en esta oportunidad.',
-      ),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar contacto' }));
-
-    expect(screen.getByText('Registro de contacto activo')).toBeInTheDocument();
-    expect(
-      screen.getByText('Documenta el resultado del intento para mantener trazabilidad comercial.'),
-    ).toBeInTheDocument();
-  });
-
-  it('ADR-120 ola 5: cada acción de la barra sigue a su propia clave', async () => {
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility
-        canManageExpediente={false}
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
-
-    expect(screen.queryByRole('button', { name: 'Registrar contacto' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reasignar responsable' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Gestionar originador' })).not.toBeInTheDocument();
-    expect(screen.getByText('Tu perfil no permite editar el origen.')).toBeInTheDocument();
-  });
-
-  it('muestra la etiqueta amigable del rol del responsable', async () => {
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={{
-          currentResponsibleUserId: 'user-1',
-          currentResponsibleAssignedAt: '2026-08-17T16:29:00.000Z',
-          currentResponsible: {
-            userId: 'user-1',
-            name: 'Usuario de prueba 1',
-            role: 'ADMIN',
-          },
-          expedienteId: 'expediente-1',
-        }}
-        responsibilityHistory={[]}
-        currentAttribution={null}
-        attributionHistory={[]}
-        recentActivity={[]}
-        pipelineChanges={[]}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    expect(await screen.findByText('Administrador')).toBeInTheDocument();
-    expect(screen.queryByText('ADMIN')).not.toBeInTheDocument();
-  });
-
-  it('muestra al creador cuando no existe una atribución activa', async () => {
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={{ userId: 'user-creator', name: 'Usuario creador' }}
-        responsibility={null}
-        responsibilityHistory={[]}
-        currentAttribution={null}
-        attributionHistory={[]}
-        recentActivity={[]}
-        pipelineChanges={[]}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    expect(await screen.findByText('Usuario creador')).toBeInTheDocument();
-    expect(screen.getByText('Creado por')).toBeInTheDocument();
-    expect(screen.queryByText('Sin atribución activa')).not.toBeInTheDocument();
-  });
-
-  it('muestra productos y servicios adicionales por separado', async () => {
-    mockGetCatalogItemById.mockImplementation(async (id) => ({
-      id,
-      type: id === 'product-1' ? CatalogItemType.PRODUCT : CatalogItemType.SERVICE,
-      name: id === 'product-1' ? 'Router WiFi' : 'TV Box',
-      description: null,
-      taxClassificationId: null,
-      retentionApplicable: false,
-      isActive: true,
-    }));
-
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: ['product-1'],
-      additionalServiceIds: ['service-1'],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        responsibilityHistory={[]}
-        currentAttribution={null}
-        attributionHistory={[]}
-        recentActivity={[]}
-        pipelineChanges={[]}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    expect(await screen.findByText('Productos adicionales')).toBeInTheDocument();
-    expect(screen.getByText('Router WiFi')).toBeInTheDocument();
-    expect(screen.getByText('Servicios adicionales')).toBeInTheDocument();
-    expect(screen.getByText('TV Box')).toBeInTheDocument();
-  });
-
-  it('resuelve el plan y los adicionales a nombres legibles sin mostrar UUID', async () => {
-    const planId = '3b388d7e-cf67-45ed-9b17-6df39230238a';
-    const productId = 'f97060a7-c846-4c0e-8397-d0e356f294e8';
-    const serviceId = 'fdb25cb1-9fb9-454c-9b0e-71bfd66fa02e';
-
-    mockGetPlanById.mockResolvedValue({
-      id: planId,
-      name: 'Plan Fibra 300',
-      vatConcept: null,
-      networkType: NetworkType.FIXED,
-      technology: 'FTTH',
-      installationRule: 'ALWAYS' as never,
-      downloadSpeedMbps: 300,
-      uploadSpeedMbps: 150,
-      basePrice: 89900,
-      installationFee: 0,
-      currentPrice: '89900.00',
-      description: null,
-      retentionApplicable: false,
-      taxClassificationId: null,
-      isActive: true,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    });
-    mockGetCatalogItemById.mockImplementation(async (id) => ({
-      id,
-      type: id === productId ? CatalogItemType.PRODUCT : CatalogItemType.SERVICE,
-      name: id === productId ? 'Router mesh' : 'IPTV',
-      description: null,
-      taxClassificationId: null,
-      retentionApplicable: false,
-      isActive: true,
-    }));
-
-    const expediente = {
-      interestedPlanId: planId,
-      additionalProductIds: [productId],
-      additionalServiceIds: [serviceId],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        responsibilityHistory={[]}
-        currentAttribution={null}
-        attributionHistory={[]}
-        recentActivity={[]}
-        pipelineChanges={[]}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    expect(await screen.findByText('Plan Fibra 300')).toBeInTheDocument();
-    expect(screen.getByText('Router mesh')).toBeInTheDocument();
-    expect(screen.getByText('IPTV')).toBeInTheDocument();
-    expect(screen.queryByText(planId)).not.toBeInTheDocument();
-    expect(screen.queryByText(productId)).not.toBeInTheDocument();
-    expect(screen.queryByText(serviceId)).not.toBeInTheDocument();
-  });
-
-  it('no expone UUID cuando el catálogo no resuelve el plan', async () => {
-    const planId = '3b388d7e-cf67-45ed-9b17-6df39230238a';
-    mockGetPlanById.mockRejectedValue(new Error('404'));
-
-    const expediente = {
-      interestedPlanId: planId,
-      additionalProductIds: [],
-      additionalServiceIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        responsibilityHistory={[]}
-        currentAttribution={null}
-        attributionHistory={[]}
-        recentActivity={[]}
-        pipelineChanges={[]}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    expect(await screen.findByText('Plan no disponible')).toBeInTheDocument();
-    expect(screen.queryByText(planId)).not.toBeInTheDocument();
-  });
-
-  it('abre Seguimiento con una sola llamada al timeline paginado y no usa fuentes legacy', async () => {
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      additionalServiceIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
+  it('abre con una sola lectura del historial, de 8 líneas', async () => {
+    renderTab();
     await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
     expect(mockGetTimelinePage).toHaveBeenCalledWith('expediente-1', {
       page: 1,
-      limit: 10,
+      limit: 8,
       filter: 'all',
     });
-    expect(mockLegacyTimeline).not.toHaveBeenCalled();
-    expect(mockLegacyAttributionHistory).not.toHaveBeenCalled();
-    expect(mockLegacyResponsibilityHistory).not.toHaveBeenCalled();
-    expect(mockLegacyContactAttempts).not.toHaveBeenCalled();
   });
 
-  it('envía filtro y página al servidor sin filtrar ni paginar en memoria', async () => {
-    mockGetTimelinePage.mockResolvedValue({
-      ...timelineResponse,
-      meta: { page: 1, limit: 10, total: 15, totalPages: 3, truncated: false, hasMore: true },
-    });
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      additionalServiceIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={jest.fn(async () => undefined)}
-      />,
+  it('envía filtro y página al servidor y vuelve a la página 1 al filtrar', async () => {
+    mockGetTimelinePage.mockResolvedValue(response({ total: 20, totalPages: 3 }));
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Página 2' }));
+    await waitFor(() =>
+      expect(mockGetTimelinePage).toHaveBeenLastCalledWith('expediente-1', {
+        page: 2,
+        limit: 8,
+        filter: 'all',
+      }),
     );
-
-    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Contactos' }));
     await waitFor(() =>
       expect(mockGetTimelinePage).toHaveBeenLastCalledWith('expediente-1', {
         page: 1,
-        limit: 10,
+        limit: 8,
         filter: 'contact',
       }),
     );
+  });
 
+  it('limita la navegación a los 500 eventos aunque la API reporte más páginas', async () => {
+    mockGetTimelinePage.mockResolvedValue(response({ total: 500, totalPages: 140 }));
+    renderTab();
+    expect(await screen.findByText('Página 1 de 62')).toBeInTheDocument();
+    expect(screen.getByText('Mostrando 1–8 de 496 eventos')).toBeInTheDocument();
+  });
+
+  it('sin más de una página no muestra el paginador', async () => {
+    mockGetTimelinePage.mockResolvedValue(response({ total: 3, totalPages: 1 }));
+    renderTab();
+    await waitFor(() => expect(screen.queryByText('Cargando el historial…')).toBeNull());
+    expect(screen.queryByRole('navigation', { name: 'Paginación del historial' })).toBeNull();
+  });
+
+  it('§5: al paginar el foco sigue en el paginador durante la carga y después', async () => {
+    let resolve: (value: ExpedienteTimelinePageResponse) => void = () => undefined;
+    mockGetTimelinePage.mockResolvedValueOnce(response({ total: 20, totalPages: 3 }));
+    mockGetTimelinePage.mockImplementationOnce(
+      () => new Promise<ExpedienteTimelinePageResponse>((done) => (resolve = done)),
+    );
+    renderTab();
+    const second = await screen.findByRole('button', { name: 'Página 2' });
+    second.focus();
+    fireEvent.click(second);
+    const nav = screen.getByRole('navigation', { name: 'Paginación del historial' });
+    expect(nav).toHaveAttribute('aria-busy', 'true');
+    expect(nav).toContainElement(document.activeElement as HTMLElement);
+
+    await act(async () => resolve(response({ total: 20, totalPages: 3 })));
+    expect(screen.getByRole('button', { name: 'Página 2' })).toHaveFocus();
+  });
+
+  it('§5: un cambio en la ficha vuelve a «Todo», página 1', async () => {
+    mockGetTimelinePage.mockResolvedValue(response({ total: 20, totalPages: 3 }));
+    const { update } = renderTab();
+    await screen.findByRole('button', { name: 'Página 2' });
+    fireEvent.click(screen.getByRole('button', { name: 'Contactos' }));
+    // Hasta que llega la respuesta del filtro, el paginador está deshabilitado.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Página 2' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Página 2' }));
     await waitFor(() =>
       expect(mockGetTimelinePage).toHaveBeenLastCalledWith('expediente-1', {
         page: 2,
-        limit: 10,
+        limit: 8,
         filter: 'contact',
       }),
     );
-  });
 
-  it('limita la navegación al máximo de 500 eventos aunque el API reporte más páginas', async () => {
-    mockGetTimelinePage.mockResolvedValue({
-      ...timelineResponse,
-      meta: { page: 1, limit: 10, total: 500, totalPages: 140, truncated: true, hasMore: true },
-    });
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      additionalServiceIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={jest.fn(async () => undefined)}
-      />,
+    update({ timelineRevision: 1 });
+    await waitFor(() =>
+      expect(mockGetTimelinePage).toHaveBeenLastCalledWith('expediente-1', {
+        page: 1,
+        limit: 8,
+        filter: 'all',
+      }),
     );
-
-    expect(await screen.findByText('Página 1 de 50')).toBeInTheDocument();
-    expect(screen.queryByText('Página 1 de 140')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Todo' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('recarga la página actual del timeline después de crear un contacto', async () => {
-    mockGetTimelinePage.mockResolvedValue({
-      ...timelineResponse,
-      meta: { page: 1, limit: 10, total: 1, totalPages: 1, truncated: false, hasMore: false },
-    });
-    const createContactAttempt = (await import('@/lib/api-client')).crmApi
-      .createContactAttempt as jest.MockedFunction<CrmApi['createContactAttempt']>;
-    createContactAttempt.mockResolvedValue({
-      data: {
-        id: 'contact-1',
-        attemptedAt: '2026-08-24T10:00:00.000Z',
-        channel: 'TELEFONO',
-        result: 'EXITOSO',
-        durationMinutes: null,
-        notes: null,
-        advisorId: 'user-1',
-      },
-    });
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      additionalServiceIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar contacto' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar contacto' }));
-
-    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(2));
-    expect(mockLegacyContactAttempts).not.toHaveBeenCalled();
+  it('con datos bloqueados se lee el teléfono, sin enlaces ni acciones', async () => {
+    renderTab({ readOnly: true });
+    expect(await screen.findByText('3000000001')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Llamar|WhatsApp/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Registrar|Programar|Cambiar/ })).toBeNull();
   });
 
-  it('conserva el éxito de la escritura si falla la recarga del timeline', async () => {
-    mockGetTimelinePage
-      .mockResolvedValueOnce(timelineResponse)
-      .mockRejectedValueOnce(new Error('fallo de lectura'));
-    const createContactAttempt = (await import('@/lib/api-client')).crmApi
-      .createContactAttempt as jest.MockedFunction<CrmApi['createContactAttempt']>;
-    createContactAttempt.mockResolvedValue({
-      data: {
-        id: 'contact-1',
-        attemptedAt: '2026-08-24T10:00:00.000Z',
-        channel: 'TELEFONO',
-        result: 'EXITOSO',
-        durationMinutes: null,
-        notes: null,
-        advisorId: 'user-1',
-      },
-    });
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      additionalServiceIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
-    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar contacto' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar contacto' }));
-
-    const message =
-      'Intento de contacto guardado. No fue posible actualizar la bitácora; puedes reintentar.';
-    // Región viva (sr-only) y Alert visible (dentro de un contenedor aria-hidden): se afirman por separado.
-    const liveRegion = () =>
-      screen.getAllByText(message).find((el) => el.getAttribute('aria-live') === 'polite');
-    const visibleAlert = () =>
-      screen.getAllByText(message).find((el) => el.closest('[aria-hidden="true"]') !== null);
-    await waitFor(() => expect(liveRegion()).toBeDefined());
-    expect(liveRegion()).toHaveClass('sr-only');
-    expect(visibleAlert()).toBeDefined();
-    expect(screen.queryByText('No fue posible registrar el intento.')).not.toBeInTheDocument();
-  });
-
-  it('descarta la carga anterior y vuelve a consultar cuando cambia la revisión del timeline', async () => {
-    const resolvers: Array<(response: ExpedienteTimelinePageResponse) => void> = [];
+  it('descarta la carga anterior y relee la página 1 cuando cambia la revisión', async () => {
+    const resolvers: Array<(value: ExpedienteTimelinePageResponse) => void> = [];
     mockGetTimelinePage.mockImplementation(
       () => new Promise<ExpedienteTimelinePageResponse>((resolve) => resolvers.push(resolve)),
     );
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    const { rerender } = render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        timelineRevision={0}
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
+    const { update } = renderTab();
     await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
-    rerender(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        timelineRevision={1}
-        expediente={expediente}
-        canManageAttribution={false}
-        canManageResponsibility={false}
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={jest.fn(async () => undefined)}
-      />,
-    );
-
+    update({ timelineRevision: 1 });
     await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(2));
-    const currentResponse = {
-      ...timelineResponse,
-      data: {
-        ...timelineResponse.data,
-        events: [
-          {
-            kind: 'system' as const,
-            id: 'system-new',
-            occurredAt: '2026-08-24T12:00:00.000Z',
-            type: 'CREATED' as const,
-            sectionLabel: null,
-            reason: null,
-            actor: { userId: null, name: null, role: null },
-          },
-        ],
-      },
-      meta: { page: 1, limit: 10, total: 1, totalPages: 1, truncated: false, hasMore: false },
-    } satisfies ExpedienteTimelinePageResponse;
-    const staleResponse = {
-      ...currentResponse,
-      data: {
-        ...currentResponse.data,
-        events: [
-          {
-            kind: 'system' as const,
-            id: 'system-old',
-            occurredAt: '2026-08-24T11:00:00.000Z',
-            type: 'SECTION_UPDATED' as const,
-            sectionLabel: 'Contacto',
-            reason: 'Respuesta obsoleta',
-            actor: { userId: null, name: null, role: null },
-          },
-        ],
-      },
-    } satisfies ExpedienteTimelinePageResponse;
 
+    const base = {
+      kind: 'system' as const,
+      occurredAt: '2026-08-24T12:00:00.000Z',
+      reason: null,
+      actor: { userId: null, name: null, role: null },
+    };
     await act(async () => {
-      resolvers[1]?.(currentResponse);
+      resolvers[1]?.(
+        response({ total: 1 }, [{ ...base, id: 'new', type: 'CREATED', sectionLabel: null }]),
+      );
     });
-    expect(await screen.findByText('Oportunidad creada')).toBeInTheDocument();
-
+    expect(await screen.findByText('Se creó la oportunidad')).toBeInTheDocument();
     await act(async () => {
-      resolvers[0]?.(staleResponse);
+      resolvers[0]?.(
+        response({ total: 1 }, [
+          { ...base, id: 'old', type: 'SECTION_UPDATED', sectionLabel: 'Contacto' },
+        ]),
+      );
     });
-    expect(screen.queryByText('Actualización de sección')).not.toBeInTheDocument();
-    expect(mockGetTimelinePage).toHaveBeenLastCalledWith('expediente-1', {
-      page: 1,
-      limit: 10,
-      filter: 'all',
+    expect(screen.queryByText('Contacto', { selector: 'b' })).toBeNull();
+    expect(screen.getByText('Se creó la oportunidad')).toBeInTheDocument();
+  });
+
+  it('CA-04: sin canal ni resultado marca los campos y no llama a la API', async () => {
+    renderTab();
+    openContact();
+    for (const radio of screen.getAllByRole('radio', { name: /Llamada|Exitoso/ })) {
+      expect(radio).not.toBeChecked();
+    }
+    submit();
+    expect(await screen.findByText('Elige por dónde contactaste.')).toBeInTheDocument();
+    expect(screen.getByText('Elige qué pasó.')).toBeInTheDocument();
+    expect(mockCreateContactAttempt).not.toHaveBeenCalled();
+  });
+
+  it('CA-05: «Reprogramado» no ofrece conservar ni quitar y sin fecha nueva no llama', async () => {
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    renderTab({ contactSummary: { lastContact: null, nextContactAt: future } });
+    openContact();
+    choose('¿Por dónde?', 'Llamada');
+    choose('¿Qué pasó?', 'Reprogramado');
+    expect(screen.queryByRole('radio', { name: /^Mantener/ })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Sin próximo contacto' })).toBeNull();
+    submit();
+    expect(await screen.findByText('Elige la nueva fecha.')).toBeInTheDocument();
+    expect(mockCreateContactAttempt).not.toHaveBeenCalled();
+
+    // Otro resultado: vuelven las opciones con lo que estaba elegido.
+    choose('¿Qué pasó?', 'No contesta');
+    expect(screen.getByRole('radio', { name: /^Mantener/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Sin próximo contacto' })).not.toBeChecked();
+    expect(screen.queryByText('Elige la nueva fecha.')).toBeNull();
+  });
+
+  it('envía minutos solo con «Exitoso» por teléfono y la fecha elegida', async () => {
+    const { props } = renderTab();
+    openContact();
+    choose('¿Por dónde?', 'Llamada');
+    expect(screen.queryByLabelText('Minutos (opcional)')).toBeNull();
+    choose('¿Qué pasó?', 'Exitoso');
+    fireEvent.change(screen.getByLabelText('Minutos (opcional)'), { target: { value: '481' } });
+    submit();
+    expect(await screen.findByText('Escribe entre 1 y 480.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Minutos (opcional)'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('radio', { name: /^Mañana/ }));
+    submit();
+
+    await waitFor(() => expect(props.onSaved).toHaveBeenCalledTimes(1));
+    expect(mockCreateContactAttempt).toHaveBeenCalledWith('expediente-1', {
+      channel: 'TELEFONO',
+      result: 'EXITOSO',
+      durationMinutes: 12,
+      nextContactAt: expect.stringMatching(/T14:00:00\.000Z$/),
     });
   });
 
-  it('actualiza responsabilidad, refresca el timeline y notifica al padre', async () => {
-    const updateResponsibility = (await import('@/lib/api-client')).crmApi
-      .updateResponsibility as jest.MockedFunction<CrmApi['updateResponsibility']>;
-    const onSaved = jest.fn(async () => undefined);
-    updateResponsibility.mockResolvedValue({ data: {} } as never);
-    (await import('@/lib/api-client')).usersApi.searchForPicker = jest.fn().mockResolvedValue({
-      data: [{ id: 'user-2', label: 'Usuario de prueba 2', sublabel: null }],
-      total: 1,
+  it('«Mantener» no envía el próximo contacto y «Sin próximo contacto» lo quita', async () => {
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    renderTab({ contactSummary: { lastContact: null, nextContactAt: future } });
+    openContact();
+    expect(screen.getByRole('radio', { name: /^Mantener/ })).toBeChecked();
+    choose('¿Por dónde?', 'Correo');
+    choose('¿Qué pasó?', 'No contesta');
+    submit();
+    await waitFor(() => expect(mockCreateContactAttempt).toHaveBeenCalledTimes(1));
+    expect(mockCreateContactAttempt.mock.calls[0]![1]).toEqual({
+      channel: 'EMAIL',
+      result: 'NO_CONTESTA',
     });
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution
-        canManageResponsibility
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={onSaved}
-      />,
-    );
-
-    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Reasignar responsable' }));
-    fireEvent.change(screen.getByLabelText('Nuevo responsable'), {
-      target: { value: 'usu' },
-    });
-    fireEvent.click(await screen.findByRole('option', { name: /Usuario de prueba 2/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar responsable' }));
-
-    await waitFor(() =>
-      expect(updateResponsibility).toHaveBeenCalledWith('expediente-1', expect.any(Object)),
-    );
-    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    expect(mockGetTimelinePage).toHaveBeenCalledTimes(2);
   });
 
-  it('actualiza atribución, refresca el timeline y notifica al padre', async () => {
-    const createAttribution = (await import('@/lib/api-client')).crmApi
-      .createAttribution as jest.MockedFunction<CrmApi['createAttribution']>;
-    const onSaved = jest.fn(async () => undefined);
-    createAttribution.mockResolvedValue({ data: {} } as never);
-    (await import('@/lib/api-client')).usersApi.searchForPicker = jest.fn().mockResolvedValue({
-      data: [{ id: 'user-3', label: 'Usuario de prueba 3', sublabel: null }],
-      total: 1,
+  it('CA-06: una fecha pasada dice «Atrasado» y al registrar propone quitarla', () => {
+    renderTab({
+      contactSummary: { lastContact: null, nextContactAt: '2020-01-01T15:00:00.000Z' },
     });
-    const expediente = {
-      interestedPlanId: null,
-      additionalProductIds: [],
-      acquisitionChannel: 'OTRO',
-    } as unknown as Pick<
-      ExpedienteDetailSummary,
-      'interestedPlanId' | 'additionalProductIds' | 'additionalServiceIds' | 'acquisitionChannel'
-    >;
-
-    render(
-      <SeguimientoTab
-        expedienteId="expediente-1"
-        expediente={expediente}
-        canManageAttribution
-        canManageResponsibility
-        canManageExpediente
-        originCreator={null}
-        responsibility={null}
-        currentAttribution={null}
-        onSaved={onSaved}
-      />,
-    );
-
-    await waitFor(() => expect(mockGetTimelinePage).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Gestionar originador' }));
-    fireEvent.change(screen.getByLabelText('Actor originador'), {
-      target: { value: 'usu' },
-    });
-    fireEvent.click(await screen.findByRole('option', { name: /Usuario de prueba 3/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar atribución' }));
-
-    await waitFor(() =>
-      expect(createAttribution).toHaveBeenCalledWith('expediente-1', expect.any(Object)),
-    );
-    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    expect(mockGetTimelinePage).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Atrasado')).toBeInTheDocument();
+    openContact();
+    expect(screen.getByRole('radio', { name: 'Sin próximo contacto' })).toBeChecked();
   });
 
-  it('elimina eventos repetidos del fixture antes de pintarlos', () => {
+  it('CA-06: en una etapa cerrada no hay próximo contacto al leer ni al registrar', () => {
+    renderTab({ stageClosed: true });
+    expect(screen.queryByText('Próximo contacto')).toBeNull();
+    openContact();
+    expect(screen.queryByRole('radiogroup', { name: 'Próximo contacto' })).toBeNull();
+  });
+
+  it('cambia solo la fecha y muestra bajo el campo el rechazo de la API', async () => {
+    mockUpdateNextContact.mockRejectedValueOnce(
+      new ApiError(400, 'NEXT_CONTACT_IN_PAST', 'fecha pasada'),
+    );
+    const { props } = renderTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Programar próximo contacto' }));
+    expect(screen.queryByRole('radio', { name: 'Sin próximo contacto' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^En 2 días/ }));
+    submit('Guardar fecha');
+    expect(await screen.findByText('Elige un momento futuro.')).toBeInTheDocument();
+    submit('Guardar fecha');
+    await waitFor(() => expect(props.onSaved).toHaveBeenCalledTimes(1));
+    expect(mockCreateContactAttempt).not.toHaveBeenCalled();
+  });
+
+  it('un fallo al guardar queda dentro de la tarjeta con lo escrito', async () => {
+    mockCreateContactAttempt.mockRejectedValueOnce(new Error('red'));
+    const { props } = renderTab();
+    openContact();
+    choose('¿Por dónde?', 'SMS');
+    choose('¿Qué pasó?', 'Ocupado');
+    fireEvent.change(screen.getByLabelText('Notas (opcional)'), { target: { value: 'nota' } });
+    submit();
+    expect(await screen.findByText('No fue posible registrar el contacto.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Notas (opcional)')).toHaveValue('nota');
+    expect(props.onSaved).not.toHaveBeenCalled();
+  });
+
+  it('conserva el éxito de la escritura si falla la relectura del historial', async () => {
+    mockGetTimelinePage
+      .mockResolvedValueOnce(response())
+      .mockRejectedValueOnce(new Error('lectura'));
+    const { props, update } = renderTab();
+    openContact();
+    choose('¿Por dónde?', 'WhatsApp');
+    choose('¿Qué pasó?', 'Número inválido');
+    submit();
+    await waitFor(() => expect(props.onSaved).toHaveBeenCalled());
+    const { message } = (props.onSaved as jest.Mock).mock.calls[0]![0] as { message: string };
+    expect(message).toBe('Contacto registrado. Corrige el teléfono en Gestión.');
+    update({ notice: message, timelineRevision: 1 });
+
+    expect(await screen.findByText('No fue posible cargar el historial')).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText('No fue posible registrar el contacto.')).toBeNull();
+  });
+
+  it('ofrece Llamar y WhatsApp con dígitos validados y abre con el canal marcado', async () => {
+    renderTab();
+    const whatsapp = await screen.findByRole('link', { name: 'WhatsApp' });
+    expect(whatsapp).toHaveAttribute('href', 'https://wa.me/573000000001');
+    expect(whatsapp).toHaveAttribute('rel', 'noopener noreferrer');
+    const call = screen.getByRole('link', { name: 'Llamar' });
+    expect(call).toHaveAttribute('href', 'tel:+573000000001');
+    call.addEventListener('click', (event) => event.preventDefault());
+    fireEvent.click(call);
+    expect(screen.getByRole('radio', { name: 'Llamada' })).toBeChecked();
+  });
+
+  it.each([
+    ['restringido', false, async () => ({}) as ExpedienteRecord, 'Restringido por tu rol'],
+    [
+      'sin registrar',
+      true,
+      async () => ({ phonePrimary: null }) as ExpedienteRecord,
+      'Sin registrar',
+    ],
+    [
+      'sin poder consultarse',
+      true,
+      async () => Promise.reject(new Error('x')),
+      'No se pudo consultar.',
+    ],
+  ])('teléfono %s: se dice, sin enlaces', async (_case, allowed, load, text) => {
+    mockContactAllowed = allowed;
+    renderTab({ loadDetail: load as Props['loadDetail'] });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Llamar' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Registrar primer contacto' })).toBeInTheDocument();
+  });
+
+  it('CA-10: sin permiso no hay acciones; con datos bloqueados no hay contactos', () => {
+    renderTab({ canManageExpediente: false, contactSummary: null });
+    expect(screen.queryByRole('button', { name: /Registrar|Programar|Cambiar/ })).toBeNull();
+    expect(screen.getAllByText('No disponible')).toHaveLength(2);
+  });
+
+  it('elimina eventos repetidos antes de pintarlos', () => {
     const event = {
       kind: 'system' as const,
       id: 'system-1',
@@ -817,7 +419,6 @@ describe('SeguimientoTab', () => {
       reason: null,
       actor: { userId: null, name: null, role: null },
     };
-
     expect(dedupeTimelineEvents([event, event])).toHaveLength(1);
   });
 });

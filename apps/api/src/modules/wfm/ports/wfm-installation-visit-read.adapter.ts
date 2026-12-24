@@ -2,13 +2,19 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { runInTenantSchema, TenantContext } from '@iwana/db';
-import { ExecutionOrderStatus, WfmWorkType } from '@iwana/shared';
+import {
+  ExecutionOrderStatus,
+  ScheduleEventStatus,
+  VisitRequestStatus,
+  WfmWorkType,
+} from '@iwana/shared';
 import {
   EXECUTION_ORDER_READ_PORT,
   type ExecutionOrderReadPort,
 } from '../../tasks/ports/execution-order-read.port';
 import { ACTIVE_SCHEDULE_EVENT_STATUSES } from './wfm-schedule-assignment-read.adapter';
 import {
+  type InstallationVisitHistoryEntry,
   type InstallationVisitOutcome,
   type InstallationVisitProgress,
   type InstallationVisitState,
@@ -25,6 +31,24 @@ const OUTCOME_BY_ORDER_STATUS: Partial<
   [ExecutionOrderStatus.CANCELLED]: 'CANCELLED',
 };
 
+interface VisitEventRow {
+  id: string;
+  status: ScheduleEventStatus;
+  createdAt: Date;
+  createdBy: string;
+  updatedAt: Date;
+  updatedBy: string | null;
+  deletedAt: Date | null;
+  scheduledStartAt: Date;
+  originalStartAt: Date | null;
+  executionOrderId: string | null;
+  causeReportedAt: Date | null;
+  causeReportedById: string | null;
+  causeLabel: string | null;
+  cancelledAt: Date | null;
+  cancelledById: string | null;
+}
+
 @Injectable()
 export class WfmInstallationVisitReadAdapter extends WfmInstallationVisitReadPort {
   constructor(
@@ -32,7 +56,9 @@ export class WfmInstallationVisitReadAdapter extends WfmInstallationVisitReadPor
     @Inject(EXECUTION_ORDER_READ_PORT)
     private readonly executionOrders: Pick<
       ExecutionOrderReadPort,
-      'hasOpenInstallationOrderForExpediente' | 'findLatestInstallationOrderForExpediente'
+      | 'hasOpenInstallationOrderForExpediente'
+      | 'findLatestInstallationOrderForExpediente'
+      | 'listInstallationOrderClosuresForExpediente'
     >,
   ) {
     super();
@@ -78,6 +104,173 @@ export class WfmInstallationVisitReadAdapter extends WfmInstallationVisitReadPor
         causeLabel: cause?.label ?? null,
       },
     };
+  }
+
+  async listInstallationVisitHistory(
+    expedienteId: string,
+  ): Promise<InstallationVisitHistoryEntry[]> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+    const closures =
+      await this.executionOrders.listInstallationOrderClosuresForExpediente(expedienteId);
+    const closureCauseIds = closures
+      .map((closure) => closure.nonRealizationCauseId)
+      .filter((id): id is string => Boolean(id));
+
+    const { events, reschedules, causes } = await runInTenantSchema(
+      this.dataSource,
+      schemaName,
+      async (qr) => ({
+        // Sin filtro de `deleted_at`: cancelar o declarar un intento fallido retira el evento.
+        events: (await qr.query(
+          `SELECT se.id, se.status::text AS status, se.created_at AS "createdAt",
+                  se.created_by AS "createdBy", se.updated_at AS "updatedAt",
+                  se.updated_by AS "updatedBy", se.deleted_at AS "deletedAt",
+                  se.scheduled_start_at AS "scheduledStartAt",
+                  se.execution_order_id AS "executionOrderId",
+                  se.cause_reported_at AS "causeReportedAt",
+                  se.cause_reported_by_id AS "causeReportedById",
+                  cause.label AS "causeLabel",
+                  request."cancelledAt", request."cancelledById",
+                  (SELECT log.from_start_at
+                     FROM schedule_reschedule_logs log
+                    WHERE log.tenant_id = se.tenant_id AND log.schedule_event_id = se.id
+                    ORDER BY log.created_at, log.id
+                    LIMIT 1) AS "originalStartAt"
+             FROM schedule_events se
+             LEFT JOIN non_realization_causes cause
+               ON cause.tenant_id = se.tenant_id
+              AND cause.id = COALESCE(se.reviewed_cause_id, se.non_realization_cause_id)
+             -- Cancelación o rechazo desde pendientes: la fecha y el autor quedan en la solicitud.
+             LEFT JOIN LATERAL (
+               SELECT vr.cancelled_at AS "cancelledAt", vr.cancelled_by_user_id AS "cancelledById"
+                 FROM visit_requests vr
+                WHERE vr.tenant_id = se.tenant_id AND vr.schedule_event_id = se.id
+                  AND vr.status::text = ANY($5::text[]) AND vr.cancelled_at IS NOT NULL
+                ORDER BY vr.cancelled_at DESC, vr.id DESC
+                LIMIT 1
+             ) request ON TRUE
+            WHERE se.tenant_id = $1
+              AND se.expediente_id = $2::uuid
+              AND se.type::text = $3
+              AND se.status::text <> $4
+            ORDER BY se.created_at DESC, se.id DESC
+            LIMIT 500`,
+          [
+            tenantId,
+            expedienteId,
+            WfmWorkType.INSTALLATION,
+            ScheduleEventStatus.DRAFT,
+            [VisitRequestStatus.CANCELLED, VisitRequestStatus.REJECTED],
+          ],
+        )) as VisitEventRow[],
+        // Un cambio de responsable sin cambio de hora no es una reprogramación.
+        reschedules: (await qr.query(
+          `SELECT log.id, log.created_at AS "createdAt", log.changed_by AS "changedBy",
+                  log.to_start_at AS "toStartAt"
+             FROM schedule_reschedule_logs log
+             JOIN schedule_events se
+               ON se.id = log.schedule_event_id AND se.tenant_id = log.tenant_id
+            WHERE log.tenant_id = $1
+              AND se.expediente_id = $2::uuid
+              AND se.type::text = $3
+              AND log.to_start_at <> log.from_start_at
+            ORDER BY log.created_at DESC, log.id DESC
+            LIMIT 500`,
+          [tenantId, expedienteId, WfmWorkType.INSTALLATION],
+        )) as Array<{ id: string; createdAt: Date; changedBy: string; toStartAt: Date }>,
+        causes:
+          closureCauseIds.length > 0
+            ? ((await qr.query(
+                `SELECT id, label FROM non_realization_causes
+                  WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+                [tenantId, closureCauseIds],
+              )) as Array<{ id: string; label: string }>)
+            : [],
+      }),
+    );
+
+    const history: InstallationVisitHistoryEntry[] = [];
+    const failedOrderIds = new Set<string>();
+    for (const event of events) {
+      // atajo: editar la hora fuera de «reagendar» no deja registro, así que sin reagendamientos se
+      // entrega la hora vigente; subir si la edición pasa a escribir su historial.
+      history.push({
+        id: event.id,
+        type: 'SCHEDULED',
+        occurredAt: event.createdAt,
+        scheduledStartAt: event.originalStartAt ?? event.scheduledStartAt,
+        causeLabel: null,
+        actorUserId: event.createdBy,
+      });
+      if (event.causeReportedAt) {
+        if (event.executionOrderId) failedOrderIds.add(event.executionOrderId);
+        history.push({
+          id: event.id,
+          type: 'NOT_PERFORMED',
+          occurredAt: event.causeReportedAt,
+          scheduledStartAt: event.scheduledStartAt,
+          causeLabel: event.causeLabel,
+          actorUserId: event.causeReportedById,
+        });
+      }
+      const cancellation = this.findCancellation(event);
+      if (cancellation) {
+        history.push({
+          id: event.id,
+          type: 'CANCELLED',
+          scheduledStartAt: event.scheduledStartAt,
+          causeLabel: null,
+          ...cancellation,
+        });
+      }
+    }
+    for (const log of reschedules) {
+      history.push({
+        id: log.id,
+        type: 'RESCHEDULED',
+        occurredAt: log.createdAt,
+        scheduledStartAt: log.toStartAt,
+        causeLabel: null,
+        actorUserId: log.changedBy,
+      });
+    }
+    const causeLabels = new Map(causes.map((cause) => [cause.id, cause.label]));
+    for (const closure of closures) {
+      const executed = closure.status !== ExecutionOrderStatus.NOT_EXECUTED;
+      // El intento fallido ya salió desde la agenda.
+      if (!executed && failedOrderIds.has(closure.orderId)) continue;
+      history.push({
+        id: closure.orderId,
+        type: executed ? 'EXECUTED' : 'NOT_PERFORMED',
+        occurredAt: closure.closedAt,
+        scheduledStartAt: closure.plannedStartAt,
+        causeLabel: closure.nonRealizationCauseId
+          ? (causeLabels.get(closure.nonRealizationCauseId) ?? null)
+          : null,
+        actorUserId: closure.closedBy,
+      });
+    }
+    return history;
+  }
+
+  /**
+   * Una sola cancelación por visita: la de la agenda y, si no consta, la de la solicitud en
+   * pendientes. En pendientes `deleted_at` es de cuando salió de la agenda, no de la cancelación.
+   */
+  private findCancellation(
+    event: VisitEventRow,
+  ): { occurredAt: Date; actorUserId: string | null } | null {
+    if (
+      !event.causeReportedAt &&
+      event.status === ScheduleEventStatus.CANCELLED &&
+      event.deletedAt &&
+      event.deletedAt >= event.updatedAt
+    ) {
+      return { occurredAt: event.deletedAt, actorUserId: event.updatedBy };
+    }
+    return event.cancelledAt
+      ? { occurredAt: event.cancelledAt, actorUserId: event.cancelledById }
+      : null;
   }
 
   /**

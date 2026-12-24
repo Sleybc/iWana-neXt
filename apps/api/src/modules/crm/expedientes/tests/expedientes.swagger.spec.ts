@@ -85,6 +85,9 @@ describe('ExpedientesController Swagger', () => {
       { $ref: '#/components/schemas/ExpedienteAttributionTimelineEventSwaggerDto' },
       { $ref: '#/components/schemas/ExpedientePipelineTimelineEventSwaggerDto' },
       { $ref: '#/components/schemas/ExpedienteSystemTimelineEventSwaggerDto' },
+      { $ref: '#/components/schemas/ExpedienteAttributionRevokedTimelineEventSwaggerDto' },
+      { $ref: '#/components/schemas/ExpedienteConsentTimelineEventSwaggerDto' },
+      { $ref: '#/components/schemas/ExpedienteVisitTimelineEventSwaggerDto' },
     ]);
   });
 });

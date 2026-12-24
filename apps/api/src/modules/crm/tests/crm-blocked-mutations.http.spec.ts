@@ -221,6 +221,7 @@ describe('CRM blocked titular mutation guard over HTTP', () => {
     ['transición de estado', 'patch', `/crm/expedientes/${TEST_UUID}/status`],
     ['borrado', 'delete', `/crm/contracts/${TEST_UUID}`],
     ['subrecurso', 'post', `/crm/expedientes/${TEST_UUID}/contact-attempts`],
+    ['próximo contacto', 'patch', `/crm/expedientes/${TEST_UUID}/next-contact`],
     ['mutación de contrato', 'patch', `/crm/contracts/${TEST_UUID}`],
     ['mutación de suscriptor', 'patch', `/crm/subscribers/${TEST_UUID}`],
   ])(

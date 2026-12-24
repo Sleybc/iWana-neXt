@@ -142,53 +142,39 @@ export function formatAcquisitionChannel(value: string | null | undefined): stri
   return ACQUISITION_CHANNEL_OPTIONS.find((option) => option.value === value)?.label ?? 'Otro';
 }
 
-export function getContactResultBadgeVariant(result: string): StatusBadgeVariant {
-  const successResults = ['EXITOSO', 'SUCCESSFUL'];
-  const warningResults = [
-    'NO_CONTESTA',
-    'NO_ANSWER',
-    'BUZON',
-    'VOICEMAIL',
-    'OCUPADO',
-    'BUSY',
-    'REPROGRAMADO',
-    'RESCHEDULED',
-  ];
-  const errorResults = ['NUMERO_INVALIDO', 'INVALID_NUMBER', 'RECHAZADO', 'REJECTED'];
+export const isOperationalContact = (type: string) =>
+  type === 'OPERATIONAL_CONTACT' || type === 'CONTACTO_OPERATIVO';
 
-  const normalized = result.toUpperCase();
-  if (successResults.includes(normalized)) return 'success';
-  if (warningResults.includes(normalized)) return 'warning';
-  if (errorResults.includes(normalized)) return 'error';
-  return 'neutral';
-}
-
-export function getContactChannelBadgeVariant(channel: string): StatusBadgeVariant {
-  const primaryChannels = ['TELEFONO', 'PHONE', 'WHATSAPP', 'EMAIL', 'PRESENCIAL', 'IN_PERSON'];
-  const normalized = channel.toUpperCase();
-  return primaryChannels.includes(normalized) ? 'primary' : 'neutral';
-}
-
-export type ExpedienteTimelineKind =
-  | 'contact'
-  | 'responsibility'
-  | 'attribution'
-  | 'pipeline'
-  | 'system';
-
-export function getExpedienteTimelineKindMeta(kind: ExpedienteTimelineKind): { label: string } {
-  switch (kind) {
-    case 'contact':
-      return { label: 'Intento de contacto' };
-    case 'responsibility':
-      return { label: 'Cambio de responsable' };
-    case 'attribution':
-      return { label: 'Atribución comercial' };
-    case 'pipeline':
-      return { label: 'Cambio de estado' };
-    case 'system':
+/** Estado en femenino («la autorización…: rechazada»); `null` si no se conoce. */
+export function getConsentStatusInHistory(status: string | null): string | null {
+  switch (status) {
+    case 'ACCEPTED':
+    case 'ACEPTADO':
+      return 'aceptada';
+    case 'REJECTED':
+    case 'RECHAZADO':
+      return 'rechazada';
+    case 'PENDING':
+    case 'PENDIENTE':
+      return 'pendiente';
     default:
-      return { label: 'Actividad del sistema' };
+      return null;
+  }
+}
+
+export function getConsentTypeLabel(type: string) {
+  switch (type) {
+    case 'DATA_TREATMENT':
+    case 'TRATAMIENTO_DATOS':
+      return 'Tratamiento de datos';
+    case 'COMMERCIAL_CONTACT':
+    case 'CONTACTO_COMERCIAL':
+      return 'Contacto comercial';
+    case 'OPERATIONAL_CONTACT':
+    case 'CONTACTO_OPERATIVO':
+      return 'Contacto operativo';
+    default:
+      return 'Autorización histórica';
   }
 }
 

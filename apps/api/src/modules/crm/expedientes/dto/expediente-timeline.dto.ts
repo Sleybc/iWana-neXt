@@ -83,7 +83,48 @@ export interface ExpedienteSystemTimelineEventDto {
   occurredAt: Date;
   type: 'CREATED' | 'SECTION_UPDATED';
   sectionLabel: string | null;
+  /** Solo en `SECTION_UPDATED`: secciones de la línea agrupada, sin repetir, la más reciente primero. */
+  sectionLabels?: string[];
   reason: string | null;
+  actor: ExpedienteTimelineActorDto;
+}
+
+export interface ExpedienteAttributionRevokedTimelineEventDto {
+  kind: 'attribution_revoked';
+  id: string;
+  revokedAt: Date;
+  reason: string | null;
+  actorName: string;
+  acquisitionChannel: string;
+  revokedBy: ExpedienteTimelineActorDto;
+}
+
+export interface ExpedienteConsentTimelineEventDto {
+  kind: 'consent';
+  id: string;
+  occurredAt: Date;
+  type: 'REGISTERED' | 'REVOKED';
+  consentType: string;
+  /** `null`: revocada sin asiento de creación, no consta con qué estado se registró. */
+  status: string | null;
+  actor: ExpedienteTimelineActorDto;
+}
+
+export const EXPEDIENTE_VISIT_TIMELINE_TYPES = [
+  'SCHEDULED',
+  'RESCHEDULED',
+  'CANCELLED',
+  'EXECUTED',
+  'NOT_PERFORMED',
+] as const;
+
+export interface ExpedienteVisitTimelineEventDto {
+  kind: 'visit';
+  id: string;
+  occurredAt: Date;
+  type: (typeof EXPEDIENTE_VISIT_TIMELINE_TYPES)[number];
+  scheduledStartAt: Date | null;
+  causeLabel: string | null;
   actor: ExpedienteTimelineActorDto;
 }
 
@@ -92,7 +133,10 @@ export type ExpedienteTimelineEventDto =
   | ExpedienteResponsibilityTimelineEventDto
   | ExpedienteAttributionTimelineEventDto
   | ExpedientePipelineTimelineEventDto
-  | ExpedienteSystemTimelineEventDto;
+  | ExpedienteSystemTimelineEventDto
+  | ExpedienteAttributionRevokedTimelineEventDto
+  | ExpedienteConsentTimelineEventDto
+  | ExpedienteVisitTimelineEventDto;
 
 export interface ExpedienteTimelineMetadataDto {
   createdBy: ExpedienteTimelineActorDto;
@@ -244,8 +288,80 @@ export class ExpedienteSystemTimelineEventSwaggerDto {
   @ApiProperty({ nullable: true })
   sectionLabel!: string | null;
 
+  @ApiProperty({ type: [String], required: false })
+  sectionLabels?: string[];
+
   @ApiProperty({ nullable: true })
   reason!: string | null;
+
+  @ApiProperty({ type: () => ExpedienteTimelineActorSwaggerDto })
+  actor!: ExpedienteTimelineActorSwaggerDto;
+}
+
+export class ExpedienteAttributionRevokedTimelineEventSwaggerDto {
+  @ApiProperty({ enum: ['attribution_revoked'] })
+  kind!: 'attribution_revoked';
+
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  revokedAt!: Date;
+
+  @ApiProperty({ nullable: true })
+  reason!: string | null;
+
+  @ApiProperty()
+  actorName!: string;
+
+  @ApiProperty()
+  acquisitionChannel!: string;
+
+  @ApiProperty({ type: () => ExpedienteTimelineActorSwaggerDto })
+  revokedBy!: ExpedienteTimelineActorSwaggerDto;
+}
+
+export class ExpedienteConsentTimelineEventSwaggerDto {
+  @ApiProperty({ enum: ['consent'] })
+  kind!: 'consent';
+
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  occurredAt!: Date;
+
+  @ApiProperty({ enum: ['REGISTERED', 'REVOKED'] })
+  type!: 'REGISTERED' | 'REVOKED';
+
+  @ApiProperty()
+  consentType!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  status!: string | null;
+
+  @ApiProperty({ type: () => ExpedienteTimelineActorSwaggerDto })
+  actor!: ExpedienteTimelineActorSwaggerDto;
+}
+
+export class ExpedienteVisitTimelineEventSwaggerDto {
+  @ApiProperty({ enum: ['visit'] })
+  kind!: 'visit';
+
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  occurredAt!: Date;
+
+  @ApiProperty({ enum: [...EXPEDIENTE_VISIT_TIMELINE_TYPES] })
+  type!: (typeof EXPEDIENTE_VISIT_TIMELINE_TYPES)[number];
+
+  @ApiProperty({ nullable: true, format: 'date-time' })
+  scheduledStartAt!: Date | null;
+
+  @ApiProperty({ nullable: true })
+  causeLabel!: string | null;
 
   @ApiProperty({ type: () => ExpedienteTimelineActorSwaggerDto })
   actor!: ExpedienteTimelineActorSwaggerDto;
@@ -298,6 +414,9 @@ export class ExpedienteTimelinePaginatedDataSwaggerDto {
         { $ref: getSchemaPath(ExpedienteAttributionTimelineEventSwaggerDto) },
         { $ref: getSchemaPath(ExpedientePipelineTimelineEventSwaggerDto) },
         { $ref: getSchemaPath(ExpedienteSystemTimelineEventSwaggerDto) },
+        { $ref: getSchemaPath(ExpedienteAttributionRevokedTimelineEventSwaggerDto) },
+        { $ref: getSchemaPath(ExpedienteConsentTimelineEventSwaggerDto) },
+        { $ref: getSchemaPath(ExpedienteVisitTimelineEventSwaggerDto) },
       ],
     },
   })

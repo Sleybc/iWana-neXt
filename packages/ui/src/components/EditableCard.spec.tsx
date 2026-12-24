@@ -285,3 +285,19 @@ describe('EditableCard · cabecera, mensajes y foco a pedido', () => {
     expect(q('[role="status"]').textContent).toBe('Cambios guardados.');
   });
 });
+
+describe('EditableCard · acción con nombre propio y lectura visible', () => {
+  it('muestra la acción sin lápiz, la oculta al editar y conserva la lectura', () => {
+    render({ editLabel: 'Registrar contacto', saveLabel: 'Guardar contacto', keepContent: true });
+    const open = button('Registrar contacto');
+    act(() => open.click());
+
+    expect(open.hidden).toBe(true);
+    expect(q('dl').closest('[hidden]')).toBeNull();
+    expect(button('Guardar contacto').type).toBe('submit');
+
+    act(() => button('Cancelar').click());
+    expect(open.hidden).toBe(false);
+    expect(document.activeElement).toBe(open);
+  });
+});

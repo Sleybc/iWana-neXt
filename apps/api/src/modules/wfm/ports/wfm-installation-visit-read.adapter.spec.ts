@@ -19,6 +19,7 @@ describe('WfmInstallationVisitReadAdapter', () => {
   const orders = {
     hasOpenInstallationOrderForExpediente: jest.fn(),
     findLatestInstallationOrderForExpediente: jest.fn(),
+    listInstallationOrderClosuresForExpediente: jest.fn(),
   };
   const adapter = new WfmInstallationVisitReadAdapter({} as DataSource, orders);
 
@@ -133,6 +134,110 @@ describe('WfmInstallationVisitReadAdapter', () => {
       expect(sql).not.toContain('deleted_at');
       expect(sql).not.toMatch(/failure_reason|cancellation_reason|close_notes|reason_code/u);
       expect(params).toEqual(['tenant-001', 'ot-1', 'causa-de-cierre']);
+    });
+  });
+
+  describe('listInstallationVisitHistory', () => {
+    const t = (hour: number) => new Date(Date.UTC(2026, 7, 1, hour));
+    const event = (id: string, extra: object = {}) => ({
+      id,
+      status: ScheduleEventStatus.SCHEDULED,
+      createdAt: t(1),
+      createdBy: 'user-1',
+      updatedAt: t(1),
+      updatedBy: null,
+      deletedAt: null,
+      scheduledStartAt: t(10),
+      originalStartAt: null,
+      executionOrderId: null,
+      causeReportedAt: null,
+      causeReportedById: null,
+      causeLabel: null,
+      cancelledAt: null,
+      cancelledById: null,
+      ...extra,
+    });
+    const history = async (events: object[], closures: object[] = []) => {
+      orders.listInstallationOrderClosuresForExpediente.mockResolvedValue(closures);
+      query.mockReset().mockResolvedValueOnce(events).mockResolvedValue([]);
+      return adapter.listInstallationVisitHistory(EXPEDIENTE_ID);
+    };
+
+    it('usa la hora original y emite la cancelación en su fecha', async () => {
+      const result = await history([
+        event('e1', {
+          status: ScheduleEventStatus.CANCELLED,
+          originalStartAt: t(9),
+          updatedAt: t(2),
+          updatedBy: 'user-2',
+          deletedAt: t(2),
+        }),
+      ]);
+      expect(result.map((entry) => [entry.type, entry.occurredAt, entry.scheduledStartAt])).toEqual(
+        [
+          ['SCHEDULED', t(1), t(9)],
+          ['CANCELLED', t(2), t(10)],
+        ],
+      );
+    });
+
+    const parked = {
+      status: ScheduleEventStatus.CANCELLED,
+      updatedAt: t(5),
+      deletedAt: t(2),
+      cancelledAt: t(5),
+      cancelledById: 'user-3',
+    };
+
+    it('la cancelación en pendientes toma fecha y autor de la solicitud', async () => {
+      const result = await history([event('e1', parked)]);
+      expect(result.map((entry) => [entry.type, entry.occurredAt, entry.actorUserId])).toEqual([
+        ['SCHEDULED', t(1), 'user-1'],
+        ['CANCELLED', t(5), 'user-3'],
+      ]);
+    });
+
+    it('cancelada en la agenda y en la solicitud, sale una sola vez', async () => {
+      const result = await history([event('e1', { ...parked, updatedAt: t(2), updatedBy: 'u2' })]);
+      expect(result.filter((entry) => entry.type === 'CANCELLED')).toMatchObject([
+        { occurredAt: t(2), actorUserId: 'u2' },
+      ]);
+    });
+
+    it('sin solicitud cancelada, una visita en pendientes no inventa la fecha', async () => {
+      const result = await history([
+        event('e1', { ...parked, cancelledAt: null, cancelledById: null }),
+      ]);
+      expect(result.map((entry) => entry.type)).toEqual(['SCHEDULED']);
+    });
+
+    it('un intento fallido no se duplica como cancelación ni por su orden', async () => {
+      const result = await history(
+        [
+          event('e1', {
+            status: ScheduleEventStatus.CANCELLED,
+            executionOrderId: 'ot-1',
+            causeReportedAt: t(3),
+            causeReportedById: 'user-2',
+            causeLabel: 'Cliente ausente',
+            updatedAt: t(3),
+            deletedAt: t(3),
+          }),
+        ],
+        [{ orderId: 'ot-1', status: ExecutionOrderStatus.NOT_EXECUTED, closedAt: t(4) }],
+      );
+      expect(result.map((entry) => [entry.type, entry.causeLabel])).toEqual([
+        ['SCHEDULED', null],
+        ['NOT_PERFORMED', 'Cliente ausente'],
+      ]);
+    });
+
+    it('la orden cerrada en campo da la fecha de ejecutada', async () => {
+      const result = await history(
+        [],
+        [{ orderId: 'ot-1', status: ExecutionOrderStatus.COMPLETED, closedAt: t(4) }],
+      );
+      expect(result).toMatchObject([{ type: 'EXECUTED', occurredAt: t(4), causeLabel: null }]);
     });
   });
 });

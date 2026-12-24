@@ -38,6 +38,7 @@ import {
   useExpedienteAuthorizations,
   type Authorizations,
 } from './useExpedienteAuthorizations';
+import { getConsentTypeLabel } from './expediente-ui';
 
 const CONSENT_TYPE_OPTIONS = [
   { value: 'DATA_TREATMENT', label: 'Tratamiento de datos' },
@@ -93,22 +94,6 @@ function getConsentStatusLabel(status: string) {
       return 'Revocado';
     default:
       return 'Estado registrado';
-  }
-}
-
-function getConsentTypeLabel(type: string) {
-  switch (type) {
-    case 'DATA_TREATMENT':
-    case 'TRATAMIENTO_DATOS':
-      return 'Tratamiento de datos';
-    case 'COMMERCIAL_CONTACT':
-    case 'CONTACTO_COMERCIAL':
-      return 'Contacto comercial';
-    case 'OPERATIONAL_CONTACT':
-    case 'CONTACTO_OPERATIVO':
-      return 'Contacto operativo';
-    default:
-      return 'Autorización histórica';
   }
 }
 

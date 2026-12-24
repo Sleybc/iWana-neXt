@@ -19,6 +19,8 @@ import { ExpedienteRecord } from './entities/expediente-record.entity';
 import { CrmConversionFailure } from './entities/crm-conversion-failure.entity';
 import { StatusChange } from './entities/status-change.entity';
 import { CRM_SYSTEM_ACTOR_ID } from './crm-system-actor';
+import { ContactAttempt } from './entities/contact-attempt.entity';
+import { isClosedExpedienteStage } from './assert-manual-stage-change';
 import {
   type CompletenessCalculationContext,
   CompletenessCalculator,
@@ -27,6 +29,7 @@ import { PipelineRecommendationService } from './pipeline-recommendation.service
 import { AuditService } from '../../audit/audit.service';
 import {
   type CurrentAttributionSummary,
+  type ContactSummary,
   type ConversionFailureSummary,
   type ExpedienteDetailBootstrap,
   type ExpedienteDetailOperationalMetadata,
@@ -45,6 +48,7 @@ const BOOTSTRAP_CONTEXT_FIELDS: (keyof ExpedienteRecord)[] = [
   'status',
   'previousStatus',
   'statusChangedAt',
+  'nextContactAt',
   'dataConsentRevoked',
   'fullName',
   'documentType',
@@ -126,6 +130,7 @@ export class ExpedienteDetailBootstrapService {
       sensitiveFieldPresence,
       conversionFailure: pendingFailure,
       installationVisitNotice,
+      contactSummary,
     } = await this.loadContextProjection(id, schemaName);
 
     const relatedContextPromise = this.completenessCalculator.loadRelatedContext(id, schemaName);
@@ -170,6 +175,7 @@ export class ExpedienteDetailBootstrapService {
       subscriberSummary,
       conversionFailure,
       installationVisitNotice,
+      contactSummary,
     };
 
     // Solo registra dimensiones operativas; nunca persiste la proyección ni valores PII.
@@ -198,6 +204,7 @@ export class ExpedienteDetailBootstrapService {
     sensitiveFieldPresence: ExpedienteSensitiveFieldPresence;
     conversionFailure: ConversionFailureSummary | null;
     installationVisitNotice: InstallationVisitNotice | null;
+    contactSummary: ContactSummary;
   }> {
     const result = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const query = qr.manager
@@ -325,9 +332,31 @@ export class ExpedienteDetailBootstrapService {
           })
         : null;
 
+      const lastAttempt = expediente
+        ? await qr.manager.findOne(ContactAttempt, {
+            where: { expedienteId: id },
+            select: ['id', 'attemptedAt', 'channel', 'result'],
+            order: { attemptedAt: 'DESC', id: 'DESC' },
+          })
+        : null;
+
       return expediente
         ? {
             expediente,
+            contactSummary: {
+              lastContact: lastAttempt
+                ? {
+                    attemptedAt: lastAttempt.attemptedAt,
+                    channel: lastAttempt.channel,
+                    result: lastAttempt.result,
+                  }
+                : null,
+              nextContactAt:
+                // La supresión la anula; una fila anonimizada nunca entrega la fecha.
+                isClosedExpedienteStage(expediente.status) || expediente.anonymizedAt
+                  ? null
+                  : (expediente.nextContactAt ?? null),
+            },
             installationVisitNotice: await this.findInstallationVisitNotice(qr.manager, expediente),
             conversionFailure: pendingFailure
               ? {

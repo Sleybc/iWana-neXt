@@ -26,6 +26,7 @@ import {
   ConsentStatus,
   ConsentType,
   ConsentChannel,
+  ContactResult,
   CustomerSegment,
   ExpedienteStatus,
   SUBSCRIBER_FISCAL_DATA_INCOMPLETE,
@@ -61,7 +62,13 @@ import {
   setFiscalDocumentStorage,
   type FiscalDocumentCrypto,
 } from '../../../common/crypto/fiscal-document.util';
-import { assertManualStageChangeAllowed } from './assert-manual-stage-change';
+import {
+  assertManualStageChangeAllowed,
+  isClosedExpedienteStage,
+} from './assert-manual-stage-change';
+import { ATTRIBUTION_DEFAULT_REASON } from '../crm-personal-projection';
+import { getTenantLocalDate } from '../contracts/billing-cycle-date.util';
+import { SettingsPriorityTenantReadPort } from '../../tenant/ports/settings-priority-tenant-read.port';
 import { CompletenessCalculator } from './completeness-calculator.service';
 import { titularAnonymizedConflict } from '../subscribers/guards/titular-anonymized-conflict';
 import { CrmActorReadPort } from '../ports/crm-actor-read.port';
@@ -123,6 +130,7 @@ import {
   type ExpedienteTimelineFilter,
   type ExpedienteTimelineMetadataDto,
   type ExpedienteTimelineResponseDto,
+  type ExpedienteSystemTimelineEventDto,
   EXPEDIENTE_TIMELINE_MAX_EVENTS,
 } from './dto/expediente-timeline.dto';
 
@@ -189,6 +197,13 @@ const SECTION_LABELS: Record<string, string> = {
   document_support: 'Soportes documentales',
   billing: 'Facturación',
   installation: 'Instalación',
+};
+
+/** El timeline paginado usa los mismos rótulos que Gestión; el resumen sin parámetros no cambia. */
+const PAGED_SECTION_LABELS: Record<string, string> = {
+  ...SECTION_LABELS,
+  location: 'Dirección',
+  commercial_interest: 'Interés del cliente',
 };
 
 const SECTION_FIELD_LABELS: Record<string, string> = {
@@ -318,6 +333,9 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     // Opcional para los specs que construyen el servicio a mano; descartar y reactivar fallan cerrado sin él.
     @Optional()
     private readonly installationVisits?: WfmInstallationVisitReadPort,
+    // Sin él no se agrupan las ediciones: no hay día de la empresa con qué compararlas.
+    @Optional()
+    private readonly tenantSettings?: SettingsPriorityTenantReadPort,
   ) {
     const keys = loadPiiAesGcmKeyPair(this.configService);
     this.encryptionKey = keys.activeKey;
@@ -1573,8 +1591,30 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     const actorName = await this.resolveActorName(schemaName, actorUserId);
     const persistenceActorId = this.resolvePersistenceActorId(actorUserId, expediente.createdBy);
 
+    const nextContactAt =
+      dto.nextContactAt === undefined || dto.nextContactAt === null
+        ? dto.nextContactAt
+        : new Date(dto.nextContactAt);
+
+    let previousNextContactAt: Date | null = null;
     const created = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
-      await this.lockExpedienteForMutation(qr, expedienteId);
+      // El bloqueo cubre la lectura de la etapa y la escritura de la fecha.
+      const current = await this.lockExpedienteForMutation(qr, expedienteId);
+      this.assertNextContact(current.status, nextContactAt);
+      if (
+        !nextContactAt &&
+        dto.result === ContactResult.REPROGRAMADO &&
+        !isClosedExpedienteStage(current.status)
+      ) {
+        throw new BadRequestException({
+          code: 'NEXT_CONTACT_REQUIRED',
+          message: 'Indica cuándo se volverá a contactar al cliente.',
+        });
+      }
+      if (nextContactAt !== undefined) {
+        previousNextContactAt = await this.readNextContactAt(qr, expedienteId);
+        await qr.manager.update(ExpedienteRecord, { id: expedienteId }, { nextContactAt });
+      }
       const entity = qr.manager.create(ContactAttempt, {
         tenantId,
         expedienteId,
@@ -1595,14 +1635,75 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       entityType: 'ContactAttempt',
       entityId: created.id,
       userId: actorUserId,
+      ...(nextContactAt !== undefined
+        ? { oldValue: { nextContactAt: previousNextContactAt } }
+        : {}),
       newValue: {
         expedienteId,
         channel: created.channel,
         result: created.result,
+        ...(nextContactAt !== undefined ? { nextContactAt } : {}),
       },
     });
 
     return created;
+  }
+
+  async updateNextContact(
+    expedienteId: string,
+    value: string | null,
+    actorUserId: string,
+  ): Promise<{ nextContactAt: Date | null }> {
+    const { schemaName } = TenantContext.getOrThrow();
+    const nextContactAt = value === null ? null : new Date(value);
+
+    const previous = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      const current = await this.lockExpedienteForMutation(qr, expedienteId);
+      this.assertNextContact(current.status, nextContactAt);
+      const value = await this.readNextContactAt(qr, expedienteId);
+      await qr.manager.update(ExpedienteRecord, { id: expedienteId }, { nextContactAt });
+      return value;
+    });
+
+    await this.auditService.log({
+      action: AuditAction.UPDATE,
+      entityType: 'ExpedienteRecord',
+      entityId: expedienteId,
+      userId: actorUserId,
+      oldValue: { nextContactAt: previous },
+      newValue: { nextContactAt },
+    });
+
+    return { nextContactAt };
+  }
+
+  /** La columna es `select: false`: hay que pedirla, con la fila ya bloqueada. */
+  private async readNextContactAt(qr: QueryRunner, expedienteId: string): Promise<Date | null> {
+    const record = await qr.manager.findOne(ExpedienteRecord, {
+      where: { id: expedienteId },
+      select: ['id', 'nextContactAt'],
+    });
+    return record?.nextContactAt ?? null;
+  }
+
+  /** Solo restringe fijar una fecha: quitarla o no enviarla siempre se admite. */
+  private assertNextContact(
+    status: ExpedienteStatus,
+    nextContactAt: Date | null | undefined,
+  ): void {
+    if (!nextContactAt) return;
+    if (isClosedExpedienteStage(status)) {
+      throw new ConflictException({
+        code: 'EXPEDIENTE_STAGE_CLOSED',
+        message: 'La oportunidad está cerrada y no admite un próximo contacto.',
+      });
+    }
+    if (nextContactAt.getTime() < Date.now()) {
+      throw new BadRequestException({
+        code: 'NEXT_CONTACT_IN_PAST',
+        message: 'La fecha del próximo contacto ya pasó.',
+      });
+    }
   }
 
   async listContactAttempts(
@@ -1942,9 +2043,8 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
   /**
    * Lee el timeline paginado sin hidratar el grafo de ExpedienteRecord.
    *
-   * Las cinco fuentes se consultan por separado y se fusionan en memoria. Es
-   * deliberado: evita un UNION entre tablas con semánticas distintas y limita
-   * cada proyección a las columnas que forman parte del contrato público.
+   * Se agrupa antes de paginar, así que cada fuente se lee hasta el tope y la fusión se recorta a
+   * ese mismo tope: más allá podrían faltar eventos intermedios de una fuente truncada.
    */
   async getTimelinePage(
     id: string,
@@ -1952,10 +2052,86 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     rawLimit = TIMELINE_DEFAULT_LIMIT,
     filter: ExpedienteTimelineFilter = 'all',
   ): Promise<ExpedienteTimelineResponseDto> {
-    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const { tenantId } = TenantContext.getOrThrow();
     const safeLimit = clampLimit(rawLimit, TIMELINE_MAX_LIMIT, TIMELINE_DEFAULT_LIMIT);
     const { page, limit } = clampPage(rawPage, safeLimit, TIMELINE_MAX_OFFSET);
-    const physicalLimit = page * limit;
+    const timeline = await this.loadTimeline(id, filter, EXPEDIENTE_TIMELINE_MAX_EVENTS, true);
+    const timezone = this.tenantSettings
+      ? (await this.tenantSettings.getSnapshot({ tenantId })).timezone
+      : null;
+
+    const lines = this.groupSectionUpdates(
+      timeline.events.slice(0, EXPEDIENTE_TIMELINE_MAX_EVENTS),
+      timezone,
+    );
+    const maxReachableLines = Math.floor(EXPEDIENTE_TIMELINE_MAX_EVENTS / limit) * limit;
+    const total = Math.min(lines.length, maxReachableLines);
+    const totalPages = Math.ceil(total / limit);
+    const start = (page - 1) * limit;
+
+    return {
+      data: {
+        events: lines.slice(start, Math.min(start + limit, total)),
+        metadata: timeline.metadata,
+      },
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages,
+        truncated: timeline.totalSource > EXPEDIENTE_TIMELINE_MAX_EVENTS || lines.length > total,
+        hasMore: page < totalPages,
+      },
+    };
+  }
+
+  /** Une en una línea las ediciones de sección consecutivas de una persona en un mismo día. */
+  private groupSectionUpdates(
+    events: ExpedienteTimelineEventDto[],
+    timezone: string | null,
+  ): ExpedienteTimelineEventDto[] {
+    const lines: ExpedienteTimelineEventDto[] = [];
+    let openKey: string | null = null;
+    let openLine: ExpedienteSystemTimelineEventDto | null = null;
+
+    for (const event of events) {
+      if (event.kind !== 'system' || event.type !== 'SECTION_UPDATED') {
+        openKey = null;
+        lines.push(event);
+        continue;
+      }
+      const person = event.actor.userId ?? event.actor.name;
+      const key =
+        person && timezone ? `${person}|${getTenantLocalDate(event.occurredAt, timezone)}` : null;
+      if (key && key === openKey && openLine) {
+        openLine.sectionLabels = [
+          ...new Set([...(openLine.sectionLabels ?? []), ...(event.sectionLabels ?? [])]),
+        ];
+        continue;
+      }
+      openKey = key;
+      openLine = { ...event };
+      lines.push(openLine);
+    }
+    return lines;
+  }
+
+  /**
+   * Fusiona las fuentes del filtro, la más reciente primero. Con `extended` suma autorizaciones,
+   * visitas y revocaciones de atribución, que el resumen sin parámetros no muestra.
+   */
+  private async loadTimeline(
+    id: string,
+    filter: ExpedienteTimelineFilter,
+    take: number,
+    extended: boolean,
+  ): Promise<{
+    events: ExpedienteTimelineEventDto[];
+    totalSource: number;
+    metadata: ExpedienteTimelineMetadataDto;
+  }> {
+    const { schemaName, tenantId } = TenantContext.getOrThrow();
+    const sectionLabels = extended ? PAGED_SECTION_LABELS : SECTION_LABELS;
 
     const source = await runInTenantSchema(this.dataSource, schemaName, async (qr) => {
       const expediente = await qr.manager.findOne(ExpedienteRecord, {
@@ -1982,7 +2158,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
                 'reason',
               ],
               order: { changedAt: 'DESC', id: 'DESC' },
-              take: physicalLimit,
+              take,
             })
           : ([[], 0] as const);
 
@@ -2002,7 +2178,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
                 'actorName',
               ],
               order: { attemptedAt: 'DESC', id: 'DESC' },
-              take: physicalLimit,
+              take,
             })
           : ([[], 0] as const);
 
@@ -2020,7 +2196,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
                 'notes',
               ],
               order: { changedAt: 'DESC', id: 'DESC' },
-              take: physicalLimit,
+              take,
             })
           : ([[], 0] as const);
 
@@ -2042,17 +2218,43 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
                 'revokedReason',
               ],
               order: { attributedAt: 'DESC', id: 'DESC' },
-              take: physicalLimit,
+              take,
             })
           : ([[], 0] as const);
 
       const { rows: auditLogs, total: auditTotal } =
         filter === 'all' || filter === 'system'
-          ? await this.findAuditTimelineRows(qr.manager, tenantId, id, physicalLimit)
+          ? await this.findAuditTimelineRows(qr.manager, tenantId, id, take)
           : { rows: [], total: 0 };
+
+      const [consents, consentTotal] =
+        extended && (filter === 'all' || filter === 'system')
+          ? await qr.manager.findAndCount(ConsentRecord, {
+              where: { tenantId, expedienteId: id },
+              select: ['id', 'consentType', 'status', 'obtainedAt', 'revokedAt', 'revokedBy'],
+              order: { obtainedAt: 'DESC', id: 'DESC' },
+              take,
+            })
+          : ([[], 0] as const);
+      // El registro no guarda autor ni estado inicial: están en su asiento de auditoría.
+      const consentAudits =
+        consents.length > 0
+          ? await qr.manager.find(AuditLog, {
+              where: {
+                tenantId,
+                entityType: 'ConsentRecord',
+                action: AuditAction.CREATE,
+                entityId: In(consents.map((consent) => consent.id)),
+              },
+              select: ['entityId', 'userId', 'newValue'],
+            })
+          : [];
 
       return {
         expediente,
+        consents,
+        consentTotal,
+        consentAudits,
         statusChanges,
         statusTotal,
         contactAttempts,
@@ -2065,6 +2267,12 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         auditTotal,
       };
     });
+
+    // Fuera de la transacción: WFM abre la suya.
+    const visits =
+      extended && (filter === 'all' || filter === 'pipeline') && this.installationVisits
+        ? await this.installationVisits.listInstallationVisitHistory(id)
+        : [];
 
     const actorIds = new Set<string>();
     if (source.expediente.createdBy) actorIds.add(source.expediente.createdBy);
@@ -2081,6 +2289,16 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     }
     for (const log of source.auditLogs) {
       if (log.userId) actorIds.add(log.userId);
+    }
+    const consentAudits = new Map(source.consentAudits.map((audit) => [audit.entityId, audit]));
+    for (const audit of source.consentAudits) {
+      if (audit.userId) actorIds.add(audit.userId);
+    }
+    for (const consent of source.consents) {
+      if (consent.revokedBy) actorIds.add(consent.revokedBy);
+    }
+    for (const visit of visits) {
+      if (visit.actorUserId) actorIds.add(visit.actorUserId);
     }
 
     const actors =
@@ -2185,7 +2403,8 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
             id: log.id,
             occurredAt: log.createdAt,
             type: 'SECTION_UPDATED',
-            sectionLabel: SECTION_LABELS[section] ?? section,
+            sectionLabel: sectionLabels[section] ?? section,
+            ...(extended ? { sectionLabels: [sectionLabels[section] ?? section] } : {}),
             reason: 'Sección actualizada',
             actor: log.actorName
               ? { userId: log.userId, name: log.actorName, role: getActor(log.userId).role }
@@ -2195,44 +2414,99 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       }),
     ];
 
-    events.sort((left, right) => {
-      const dateDifference =
-        this.getTimelineEventDate(right).getTime() - this.getTimelineEventDate(left).getTime();
-      return dateDifference !== 0 ? dateDifference : right.id.localeCompare(left.id);
-    });
-
-    const totalSource =
-      source.statusTotal +
-      source.contactTotal +
-      source.responsibilityTotal +
-      source.attributionTotal +
-      source.auditTotal;
-    const maxReachableEvents = Math.floor(EXPEDIENTE_TIMELINE_MAX_EVENTS / limit) * limit;
-    const totalAvailable = Math.min(totalSource, maxReachableEvents);
-    const start = (page - 1) * limit;
-    const pagedEvents = events.slice(start, start + limit);
+    // La actividad y el último editor se calculan como antes: sin los eventos añadidos.
     const createdBy = getActor(source.expediente.createdBy);
+    this.sortTimelineEvents(events);
     const lastEvent = events[0];
-    const lastEditedBy = lastEvent ? this.getTimelineEventActor(lastEvent) : createdBy;
     const metadata: ExpedienteTimelineMetadataDto = {
       createdBy,
-      lastEditedBy,
+      lastEditedBy: lastEvent ? this.getTimelineEventActor(lastEvent) : createdBy,
       lastActivityAt: lastEvent
         ? this.getTimelineEventDate(lastEvent)
         : source.expediente.updatedAt,
     };
 
-    return {
-      data: { events: pagedEvents, metadata },
-      meta: {
-        page,
-        limit,
-        total: totalAvailable,
-        totalPages: Math.ceil(totalAvailable / limit),
-        truncated: totalSource > totalAvailable,
-        hasMore: page < Math.ceil(totalAvailable / limit),
-      },
-    };
+    if (extended) {
+      for (const attribution of source.attributions) {
+        if (!attribution.revokedAt) continue;
+        events.push({
+          kind: 'attribution_revoked',
+          id: attribution.id,
+          revokedAt: attribution.revokedAt,
+          reason: attribution.revokedReason,
+          actorName: attribution.actorName,
+          acquisitionChannel: attribution.acquisitionChannel,
+          revokedBy: getActor(attribution.revokedBy),
+        });
+      }
+      for (const consent of source.consents) {
+        const audit = consentAudits.get(consent.id);
+        const initialStatus = audit?.newValue?.['status'];
+        events.push({
+          kind: 'consent',
+          id: `${consent.id}:REGISTERED`,
+          occurredAt: consent.obtainedAt,
+          type: 'REGISTERED',
+          consentType: consent.consentType,
+          // Sin asiento de creación, revocar borra el estado de registro y no se puede deducir.
+          status:
+            typeof initialStatus === 'string'
+              ? initialStatus
+              : consent.revokedAt
+                ? null
+                : consent.status,
+          actor: getActor(audit?.userId),
+        });
+        if (consent.revokedAt) {
+          events.push({
+            kind: 'consent',
+            id: `${consent.id}:REVOKED`,
+            occurredAt: consent.revokedAt,
+            type: 'REVOKED',
+            consentType: consent.consentType,
+            status: consent.status,
+            actor: getActor(consent.revokedBy),
+          });
+        }
+      }
+      for (const visit of visits) {
+        events.push({
+          kind: 'visit',
+          id: `${visit.id}:${visit.type}`,
+          occurredAt: visit.occurredAt,
+          type: visit.type,
+          scheduledStartAt: visit.scheduledStartAt,
+          causeLabel: visit.causeLabel,
+          actor: getActor(visit.actorUserId),
+        });
+      }
+      this.sortTimelineEvents(events);
+    }
+
+    // Eventos, no líneas: los contadores de cada fuente más los derivados de lo leído.
+    const totalSource =
+      source.statusTotal +
+      source.contactTotal +
+      source.responsibilityTotal +
+      source.attributionTotal +
+      source.auditTotal +
+      source.consentTotal +
+      (extended
+        ? source.attributions.filter((attribution) => attribution.revokedAt).length +
+          source.consents.filter((consent) => consent.revokedAt).length +
+          visits.length
+        : 0);
+
+    return { events, totalSource, metadata };
+  }
+
+  private sortTimelineEvents(events: ExpedienteTimelineEventDto[]): void {
+    events.sort(
+      (left, right) =>
+        this.getTimelineEventDate(right).getTime() - this.getTimelineEventDate(left).getTime() ||
+        right.id.localeCompare(left.id) ||
+        right.kind.localeCompare(left.kind),
+    );
   }
 
   private async findAuditTimelineRows(
@@ -2284,7 +2558,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     activities: ExpedienteActivityItem[];
     metadata: ExpedienteOperationalMetadata;
   }> {
-    const page = await this.getTimelinePage(id, 1, TIMELINE_LEGACY_PHYSICAL_LIMIT, 'all');
+    const timeline = await this.loadTimeline(id, 'all', TIMELINE_LEGACY_PHYSICAL_LIMIT, false);
     const changes: Array<{
       id: string;
       fromStatus: string;
@@ -2295,7 +2569,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
     }> = [];
     const activities: ExpedienteActivityItem[] = [];
 
-    for (const event of page.data.events) {
+    for (const event of timeline.events.slice(0, TIMELINE_LEGACY_PHYSICAL_LIMIT)) {
       if (event.kind === 'pipeline') {
         const actor = this.toLegacyTimelineActor(event.actor);
         changes.push({
@@ -2361,6 +2635,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         continue;
       }
 
+      if (event.kind !== 'attribution') continue;
       activities.push({
         id: `attribution:${event.id}`,
         type: 'SECTION_UPDATED',
@@ -2369,7 +2644,7 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
         sectionLabel: 'Atribución comercial',
         fromStatus: null,
         toStatus: null,
-        reason: event.revokedReason ?? 'Atribución comercial registrada',
+        reason: event.revokedReason ?? ATTRIBUTION_DEFAULT_REASON,
       });
     }
 
@@ -2382,9 +2657,9 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       changes,
       activities,
       metadata: {
-        createdBy: this.toLegacyTimelineActor(page.data.metadata.createdBy),
-        lastEditedBy: this.toLegacyTimelineActor(page.data.metadata.lastEditedBy),
-        lastActivityAt: page.data.metadata.lastActivityAt,
+        createdBy: this.toLegacyTimelineActor(timeline.metadata.createdBy),
+        lastEditedBy: this.toLegacyTimelineActor(timeline.metadata.lastEditedBy),
+        lastActivityAt: timeline.metadata.lastActivityAt,
       },
     };
   }
@@ -2400,7 +2675,11 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       case 'pipeline':
         return event.changedAt;
       case 'system':
+      case 'consent':
+      case 'visit':
         return event.occurredAt;
+      case 'attribution_revoked':
+        return event.revokedAt;
     }
   }
 
@@ -2409,11 +2688,14 @@ export class ExpedienteService implements CrmExpedienteDisplayNameReadPort {
       case 'contact':
       case 'pipeline':
       case 'system':
-        return event.actor;
       case 'responsibility':
+      case 'consent':
+      case 'visit':
         return event.actor;
       case 'attribution':
         return event.attributedBy;
+      case 'attribution_revoked':
+        return event.revokedBy;
     }
   }
 

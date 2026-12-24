@@ -31,6 +31,7 @@ import { ExpedienteActivationRetryPort } from '../ports/expediente-activation-re
 import { NetworkCommercialStatusModule } from '../../network/network-commercial-status.module';
 import { ContractPendingSignatureReadModule } from '../pending-signature/contract-pending-signature-read.module';
 import { WfmInstallationVisitReadModule } from '../../wfm/wfm-installation-visit-read.module';
+import { TenantModule } from '../../tenant/tenant.module';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { WfmInstallationVisitReadModule } from '../../wfm/wfm-installation-visit
     NetworkCommercialStatusModule,
     ContractPendingSignatureReadModule,
     WfmInstallationVisitReadModule,
+    TenantModule,
   ],
   controllers: [ExpedientesController, PipelineController],
   providers: [

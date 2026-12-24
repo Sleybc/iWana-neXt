@@ -79,6 +79,12 @@ export interface InstallationVisitNotice {
   occurredAt: Date;
 }
 
+/** Último contacto y próximo programado, sin notas ni teléfono. */
+export interface ContactSummary {
+  lastContact: { attemptedAt: Date; channel: string; result: string } | null;
+  nextContactAt: Date | null;
+}
+
 export interface ExpedienteDetailBootstrap {
   expediente: ExpedienteDetailProjection;
   completeness: CompletenessResult;
@@ -89,6 +95,7 @@ export interface ExpedienteDetailBootstrap {
   subscriberSummary: SubscriberSummary | null;
   conversionFailure: ConversionFailureSummary | null;
   installationVisitNotice: InstallationVisitNotice | null;
+  contactSummary: ContactSummary;
   /** R3: el usuario puede pasar la oportunidad a «Cliente activo» a mano (lo fija el controlador). */
   canCloseByException?: boolean;
 }
@@ -371,6 +378,30 @@ export class InstallationVisitNoticeDto implements InstallationVisitNotice {
   occurredAt!: Date;
 }
 
+export class LastContactSummaryDto {
+  @ApiProperty({ type: String, format: 'date-time' })
+  attemptedAt!: Date;
+
+  @ApiProperty({ type: String })
+  channel!: string;
+
+  @ApiProperty({ type: String })
+  result!: string;
+}
+
+export class ContactSummaryDto implements ContactSummary {
+  @ApiProperty({ type: () => LastContactSummaryDto, nullable: true })
+  lastContact!: LastContactSummaryDto | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'null en «Descartado» y «Cliente activo».',
+  })
+  nextContactAt!: Date | null;
+}
+
 export class ExpedienteDetailBootstrapDataDto {
   @ApiProperty({ type: ExpedienteDetailProjectionDto })
   expediente!: ExpedienteDetailProjection;
@@ -403,6 +434,13 @@ export class ExpedienteDetailBootstrapDataDto {
       'Por qué la oportunidad volvió a «Listo para instalación»: solo si su último cambio de etapa fue ese retroceso automático y sigue en ella; si no, null.',
   })
   installationVisitNotice!: InstallationVisitNotice | null;
+
+  @ApiProperty({
+    type: () => ContactSummaryDto,
+    nullable: true,
+    description: 'null con datos bloqueados.',
+  })
+  contactSummary!: ContactSummary | null;
 
   @ApiProperty({
     type: Boolean,

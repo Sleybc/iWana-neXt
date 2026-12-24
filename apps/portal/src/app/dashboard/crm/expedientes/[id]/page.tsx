@@ -93,6 +93,10 @@ import {
   type StageChangeFailure,
 } from '@/components/crm/expedientes/ChangeStageDialog';
 import { CaseFacts } from '@/components/crm/expedientes/CaseFacts';
+import type { CaseAssignment } from '@/components/crm/expedientes/CaseAssignmentEditor';
+import type { ContactCardSaved, ContactEditor } from '@/components/crm/expedientes/ContactCard';
+import { formatDayMonth } from '@/components/crm/expedientes/follow-up';
+import { useCompanyZone } from '@/components/shared/company-zone';
 import { NextStepPanel } from '@/components/crm/expedientes/NextStepPanel';
 import { PendingPanel } from '@/components/crm/expedientes/PendingPanel';
 import { SectionProgressPanel } from '@/components/crm/expedientes/SectionProgressPanel';
@@ -185,6 +189,12 @@ export default function ExpedienteDetailPage() {
   // Una tarjeta de «Gestión» con cambios: salir de la pestaña o de la página pide confirmación.
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const { guarded, dialog: leaveDialog } = useLeaveGuard(hasUnsavedChanges);
+  // «Seguimiento»: una sola edición abierta entre la tarjeta de contacto y «Datos del caso».
+  const [followUpEdit, setFollowUpEdit] = useState<ContactEditor | CaseAssignment | null>(null);
+  const [followUpNotice, setFollowUpNotice] = useState<string | null>(null);
+  const [contactSummary, setContactSummary] =
+    useState<ExpedienteDetailBootstrap['contactSummary']>(null);
+  const companyZone = useCompanyZone(activeTab === 'seguimiento');
   const [currentAttribution, setCurrentAttribution] =
     useState<ExpedienteDetailAttributionSummary | null>(null);
   const [responsibility, setResponsibility] = useState<ResponsibilitySnapshot | null>(null);
@@ -236,6 +246,7 @@ export default function ExpedienteDetailPage() {
     setPipelineRecommendation(bootstrap.pipelineRecommendation ?? null);
     setOperationalMetadata(bootstrap.operationalMetadata);
     setCurrentAttribution(bootstrap.currentAttribution);
+    setContactSummary(bootstrap.contactSummary ?? null);
     setResponsibility(bootstrap.responsibility);
     setSubscriberSummary(bootstrap.subscriberSummary);
     setConversionFailure(bootstrap.conversionFailure);
@@ -462,6 +473,9 @@ export default function ExpedienteDetailPage() {
       setOperationalMetadata(null);
       setCurrentAttribution(null);
       setResponsibility(null);
+      setContactSummary(null);
+      setFollowUpEdit(null);
+      setFollowUpNotice(null);
       setStageDialogOpen(false);
       setAuthorizationsOpen(false);
       setActiveTab('vista-general');
@@ -572,6 +586,21 @@ export default function ExpedienteDetailPage() {
         message: getSafeCrmErrorMessage(err, 'No fue posible guardar la sección.'),
       };
     }
+  };
+
+  const closeFollowUpEdit = useCallback(() => setFollowUpEdit(null), []);
+  const dismissFollowUpNotice = useCallback(() => setFollowUpNotice(null), []);
+
+  // Guardado en «Seguimiento»: historial a la página 1 y relectura silenciosa de la ficha.
+  const refreshAfterFollowUp = (message: string) => {
+    setFollowUpNotice(message);
+    markTimelineMutation();
+    void loadExpediente({ clearStageMessage: false });
+  };
+
+  const handleContactSaved = ({ message, summary }: ContactCardSaved) => {
+    setContactSummary((current) => (current ? { ...current, ...summary } : current));
+    refreshAfterFollowUp(message);
   };
 
   const scheduleVisit = (
@@ -915,23 +944,61 @@ export default function ExpedienteDetailPage() {
     />
   ) : null;
 
+  // Suprimida o bloqueada por conservación: «Seguimiento» solo se lee (la API responde 409).
+  const followUpReadOnly =
+    Boolean(expediente.anonymizedAt) ||
+    Boolean(expediente.privacyMarks?.includes('DATOS_BLOQUEADOS'));
+
+  const followUpStageClosed = stage === 'DESCARTADO' || stage === 'CLIENTE_ACTIVO';
+  const editingContact = followUpEdit === 'contact' || followUpEdit === 'next';
+  const editingAssignment = followUpEdit === 'responsible' || followUpEdit === 'origin';
+  const openFollowUpEdit = (editor: ContactEditor | CaseAssignment) => {
+    setFollowUpNotice(null);
+    setFollowUpEdit(editor);
+  };
+
   const tabSeguimiento = bootstrapExpediente ? (
     <SeguimientoTab
       expedienteId={bootstrapExpediente.id}
       tenantScope={tenantScope}
       timelineRevision={timelineRevision}
-      expediente={bootstrapExpediente}
-      canManageAttribution={canManageAttribution}
-      canManageResponsibility={canManageResponsibility}
+      contactSummary={contactSummary}
+      loadDetail={loadDetailRequest}
+      zone={companyZone}
+      stageClosed={followUpStageClosed}
       canManageExpediente={canManageExpediente}
-      originCreator={operationalMetadata?.createdBy ?? null}
-      responsibility={responsibility}
-      currentAttribution={currentAttribution}
-      onSaved={async () => {
-        await loadExpediente();
-      }}
+      readOnly={followUpReadOnly}
+      editing={editingContact ? followUpEdit : null}
+      editDisabled={editingAssignment}
+      onEdit={openFollowUpEdit}
+      onClose={closeFollowUpEdit}
+      onDirtyChange={setHasUnsavedChanges}
+      notice={followUpNotice}
+      onDismissNotice={dismissFollowUpNotice}
+      onSaved={handleContactSaved}
     />
   ) : null;
+
+  const caseFollowUp =
+    activeTab === 'seguimiento'
+      ? {
+          expedienteId: id,
+          tenantScope,
+          interest: expediente,
+          responsibleSince:
+            responsibility?.currentResponsibleAssignedAt && companyZone.status === 'ready'
+              ? formatDayMonth(responsibility.currentResponsibleAssignedAt, companyZone.timeZone)
+              : null,
+          canManageResponsibility: canManageResponsibility && !followUpReadOnly,
+          canManageAttribution: canManageAttribution && !followUpReadOnly,
+          editing: editingAssignment ? followUpEdit : null,
+          editDisabled: editingContact,
+          onEdit: openFollowUpEdit,
+          onClose: closeFollowUpEdit,
+          onDirtyChange: setHasUnsavedChanges,
+          onSaved: refreshAfterFollowUp,
+        }
+      : undefined;
 
   const showCardStatus = completeness !== null && stage !== 'DESCARTADO';
   const supportsPersonType = canonicalizeExpedientePersonType(detailExpediente?.personType) || null;
@@ -1061,6 +1128,8 @@ export default function ExpedienteDetailPage() {
             value={activeTab}
             onTabChange={(tabId) =>
               guarded(() => {
+                setFollowUpEdit(null);
+                setFollowUpNotice(null);
                 setActiveTab(tabId);
                 handleTabChange(tabId);
               })
@@ -1083,6 +1152,7 @@ export default function ExpedienteDetailPage() {
                     authorizations={authorizations}
                     onOpenAuthorizations={() => setAuthorizationsOpen(true)}
                     showAuthorizations={activeTab !== 'gestion'}
+                    followUp={caseFollowUp}
                   />
                 }
               >

@@ -110,6 +110,8 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
     // de pantallas con horas (`@AnyOfPermissions`, `agenda-zone-keys.ts`), solo `added`.
     // Adopción de flujos, ola 2: `GET /wfm/calendar-closures`, cierres y festivos por rango bajo
     // `wfm.schedule.read` (fecha y nombre, sin campos de cierre), solo `added`.
+    // Ficha de oportunidad, seguimiento: `PATCH /crm/expedientes/:id/next-contact`, bajo
+    // `crm.expedientes.manage`, solo `added`.
     // 6B1: `GET /wfm/events/:id/reschedules`, el historial de reagendamientos de una visita, bajo la
     // misma clave y el mismo alcance que `GET /wfm/events/:id`, solo `added`.
     const admittedDebtDifferences = new Set([
@@ -122,6 +124,7 @@ describe('Foto congelada de acceso de las rutas de tenant', () => {
       'route GET /wfm/events/:id/reschedules :: added',
       'route GET /wfm/visit-requests :: allowed[SALES] gained',
       'route GET /wfm/visit-requests :: scope',
+      'route PATCH /crm/expedientes/:id/next-contact :: added',
     ]);
     expect(
       fixture.admittedDifferences.filter(

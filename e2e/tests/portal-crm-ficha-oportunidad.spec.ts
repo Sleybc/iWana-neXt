@@ -484,6 +484,9 @@ interface GestionOptions {
   overrides?: Fields;
   permissions?: readonly string[];
   theme?: 'light' | 'dark';
+  /** «Seguimiento»: líneas del historial y resumen de contactos. */
+  events?: Fields[];
+  contactSummary?: Fields | null;
 }
 
 const GESTION_PERMISSIONS = [...CRM_SUBSCRIBER_KEYS.ADMIN, 'privacy.read'];
@@ -496,6 +499,13 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
     record,
     consented: complete,
     patches: [] as { section: string; data: Fields }[],
+    events: [...(options.events ?? [])],
+    contactSummary:
+      options.contactSummary === undefined
+        ? ({ lastContact: null, nextContactAt: null } as Fields | null)
+        : options.contactSummary,
+    contacts: [] as Fields[],
+    responsibility: [] as Fields[],
   };
   const token = `x.${Buffer.from(
     JSON.stringify({
@@ -640,9 +650,42 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
             conversionFailure: null,
             canCloseByException: false,
             installationVisitNotice: null,
+            contactSummary: state.contactSummary,
           },
         }),
       );
+    }
+    if (path.endsWith('/wfm/agenda-settings')) {
+      return route.fulfill(json({ timezone: 'America/Bogota' }));
+    }
+    if (path.endsWith('/users/search')) {
+      return route.fulfill(
+        json({ data: [{ id: 'user-2', label: 'Asesor de relevo', sublabel: null }], total: 1 }),
+      );
+    }
+    if (path.endsWith(`${base}/responsibility`) && request.method() !== 'GET') {
+      state.responsibility.push(request.postDataJSON() as Fields);
+      return route.fulfill(json({ data: {} }));
+    }
+    if (path.endsWith(`${base}/contact-attempts`) && request.method() === 'POST') {
+      const sent = request.postDataJSON() as Fields;
+      state.contacts.push(sent);
+      const attemptedAt = new Date().toISOString();
+      state.events.unshift({
+        kind: 'contact',
+        id: `contact-${state.contacts.length}`,
+        attemptedAt,
+        channel: sent.channel,
+        result: sent.result,
+        durationMinutes: sent.durationMinutes ?? null,
+        notes: sent.notes ?? null,
+        actor: person,
+      });
+      state.contactSummary = {
+        lastContact: { attemptedAt, channel: sent.channel, result: sent.result },
+        nextContactAt: (sent.nextContactAt as string | null | undefined) ?? null,
+      };
+      return route.fulfill(json({ data: {} }, 201));
     }
     const section = path.split(`${base}/sections/`)[1];
     if (section && request.method() === 'PATCH') {
@@ -698,17 +741,37 @@ async function mockGestion(page: Page, options: GestionOptions = {}) {
       );
     }
     if (path.startsWith(`/api/v1${base}/timeline`)) {
+      const query = new URL(request.url()).searchParams;
+      const filter = query.get('filter') ?? 'all';
+      const current = Number(query.get('page') ?? 1);
+      const limit = Number(query.get('limit') ?? 8);
+      const kinds: Record<string, string[]> = {
+        contact: ['contact'],
+        pipeline: ['pipeline', 'visit'],
+        asignaciones: ['responsibility', 'attribution', 'attribution_revoked'],
+        system: ['system', 'consent'],
+      };
+      const events = state.events.filter(
+        (event) => filter === 'all' || kinds[filter]?.includes(event.kind as string),
+      );
       return route.fulfill(
         json({
           data: {
-            events: [],
+            events: events.slice((current - 1) * limit, current * limit),
             metadata: {
               createdBy: person,
               lastEditedBy: person,
               lastActivityAt: '2026-08-01T15:00:00.000Z',
             },
           },
-          meta: { page: 1, limit: 10, total: 0, totalPages: 0, truncated: false, hasMore: false },
+          meta: {
+            page: current,
+            limit,
+            total: events.length,
+            totalPages: Math.ceil(events.length / limit),
+            truncated: false,
+            hasMore: current * limit < events.length,
+          },
         }),
       );
     }
@@ -1057,7 +1120,12 @@ test.describe('Ficha de oportunidad: «Gestión»', () => {
       ['Seguimiento', 'seguimiento'],
     ] as const) {
       await page.getByRole('tab', { name: tab }).click();
-      await expect(page.getByText('Cargando el seguimiento…')).toHaveCount(0);
+      // Algo que solo existe con la pestaña lista (su código llega aparte).
+      await expect(
+        tab === 'Seguimiento'
+          ? page.getByRole('toolbar', { name: 'Filtros del historial' })
+          : page.getByRole('heading', { name: 'Siguiente paso' }),
+      ).toBeVisible();
       const tabs = await box(page.getByRole('tablist'));
       const facts = await box(page.getByRole('complementary', { name: 'Datos del caso' }));
       expect(facts.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
@@ -1065,4 +1133,336 @@ test.describe('Ficha de oportunidad: «Gestión»', () => {
       await screenshot(page, `1440-${name}`, true);
     }
   });
+});
+
+/**
+ * Pestaña «Seguimiento» (spec 2026-12-24, criterios CA-01 a CA-11) con red simulada y datos
+ * sintéticos. CA-05 en la API y CA-07 (agrupación) se prueban en el backend.
+ */
+
+const HOUR = 3_600_000;
+const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+const AUTHOR = { userId: USER_ID, name: 'Asesora de prueba', role: 'ADMIN' };
+
+/** Los ocho tipos de evento, repetidos hasta 23 líneas; varias con nota para el caso alto. */
+function historyEvents(): Fields[] {
+  const kinds: ((id: string, at: string) => Fields)[] = [
+    (id, at) => ({
+      kind: 'contact',
+      id,
+      attemptedAt: at,
+      channel: 'TELEFONO',
+      result: 'EXITOSO',
+      durationMinutes: 15,
+      notes: 'Pide que le confirmen el valor de la instalación.',
+      actor: AUTHOR,
+    }),
+    (id, at) => ({
+      kind: 'system',
+      id,
+      occurredAt: at,
+      type: 'SECTION_UPDATED',
+      sectionLabel: 'Dirección',
+      sectionLabels: ['Dirección', 'Contacto', 'Identificación'],
+      reason: 'Sección actualizada',
+      actor: AUTHOR,
+    }),
+    (id, at) => ({
+      kind: 'contact',
+      id,
+      attemptedAt: at,
+      channel: 'WHATSAPP',
+      result: 'NO_CONTESTA',
+      durationMinutes: 0,
+      notes: null,
+      actor: AUTHOR,
+    }),
+    (id, at) => ({
+      kind: 'pipeline',
+      id,
+      changedAt: at,
+      fromStatus: 'NUEVO_POTENCIAL',
+      toStatus: 'PRECALIFICADO',
+      reason: null,
+      actor: AUTHOR,
+    }),
+    (id, at) => ({
+      kind: 'consent',
+      id,
+      occurredAt: at,
+      type: 'REGISTERED',
+      consentType: 'DATA_TREATMENT',
+      status: 'ACCEPTED',
+      actor: AUTHOR,
+    }),
+    (id, at) => ({
+      kind: 'visit',
+      id,
+      occurredAt: at,
+      type: 'CANCELLED',
+      scheduledStartAt: at,
+      causeLabel: 'Cliente no disponible',
+      actor: AUTHOR,
+    }),
+    (id, at) => ({
+      kind: 'responsibility',
+      id,
+      changedAt: at,
+      previousResponsible: { ...AUTHOR, name: 'Asesor anterior' },
+      newResponsible: AUTHOR,
+      notes: null,
+      actor: AUTHOR,
+    }),
+    (id, at) => ({
+      kind: 'attribution_revoked',
+      id,
+      revokedAt: at,
+      reason: 'Se registró por error.',
+      actorName: 'Persona de prueba',
+      acquisitionChannel: 'WEB',
+      revokedBy: AUTHOR,
+    }),
+  ];
+  return Array.from({ length: 23 }, (_, index) =>
+    kinds[index % kinds.length]!(`event-${index}`, ago(index * 7 + 1)),
+  );
+}
+
+const busySummary = () => ({
+  lastContact: { attemptedAt: ago(1), channel: 'TELEFONO', result: 'EXITOSO' },
+  nextContactAt: new Date(Date.now() + 72 * HOUR).toISOString(),
+});
+
+const rows = (page: Page) => page.locator('[data-timeline-event]');
+const contactCard = (page: Page) => page.getByRole('region', { name: 'Contacto con el cliente' });
+const history = (page: Page) => page.getByRole('region', { name: 'Historial' });
+
+async function openFollowUp(page: Page, options: GestionOptions = {}) {
+  const state = await mockGestion(page, {
+    events: historyEvents(),
+    contactSummary: busySummary(),
+    ...options,
+  });
+  await page.getByRole('tab', { name: 'Seguimiento' }).click();
+  await expect(history(page).getByRole('toolbar')).toBeVisible();
+  await expect(page.getByText('Cargando el historial…')).toHaveCount(0);
+  return state;
+}
+
+const pageHeight = (page: Page) => page.evaluate(() => document.documentElement.scrollHeight);
+
+const seriousViolations = async (page: Page) =>
+  (await new AxeBuilder({ page }).analyze()).violations
+    .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
+    .map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(' ')}`);
+
+test.describe('Ficha de oportunidad: «Seguimiento»', () => {
+  for (const width of [1440, 1280, 1024, 768, 390]) {
+    test(`CA-01 y CA-02 a ${width} px: sin desborde, filtros visibles y 8 líneas`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await openFollowUp(page);
+      await expect(rows(page)).toHaveCount(8);
+      await expect(contactCard(page).getByRole('link', { name: 'WhatsApp' })).toBeVisible();
+
+      for (const name of ['Todo', 'Contactos', 'Etapas y visitas', 'Asignaciones', 'Datos']) {
+        const chip = await box(history(page).getByRole('button', { name, exact: true }));
+        expect(chip.x).toBeGreaterThanOrEqual(0);
+        expect(chip.x + chip.width).toBeLessThanOrEqual(width);
+      }
+      expect((await horizontalOverflow(page)).page).toBeLessThanOrEqual(0);
+      const read = await pageHeight(page);
+      await screenshot(page, `seg-${width}-lectura`, true);
+
+      await history(page)
+        .getByRole('button', { name: width === 390 ? 'Página siguiente' : 'Página 2' })
+        .click();
+      await expect(page.getByText('Mostrando 9–16 de 23 eventos')).toBeVisible();
+      await expect(rows(page)).toHaveCount(8);
+      // §5: cambiar de página no salta el foco.
+      await expect(
+        history(page).locator('nav[aria-label="Paginación del historial"] button:focus'),
+      ).toHaveCount(1);
+      const paged = await pageHeight(page);
+
+      await contactCard(page).getByRole('button', { name: 'Registrar contacto' }).click();
+      await expect(page.getByRole('radiogroup', { name: '¿Por dónde?' })).toBeVisible();
+      expect((await horizontalOverflow(page)).page).toBeLessThanOrEqual(0);
+      const open = await pageHeight(page);
+      await screenshot(page, `seg-${width}-registro`, true);
+      console.log(`SEG_ALTO ${width} lectura=${read} pagina2=${paged} registro=${open}`);
+      if (width === 1440) {
+        expect(read).toBeLessThanOrEqual(1300);
+        expect(paged).toBeLessThanOrEqual(1300);
+      }
+    });
+  }
+
+  test('CA-03 y CA-08: español, con fecha y autor, sin valores internos', async ({ page }) => {
+    await openFollowUp(page);
+    const text = await history(page).innerText();
+    expect(text).toContain('Hoy');
+    expect(text).toContain('Actualizó Dirección, Contacto e Identificación');
+    expect(text).toContain('Registró la autorización de Tratamiento de datos');
+    expect(text).toContain('Se canceló la visita de instalación');
+    expect(text).toContain('Se quitó a Persona de prueba como origen');
+    const whole = await page.getByRole('main').innerText();
+    expect(whole).not.toMatch(/[A-Z]{3,}_[A-Z]+|TELEFONO|EXITOSO|\b0 min\b|^0$/mu);
+    await expect(page.getByRole('heading', { name: 'Datos del caso' })).toHaveCount(1);
+  });
+
+  test('CA-04 y CA-09: marca lo que falta, guarda y no pierde lo escrito sin confirmar', async ({
+    page,
+  }) => {
+    const state = await openFollowUp(page, { contactSummary: undefined });
+    await contactCard(page).getByRole('button', { name: 'Registrar primer contacto' }).click();
+    await page.getByRole('button', { name: 'Guardar contacto' }).click();
+    await expect(page.getByText('Elige por dónde contactaste.')).toBeVisible();
+    await expect(page.getByText('Elige qué pasó.')).toBeVisible();
+    expect(state.contacts).toEqual([]);
+    await screenshot(page, 'seg-1280-errores', true);
+
+    await page.getByRole('radio', { name: 'Llamada' }).check();
+    await page.getByRole('radio', { name: 'Exitoso' }).check();
+    await page.getByLabel('Notas (opcional)').fill('Confirmó la visita.');
+    await expect(page.getByRole('button', { name: 'Cambiar responsable' })).toBeDisabled();
+
+    await page.getByRole('tab', { name: 'Gestión' }).click();
+    const dialog = page.getByRole('alertdialog', { name: '¿Salir sin guardar?' });
+    await dialog.getByRole('button', { name: 'Seguir editando' }).click();
+    await expect(page.getByLabel('Notas (opcional)')).toHaveValue('Confirmó la visita.');
+
+    await page.getByRole('radio', { name: /^Mañana/ }).check();
+    await page.getByRole('button', { name: 'Guardar contacto' }).click();
+    await expect(contactCard(page).getByText(/^Contacto registrado/u)).toBeVisible();
+    expect(state.contacts).toEqual([
+      {
+        channel: 'TELEFONO',
+        result: 'EXITOSO',
+        notes: 'Confirmó la visita.',
+        nextContactAt: expect.stringMatching(/T14:00:00\.000Z$/u),
+      },
+    ]);
+    await expect(history(page).getByText('Confirmó la visita.')).toBeVisible();
+    await expect(rows(page)).toHaveCount(8);
+    await screenshot(page, 'seg-1280-guardado', true);
+  });
+
+  test('CA-05: «Reprogramado» no ofrece conservar ni quitar y sin fecha no envía', async ({
+    page,
+  }) => {
+    const state = await openFollowUp(page);
+    await contactCard(page).getByRole('button', { name: 'Registrar contacto' }).click();
+    const next = page.getByRole('radiogroup', { name: 'Próximo contacto' });
+    const kept = next.getByRole('radio', { name: /^Mantener/u });
+    await page.getByRole('radio', { name: 'Llamada' }).check();
+    await page.getByRole('radio', { name: 'Reprogramado' }).check();
+    await expect(kept).toHaveCount(0);
+    await expect(next.getByRole('radio', { name: 'Sin próximo contacto' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Guardar contacto' }).click();
+    await expect(page.getByText('Elige la nueva fecha.')).toBeVisible();
+    expect(state.contacts).toEqual([]);
+    await page.getByRole('radio', { name: 'No contesta' }).check();
+    await expect(kept).toBeChecked();
+  });
+
+  test('CA-06: fecha pasada «Atrasado» y etapa cerrada sin próximo contacto', async ({ page }) => {
+    await openFollowUp(page, {
+      contactSummary: { lastContact: null, nextContactAt: ago(48) },
+    });
+    await expect(contactCard(page).getByText('Atrasado')).toBeVisible();
+  });
+
+  test('CA-06: descartada no ofrece próximo contacto', async ({ page }) => {
+    await openFollowUp(page, { overrides: { status: 'DESCARTADO' } });
+    await expect(contactCard(page).getByText('Próximo contacto')).toHaveCount(0);
+  });
+
+  test('CA-10: sin permisos no hay acciones y con datos bloqueados no hay contactos', async ({
+    page,
+  }) => {
+    await openFollowUp(page, {
+      permissions: GESTION_PERMISSIONS.filter((key) => !key.endsWith('.manage')),
+      contactSummary: null,
+    });
+    await expect(
+      page.getByRole('button', {
+        name: /^(Registrar|Programar|Cambiar (responsable|origen|próximo))/u,
+      }),
+    ).toHaveCount(0);
+    await expect(contactCard(page).getByText('No disponible')).toHaveCount(2);
+  });
+
+  const ACTIONS = {
+    'crm.expedientes.manage': ['Registrar contacto', 'Cambiar próximo contacto'],
+    'crm.expedientes.responsibility.manage': ['Cambiar responsable'],
+    'crm.expedientes.attribution.manage': ['Cambiar origen'],
+  };
+  const action = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+  for (const [missing, hidden] of Object.entries(ACTIONS)) {
+    test(`CA-10: sin ${missing} solo faltan sus acciones`, async ({ page }) => {
+      await openFollowUp(page, {
+        permissions: GESTION_PERMISSIONS.filter((key) => key !== missing),
+      });
+      await expect(contactCard(page).getByRole('link', { name: 'WhatsApp' })).toBeVisible();
+      for (const name of Object.values(ACTIONS).flat()) {
+        await expect(action(page, name)).toHaveCount(hidden.includes(name) ? 0 : 1);
+      }
+    });
+  }
+
+  for (const [state, overrides] of [
+    ['suprimida', { anonymizedAt: '2026-08-02T15:00:00.000Z' }],
+    ['con datos bloqueados', { privacyMarks: ['DATOS_BLOQUEADOS'] }],
+  ] as const) {
+    test(`CA-10: ficha ${state}: se lee, sin enlaces ni acciones`, async ({ page }) => {
+      await openFollowUp(page, { overrides: { ...overrides } });
+      await expect(contactCard(page).getByText('3000000001')).toBeVisible();
+      await expect(rows(page)).toHaveCount(8);
+      await expect(page.getByRole('link', { name: /^(Llamar|WhatsApp)$/u })).toHaveCount(0);
+      for (const name of Object.values(ACTIONS).flat()) {
+        await expect(action(page, name)).toHaveCount(0);
+      }
+    });
+  }
+
+  test('§4: el responsable se cambia en el sitio, con persona obligatoria', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const state = await openFollowUp(page);
+    await page.getByRole('button', { name: 'Cambiar responsable' }).click();
+    const form = page.getByRole('form', { name: 'Cambiar responsable' });
+    await form.getByRole('button', { name: 'Guardar' }).click();
+    await expect(form.getByText('Elige una persona.')).toBeVisible();
+    await form.getByLabel('Buscar persona').fill('rel');
+    await page.getByRole('option', { name: /Asesor de relevo/u }).click();
+    await screenshot(page, 'seg-1440-responsable', true);
+    await form.getByRole('button', { name: 'Guardar' }).click();
+    await expect(contactCard(page).getByText('Responsable actualizado.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cambiar responsable' })).toBeFocused();
+    expect(state.responsibility).toEqual([{ responsibleUserId: 'user-2' }]);
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`CA-11: teclado, foco y axe en ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openFollowUp(page, { theme });
+      expect(await seriousViolations(page)).toEqual([]);
+      await screenshot(page, `seg-1440-${theme}`, true);
+
+      const open = contactCard(page).getByRole('button', { name: 'Registrar contacto' });
+      await open.focus();
+      await page.keyboard.press('Enter');
+      const channel = page.getByRole('radio', { name: 'Llamada' });
+      await expect(channel).toBeFocused();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('radio', { name: 'WhatsApp' })).toBeChecked();
+      expect(await seriousViolations(page)).toEqual([]);
+      await screenshot(page, `seg-1440-${theme}-registro`, true);
+      await page.getByRole('button', { name: 'Cancelar' }).click();
+      await page.getByRole('button', { name: 'Descartar cambios' }).click();
+      await expect(open).toBeFocused();
+    });
+  }
 });

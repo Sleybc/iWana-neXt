@@ -321,6 +321,11 @@ async function setupCrmMocks(
           installationReadiness: readiness,
           missingRequirements: [],
         },
+        // «Seguimiento»: hay un próximo contacto programado, el registro ofrece «Mantener».
+        contactSummary: {
+          lastContact: null,
+          nextContactAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+        },
         pipelineRecommendation: {
           currentStatus: record.status,
           suggestedStatus: record.status,
@@ -1730,18 +1735,18 @@ test.describe('CRM expedientes - cierre Sprint 02', () => {
     await page.waitForLoadState('networkidle');
 
     await page.getByRole('tab', { name: 'Seguimiento', exact: true }).click();
-    await page.getByRole('button', { name: /registrar contacto/i }).click();
-    await page.getByLabel('Duración \(minutos\)').fill('5');
-    await page.getByLabel('Notas').fill('Seguimiento inicial validado');
-    await page.getByRole('button', { name: /registrar contacto/i }).click();
+    await page.getByRole('button', { name: /^Registrar (primer )?contacto$/ }).click();
+    await expect(page.getByRole('radio', { name: /^Mantener/ })).toBeChecked();
+    await page.getByRole('radio', { name: 'Llamada' }).check();
+    await page.getByRole('radio', { name: 'Exitoso' }).check();
+    await page.getByLabel('Minutos (opcional)').fill('5');
+    await page.getByLabel('Notas (opcional)').fill('Seguimiento inicial validado');
+    await page.getByRole('button', { name: 'Guardar contacto' }).click();
 
-    await expect(
-      page
-        .locator('[aria-live="polite"]')
-        .filter({ hasText: /intento de contacto registrado correctamente/i }),
-    ).toHaveText(/intento de contacto registrado correctamente/i);
-    await expect(page.getByText(/seguimiento inicial validado/i).first()).toBeVisible();
-    await expect(page.getByText(/bitácora de actividad/i)).toBeVisible();
+    await expect(page.getByText(/^Contacto registrado/)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Historial' })).toContainText(
+      'Seguimiento inicial validado',
+    );
   });
 
   test('CRM guarda viabilidad tecnica estructurada con candidatas y recomendada', async ({

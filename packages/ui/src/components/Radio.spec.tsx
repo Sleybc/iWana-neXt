@@ -134,3 +134,22 @@ describe('RadioGroup y Radio (§3.41.3)', () => {
     expect(group()?.querySelector('div')?.className).toContain('flex-row');
   });
 });
+
+describe('RadioGroup en píldoras (appearance="chip")', () => {
+  it('conserva radios nativos sin valor previo y marca el elegido', () => {
+    const onChange = jest.fn();
+    act(() =>
+      root.render(
+        <RadioGroup appearance="chip" legend="Canal" value={undefined} onValueChange={onChange}>
+          <Radio value="a" label="Llamada" />
+          <Radio value="b" label="Correo" />
+        </RadioGroup>,
+      ),
+    );
+    expect(radios().map((radio) => radio.checked)).toEqual([false, false]);
+    expect(new Set(radios().map((radio) => radio.name)).size).toBe(1);
+    expect(radios()[0]!.closest('label')?.className).toContain('rounded-full');
+    act(() => radios()[1]!.click());
+    expect(onChange).toHaveBeenCalledWith('b');
+  });
+});

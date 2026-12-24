@@ -3,7 +3,6 @@ import {
   formatAcquisitionChannel,
   formatCrmShortDate,
   formatExpedienteStatus,
-  getExpedienteTimelineKindMeta,
   getStatusMeta,
 } from './expediente-ui';
 
@@ -15,16 +14,6 @@ describe('expediente-ui status labels', () => {
 
   it('debe mantener compatibilidad con estados legacy al formatear', () => {
     expect(formatExpedienteStatus('VIABLE_COMERCIALMENTE')).toBe('Validando cobertura');
-  });
-
-  it('debe resolver metadatos visuales para eventos de seguimiento', () => {
-    expect(getExpedienteTimelineKindMeta('contact')).toEqual({
-      label: 'Intento de contacto',
-    });
-
-    expect(getExpedienteTimelineKindMeta('responsibility')).toEqual({
-      label: 'Cambio de responsable',
-    });
   });
 
   it('una etapa no reconocida es «Sin etapa», nunca el valor técnico', () => {

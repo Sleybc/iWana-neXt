@@ -122,7 +122,10 @@ describe('ExpedienteService', () => {
     enabledPurposes: jest.fn().mockResolvedValue(['TRATAMIENTO_CONTRACTUAL', 'CONTACTO_COMERCIAL']),
   };
 
-  const installationVisitsMock = { getInstallationVisitState: jest.fn() };
+  const installationVisitsMock = {
+    getInstallationVisitState: jest.fn(),
+    listInstallationVisitHistory: jest.fn().mockResolvedValue([]),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -4102,7 +4105,15 @@ describe('ExpedienteService', () => {
         createdBy: null,
         updatedAt: new Date('2026-03-23T10:00:00Z'),
       }),
-      findAndCount: jest.fn().mockResolvedValue([[], 700]),
+      // El total sale de las líneas leídas; los 700 del contador solo marcan el truncamiento.
+      findAndCount: jest.fn().mockResolvedValue([
+        Array.from({ length: 500 }, (_, index) => ({
+          id: `contact-${index}`,
+          attemptedAt: new Date(1_700_000_000_000 - index * 1000),
+          advisorId: 'user-1',
+        })),
+        700,
+      ]),
     };
     mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>
       callback({ manager }),
@@ -4125,6 +4136,7 @@ describe('ExpedienteService', () => {
       findOne: jest
         .fn()
         .mockResolvedValue({ id: 'exp-safe', createdBy: null, updatedAt: new Date() }),
+      findAndCount: jest.fn().mockResolvedValue([[], 0]),
       createQueryBuilder: jest.fn().mockReturnValue(buildAuditQueryBuilderMock()),
     };
     mockRunInTenantSchema.mockImplementationOnce(async (_ds, _schema, callback) =>

@@ -1,254 +1,223 @@
-import { useState, type ComponentProps } from 'react';
-import { render, screen, within, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { ExpedienteTimelinePanel, type TimelineEntry } from './ExpedienteTimelinePanel';
+import { render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import type { ExpedienteTimelineEvent } from '@/lib/api-client';
+import { ExpedienteTimelinePanel } from './ExpedienteTimelinePanel';
 
-type TimelinePanelProps = ComponentProps<typeof ExpedienteTimelinePanel>;
+type Props = ComponentProps<typeof ExpedienteTimelinePanel>;
 
-const entries: TimelineEntry[] = Array.from({ length: 15 }, (_, index) => ({
-  id: `contact-${index + 1}`,
-  kind: 'contact',
-  sortAt: new Date(2026, 0, index + 1),
-  data: {
-    kind: 'contact' as const,
-    id: `contact-${index + 1}`,
-    attemptedAt: '2026-01-01T12:00:00.000Z',
-    channel: 'EMAIL',
-    result: 'EXITOSO',
-    durationMinutes: null,
-    notes: null,
-    actor: { userId: 'advisor-1', name: 'Asesor', role: 'SALES' },
+const actor = { userId: 'u1', name: 'Usuario de prueba', role: 'SALES' };
+const at = '2026-08-08T20:00:00.000Z';
+
+const events: ExpedienteTimelineEvent[] = [
+  {
+    kind: 'contact',
+    id: 'c1',
+    attemptedAt: at,
+    channel: 'TELEFONO',
+    result: 'NO_CONTESTA',
+    durationMinutes: 0,
+    notes: 'Nota de prueba',
+    actor,
   },
-}));
+  {
+    kind: 'responsibility',
+    id: 'r1',
+    changedAt: at,
+    previousResponsible: { ...actor, name: 'Asesor anterior' },
+    newResponsible: { ...actor, name: 'Asesora nueva' },
+    actor,
+    notes: null,
+  },
+  {
+    kind: 'attribution',
+    id: 'a1',
+    attributedAt: at,
+    revokedAt: at,
+    revokedReason: 'x',
+    actorName: 'Persona origen',
+    actorRole: 'SALES',
+    acquisitionChannel: 'WEB',
+    attributedBy: actor,
+  },
+  {
+    kind: 'attribution_revoked',
+    id: 'a1',
+    revokedAt: at,
+    reason: 'Error de registro.',
+    actorName: 'Persona origen',
+    acquisitionChannel: 'WEB',
+    revokedBy: actor,
+  },
+  {
+    kind: 'pipeline',
+    id: 'p1',
+    changedAt: at,
+    fromStatus: 'NUEVO_POTENCIAL',
+    toStatus: 'PRECALIFICADO',
+    reason: null,
+    actor,
+  },
+  {
+    kind: 'system',
+    id: 's1',
+    occurredAt: at,
+    type: 'SECTION_UPDATED',
+    sectionLabel: 'Dirección',
+    sectionLabels: ['Dirección', 'Contacto', 'Identificación'],
+    reason: 'Sección actualizada',
+    actor,
+  },
+  {
+    kind: 'consent',
+    id: 'k1',
+    occurredAt: at,
+    type: 'REVOKED',
+    consentType: 'DATA_TREATMENT',
+    status: 'REVOKED',
+    actor,
+  },
+  {
+    kind: 'visit',
+    id: 'v1',
+    occurredAt: at,
+    type: 'CANCELLED',
+    scheduledStartAt: at,
+    causeLabel: 'Cliente no disponible',
+    actor,
+  },
+];
 
-function createProps(overrides: Partial<TimelinePanelProps> = {}): TimelinePanelProps {
+function createProps(overrides: Partial<Props> = {}): Props {
   return {
-    loadingTimeline: false,
-    timelineError: null,
-    onRetryTimeline: jest.fn(),
-    timelineEntries: entries,
-    timelineTotal: entries.length,
-    activeFilter: 'all',
-    onActiveFilterChange: jest.fn(),
-    timelinePageSize: 5,
-    onTimelinePageSizeChange: jest.fn(),
-    isHistoryExpanded: true,
-    onHistoryExpandedChange: jest.fn(),
-    timelinePage: 2,
-    timelineTotalPages: 3,
-    onTimelinePageChange: jest.fn(),
+    events,
+    total: events.length,
+    page: 1,
+    totalPages: 1,
+    filter: 'all',
+    loading: false,
+    error: null,
+    zone: { status: 'ready', timeZone: 'America/Bogota' },
+    onFilterChange: jest.fn(),
+    onPageChange: jest.fn(),
+    onRetry: jest.fn(),
     ...overrides,
   };
 }
 
-describe('ExpedienteTimelinePanel — paginación de bitácora', () => {
-  it('conserva el menú de filtros cuando el filtro activo no tiene resultados', () => {
-    render(
-      <ExpedienteTimelinePanel
-        {...createProps({
-          timelineEntries: [],
-          timelineTotal: 0,
-          activeFilter: 'contact',
-          timelineTotalPages: 1,
-          timelinePage: 1,
-        })}
-      />,
-    );
+describe('ExpedienteTimelinePanel', () => {
+  it('dice cada tipo de evento en español, con autor y sin valores internos', () => {
+    const { container } = render(<ExpedienteTimelinePanel {...createProps()} />);
+    const lines = within(container)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
 
-    const toolbar = screen.getByRole('toolbar', { name: 'Filtros de la bitácora' });
-    expect(within(toolbar).getByRole('button', { name: 'Contactos' })).toHaveAttribute(
+    expect(lines).toEqual([
+      'LlamadaNo contestaUsuario de pruebaNota de prueba3:00 p. m.',
+      'Asesora nueva es responsable. Antes: Asesor anterior · Usuario de prueba3:00 p. m.',
+      'Persona origen quedó como origen · Formulario web · Usuario de prueba3:00 p. m.',
+      'Se quitó a Persona origen como origen · Usuario de pruebaError de registro.3:00 p. m.',
+      'Cambió la etapa de Nuevo a Precalificado · Usuario de prueba3:00 p. m.',
+      'Actualizó Dirección, Contacto e Identificación · Usuario de prueba3:00 p. m.',
+      'Revocó la autorización de Tratamiento de datos · Usuario de prueba3:00 p. m.',
+      'Se canceló la visita de instalación · Usuario de pruebaCliente no disponible3:00 p. m.',
+    ]);
+    expect(container.textContent).not.toMatch(/[A-Z]{2,}_|NO_CONTESTA| 0 min/);
+    expect(screen.getByRole('heading', { level: 3, name: /8 de agosto/ })).toBeInTheDocument();
+  });
+
+  it('mantiene los filtros visibles cuando el filtro no tiene resultados', () => {
+    render(
+      <ExpedienteTimelinePanel {...createProps({ events: [], total: 0, filter: 'contact' })} />,
+    );
+    const toolbar = screen.getByRole('toolbar', { name: 'Filtros del historial' });
+    expect(
+      within(toolbar)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Todo', 'Contactos', 'Etapas y visitas', 'Asignaciones', 'Datos']);
+    expect(screen.getByRole('button', { name: 'Contactos' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(within(toolbar).getByRole('button', { name: 'Todos' })).toBeInTheDocument();
-    expect(within(toolbar).getByRole('button', { name: 'Estados' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Filas por página')).toBeInTheDocument();
     expect(screen.getByText('Sin resultados para este filtro')).toBeInTheDocument();
   });
 
-  it('usa los filtros y el selector de tamaño de página del sistema de diseño', () => {
-    render(<ExpedienteTimelinePanel {...createProps()} />);
-
-    expect(screen.getByRole('button', { name: 'Contactos' })).toHaveAttribute('aria-pressed');
-    expect(screen.getByRole('combobox', { name: 'Filas por página' })).toBeInTheDocument();
-    expect(screen.queryByText('Ver', { selector: 'span' })).not.toBeInTheDocument();
-  });
-
-  it('renderiza las cinco variantes de evento del contrato', () => {
-    const eventDate = '2026-01-01T12:00:00.000Z';
-    const variantEntries: TimelineEntry[] = [
-      {
-        id: 'contact:contact-1',
-        kind: 'contact',
-        sortAt: new Date(eventDate),
-        data: {
-          kind: 'contact',
-          id: 'contact-1',
-          attemptedAt: eventDate,
-          channel: 'TELEFONO',
-          result: 'EXITOSO',
-          durationMinutes: 5,
-          notes: 'Contacto inicial',
-          actor: { userId: 'user-1', name: 'Usuario de prueba', role: 'SALES' },
-        },
-      },
-      {
-        id: 'responsibility:responsibility-1',
-        kind: 'responsibility',
-        sortAt: new Date(eventDate),
-        data: {
-          kind: 'responsibility',
-          id: 'responsibility-1',
-          changedAt: eventDate,
-          previousResponsible: { userId: 'user-1', name: 'Usuario de prueba 1', role: 'SALES' },
-          newResponsible: { userId: 'user-2', name: 'Usuario de prueba 2', role: 'ADMIN' },
-          actor: { userId: 'user-3', name: 'Usuario de prueba 3', role: 'ADMIN' },
-          notes: 'Reasignación operativa',
-        },
-      },
-      {
-        id: 'attribution:attribution-1',
-        kind: 'attribution',
-        sortAt: new Date(eventDate),
-        data: {
-          kind: 'attribution',
-          id: 'attribution-1',
-          attributedAt: eventDate,
-          revokedAt: null,
-          revokedReason: null,
-          actorName: 'Usuario de prueba 4',
-          actorRole: 'SALES',
-          acquisitionChannel: 'WEB',
-          attributedBy: { userId: 'user-3', name: 'Usuario de prueba 3', role: 'ADMIN' },
-        },
-      },
-      {
-        id: 'pipeline:pipeline-1',
-        kind: 'pipeline',
-        sortAt: new Date(eventDate),
-        data: {
-          kind: 'pipeline',
-          id: 'pipeline-1',
-          changedAt: eventDate,
-          fromStatus: 'NUEVO_POTENCIAL',
-          toStatus: 'PRECALIFICADO',
-          reason: 'Información completa',
-          actor: { userId: 'user-3', name: 'Usuario de prueba 3', role: 'ADMIN' },
-        },
-      },
-      {
-        id: 'system:system-1',
-        kind: 'system',
-        sortAt: new Date(eventDate),
-        data: {
-          kind: 'system',
-          id: 'system-1',
-          occurredAt: eventDate,
-          type: 'CREATED',
-          sectionLabel: null,
-          reason: null,
-          actor: { userId: 'user-3', name: 'Usuario de prueba 3', role: 'ADMIN' },
-        },
-      },
-    ];
-
-    render(
-      <ExpedienteTimelinePanel
-        {...createProps({ timelineEntries: variantEntries, timelineTotal: variantEntries.length })}
-      />,
-    );
-
-    expect(screen.getByText('Intento de contacto')).toBeInTheDocument();
-    expect(screen.getByText('Cambio de responsable')).toBeInTheDocument();
-    expect(screen.getByText('Atribución comercial')).toBeInTheDocument();
-    expect(screen.getByText('Cambio de estado')).toBeInTheDocument();
-    expect(screen.getByText('Oportunidad creada')).toBeInTheDocument();
-  });
-
-  it('marca la página actual y expone anterior y siguiente en la navegación', () => {
-    render(<ExpedienteTimelinePanel {...createProps()} />);
-
-    const nav = screen.getByRole('navigation', {
-      name: 'Paginación de la bitácora de actividad',
-    });
-
-    expect(within(nav).getByRole('button', { name: 'Página 2' })).toHaveAttribute(
+  it('pagina de 8 en 8 con el conteo de la spec y sin selector de tamaño', () => {
+    render(<ExpedienteTimelinePanel {...createProps({ total: 23, totalPages: 3 })} />);
+    expect(screen.getByText('Mostrando 1–8 de 23 eventos')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Filas por página')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Página 1' })).toHaveAttribute(
       'aria-current',
       'page',
     );
-    expect(within(nav).getByRole('button', { name: 'Página 1' })).not.toHaveAttribute(
-      'aria-current',
-    );
-    expect(within(nav).getByRole('button', { name: 'Página anterior' })).toBeEnabled();
-    expect(within(nav).getByRole('button', { name: 'Página siguiente' })).toBeEnabled();
   });
 
-  it('expone elipsis no interactivos entre los números de página', () => {
+  it('sin la hora de la empresa no pinta horas y ofrece reintentar', () => {
+    const retry = jest.fn();
     render(
       <ExpedienteTimelinePanel
         {...createProps({
-          timelinePage: 5,
-          timelineTotalPages: 10,
+          zone: { status: 'error', message: 'Sin hora.', retry, isRetrying: false },
         })}
       />,
     );
-
-    const nav = screen.getByRole('navigation', {
-      name: 'Paginación de la bitácora de actividad',
-    });
-    const ellipses = nav.querySelectorAll('span[aria-hidden="true"]');
-
-    expect(ellipses.length).toBeGreaterThanOrEqual(1);
-    ellipses.forEach((ellipsis) => {
-      expect(ellipsis).toHaveTextContent('…');
-    });
+    expect(screen.queryByRole('listitem')).toBeNull();
+    screen.getByRole('button', { name: 'Reintentar' }).click();
+    expect(retry).toHaveBeenCalled();
   });
 
-  it('anuncia el cambio y restaura el foco dentro de la navegación', async () => {
-    function TimelinePagerHarness() {
-      const [page, setPage] = useState(2);
-
-      return (
-        <ExpedienteTimelinePanel
-          {...createProps({
-            timelinePage: page,
-            timelineEntries: entries.slice((page - 1) * 5, page * 5),
-            onTimelinePageChange: setPage,
-          })}
-        />
-      );
-    }
-
-    const user = userEvent.setup();
-    render(<TimelinePagerHarness />);
-
-    await user.click(screen.getByRole('button', { name: 'Página 3' }));
-
-    expect(screen.getByRole('button', { name: 'Página 3' })).toHaveAttribute(
-      'aria-current',
-      'page',
+  it.each([
+    ['DATA_TREATMENT', 'ACCEPTED', 'Registró la autorización de Tratamiento de datos: aceptada'],
+    ['DATA_TREATMENT', 'RECHAZADO', 'Registró la autorización de Tratamiento de datos: rechazada'],
+    ['COMMERCIAL_CONTACT', 'PENDING', 'Registró la autorización de Contacto comercial: pendiente'],
+    ['DATA_TREATMENT', null, 'Se registró una respuesta sobre Tratamiento de datos'],
+    ['OPERATIONAL_CONTACT', 'REJECTED', 'Registró la preferencia de contacto operativo: rechazada'],
+    ['CONTACTO_OPERATIVO', null, 'Se registró una respuesta sobre Contacto operativo'],
+  ])('respuesta %s en estado %s: dice el estado real', (consentType, status, text) => {
+    render(
+      <ExpedienteTimelinePanel
+        {...createProps({
+          events: [
+            {
+              kind: 'consent',
+              id: 'k2',
+              occurredAt: at,
+              type: 'REGISTERED',
+              consentType,
+              status,
+              actor,
+            },
+          ],
+          total: 1,
+        })}
+      />,
     );
-    await waitFor(() => {
-      expect(screen.getByRole('navigation').contains(document.activeElement)).toBe(true);
-    });
-
-    const liveRegion = document.querySelector('[aria-live="polite"]');
-    expect(liveRegion).toHaveTextContent(/Mostrando 11–15 de 15 eventos/);
+    expect(screen.getByRole('listitem').textContent).toContain(`${text} · Usuario de prueba`);
   });
 
-  it('mantiene anterior y siguiente deshabilitados en los extremos', () => {
-    const { unmount } = render(<ExpedienteTimelinePanel {...createProps({ timelinePage: 1 })} />);
-
-    const nav = screen.getByRole('navigation', {
-      name: 'Paginación de la bitácora de actividad',
-    });
-    expect(within(nav).getByRole('button', { name: 'Página anterior' })).toBeDisabled();
-
-    unmount();
-    render(<ExpedienteTimelinePanel {...createProps({ timelinePage: 3 })} />);
-    const lastPageNav = screen.getByRole('navigation', {
-      name: 'Paginación de la bitácora de actividad',
-    });
-    expect(within(lastPageNav).getByRole('button', { name: 'Página siguiente' })).toBeDisabled();
+  it('sin permiso para leer el motivo, la línea del origen quitado no deja huecos', () => {
+    render(
+      <ExpedienteTimelinePanel
+        {...createProps({
+          events: [
+            {
+              kind: 'attribution_revoked',
+              id: 'a2',
+              revokedAt: at,
+              reason: null,
+              actorName: 'Persona origen',
+              acquisitionChannel: 'WEB',
+              revokedBy: actor,
+            },
+          ],
+          total: 1,
+        })}
+      />,
+    );
+    const item = screen.getByRole('listitem');
+    expect(item.textContent).toBe(
+      'Se quitó a Persona origen como origen · Usuario de prueba3:00 p. m.',
+    );
+    expect(item.querySelectorAll('p')).toHaveLength(1);
   });
 });

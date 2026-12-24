@@ -110,6 +110,7 @@ function sentinelRelation(groups: Readonly<Record<string, unknown>>): Record<str
 export function sentinelExpediente(withRelations = false): Record<string, unknown> {
   const record = sentinelOf(EXPEDIENTE_FIELD_GROUPS);
   delete record['salesAttributions'];
+  delete record['nextContactAt']; // select: false: la ficha y los listados no lo cargan
   for (const relation of EXPEDIENTE_RELATIONS) delete record[relation];
   // SECD3-01: estructura interna real de los soportes, para que la foto vea qué campos salen.
   record['documentSupports'] = {

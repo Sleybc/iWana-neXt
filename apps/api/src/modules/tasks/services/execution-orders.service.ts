@@ -117,6 +117,7 @@ import type {
   ExecutionOrderTicketLookup,
   ExecutionSnapshot,
   ExpedienteInstallationOrder,
+  ExpedienteInstallationOrderClosure,
   InstallationOrdersQuery,
   LinkExecutionOrderToTicketInput,
   LinkExecutionOrderToTicketResult,
@@ -534,6 +535,45 @@ export class ExecutionOrdersService implements ExecutionOrderReadPort {
       )) as ExpedienteInstallationOrder[];
 
       return rows[0] ?? null;
+    });
+  }
+
+  async listInstallationOrderClosuresForExpediente(
+    expedienteId: string,
+  ): Promise<ExpedienteInstallationOrderClosure[]> {
+    const { tenantId, schemaName } = TenantContext.getOrThrow();
+
+    return runInTenantSchema(this.dataSource, schemaName, async (qr) => {
+      return (await qr.query(
+        `SELECT eo.id AS "orderId", t.to_status::text AS status, t.changed_at AS "closedAt",
+                t.changed_by AS "closedBy", eo.planned_window_start_at AS "plannedStartAt",
+                CASE WHEN t.reason ~* $6 THEN lower(t.reason) END AS "nonRealizationCauseId"
+           FROM execution_orders eo
+           JOIN execution_order_status_transitions t
+             ON t.tenant_id = eo.tenant_id AND t.execution_order_id = eo.id
+          WHERE eo.tenant_id = $1
+            AND eo.origin_context = $2
+            AND lower(btrim(eo.origin_ref_id)) = lower($3)
+            AND eo.work_type = $4::wfm_work_type
+            AND eo.is_annulled = FALSE
+            AND t.to_status = ANY($5::execution_order_status[])
+            -- Una corrección repite el destino del asiento corregido: no es otro cierre.
+            AND t.correction_of_id IS NULL
+          ORDER BY t.changed_at DESC, t.id DESC
+          LIMIT 500`,
+        [
+          tenantId,
+          WorkOrderSourceContext.CRM,
+          expedienteId,
+          WfmWorkType.INSTALLATION,
+          [
+            ExecutionOrderStatus.COMPLETED,
+            ExecutionOrderStatus.COMPLETED_WITH_OBSERVATIONS,
+            ExecutionOrderStatus.NOT_EXECUTED,
+          ],
+          UUID_PATTERN.source,
+        ],
+      )) as ExpedienteInstallationOrderClosure[];
     });
   }
 

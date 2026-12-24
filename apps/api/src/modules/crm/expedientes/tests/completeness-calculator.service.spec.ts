@@ -831,6 +831,7 @@ function buildExpediente(overrides: Partial<ExpedienteRecord>): ExpedienteRecord
     previousStatus: null,
     statusChangedAt: new Date('2026-03-23T00:00:00Z'),
     discardReason: null,
+    nextContactAt: null,
     fullName: 'Cliente Demo',
     documentType: null,
     documentNumberEncrypted: null,

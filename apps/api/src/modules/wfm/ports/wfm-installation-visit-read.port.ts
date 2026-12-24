@@ -22,6 +22,17 @@ export interface InstallationVisitProgress extends InstallationVisitState {
   lastOutcome: InstallationVisitOutcome | null;
 }
 
+/** Hecho de una visita de instalación con su fecha registrada; nunca inferido. */
+export interface InstallationVisitHistoryEntry {
+  id: string;
+  type: 'SCHEDULED' | 'RESCHEDULED' | 'CANCELLED' | 'EXECUTED' | 'NOT_PERFORMED';
+  occurredAt: Date;
+  scheduledStartAt: Date | null;
+  /** Solo del catálogo de no realización (ADR-077). */
+  causeLabel: string | null;
+  actorUserId: string | null;
+}
+
 /**
  * Puerto de lectura de WFM para CRM (spec MOD05 cierre de oportunidad, R6): estado de la visita de
  * instalación de una oportunidad. Lee `schedule_events`; la OT la lee MOD11 por su propio puerto.
@@ -31,4 +42,9 @@ export abstract class WfmInstallationVisitReadPort {
 
   /** Estado de la visita y, si no hay una vigente, su último desenlace (ola 3). */
   abstract getInstallationVisitProgress(expedienteId: string): Promise<InstallationVisitProgress>;
+
+  /** Hechos de las visitas de instalación de la oportunidad, sin orden garantizado. */
+  abstract listInstallationVisitHistory(
+    expedienteId: string,
+  ): Promise<InstallationVisitHistoryEntry[]>;
 }

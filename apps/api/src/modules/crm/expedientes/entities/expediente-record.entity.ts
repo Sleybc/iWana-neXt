@@ -57,6 +57,13 @@ export class ExpedienteRecord {
   @Column({ type: 'timestamptz', name: 'status_changed_at' })
   statusChangedAt: Date;
 
+  /**
+   * Próximo contacto programado. `select: false`: no sale en la ficha ni en los listados y un
+   * `save` de la entidad leída no lo pisa; en etapas cerradas se lee como `null`.
+   */
+  @Column({ type: 'timestamptz', name: 'next_contact_at', nullable: true, select: false })
+  nextContactAt: Date | null;
+
   @Column({ type: 'varchar', length: 255, name: 'discard_reason', nullable: true })
   discardReason: string | null;
 

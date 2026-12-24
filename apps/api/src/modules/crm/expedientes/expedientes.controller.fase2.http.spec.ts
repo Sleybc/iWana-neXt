@@ -969,6 +969,30 @@ describe('ExpedientesController Fase2', () => {
       .expect(({ body }) => expect(body.code).toBe('PRIVACY_DATA_BLOCKED'));
   });
 
+  it('GET bootstrap bloqueado — sin permiso especial no entrega contactos ni próximo contacto', async () => {
+    permsMock.getEffectivePermissionsForUser.mockResolvedValue([
+      AccessPermissionKey.CRM_EXPEDIENTES_READ,
+    ]);
+    expedienteServiceMock.getPrivacyMarksForExpediente.mockResolvedValue(['DATOS_BLOQUEADOS']);
+    bootstrapMock.getDetailBootstrap.mockResolvedValueOnce({
+      expediente: { id: '00000000-0000-4000-8000-000000000001', anonymizedAt: null },
+      contactSummary: {
+        lastContact: {
+          attemptedAt: new Date('2026-12-01T10:00:00Z'),
+          channel: 'TELEFONO',
+          result: 'EXITOSO',
+        },
+        nextContactAt: new Date('2027-01-05T14:00:00Z'),
+      },
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/crm/expedientes/00000000-0000-4000-8000-000000000001/bootstrap')
+      .set('Authorization', 'Bearer sales-token')
+      .expect(200)
+      .expect(({ body }) => expect(body.data.contactSummary).toBeNull());
+  });
+
   it.each([
     {
       name: 'cargar soporte',
