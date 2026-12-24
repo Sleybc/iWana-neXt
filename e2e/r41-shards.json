@@ -9,8 +9,8 @@
     }
   },
   "baseline": {
-    "passed": 399,
-    "reason": "CI 46192195601 (7d6ca430, main, 2026-11-28): E2E_PLAYWRIGHT_PASSED=399, SKIPPED=2, SKIP_REASON_COUNT=2 sobre 401 pruebas listadas. Subirla o bajarla exige motivo en este campo.",
+    "passed": 931,
+    "reason": "CI 51347240345 (09ccdd1a, main, 2026-12-23): parte 1 E2E_PLAYWRIGHT_PASSED=413, SKIPPED=0; parte 2 PASSED=518, SKIPPED=2, SKIP_REASON_COUNT=2; total 931 sobre 933 pruebas listadas, 0 fallidas y 0 flaky. Subirla o bajarla exige motivo en este campo.",
     "skipped": [
       {
         "file": "portal-mod05-deuda-fiscal-live.spec.ts",

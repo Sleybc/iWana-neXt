@@ -1,6 +1,6 @@
 # INFORME — Estilo suave y tablero de Oportunidades
 
-**Versión:** 1.0 · **Estado:** fase cerrada el 2026-12-21; olas en `b98ad30e` y `d72c7513`, correcciones en `2698a365`, `56af0c56` y `fb80bbe1`; el estable tiene el portal en `56af0c56` y consola, API y worker en `d72c7513`; publicación en «Cierre de la fase»; G6.5 pendiente del CI del push · **Plan:** [`2026-12-20-estilo-suave-y-tablero-oportunidades.md`](../plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md)
+**Versión:** 1.0 · **Estado:** fase cerrada el 2026-12-21; olas en `b98ad30e` y `d72c7513`, correcciones en `2698a365`, `56af0c56` y `fb80bbe1`; el estable tiene el portal en `56af0c56` y consola, API y worker en `d72c7513`; publicación en «Cierre de la fase»; G6.5 GO el 2026-12-21 sobre `d19eb154` · **Plan:** [`2026-12-20-estilo-suave-y-tablero-oportunidades.md`](../plans/2026-12-20-estilo-suave-y-tablero-oportunidades.md)
 
 ## Ola 1 — Piezas compartidas (2026-12-20)
 
@@ -197,16 +197,16 @@ Medido en el estable a 1090 px: desborde 27 → 0 px, «Origen» 94 → 176 px, 
 
 Las suites completas de los cinco paquetes corrieron antes del commit de las olas 2 y 3 (tabla de la ola 3); después solo cambió el tablero del portal y `Tabs`. Revisión documental (`docs-governance`): sin hallazgos de nombre, carpeta, enlaces ni PII; sus dos bloqueantes (G6.5 anunciado sin registro y gates sin cifras) se corrigieron aquí.
 
+**G6.5: GO** sobre `d19eb154`, CI [50855295628](https://github.com/Sleybc/iWana-neXt/actions/runs/50855295628) y E2E Web Admin Smoke [50855295556](https://github.com/Sleybc/iWana-neXt/actions/runs/50855295556), en verde. La corrida anterior, [50848863417](https://github.com/Sleybc/iWana-neXt/actions/runs/50848863417) (`f38d10c4`), salió en rojo en «E2E portal» y R4.1 parte 2/2. La línea base de R4.1 (`e2e/r41-shards.json`) se subió el 2026-12-24.
+
 **Pendientes**
 
-| Pendiente                                                                                        | Responsable         |
-| ------------------------------------------------------------------------------------------------ | ------------------- |
-| Subir `baseline.passed` de `e2e/r41-shards.json` con el conteo de CI y medir el spec del tablero | `sr-qa`, tras el CI |
-| C7 de CA-11: leer el log de nginx sin `--since`                                                  | `plat-ops`          |
-| Redesplegar el portal (`fb80bbe1`) y la consola (arreglo de `Tabs`)                              | `plat-ops`          |
-| Registrar el G6.5 de esta fase en el siguiente commit funcional (ADR-107)                        | AI-EM-ARCH          |
-| Capturas `*-win32.png` desfasadas desde la ola 1                                                 | `sr-qa`, en Windows |
-| Pendientes de piezas anotados en la ola 3 y en el contrato v2.54                                 | `ds-owner`          |
-| Siguiente módulo del programa: ficha de la oportunidad (`StageFunnel`, tonos de etapa)           | Dueño               |
+| Pendiente                                                                              | Responsable         |
+| -------------------------------------------------------------------------------------- | ------------------- |
+| C7 de CA-11: leer el log de nginx sin `--since`                                        | `plat-ops`          |
+| Redesplegar el portal (`fb80bbe1`) y la consola (arreglo de `Tabs`)                    | `plat-ops`          |
+| Capturas `*-win32.png` desfasadas desde la ola 1                                       | `sr-qa`, en Windows |
+| Pendientes de piezas anotados en la ola 3 y en el contrato v2.54                       | `ds-owner`          |
+| Siguiente módulo del programa: ficha de la oportunidad (`StageFunnel`, tonos de etapa) | Dueño               |
 
 **No verificado:** la pestaña «Abiertas» con filas y el orden por nombre o fecha con datos reales (el estable tiene una oportunidad); el orden por nombre contra la collation de Postgres; el arreglo global de `Tabs` contra los E2E de otras pantallas con pestañas fuera del gate del tren; anchos menores de 375 px; lector de pantalla y navegadores distintos de Chromium.

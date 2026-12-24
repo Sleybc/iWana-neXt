@@ -1,6 +1,6 @@
 # INFORME — MOD05 Cierre de oportunidad
 
-**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Última actualización:** 2026-12-22 · **Estado:** Fase en cierre (olas 1 a 4 en G6 local y en el estable; G6.5 pendiente del push) · **Emitido por:** AI-EM-ARCH
+**Versión:** 1.0 · **Fecha:** 2026-12-21 · **Última actualización:** 2026-12-24 · **Estado:** Fase cerrada (olas 1 a 4 en el estable, v0.1.5; G6.5 GO el 2026-12-23, ver §5) · **Emitido por:** AI-EM-ARCH
 **Definición:** [spec](../specs/2026-12-21-mod05-cierre-de-oportunidad.md) · [plan](../plans/2026-12-21-mod05-cierre-de-oportunidad.md) · [ADR-027, enmienda 2026-12-21](../adrs/ADR-027-Conversion-Expediente-Subscriber-Two-Stage.md)
 
 ## 1. Antecedente
@@ -174,8 +174,8 @@ Gates (`gate-verifier`, GO para G6 local): api 778 suites / 11768 pasan + 11 omi
 
 ## 5. No verificado y riesgo
 
-- `network-execution-event.wiring.postgres.integration.spec.ts` falla en local por un privilegio del rol en la base `test`; pasó en CI sobre `d19eb154` (run 50855295628), anterior a la fase; no corrido sobre la fase. Pendiente de CI, junto con G6.5 y la cobertura porcentual.
+- `network-execution-event.wiring.postgres.integration.spec.ts` falla en local por un privilegio del rol en la base `test`; pasó en CI sobre `d19eb154` (run 50855295628), y sobre la fase en `09ccdd1a`. Cobertura porcentual sin medir.
 - Pantalla en navegador, WCAG del diálogo y E2E de los avisos de prospecto con API real.
 - Ola 4 desplegada en el estable el 2026-12-22: API, worker y portal en `c6f2ef3a` (web sigue en `17d108c7`), con respaldo previo y salud verificada; 0 solicitudes a medias del «Mover a pendientes» anterior. Nada de la ola 4 se probó en navegador ni contra la API real; cobertura sin medir.
-- **Cierre de fase (2026-12-22):** la prueba real del retroceso pasó (§3-quinquies). Quedan `pnpm release patch`, el push del tren y G6.5. El aviso «La instalación quedó pendiente» y el paso a «Instalación agendada» por la señal no tienen confirmación visual registrada.
+- **Cierre de fase (2026-12-22):** la prueba real del retroceso pasó (§3-quinquies). Publicada con v0.1.5 (`f01cbc53`). **G6.5: GO** el 2026-12-23 sobre `d316d92a` (CI [51325368914](https://github.com/Sleybc/iWana-neXt/actions/runs/51325368914), tras repetir «Unit tests (portal)», cancelado por su límite de 15 min). Antes hubo dos rojos: [51175555182](https://github.com/Sleybc/iWana-neXt/actions/runs/51175555182) (`d6189558`, integración y R4.1 parte 1/2) y [51189713844](https://github.com/Sleybc/iWana-neXt/actions/runs/51189713844) (`366f4943`, R4.1 parte 1/2 sin tiempo); los corrigieron `366f4943`, `3638e421` y `d316d92a`. El aviso «La instalación quedó pendiente» y el paso a «Instalación agendada» por la señal no tienen confirmación visual registrada.
 - El ensayo CA-11 marca un falso negativo en C7 (`scripts/ca11/ensayo-ca11.mjs` lee `docker logs --since` sin `--tail`); se corrige en otra sesión.
